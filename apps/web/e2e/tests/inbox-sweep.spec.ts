@@ -27,6 +27,18 @@ test.describe.configure({ mode: 'serial' });
 test.describe('scribe inbox sweep control', () => {
   test.use({ storageState: stateFor('dm') });
 
+  test('says AI is off server-wide and disables the sweep instead of offering a button that is refused', async ({ page }) => {
+    const { campaignId } = seed();
+    // Mocked rather than flipping the real switch, which every parallel AI spec shares.
+    await page.route(`**/api/v1/campaigns/${campaignId}/ai-portraits/readiness`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), aiEnabled: false } });
+    });
+    await page.goto(`/c/${campaignId}/inbox`);
+    await expect(page.getByText(/AI is turned off on this server\. A server admin can turn it on/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sweep inbox with AI' })).toBeDisabled();
+  });
+
   test('triggers a sweep, shows a busy state, and surfaces per-item outcomes with reasons', async ({ browser, page }) => {
     const { campaignId } = seed();
 

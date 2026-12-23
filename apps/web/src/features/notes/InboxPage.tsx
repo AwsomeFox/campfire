@@ -20,6 +20,7 @@ import type { InboxSweepItemResult, InboxSweepResult, Note, NoteListPage } from 
 import { NOTES_LIST_DEFAULT_LIMIT } from '@campfire/schema';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { useServerAiOff } from '../../lib/query';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign } from '../../app/CampaignContext';
 import { archivedWriteBlockedReason } from '../../app/campaignAccess';
@@ -93,6 +94,7 @@ export default function InboxPage() {
   // that belong to an older run after the user switched campaigns or re-triggered.
   const sweepTokenRef = useRef(0);
   const { isDm, canDmWrite } = useCampaignAccess();
+  const aiOff = useServerAiOff(cid, canDmWrite);
   const campaign = useCampaign(Number.isFinite(cid) ? cid : undefined);
   const [searchParams] = useSearchParams();
   const inboxParam = searchParams.get('inbox');
@@ -465,11 +467,13 @@ export default function InboxPage() {
   // misleading-reason during that window instead.
   const sweepDisabledReason = !canDmWrite
     ? archivedWriteBlockedReason(campaign)
-    : loading
-      ? null
-      : openList.total === 0
-        ? t('notes.sweepNothingToSweep')
-        : null;
+    : aiOff
+      ? t('common.aiOffServerWide')
+      : loading
+        ? null
+        : openList.total === 0
+          ? t('notes.sweepNothingToSweep')
+          : null;
 
   return (
     <div className="max-w-3xl mx-auto px-4 mt-5 space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>

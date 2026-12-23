@@ -7,6 +7,7 @@ import { NpcsModule } from '../npcs/npcs.module';
 import { FactionsModule } from '../factions/factions.module';
 import { LocationsModule } from '../locations/locations.module';
 import { AiProviderConfigModule } from '../ai-provider-config/ai-provider-config.module';
+import { SettingsModule } from '../settings/settings.module';
 import { AiPortraitController } from './ai-portrait.controller';
 import { AiPortraitService } from './ai-portrait.service';
 
@@ -24,6 +25,7 @@ import { AiPortraitService } from './ai-portrait.service';
     FactionsModule,
     LocationsModule,
     AiProviderConfigModule,
+    SettingsModule,
   ],
   controllers: [AiPortraitController],
   providers: [AiPortraitService],

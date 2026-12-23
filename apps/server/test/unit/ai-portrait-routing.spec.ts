@@ -8,6 +8,7 @@ import {
 import type { AiProviderConfig } from '../../src/modules/ai-dm/providers';
 import type { FetchLike, FetchResponse } from '../../src/modules/ai-dm/providers/http';
 import type { RequestUser } from '../../src/common/user.types';
+import { aiSwitchSettings } from './ai-switch-settings';
 import type { AttachmentsService } from '../../src/modules/attachments/attachments.service';
 import type { CharactersService } from '../../src/modules/characters/characters.service';
 import type { NpcsService } from '../../src/modules/npcs/npcs.service';
@@ -114,6 +115,7 @@ function makeService(config: AiProviderConfig | null) {
     factions as unknown as FactionsService,
     locations as unknown as LocationsService,
     audit as unknown as AuditService,
+    aiSwitchSettings(),
   );
   return { service, created, removed, hiddenSet, characterUpdates, npcUpdates };
 }
@@ -262,6 +264,7 @@ describe('AiPortraitService routing (#1321)', () => {
       {} as unknown as FactionsService,
       {} as unknown as LocationsService,
       audit as unknown as AuditService,
+      aiSwitchSettings(),
     );
     // No imageModel override — config.model is used and must be rejected by the allowlist.
     await expect(
@@ -307,6 +310,41 @@ describe('AiPortraitService routing (#1321)', () => {
     // and the latest jobs are still accessible.
     const lastJob = service.getJob(jobIds[jobIds.length - 1], campaignId, USER);
     expect(['succeeded', 'cancelled']).toContain(lastJob.status);
+  });
+});
+
+describe('AiPortraitService and the server-wide AI off switch', () => {
+  it('fails an admitted job without calling the provider when AI is switched off before the call', async () => {
+    const aiSwitch = { on: true };
+    let calls = 0;
+    const inner = imageFetch();
+    const config = openAiImageConfig((url, init) => {
+      calls += 1;
+      return inner(url, init);
+    });
+    // The provider lookup sits between admission and the call: flip the switch there.
+    const providerConfig: Pick<AiProviderConfigService, 'resolveEffectiveConfig' | 'getServerAllowedModels'> = {
+      resolveEffectiveConfig: async () => {
+        aiSwitch.on = false;
+        return config;
+      },
+      getServerAllowedModels: async () => [],
+    };
+    const audit: Pick<AuditService, 'log'> = { log: async () => undefined };
+    const service = new AiPortraitService(
+      providerConfig as never,
+      {} as unknown as AttachmentsService,
+      {} as unknown as CharactersService,
+      {} as unknown as NpcsService,
+      {} as unknown as FactionsService,
+      {} as unknown as LocationsService,
+      audit as unknown as AuditService,
+      aiSwitchSettings(aiSwitch),
+    );
+    const job = await service.createJob(nextCampaign(), { prompt: 'a knight', count: 1 } as never, USER, 'dm');
+    expect(calls).toBe(0);
+    expect(job).toMatchObject({ status: 'failed', previews: [] });
+    expect(job.error).toMatch(/server admin can turn it on/i);
   });
 });
 
@@ -390,6 +428,7 @@ describe('AiPortraitService attach (#1321 — orphan-safe persistence + entity l
       {} as unknown as FactionsService,
       {} as unknown as LocationsService,
       audit as unknown as AuditService,
+      aiSwitchSettings(),
     );
     const job = await service.createJob(1, { prompt: 'a hidden villain', count: 1 } as never, USER, 'dm');
     await service.attach(1, job.id, { previewId: job.previews[0].id, entityType: 'npc', entityId: 88 } as never, USER, 'dm');
@@ -484,6 +523,7 @@ describe('AiPortraitService attach (#1321 — orphan-safe persistence + entity l
       {} as unknown as FactionsService,
       {} as unknown as LocationsService,
       audit as unknown as AuditService,
+      aiSwitchSettings(),
     );
     const job = await service.createJob(1, { prompt: 'a hero', count: 1 } as never, USER, 'dm');
     await expect(

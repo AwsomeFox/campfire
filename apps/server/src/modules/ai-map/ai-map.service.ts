@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -33,6 +34,8 @@ import { AuditService } from '../audit/audit.service';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { EncountersService } from '../encounters/encounters.service';
 import { AiProviderConfigService } from '../ai-provider-config/ai-provider-config.service';
+import { AI_OFF_MESSAGE, isAiEnabled, type AiSwitchSettings } from '../settings/ai-switch';
+import { SettingsService } from '../settings/settings.service';
 import { generateMap } from '../maps/map-generator';
 import {
   createAiImageProvider,
@@ -131,6 +134,7 @@ export class AiMapService {
     private readonly attachments: AttachmentsService,
     private readonly encounters: EncountersService,
     private readonly audit: AuditService,
+    @Inject(SettingsService) private readonly settings: AiSwitchSettings,
   ) {}
 
   // ── readiness (before spending) ──────────────────────────────────────────────
@@ -148,13 +152,15 @@ export class AiMapService {
     const method = this.chooseMethod(request, config);
     const cost = this.estimateCost(method, request);
     const readiness = this.readinessFor(method, request);
+    const aiEnabled = await isAiEnabled(this.settings);
     return {
+      aiEnabled,
       mode: request.mode,
       method,
       gridLikely: readiness.gridLikely,
       doorsLikely: readiness.doorsLikely,
       corridorsLikely: readiness.corridorsLikely,
-      warnings: readiness.warnings,
+      warnings: aiEnabled ? readiness.warnings : [AI_OFF_MESSAGE, ...readiness.warnings],
       cost,
       moderation,
       capabilities: caps,
@@ -176,6 +182,9 @@ export class AiMapService {
     opts: CreateJobOptions = {},
   ): Promise<AiMapGenerationJob> {
     const caller = opts.caller ?? 'dm';
+    // Read the AI off switch first, so the admission block below stays free of awaits; refuse
+    // only after the idempotent replay, which returns an existing job and calls no provider.
+    const aiEnabled = await isAiEnabled(this.settings);
 
     // Idempotency: a retried create with the same key returns the identical job.
     const idemKey = opts.idempotencyKey ? `${campaignId}:${opts.idempotencyKey}` : undefined;
@@ -184,6 +193,7 @@ export class AiMapService {
       const existing = existingId ? this.jobs.get(existingId) : undefined;
       if (existing && existing.job.campaignId === campaignId) return existing.job;
     }
+    if (!aiEnabled) throw new ForbiddenException(AI_OFF_MESSAGE);
 
     this.enforceRateAndConcurrency(campaignId);
 
@@ -284,13 +294,7 @@ export class AiMapService {
   async cancelJob(jobId: string, campaignId: number, user: RequestUser, role: Role): Promise<AiMapGenerationJob> {
     const record = this.requireJob(jobId, campaignId);
     if (record.job.status === 'running' || record.job.status === 'queued') {
-      record.abort.abort();
-      record.job.status = 'cancelled';
-      record.job.progress = 100;
-      record.job.error = 'Cancelled by user.';
-      record.job.previews = [];
-      record.bytes.clear();
-      record.job.updatedAt = nowIso();
+      this.markCancelled(record, 'Cancelled by user.');
       await this.audit.log({
         actor: auditActor(user),
         actorRole: role,
@@ -302,6 +306,26 @@ export class AiMapService {
       });
     }
     return record.job;
+  }
+
+  /**
+   * The server-wide AI off switch was just flipped: stop every render still queued or in
+   * flight, the same way a user cancel does. Finished jobs keep their previews.
+   */
+  cancelAllForAiOff(): void {
+    for (const record of this.jobs.values()) {
+      if (record.job.status === 'running' || record.job.status === 'queued') this.markCancelled(record, AI_OFF_MESSAGE);
+    }
+  }
+
+  private markCancelled(record: JobRecord, reason: string): void {
+    record.abort.abort();
+    record.job.status = 'cancelled';
+    record.job.progress = 100;
+    record.job.error = reason;
+    record.job.previews = [];
+    record.bytes.clear();
+    record.job.updatedAt = nowIso();
   }
 
   // ── attach (the only persisting path) ─────────────────────────────────────────
@@ -428,6 +452,7 @@ export class AiMapService {
     const { job } = record;
     try {
       if (job.method === 'image-provider' && config) {
+        if (!(await this.stillAllowedToCallProvider(record))) return;
         await this.generateWithImageProvider(record, config);
       } else if (job.method === 'procedural-blueprint') {
         this.generateWithProcedural(record, config);
@@ -478,6 +503,21 @@ export class AiMapService {
       job.progress = 100;
       job.updatedAt = nowIso();
     }
+  }
+
+  /**
+   * Last check before spending: AI may have been switched off (or the job cancelled) since it
+   * was admitted. Settles the job as failed with the reason — no procedural fallback.
+   */
+  private async stillAllowedToCallProvider(record: JobRecord): Promise<boolean> {
+    const aiEnabled = await isAiEnabled(this.settings);
+    if (record.abort.signal.aborted) return false;
+    if (aiEnabled) return true;
+    record.job.status = 'failed';
+    record.job.progress = 100;
+    record.job.error = AI_OFF_MESSAGE;
+    record.job.updatedAt = nowIso();
+    return false;
   }
 
   /** Genuine text-to-image render through the configured OpenAI-compatible image provider. */

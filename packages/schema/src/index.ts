@@ -3196,7 +3196,7 @@ export const InboxSweepItemResult = z.object({
 });
 export type InboxSweepItemResult = z.infer<typeof InboxSweepItemResult>;
 
-/** `disabled` = no AI provider configured for the campaign (campaign or server default). */
+/** `disabled` = no AI provider configured (campaign or server default), or AI switched off server-wide mid-sweep; `detail` says which. */
 export const InboxSweepJobStatus = z.enum(['succeeded', 'disabled', 'running', 'failed']);
 export type InboxSweepJobStatus = z.infer<typeof InboxSweepJobStatus>;
 
@@ -11373,6 +11373,8 @@ export type AiMapPreview = z.infer<typeof AiMapPreview>;
  * providers cannot guarantee a usable grid or connected corridors, so the UI warns.
  */
 export const AiMapReadiness = z.object({
+  /** False while a server admin has AI switched off server-wide: generating will be refused (403). */
+  aiEnabled: z.boolean(),
   mode: AiMapMode,
   method: AiMapGenerationMethod,
   gridLikely: z.boolean(),
@@ -11540,6 +11542,8 @@ export type AiPortraitPreview = z.infer<typeof AiPortraitPreview>;
  * fallback so the caller still has a concrete next step.
  */
 export const AiPortraitReadiness = z.object({
+  /** False while a server admin has AI switched off server-wide: generating will be refused (403). */
+  aiEnabled: z.boolean(),
   method: AiPortraitGenerationMethod,
   warnings: z.array(z.string().max(200)).default([]),
   cost: AiPortraitCost,

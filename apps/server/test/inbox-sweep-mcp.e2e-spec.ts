@@ -92,6 +92,8 @@ describe('sweep_inbox MCP tool (e2e, issue #1645)', () => {
 
     dmAgent = request.agent(ctx.app.getHttpServer());
     await dmAgent.post('/api/v1/auth/setup').send({ username: 'sweep-mcp-dm', password: 'dm-password-1' });
+    // AI is off by default server-wide; the sweep refuses until an admin turns it on.
+    await dmAgent.post('/api/v1/settings/ai/kill').send({ enabled: true }).expect(200);
   });
 
   afterAll(async () => {

@@ -4,6 +4,7 @@ import { RoleAccessModule } from '../membership/role-access.module';
 import { AttachmentsModule } from '../attachments/attachments.module';
 import { EncountersModule } from '../encounters/encounters.module';
 import { AiProviderConfigModule } from '../ai-provider-config/ai-provider-config.module';
+import { SettingsModule } from '../settings/settings.module';
 import { AiMapService } from './ai-map.service';
 import { AiMapController } from './ai-map.controller';
 
@@ -14,7 +15,7 @@ import { AiMapController } from './ai-map.controller';
  * attachment machinery (hidden by default, DM-only).
  */
 @Module({
-  imports: [AuditModule, RoleAccessModule, AttachmentsModule, EncountersModule, AiProviderConfigModule],
+  imports: [AuditModule, RoleAccessModule, AttachmentsModule, EncountersModule, AiProviderConfigModule, SettingsModule],
   controllers: [AiMapController],
   providers: [AiMapService],
   exports: [AiMapService],

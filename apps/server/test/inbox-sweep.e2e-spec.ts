@@ -74,6 +74,8 @@ describe('inbox sweep (e2e)', () => {
     classifier = new ScriptedClassifier();
     ctx = await createTestApp({ overrides: [{ token: INBOX_SWEEP_CLASSIFIER, useValue: classifier }] });
     server = ctx.app.getHttpServer();
+    // AI is off by default server-wide; these features refuse until an admin turns it on.
+    await request(server).post('/api/v1/settings/ai/kill').set(dm).send({ enabled: true }).expect(200);
   });
 
   afterAll(async () => {

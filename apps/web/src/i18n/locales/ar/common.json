@@ -12,6 +12,7 @@
     "moreActions": "More actions",
     "pageActionsMenu": "Page actions",
     "noCampaign": "لم يتم اختيار حملة.",
+    "aiOffServerWide": "الذكاء الاصطناعي متوقف على هذا الخادم. يمكن لمسؤول الخادم تفعيله من الإدارة ← الذكاء الاصطناعي.",
     "saveFeedback": {
       "dirty": "توجد تغييرات غير محفوظة في {{subject}}.",
       "saving": "جارٍ حفظ {{subject}}…",
