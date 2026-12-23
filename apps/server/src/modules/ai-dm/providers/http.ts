@@ -12,7 +12,7 @@
 
 import { Logger } from '@nestjs/common';
 import { getRequestId } from '../../../common/request-context';
-import { AiProviderError, classifyHttpStatus, getHttpStatusText, parseRetryAfterMs } from './errors';
+import { AiProviderError, classifyHttpStatus, describeProviderFailure, getHttpStatusText, parseRetryAfterMs } from './errors';
 
 const httpLogger = new Logger('AiHttpProvider');
 
@@ -235,15 +235,30 @@ async function postWithRetry<T>(
     const bodyText = await safeText(res);
     const kind = classifyHttpStatus(res.status, bodyText);
     const statusText = getHttpStatusText(res.status);
-    const sanitizedMessage = `AI provider returned HTTP ${res.status}${statusText ? ` ${statusText}` : ''}`;
+    // Issue #2215: a 429 (and a couple of other statuses) can mean several different things —
+    // out of credits, a spend/usage cap, an unavailable model, or ordinary rate limiting — and
+    // collapsing them all into one generic sentence reads as a conventional rate limit even when
+    // retrying can never succeed. `describeProviderFailure` recognizes a handful of DOCUMENTED
+    // vendor error shapes and maps them to one fixed, Campfire-authored sentence each; an
+    // unrecognized body (including anything a custom baseUrl might return) falls back to the
+    // original generic message untouched.
+    const failure = describeProviderFailure(res.status, bodyText);
+    const sanitizedMessage = failure
+      ? `AI provider returned HTTP ${res.status}${statusText ? ` ${statusText}` : ''} — ${failure.sentence}`
+      : `AI provider returned HTTP ${res.status}${statusText ? ` ${statusText}` : ''}`;
     httpLogger.warn(
-      `requestId=${getRequestId() ?? 'none'} AI provider (${opts.provider}) returned HTTP ${res.status} (${kind}). Raw body: ${truncate(bodyText, 1000)}`,
+      `requestId=${getRequestId() ?? 'none'} AI provider (${opts.provider}) returned HTTP ${res.status} (${kind}${failure ? `, reason=${failure.reason}` : ''}). Raw body: ${truncate(bodyText, 1000)}`,
     );
     lastErr = new AiProviderError(kind, sanitizedMessage, {
       provider: opts.provider,
       status: res.status,
       rawBody: bodyText,
       retryAfterMs: parseRetryAfterMs(res.headers.get('retry-after')),
+      reason: failure?.reason,
+      // A recognized failure's own retryability wins over the kind default — most importantly,
+      // an out-of-credits or spend-capped 429 is NOT retried: backoff cannot fix a billing
+      // problem, and retrying just burns the table's wall-clock budget before failing anyway.
+      ...(failure ? { retryable: failure.retryable } : {}),
     });
     if (!lastErr.retryable || attempt === opts.retry.maxRetries) throw lastErr;
     await sleep(backoffDelayMs(attempt, opts.retry, lastErr.retryAfterMs, opts.rand));

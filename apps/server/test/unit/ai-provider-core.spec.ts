@@ -2,7 +2,7 @@ import { createAiProvider } from '../../src/modules/ai-dm/providers/factory';
 import { OpenAiProvider } from '../../src/modules/ai-dm/providers/openai-provider';
 import { AnthropicProvider } from '../../src/modules/ai-dm/providers/anthropic-provider';
 import { MockAiProvider } from '../../src/modules/ai-dm/providers/mock-provider';
-import { AiProviderError, classifyHttpStatus, getHttpStatusText, parseRetryAfterMs } from '../../src/modules/ai-dm/providers/errors';
+import { AiProviderError, classifyHttpStatus, describeProviderFailure, getHttpStatusText, parseRetryAfterMs } from '../../src/modules/ai-dm/providers/errors';
 import { parseSse, backoffDelayMs, DEFAULT_RETRY } from '../../src/modules/ai-dm/providers/http';
 import {
   mcpToolsToAiSchemas,
@@ -83,6 +83,88 @@ describe('error taxonomy', () => {
     expect(parseRetryAfterMs('2')).toBe(2000);
     expect(parseRetryAfterMs(null)).toBeUndefined();
     expect(parseRetryAfterMs('garbage')).toBeUndefined();
+  });
+});
+
+/**
+ * Issue #2215: the OpenAI account-had-no-credits report read as an ordinary rate limit
+ * because every non-2xx body collapsed to one generic sentence. These pin the closed set of
+ * reasons `describeProviderFailure` recognizes from each vendor's DOCUMENTED error shape, and
+ * that it returns nothing for anything else — including a body that merely LOOKS like a provider
+ * error (no vendor code/type) or a custom baseUrl's own JSON, so nothing provider-authored ever
+ * reaches the sentence.
+ */
+describe('describeProviderFailure (#2215)', () => {
+  it('recognizes OpenAI out-of-credits (insufficient_quota) and marks it non-retryable', () => {
+    const body = JSON.stringify({ error: { message: 'You exceeded your current quota...', type: 'insufficient_quota', code: 'insufficient_quota' } });
+    const d = describeProviderFailure(429, body);
+    expect(d).toEqual({ reason: 'out_of_credits', retryable: false, sentence: expect.stringContaining('no remaining credits') });
+  });
+
+  it('recognizes OpenAI credit_balance_exhausted', () => {
+    const body = JSON.stringify({ error: { message: 'prepaid balance depleted', type: 'insufficient_quota', code: 'credit_balance_exhausted' } });
+    expect(describeProviderFailure(429, body)).toMatchObject({ reason: 'out_of_credits', retryable: false });
+  });
+
+  it.each(['organization_spend_limit_exceeded', 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded', 'organization_usage_limit_exceeded'])(
+    'recognizes OpenAI %s as account_restricted and non-retryable',
+    (code) => {
+      const body = JSON.stringify({ error: { message: 'limit reached', type: 'rate_limit_error', code } });
+      expect(describeProviderFailure(429, body)).toMatchObject({ reason: 'account_restricted', retryable: false });
+    },
+  );
+
+  it('recognizes OpenAI model_not_found (404) as model_unavailable', () => {
+    const body = JSON.stringify({ error: { message: 'The model `gpt-5.6-terra` does not exist', type: 'invalid_request_error', code: 'model_not_found', param: 'model' } });
+    expect(describeProviderFailure(404, body)).toMatchObject({ reason: 'model_unavailable', retryable: false });
+  });
+
+  it('recognizes ordinary OpenAI rate limiting (rate_limit_exceeded/slow_down) as retryable', () => {
+    expect(describeProviderFailure(429, JSON.stringify({ error: { message: 'Rate limit reached', type: 'requests', code: 'rate_limit_exceeded' } }))).toMatchObject({
+      reason: 'rate_limited',
+      retryable: true,
+    });
+    expect(describeProviderFailure(429, JSON.stringify({ error: { message: 'slow down', code: 'slow_down' } }))).toMatchObject({
+      reason: 'rate_limited',
+      retryable: true,
+    });
+  });
+
+  it('recognizes Anthropic rate_limit_error, and its spend-cap error_code as account_restricted', () => {
+    const plain = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'Your account has hit a rate limit.' } });
+    expect(describeProviderFailure(429, plain)).toMatchObject({ reason: 'rate_limited', retryable: true });
+
+    const spendCap = JSON.stringify({
+      type: 'error',
+      error: { type: 'rate_limit_error', message: 'You have reached your API usage limits', details: { error_code: 'enforced_spend_limit_reached' } },
+    });
+    expect(describeProviderFailure(429, spendCap)).toMatchObject({ reason: 'account_restricted', retryable: false });
+  });
+
+  it('recognizes Anthropic low credit balance (400 invalid_request_error)', () => {
+    const body = JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } });
+    expect(describeProviderFailure(400, body)).toMatchObject({ reason: 'out_of_credits', retryable: false });
+  });
+
+  it('recognizes Gemini RESOURCE_EXHAUSTED, splitting billing wording from plain quota/rate exhaustion', () => {
+    const billing = JSON.stringify({ error: { code: 429, message: 'You exceeded your current quota, please check your plan and billing details.', status: 'RESOURCE_EXHAUSTED' } });
+    expect(describeProviderFailure(429, billing)).toMatchObject({ reason: 'out_of_credits', retryable: false });
+
+    const bare = JSON.stringify({ error: { code: 429, message: 'Resource has been exhausted (e.g. check quota).', status: 'RESOURCE_EXHAUSTED' } });
+    expect(describeProviderFailure(429, bare)).toMatchObject({ reason: 'rate_limited', retryable: true });
+  });
+
+  it('returns undefined for an unrecognized body, a non-JSON body, or a custom baseUrl echoing unrelated JSON', () => {
+    expect(describeProviderFailure(429, 'too many requests')).toBeUndefined();
+    expect(describeProviderFailure(429, '')).toBeUndefined();
+    expect(describeProviderFailure(401, JSON.stringify({ error: 'unauthorized', rawToken: 'sk-leak-9988' }))).toBeUndefined();
+    expect(describeProviderFailure(429, JSON.stringify({ status: 'rejected', reason: 'custom proxy says no' }))).toBeUndefined();
+  });
+
+  it('never returns provider-supplied text — only the fixed, closed-set sentence', () => {
+    const secret = 'sk-should-never-appear-in-the-sentence-1234';
+    const d = describeProviderFailure(429, JSON.stringify({ error: { message: `leaked ${secret}`, type: 'insufficient_quota', code: 'insufficient_quota' } }));
+    expect(d?.sentence).not.toContain(secret);
   });
 });
 

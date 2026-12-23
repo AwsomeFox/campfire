@@ -164,6 +164,39 @@ describe('OpenAiProvider — error handling', () => {
     expect(calls).toHaveLength(2);
   });
 
+  /**
+   * Issue #2215: an out-of-credits 429 must NOT look like, or be retried as, an ordinary rate
+   * limit. `kind` stays `rate_limit` (so the driver's existing 429-handling paths still apply),
+   * but the message names the real reason and the error is not retried — a second attempt against
+   * an empty billing balance cannot succeed, so retrying only burns the request budget.
+   */
+  it('reports a 429 out-of-credits body as out_of_credits, non-retryable, with no raw body text leaked', async () => {
+    const body = JSON.stringify({ error: { message: 'You exceeded your current quota, please check your plan and billing details.', type: 'insufficient_quota', code: 'insufficient_quota' } });
+    const { fetchImpl, calls } = fakeFetch(errorResponse(429, body));
+    const p = new OpenAiProvider({ apiKey: 'k', model: 'm', endpointMode: 'chat_completions', fetchImpl, retry: { maxRetries: 2, baseDelayMs: 1, maxDelayMs: 1 } });
+    await expect(p.generate(req)).rejects.toMatchObject({
+      kind: 'rate_limit',
+      reason: 'out_of_credits',
+      retryable: false,
+      message: expect.stringContaining('no remaining credits or quota'),
+    });
+    // Not retried: one attempt only.
+    expect(calls).toHaveLength(1);
+    try {
+      await p.generate(req);
+    } catch (err) {
+      expect(String((err as Error).message)).not.toContain('plan and billing');
+    }
+  });
+
+  it('still retries an ordinary 429 (no recognized quota/billing shape) same as before', async () => {
+    const { fetchImpl, calls } = sequenceFetch([errorResponse(429, JSON.stringify({ error: { message: 'Rate limit reached', code: 'rate_limit_exceeded' } })), jsonResponse(completion('recovered'))]);
+    const p = new OpenAiProvider({ apiKey: 'k', model: 'm', endpointMode: 'chat_completions', fetchImpl, retry: { maxRetries: 2, baseDelayMs: 1, maxDelayMs: 2 } });
+    const result = await p.generate(req);
+    expect(result.text).toBe('recovered');
+    expect(calls).toHaveLength(2);
+  });
+
   it('throws a transport error and surfaces AiProviderError', async () => {
     const fetchImpl = async () => {
       throw new Error('ECONNREFUSED');

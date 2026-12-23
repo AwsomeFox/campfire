@@ -532,6 +532,47 @@ describe('ai-provider-config visible draft connection tests (issue #852, e2e)', 
     expect(JSON.stringify(res500.body)).not.toContain(sensitiveDbHost);
     expect(JSON.stringify(res500.body)).not.toContain('connectionString');
   });
+
+  /**
+   * Issue #2215: the reporter's OpenAI account had no remaining credits, and the 429 it
+   * returned read as an ordinary rate limit because every non-2xx body collapsed to the same
+   * generic sentence. The connection test must now name the real reason, from a fixed,
+   * Campfire-authored sentence — never the provider's own error text.
+   */
+  it('names the specific reason for a 429 out-of-credits response instead of a generic rate-limit message (issue #2215)', async () => {
+    fake.failNext(
+      429,
+      JSON.stringify({
+        error: {
+          message: 'You exceeded your current quota, please check your plan and billing details.',
+          type: 'insufficient_quota',
+          code: 'insufficient_quota',
+        },
+      }),
+    );
+    const res = await request(server)
+      .post('/api/v1/settings/ai-provider/test')
+      .set(dm)
+      .send({ providerType: 'openai', model: 'test-429-out-of-credits', baseUrl: fake.baseUrl, apiKey: 'sk-candidate-key' });
+    expect(res.status).toBe(201);
+    expect(res.body.ok).toBe(false);
+    expect(res.body.error).toBe('AI provider returned HTTP 429 too many requests — The provider account has no remaining credits or quota for this API key.');
+    // The provider's own wording ("plan and billing details") never reaches the client.
+    expect(JSON.stringify(res.body)).not.toContain('plan and billing');
+    // A single, non-retried attempt — retrying an empty balance cannot succeed.
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it('still reports a plain 429 as a generic rate limit when the body has no recognized quota/billing shape (issue #2215)', async () => {
+    fake.failNext(429, JSON.stringify({ error: { message: 'Rate limit reached for requests', type: 'requests', code: 'rate_limit_exceeded' } }), 5);
+    const res = await request(server)
+      .post('/api/v1/settings/ai-provider/test')
+      .set(dm)
+      .send({ providerType: 'openai', model: 'test-429-plain-rate-limit', baseUrl: fake.baseUrl, apiKey: 'sk-candidate-key' });
+    expect(res.status).toBe(201);
+    expect(res.body.ok).toBe(false);
+    expect(res.body.error).toBe('AI provider returned HTTP 429 too many requests — The provider is rate-limiting this API key; this is usually temporary.');
+  });
 });
 
 /**
