@@ -95,6 +95,7 @@ import { NpcsService } from '../npcs/npcs.service';
 import { LocationsService } from '../locations/locations.service';
 import { CharactersService } from '../characters/characters.service';
 import { SessionsService } from '../sessions/sessions.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { SchedulingService } from '../sessions/scheduling.service';
 import { EncountersService } from '../encounters/encounters.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -515,6 +516,11 @@ export class CampaignsService {
     // limits, default storage quota) — enforced atomically inside create/importCampaign/clone's
     // own transaction. See CampaignGovernanceService.enforceTx for why.
     private readonly governance: CampaignGovernanceService,
+    // Issue #2218 review item 5: clone/import remap each cloned/imported session's
+    // @-mention tokens through the fresh id maps. Appended LAST, matching the
+    // positional-constructor-test convention documented on McpToolsService/
+    // SearchService — see test/unit/campaigns-service-coverage.spec.ts.
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   /**
@@ -2554,6 +2560,37 @@ export class CampaignsService {
         timelineEventMap.set(ev.id, row.id);
       }
 
+      // Issue #2218 review item 5: a cloned session's recap keeps its SOURCE
+      // campaign's @-mention ids, which won't resolve against the fresh clone's
+      // rows — resolveMentionTexts already fails that closed to the placeholder
+      // for every role, so this is a safe no-op if any map below were somehow
+      // incomplete, but it would needlessly lose every mention and backlink.
+      // Rewrite each token's id through the SAME maps built above, now that
+      // every entity type a mention can target (including arcs/beats/timeline,
+      // finished just above) has one. Guarded by `!template` because sessions —
+      // and therefore sessionMap/sessionRows — only exist on a full clone.
+      if (!template) {
+        const mentionIdMaps: Partial<Record<string, Map<number, number>>> = {
+          npc: npcMap,
+          quest: questMap,
+          faction: factionMap,
+          location: locMap,
+          character: charMap,
+          session: sessionMap,
+          timeline: timelineEventMap,
+          arc: arcMap,
+          beat: beatMap,
+        };
+        for (const s of sessionRows) {
+          const newSessionId = sessionMap.get(s.id);
+          if (newSessionId == null) continue;
+          const remapped = this.sessionMentions.remapMentionText(s.recap, mentionIdMaps);
+          if (remapped !== s.recap) {
+            tx.update(sessions).set({ recap: remapped }).where(eq(sessions.id, newSessionId)).run();
+          }
+        }
+      }
+
       if (timelineCalendarRow) {
         const calendarDate = timelineCalendarRow.currentDate;
         const calendarNote = timelineCalendarRow.note;
@@ -3881,9 +3918,14 @@ export class CampaignsService {
           .run();
       }
 
-      // Timeline events (issue #63/#266) — campaign-scoped, no cross-refs.
+      // Timeline events (issue #63/#266) — campaign-scoped. `timelineEventMap` is
+      // issue #2218 review item 5: a session @-mention can target a timeline
+      // event, so its id needs the same old->new remap every other mentionable
+      // type gets below, even though no OTHER imported row cross-references one.
+      const timelineEventMap = new Map<number, number>();
       for (const ev of timelineEventRows) {
-        tx.insert(timelineEvents)
+        const [row] = tx
+          .insert(timelineEvents)
           .values({
             campaignId: cid,
             title: str(ev.title, 'Untitled Event'),
@@ -3897,7 +3939,37 @@ export class CampaignsService {
             createdAt: ts,
             updatedAt: ts,
           })
-          .run();
+          .returning()
+          .all();
+        const evSrcId = intOrNull(ev.id);
+        if (evSrcId != null) timelineEventMap.set(evSrcId, row.id);
+      }
+
+      // Issue #2218 review item 5 — see clone()'s identical comment above: an
+      // imported session's recap keeps its SOURCE export's @-mention ids, which
+      // must be rewritten through the same fresh-id maps every other imported
+      // cross-reference above already uses.
+      {
+        const mentionIdMaps: Partial<Record<string, Map<number, number>>> = {
+          npc: npcMap,
+          quest: questMap,
+          faction: factionMap,
+          location: locMap,
+          character: charMap,
+          session: sessionMap,
+          timeline: timelineEventMap,
+          arc: arcMap,
+          beat: beatMap,
+        };
+        for (const s of sessionRows) {
+          const srcId = intOrNull(s.id);
+          const newSessionId = srcId != null ? sessionMap.get(srcId) : undefined;
+          if (newSessionId == null) continue;
+          const remapped = this.sessionMentions.remapMentionText(str(s.recap), mentionIdMaps);
+          if (remapped !== str(s.recap)) {
+            tx.update(sessions).set({ recap: remapped }).where(eq(sessions.id, newSessionId)).run();
+          }
+        }
       }
 
       // Timeline calendar (issue #63/#266) — one "current in-world date" row per campaign.

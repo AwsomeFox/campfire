@@ -698,12 +698,11 @@ export class SearchService {
         inArray(sessions.id, sessionIds),
         notDeleted(sessions.deletedAt),
       ));
-      // Issue #2218 review: a session's recap is party-visible, but the DM may still
-      // have @-mentioned a hidden npc/quest/faction or an unexplored location INTO it
-      // by name (the mention picker offers the AUTHOR's — the DM's — full visibility).
-      // Scrub those mentions from the matched/snippet text before a non-DM search can
-      // surface them, exactly like SessionsService's own read paths.
-      const recaps = await this.sessionMentions.redactHiddenMentions(campaignId, role, rows.map((s) => s.recap));
+      // Issue #2218 review: resolve mentions in the matched/snippet text — 'plain',
+      // a search snippet is plain text — exactly like SessionsService's own read
+      // paths, and for the same reason: resolving AFTER a match check would let a
+      // hit on raw hidden text confirm an entity's existence to a non-DM searcher.
+      const recaps = await this.sessionMentions.resolveMentionTexts(campaignId, role, rows.map((s) => s.recap), 'plain');
       rows.forEach((s, i) => {
         const title = s.title.trim() || `Session ${s.number}`;
         addHit({ type: 'session', id: s.id, title, fields: [

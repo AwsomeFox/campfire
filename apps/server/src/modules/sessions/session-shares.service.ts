@@ -18,6 +18,7 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
+import { SessionMentionsService } from './session-mentions.service';
 
 const UNIFORM_NOT_FOUND = 'Share link not found or revoked';
 const DUMMY_SHARE_TOKEN = `cf_share_${'0'.repeat(48)}`;
@@ -72,6 +73,7 @@ export class SessionSharesService {
     @Inject(DB) private readonly db: DrizzleDb,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   async getCampaignOrThrow(campaignId: number): Promise<typeof campaigns.$inferSelect> {
@@ -310,6 +312,7 @@ export class SessionSharesService {
     const [row] = await this.db
       .select({
         shareId: sessionShares.id,
+        campaignId: sessionShares.campaignId,
         campaignName: campaigns.name,
         sessionNumber: sessions.number,
         title: sessions.title,
@@ -341,7 +344,13 @@ export class SessionSharesService {
       })
       .where(eq(sessionShares.id, row.shareId));
 
-    const { shareId: _shareId, ...recap } = row;
-    return recap;
+    const { shareId: _shareId, campaignId, ...recap } = row;
+    // Issue #2218 review: an anonymous reader has no role at all — resolve at the
+    // most restrictive ('player') visibility, same reasoning as a recap_posted
+    // notification's one shared body, and in 'plain' form (no `/.cf/...` link
+    // syntax at all) so there is no dead link to an app route this unauthenticated
+    // page can't resolve (review's separate minor finding).
+    const [resolvedRecap] = await this.sessionMentions.resolveMentionTexts(campaignId, 'player', [recap.recap], 'plain');
+    return { ...recap, recap: resolvedRecap };
   }
 }

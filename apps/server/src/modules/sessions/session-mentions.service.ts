@@ -2,56 +2,138 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { MentionTargetType, Role, SessionBacklink } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { sessions, npcs, quests, locations, factions } from '../../db/schema';
+import { sessions, npcs, quests, locations, factions, characters, timelineEvents, storyArcs, storyBeats } from '../../db/schema';
 import { notDeleted } from '../../common/soft-delete';
 import { redactSecrets } from '../../common/redact';
 
 /**
- * The typed-mention types whose VISIBILITY can differ by role and that
- * {@link SessionMentionsService.redactHiddenMentions} therefore checks. `character`
- * and `session` carry no hidden/secrecy flag (every member sees every character
- * and session), so a mention of either is never redacted. `timeline`/`arc`/`beat`
- * mentions are a known, separate gap — see the doc comment on `redactHiddenMentions`.
+ * @-mention tokens (issues #2218, #739) — a markdown link whose href is the
+ * identity-persisted `/.cf/<type>/<id>` form: `[label](/.cf/npc/42)`.
+ *
+ * Secrecy redesign (issue #2218 review). The original design stored the
+ * entity's REAL NAME as the link label and redacted it on specific read paths
+ * after the fact. That missed paths by construction — any read the developer
+ * forgot to wire leaked the name verbatim, and a label containing `]` broke
+ * the regex that located the token at all. This file now enforces the
+ * opposite invariant: the stored label is NEVER a name.
+ *
+ *   - WRITE time (`normalizeMentionText`, pure/sync, no DB): replaces every
+ *     token's label with the fixed neutral marker {@link MENTION_LABEL},
+ *     keeping only the type+id. Called wherever session `recap` text is
+ *     persisted — direct create/update, proposal payload/snapshot capture,
+ *     revision restore, clone/import. A name is never written to the table.
+ *   - READ time (`resolveMentionTexts`, async, one DB round trip per type):
+ *     looks up each token's CURRENT name and the viewer's role-appropriate
+ *     visibility, and substitutes either the real name (visible) or the
+ *     fixed placeholder {@link MENTION_HIDDEN_LABEL} (hidden/DM-only/
+ *     deleted/unknown/other-campaign — all "fail closed" to the same
+ *     placeholder). A caller that never resolves at all still only ever
+ *     sees the neutral marker, never a name — safe by default.
+ *
+ * `findMentionTokens` parses token boundaries with a bracket-depth counter,
+ * not a single regex, so a label containing `]` (balanced or, via `\]`,
+ * escaped) never breaks token detection — the issue #2218 review's bracket
+ * finding. `escapeMentionLabel` escapes `[`/`]`/`\` in a RESOLVED name before
+ * it is written back as a label, so a current entity name containing those
+ * characters can't itself produce an unparsable token on the next read.
  */
-const REDACTION_CHECKED_TYPES = ['npc', 'quest', 'location', 'faction'] as const;
-type RedactionCheckedType = (typeof REDACTION_CHECKED_TYPES)[number];
+export const MENTION_LABEL = 'mention';
+export const MENTION_HIDDEN_LABEL = 'a hidden reference';
 
-// Matches the exact authoring form the web mention picker/renderer use (issue #739):
-// a markdown link whose href is the typed `/.cf/<type>/<id>` token. The label capture
-// is intentionally unused in the replacement — it is exactly the text this function
-// must be able to suppress.
-const MENTION_TOKEN_RE = /\[([^\]]*)\]\(\/\.cf\/(npc|quest|location|faction)\/(\d+)\)/g;
+export interface MentionToken {
+  /** Index of the token's opening `[`. */
+  start: number;
+  /** Index immediately after the token's closing `)`. */
+  end: number;
+  type: string;
+  id: number;
+}
 
-/** Generic, non-identifying stand-in for a mention the caller's role may not resolve. */
-const REDACTED_MENTION_PLACEHOLDER = '*(a hidden reference)*';
+const HREF_RE = /^\/\.cf\/([a-z]+)\/(\d+)\)/;
 
 /**
- * "Referenced in sessions" backlinks (issue #2218) — the reverse of a session
- * recap's typed `@`-mention. A quest/npc/faction/location/character detail
- * read attaches the sessions whose authored text contains the SAME
- * identity-persisted `/.cf/<type>/<id>` token the web mention picker and
- * Markdown renderer use (issue #739) — never a name match, so a rename never
- * drops or retargets a backlink, and two same-named entities are never
- * conflated.
- *
- * Deliberately a standalone leaf service (no other module imported, DB only)
- * rather than depending on SessionsService/SessionsModule: Npcs/Factions/
- * Locations/Characters/Quests already sit underneath EncountersModule in the
- * module graph (EncountersModule imports CharactersModule and, via
- * forwardRef, QuestsModule), and SessionsModule itself imports
- * EncountersModule — so importing the full SessionsModule into any of those
- * five modules would close a new circular-import cycle. This service has no
- * such edges, so any of them can import SessionMentionsModule safely.
- *
- * Secrecy: dmSecret is redacted BEFORE the text is scanned, using the exact
- * same `redactSecrets` gate every other session read applies — so a non-DM
- * caller never learns that a DM-only session note mentions this entity, and a
- * DM reviewing dmSecret-authored mentions sees them as intended.
+ * Scans `text` for `[label](/.cf/<type>/<id>)` tokens with a bracket-depth
+ * counter instead of a single regex, so a label containing a balanced `[...]`
+ * or an escaped `\]`/`\[` never breaks token detection (issue #2218 review).
+ * The label's own content is never inspected by this function — callers that
+ * need it read `text.slice(start + 1, labelEnd)` themselves; both current
+ * callers (normalize, remap) discard it entirely.
  */
+export function findMentionTokens(text: string): MentionToken[] {
+  const tokens: MentionToken[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '[') continue;
+    let depth = 1;
+    let j = i + 1;
+    for (; j < text.length; j++) {
+      const ch = text[j];
+      if (ch === '\\') {
+        j++; // skip the escaped character, whatever it is
+        continue;
+      }
+      if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    if (j >= text.length || text[j] !== ']') continue; // unterminated — not a token
+    const labelEnd = j;
+    if (text[labelEnd + 1] !== '(') continue;
+    const m = HREF_RE.exec(text.slice(labelEnd + 2));
+    if (!m) continue;
+    const end = labelEnd + 2 + m[0].length;
+    tokens.push({ start: i, end, type: m[1], id: Number(m[2]) });
+    i = end - 1; // resume scanning right after this token
+  }
+  return tokens;
+}
+
+/** Escapes `\`, `[`, `]` so a resolved name can't itself break token parsing on a later read. */
+export function escapeMentionLabel(label: string): string {
+  return label.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+}
+
+/** Rebuilds `text` by replacing each found token's span with `render(token)`. */
+function rewriteTokens(text: string, tokens: MentionToken[], render: (token: MentionToken) => string): string {
+  if (tokens.length === 0) return text;
+  let out = '';
+  let cursor = 0;
+  for (const token of tokens) {
+    out += text.slice(cursor, token.start);
+    out += render(token);
+    cursor = token.end;
+  }
+  out += text.slice(cursor);
+  return out;
+}
+
+/**
+ * WRITE-TIME normalization (issue #2218 review item 1): discards whatever
+ * label the client sent — a real name, a resolved placeholder the viewer saw,
+ * anything — and replaces it with the fixed neutral marker, keeping only
+ * type+id. Pure and synchronous (no DB access): call it wherever session
+ * `recap` text is about to be persisted (create, update, proposal payload and
+ * snapshot capture, revision restore, clone/import). Idempotent — normalizing
+ * already-normalized text is a no-op.
+ */
+export function normalizeMentionText(text: string): string {
+  const tokens = findMentionTokens(text);
+  return rewriteTokens(text, tokens, (t) => `[${MENTION_LABEL}](/.cf/${t.type}/${t.id})`);
+}
+
 @Injectable()
 export class SessionMentionsService {
   constructor(@Inject(DB) private readonly db: DrizzleDb) {}
 
+  /**
+   * "Referenced in sessions" backlinks (issue #2218). Matches purely on the
+   * href substring `/.cf/<type>/<id>` — never on label content — so this is
+   * unaffected by whatever the label currently says (name, neutral marker, or
+   * legacy pre-#2218-review text). dmSecret is redacted BEFORE the text is
+   * scanned, using the same `redactSecrets` gate every other session read
+   * applies.
+   */
   async findReferencingSessions(
     campaignId: number,
     role: Role,
@@ -81,93 +163,149 @@ export class SessionMentionsService {
   }
 
   /**
-   * Scrubs typed `@`-mentions of a hidden npc/quest/faction/location (or an
-   * unexplored location) out of party-visible text before it reaches a non-DM
-   * (issue #2218 review). Session `recap` is free text the DM authors and any
-   * member may read; nothing stops the DM from @-mentioning an entity that is
-   * ITSELF hidden from players — e.g. `We met [Vex the Assassin](/.cf/npc/42)`
-   * where NPC 42 is `hidden: true`. The web renderer already drops the dead
-   * anchor for a target absent from the viewer's role-filtered mention list, but
-   * it does so by falling back to the AUTHORED LABEL text — which is typically
-   * the entity's real name, since the mention picker inserts `target.name`. That
-   * fallback is correct for a renamed/deleted target (nothing secret survives a
-   * delete), but wrong for a hidden one: the real name would reach a non-DM
-   * browser in the raw `recap` string regardless of how the client renders it,
-   * violating the server-enforced-secrecy invariant. This redacts the SOURCE
-   * text server-side instead, so the name never leaves the server for a role
-   * that cannot see that entity.
-   *
-   * Batched across every text passed in (one bounded query per checked type,
-   * not one per session) and is a no-op for a `dm` caller or for text with no
-   * token at all. `character`/`session` mentions are never redacted (no hidden
-   * concept); a `timeline`/`arc`/`beat` mention is a known follow-up gap — see
-   * the module doc comment.
+   * READ-TIME resolution (issue #2218 review item 2): for each `/.cf/<type>/<id>`
+   * token found in `texts`, resolves the CURRENT name for a visible entity, or
+   * {@link MENTION_HIDDEN_LABEL} for one that is hidden/DM-only/deleted/unknown/
+   * from another campaign — every failure mode collapses to the same safe
+   * placeholder ("fail closed"). `format: 'markdown'` keeps the token as a link
+   * (`[label](/.cf/type/id)`, label escaped) so the href survives a read→edit→
+   * propose round trip even when the viewer only ever saw the placeholder —
+   * preserving the mention and its backlink across an edit the viewer could not
+   * have deliberately destroyed. `format: 'plain'` drops the link syntax
+   * entirely and leaves just the bare label text, for a plain-text surface
+   * (excerpt, notification, search snippet, dashboard) that never renders
+   * markdown. Callers MUST resolve before truncating or before matching a
+   * search query — scrubbing after either lets a cut-off or unmatched-but-
+   * present token slip through, or lets a hit on raw hidden text confirm an
+   * entity's existence (issue #2218 review).
    */
-  async redactHiddenMentions(campaignId: number, role: Role, texts: readonly string[]): Promise<string[]> {
-    if (role === 'dm') return [...texts];
-
-    const idsByType: Record<RedactionCheckedType, Set<number>> = {
-      npc: new Set(),
-      quest: new Set(),
-      location: new Set(),
-      faction: new Set(),
-    };
-    for (const text of texts) {
-      if (!text) continue;
-      for (const match of text.matchAll(MENTION_TOKEN_RE)) {
-        const type = match[2] as RedactionCheckedType;
-        idsByType[type].add(Number(match[3]));
+  async resolveMentionTexts(
+    campaignId: number,
+    role: Role,
+    texts: readonly string[],
+    format: 'markdown' | 'plain',
+  ): Promise<string[]> {
+    const perText = texts.map((t) => (t ? findMentionTokens(t) : []));
+    const idsByType = new Map<string, Set<number>>();
+    for (const tokens of perText) {
+      for (const tok of tokens) {
+        const set = idsByType.get(tok.type) ?? new Set<number>();
+        set.add(tok.id);
+        idsByType.set(tok.type, set);
       }
     }
-    if (REDACTION_CHECKED_TYPES.every((type) => idsByType[type].size === 0)) return [...texts];
+    if (idsByType.size === 0) return [...texts];
 
-    const hiddenKeys = new Set<string>();
-    const [hiddenNpcs, hiddenQuests, hiddenFactions, unexploredLocations] = await Promise.all([
-      idsByType.npc.size
-        ? this.db
-            .select({ id: npcs.id })
-            .from(npcs)
-            .where(and(eq(npcs.campaignId, campaignId), inArray(npcs.id, [...idsByType.npc]), eq(npcs.hidden, true)))
-        : [],
-      idsByType.quest.size
-        ? this.db
-            .select({ id: quests.id })
-            .from(quests)
-            .where(and(eq(quests.campaignId, campaignId), inArray(quests.id, [...idsByType.quest]), eq(quests.hidden, true)))
-        : [],
-      idsByType.faction.size
-        ? this.db
-            .select({ id: factions.id })
-            .from(factions)
-            .where(
-              and(eq(factions.campaignId, campaignId), inArray(factions.id, [...idsByType.faction]), eq(factions.hidden, true)),
-            )
-        : [],
-      idsByType.location.size
-        ? this.db
-            .select({ id: locations.id })
-            .from(locations)
-            .where(
-              and(
-                eq(locations.campaignId, campaignId),
-                inArray(locations.id, [...idsByType.location]),
-                eq(locations.status, 'unexplored'),
-              ),
-            )
-        : [],
-    ]);
-    for (const r of hiddenNpcs) hiddenKeys.add(`npc:${r.id}`);
-    for (const r of hiddenQuests) hiddenKeys.add(`quest:${r.id}`);
-    for (const r of hiddenFactions) hiddenKeys.add(`faction:${r.id}`);
-    for (const r of unexploredLocations) hiddenKeys.add(`location:${r.id}`);
-    if (hiddenKeys.size === 0) return [...texts];
+    const isDm = role === 'dm';
+    // `${type}:${id}` -> display name, present only when VISIBLE to this role.
+    const visibleNames = new Map<string, string>();
 
-    return texts.map((text) =>
-      text
-        ? text.replace(MENTION_TOKEN_RE, (full, _label, type, idStr) =>
-            hiddenKeys.has(`${type}:${idStr}`) ? REDACTED_MENTION_PLACEHOLDER : full,
-          )
-        : text,
-    );
+    const npcIds = [...(idsByType.get('npc') ?? [])];
+    if (npcIds.length) {
+      const rows = await this.db
+        .select({ id: npcs.id, name: npcs.name, hidden: npcs.hidden })
+        .from(npcs)
+        .where(and(eq(npcs.campaignId, campaignId), inArray(npcs.id, npcIds), notDeleted(npcs.deletedAt)));
+      for (const r of rows) if (isDm || !r.hidden) visibleNames.set(`npc:${r.id}`, r.name);
+    }
+    const questIds = [...(idsByType.get('quest') ?? [])];
+    if (questIds.length) {
+      const rows = await this.db
+        .select({ id: quests.id, title: quests.title, hidden: quests.hidden })
+        .from(quests)
+        .where(and(eq(quests.campaignId, campaignId), inArray(quests.id, questIds), notDeleted(quests.deletedAt)));
+      for (const r of rows) if (isDm || !r.hidden) visibleNames.set(`quest:${r.id}`, r.title);
+    }
+    const factionIds = [...(idsByType.get('faction') ?? [])];
+    if (factionIds.length) {
+      const rows = await this.db
+        .select({ id: factions.id, name: factions.name, hidden: factions.hidden })
+        .from(factions)
+        .where(and(eq(factions.campaignId, campaignId), inArray(factions.id, factionIds), notDeleted(factions.deletedAt)));
+      for (const r of rows) if (isDm || !r.hidden) visibleNames.set(`faction:${r.id}`, r.name);
+    }
+    const locationIds = [...(idsByType.get('location') ?? [])];
+    if (locationIds.length) {
+      const rows = await this.db
+        .select({ id: locations.id, name: locations.name, status: locations.status })
+        .from(locations)
+        .where(and(eq(locations.campaignId, campaignId), inArray(locations.id, locationIds), notDeleted(locations.deletedAt)));
+      for (const r of rows) if (isDm || r.status !== 'unexplored') visibleNames.set(`location:${r.id}`, r.name);
+    }
+    const characterIds = [...(idsByType.get('character') ?? [])];
+    if (characterIds.length) {
+      // No hidden concept — a party roster NAME is never secret (only sheet detail is gated).
+      const rows = await this.db
+        .select({ id: characters.id, name: characters.name })
+        .from(characters)
+        .where(and(eq(characters.campaignId, campaignId), inArray(characters.id, characterIds), notDeleted(characters.deletedAt)));
+      for (const r of rows) visibleNames.set(`character:${r.id}`, r.name);
+    }
+    const sessionIds = [...(idsByType.get('session') ?? [])];
+    if (sessionIds.length) {
+      // No hidden concept — every member can already see every session.
+      const rows = await this.db
+        .select({ id: sessions.id, title: sessions.title, number: sessions.number })
+        .from(sessions)
+        .where(and(eq(sessions.campaignId, campaignId), inArray(sessions.id, sessionIds), notDeleted(sessions.deletedAt)));
+      for (const r of rows) visibleNames.set(`session:${r.id}`, r.title.trim() || `Session ${r.number}`);
+    }
+    const timelineIds = [...(idsByType.get('timeline') ?? [])];
+    if (timelineIds.length) {
+      const rows = await this.db
+        .select({ id: timelineEvents.id, title: timelineEvents.title, hidden: timelineEvents.hidden })
+        .from(timelineEvents)
+        .where(and(eq(timelineEvents.campaignId, campaignId), inArray(timelineEvents.id, timelineIds), notDeleted(timelineEvents.deletedAt)));
+      for (const r of rows) if (isDm || !r.hidden) visibleNames.set(`timeline:${r.id}`, r.title);
+    }
+    // Story arcs/beats are DM-only prep in their entirety (no per-row visibility flag) —
+    // never resolved to a name for a non-DM viewer, so skip the lookup for that role.
+    const arcIds = [...(idsByType.get('arc') ?? [])];
+    if (isDm && arcIds.length) {
+      const rows = await this.db
+        .select({ id: storyArcs.id, title: storyArcs.title })
+        .from(storyArcs)
+        .where(and(eq(storyArcs.campaignId, campaignId), inArray(storyArcs.id, arcIds), notDeleted(storyArcs.deletedAt)));
+      for (const r of rows) visibleNames.set(`arc:${r.id}`, r.title);
+    }
+    const beatIds = [...(idsByType.get('beat') ?? [])];
+    if (isDm && beatIds.length) {
+      const rows = await this.db
+        .select({ id: storyBeats.id, title: storyBeats.title })
+        .from(storyBeats)
+        .where(and(eq(storyBeats.campaignId, campaignId), inArray(storyBeats.id, beatIds), notDeleted(storyBeats.deletedAt)));
+      for (const r of rows) visibleNames.set(`beat:${r.id}`, r.title);
+    }
+
+    const render =
+      format === 'plain'
+        ? (t: MentionToken) => visibleNames.get(`${t.type}:${t.id}`) ?? MENTION_HIDDEN_LABEL
+        : (t: MentionToken) => {
+            const name = visibleNames.get(`${t.type}:${t.id}`);
+            const label = name !== undefined ? escapeMentionLabel(name) : MENTION_HIDDEN_LABEL;
+            return `[${label}](/.cf/${t.type}/${t.id})`;
+          };
+
+    return texts.map((text, i) => (perText[i].length === 0 ? text : rewriteTokens(text, perText[i], render)));
+  }
+
+  /**
+   * CLONE/IMPORT id remap (issue #2218 review item 5): rewrites every token's
+   * id through the matching per-type map (old id -> new id in the destination
+   * campaign). A token whose id has no entry in its map (nothing was cloned/
+   * imported for it) is left as-is — it will simply fail to resolve in the new
+   * campaign and {@link resolveMentionTexts} already fails that closed to the
+   * placeholder for every role, so this is safe even when a type's map is
+   * omitted entirely. The label is irrelevant here (clone/import always calls
+   * this on already-normalized `recap` text, and it is thrown away as part of
+   * rewriting the token regardless).
+   */
+  remapMentionText(text: string, idMaps: Partial<Record<string, Map<number, number>>>): string {
+    const tokens = findMentionTokens(text);
+    if (tokens.length === 0) return text;
+    return rewriteTokens(text, tokens, (t) => {
+      const newId = idMaps[t.type]?.get(t.id);
+      return `[${MENTION_LABEL}](/.cf/${t.type}/${newId ?? t.id})`;
+    });
   }
 }
