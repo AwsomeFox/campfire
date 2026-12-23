@@ -142,6 +142,8 @@ describe('AiConsoleService.testAll — per-probe timeout (issue #1061)', () => {
       {} as AuditService,
       mockDriver,
       {} as AiPricingService,
+      { cancelAllForAiOff: jest.fn() },
+      { cancelAllForAiOff: jest.fn() },
     );
 
     const resultPromise = service.testAll();
@@ -198,6 +200,8 @@ describe('AiConsoleService.testAll — per-probe timeout (issue #1061)', () => {
       {} as AuditService,
       mockDriver,
       {} as AiPricingService,
+      { cancelAllForAiOff: jest.fn() },
+      { cancelAllForAiOff: jest.fn() },
     );
 
     const resultPromise = service.testAll();

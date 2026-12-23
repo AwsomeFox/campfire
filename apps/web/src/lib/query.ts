@@ -18,7 +18,7 @@
  * only owns caching, dedupe, polling, and optimistic writes on top of it.
  */
 import { QueryClient, useQuery, type QueryKey, type UseQueryResult } from '@tanstack/react-query';
-import type { AiDmSeat, AiDmToolConfirmation, DriverLastUndoableCommit, TableSafetyHold } from '@campfire/schema';
+import type { AiDmSeat, AiDmToolConfirmation, AiPortraitReadiness, DriverLastUndoableCommit, TableSafetyHold } from '@campfire/schema';
 import { api, API, ApiError } from './api';
 
 /**
@@ -68,6 +68,8 @@ export const queryKeys = {
   aiDmSeat: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'seat'] as const,
   /** The #519 readiness checklist: derived from the seat, provider, settings and consent. */
   aiDmReadiness: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'readiness'] as const,
+  /** Whether an admin has the server-wide AI switch off (see {@link useServerAiOff}). */
+  serverAiOff: (campaignId: number) => ['campaign', campaignId, 'server-ai-off'] as const,
   /** #577 — the AI's factual claims plus the server's verdict on each (the grounding card). */
   aiDmGrounding: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'grounding'] as const,
   /** #1558 — confirm-policy tool calls waiting on a DM's approval. */
@@ -234,6 +236,21 @@ export function useAiDmSession(campaignId: number | undefined): UseQueryResult<A
     queryFn: () => api.get<AiDmSession>(`${API}/campaigns/${campaignId}/ai-dm/session`),
     enabled: campaignId !== undefined && Number.isFinite(campaignId),
   });
+}
+
+/**
+ * True once the server confirms AI is switched off server-wide, so AI map / portrait / sweep
+ * controls can say so instead of offering a button that is refused. Asks portrait readiness
+ * because it is free (no provider call) and the one such check players may read too; the brief
+ * is a placeholder. Unknown (loading, error) reads as false — the server still enforces it.
+ */
+export function useServerAiOff(campaignId: number, enabled = true): boolean {
+  const { data } = useQuery({
+    queryKey: queryKeys.serverAiOff(campaignId),
+    queryFn: () => api.post<AiPortraitReadiness>(`${API}/campaigns/${campaignId}/ai-portraits/readiness`, { prompt: 'readiness' }),
+    enabled: enabled && Number.isFinite(campaignId),
+  });
+  return data?.aiEnabled === false;
 }
 
 /** Read the AI-DM seat config (mode / enabled / budget / instructions-when-DM). */

@@ -21,6 +21,8 @@ import { AiPricingService } from '../ai-pricing/ai-pricing.service';
 import { PRICING_REFERENCE, PRICING_REFERENCE_AS_OF } from '../ai-pricing/ai-pricing-reference';
 import { AiProviderConfigService } from '../ai-provider-config/ai-provider-config.service';
 import { AiDriverService } from '../ai-driver/ai-driver.service';
+import { AiMapService } from '../ai-map/ai-map.service';
+import { AiPortraitService } from '../ai-portrait/ai-portrait.service';
 
 type AiCapsUpdateInput = z.infer<typeof AiCapsUpdate>;
 
@@ -82,6 +84,8 @@ export class AiConsoleService {
     private readonly audit: AuditService,
     private readonly driver: AiDriverService,
     private readonly pricing: AiPricingService,
+    @Inject(AiMapService) private readonly aiMap: Pick<AiMapService, 'cancelAllForAiOff'>,
+    @Inject(AiPortraitService) private readonly aiPortrait: Pick<AiPortraitService, 'cancelAllForAiOff'>,
   ) {}
 
   // ── usage rollup (aggregated from the per-seat metering) ─────────────────────
@@ -189,14 +193,16 @@ export class AiConsoleService {
 
   /**
    * The global opt-in / kill switch. `false` pauses ALL AI immediately: it flips
-   * ServerSettings.experimentalAiDm, which AiDmService gates every configure/turn on
-   * (assertExperimentalEnabled → 403), and aborts every in-flight driver generation
-   * (#558) so provider streams and pending tool calls stop without waiting for completion.
+   * ServerSettings.experimentalAiDm, which every AI feature refuses on (403, see
+   * settings/ai-switch.ts), and aborts every in-flight driver generation (#558), AI map and
+   * AI portrait so provider calls stop without waiting for completion.
    */
   async setKillSwitch(enabled: boolean, user: RequestUser): Promise<AiConsoleOverview> {
     await this.settings.update({ experimentalAiDm: enabled });
     if (!enabled) {
       this.driver.cancelAllGenerations();
+      this.aiMap.cancelAllForAiOff();
+      this.aiPortrait.cancelAllForAiOff();
     }
     await this.audit.log({
       actor: auditActor(user),

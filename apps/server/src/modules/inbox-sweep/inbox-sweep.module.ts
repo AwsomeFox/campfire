@@ -4,6 +4,7 @@ import { NotesModule } from '../notes/notes.module';
 import { ProposalRecordsModule } from '../proposals/proposal-records.module';
 import { CampaignsModule } from '../campaigns/campaigns.module';
 import { AiProviderConfigModule } from '../ai-provider-config/ai-provider-config.module';
+import { SettingsModule } from '../settings/settings.module';
 import { InboxSweepService } from './inbox-sweep.service';
 import { InboxSweepController } from './inbox-sweep.controller';
 import { AiInboxSweepClassifier, INBOX_SWEEP_CLASSIFIER } from './inbox-sweep-classifier';
@@ -17,7 +18,7 @@ import { AiInboxSweepClassifier, INBOX_SWEEP_CLASSIFIER } from './inbox-sweep-cl
  * feeds `createAiProvider`, same as the AI scribe (#316).
  */
 @Module({
-  imports: [RoleAccessModule, NotesModule, ProposalRecordsModule, CampaignsModule, AiProviderConfigModule],
+  imports: [RoleAccessModule, NotesModule, ProposalRecordsModule, CampaignsModule, AiProviderConfigModule, SettingsModule],
   controllers: [InboxSweepController],
   providers: [InboxSweepService, { provide: INBOX_SWEEP_CLASSIFIER, useClass: AiInboxSweepClassifier }],
   exports: [InboxSweepService],

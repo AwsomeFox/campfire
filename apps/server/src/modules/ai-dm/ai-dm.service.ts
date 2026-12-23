@@ -38,6 +38,7 @@ import { nowIso } from '../../common/time';
 import { auditActor, type RequestUser } from '../../common/user.types';
 import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
+import { assertAiEnabled, isAiEnabled } from '../settings/ai-switch';
 import { AiProviderConfigService } from '../ai-provider-config/ai-provider-config.service';
 import { AI_DM_PROVIDER, type AiDmProvider } from './ai-dm.provider';
 import { SessionZeroService } from '../session-zero/session-zero.service';
@@ -464,16 +465,11 @@ export class AiDmService implements OnApplicationBootstrap {
 
   /** 403 unless the server-wide experimental flag is on. The single choke point for the whole feature. */
   async isExperimentalEnabled(): Promise<boolean> {
-    const all = await this.settings.getAll();
-    return !!all.experimentalAiDm;
+    return isAiEnabled(this.settings);
   }
 
   private async assertExperimentalEnabled(): Promise<void> {
-    if (!(await this.isExperimentalEnabled())) {
-      throw new ForbiddenException(
-        'Server-side AI Dungeon Master is experimental and disabled. A server admin must enable it via PATCH /settings {experimentalAiDm:true}.',
-      );
-    }
+    await assertAiEnabled(this.settings);
   }
 
   /**

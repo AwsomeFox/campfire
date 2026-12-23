@@ -36,6 +36,7 @@ export class InboxSweepController {
       'HP/combat writes — always skip with a stated reason), files each inferred change as a PENDING PROPOSAL (never a ' +
       'direct canon write), and resolves swept items. Safe to re-run: an item already swept is never re-proposed.',
   })
+  @ApiResponse({ status: 403, description: 'Not a DM, campaign archived, or AI is turned off server-wide.' })
   @ApiResponse({ status: 201, description: 'The recorded sweep job (initially running) + an empty items list; poll GET to receive outcomes.' })
   async run(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     const role = await this.access.requireRole(user, id, 'dm');

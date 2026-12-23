@@ -56,6 +56,7 @@ export class AiMapController {
   @Post()
   @ApiOperation({ summary: 'Generate AI map candidates (image provider → procedural blueprint → external instructions)' })
   @ApiResponse({ status: 201, description: 'The completed job with previews (or external instructions).' })
+  @ApiResponse({ status: 403, description: 'Role too low, or AI is turned off server-wide.' })
   @ApiResponse({ status: 503, description: 'Rate-limited or too many concurrent generations.' })
   async generate(
     @Param('campaignId', ParseIntPipe) campaignId: number,
@@ -98,6 +99,7 @@ export class AiMapController {
   @Post(':jobId/refine')
   @ApiOperation({ summary: 'Refine an AI map generation job' })
   @ApiResponse({ status: 201, description: 'The new refined job.' })
+  @ApiResponse({ status: 403, description: 'Role too low, or AI is turned off server-wide.' })
   async refine(
     @Param('campaignId', ParseIntPipe) campaignId: number,
     @Param('jobId') jobId: string,

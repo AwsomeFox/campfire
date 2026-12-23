@@ -8,6 +8,7 @@ import {
 import type { AiProviderConfig } from '../../src/modules/ai-dm/providers';
 import type { FetchLike, FetchResponse } from '../../src/modules/ai-dm/providers/http';
 import type { RequestUser } from '../../src/common/user.types';
+import { aiSwitchSettings } from './ai-switch-settings';
 
 /**
  * Genuine AI map generation routing (issue #410). Exercises the whole service offline with
@@ -47,7 +48,7 @@ function failingFetch(): FetchLike {
 }
 
 /** Build a service with a stubbed provider config + recording attachment/encounter/audit fakes. */
-function makeService(config: AiProviderConfig | null) {
+function makeService(config: AiProviderConfig | null, aiSwitch = { on: true }) {
   const created: Array<{ campaignId: number; kind: string; mime: string; auditDetail?: string }> = [];
   const encounterUpdates: Array<Record<string, unknown>> = [];
   const attachments = {
@@ -77,6 +78,7 @@ function makeService(config: AiProviderConfig | null) {
     attachments as never,
     encounters as never,
     audit as never,
+    aiSwitchSettings(aiSwitch),
   );
   return { service, created, encounterUpdates };
 }
@@ -310,5 +312,82 @@ describe('pure helpers (#410)', () => {
       const legit = await service.createJob(campaignId, { prompt: 'a quiet glade', mode: 'battle-map', count: 1 } as never, USER, 'dm');
       expect(legit.status).toBe('succeeded');
     });
+  });
+});
+
+describe('AiMapService and the server-wide AI off switch', () => {
+  const brief = { prompt: 'a ruined keep', mode: 'battle-map', count: 1 } as never;
+  function countingImageFetch() {
+    const calls: string[] = [];
+    const inner = imageFetch();
+    const fetchImpl: FetchLike = (url, init) => {
+      calls.push(url);
+      return inner(url, init);
+    };
+    return { calls, fetchImpl };
+  }
+
+  it('fails an admitted job without calling the provider when AI is switched off before the call', async () => {
+    const { calls, fetchImpl } = countingImageFetch();
+    const aiSwitch = { on: true };
+    const config = openAiImageConfig(fetchImpl);
+    const { service } = makeService(config, aiSwitch);
+    // The provider lookup sits between admission and the call: flip the switch there.
+    (service as unknown as { providerConfig: { resolveEffectiveConfig: () => Promise<AiProviderConfig> } }).providerConfig = {
+      resolveEffectiveConfig: async () => {
+        aiSwitch.on = false;
+        return config;
+      },
+    };
+    const job = await service.createJob(nextCampaign(), brief, USER, 'dm');
+    expect(calls).toHaveLength(0);
+    // Failed with the reason — NOT quietly redrawn by the procedural fallback.
+    expect(job).toMatchObject({ status: 'failed', method: 'image-provider', previews: [] });
+    expect(job.error).toMatch(/server admin can turn it on/i);
+  });
+
+  it('refuses generate and refine while off, but keeps finished jobs readable, replayable and attachable', async () => {
+    const { calls, fetchImpl } = countingImageFetch();
+    const aiSwitch = { on: true };
+    const { service, created } = makeService(openAiImageConfig(fetchImpl), aiSwitch);
+    const campaignId = nextCampaign();
+    const job = await service.createJob(campaignId, brief, USER, 'dm', { idempotencyKey: 'k' });
+    expect(calls).toHaveLength(1);
+
+    aiSwitch.on = false;
+    await expect(service.createJob(campaignId, brief, USER, 'dm')).rejects.toMatchObject({ status: 403 });
+    await expect(service.refine(campaignId, job.id, { prompt: 'darker' } as never, USER, 'dm')).rejects.toMatchObject({ status: 403 });
+    expect(calls).toHaveLength(1);
+
+    expect(service.getJob(job.id, campaignId).previews).toHaveLength(1);
+    expect((await service.createJob(campaignId, brief, USER, 'dm', { idempotencyKey: 'k' })).id).toBe(job.id);
+    await service.attach(campaignId, job.id, { previewId: job.previews[0].id } as never, USER, 'dm');
+    expect(created).toHaveLength(1);
+  });
+
+  it('cancelAllForAiOff aborts the call in flight and leaves finished jobs alone', async () => {
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => { release = resolve; });
+    let hang = false;
+    const inner = imageFetch();
+    const fetchImpl: FetchLike = (url, init) => {
+      if (!hang) return inner(url, init);
+      release();
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    };
+    const { service } = makeService(openAiImageConfig(fetchImpl));
+    const campaignId = nextCampaign();
+    const done = await service.createJob(campaignId, brief, USER, 'dm');
+    hang = true;
+    const pending = service.createJob(campaignId, brief, USER, 'dm');
+    await started;
+    service.cancelAllForAiOff();
+    const job = await pending;
+    expect(job).toMatchObject({ status: 'cancelled', previews: [] });
+    expect(job.error).toMatch(/server admin can turn it on/i);
+    expect(service.getJob(done.id, campaignId)).toMatchObject({ status: 'succeeded' });
+    expect(service.getJob(done.id, campaignId).previews).toHaveLength(1);
   });
 });

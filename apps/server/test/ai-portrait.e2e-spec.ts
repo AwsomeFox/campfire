@@ -19,6 +19,8 @@ describe('AI portrait generation (e2e, issue #1321)', () => {
   beforeAll(async () => {
     ctx = await createTestApp();
     const server = ctx.app.getHttpServer();
+    // AI is off by default server-wide; these features refuse until an admin turns it on.
+    await request(server).post('/api/v1/settings/ai/kill').set(dm).send({ enabled: true }).expect(200);
     const res = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'AI Portrait Campaign' });
     campaignId = res.body.id;
   });
