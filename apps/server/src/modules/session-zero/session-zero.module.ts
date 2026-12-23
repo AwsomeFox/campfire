@@ -11,7 +11,6 @@ import { SupportPreferencesService } from './support-preferences.service';
 import { SessionZeroConsentService } from './session-zero-consent.service';
 import { SessionZeroConsentController } from './session-zero-consent.controller';
 import { SafetyCharterValidator } from './safety-charter-validator';
-import { SafetyCharterGuard } from './safety-charter.guard';
 
 // Session zero / table charter (issue #122) — a per-campaign safety & expectations
 // record (lines & veils, safety tools, house rules, tone). Exported so the MCP module
@@ -19,7 +18,7 @@ import { SafetyCharterGuard } from './safety-charter.guard';
 @Module({
   imports: [AuditModule, RoleAccessModule, RevisionsModule, NotificationsModule, AiProviderConfigModule],
   controllers: [SessionZeroController, SupportPreferencesController, SessionZeroConsentController],
-  providers: [SessionZeroService, SupportPreferencesService, SessionZeroConsentService, SafetyCharterValidator, SafetyCharterGuard],
-  exports: [SessionZeroService, SupportPreferencesService, SessionZeroConsentService, SafetyCharterValidator, SafetyCharterGuard],
+  providers: [SessionZeroService, SupportPreferencesService, SessionZeroConsentService, SafetyCharterValidator],
+  exports: [SessionZeroService, SupportPreferencesService, SessionZeroConsentService, SafetyCharterValidator],
 })
 export class SessionZeroModule {}
