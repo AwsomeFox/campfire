@@ -18,10 +18,10 @@ function sentBody(init: { body?: string }): Record<string, unknown> {
  * base64 decoding to real bytes, and error classification.
  */
 describe('OpenAiImageProvider (#410)', () => {
-  it('POSTs /images/generations with prompt, size, n, and configured auth/endpoint', async () => {
-    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: TINY_PNG_B64 }], usage: { total_tokens: 3 } }));
-    const p = new OpenAiImageProvider({ apiKey: 'sk-img', baseUrl: 'https://proxy.local/v1', model: 'gpt-image-1', fetchImpl });
-    const res = await p.generateImage({ prompt: 'a dungeon', n: 1, width: 512, height: 512, model: 'gpt-image-1' });
+  it('POSTs /images/generations with prompt, size, n, and configured auth/endpoint, with NO response_format for a current GPT-Image model (#2217)', async () => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: TINY_PNG_B64 }], usage: { total_tokens: 3 }, model: 'gpt-image-2.5-flare', size: '512x512' }));
+    const p = new OpenAiImageProvider({ apiKey: 'sk-img', baseUrl: 'https://proxy.local/v1', model: 'gpt-image-2.5-flare', fetchImpl });
+    const res = await p.generateImage({ prompt: 'a dungeon', n: 1, width: 512, height: 512, model: 'gpt-image-2.5-flare' });
 
     expect(calls[0].url).toBe('https://proxy.local/v1/images/generations');
     expect(calls[0].init.headers.authorization).toBe('Bearer sk-img');
@@ -29,13 +29,67 @@ describe('OpenAiImageProvider (#410)', () => {
     expect(body.prompt).toBe('a dungeon');
     expect(body.size).toBe('512x512');
     expect(body.n).toBe(1);
-    expect(body.response_format).toBe('b64_json');
+    // Issue #2217: `response_format` is a legacy DALL-E parameter — current GPT-Image models
+    // reject it outright with a 400 "Unknown parameter" error, so it must not be sent.
+    expect(body.response_format).toBeUndefined();
 
     expect(res.images).toHaveLength(1);
     expect(res.images[0].mime).toBe('image/png');
     expect(res.images[0].bytes.length).toBeGreaterThan(0);
+    expect(res.images[0].width).toBe(512);
+    expect(res.images[0].height).toBe(512);
     expect(res.usage.imageCount).toBe(1);
     expect(res.usage.tokensUsed).toBe(3);
+    expect(res.model).toBe('gpt-image-2.5-flare');
+  });
+
+  it('still sends response_format=b64_json for a legacy dall-e-* model id (#2217)', async () => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: TINY_PNG_B64 }] }));
+    const p = new OpenAiImageProvider({ apiKey: 'sk-img', model: 'dall-e-3', fetchImpl });
+    await p.generateImage({ prompt: 'a dungeon', n: 1, width: 1024, height: 1024, model: 'dall-e-3' });
+
+    const body = sentBody(calls[0].init);
+    expect(body.response_format).toBe('b64_json');
+  });
+
+  it('never sends the campaign chat model id: falls back to the adapter default when the request omits `model` (#2217)', async () => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: TINY_PNG_B64 }] }));
+    // Mirrors createAiImageProvider's wiring: the adapter's configured `model` is the
+    // image-specific default, never a chat-completion model id like "gpt-5.6-terra".
+    const p = new OpenAiImageProvider({ apiKey: 'sk-img', model: 'gpt-image-2.5-flare', fetchImpl });
+    await p.generateImage({ prompt: 'a ranger', n: 1, width: 1024, height: 1024 });
+
+    const body = sentBody(calls[0].init);
+    expect(body.model).toBe('gpt-image-2.5-flare');
+  });
+
+  it('snaps an arbitrary requested size to the closest SAME-ORIENTATION value the API accepts (#2217)', async () => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: TINY_PNG_B64 }] }));
+    const p = new OpenAiImageProvider({ apiKey: 'k', model: 'gpt-image-2.5-flare', fetchImpl });
+    // 1500x1000 is NOT a valid `size` enum value and would 400 verbatim; its aspect ratio
+    // (1.5) is an exact match for the "1536x1024" landscape size, which must win over any
+    // square candidate even though a square is closer in raw area.
+    await p.generateImage({ prompt: 'x', n: 1, width: 1500, height: 1000 });
+    expect(sentBody(calls[0].init).size).toBe('1536x1024');
+  });
+
+  it('breaks an aspect-ratio tie among the square sizes by closest area (#2217)', async () => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: TINY_PNG_B64 }] }));
+    const p = new OpenAiImageProvider({ apiKey: 'k', model: 'gpt-image-2.5-flare', fetchImpl });
+    // 700x700 is square but not an exact enum match; all three square sizes (256/512/1024) tie
+    // on aspect ratio, so area breaks the tie — 512x512 is closer to 700x700 than 1024x1024 is.
+    await p.generateImage({ prompt: 'x', n: 1, width: 700, height: 700 });
+    expect(sentBody(calls[0].init).size).toBe('512x512');
+  });
+
+  it('stores the size the provider actually rendered, not just what was requested (#2217)', async () => {
+    // The provider substitutes a different size than requested (e.g. "auto" resolution, or a
+    // model-specific rounding) — the returned image dimensions must reflect that truthfully.
+    const { fetchImpl } = fakeFetch(jsonResponse({ data: [{ b64_json: TINY_PNG_B64 }], size: '1536x1024' }));
+    const p = new OpenAiImageProvider({ apiKey: 'k', model: 'gpt-image-2.5-flare', fetchImpl });
+    const res = await p.generateImage({ prompt: 'x', n: 1, width: 1024, height: 1024 });
+    expect(res.images[0].width).toBe(1536);
+    expect(res.images[0].height).toBe(1024);
   });
 
   it('throws when the provider returns no image data', async () => {
