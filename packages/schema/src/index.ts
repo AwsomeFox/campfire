@@ -837,6 +837,11 @@ export const Character = z.object({
   ddbId: z.string().max(40).nullable().default(null),
   notes: z.string().max(20_000).default(''), // public character bio/story — a field ON the sheet, NOT a row in the `notes` system (issue #1784)
   dmSecret: z.string().max(20_000).default(''), // DM only — stripped for non-DM (a secret curse, hidden true identity…)
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this character (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Character = z.infer<typeof Character>;
@@ -1172,6 +1177,13 @@ export const Quest = z.object({
       }),
     )
     .optional(),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this quest (issue
+  // #2218) — present on GET reads only. See SessionBacklink below; inlined
+  // here (not referenced by name) to avoid a forward reference to a type
+  // declared later in this file — same convention as linkedEncounters above.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Quest = z.infer<typeof Quest>;
@@ -1345,6 +1357,11 @@ export const Npc = z.object({
   // wholesale from every non-DM read until the DM reveals it (hidden=false).
   // CREATE omits default to DM-only (issue #754).
   hidden: z.boolean().default(false),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this NPC (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Npc = z.infer<typeof Npc>;
@@ -1385,6 +1402,11 @@ export const Faction = z.object({
   // Emblem/banner portrait image (issue #1324). Nullable URL to an attachment
   // `/api/v1/attachments/:id/file`; absent/empty falls back to faction initials.
   portraitUrl: z.string().max(500).nullable().default(null),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this faction (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Faction = z.infer<typeof Faction>;
@@ -1433,6 +1455,11 @@ export const Location = z.object({
   // Landmark/portrait image (issue #1324). Nullable URL to an attachment; absent
   // falls back to the status-colored map pin placeholder.
   portraitUrl: z.string().max(500).nullable().default(null),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this location (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Location = z.infer<typeof Location>;
@@ -7668,6 +7695,20 @@ export const EncounterBacklink = z.object({
   status: z.enum(['preparing', 'running', 'ended']),
 });
 export type EncounterBacklink = z.infer<typeof EncounterBacklink>;
+
+// ---------- session backlinks (issue #2218) ----------
+// "Referenced in sessions": the reverse of a session recap's @-mention — a
+// quest/npc/faction/location/character page lists the sessions whose recap (or,
+// for a DM viewer, dmSecret) authored a typed `/.cf/<type>/<id>` mention token
+// pointing at it. Matched by that identity-persisted token, never by name, so a
+// rename never drops or retargets a backlink (same contract as EncounterBacklink
+// above and the typed-mention renderer, issue #739).
+export const SessionBacklink = z.object({
+  id: Id,
+  number: z.number().int().positive(),
+  title: z.string(),
+});
+export type SessionBacklink = z.infer<typeof SessionBacklink>;
 
 // ---------- campaign summary (dashboard aggregate / AI primer) ----------
 // Compact per-encounter digest for the campaign summary (issue #126) — enough for an

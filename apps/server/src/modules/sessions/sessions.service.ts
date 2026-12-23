@@ -17,6 +17,7 @@ import { RevisionsService } from '../revisions/revisions.service';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { SchedulingService } from './scheduling.service';
+import { SessionMentionsService } from './session-mentions.service';
 
 type SessionCreateInput = z.infer<typeof SessionCreate>;
 type SessionUpdateInput = z.infer<typeof SessionUpdate>;
@@ -166,6 +167,7 @@ export class SessionsService {
     private readonly notifications: NotificationsService,
     private readonly revisions: RevisionsService,
     private readonly scheduling: SchedulingService,
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   /**
@@ -208,7 +210,13 @@ export class SessionsService {
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     }));
-    return redactSecrets(items, role);
+    const redacted = redactSecrets(items, role);
+    const excerpts = await this.sessionMentions.redactHiddenMentions(
+      campaignId,
+      role,
+      redacted.map((r) => r.recapExcerpt),
+    );
+    return redacted.map((r, i) => ({ ...r, recapExcerpt: excerpts[i] }));
   }
 
   /**
@@ -258,10 +266,16 @@ export class SessionsService {
       updatedAt: r.updatedAt,
     }));
     const redacted = redactSecrets(items, role);
+    const excerpts = await this.sessionMentions.redactHiddenMentions(
+      campaignId,
+      role,
+      redacted.map((r) => r.recapExcerpt),
+    );
+    const scrubbed = redacted.map((r, i) => ({ ...r, recapExcerpt: excerpts[i] }));
     return {
-      items: redacted,
+      items: scrubbed,
       total,
-      hasMore: offset + redacted.length < total,
+      hasMore: offset + scrubbed.length < total,
       limit,
       offset,
     };
@@ -281,7 +295,9 @@ export class SessionsService {
       .$dynamic();
     q = applyPage(q, page);
     const rows = await q;
-    return redactSecrets(rows.map(toDomain), role);
+    const redacted = redactSecrets(rows.map(toDomain), role);
+    const recaps = await this.sessionMentions.redactHiddenMentions(campaignId, role, redacted.map((r) => r.recap));
+    return redacted.map((r, i) => ({ ...r, recap: recaps[i] }));
   }
 
   /**
@@ -308,7 +324,7 @@ export class SessionsService {
       .where(and(eq(sessions.campaignId, campaignId), notDeleted(sessions.deletedAt)))
       .orderBy(desc(sessions.number));
 
-    const redacted = redactSecrets(
+    const redactedSecrets = redactSecrets(
       rows.map((r) => ({
         id: r.id,
         campaignId: r.campaignId,
@@ -319,6 +335,15 @@ export class SessionsService {
       })),
       role,
     );
+    // Scrub hidden-entity mentions BEFORE matching (not just before returning) — a
+    // player's search must not even confirm a hidden NPC/quest/location/faction's
+    // name exists by surfacing an otherwise-invisible hit against it (issue #2218).
+    const recapsScrubbed = await this.sessionMentions.redactHiddenMentions(
+      campaignId,
+      role,
+      redactedSecrets.map((r) => r.recap),
+    );
+    const redacted = redactedSecrets.map((r, i) => ({ ...r, recap: recapsScrubbed[i] }));
 
     return redacted
       .filter((s) => {
@@ -346,7 +371,9 @@ export class SessionsService {
 
   async getOrThrow(id: number, role: Role): Promise<Session> {
     const row = await this.getRowOrThrow(id);
-    return redactSecret(toDomain(row), role);
+    const session = redactSecret(toDomain(row), role);
+    const [recap] = await this.sessionMentions.redactHiddenMentions(session.campaignId, role, [session.recap]);
+    return { ...session, recap };
   }
 
   /**

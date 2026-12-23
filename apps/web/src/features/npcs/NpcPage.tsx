@@ -21,6 +21,7 @@ import { PrintOnly } from '../../components/PrintOnly';
 import { npcDispositionPresentation } from '../../components/entitySemantics';
 import { NotesRail } from '../../components/NotesRail';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
+import { SessionBacklinksCard } from '../../components/SessionBacklinksCard';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { VisibleToPlayersBar } from '../../components/VisibleToPlayersBar';
@@ -519,6 +520,8 @@ export default function NpcPage() {
                   </div>
                 )}
               </Card>
+
+              <SessionBacklinksCard campaignId={cid} sessions={npc.referencedInSessions ?? []} />
 
               <div className="cf-print-hide"><EntityDiscussion campaignId={cid} entityType="npc" entityId={id} /></div>
             </div>

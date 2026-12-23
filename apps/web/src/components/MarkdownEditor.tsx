@@ -1,6 +1,10 @@
-import { useState, useRef, KeyboardEvent, forwardRef } from 'react';
+import { useId, useMemo, useState, useRef, type ChangeEvent, type CompositionEvent, type KeyboardEvent, forwardRef } from 'react';
+import type { MentionTarget } from '@campfire/schema';
 import { TextArea, Btn, Card } from './ui';
 import { Markdown } from './Markdown';
+import { useMentions } from '../app/MentionsContext';
+import { cfLinkToken } from '../lib/entityLinks';
+import { normalizeMentionName } from '../lib/mentionMatching';
 
 import { applyMarkdownFormat } from './markdownFormatter';
 
@@ -8,11 +12,113 @@ export interface MarkdownEditorProps extends React.TextareaHTMLAttributes<HTMLTe
   showToolbar?: boolean;
 }
 
+/**
+ * `@`-mention autocomplete (issue #2218). The trigger fires only when `@` is at
+ * the very start of the text or preceded by a non-word character — an ordinary
+ * email address such as "foo@bar.com" has `@` preceded by a letter, so it never
+ * triggers. The query itself may contain spaces (so "@Captain Varos" keeps
+ * matching while typed) but never a newline, so a mention never spans
+ * paragraphs. Built defensively (try/catch) because `\p{...}` Unicode property
+ * escapes are unsupported on some older embedded engines (mirrors the same
+ * guard in lib/mentionMatching.ts, issue #627) — those engines fall back to an
+ * ASCII-only boundary check rather than crashing the module on load.
+ */
+function buildMentionTriggerRegex(): RegExp {
+  try {
+    return new RegExp('(^|[^\\p{L}\\p{M}\\p{N}\\p{Pc}])@([^\\n@]{0,100})$', 'u');
+  } catch {
+    return /(^|[^A-Za-z0-9_])@([^\n@]{0,100})$/;
+  }
+}
+const MENTION_TRIGGER = buildMentionTriggerRegex();
+const MAX_MENTION_SUGGESTIONS = 8;
+
+type MentionTrigger = { start: number; query: string };
+
+/** Finds an in-progress `@mention` ending at the caret, or null if there isn't one. */
+function detectMentionTrigger(textBeforeCaret: string): MentionTrigger | null {
+  const m = MENTION_TRIGGER.exec(textBeforeCaret);
+  if (!m) return null;
+  const matchStart = textBeforeCaret.length - m[0].length;
+  return { start: matchStart + m[1].length, query: m[2] };
+}
+
+/** Prefix matches rank above substring matches; both are Unicode-folded (issue #627 helper). */
+function filterMentionTargets(targets: readonly MentionTarget[], query: string): MentionTarget[] {
+  const needle = normalizeMentionName(query);
+  const scored: { target: MentionTarget; rank: number }[] = [];
+  for (const target of targets) {
+    const name = normalizeMentionName(target.name);
+    if (!needle) {
+      scored.push({ target, rank: 1 });
+      continue;
+    }
+    const idx = name.indexOf(needle);
+    if (idx === -1) continue;
+    scored.push({ target, rank: idx === 0 ? 0 : 1 });
+  }
+  return scored
+    .sort((a, b) => a.rank - b.rank || a.target.name.localeCompare(b.target.name))
+    .slice(0, MAX_MENTION_SUGGESTIONS)
+    .map((s) => s.target);
+}
+
 export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProps>(
-  function MarkdownEditor({ showToolbar = false, className = '', value = '', onChange, onKeyDown, ...props }, ref) {
+  function MarkdownEditor(
+    { showToolbar = false, className = '', value = '', onChange, onKeyDown, onKeyUp, onClick, onBlur, ...props },
+    ref,
+  ) {
     const [tab, setTab] = useState<'write' | 'preview'>('write');
     const localRef = useRef<HTMLTextAreaElement>(null);
     const textareaRef = (ref as React.RefObject<HTMLTextAreaElement>) || localRef;
+    const { targets: mentionTargets } = useMentions();
+    const [mention, setMention] = useState<MentionTrigger | null>(null);
+    const [activeMentionIndex, setActiveMentionIndex] = useState(0);
+    const composingRef = useRef(false);
+    const listboxId = useId();
+    const mentionCandidates = useMemo(
+      () => (mention ? filterMentionTargets(mentionTargets, mention.query) : []),
+      [mention, mentionTargets],
+    );
+    const mentionOpen = mention !== null && mentionCandidates.length > 0;
+    const activeIndex = Math.min(activeMentionIndex, Math.max(mentionCandidates.length - 1, 0));
+
+    const updateMentionState = (text: string, caret: number) => {
+      if (composingRef.current) return;
+      setMention(detectMentionTrigger(text.slice(0, caret)));
+      setActiveMentionIndex(0);
+    };
+
+    const handleMentionProbe = () => {
+      const el = textareaRef.current;
+      if (!el) return;
+      updateMentionState(el.value, el.selectionStart ?? el.value.length);
+    };
+
+    /** Replaces the in-progress `@query` with a rename-tolerant typed link (issue #739's `/.cf/<type>/<id>` token). */
+    const commitMention = (target: MentionTarget) => {
+      const el = textareaRef.current;
+      if (!el || !mention) return;
+      const text = typeof value === 'string' ? value : String(value);
+      const caret = el.selectionStart ?? text.length;
+      const before = text.slice(0, mention.start);
+      const after = text.slice(caret);
+      const needsSpace = after.length > 0 && !/^\s/.test(after);
+      const inserted = `[${target.name}](${cfLinkToken(target.type, target.id)})${needsSpace ? ' ' : ''}`;
+      const newValue = before + inserted + after;
+      const newCaret = before.length + inserted.length;
+
+      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      nativeInputValueSetter?.call(el, newValue);
+      const event = new Event('input', { bubbles: true });
+      el.dispatchEvent(event);
+
+      setMention(null);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(newCaret, newCaret);
+      });
+    };
 
     const applyFormat = (prefix: string, suffix: string) => {
       const el = textareaRef.current;
@@ -38,6 +144,28 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
     };
 
     const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (mentionOpen) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setActiveMentionIndex((i) => (i + 1) % mentionCandidates.length);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setActiveMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          commitMention(mentionCandidates[activeIndex]);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setMention(null);
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
         if (e.key === 'b') {
           e.preventDefault();
@@ -51,6 +179,21 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
         }
       }
       if (onKeyDown) onKeyDown(e);
+    };
+
+    const handleChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
+      if (onChange) onChange(e);
+      if (!composingRef.current) updateMentionState(e.target.value, e.target.selectionStart ?? e.target.value.length);
+    };
+
+    const handleCompositionStart = () => {
+      composingRef.current = true;
+    };
+
+    const handleCompositionEnd = (e: CompositionEvent<HTMLTextAreaElement>) => {
+      composingRef.current = false;
+      const el = e.target as HTMLTextAreaElement;
+      updateMentionState(el.value, el.selectionStart ?? el.value.length);
     };
 
     return (
@@ -98,11 +241,62 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
             <TextArea
               ref={textareaRef}
               value={value}
-              onChange={onChange}
+              onChange={handleChange}
               onKeyDown={handleKeyDown}
+              onKeyUp={(e) => {
+                handleMentionProbe();
+                if (onKeyUp) onKeyUp(e);
+              }}
+              onClick={(e) => {
+                handleMentionProbe();
+                if (onClick) onClick(e);
+              }}
+              onCompositionStart={handleCompositionStart}
+              onCompositionEnd={handleCompositionEnd}
+              onBlur={(e) => {
+                setMention(null);
+                if (onBlur) onBlur(e);
+              }}
               className="w-full"
+              {...(mentionOpen
+                ? {
+                    role: 'combobox',
+                    'aria-expanded': true,
+                    'aria-controls': listboxId,
+                    'aria-autocomplete': 'list' as const,
+                    'aria-activedescendant': `${listboxId}-${activeIndex}`,
+                  }
+                : {})}
               {...props}
             />
+            {mentionOpen && (
+              <ul
+                id={listboxId}
+                role="listbox"
+                aria-label="Mention suggestions"
+                className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-md border border-[var(--color-neutral-700)] bg-[var(--color-neutral-800)] shadow-lg"
+              >
+                {mentionCandidates.map((t, i) => (
+                  <li
+                    key={`${t.type}:${t.id}`}
+                    id={`${listboxId}-${i}`}
+                    role="option"
+                    aria-selected={i === activeIndex}
+                    className={`cf-target-44 px-3 py-2 text-sm cursor-pointer flex items-center justify-between gap-2 ${
+                      i === activeIndex ? 'bg-[var(--color-neutral-700)] text-white' : 'text-slate-300'
+                    }`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      commitMention(t);
+                    }}
+                    onMouseEnter={() => setActiveMentionIndex(i)}
+                  >
+                    <span className="truncate">{t.name}</span>
+                    <span className="text-xs text-[var(--color-neutral-400)] uppercase shrink-0">{t.type}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           {tab === 'preview' && (
             <Card data-testid="markdown-preview" className="min-h-[120px] max-h-[500px] overflow-auto">

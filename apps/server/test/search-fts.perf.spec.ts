@@ -58,6 +58,7 @@ describe('campaign search FTS performance (issue #533)', () => {
         unused,
         unused,
         unused,
+        unused,
       );
 
       await service.search(campaignId, user, 'dm', 'BenchmarkNeedle533', 50);

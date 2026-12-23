@@ -6,6 +6,7 @@ import { ProposalRecordsModule } from '../proposals/proposal-records.module';
 import { RevisionsModule } from '../revisions/revisions.module';
 import { EventsModule } from '../events/events.module';
 import { EncountersModule } from '../encounters/encounters.module';
+import { SessionMentionsModule } from './session-mentions.module';
 import { SessionsService } from './sessions.service';
 import { SessionSharesService } from './session-shares.service';
 import { SchedulingService } from './scheduling.service';
@@ -22,7 +23,16 @@ import {
 import { CampaignSeriesController, OrganizedPlayController } from './organized-play.controller';
 
 @Module({
-  imports: [AuditModule, NotificationsModule, RoleAccessModule, ProposalRecordsModule, RevisionsModule, EventsModule, EncountersModule],
+  imports: [
+    AuditModule,
+    NotificationsModule,
+    RoleAccessModule,
+    ProposalRecordsModule,
+    RevisionsModule,
+    EventsModule,
+    EncountersModule,
+    SessionMentionsModule,
+  ],
   controllers: [
     CampaignSessionsController,
     SessionsController,

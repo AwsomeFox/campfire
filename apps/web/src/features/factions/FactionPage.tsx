@@ -16,6 +16,7 @@ import { NotFoundState } from '../../components/NotFoundState';
 import { Markdown } from '../../components/Markdown';
 import { NotesRail } from '../../components/NotesRail';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
+import { SessionBacklinksCard } from '../../components/SessionBacklinksCard';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
@@ -419,6 +420,8 @@ export default function FactionPage() {
                   </div>
                 )}
               </Card>
+
+              <SessionBacklinksCard campaignId={cid} sessions={faction.referencedInSessions ?? []} />
 
               <EntityDiscussion campaignId={cid} entityType="faction" entityId={id} />
             </div>

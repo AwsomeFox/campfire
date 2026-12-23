@@ -43,6 +43,7 @@ import { buildLocationRevealPreview } from '../../components/entityRevealPreview
 import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
 import { GameIcon } from '../../components/GameIcon';
 import { EncounterBacklinksCard } from '../../components/EncounterBacklinksCard';
+import { SessionBacklinksCard } from '../../components/SessionBacklinksCard';
 import { QuestStatusBadge } from '../../components/EntitySemanticBadges';
 import { StatusMenuButton } from '../../components/StatusMenuButton';
 import { useAnnounce } from '../../components/Announcer';
@@ -830,6 +831,7 @@ export default function LocationPage() {
               )}
 
               <EncounterBacklinksCard campaignId={cid} encounters={location.linkedEncounters ?? []} />
+              <SessionBacklinksCard campaignId={cid} sessions={location.referencedInSessions ?? []} />
 
               <div className="cf-print-hide"><EntityDiscussion campaignId={cid} entityType="location" entityId={id} /></div>
             </div>

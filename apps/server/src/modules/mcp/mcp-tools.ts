@@ -152,6 +152,7 @@ import { NpcsService } from '../npcs/npcs.service';
 import { FactionsService } from '../factions/factions.service';
 import { LocationsService } from '../locations/locations.service';
 import { SessionsService, buildRecapDraft } from '../sessions/sessions.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { SessionSharesService } from '../sessions/session-shares.service';
 import { CharactersService, CHECK_REQUEST_LIST_MAX_LIMIT, type RestPartyResult } from '../characters/characters.service';
 import { NotesService } from '../notes/notes.service';
@@ -555,6 +556,9 @@ export class McpToolsService {
     // constructs this service positionally with placeholder arguments, so inserting a
     // parameter anywhere but the end would silently shift every dependency after it.
     private readonly sampleEncounter: SampleEncounterService,
+    // Issue #2218: "Referenced in sessions" backlinks for get_quest/get_npc/get_faction/
+    // get_location/get_character — same positional-constructor-test reason, appended last.
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   /**
@@ -997,7 +1001,14 @@ export class McpToolsService {
       async ({ questId }) => {
         const row = await this.quests.getRowOrThrow(questId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.quests.getWithObjectivesOrThrow(questId as number, role);
+        const quest = await this.quests.getWithObjectivesOrThrow(questId as number, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'quest',
+          questId as number,
+        );
+        return { ...quest, referencedInSessions };
       },
     );
 
@@ -1052,7 +1063,9 @@ export class McpToolsService {
     this.tool(server, 'get_npc', 'Get an NPC by id. Ids come from list_npcs or get_campaign_summary.', { npcId: Id.describe('NPC id') }, async ({ npcId }) => {
       const row = await this.npcs.getRowOrThrow(npcId as number);
       const role = await this.access.requireMember(user, row.campaignId);
-      return this.npcs.getOrThrow(npcId as number, role);
+      const npc = await this.npcs.getOrThrow(npcId as number, role);
+      const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'npc', npcId as number);
+      return { ...npc, referencedInSessions };
     });
 
     this.tool(server, 'list_npcs', 'List NPCs in a campaign.', { campaignId: CampaignIdArg }, async ({ campaignId }) => {
@@ -1068,7 +1081,14 @@ export class McpToolsService {
       async ({ factionId }) => {
         const row = await this.factions.getRowOrThrow(factionId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.factions.getWithMembersOrThrow(factionId as number, role);
+        const faction = await this.factions.getWithMembersOrThrow(factionId as number, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'faction',
+          factionId as number,
+        );
+        return { ...faction, referencedInSessions };
       },
     );
 
@@ -1085,7 +1105,14 @@ export class McpToolsService {
       async ({ locationId }) => {
         const row = await this.locations.getRowOrThrow(locationId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.locations.getOrThrow(locationId as number, role);
+        const location = await this.locations.getOrThrow(locationId as number, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'location',
+          locationId as number,
+        );
+        return { ...location, referencedInSessions };
       },
     );
 
@@ -1108,7 +1135,14 @@ export class McpToolsService {
       async ({ characterId }) => {
         const row = await this.characters.getRowOrThrow(characterId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.characters.getOrThrow(characterId as number, user, role);
+        const character = await this.characters.getOrThrow(characterId as number, user, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'character',
+          characterId as number,
+        );
+        return { ...character, referencedInSessions };
       },
     );
 

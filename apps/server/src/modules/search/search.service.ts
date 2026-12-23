@@ -30,6 +30,7 @@ import { QuestsService } from '../quests/quests.service';
 import { LocationsService } from '../locations/locations.service';
 import { CharactersService } from '../characters/characters.service';
 import { SessionsService } from '../sessions/sessions.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { NotesService } from '../notes/notes.service';
 import { TimelineService } from '../timeline/timeline.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -180,6 +181,13 @@ export class SearchService {
     private readonly storylines: StorylinesService,
     private readonly encounters: EncountersService,
     private readonly scheduling: SchedulingService,
+    // Issue #2218 review: redacts a hidden-entity @-mention out of a session recap
+    // snippet before it reaches a non-DM. Appended LAST — this service, like
+    // McpToolsService, is constructed positionally with placeholder arguments in
+    // test/unit/search-service-coverage.spec.ts and test/search-fts.perf.spec.ts, so
+    // inserting a parameter anywhere but the end would silently shift every
+    // dependency after it rather than failing loudly.
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   async search(campaignId: number, user: RequestUser, role: Role, q: string, limit = DEFAULT_LIMIT): Promise<SearchResponse> {
@@ -690,14 +698,20 @@ export class SearchService {
         inArray(sessions.id, sessionIds),
         notDeleted(sessions.deletedAt),
       ));
-      for (const s of rows) {
+      // Issue #2218 review: a session's recap is party-visible, but the DM may still
+      // have @-mentioned a hidden npc/quest/faction or an unexplored location INTO it
+      // by name (the mention picker offers the AUTHOR's — the DM's — full visibility).
+      // Scrub those mentions from the matched/snippet text before a non-DM search can
+      // surface them, exactly like SessionsService's own read paths.
+      const recaps = await this.sessionMentions.redactHiddenMentions(campaignId, role, rows.map((s) => s.recap));
+      rows.forEach((s, i) => {
         const title = s.title.trim() || `Session ${s.number}`;
         addHit({ type: 'session', id: s.id, title, fields: [
           { field: 'title', text: title },
-          { field: 'recap', text: s.recap },
+          { field: 'recap', text: recaps[i] },
           { field: 'dmSecret', text: role === 'dm' ? s.dmSecret : '' },
         ] });
-      }
+      });
     }
 
     const noteIds = ids('note');

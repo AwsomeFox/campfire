@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DbHolder, type DrizzleDb } from '../../src/db/db.module';
 import { AuditService } from '../../src/modules/audit/audit.service';
 import { SessionsService } from '../../src/modules/sessions/sessions.service';
+import { SessionMentionsService } from '../../src/modules/sessions/session-mentions.service';
 import { SchedulingService } from '../../src/modules/sessions/scheduling.service';
 import { NotificationsService } from '../../src/modules/notifications/notifications.service';
 import { RevisionsService } from '../../src/modules/revisions/revisions.service';
@@ -65,6 +66,7 @@ describe('Sessions and Scheduling Service unit coverage tests', () => {
       notifications,
       revisions,
       schedulingService,
+      new SessionMentionsService(db),
     );
 
     const [camp] = await db
