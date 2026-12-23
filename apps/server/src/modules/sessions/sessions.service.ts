@@ -198,25 +198,28 @@ export class SessionsService {
       .$dynamic();
     q = applyPage(q, page);
     const rows = await q;
-    const items: SessionListItem[] = rows.map((r) => ({
+    // Scrub hidden-entity @-mentions out of the excerpt BEFORE the dmSecret redaction
+    // that must be the literal last step of this method (issue #2218 review — the
+    // reflective dmsecret-redaction-coverage guard only trusts a return built from
+    // redactSecret(...)/redactSecrets(...) as its outermost call).
+    const excerpts = await this.sessionMentions.redactHiddenMentions(
+      campaignId,
+      role,
+      rows.map((r) => excerpt(r.recapExcerpt ?? '')),
+    );
+    const items: SessionListItem[] = rows.map((r, i) => ({
       id: r.id,
       campaignId: r.campaignId,
       number: r.number,
       title: r.title,
       playedAt: r.playedAt,
-      recapExcerpt: excerpt(r.recapExcerpt ?? ''),
+      recapExcerpt: excerpts[i],
       dmSecret: r.dmSecret,
       scheduledSessionId: r.scheduledSessionId,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     }));
-    const redacted = redactSecrets(items, role);
-    const excerpts = await this.sessionMentions.redactHiddenMentions(
-      campaignId,
-      role,
-      redacted.map((r) => r.recapExcerpt),
-    );
-    return redacted.map((r, i) => ({ ...r, recapExcerpt: excerpts[i] }));
+    return redactSecrets(items, role);
   }
 
   /**
@@ -253,29 +256,29 @@ export class SessionsService {
       .$dynamic();
     q = applyPage(q, { limit, offset });
     const rows = await q;
-    const items: SessionListItem[] = rows.map((r) => ({
+    // Scrub before redactSecrets — see listForCampaign's comment above.
+    const excerpts = await this.sessionMentions.redactHiddenMentions(
+      campaignId,
+      role,
+      rows.map((r) => excerpt(r.recapExcerpt ?? '')),
+    );
+    const items: SessionListItem[] = rows.map((r, i) => ({
       id: r.id,
       campaignId: r.campaignId,
       number: r.number,
       title: r.title,
       playedAt: r.playedAt,
-      recapExcerpt: excerpt(r.recapExcerpt ?? ''),
+      recapExcerpt: excerpts[i],
       dmSecret: r.dmSecret,
       scheduledSessionId: r.scheduledSessionId,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     }));
     const redacted = redactSecrets(items, role);
-    const excerpts = await this.sessionMentions.redactHiddenMentions(
-      campaignId,
-      role,
-      redacted.map((r) => r.recapExcerpt),
-    );
-    const scrubbed = redacted.map((r, i) => ({ ...r, recapExcerpt: excerpts[i] }));
     return {
-      items: scrubbed,
+      items: redacted,
       total,
-      hasMore: offset + scrubbed.length < total,
+      hasMore: offset + redacted.length < total,
       limit,
       offset,
     };
@@ -295,9 +298,10 @@ export class SessionsService {
       .$dynamic();
     q = applyPage(q, page);
     const rows = await q;
-    const redacted = redactSecrets(rows.map(toDomain), role);
-    const recaps = await this.sessionMentions.redactHiddenMentions(campaignId, role, redacted.map((r) => r.recap));
-    return redacted.map((r, i) => ({ ...r, recap: recaps[i] }));
+    // Scrub before redactSecrets — see listForCampaign's comment above.
+    const recaps = await this.sessionMentions.redactHiddenMentions(campaignId, role, rows.map((r) => r.recap));
+    const items = rows.map((row, i) => ({ ...toDomain(row), recap: recaps[i] }));
+    return redactSecrets(items, role);
   }
 
   /**
@@ -324,26 +328,21 @@ export class SessionsService {
       .where(and(eq(sessions.campaignId, campaignId), notDeleted(sessions.deletedAt)))
       .orderBy(desc(sessions.number));
 
-    const redactedSecrets = redactSecrets(
-      rows.map((r) => ({
-        id: r.id,
-        campaignId: r.campaignId,
-        number: r.number,
-        title: r.title,
-        recap: r.recap,
-        dmSecret: r.dmSecret,
-      })),
-      role,
-    );
     // Scrub hidden-entity mentions BEFORE matching (not just before returning) — a
     // player's search must not even confirm a hidden NPC/quest/location/faction's
-    // name exists by surfacing an otherwise-invisible hit against it (issue #2218).
-    const recapsScrubbed = await this.sessionMentions.redactHiddenMentions(
-      campaignId,
-      role,
-      redactedSecrets.map((r) => r.recap),
-    );
-    const redacted = redactedSecrets.map((r, i) => ({ ...r, recap: recapsScrubbed[i] }));
+    // name exists by surfacing an otherwise-invisible hit against it (issue #2218) —
+    // and before redactSecrets, which must be this method's literal last transform
+    // (see listForCampaign's comment above).
+    const recapsScrubbed = await this.sessionMentions.redactHiddenMentions(campaignId, role, rows.map((r) => r.recap));
+    const items = rows.map((r, i) => ({
+      id: r.id,
+      campaignId: r.campaignId,
+      number: r.number,
+      title: r.title,
+      recap: recapsScrubbed[i],
+      dmSecret: r.dmSecret,
+    }));
+    const redacted = redactSecrets(items, role);
 
     return redacted
       .filter((s) => {
@@ -371,9 +370,9 @@ export class SessionsService {
 
   async getOrThrow(id: number, role: Role): Promise<Session> {
     const row = await this.getRowOrThrow(id);
-    const session = redactSecret(toDomain(row), role);
-    const [recap] = await this.sessionMentions.redactHiddenMentions(session.campaignId, role, [session.recap]);
-    return { ...session, recap };
+    // Scrub before redactSecret — see listForCampaign's comment above.
+    const [recap] = await this.sessionMentions.redactHiddenMentions(row.campaignId, role, [row.recap]);
+    return redactSecret({ ...toDomain(row), recap }, role);
   }
 
   /**
