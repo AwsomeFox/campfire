@@ -124,6 +124,7 @@
     "sweepNothingToSweep": "Nothing to sweep — the inbox is empty.",
     "sweepFailed": "Couldn't sweep the inbox.",
     "sweepSummary": "Swept {{total}} item(s): {{proposed}} proposed, {{skipped}} skipped, {{errored}} errored.",
+    "sweepNotReached": "عناصر لم تُفحص وما زالت مفتوحة: {{remaining}}.",
     "sweepReviewProposals": "Review filed proposals",
     "sweepDismiss": "Dismiss",
     "sweepNoProvider": "No AI provider is configured for this campaign.",

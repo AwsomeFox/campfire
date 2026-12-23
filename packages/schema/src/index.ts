@@ -3196,7 +3196,7 @@ export const InboxSweepItemResult = z.object({
 });
 export type InboxSweepItemResult = z.infer<typeof InboxSweepItemResult>;
 
-/** `disabled` = no AI provider configured (campaign or server default), or AI switched off server-wide mid-sweep; `detail` says which. */
+/** `disabled` = no AI provider configured (campaign or server default), or AI switched off server-wide mid-sweep; `disabledReason` says which. */
 export const InboxSweepJobStatus = z.enum(['succeeded', 'disabled', 'running', 'failed']);
 export type InboxSweepJobStatus = z.infer<typeof InboxSweepJobStatus>;
 
@@ -3222,6 +3222,9 @@ export const InboxSweepJob = z.object({
   itemsNewlyProposed: z.number().int().nonnegative().optional(),
   itemsNewlySkipped: z.number().int().nonnegative().optional(),
   itemsNewlyErrored: z.number().int().nonnegative().optional(),
+  // Set when status is `disabled` (absent on jobs stored before it existed). The two causes have
+  // different fixes: a server admin turns AI on, or the DM configures a provider.
+  disabledReason: z.enum(['server-ai-off', 'no-provider']).optional(),
   detail: z.string(),
   createdBy: z.string(),
   createdAt: z.string(),

@@ -300,7 +300,10 @@ export class InboxSweepService implements OnModuleInit {
     const results: InboxSweepItemResult[] = [];
     // No point classifying the remaining items — end the whole run with a job-level
     // 'disabled' status, same shape as ScribeService's disabled path.
-    const stopDisabled = async (detail: string): Promise<InboxSweepResult> => {
+    const stopDisabled = async (
+      disabledReason: NonNullable<InboxSweepJob['disabledReason']>,
+      detail: string,
+    ): Promise<InboxSweepResult> => {
       const disabledJob = await this.updateJob(job.id, {
         status: 'disabled',
         itemsTotal: openItems.length,
@@ -308,11 +311,12 @@ export class InboxSweepService implements OnModuleInit {
         itemsSkipped: counts.skipped,
         itemsErrored: counts.errored,
         detail,
-        snapshot: this.buildResultSnapshot(results, counts),
+        snapshot: this.buildResultSnapshot(results, counts, disabledReason),
       });
       return {
         job: {
           ...jobToDomain(disabledJob),
+          disabledReason,
           itemsNewlyProposed: counts.newlyProposed,
           itemsNewlySkipped: counts.newlySkipped,
           itemsNewlyErrored: counts.newlyErrored,
@@ -379,14 +383,14 @@ export class InboxSweepService implements OnModuleInit {
 
         // The sweep runs in the background, so AI may have been switched off since it started.
         // Stop here: items already handled keep their outcome, the rest stay open.
-        if (!(await isAiEnabled(this.settings))) return await stopDisabled(AI_OFF_MESSAGE);
+        if (!(await isAiEnabled(this.settings))) return await stopDisabled('server-ai-off', AI_OFF_MESSAGE);
 
         let classification: InboxSweepClassification;
         try {
           classification = await this.classifier.classify({ noteId: item.id, body: item.body }, context, config);
         } catch (err) {
           if (err instanceof NoProviderConfiguredError) {
-            return await stopDisabled('no AI provider configured for this campaign');
+            return await stopDisabled('no-provider', 'no AI provider configured for this campaign');
           }
           const reason = `classification failed: ${err instanceof Error ? err.message : String(err)}`;
           if (err instanceof InvalidInboxSweepClassificationError) {
@@ -488,12 +492,17 @@ export class InboxSweepService implements OnModuleInit {
     }
   }
 
-  private buildResultSnapshot(items: InboxSweepItemResult[], counts: SweepCounts): string {
+  private buildResultSnapshot(
+    items: InboxSweepItemResult[],
+    counts: SweepCounts,
+    disabledReason?: InboxSweepJob['disabledReason'],
+  ): string {
     return JSON.stringify({
       items,
       itemsNewlyProposed: counts.newlyProposed,
       itemsNewlySkipped: counts.newlySkipped,
       itemsNewlyErrored: counts.newlyErrored,
+      disabledReason,
     });
   }
 
@@ -517,6 +526,7 @@ export class InboxSweepService implements OnModuleInit {
           itemsNewlyProposed: number;
           itemsNewlySkipped: number;
           itemsNewlyErrored: number;
+          disabledReason?: InboxSweepJob['disabledReason'];
         };
         const job = jobToDomain(jobRow as JobRow);
         return {
@@ -525,6 +535,7 @@ export class InboxSweepService implements OnModuleInit {
             itemsNewlyProposed: parsed.itemsNewlyProposed,
             itemsNewlySkipped: parsed.itemsNewlySkipped,
             itemsNewlyErrored: parsed.itemsNewlyErrored,
+            disabledReason: parsed.disabledReason,
           },
           items: parsed.items,
         };

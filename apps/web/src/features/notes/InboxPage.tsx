@@ -14,13 +14,14 @@
  * load-more appends; page-aware errors keep prior rows visible.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { InboxSweepItemResult, InboxSweepResult, Note, NoteListPage } from '@campfire/schema';
 import { NOTES_LIST_DEFAULT_LIMIT } from '@campfire/schema';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
-import { useServerAiOff } from '../../lib/query';
+import { queryKeys, useServerAiOff } from '../../lib/query';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign } from '../../app/CampaignContext';
 import { archivedWriteBlockedReason } from '../../app/campaignAccess';
@@ -119,6 +120,15 @@ export default function InboxPage() {
   const [sweepResult, setSweepResult] = useState<InboxSweepResult | null>(null);
   const [sweepItemBodies, setSweepItemBodies] = useState<Record<number, string>>({});
   const [sweepError, setSweepError] = useState<string | null>(null);
+
+  // A sweep stopped by the server-wide switch means the cached "AI is on" answer is out of
+  // date; re-read it so the sweep button stops offering a run that would be refused.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (sweepResult?.job.disabledReason === 'server-ai-off') {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.serverAiOff(sweepResult.job.campaignId) });
+    }
+  }, [sweepResult, queryClient]);
 
   const inboxUrl = useCallback(
     (resolved: boolean, cursor?: string) => {
@@ -697,16 +707,23 @@ function SweepResultCard({
 }) {
   const { t } = useTranslation();
   const { job, items } = result;
+  const aiOff = job.disabledReason === 'server-ai-off';
+  // A disabled sweep stopped partway, so itemsTotal also counts items it never looked at.
+  const handled = job.itemsProposed + job.itemsSkipped + job.itemsErrored;
+  const notReached = job.status === 'disabled' ? Math.max(0, job.itemsTotal - handled) : 0;
 
   return (
     <Card density="default" className="space-y-2.5">
       {job.status === 'disabled' && (
         <div className="cf-inset p-3 space-y-1.5 border-amber-600/40">
-          <p className="m-0 text-sm text-amber-200">{job.detail || t('notes.sweepNoProvider')}</p>
+          <p className="m-0 text-sm text-amber-200">{aiOff ? t('common.aiOffServerWide') : job.detail || t('notes.sweepNoProvider')}</p>
           <div className="flex items-center gap-3">
-            <Link to={`/c/${campaignId}/settings#ai-dm-provider`} className="text-xs text-purple-400 hover:underline">
-              {t('notes.sweepOpenAiSettings')}
-            </Link>
+            {/* The campaign's provider settings cannot turn the server-wide switch back on. */}
+            {!aiOff && (
+              <Link to={`/c/${campaignId}/settings#ai-dm-provider`} className="text-xs text-purple-400 hover:underline">
+                {t('notes.sweepOpenAiSettings')}
+              </Link>
+            )}
             <button type="button" className="text-xs text-secondary hover:text-white" onClick={onDismiss}>
               {t('notes.sweepDismiss')}
             </button>
@@ -716,11 +733,12 @@ function SweepResultCard({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <p className="m-0 text-sm">
           {t('notes.sweepSummary', {
-            total: job.itemsTotal,
+            total: job.itemsTotal - notReached,
             proposed: job.itemsProposed,
             skipped: job.itemsSkipped,
             errored: job.itemsErrored,
           })}
+          {notReached > 0 && <> {t('notes.sweepNotReached', { remaining: notReached })}</>}
         </p>
         {job.status !== 'disabled' && (
           <button type="button" className="text-xs text-secondary hover:text-white shrink-0" onClick={onDismiss}>
@@ -734,7 +752,7 @@ function SweepResultCard({
         </Link>
       )}
       {items.length === 0 ? (
-        <p className="text-xs text-secondary m-0">{t('notes.sweepNothingToSweep')}</p>
+        notReached === 0 && <p className="text-xs text-secondary m-0">{t('notes.sweepNothingToSweep')}</p>
       ) : (
         <ul className="m-0 p-0 space-y-2" style={{ listStyle: 'none' }}>
           {items.map((item) => {

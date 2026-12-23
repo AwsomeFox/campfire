@@ -194,11 +194,13 @@ describe('server-wide AI off switch covers maps, portraits and the inbox sweep (
 
     const res = await agent.post(url('inbox/sweep')).expect(201);
     expect(calls).toHaveLength(1);
-    expect(res.body.job).toMatchObject({ status: 'disabled', itemsSkipped: 1 });
+    expect(res.body.job).toMatchObject({ status: 'disabled', disabledReason: 'server-ai-off', itemsSkipped: 1 });
     expect(res.body.job.detail).toMatch(SAYS_ADMIN);
     expect((await agent.get(url('inbox')).expect(200)).body.total).toBe(openBefore - 1);
     // The finished job stays readable while AI is off.
-    expect((await agent.get(url(`inbox/sweep/${res.body.job.id}`)).expect(200)).body.items).toHaveLength(1);
+    const stored = (await agent.get(url(`inbox/sweep/${res.body.job.id}`)).expect(200)).body;
+    expect(stored.items).toHaveLength(1);
+    expect(stored.job.disabledReason).toBe('server-ai-off');
 
     // Switched back on, the next sweep picks up exactly what was left.
     duringCall = null;

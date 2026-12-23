@@ -153,6 +153,85 @@ test.describe('scribe inbox sweep control', () => {
     await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/proposals$`));
   });
 
+  for (const { disabledReason, detail, itemsSkipped, summary, settingsLink } of [
+    {
+      disabledReason: 'server-ai-off',
+      detail: 'raw server text naming PATCH /settings',
+      itemsSkipped: 1,
+      summary: 'Swept 1 item(s): 0 proposed, 1 skipped, 0 errored. 9 item(s) were not looked at and are still open.',
+      settingsLink: 0,
+    },
+    {
+      disabledReason: 'no-provider',
+      detail: 'no AI provider configured for this campaign',
+      itemsSkipped: 0,
+      summary: 'Swept 0 item(s): 0 proposed, 0 skipped, 0 errored. 10 item(s) were not looked at and are still open.',
+      settingsLink: 1,
+    },
+  ]) {
+    test(`says what a sweep stopped by ${disabledReason} left undone and who can fix it`, async ({ browser, page }) => {
+      const { campaignId } = seed();
+      const player = await browser.newContext({ storageState: stateFor('player') });
+      const submitted = await player.request.post(`/api/v1/campaigns/${campaignId}/inbox`, {
+        data: { body: `Stopped sweep ${Date.now()}` },
+      });
+      expect(submitted.ok()).toBe(true);
+      await player.close();
+
+      // AI reads as on until the sweep reports otherwise, as when an admin flips the switch mid-sweep.
+      let aiEnabled = true;
+      await page.route(`**/api/v1/campaigns/${campaignId}/ai-portraits/readiness`, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), aiEnabled } });
+      });
+      await page.route(`**/api/v1/campaigns/${campaignId}/inbox/sweep`, (route) => {
+        aiEnabled = disabledReason !== 'server-ai-off';
+        return route.fulfill({
+          status: 201,
+          json: {
+            job: {
+              id: 998,
+              campaignId,
+              status: 'disabled',
+              disabledReason,
+              itemsTotal: 10,
+              itemsProposed: 0,
+              itemsSkipped,
+              itemsErrored: 0,
+              detail,
+              createdBy: 'user:dm',
+              createdAt: new Date().toISOString(),
+            },
+            items: Array.from({ length: itemsSkipped }, () => ({
+              noteId: 1_000_000,
+              outcome: 'skipped',
+              entityType: null,
+              entityId: null,
+              proposalId: null,
+              reason: 'banter',
+            })),
+          },
+        });
+      });
+
+      await page.goto(`/c/${campaignId}/inbox`);
+      const sweepButton = page.getByRole('button', { name: 'Sweep inbox with AI' });
+      await sweepButton.click();
+
+      await expect(page.getByText(summary)).toBeVisible();
+      await expect(page.getByText(/Nothing to sweep/)).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Open AI settings' })).toHaveCount(settingsLink);
+      if (disabledReason === 'server-ai-off') {
+        await expect(page.getByText(/A server admin can turn it on/).first()).toBeVisible();
+        await expect(page.getByText(detail)).toHaveCount(0);
+        await expect(sweepButton).toBeDisabled();
+      } else {
+        await expect(page.getByText(detail)).toBeVisible();
+        await expect(sweepButton).toBeEnabled();
+      }
+    });
+  }
+
   test('is disabled with a stated reason for an archived campaign', async ({ browser, page }) => {
     const { campaignId } = seed();
     const dm = await browser.newContext({ storageState: stateFor('dm') });
