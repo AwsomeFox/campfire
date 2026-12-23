@@ -49,6 +49,8 @@ export interface AiProviderErrorOptions {
   cause?: unknown;
   /** Raw un-sanitized response body for server-side logging. */
   rawBody?: string;
+  /** A small, closed, SAFE reason bucket (issue #2215) — see {@link AiFailureReason}. */
+  reason?: AiFailureReason;
 }
 
 export class AiProviderError extends Error {
@@ -58,6 +60,7 @@ export class AiProviderError extends Error {
   readonly provider?: string;
   readonly retryAfterMs?: number;
   readonly rawBody?: string;
+  readonly reason?: AiFailureReason;
 
   constructor(kind: AiErrorKind, message: string, opts: AiProviderErrorOptions = {}) {
     super(message, opts.cause !== undefined ? { cause: opts.cause } : undefined);
@@ -68,6 +71,7 @@ export class AiProviderError extends Error {
     this.provider = opts.provider;
     this.retryAfterMs = opts.retryAfterMs;
     this.rawBody = opts.rawBody;
+    this.reason = opts.reason;
   }
 }
 
@@ -103,6 +107,128 @@ export function parseRetryAfterMs(header: string | null): number | undefined {
   const date = Date.parse(header);
   if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
   return undefined;
+}
+
+/**
+ * Issue #2215: a small, CLOSED set of specific-but-safe reasons for a provider HTTP failure.
+ * Distinct from `AiErrorKind` — `kind` drives retry policy; `reason` is additive, human-facing
+ * context parsed from a known vendor error shape. Every value here has exactly one fixed,
+ * Campfire-authored sentence (see {@link REASON_DETAIL}); nothing provider-supplied is ever
+ * surfaced through it, so it stays safe for a custom `baseUrl` that can return anything.
+ */
+export type AiFailureReason = 'out_of_credits' | 'account_restricted' | 'rate_limited' | 'model_unavailable';
+
+interface ReasonDetail {
+  /** Fixed, Campfire-authored sentence — never provider-supplied text. */
+  sentence: string;
+  /** Overrides the kind-default retryability for this specific, recognized failure. */
+  retryable: boolean;
+}
+
+const REASON_DETAIL: Record<AiFailureReason, ReasonDetail> = {
+  out_of_credits: {
+    sentence: 'The provider account has no remaining credits or quota for this API key.',
+    retryable: false, // Adding credits is the only fix — retrying cannot help (#2215).
+  },
+  account_restricted: {
+    sentence: 'The provider account or project has reached a configured spend or usage limit.',
+    retryable: false,
+  },
+  model_unavailable: {
+    sentence: 'The requested model is not available to this API key.',
+    retryable: false,
+  },
+  rate_limited: {
+    sentence: 'The provider is rate-limiting this API key; this is usually temporary.',
+    retryable: true,
+  },
+};
+
+/**
+ * Parse a KNOWN, DOCUMENTED structured error shape — OpenAI, Anthropic, and Gemini, checked
+ * against each vendor's current error-code docs as of 2026-12 (issue #2215) — into one of the
+ * reasons above. Returns `undefined` for anything that doesn't match one of these shapes,
+ * including a custom `baseUrl`'s own JSON: this function only ever returns a FIXED sentence
+ * from {@link REASON_DETAIL}, never a provider-supplied string, so an unrecognized body is
+ * simply left with the generic `AI provider returned HTTP <status> <text>` message rather than
+ * guessed at.
+ *
+ * Shapes recognized (field VALUES are read only to pick a bucket; values are never echoed):
+ *  - OpenAI: `{ error: { type, code, message } }` — `code: 'insufficient_quota'` /
+ *    `'credit_balance_exhausted'` (out_of_credits); `'organization_spend_limit_exceeded'` /
+ *    `'project_spend_limit_exceeded'` / `'api_key_spend_limit_exceeded'` /
+ *    `'organization_usage_limit_exceeded'` (account_restricted); `'model_not_found'`
+ *    (model_unavailable); `'rate_limit_exceeded'` / `'slow_down'` (rate_limited).
+ *  - Anthropic: `{ type: 'error', error: { type, message, details: { error_code } } }` —
+ *    `details.error_code === 'enforced_spend_limit_reached'` (account_restricted);
+ *    `type === 'rate_limit_error'` otherwise (rate_limited); the low-balance case is reported
+ *    as a 400 `invalid_request_error` whose message states the balance is too low
+ *    (out_of_credits).
+ *  - Gemini: `{ error: { code, message, status } }` — `status === 'RESOURCE_EXHAUSTED'`, split
+ *    into out_of_credits (message references billing/plan) vs rate_limited (anything else).
+ */
+export function describeProviderFailure(status: number, bodyText: string): { reason: AiFailureReason; sentence: string; retryable: boolean } | undefined {
+  if (!bodyText) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined;
+  const root = parsed as Record<string, unknown>;
+  const errorObj = isRecord(root.error) ? root.error : undefined;
+  if (!errorObj) return undefined;
+
+  const reason = classifyOpenAiLike(status, errorObj) ?? classifyGemini(errorObj);
+  if (!reason) return undefined;
+  return { reason, ...REASON_DETAIL[reason] };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** OpenAI's `error.code`/`error.type` shape, plus Anthropic's `error.type`/`error.details`. */
+function classifyOpenAiLike(status: number, errorObj: Record<string, unknown>): AiFailureReason | undefined {
+  const code = typeof errorObj.code === 'string' ? errorObj.code : undefined;
+  const type = typeof errorObj.type === 'string' ? errorObj.type : undefined;
+  const details = isRecord(errorObj.details) ? errorObj.details : undefined;
+  const errorCode = typeof details?.error_code === 'string' ? details.error_code : undefined;
+  const message = typeof errorObj.message === 'string' ? errorObj.message.toLowerCase() : '';
+
+  if (code === 'insufficient_quota' || code === 'credit_balance_exhausted' || type === 'insufficient_quota') {
+    return 'out_of_credits';
+  }
+  if (
+    code === 'organization_spend_limit_exceeded' ||
+    code === 'project_spend_limit_exceeded' ||
+    code === 'api_key_spend_limit_exceeded' ||
+    code === 'organization_usage_limit_exceeded' ||
+    errorCode === 'enforced_spend_limit_reached'
+  ) {
+    return 'account_restricted';
+  }
+  if (code === 'model_not_found') return 'model_unavailable';
+  // Anthropic's low-balance case: a 400 invalid_request_error with a specific, documented message.
+  if (status === 400 && type === 'invalid_request_error' && message.includes('credit balance is too low')) {
+    return 'out_of_credits';
+  }
+  if (status === 429 && (code === 'rate_limit_exceeded' || code === 'slow_down' || type === 'rate_limit_error')) {
+    return 'rate_limited';
+  }
+  return undefined;
+}
+
+/** Gemini's `{ error: { code, message, status } }` shape — `status` is a gRPC-style string. */
+function classifyGemini(errorObj: Record<string, unknown>): AiFailureReason | undefined {
+  const gStatus = typeof errorObj.status === 'string' ? errorObj.status : undefined;
+  if (gStatus !== 'RESOURCE_EXHAUSTED') return undefined;
+  const message = typeof errorObj.message === 'string' ? errorObj.message.toLowerCase() : '';
+  if (message.includes('plan and billing') || message.includes('exceeded your current quota')) {
+    return 'out_of_credits';
+  }
+  return 'rate_limited';
 }
 
 /** Map HTTP status code to standard human-readable description for sanitized client error messages. */
