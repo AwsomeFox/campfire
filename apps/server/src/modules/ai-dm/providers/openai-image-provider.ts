@@ -18,10 +18,16 @@
  *     with `400 Unknown parameter: 'response_format'` by every current GPT-Image model, which
  *     always return base64 regardless. This adapter sends it only when the model name still
  *     looks like a `dall-e-*` id (e.g. an Azure/gateway deployment that has not migrated).
- *   - `size` must be one of a fixed enum for most models (`"auto"`, `"1024x1024"`,
- *     `"1536x1024"`, `"1024x1536"`, `"1792x1024"`, `"1024x1792"`, `"512x512"`, `"256x256"`).
- *     An arbitrary `WIDTHxHEIGHT` (e.g. from a caller-chosen portrait size) is snapped to the
- *     closest of these rather than sent verbatim, which would 400 on most models.
+ *   - `size` is NOT simply a fixed enum for the current GPT-Image (Sunburst/Flare) models: they
+ *     also accept an arbitrary custom `WIDTHxHEIGHT` subject to real constraints — both edges
+ *     multiples of 16 and at most 3840px, aspect ratio between 1:3 and 3:1, and 655,360 to
+ *     8,294,400 total pixels. `"256x256"` (65,536px) and `"512x512"` (262,144px) are each BELOW
+ *     that 655,360px floor and are not documented as accepted by a current GPT-Image model —
+ *     they appear only in the API's overall `size` enum, shared with the retired DALL-E family,
+ *     which did accept them natively. Rather than compute an arbitrary custom size, this
+ *     adapter snaps an arbitrary requested width/height to the closest of a small set of FIXED
+ *     points that are safely within those bounds for a current GPT-Image model — `256x256` and
+ *     `512x512` are offered only when the model id still looks like a retired `dall-e-*` id.
  *   - The response's own `size` (and `model`) fields are the SOURCE OF TRUTH for what was
  *     actually rendered — they are echoed back into the result rather than assuming the
  *     provider honored the request exactly, so stored provenance/metadata stays honest.
@@ -75,16 +81,47 @@ const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
  */
 export const DEFAULT_OPENAI_IMAGE_MODEL = 'gpt-image-2.5-flare';
 
-/** Fixed `size` values most OpenAI image models accept (issue #2217) — see module comment. */
-const SUPPORTED_IMAGE_SIZES: ReadonlyArray<{ width: number; height: number; label: string }> = [
+interface SizeCandidate {
+  width: number;
+  height: number;
+  label: string;
+}
+
+/**
+ * Fixed `size` points safe to send to a CURRENT GPT-Image model (issue #2217): each is a
+ * multiple of 16 on both edges and within the documented 655,360–8,294,400 total-pixel range
+ * for Sunburst/Flare's custom-size rule, so none of these risks the 400 that `256x256`/
+ * `512x512` would (see module comment). `1792x1024`/`1024x1792` are historically DALL-E-3
+ * sizes but independently satisfy the same current constraints, so they stay available too.
+ */
+const GPT_IMAGE_SIZES: ReadonlyArray<SizeCandidate> = [
   { width: 1024, height: 1024, label: '1024x1024' },
   { width: 1536, height: 1024, label: '1536x1024' },
   { width: 1024, height: 1536, label: '1024x1536' },
   { width: 1792, height: 1024, label: '1792x1024' },
   { width: 1024, height: 1792, label: '1024x1792' },
+];
+
+/**
+ * Additional sizes ONLY the retired DALL-E family is documented as accepting (issue #2217) —
+ * each is below the 655,360px floor that governs a current GPT-Image model's custom sizes, so
+ * these are offered solely when the model id still looks like a legacy `dall-e-*` id (e.g. an
+ * un-migrated Azure/gateway deployment), never to a current GPT-Image model.
+ */
+const LEGACY_DALLE_ONLY_SIZES: ReadonlyArray<SizeCandidate> = [
   { width: 512, height: 512, label: '512x512' },
   { width: 256, height: 256, label: '256x256' },
 ];
+
+/** True when `model` still looks like one of the retired DALL-E ids (issue #2217). */
+function isLegacyDalleModel(model: string): boolean {
+  return /^dall-e-/i.test(model);
+}
+
+/** The size candidates it is safe to snap to for the given model id (issue #2217). */
+function sizeCandidatesFor(model: string): ReadonlyArray<SizeCandidate> {
+  return isLegacyDalleModel(model) ? [...GPT_IMAGE_SIZES, ...LEGACY_DALLE_ONLY_SIZES] : GPT_IMAGE_SIZES;
+}
 
 /** Treat aspect-ratio differences within this log-distance as equal (floating-point tie). */
 const RATIO_TIE_EPSILON = 1e-9;
@@ -94,15 +131,19 @@ const RATIO_TIE_EPSILON = 1e-9;
  * (issue #2217) — sending e.g. `"800x600"` verbatim 400s on most models. Aspect-ratio match is
  * the PRIMARY criterion (a wrong orientation distorts the image far more than a size that's
  * merely larger or smaller than asked), with total area as a tie-breaker only — chiefly among
- * the three square sizes (1024/512/256), which always tie on ratio with each other.
+ * whichever square candidates are available for `model` (see {@link sizeCandidatesFor}).
  */
-function nearestSupportedSize(width: number, height: number): string {
+function nearestSupportedSize(width: number, height: number, model: string): string {
+  const candidates = sizeCandidatesFor(model);
+  const exact = candidates.find((c) => c.width === width && c.height === height);
+  if (exact) return exact.label;
+
   const targetLogRatio = Math.log(width / height);
   const targetArea = width * height;
-  let best = SUPPORTED_IMAGE_SIZES[0];
+  let best = candidates[0];
   let bestRatioDiff = Infinity;
   let bestAreaDiff = Infinity;
-  for (const candidate of SUPPORTED_IMAGE_SIZES) {
+  for (const candidate of candidates) {
     const ratioDiff = Math.abs(Math.log(candidate.width / candidate.height) - targetLogRatio);
     const areaDiff = Math.abs(candidate.width * candidate.height - targetArea);
     const strictlyBetterRatio = ratioDiff < bestRatioDiff - RATIO_TIE_EPSILON;
@@ -161,13 +202,13 @@ export class OpenAiImageProvider implements AiImageProvider {
       model,
       prompt: req.prompt,
       n: Math.max(1, req.n),
-      size: nearestSupportedSize(req.width, req.height),
+      size: nearestSupportedSize(req.width, req.height, model),
     };
     // `response_format` is rejected (`400 Unknown parameter`) by every current GPT-Image model,
     // which always return base64. Only the retired DALL-E family understood it, so send it
     // solely when the model id still looks like one of those (e.g. an un-migrated Azure
     // deployment) — issue #2217.
-    if (/^dall-e-/i.test(model)) {
+    if (isLegacyDalleModel(model)) {
       body.response_format = 'b64_json';
     }
     const json = await postAndReadJson<OpenAiImageResponse>(this.fetchImpl, this.url('/images/generations'), this.authHeaders(), body, {

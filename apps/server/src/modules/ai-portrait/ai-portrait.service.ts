@@ -165,9 +165,13 @@ export class AiPortraitService {
       const allowed = await this.providerConfig.getServerAllowedModels();
       const effectiveModel = this.effectiveImageModel(request);
       if (allowed.length > 0 && effectiveModel && !allowed.includes(effectiveModel)) {
+        // Issue #2217 review: name this as the IMAGE-generation model explicitly — an admin's
+        // allowlist commonly lists only chat models, so this id being absent is not evidence of
+        // misconfiguration and should not be mistaken for the campaign's chat model.
         warnings.push(
-          `Model '${effectiveModel}' is not in the server admin's allowlist (${allowed.join(', ')}). ` +
-          'Generation will be rejected unless an allowed model is configured or selected.',
+          `Image-generation model '${effectiveModel}' is not in the server admin's allowlist (${allowed.join(', ')}). ` +
+          `This is never the same as a configured chat model. Generation will be rejected unless '${effectiveModel}' ` +
+          'is added to the allowlist, or an imageModel override is passed.',
         );
       }
     }
@@ -819,8 +823,15 @@ export class AiPortraitService {
   private async assertModelAllowed(model: string): Promise<void> {
     const allowed = await this.providerConfig.getServerAllowedModels();
     if (allowed.length > 0 && !allowed.includes(model)) {
+      // Issue #2217 review: an admin's allowlist commonly lists only chat/completion models
+      // (the models they actually typed into provider config), so this IMAGE model — which is
+      // never the configured chat model — is routinely absent from it on a fresh server. Name
+      // it explicitly as the image-generation model so the admin knows which id to add, rather
+      // than assuming their chat allowlist was misconfigured.
       throw new BadRequestException(
-        `Model '${model}' is not in the server admin's allowlist (${allowed.join(', ')}).`,
+        `Image-generation model '${model}' is not in the server admin's allowlist (${allowed.join(', ')}). ` +
+        'This is the model portrait/map image generation uses — it is never the same as a configured chat model. ' +
+        `Ask the server admin to add '${model}' to the allowlist, or pass an explicit imageModel override.`,
       );
     }
   }
