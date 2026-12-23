@@ -1,3 +1,4 @@
+import type { CampaignAllowance } from '@campfire/schema';
 import { expect, test } from '@playwright/test';
 
 const ADMIN = {
@@ -215,6 +216,25 @@ test('successful setup exits safely when the auth-status cache refresh fails', a
   });
   await page.route('**/api/v1/campaigns', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  // The hub also asks for this. This browser holds no real session, so an unmocked call gets a
+  // 401 from the server and the app signs the user out before the heading can be asserted.
+  await page.route('**/api/v1/campaigns/allowance', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        policy: 'everyone',
+        canCreate: true,
+        reason: 'ok',
+        activePerUser: { used: 0, max: null },
+        totalPerUser: { used: 0, max: null },
+        activeServerWide: null,
+        totalServerWide: null,
+        defaultStorageQuotaBytes: null,
+        hasPendingRequest: false,
+      } satisfies CampaignAllowance),
+    });
   });
   await page.route('**/api/v1/notifications**', async (route) => {
     if (route.request().url().includes('unread-count')) {

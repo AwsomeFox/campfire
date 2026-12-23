@@ -44,12 +44,14 @@ async function signIn(page: Page, who: keyof typeof CREDS) {
   await page.waitForURL((url) => !url.pathname.startsWith('/login'));
 }
 
+// The app-root announcer specifically: pages such as the encounter list render live regions of
+// their own, so matching on the class and aria-live finds two elements once they load.
 function politeRegion(page: Page) {
-  return page.locator('div.sr-only[aria-live="polite"]');
+  return page.getByTestId('app-announcer-polite');
 }
 
 function assertiveRegion(page: Page) {
-  return page.locator('div.sr-only[aria-live="assertive"]');
+  return page.getByTestId('app-announcer-assertive');
 }
 
 async function seedEncounterAnnouncement(page: Page) {
