@@ -10622,9 +10622,10 @@ export class EncountersService {
     }
 
     const rollRes = rollDice(formula);
-    const naturalRoll = rollRes.rolls.length > 0 ? rollRes.rolls[0] : null;
-    const isNat20 = isToHit && (naturalRoll === 20 || rollRes.rolls.includes(20));
-    const isNat1 = isToHit && (naturalRoll === 1 || (rollRes.rolls.length === 1 && naturalRoll === 1));
+    // Only the KEPT die decides a crit or fumble, never the one advantage/disadvantage dropped.
+    const naturalRoll = rollRes.kept?.[0] ?? rollRes.rolls[0] ?? null;
+    const isNat20 = isToHit && naturalRoll === 20;
+    const isNat1 = isToHit && naturalRoll === 1;
 
     const breakdown = `${formula} (${rollRes.rolls.join(', ')}) = ${rollRes.total}`;
     const detail = isToHit
@@ -10642,7 +10643,8 @@ export class EncountersService {
         total: rollRes.total,
         label: diceLabel,
         actor: diceActor,
-        natural20: isNat20 ? 1 : 0,
+        // The natural d20 FACE (schema: 1-20), not a flag: a crit used to log as "nat 1".
+        ...(isToHit && naturalRoll !== null ? { natural20: naturalRoll } : {}),
         encounterId,
         ...(combatantRow ? { combatantId: combatantRow.id } : {}),
         ...(combatantRow?.characterId != null ? { characterId: combatantRow.characterId } : {}),

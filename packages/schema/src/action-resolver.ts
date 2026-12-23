@@ -168,7 +168,9 @@ export interface AttackRollResult {
 export function defaultAttackRoll(adapter: ResolverAdapter, input: AttackRollInput): AttackRollResult {
   const expr = input.rollMode === 'advantage' ? '2d20kh1' : input.rollMode === 'disadvantage' ? '2d20kl1' : '1d20';
   const r = input.roll(expr);
-  const naturalRoll = r.rolls[0] ?? r.total;
+  // No modifier in `expr`, so the total IS the kept face. `rolls` lists every die in roll
+  // order, dropped one included, so `rolls[0]` would ignore advantage/disadvantage.
+  const naturalRoll = r.total;
   const total = naturalRoll + input.modifier;
   const outcome = classifyAttackOutcome(adapter, total, naturalRoll, input.targetAc);
   return { total, naturalRoll, outcome };

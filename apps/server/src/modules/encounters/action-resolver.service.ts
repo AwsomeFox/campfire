@@ -1147,8 +1147,8 @@ export class ActionResolverService {
     let expr = '1d20';
     if (rollMode === 'advantage') expr = '2d20kh1';
     else if (rollMode === 'disadvantage') expr = '2d20kl1';
-    const r = roll(expr);
-    return r.rolls[0] ?? r.total;
+    // The total of a bare d20 roll is the kept face; `rolls` still includes the dropped die.
+    return roll(expr).total;
   }
 
   private buildResolution(spec: ActionSpec, name: string, actor: typeof combatants.$inferSelect, targets: ResolvedTarget[]): ActionResolution {

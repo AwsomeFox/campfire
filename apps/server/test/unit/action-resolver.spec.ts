@@ -174,6 +174,24 @@ describe('resolveAttackForAdapter / defaultAttackRoll — issue #1598', () => {
     expect(resolveAttackForAdapter(Dnd5eAdapter, { modifier: 6, targetAc: 15, roll })).toEqual(result);
   });
 
+  it.each([
+    // The real roller lists every die in roll order and reports the kept one as the total.
+    { rollMode: 'advantage', expr: '2d20kh1', rolls: [3, 17], kept: 17, outcome: 'hit' },
+    { rollMode: 'advantage', expr: '2d20kh1', rolls: [1, 20], kept: 20, outcome: 'crit' },
+    { rollMode: 'disadvantage', expr: '2d20kl1', rolls: [17, 3], kept: 3, outcome: 'miss' },
+    { rollMode: 'disadvantage', expr: '2d20kl1', rolls: [20, 12], kept: 12, outcome: 'hit' },
+  ] as const)('5e $rollMode on $rolls uses the kept die ($kept), not the first', ({ rollMode, expr, rolls, kept, outcome }) => {
+    const roll: ActionRollFn = (asked) => {
+      expect(asked).toBe(expr);
+      return { total: kept, rolls: [...rolls] };
+    };
+    expect(defaultAttackRoll(Dnd5eAdapter, { modifier: 3, targetAc: 15, rollMode, roll })).toEqual({
+      total: kept + 3,
+      naturalRoll: kept,
+      outcome,
+    });
+  });
+
   it('OSR descending AC: the OLD ascending-AC bug misclassified nearly every roll as a hit against strong armour', () => {
     // A very heavily armoured target (descending AC -5 — better than plate) against an
     // unskilled attacker (modifier 0). Neither roll is 1 or 20, so neither of osrAttackHits'

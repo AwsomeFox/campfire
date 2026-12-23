@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
@@ -626,5 +627,77 @@ describe('action resolver (#2115): a forced crit is refused where the system has
       .send({ actorCombatantId: fiveActor, spec: attackSpec, targetIds: [fiveTarget], rollMode: 'crit' });
     expect(res.status).toBe(200);
     expect(res.body.resolution.targets[0].outcome).toBe('crit');
+  });
+});
+
+/**
+ * Advantage/disadvantage must use the KEPT die. The roller reports every die in roll order, so
+ * reading the first one silently turned both modes into a plain d20.
+ */
+describe('action resolver: advantage and disadvantage use the kept die', () => {
+  let ctx: TestAppContext;
+  let encounterId: number;
+  let actorId: number;
+  let targetId: number;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    const server = ctx.app.getHttpServer();
+    const campaignId: number = (await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Kept Die' })).body.id;
+    const charRes = await request(server)
+      .post(`/api/v1/campaigns/${campaignId}/characters`)
+      .set(dm)
+      .send({ name: 'Defender', stats: { DEX: 10 }, ac: 15, hpCurrent: 40, hpMax: 40, ownerUserId: 'dev:p-1' });
+    const encRes = await request(server).post(`/api/v1/campaigns/${campaignId}/encounters`).set(dm).send({ name: 'Fight', hidden: false });
+    encounterId = encRes.body.id;
+    targetId = encRes.body.combatants.find((c: { characterId: number | null }) => c.characterId === charRes.body.id).id;
+    actorId = (await request(server).post(`/api/v1/encounters/${encounterId}/combatants`).set(dm).send({ kind: 'monster', name: 'Attacker', hpMax: 20 })).body.id;
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+  afterAll(() => closeTestApp(ctx));
+
+  /** Queue the next d20 faces; anything after them rolls normally. */
+  function nextDice(...faces: number[]): void {
+    const spy = jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock;
+    for (const face of faces) spy.mockImplementationOnce(() => face);
+  }
+
+  const outcomes = { hit: { damage: [{ flat: 1, type: 'slashing' }] }, failure: { damage: [{ flat: 1, type: 'fire' }] }, success: { halfDamage: true } };
+  const common = { cost: { slot: 'action', count: 1 }, targets: { count: 1, allow: 'any' }, outcomes };
+  const specs = {
+    attack: { mode: 'attack', attack: { bonus: '+0', ability: '' }, ...common },
+    save: { mode: 'save', save: { ability: 'DEX', dc: { kind: 'fixed', dc: 15 } }, ...common },
+  };
+
+  it.each([
+    ['attack', 'advantage', [3, 17], 17],
+    ['attack', 'disadvantage', [17, 3], 3],
+    ['save', 'advantage', [3, 17], 17],
+    ['save', 'disadvantage', [17, 3], 3],
+  ] as const)('%s with %s on %j uses %i', async (kind, rollMode, faces, kept) => {
+    nextDice(...faces);
+    const res = await request(ctx.app.getHttpServer())
+      .post(`/api/v1/encounters/${encounterId}/actions/resolve`)
+      .set(dm)
+      .send({ actorCombatantId: actorId, spec: specs[kind], targetIds: [targetId], rollMode });
+    expect(res.status).toBe(200);
+    expect(res.body.resolution.targets[0].naturalRoll).toBe(kept);
+  });
+
+  it.each([
+    ['disadvantage', [20, 4], 4, false, false],
+    ['disadvantage', [1, 9], 1, false, true],
+    ['advantage', [1, 9], 9, false, false],
+    ['advantage', [4, 20], 20, true, false],
+  ] as const)('quick to-hit roll with %s on %j: natural %i, crit %s, fumble %s', async (mode, faces, kept, isNat20, isNat1) => {
+    nextDice(...faces);
+    const res = await request(ctx.app.getHttpServer())
+      .post(`/api/v1/encounters/${encounterId}/quick-roll`)
+      .set(dm)
+      .send({ combatantId: actorId, actionName: 'Claw', kind: 'to-hit', expr: '+5', mode });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ isNat20, isNat1 });
+    expect(res.body.roll).toMatchObject({ total: kept + 5, natural20: kept });
   });
 });
