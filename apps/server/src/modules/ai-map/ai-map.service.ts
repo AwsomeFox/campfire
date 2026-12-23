@@ -486,7 +486,10 @@ export class AiMapService {
     const image: AiImageProvider = createAiImageProvider(config, request.imageModel);
     const dims = this.dimensionsFor(request);
     const result = await image.generateImage(
-      { prompt: job.prompt, n: request.count, width: dims.width, height: dims.height, model: request.imageModel ?? config.model },
+      // Issue #2217: never fall back to `config.model` here — it is the campaign's CHAT model
+      // and is almost never a valid image model. Omitting `model` lets the image provider use
+      // its own image-specific default (see createAiImageProvider / DEFAULT_OPENAI_IMAGE_MODEL).
+      { prompt: job.prompt, n: request.count, width: dims.width, height: dims.height, model: request.imageModel },
       { signal: record.abort.signal, timeoutMs: IMAGE_TIMEOUT_MS },
     );
     const previews: AiMapPreview[] = result.images.map((img, i) => {
@@ -521,6 +524,11 @@ export class AiMapService {
     job.previews = previews;
     job.cost = { imageCount: previews.length, tokensUsed: result.usage.tokensUsed, estimatedUsd: job.cost.estimatedUsd };
     job.dimensions = dims;
+    // Issue #2217: the job's `model` was stamped at creation before the provider was called
+    // (the campaign's chat model, in `generateWithProcedural`'s case, correctly describes the
+    // text model that informed the blueprint — but for image-provider it was only ever a guess).
+    // Overwrite it with what the provider actually used so the audit log below stays honest.
+    job.model = result.model;
     if (previews.length === 0) throw new AiProviderError('invalid_request', 'image provider returned no previews');
   }
 

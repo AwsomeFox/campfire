@@ -43,7 +43,7 @@ export type { AiProviderConfig, AiProviderParams } from './factory';
 
 export { providerCapabilities, supportsImageGeneration, providerRequiresApiKey } from './capabilities';
 
-export { OpenAiImageProvider } from './openai-image-provider';
+export { OpenAiImageProvider, DEFAULT_OPENAI_IMAGE_MODEL } from './openai-image-provider';
 export type { OpenAiImageProviderOptions } from './openai-image-provider';
 
 export { MockImageProvider } from './mock-image-provider';
