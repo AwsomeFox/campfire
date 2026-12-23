@@ -6,8 +6,10 @@ import {
   setAiPortraitRateLimitMsForTests,
 } from '../../src/modules/ai-portrait/ai-portrait.service';
 import type { AiProviderConfig } from '../../src/modules/ai-dm/providers';
+import { DEFAULT_OPENAI_IMAGE_MODEL } from '../../src/modules/ai-dm/providers/openai-image-provider';
 import type { FetchLike, FetchResponse } from '../../src/modules/ai-dm/providers/http';
 import type { RequestUser } from '../../src/common/user.types';
+import { aiSwitchSettings } from './ai-switch-settings';
 import type { AttachmentsService } from '../../src/modules/attachments/attachments.service';
 import type { CharactersService } from '../../src/modules/characters/characters.service';
 import type { NpcsService } from '../../src/modules/npcs/npcs.service';
@@ -59,7 +61,7 @@ function failingFetch(): FetchLike {
  * renamed/added dependency method fails to compile rather than silently passing an incomplete fake.
  * The unavoidable concrete-service cast happens only at the constructor boundary.
  */
-function makeService(config: AiProviderConfig | null) {
+function makeService(config: AiProviderConfig | null, allowedModels: string[] = []) {
   const created: Array<{ campaignId: number; kind: string; mime: string; auditDetail?: string }> = [];
   const removed: number[] = [];
   const hiddenSet: Array<{ id: number; hidden: boolean }> = [];
@@ -104,7 +106,7 @@ function makeService(config: AiProviderConfig | null) {
   // getServerAllowedModels (model allowlist revalidation), so the double supplies both.
   const providerConfig: Pick<AiProviderConfigService, 'resolveEffectiveConfig' | 'getServerAllowedModels'> = {
     resolveEffectiveConfig: async () => config,
-    getServerAllowedModels: async () => [],
+    getServerAllowedModels: async () => allowedModels,
   };
   const service = new AiPortraitService(
     providerConfig as never,
@@ -114,6 +116,7 @@ function makeService(config: AiProviderConfig | null) {
     factions as unknown as FactionsService,
     locations as unknown as LocationsService,
     audit as unknown as AuditService,
+    aiSwitchSettings(),
   );
   return { service, created, removed, hiddenSet, characterUpdates, npcUpdates };
 }
@@ -228,10 +231,13 @@ describe('AiPortraitService routing (#1321)', () => {
     ).rejects.toThrow(/different caller/i);
   });
 
-  it('revalidates the configured model against the admin allowlist even without an imageModel override', async () => {
-    // Review feedback: when the normal UI omits imageModel, the provider is called with config.model.
-    // An admin who tightens allowedModels after configuration must block that path too.
-    const config = openAiImageConfig(imageFetch()); // config.model = 'gpt-image-1'
+  it('revalidates the EFFECTIVE image model against the admin allowlist even without an imageModel override (#2217)', async () => {
+    // Review feedback (#1321) + issue #2217: when the normal UI omits imageModel, the provider
+    // is called with DEFAULT_OPENAI_IMAGE_MODEL — NEVER config.model (the campaign's chat model,
+    // 'gpt-image-1' here is just an arbitrary placeholder chat-model id). An admin who tightens
+    // allowedModels after configuration must block that path too, and the allowlist must be
+    // checked against the model that will ACTUALLY be sent, not the unrelated chat model.
+    const config = openAiImageConfig(imageFetch()); // config.model = 'gpt-image-1' (a chat model, irrelevant here)
     const created: Array<{ kind: string }> = [];
     const attachments: Pick<AttachmentsService, 'createGenerated' | 'versionToken' | 'remove' | 'setHidden'> = {
       createGenerated: async (_c: number, kind: string) => { created.push({ kind }); return { id: 1, kind, hidden: false, updatedAt: '' } as never; },
@@ -249,7 +255,7 @@ describe('AiPortraitService routing (#1321)', () => {
       update: async () => ({} as never),
     };
     const audit: Pick<AuditService, 'log'> = { log: async () => undefined };
-    // Allowlist does NOT include config.model ('gpt-image-1') — so generation must be rejected.
+    // Allowlist does NOT include DEFAULT_OPENAI_IMAGE_MODEL (nor config.model) — rejected.
     const providerConfig: Pick<AiProviderConfigService, 'resolveEffectiveConfig' | 'getServerAllowedModels'> = {
       resolveEffectiveConfig: async () => config,
       getServerAllowedModels: async () => ['dall-e-3', 'some-other-model'],
@@ -262,13 +268,27 @@ describe('AiPortraitService routing (#1321)', () => {
       {} as unknown as FactionsService,
       {} as unknown as LocationsService,
       audit as unknown as AuditService,
+      aiSwitchSettings(),
     );
-    // No imageModel override — config.model is used and must be rejected by the allowlist.
+    // No imageModel override — the image-specific default is used and must be rejected by the
+    // allowlist (config.model, 'gpt-image-1', is NOT in play and is absent from this allowlist too,
+    // so this alone wouldn't distinguish the old buggy behavior from the fix — the next assertion does).
     await expect(
       service.createJob(nextCampaign(), { prompt: 'a knight', count: 1 } as never, USER, 'dm'),
     ).rejects.toThrow(/not in the server admin's allowlist/i);
     // Nothing was generated.
     expect(created).toHaveLength(0);
+  });
+
+  it('proceeds when the allowlist permits DEFAULT_OPENAI_IMAGE_MODEL even though it excludes config.model (#2217)', async () => {
+    // The decisive case: config.model ('gpt-image-1', a chat model) is NOT allowed, but the
+    // actual image default IS — generation must succeed, proving the allowlist check (and the
+    // real provider call) key off the image model, never the chat model.
+    const config = openAiImageConfig(imageFetch());
+    const { service } = makeService(config, [DEFAULT_OPENAI_IMAGE_MODEL]);
+    const job = await service.createJob(nextCampaign(), { prompt: 'a knight', count: 1 } as never, USER, 'dm');
+    expect(job.status).toBe('succeeded');
+    expect(job.model).toBe(DEFAULT_OPENAI_IMAGE_MODEL);
   });
 
   it('reserves generation admission synchronously before the first await', async () => {
@@ -307,6 +327,41 @@ describe('AiPortraitService routing (#1321)', () => {
     // and the latest jobs are still accessible.
     const lastJob = service.getJob(jobIds[jobIds.length - 1], campaignId, USER);
     expect(['succeeded', 'cancelled']).toContain(lastJob.status);
+  });
+});
+
+describe('AiPortraitService and the server-wide AI off switch', () => {
+  it('fails an admitted job without calling the provider when AI is switched off before the call', async () => {
+    const aiSwitch = { on: true };
+    let calls = 0;
+    const inner = imageFetch();
+    const config = openAiImageConfig((url, init) => {
+      calls += 1;
+      return inner(url, init);
+    });
+    // The provider lookup sits between admission and the call: flip the switch there.
+    const providerConfig: Pick<AiProviderConfigService, 'resolveEffectiveConfig' | 'getServerAllowedModels'> = {
+      resolveEffectiveConfig: async () => {
+        aiSwitch.on = false;
+        return config;
+      },
+      getServerAllowedModels: async () => [],
+    };
+    const audit: Pick<AuditService, 'log'> = { log: async () => undefined };
+    const service = new AiPortraitService(
+      providerConfig as never,
+      {} as unknown as AttachmentsService,
+      {} as unknown as CharactersService,
+      {} as unknown as NpcsService,
+      {} as unknown as FactionsService,
+      {} as unknown as LocationsService,
+      audit as unknown as AuditService,
+      aiSwitchSettings(aiSwitch),
+    );
+    const job = await service.createJob(nextCampaign(), { prompt: 'a knight', count: 1 } as never, USER, 'dm');
+    expect(calls).toBe(0);
+    expect(job).toMatchObject({ status: 'failed', previews: [] });
+    expect(job.error).toMatch(/server admin can turn it on/i);
   });
 });
 
@@ -390,6 +445,7 @@ describe('AiPortraitService attach (#1321 — orphan-safe persistence + entity l
       {} as unknown as FactionsService,
       {} as unknown as LocationsService,
       audit as unknown as AuditService,
+      aiSwitchSettings(),
     );
     const job = await service.createJob(1, { prompt: 'a hidden villain', count: 1 } as never, USER, 'dm');
     await service.attach(1, job.id, { previewId: job.previews[0].id, entityType: 'npc', entityId: 88 } as never, USER, 'dm');
@@ -484,6 +540,7 @@ describe('AiPortraitService attach (#1321 — orphan-safe persistence + entity l
       {} as unknown as FactionsService,
       {} as unknown as LocationsService,
       audit as unknown as AuditService,
+      aiSwitchSettings(),
     );
     const job = await service.createJob(1, { prompt: 'a hero', count: 1 } as never, USER, 'dm');
     await expect(

@@ -1,4 +1,4 @@
-# Campfire agent guide
+# Campfire project guide
 
 ## Product and scope
 
@@ -88,7 +88,7 @@ machine-wide lock (`/tmp/campfire-test.lock`) for the duration of the run. Each
 tier sizes its worker pool against the whole machine — jest asks for 50% of the
 cores at a ~1GB-per-worker recycle threshold, vitest spawns its own pool, and
 the browser tier boots a Nest server plus Chromium on the fixed port 8123 with
-`reuseExistingServer`. Several agent sessions in separate worktrees running
+`reuseExistingServer`. Several sessions in separate worktrees running
 tests at once therefore exhaust host memory, and two concurrent browser runs
 silently share one seeded backend. The lock makes those runs queue instead; it
 waits up to an hour and is a no-op when `CI` is set. It is an `flock(2)` held by
@@ -173,25 +173,3 @@ doubles in `apps/server/test/**` have not been converted.
   conclusively answered.
 - Never merge with a pending required check, unresolved requested changes, or a
   stale review of an older head commit.
-
-## Autonomous backlog delivery
-
-Before any autonomous backlog run, read
-`.agents/references/agent-claim-protocol.md` completely. Every coordinator must
-win the shared GitHub comment lease before it creates a branch or worktree,
-edits code, pushes, or dispatches a worker. The `agent: claimed` and
-tool-specific labels are visibility aids, not locks. Skip work with a live claim
-from Codex, Claude Code, ZCode, Kimi Code, or VS Code Copilot. Every merge also
-requires the repository-wide lease on closed coordination issue #1732.
-
-Use the tool's project skill for multi-PR or multi-issue unattended delivery:
-
-- Codex: `$gh-deliver-backlog`
-- Claude Code: `/gh-deliver-backlog`
-- ZCode: `$gh-deliver-backlog`
-- Kimi Code: `/skill:gh-deliver-backlog`
-- VS Code Copilot with GLM: `/glm-deliver-backlog`
-
-Each skill owns queue ordering, a four-worker maximum, CI/review loops, and
-serialized landing. Workers use separate branches and worktrees and never
-revert or overwrite another agent's changes.

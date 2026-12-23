@@ -3,6 +3,8 @@ import { AuditModule } from '../audit/audit.module';
 import { SettingsModule } from '../settings/settings.module';
 import { AiProviderConfigModule } from '../ai-provider-config/ai-provider-config.module';
 import { AiDriverModule } from '../ai-driver/ai-driver.module';
+import { AiMapModule } from '../ai-map/ai-map.module';
+import { AiPortraitModule } from '../ai-portrait/ai-portrait.module';
 import { AiPricingModule } from '../ai-pricing/ai-pricing.module';
 import { AiConsoleService } from './ai-console.service';
 import { AiConsoleController } from './ai-console.controller';
@@ -19,7 +21,7 @@ import { AiConsoleController } from './ai-console.controller';
  * (AiDmService); this module surfaces and configures it.
  */
 @Module({
-  imports: [AuditModule, SettingsModule, AiProviderConfigModule, AiDriverModule, AiPricingModule],
+  imports: [AuditModule, SettingsModule, AiProviderConfigModule, AiDriverModule, AiPricingModule, AiMapModule, AiPortraitModule],
   controllers: [AiConsoleController],
   providers: [AiConsoleService],
   exports: [AiConsoleService],

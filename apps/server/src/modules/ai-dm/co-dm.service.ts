@@ -35,6 +35,7 @@ import { nowIso } from '../../common/time';
 import { fromJsonText } from '../../common/json';
 import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
+import { assertAiEnabled } from '../settings/ai-switch';
 import { ProposalRecordsService, type ProposableEntityType } from '../proposals/proposal-records.service';
 import { AiDmService } from './ai-dm.service';
 import { AI_DM_PROVIDER, type AiDmProvider } from './ai-dm.provider';
@@ -110,23 +111,13 @@ export class CoDmService {
     private readonly timelineService: TimelineService,
   ) {}
 
-  /** 403 unless the server-wide experimental flag is on — the same choke point as the AI DM seat. */
-  private async assertExperimentalEnabled(): Promise<void> {
-    const all = await this.settings.getAll();
-    if (!all.experimentalAiDm) {
-      throw new ForbiddenException(
-        'Server-side AI Dungeon Master is experimental and disabled. A server admin must enable it via PATCH /settings {experimentalAiDm:true}.',
-      );
-    }
-  }
-
   /**
    * Draft content for the given target and file it as pending proposal(s). Returns the
    * proposal ids (never a direct write). Gated on the experimental flag + an enabled,
    * budgeted seat; the draft's token cost is metered against the seat.
    */
   async draft(campaignId: number, input: CoDmDraftRequestInput, user: RequestUser, role: Role): Promise<CoDmDraftResult> {
-    await this.assertExperimentalEnabled();
+    await assertAiEnabled(this.settings);
 
     const seat = await this.aiDm.getSeat(campaignId);
     if (!seat.enabled) {

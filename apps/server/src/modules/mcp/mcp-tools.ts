@@ -722,7 +722,9 @@ export class McpToolsService {
    * the seam the driver runtime (#312) drives a model's tool calls through. Reuses
    * buildServer()'s exact registration (same strict-parse, same role checks, same
    * write-mode/proposal gating, same ok/fail JSON), so a tool executed here behaves
-   * byte-for-byte like the same tool called over POST /mcp. The transient McpServer
+   * byte-for-byte like the same tool called over POST /mcp, except that the text of a
+   * write is first checked against the campaign's lines and veils: here the in-app AI
+   * wrote it, over /mcp it belongs to the caller. The transient McpServer
    * is never connected to a transport; it exists only to run the registration and
    * populate the collector.
    */
@@ -747,6 +749,20 @@ export class McpToolsService {
         return tool.invoke(args ?? {});
       },
     };
+  }
+
+  /**
+   * Refuse a write by the in-app AI whose text crosses the campaign's lines or veils.
+   * This sends the text to the configured AI provider, so it must only ever see the AI's
+   * own writing, never a person's (REST or MCP).
+   */
+  private async assertDriverTextAllowed(campaignId: number, args: Record<string, unknown>): Promise<void> {
+    const text = Object.values(args).filter((v) => typeof v === 'string').join('\\n');
+    if (!text) return;
+    const result = await this.safetyCharterValidator.validateContent(campaignId, text);
+    if (result.violates) {
+      throw new ForbiddenException(`Content violates session-zero safety charter: ${result.reason}`);
+    }
   }
 
   private tool(
@@ -785,7 +801,7 @@ export class McpToolsService {
       config: { description: string; inputSchema: z.ZodTypeAny },
       cb: (args: Record<string, unknown>) => Promise<ToolResult>,
     ) => void;
-    const cb = async (args: Record<string, unknown>): Promise<ToolResult> => {
+    const run = async (args: Record<string, unknown>, writtenByDriver: boolean): Promise<ToolResult> => {
       const startedAt = Date.now();
       try {
         const validated = strictShape.parse(args ?? {}) as Record<string, unknown>;
@@ -795,15 +811,8 @@ export class McpToolsService {
           campaignId,
         });
 
-        if (mutating && campaignId) {
-          // Extract text from all string arguments
-          const textValues = Object.values(validated).filter(v => typeof v === 'string').join('\\n');
-          if (textValues) {
-            const safetyResult = await this.safetyCharterValidator.validateContent(campaignId, textValues);
-            if (safetyResult.violates) {
-              throw new ForbiddenException(`Content violates session-zero safety charter: ${safetyResult.reason}`);
-            }
-          }
+        if (writtenByDriver && mutating && campaignId) {
+          await this.assertDriverTextAllowed(campaignId, validated);
         }
 
         const data = await handler(validated);
@@ -814,10 +823,11 @@ export class McpToolsService {
         return fail(err);
       }
     };
-    register(name, { description, inputSchema: strictShape }, cb);
+    register(name, { description, inputSchema: strictShape }, (args) => run(args, false));
 
     // Driver runtime (#312): record this tool onto the collector (when one was passed
-    // to buildServer) so it can be executed off-transport through the identical cb.
+    // to buildServer) so it can be executed off-transport through the identical handler.
+    // The one difference is the charter check: only the in-app AI's own writing gets it.
     const collector = (server as unknown as { [TOOL_COLLECTOR]?: Map<string, DriverTool> })[TOOL_COLLECTOR];
     if (collector) {
       collector.set(name, {
@@ -835,7 +845,7 @@ export class McpToolsService {
         proposalCapable: Object.prototype.hasOwnProperty.call(shape, 'propose'),
         mutating,
         invoke: async (args) => {
-          const res = await cb(args);
+          const res = await run(args, true);
           return { text: res.content.map((c) => c.text).join('\n'), isError: res.isError === true };
         },
       });

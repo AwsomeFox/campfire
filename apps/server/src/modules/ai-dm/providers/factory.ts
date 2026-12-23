@@ -19,7 +19,7 @@ import { AnthropicProvider } from './anthropic-provider';
 import { GeminiProvider } from './gemini-provider';
 import { MockAiProvider, type MockResponse } from './mock-provider';
 import type { AiImageProvider } from './image-provider';
-import { OpenAiImageProvider } from './openai-image-provider';
+import { OpenAiImageProvider, DEFAULT_OPENAI_IMAGE_MODEL } from './openai-image-provider';
 import { supportsImageGeneration } from './capabilities';
 
 /** Default sampling/limit params for a provider. */
@@ -126,8 +126,12 @@ function requireKey(config: AiProviderConfig): void {
  * Build an IMAGE provider from a text-provider config (issue #410). Only provider types that
  * declare the `imageGeneration` capability get a concrete adapter — everything else throws
  * `invalid_request` so the map router degrades to the honest procedural-blueprint fallback
- * rather than pretending a text-only model drew an image. `imageModel` overrides the config's
- * `model` (a chat model id is rarely the right image model), keeping selection explicit.
+ * rather than pretending a text-only model drew an image. `imageModel` overrides the default;
+ * when absent this NEVER falls back to `config.model` (issue #2217) — that is the campaign's
+ * CHAT model and is almost never a valid image model (e.g. a configured `gpt-5`-family model
+ * sent to `/images/generations` 400s). {@link DEFAULT_OPENAI_IMAGE_MODEL} is used instead,
+ * which is correct for the official OpenAI endpoint; an OpenAI-compatible gateway with its own
+ * image-model naming should pass an explicit per-request `imageModel`.
  */
 export function createAiImageProvider(config: AiProviderConfig, imageModel?: string): AiImageProvider {
   if (!supportsImageGeneration(config.providerType)) {
@@ -143,7 +147,7 @@ export function createAiImageProvider(config: AiProviderConfig, imageModel?: str
     return new OpenAiImageProvider({
       apiKey: config.apiKey!,
       baseUrl: config.baseUrl,
-      model: imageModel ?? config.model,
+      model: imageModel ?? DEFAULT_OPENAI_IMAGE_MODEL,
       timeoutMs: config.timeoutMs,
       retry: config.retry,
       headers: config.headers,

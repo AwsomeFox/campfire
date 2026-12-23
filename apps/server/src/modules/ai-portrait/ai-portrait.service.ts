@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -32,9 +33,12 @@ import { NpcsService } from '../npcs/npcs.service';
 import { FactionsService } from '../factions/factions.service';
 import { LocationsService } from '../locations/locations.service';
 import { AiProviderConfigService } from '../ai-provider-config/ai-provider-config.service';
+import { AI_OFF_MESSAGE, isAiEnabled, type AiSwitchSettings } from '../settings/ai-switch';
+import { SettingsService } from '../settings/settings.service';
 import {
   createAiImageProvider,
   providerCapabilities,
+  DEFAULT_OPENAI_IMAGE_MODEL,
   type AiImageProvider,
   type AiProviderConfig,
 } from '../ai-dm/providers';
@@ -141,6 +145,7 @@ export class AiPortraitService {
     private readonly factions: FactionsService,
     private readonly locations: LocationsService,
     private readonly audit: AuditService,
+    @Inject(SettingsService) private readonly settings: AiSwitchSettings,
   ) {}
 
   // ── readiness (before spending) ──────────────────────────────────────────────
@@ -162,15 +167,22 @@ export class AiPortraitService {
     // with no warning and createJob immediately rejects the same request with 400.
     if (method === 'image-provider') {
       const allowed = await this.providerConfig.getServerAllowedModels();
-      const effectiveModel = request.imageModel ?? config?.model ?? '';
+      const effectiveModel = this.effectiveImageModel(request);
       if (allowed.length > 0 && effectiveModel && !allowed.includes(effectiveModel)) {
+        // Issue #2217 review: name this as the IMAGE-generation model explicitly — an admin's
+        // allowlist commonly lists only chat models, so this id being absent is not evidence of
+        // misconfiguration and should not be mistaken for the campaign's chat model.
         warnings.push(
-          `Model '${effectiveModel}' is not in the server admin's allowlist (${allowed.join(', ')}). ` +
-          'Generation will be rejected unless an allowed model is configured or selected.',
+          `Image-generation model '${effectiveModel}' is not in the server admin's allowlist (${allowed.join(', ')}). ` +
+          `This is never the same as a configured chat model. Generation will be rejected unless '${effectiveModel}' ` +
+          'is added to the allowlist, or an imageModel override is passed.',
         );
       }
     }
+    const aiEnabled = await isAiEnabled(this.settings);
+    if (!aiEnabled) warnings.unshift(AI_OFF_MESSAGE);
     return {
+      aiEnabled,
       method,
       warnings,
       cost,
@@ -194,6 +206,9 @@ export class AiPortraitService {
     opts: CreateJobOptions = {},
   ): Promise<AiPortraitGenerationJob> {
     const caller = opts.caller ?? 'dm';
+    // Read the AI off switch first, so the admission block below stays free of awaits; refuse
+    // only after the idempotent replay, which returns an existing job and calls no provider.
+    const aiEnabled = await isAiEnabled(this.settings);
 
     // Idempotency: a retried create with the same key returns the identical job. The key is scoped
     // to the CALLER as well as the campaign, so two different members or PATs submitting the same
@@ -208,6 +223,7 @@ export class AiPortraitService {
       const existing = existingId ? this.jobs.get(existingId) : undefined;
       if (existing && existing.job.campaignId === campaignId) return existing.job;
     }
+    if (!aiEnabled) throw new ForbiddenException(AI_OFF_MESSAGE);
 
     // SYNCHRONOUS admission (review feedback): enforceRateAndConcurrency and the idempotency
     // reservation MUST happen before the first await (`safeResolveConfig`). Otherwise concurrent
@@ -276,7 +292,7 @@ export class AiPortraitService {
       // forbidden model. Validate the resolved model (override ?? configured) before any provider
       // call, mirroring AiProviderConfigService.resolveExecutionModel's execution-time recheck.
       if (method === 'image-provider') {
-        await this.assertModelAllowed(request.imageModel ?? config?.model ?? '');
+        await this.assertModelAllowed(this.effectiveImageModel(request));
       }
 
       const base: AiPortraitGenerationJob = AiPortraitGenerationJob.parse({
@@ -287,7 +303,7 @@ export class AiPortraitService {
         method,
         prompt,
         provider: config?.providerType ?? null,
-        model: request.imageModel ?? config?.model ?? null,
+        model: method === 'image-provider' ? this.effectiveImageModel(request) : (config?.model ?? null),
         dimensions: method === 'image-provider' ? this.dimensionsFor(request) : null,
         moderation,
         cost: this.estimateCost(method, request),
@@ -381,13 +397,7 @@ export class AiPortraitService {
   async cancelJob(jobId: string, campaignId: number, user: RequestUser, role: Role): Promise<AiPortraitGenerationJob> {
     const record = this.requireOwnedJob(jobId, campaignId, user);
     if (record.job.status === 'running' || record.job.status === 'queued') {
-      record.abort.abort();
-      record.job.status = 'cancelled';
-      record.job.progress = 100;
-      record.job.error = 'Cancelled by user.';
-      record.job.previews = [];
-      record.bytes.clear();
-      record.job.updatedAt = nowIso();
+      this.markCancelled(record, 'Cancelled by user.');
       await this.audit.log({
         actor: auditActor(user),
         actorRole: role,
@@ -399,6 +409,26 @@ export class AiPortraitService {
       });
     }
     return record.job;
+  }
+
+  /**
+   * The server-wide AI off switch was just flipped: stop every render still queued or in
+   * flight, the same way a user cancel does. Finished jobs keep their previews.
+   */
+  cancelAllForAiOff(): void {
+    for (const record of this.jobs.values()) {
+      if (record.job.status === 'running' || record.job.status === 'queued') this.markCancelled(record, AI_OFF_MESSAGE);
+    }
+  }
+
+  private markCancelled(record: JobRecord, reason: string): void {
+    record.abort.abort();
+    record.job.status = 'cancelled';
+    record.job.progress = 100;
+    record.job.error = reason;
+    record.job.previews = [];
+    record.bytes.clear();
+    record.job.updatedAt = nowIso();
   }
 
   // ── attach (the only persisting path) ─────────────────────────────────────────
@@ -647,6 +677,7 @@ export class AiPortraitService {
     const { job } = record;
     try {
       if (config && providerCapabilities(config.providerType).imageGeneration === true) {
+        if (!(await this.stillAllowedToCallProvider(record))) return;
         await this.generateWithImageProvider(record, config);
       } else if (config) {
         // A text-only provider (Anthropic/Gemini) cannot draw a portrait — we do NOT degrade to a
@@ -682,13 +713,31 @@ export class AiPortraitService {
     }
   }
 
+  /**
+   * Last check before spending: AI may have been switched off (or the job cancelled) since it
+   * was admitted. Settles the job as failed with the reason.
+   */
+  private async stillAllowedToCallProvider(record: JobRecord): Promise<boolean> {
+    const aiEnabled = await isAiEnabled(this.settings);
+    if (record.abort.signal.aborted) return false;
+    if (aiEnabled) return true;
+    record.job.status = 'failed';
+    record.job.progress = 100;
+    record.job.error = AI_OFF_MESSAGE;
+    record.job.updatedAt = nowIso();
+    return false;
+  }
+
   /** Genuine text-to-image render through the configured OpenAI-compatible image provider. */
   private async generateWithImageProvider(record: JobRecord, config: AiProviderConfig): Promise<void> {
     const { job, request } = record;
     const image: AiImageProvider = createAiImageProvider(config, request.imageModel);
     const dims = this.dimensionsFor(request);
     const result = await image.generateImage(
-      { prompt: job.prompt, n: request.count, width: dims.width, height: dims.height, model: request.imageModel ?? config.model },
+      // Issue #2217: never fall back to `config.model` here — it is the campaign's CHAT model
+      // and is almost never a valid image model. Omitting `model` lets the image provider use
+      // its own image-specific default (see createAiImageProvider / DEFAULT_OPENAI_IMAGE_MODEL).
+      { prompt: job.prompt, n: request.count, width: dims.width, height: dims.height, model: request.imageModel },
       { signal: record.abort.signal, timeoutMs: IMAGE_TIMEOUT_MS },
     );
     const previews: AiPortraitPreview[] = result.images.map((img, i) => {
@@ -722,6 +771,10 @@ export class AiPortraitService {
     job.previews = previews;
     job.cost = { imageCount: previews.length, tokensUsed: result.usage.tokensUsed, estimatedUsd: job.cost.estimatedUsd };
     job.dimensions = dims;
+    // Issue #2217: overwrite the pre-generation guess with the model the provider actually used
+    // (it may echo a dated snapshot id different from what was requested) — audit/provenance
+    // must stay honest about what ran, not just what was asked for.
+    job.model = result.model;
     if (previews.length === 0) throw new AiProviderError('invalid_request', 'image provider returned no previews');
   }
 
@@ -768,6 +821,20 @@ export class AiPortraitService {
     return request.dimensions ?? DEFAULT_IMAGE_DIMENSIONS;
   }
 
+  /**
+   * The model that WILL actually be sent to the image provider for this request (issue #2217):
+   * the per-request override, else the image-specific default — NEVER the campaign's configured
+   * chat model. Readiness, the admin allowlist check, and the job's stored `model` field must
+   * all agree with what {@link generateWithImageProvider} actually sends, or the allowlist check
+   * validates the wrong string and the stored metadata lies about what ran.
+   */
+  private effectiveImageModel(request: AiPortraitGenerationRequest): string {
+    // Image generation only ever routes through the OpenAI-compatible adapter (capabilities.ts),
+    // so there is exactly one image-specific default to fall back to regardless of which
+    // (necessarily `openai`) config resolved — never the campaign's configured chat model.
+    return request.imageModel ?? DEFAULT_OPENAI_IMAGE_MODEL;
+  }
+
   private buildAttachAuditDetail(job: AiPortraitGenerationJob, preview: AiPortraitPreview): string {
     const dims = job.dimensions ? `${job.dimensions.width}x${job.dimensions.height}` : 'default';
     return (
@@ -797,8 +864,15 @@ export class AiPortraitService {
   private async assertModelAllowed(model: string): Promise<void> {
     const allowed = await this.providerConfig.getServerAllowedModels();
     if (allowed.length > 0 && !allowed.includes(model)) {
+      // Issue #2217 review: an admin's allowlist commonly lists only chat/completion models
+      // (the models they actually typed into provider config), so this IMAGE model — which is
+      // never the configured chat model — is routinely absent from it on a fresh server. Name
+      // it explicitly as the image-generation model so the admin knows which id to add, rather
+      // than assuming their chat allowlist was misconfigured.
       throw new BadRequestException(
-        `Model '${model}' is not in the server admin's allowlist (${allowed.join(', ')}).`,
+        `Image-generation model '${model}' is not in the server admin's allowlist (${allowed.join(', ')}). ` +
+        'This is the model portrait/map image generation uses — it is never the same as a configured chat model. ' +
+        `Ask the server admin to add '${model}' to the allowlist, or pass an explicit imageModel override.`,
       );
     }
   }

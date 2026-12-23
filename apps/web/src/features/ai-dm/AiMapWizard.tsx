@@ -7,6 +7,7 @@
  * persists until Attach), and every candidate carries an HONEST provenance label.
  */
 import { useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   AiMapGenerationJob,
   AiMapMode,
@@ -14,6 +15,7 @@ import type {
   AiMapReadiness,
 } from '@campfire/schema';
 import { api, API, ApiError } from '../../lib/api';
+import { useServerAiOff } from '../../lib/query';
 import { Btn, TextArea } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { UIIcon } from '../../components/UIIcon';
@@ -83,6 +85,8 @@ function AiMapModal({
   onAttached?: (attachmentId: number) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
+  const aiOff = useServerAiOff(campaignId);
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<AiMapMode>('battle-map');
   const [terrain, setTerrain] = useState('');
@@ -139,7 +143,7 @@ function AiMapModal({
     try {
       const j = await api.post<AiMapGenerationJob>(`${API}/campaigns/${campaignId}/ai-maps`, buildBody());
       setJob(j);
-      if (j.status === 'failed') setError(j.error ?? 'Generation failed.');
+      if (j.status === 'failed' || j.status === 'cancelled') setError(j.error ?? 'Generation failed.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't generate maps.");
     } finally {
@@ -158,6 +162,7 @@ function AiMapModal({
         count,
       });
       setJob(j);
+      if (j.status === 'failed' || j.status === 'cancelled') setError(j.error ?? 'Generation failed.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't regenerate.");
     } finally {
@@ -282,6 +287,8 @@ function AiMapModal({
           </div>
         )}
 
+        {aiOff && <p className="text-xs text-[var(--color-warning)] m-0" role="status">{t('common.aiOffServerWide')}</p>}
+
         {/* Previews */}
         {job && job.previews.length > 0 && (
           <div className="grid grid-cols-2 gap-3" data-testid="ai-map-previews">
@@ -312,15 +319,15 @@ function AiMapModal({
           <Btn density="xs" ghost className="text-xs" onClick={onClose} disabled={busy !== 'idle'}>
             Cancel
           </Btn>
-          <Btn density="xs" ghost className="text-xs" onClick={() => void checkReadiness()} disabled={busy !== 'idle' || !prompt.trim()}>
+          <Btn density="xs" ghost className="text-xs" onClick={() => void checkReadiness()} disabled={aiOff || busy !== 'idle' || !prompt.trim()}>
             {busy === 'readiness' ? 'Checking…' : 'Check cost/readiness'}
           </Btn>
           {job ? (
-            <Btn density="xs" className="text-xs" onClick={() => void regenerate()} disabled={busy !== 'idle'}>
+            <Btn density="xs" className="text-xs" onClick={() => void regenerate()} disabled={aiOff || busy !== 'idle'}>
               {busy === 'generating' ? 'Working…' : 'Regenerate'}
             </Btn>
           ) : (
-            <Btn density="xs" className="text-xs" onClick={() => void generate()} disabled={busy !== 'idle' || !prompt.trim()}>
+            <Btn density="xs" className="text-xs" onClick={() => void generate()} disabled={aiOff || busy !== 'idle' || !prompt.trim()}>
               {busy === 'generating' ? 'Generating…' : `Generate ${count}`}
             </Btn>
           )}

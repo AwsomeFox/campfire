@@ -17,8 +17,9 @@ export interface FakeAiProvider {
 /**
  * Tiny in-process OpenAI-compatible provider for config integration tests. It
  * records the actual target/model/auth header while keeping every test offline.
+ * `replyText` is the text of every successful reply.
  */
-export async function startFakeAiProvider(): Promise<FakeAiProvider> {
+export async function startFakeAiProvider(replyText = 'pong'): Promise<FakeAiProvider> {
   const calls: FakeAiProviderCall[] = [];
   let nextFailure: { status: number; body: string } | null = null;
   let remainingFailures = 0;
@@ -58,7 +59,7 @@ export async function startFakeAiProvider(): Promise<FakeAiProvider> {
           JSON.stringify({
             model: body.model ?? 'fake-model',
             status: 'completed',
-            output: [{ type: 'message', content: [{ type: 'output_text', text: 'pong' }] }],
+            output: [{ type: 'message', content: [{ type: 'output_text', text: replyText }] }],
             usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
           }),
         );
@@ -66,7 +67,7 @@ export async function startFakeAiProvider(): Promise<FakeAiProvider> {
         res.end(
           JSON.stringify({
             model: body.model ?? 'fake-model',
-            choices: [{ message: { role: 'assistant', content: 'pong' }, finish_reason: 'stop' }],
+            choices: [{ message: { role: 'assistant', content: replyText }, finish_reason: 'stop' }],
             usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
           }),
         );

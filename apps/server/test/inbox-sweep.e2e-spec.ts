@@ -74,6 +74,8 @@ describe('inbox sweep (e2e)', () => {
     classifier = new ScriptedClassifier();
     ctx = await createTestApp({ overrides: [{ token: INBOX_SWEEP_CLASSIFIER, useValue: classifier }] });
     server = ctx.app.getHttpServer();
+    // AI is off by default server-wide; these features refuse until an admin turns it on.
+    await request(server).post('/api/v1/settings/ai/kill').set(dm).send({ enabled: true }).expect(200);
   });
 
   afterAll(async () => {
@@ -712,6 +714,7 @@ describe('inbox sweep (e2e)', () => {
     const res = await request(server).post(`/api/v1/campaigns/${campaignId}/inbox/sweep`).set(dm);
     expect(res.status).toBe(201);
     expect(res.body.job.status).toBe('disabled');
+    expect(res.body.job.disabledReason).toBe('no-provider');
     expect(res.body.job.detail).toContain('no AI provider configured');
 
     const inbox = await request(server).get(`/api/v1/campaigns/${campaignId}/inbox`).set(dm);

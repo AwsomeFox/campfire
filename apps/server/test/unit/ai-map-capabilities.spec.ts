@@ -1,8 +1,9 @@
 import { describe, it, expect } from '@jest/globals';
 import { providerCapabilities, supportsImageGeneration } from '../../src/modules/ai-dm/providers/capabilities';
 import { createAiImageProvider } from '../../src/modules/ai-dm/providers/factory';
-import { OpenAiImageProvider } from '../../src/modules/ai-dm/providers/openai-image-provider';
+import { OpenAiImageProvider, DEFAULT_OPENAI_IMAGE_MODEL } from '../../src/modules/ai-dm/providers/openai-image-provider';
 import { AiProviderError } from '../../src/modules/ai-dm/providers/errors';
+import { jsonResponse, fakeFetch } from './ai-provider-fixtures';
 
 /**
  * Provider CAPABILITIES model (issue #410). Pins the honest routing contract: only the
@@ -56,5 +57,29 @@ describe('createAiImageProvider (#410)', () => {
 
   it('requires an API key for the openai image provider', () => {
     expect(() => createAiImageProvider({ providerType: 'openai', model: 'gpt-image-1' })).toThrow(AiProviderError);
+  });
+
+  it('never sends the configured CHAT model to the image endpoint when no imageModel override is given (#2217)', async () => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: 'aGk=' }] }));
+    // `model` here is an ordinary chat-completion model, exactly like the reporter's config in
+    // #2217 — createAiImageProvider must not forward it to /images/generations.
+    const provider = createAiImageProvider(
+      { providerType: 'openai', model: 'gpt-5.6-terra', apiKey: 'sk-test', fetchImpl },
+    );
+    await provider.generateImage({ prompt: 'x', n: 1, width: 1024, height: 1024 });
+    const body = JSON.parse(calls[0].init.body!) as Record<string, unknown>;
+    expect(body.model).toBe(DEFAULT_OPENAI_IMAGE_MODEL);
+    expect(body.model).not.toBe('gpt-5.6-terra');
+  });
+
+  it('an explicit imageModel override is still honored over the default', async () => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse({ data: [{ b64_json: 'aGk=' }] }));
+    const provider = createAiImageProvider(
+      { providerType: 'openai', model: 'gpt-5.6-terra', apiKey: 'sk-test', fetchImpl },
+      'gpt-image-2.5-sunburst',
+    );
+    await provider.generateImage({ prompt: 'x', n: 1, width: 1024, height: 1024 });
+    const body = JSON.parse(calls[0].init.body!) as Record<string, unknown>;
+    expect(body.model).toBe('gpt-image-2.5-sunburst');
   });
 });

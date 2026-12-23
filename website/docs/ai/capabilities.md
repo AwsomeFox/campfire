@@ -46,7 +46,10 @@ An AI with a DM-scoped token can run a campaign end to end — verified end-to-e
 - **The table's charter.** An assistant can read the campaign's **session-zero charter**
   (`get_session_zero`, or the `session-zero` resource) — the lines and veils, safety
   tools, house rules and tone the table agreed to — so AI-assisted prep can stay inside
-  the same boundaries the humans set.
+  the same boundaries the humans set. When the **in-app AI DM** makes a change that carries
+  text, Campfire can also ask your AI provider whether that text crosses a line or veil, and
+  refuses the change if it does. Only the AI's own writing is checked this way: what people
+  write, in the app or through a connected assistant, is never sent for checking.
 
 ## Common asks
 

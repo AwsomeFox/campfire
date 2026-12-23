@@ -26,8 +26,13 @@ export interface AiImageRequest {
   /** Pixel dimensions, e.g. { width: 1024, height: 1024 }. */
   width: number;
   height: number;
-  /** Model id to serve the request (provider-specific string, chosen by config). */
-  model: string;
+  /**
+   * Model id to serve the request. OPTIONAL — omit it to use the provider's own
+   * image-specific default. A caller must never substitute a chat/completion model id here:
+   * a campaign's configured chat model (e.g. the `AiProviderConfig.model` used for narration)
+   * is almost never a valid image model, and sending it to an image endpoint is issue #2217.
+   */
+  model?: string;
 }
 
 /** Real usage/cost accounting from an image response (best-effort — many providers omit it). */

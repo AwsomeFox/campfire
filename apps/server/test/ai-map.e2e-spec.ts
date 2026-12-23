@@ -17,6 +17,8 @@ describe('AI map generation (e2e, issue #410)', () => {
   beforeAll(async () => {
     ctx = await createTestApp();
     const server = ctx.app.getHttpServer();
+    // AI is off by default server-wide; these features refuse until an admin turns it on.
+    await request(server).post('/api/v1/settings/ai/kill').set(dm).send({ enabled: true }).expect(200);
     const res = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'AI Map Campaign' });
     campaignId = res.body.id;
   });

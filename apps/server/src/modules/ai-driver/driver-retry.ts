@@ -203,7 +203,19 @@ export function decideStepRetry(
   //    consulted as a NARROWING veto, so an adapter may mark something non-retryable that
   //    this table would otherwise retry, but never the reverse.
   if (ERROR_KIND_RETRY[ctx.error.kind] !== 'retry') return { retry: false, reason: 'not_retryable' };
-  if (!ctx.error.retryable) return { retry: false, reason: 'not_retryable' };
+
+  // #2215 review: `error.retryable` means "do not re-send THIS REQUEST to THIS PROVIDER" —
+  // the HTTP layer (providers/http.ts) already honours that by skipping its own backoff. It
+  // says nothing about a SEPARATELY CONFIGURED fallback provider/account: an out-of-credits or
+  // spend-capped primary tells us nothing about a fallback's balance, so treating `retryable`
+  // as a veto on the whole step (as this used to) silently defeated the one thing a fallback
+  // exists for — see PR review on #2215, and #2216 for why an operator configures one at all.
+  // When there is an untried fallback attempt, skip the remaining (pointless) same-provider
+  // attempts and jump straight to it instead of giving up OR wasting another identical call.
+  const fallbackAttempt = ctx.maxAttempts;
+  const hasUntriedFallback = fallbackAttempt > DRIVER_STEP_PRIMARY_ATTEMPTS && ctx.attempt < fallbackAttempt;
+  if (!ctx.error.retryable && !hasUntriedFallback) return { retry: false, reason: 'not_retryable' };
+  const skipToFallback = !ctx.error.retryable; // implies hasUntriedFallback, given the check above
 
   // 3. Never silently re-narrate over something the table already read.
   if (ctx.broadcastChars > 0) return { retry: false, reason: 'already_broadcast' };
@@ -212,14 +224,19 @@ export function decideStepRetry(
   //    of it on the server's initiative.
   if (ctx.budgetRemaining <= 0) return { retry: false, reason: 'budget_exhausted' };
 
-  if (ctx.attempt >= ctx.maxAttempts) return { retry: false, reason: 'attempts_exhausted' };
+  const nextAttempt = skipToFallback ? fallbackAttempt : ctx.attempt + 1;
+  if (nextAttempt > ctx.maxAttempts) return { retry: false, reason: 'attempts_exhausted' };
 
   return {
     retry: true,
-    attempt: ctx.attempt + 1,
-    // `retryAfterMs` is honoured when the provider sent one (a 429 with Retry-After), capped
-    // by maxDelayMs so a hostile or confused header cannot park the seat for an hour.
-    delayMs: backoffDelayMs(ctx.attempt - 1, cfg, ctx.error.retryAfterMs, rand),
+    attempt: nextAttempt,
+    // Jumping straight to a different, untried provider is not a backoff — delaying it buys
+    // nothing, since the next call is not to the account that just failed.
+    delayMs: skipToFallback
+      ? 0
+      : // `retryAfterMs` is honoured when the provider sent one (a 429 with Retry-After), capped
+        // by maxDelayMs so a hostile or confused header cannot park the seat for an hour.
+        backoffDelayMs(ctx.attempt - 1, cfg, ctx.error.retryAfterMs, rand),
   };
 }
 

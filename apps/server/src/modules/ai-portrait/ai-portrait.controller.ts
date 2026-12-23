@@ -60,6 +60,7 @@ export class AiPortraitController {
   @Post()
   @ApiOperation({ summary: 'Generate AI portrait candidates (image provider → external instructions)' })
   @ApiResponse({ status: 201, description: 'The completed job with previews (or external instructions).' })
+  @ApiResponse({ status: 403, description: 'Role too low, or AI is turned off server-wide.' })
   @ApiResponse({ status: 503, description: 'Rate-limited or too many concurrent generations.' })
   async generate(
     @Param('campaignId', ParseIntPipe) campaignId: number,
@@ -102,6 +103,7 @@ export class AiPortraitController {
   @Post(':jobId/refine')
   @ApiOperation({ summary: 'Refine an AI portrait generation job' })
   @ApiResponse({ status: 201, description: 'The new refined job.' })
+  @ApiResponse({ status: 403, description: 'Role too low, or AI is turned off server-wide.' })
   async refine(
     @Param('campaignId', ParseIntPipe) campaignId: number,
     @Param('jobId') jobId: string,
