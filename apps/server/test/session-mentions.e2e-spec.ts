@@ -97,13 +97,13 @@ describe('session mentions / "Referenced in sessions" backlinks (e2e)', () => {
     expect(got.body.referencedInSessions).toEqual([]);
   });
 
-  it('referencedInSessions is accepted on write but never persisted — a forged value is silently discarded', async () => {
+  it('referencedInSessions is omitted from the update schema — a forged value in a PATCH body is rejected, not silently accepted', async () => {
     const server = ctx.app.getHttpServer();
     const forged = await request(server)
       .patch(`/api/v1/npcs/${npcId}`)
       .set(dm)
       .send({ referencedInSessions: [{ id: 999, number: 99, title: 'Forged' }] });
-    expect(forged.status).toBe(200);
+    expect(forged.status).toBe(400);
     const got = await request(server).get(`/api/v1/npcs/${npcId}`).set(dm);
     expect(got.body.referencedInSessions).not.toEqual([{ id: 999, number: 99, title: 'Forged' }]);
   });
