@@ -247,6 +247,63 @@ describe('ai-dm driver — transient provider failure retry + failover (#1052)',
     expect(res.status).toBe(201);
   });
 
+  /**
+   * #2215 review: an out-of-credits (or spend-capped) 429 sets `retryable: false` so the HTTP
+   * layer does not back off and re-send to the same empty account — but that same flag must
+   * not stop the DRIVER from reaching a separately configured fallback, since an empty primary
+   * account is exactly the case a fallback exists to cover (#2216).
+   */
+  function outOfCreditsError(): AiProviderError {
+    return new AiProviderError(
+      'rate_limit',
+      'AI provider returned HTTP 429 too many requests — The provider account has no remaining credits or quota for this API key.',
+      { provider: 'mock', status: 429, reason: 'out_of_credits', retryable: false },
+    );
+  }
+
+  it('fails over to the fallback when the primary is out of credits, without wasting a second primary call (#2215 review)', async () => {
+    const campaignId = await armedCampaign('Retry out-of-credits failover');
+    h.script({ throwError: outOfCreditsError() });
+    h.scriptFallback({ text: 'The understudy picks up the scene.' });
+
+    const res = await h.sendMessage(campaignId, { input: 'go on then' });
+
+    expect(res.body.stopReason).toBe('complete');
+    expect(res.body.narration).toBe('The understudy picks up the scene.');
+    // Exactly ONE primary call — the second primary attempt would fail identically (same
+    // empty account), so the driver skips straight to the fallback instead of wasting it.
+    expect(h.mock.received).toHaveLength(1);
+    expect(h.fallbackMock!.received).toHaveLength(1);
+    // No backoff: jumping to a different, untried provider is not a retry-after wait.
+    expect(slept).toEqual([0]);
+
+    const entries = ((await audit(campaignId)).body.items ?? (await audit(campaignId)).body) as Array<{
+      action: string;
+      detail: string;
+    }>;
+    expect(entries.find((e) => e.action === 'ai-dm.driver.provider_error')).toBeUndefined();
+  });
+
+  it('ends as provider_error promptly when out of credits and no fallback is configured (#2215 review)', async () => {
+    // A harness with no `fallback` option — the real default for an install that never
+    // configured one.
+    const solo = await createAiEvalHarness({ model: 'solo-model' });
+    try {
+      await solo.enableExperimental();
+      const campaignId = await solo.createCampaign('No fallback out-of-credits');
+      await solo.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+      solo.script({ throwError: outOfCreditsError() }, { text: 'never reached' });
+
+      const res = await solo.sendMessage(campaignId, { input: 'go' });
+      expect(res.body.stopReason).toBe('provider_error');
+      // A single attempt, full stop — no fallback exists to skip to, and retrying the same
+      // empty account cannot succeed.
+      expect(solo.mock.received).toHaveLength(1);
+    } finally {
+      await solo.close();
+    }
+  });
+
   it('does not fail over when no fallback is configured (failover is opt-in)', async () => {
     // A harness with no `fallback` option binds a resolver WITHOUT resolveFallbackForExecution,
     // which is the real default for an install that never configured one.

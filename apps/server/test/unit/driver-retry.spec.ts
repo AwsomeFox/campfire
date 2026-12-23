@@ -124,6 +124,72 @@ describe('deterministic failures are not re-issued (#1052)', () => {
   });
 });
 
+/**
+ * #2215 review — `error.retryable: false` vetoes retrying the SAME provider, not reaching an
+ * untried FALLBACK. An out-of-credits (or spend-capped) 429 sets `retryable: false` so the HTTP
+ * layer does not back off and re-send to the same empty account — but before this, the driver
+ * read that exact flag as "give up on the whole step", which silently defeated failover for
+ * precisely the failure a fallback provider exists to cover (#2216).
+ */
+describe('a non-retryable error still reaches an untried fallback (#2215 review)', () => {
+  function outOfCredits(): AiProviderError {
+    return new AiProviderError('rate_limit', 'AI provider returned HTTP 429 too many requests — out of credits', {
+      provider: 'mock',
+      status: 429,
+      reason: 'out_of_credits',
+      retryable: false,
+    });
+  }
+
+  it('jumps straight to the fallback attempt instead of giving up, with no backoff delay', () => {
+    const decision = decideStepRetry(ctx({ error: outOfCredits(), attempt: 1, maxAttempts: 3 }), DRIVER_STEP_RETRY, noJitter);
+    expect(decision).toEqual({ retry: true, attempt: 3, delayMs: 0 });
+  });
+
+  it('gives up immediately when no fallback is configured — no wasted second primary call', () => {
+    // maxAttempts: 2 is `maxStepAttempts(false)` — no fallback slot exists at all.
+    const decision = decideStepRetry(ctx({ error: outOfCredits(), attempt: 1, maxAttempts: 2 }), DRIVER_STEP_RETRY, noJitter);
+    expect(decision).toEqual({ retry: false, reason: 'not_retryable' });
+  });
+
+  it('gives up once the fallback itself has already been tried and failed', () => {
+    // attempt 3 IS the fallback attempt (maxAttempts: 3) — nothing left to try.
+    const decision = decideStepRetry(ctx({ error: outOfCredits(), attempt: 3, maxAttempts: 3 }), DRIVER_STEP_RETRY, noJitter);
+    expect(decision).toEqual({ retry: false, reason: 'not_retryable' });
+  });
+
+  it('still refuses to fail over once narration has reached the table', () => {
+    // Reaching a different provider is still a retry of the STEP; it must not silently
+    // re-narrate over prose the table already read, same as the ordinary retry path.
+    const decision = decideStepRetry(
+      ctx({ error: outOfCredits(), attempt: 1, maxAttempts: 3, broadcastChars: 1 }),
+      DRIVER_STEP_RETRY,
+      noJitter,
+    );
+    expect(decision).toEqual({ retry: false, reason: 'already_broadcast' });
+  });
+
+  it('still refuses to fail over when the budget is already gone', () => {
+    const decision = decideStepRetry(
+      ctx({ error: outOfCredits(), attempt: 1, maxAttempts: 3, budgetRemaining: 0 }),
+      DRIVER_STEP_RETRY,
+      noJitter,
+    );
+    expect(decision).toEqual({ retry: false, reason: 'budget_exhausted' });
+  });
+
+  it('does not reclassify content_filter — a safety refusal is never failed over, retryable or not', () => {
+    // Guard order matters: safety is checked BEFORE the retryable/fallback logic above, so an
+    // adapter marking a refusal non-retryable (the normal case) still hits 'safety', not this
+    // new path's 'not_retryable'.
+    const refusal = new AiProviderError('content_filter', 'refused', { provider: 'mock', retryable: false });
+    expect(decideStepRetry(ctx({ error: refusal, attempt: 1, maxAttempts: 3 }), DRIVER_STEP_RETRY, noJitter)).toEqual({
+      retry: false,
+      reason: 'safety',
+    });
+  });
+});
+
 describe('a retry must never re-narrate (#1052)', () => {
   it('gives up as soon as ANY narration has reached the table', () => {
     const decision = decideStepRetry(ctx({ broadcastChars: 1 }), DRIVER_STEP_RETRY, noJitter);
