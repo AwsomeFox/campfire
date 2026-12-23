@@ -120,7 +120,7 @@ export default function FactionPage() {
     setBumping(true);
     try {
       const updated = await api.patch<FactionWithMembers>(`${API}/factions/${id}/reputation`, patch);
-      setFaction((prev) => (prev ? { ...updated, members: prev.members } : prev));
+      setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't change reputation.");
     } finally {
@@ -170,7 +170,7 @@ export default function FactionPage() {
         // of silently overwriting the other author's work.
         ...(faction?.updatedAt ? { expectedUpdatedAt: faction.updatedAt } : {}),
       });
-      setFaction((prev) => (prev ? { ...updated, members: prev.members } : prev));
+      setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
       setEditing(false);
       setHistoryNonce((n) => n + 1);
     } catch (err) {
@@ -352,11 +352,11 @@ export default function FactionPage() {
                   preview={revealPreview}
                   onReveal={async () => {
                     const updated = await api.patch<Faction>(`${API}/factions/${id}`, { hidden: false });
-                    setFaction((prev) => (prev ? { ...updated, members: prev.members } : prev));
+                    setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
                   }}
                   onUndoReveal={async () => {
                     const updated = await api.patch<Faction>(`${API}/factions/${id}`, { hidden: true });
-                    setFaction((prev) => (prev ? { ...updated, members: prev.members } : prev));
+                    setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
                   }}
                 />
                 <Btn density="xs" ghost className="text-xs" onClick={startEdit}>

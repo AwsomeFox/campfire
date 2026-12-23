@@ -1034,17 +1034,25 @@ export class SearchService {
       // Story arcs/beats are DM-only prep — only a DM gets them as link targets.
       isDm ? this.storylines.listArcsWithBeats(campaignId) : Promise.resolve([]),
     ]);
+    // `hidden` is a DM-facing hint only (issue #2218 review) — these lists already
+    // EXCLUDE anything a non-DM caller can't see, so it's never misleadingly absent
+    // there; for the DM it flags an item whose name won't resolve for anyone else.
     return [
-      ...quests.map((q) => ({ type: 'quest' as const, id: q.id, name: q.title })),
-      ...npcs.map((n) => ({ type: 'npc' as const, id: n.id, name: n.name })),
-      ...factions.map((f) => ({ type: 'faction' as const, id: f.id, name: f.name })),
-      ...locations.map((l) => ({ type: 'location' as const, id: l.id, name: l.name })),
+      ...quests.map((q) => ({ type: 'quest' as const, id: q.id, name: q.title, hidden: q.hidden || undefined })),
+      ...npcs.map((n) => ({ type: 'npc' as const, id: n.id, name: n.name, hidden: n.hidden || undefined })),
+      ...factions.map((f) => ({ type: 'faction' as const, id: f.id, name: f.name, hidden: f.hidden || undefined })),
+      ...locations.map((l) => ({
+        type: 'location' as const,
+        id: l.id,
+        name: l.name,
+        hidden: l.status === 'unexplored' || undefined,
+      })),
       ...characters.map((c) => ({ type: 'character' as const, id: c.id, name: c.name })),
       ...sessions.map((s) => ({ type: 'session' as const, id: s.id, name: s.title || `Session ${s.number}` })),
-      ...timelineEvents.map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title })),
+      ...timelineEvents.map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title, hidden: e.hidden || undefined })),
       ...arcs.flatMap((arc) => [
-        { type: 'arc' as const, id: arc.id, name: arc.title },
-        ...arc.beats.map((beat) => ({ type: 'beat' as const, id: beat.id, name: beat.title })),
+        { type: 'arc' as const, id: arc.id, name: arc.title, hidden: true as const },
+        ...arc.beats.map((beat) => ({ type: 'beat' as const, id: beat.id, name: beat.title, hidden: true as const })),
       ]),
     ];
   }

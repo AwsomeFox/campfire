@@ -858,7 +858,7 @@ export type Character = z.infer<typeof Character>;
 // `CharacterUpdate.shape` — some MCP clients don't resolve `$ref`, which is exactly what
 // upsert_character's own test asserts never happens (`test/mcp.e2e-spec.ts`, "no tool schema
 // may contain a $ref at all").
-export const CharacterCreate = Character.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, conditionInstances: true })
+export const CharacterCreate = Character.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, conditionInstances: true, referencedInSessions: true })
   .partial()
   .required({ name: true });
 export const CharacterUpdate = CharacterCreate.partial();
@@ -1191,7 +1191,7 @@ export type Quest = z.infer<typeof Quest>;
 // `resolveCreateHidden` then applies issue #754 (omit → DM-only). A `.default(false)`
 // here would materialize false before the service and bypass private-by-default
 // on MCP/proposal/DTO parse paths.
-export const QuestCreate = Quest.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true })
+export const QuestCreate = Quest.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true })
   .partial()
   .required({ title: true })
   .extend({ hidden: z.boolean().optional() });
@@ -1366,7 +1366,7 @@ export const Npc = z.object({
 });
 export type Npc = z.infer<typeof Npc>;
 // Create: optional `hidden` without Zod default — see QuestCreate (#754).
-export const NpcCreate = Npc.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true })
+export const NpcCreate = Npc.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true })
   .partial()
   .required({ name: true })
   .extend({ hidden: z.boolean().optional() });
@@ -1411,7 +1411,7 @@ export const Faction = z.object({
 });
 export type Faction = z.infer<typeof Faction>;
 // Create: optional `hidden` without Zod default — see QuestCreate (#754).
-export const FactionCreate = Faction.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true })
+export const FactionCreate = Faction.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true })
   .partial()
   .required({ name: true })
   .extend({ hidden: z.boolean().optional() });
@@ -1463,7 +1463,7 @@ export const Location = z.object({
   ...timestamps,
 });
 export type Location = z.infer<typeof Location>;
-export const LocationCreate = Location.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true }).partial().required({ name: true });
+export const LocationCreate = Location.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true }).partial().required({ name: true });
 export const LocationUpdate = LocationCreate.partial();
 
 // ---------- session ----------
@@ -14818,6 +14818,11 @@ export const MentionTarget = z.object({
   type: MentionTargetType,
   id: Id,
   name: z.string(), // quest/session title, or entity name — what to match & display
+  // True when this target is hidden/unexplored/DM-only-by-nature (arc, beat) — purely
+  // a DM-facing hint in the picker UI that the name won't resolve for anyone else
+  // (issue #2218 review); never present in a non-DM caller's own list, since those
+  // entities are excluded from it entirely rather than flagged.
+  hidden: z.boolean().optional(),
 });
 export type MentionTarget = z.infer<typeof MentionTarget>;
 

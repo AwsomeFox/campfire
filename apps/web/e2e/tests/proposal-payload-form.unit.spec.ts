@@ -82,17 +82,20 @@ test.describe('proposalPayloadForm: describeProposalFields', () => {
 
   test('excludes fields it cannot render as a guided control from the field list', () => {
     expect(fields.some((f) => f.key === 'linkedEncounters')).toBe(false);
+    // referencedInSessions (issue #2218) isn't in QuestCreate's shape at all — see
+    // the jsonFieldKeys test below — so this is trivially false, documenting intent.
     expect(fields.some((f) => f.key === 'referencedInSessions')).toBe(false);
   });
 });
 
 test.describe('proposalPayloadForm: jsonFieldKeys', () => {
   test('surfaces every top-level array/object/record field as a JSON-box key', () => {
-    // linkedEncounters (issue #480) and referencedInSessions (issue #2218) are both
-    // server-computed, GET-only backlink arrays — never legitimately part of a create/update
-    // payload — but neither is stripped from Create/Update (mirrors how every other
-    // present-on-GET-only field is handled), so both fall through to the JSON-box fallback.
-    expect(jsonFieldKeys(QuestCreate)).toEqual(['linkedEncounters', 'referencedInSessions']);
+    // linkedEncounters (issue #480) is a server-computed, GET-only backlink array —
+    // never legitimately part of a create/update payload — but isn't stripped from
+    // Create/Update, so it falls through to the JSON-box fallback. referencedInSessions
+    // (issue #2218 review) is the SAME kind of field but, having drawn the review
+    // finding, IS omitted from every Create/Update — it must not reappear here.
+    expect(jsonFieldKeys(QuestCreate)).toEqual(['linkedEncounters']);
     // Character has several record/array fields (stats, skills, spellSlots, resources,
     // conditions, saveProficiencies, actions) that describeProposalFields cannot render.
     const characterJsonKeys = jsonFieldKeys(CharacterCreate);

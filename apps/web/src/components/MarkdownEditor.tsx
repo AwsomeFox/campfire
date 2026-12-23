@@ -32,6 +32,8 @@ function buildMentionTriggerRegex(): RegExp {
 }
 const MENTION_TRIGGER = buildMentionTriggerRegex();
 const MAX_MENTION_SUGGESTIONS = 8;
+/** See the onKeyUp handler's comment — only these keys re-probe the mention trigger. */
+const MENTION_PROBE_KEYUP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
 type MentionTrigger = { start: number; query: string };
 
@@ -71,7 +73,7 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
     const [tab, setTab] = useState<'write' | 'preview'>('write');
     const localRef = useRef<HTMLTextAreaElement>(null);
     const textareaRef = (ref as React.RefObject<HTMLTextAreaElement>) || localRef;
-    const { targets: mentionTargets } = useMentions();
+    const { targets: mentionTargets, refresh: refreshMentionTargets } = useMentions();
     const [mention, setMention] = useState<MentionTrigger | null>(null);
     const [activeMentionIndex, setActiveMentionIndex] = useState(0);
     const composingRef = useRef(false);
@@ -82,11 +84,23 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
     );
     const mentionOpen = mention !== null && mentionCandidates.length > 0;
     const activeIndex = Math.min(activeMentionIndex, Math.max(mentionCandidates.length - 1, 0));
+    // Issue #2218 review: the mention list is fetched once per campaign visit, so an
+    // entity created or renamed afterward would stay missing/stale until a reload.
+    // Tracks the trigger's own start index so a refresh fires once per NEW `@`, not
+    // on every keystroke of the query that follows it.
+    const lastRefreshedTriggerStart = useRef<number | null>(null);
 
     const updateMentionState = (text: string, caret: number) => {
       if (composingRef.current) return;
-      setMention(detectMentionTrigger(text.slice(0, caret)));
+      const trigger = detectMentionTrigger(text.slice(0, caret));
+      setMention(trigger);
       setActiveMentionIndex(0);
+      if (trigger && trigger.start !== lastRefreshedTriggerStart.current) {
+        lastRefreshedTriggerStart.current = trigger.start;
+        refreshMentionTargets();
+      } else if (!trigger) {
+        lastRefreshedTriggerStart.current = null;
+      }
     };
 
     const handleMentionProbe = () => {
@@ -156,6 +170,14 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
           return;
         }
         if (e.key === 'Enter' || e.key === 'Tab') {
+          // Issue #2218 review: an IME composing a name sends its OWN confirming Enter
+          // through as a real keydown (some platforms report key:'Process' instead, but
+          // Chromium on macOS reports the real key with isComposing:true — keyCode 229
+          // is the older cross-browser signal some engines still set). That Enter must
+          // confirm the composition, not commit whatever candidate happens to be active.
+          if (e.key === 'Enter' && (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229)) {
+            return;
+          }
           e.preventDefault();
           commitMention(mentionCandidates[activeIndex]);
           return;
@@ -244,7 +266,14 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
               onChange={handleChange}
               onKeyDown={handleKeyDown}
               onKeyUp={(e) => {
-                handleMentionProbe();
+                // Issue #2218 review: probing on EVERY keyup re-detected the trigger from
+                // scratch and reset the active index to 0, undoing ArrowUp/ArrowDown's own
+                // keydown handling, and reopened the popup right after Escape closed it
+                // (preventDefault on keydown doesn't suppress the keyup that still follows).
+                // Only the caret-only movement keys — which fire no onChange and so need
+                // their own re-detection — probe here; mention-nav keys are handled
+                // entirely in handleKeyDown and must not be re-evaluated on keyup.
+                if (MENTION_PROBE_KEYUP_KEYS.has(e.key)) handleMentionProbe();
                 if (onKeyUp) onKeyUp(e);
               }}
               onClick={(e) => {
@@ -292,7 +321,18 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
                     onMouseEnter={() => setActiveMentionIndex(i)}
                   >
                     <span className="truncate">{t.name}</span>
-                    <span className="text-xs text-[var(--color-neutral-400)] uppercase shrink-0">{t.type}</span>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      {t.hidden && (
+                        // Issue #2218 review: a hint for the DM only — this target's name
+                        // won't resolve for anyone it isn't visible to (hidden/unexplored/
+                        // DM-only prep); the mentions list already excludes it entirely
+                        // for a non-DM caller, so this never shows in a player's own picker.
+                        <span className="text-xs text-[var(--color-warning-400,var(--color-neutral-400))]" title="Not visible to players">
+                          DM only
+                        </span>
+                      )}
+                      <span className="text-xs text-[var(--color-neutral-400)] uppercase">{t.type}</span>
+                    </span>
                   </li>
                 ))}
               </ul>

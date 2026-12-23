@@ -20,15 +20,20 @@ const FAKE_TARGETS: MentionTarget[] = [
   { type: 'location', id: 12, name: 'Ludenvic Keep' },
 ];
 
+const refreshSpy = vi.fn();
+
 vi.mock('../../src/app/MentionsContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/app/MentionsContext')>();
   return {
     ...actual,
-    useMentions: () => ({ campaignId: 1, targets: FAKE_TARGETS }),
+    useMentions: () => ({ campaignId: 1, targets: FAKE_TARGETS, refresh: refreshSpy }),
   };
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  refreshSpy.mockClear();
+});
 
 /** Controlled wrapper — MarkdownEditor is a controlled textarea, like every real caller. */
 function Harness() {
@@ -108,20 +113,24 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(textarea.value).toBe('We met [Captain Varos](/.cf/npc/5) at the gate');
   });
 
-  test('ArrowDown/Enter can select the second (not first) candidate', () => {
+  test('ArrowDown/Enter can select the second (not first) candidate, surviving the keyup every real keypress also fires (issue #2218 review)', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
     typeInto(textarea, '@Captain ');
     expect(screen.getByRole('listbox')).toBeTruthy();
 
+    // A real browser keypress fires keydown THEN keyup for the same key — the keyup
+    // must not re-detect the trigger from scratch and reset the active index to 0.
     fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    fireEvent.keyUp(textarea, { key: 'ArrowDown' });
     fireEvent.keyDown(textarea, { key: 'Enter' });
+    fireEvent.keyUp(textarea, { key: 'Enter' });
 
     expect(textarea.value).toContain('(/.cf/npc/6)'); // Captain Zell, the second match
   });
 
-  test('Escape dismisses the picker without altering the text', () => {
+  test('Escape dismisses the picker without altering the text, and its own keyup does not reopen it (issue #2218 review)', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
@@ -129,6 +138,10 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(screen.getByRole('listbox')).toBeTruthy();
 
     fireEvent.keyDown(textarea, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    // preventDefault() on keydown does not suppress the keyup that still follows —
+    // that keyup must not re-probe the (unchanged) text and reopen the popup.
+    fireEvent.keyUp(textarea, { key: 'Escape' });
 
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(textarea.value).toBe('@Cap');
@@ -152,5 +165,52 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     fireEvent.mouseDown(option);
 
     expect(textarea.value).toBe('Visit [Ludenvic Keep](/.cf/location/12)');
+  });
+
+  test('Enter while an IME is composing confirms the composition instead of committing a mention (issue #2218 review)', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Cap');
+    expect(screen.getByRole('listbox')).toBeTruthy();
+
+    fireEvent.compositionStart(textarea);
+    // Chromium reports the real key with isComposing:true while composing.
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+
+    // The composing Enter must not have inserted a mention token.
+    expect(textarea.value).toBe('@Cap');
+    fireEvent.compositionEnd(textarea);
+
+    // A later, ordinary (non-composing) Enter still commits normally.
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toContain('/.cf/npc/');
+  });
+
+  test('Enter reporting keyCode 229 (older composition signal) is also treated as a composition confirm (issue #2218 review)', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Cap');
+    expect(screen.getByRole('listbox')).toBeTruthy();
+
+    fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 229 });
+
+    expect(textarea.value).toBe('@Cap');
+  });
+
+  test('typing a NEW "@" trigger refreshes the mention target list exactly once, not on every keystroke of the query (issue #2218 review)', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Cap');
+    typeInto(textarea, '@Capt');
+    typeInto(textarea, '@Capta');
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+
+    // Closing the trigger and opening a fresh one refreshes again.
+    typeInto(textarea, 'done. @Lud');
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
   });
 });

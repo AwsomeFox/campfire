@@ -24,7 +24,7 @@ import { makeTempDataDir } from '../integration/fixtures';
 describe('findMentionTokens / normalizeMentionText (issue #2218 review — robust, bracket-safe parsing)', () => {
   test('finds a plain token', () => {
     const tokens = findMentionTokens('We met [Captain Varos](/.cf/npc/5) at the gate.');
-    expect(tokens).toEqual([{ start: 7, end: 35, type: 'npc', id: 5 }]);
+    expect(tokens).toEqual([{ start: 7, end: 34, type: 'npc', id: 5 }]);
   });
 
   test('finds a token whose label contains a BALANCED bracket pair', () => {
@@ -167,7 +167,9 @@ describe('SessionMentionsService.resolveMentionTexts (issue #2218 review — tab
     const [viewer] = await service.resolveMentionTexts(campaignId, 'viewer', [text], 'markdown');
 
     {
-      expect(dm).toContain(visibleName);
+      // 'markdown' format escapes `[`/`]` in a resolved label so a bracket-containing
+      // name can't itself produce an unparsable token on a later re-read.
+      expect(dm).toContain(escapeMentionLabel(visibleName));
       expect(player).not.toContain(visibleName);
       expect(player).toContain(MENTION_HIDDEN_LABEL);
       expect(viewer).toBe(player);

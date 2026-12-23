@@ -508,6 +508,22 @@ describe('campaign search + mentions (e2e, issue #64)', () => {
     expect(targets.some((t) => t.type === 'arc' && t.id === arcId)).toBe(true);
     expect(targets.some((t) => t.type === 'beat' && t.id === beatId)).toBe(true);
   });
+
+  it('mentions flags `hidden` for the DM as a picker hint, never on a visible target (issue #2218 review)', async () => {
+    const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/mentions`).set(dm);
+    expect(res.status).toBe(200);
+    const targets: Array<{ type: string; id: number; name: string; hidden?: boolean }> = res.body;
+    const byTypeId = (type: string, id: number) => targets.find((t) => t.type === type && t.id === id);
+
+    expect(byTypeId('npc', hiddenNpcId)?.hidden).toBe(true);
+    expect(byTypeId('npc', visibleNpcId)?.hidden).toBeFalsy();
+    expect(byTypeId('quest', hiddenQuestId)?.hidden).toBe(true);
+    expect(byTypeId('timeline', hiddenEventId)?.hidden).toBe(true);
+    expect(byTypeId('timeline', visibleEventId)?.hidden).toBeFalsy();
+    // Arcs/beats are DM-only prep in their entirety — always flagged.
+    expect(byTypeId('arc', arcId)?.hidden).toBe(true);
+    expect(byTypeId('beat', beatId)?.hidden).toBe(true);
+  });
 });
 
 describe('campaign search session recap indexing (e2e, issue #442)', () => {

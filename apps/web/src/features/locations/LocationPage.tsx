@@ -81,7 +81,15 @@ export default function LocationPage() {
   const { role, isDm, canDmWrite } = useCampaignAccess();
   const announce = useAnnounce();
 
-  const [location, setLocation] = useState<Location | null>(null);
+  const [location, setLocationState] = useState<Location | null>(null);
+  // Issue #2218 review — see NpcPage's identical comment: a PATCH response
+  // never carries `referencedInSessions`, so carry the prior value forward
+  // rather than letting the backlinks card vanish until the next reload.
+  const setLocation = useCallback((next: Location | null) => {
+    setLocationState((prev) => (next && prev && next.referencedInSessions === undefined
+      ? { ...next, referencedInSessions: prev.referencedInSessions }
+      : next));
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -193,7 +201,7 @@ export default function LocationPage() {
     } finally {
       if (loadSequencerRef.current.isCurrent(generation, id)) setLoading(false);
     }
-  }, [id]);
+  }, [id, setLocation]);
 
   useEffect(() => {
     if (!Number.isFinite(cid) || !Number.isFinite(id)) return;

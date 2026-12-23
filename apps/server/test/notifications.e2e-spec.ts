@@ -186,6 +186,25 @@ describe('notifications (e2e)', () => {
     expect((await listFor(player)).filter((n) => n.type === 'recap_posted')).toHaveLength(2); // still 2
   });
 
+  it('recap_posted: a hidden NPC @-mentioned into the recap never reaches the notification body (issue #2218 review)', async () => {
+    const npc = await dm.post(`/api/v1/campaigns/${campaignId}/npcs`).send({ name: 'Vex Hidden', hidden: true });
+    expect(npc.status).toBe(201);
+    const create = await dm
+      .post(`/api/v1/campaigns/${campaignId}/sessions`)
+      .send({ number: 10, title: 'Hidden mention', recap: `We saw [Vex Hidden](/.cf/npc/${npc.body.id}) lurking.` });
+    expect(create.status).toBe(201);
+
+    const mine = await listFor(player);
+    const recapNotif = mine.find((n) => n.type === 'recap_posted' && n.entityId === create.body.id);
+    expect(recapNotif).toBeDefined();
+    expect(recapNotif!.body).not.toContain('Vex Hidden');
+    expect(recapNotif!.body).not.toContain('/.cf/');
+
+    // The DM's own notification feed carries none of THIS create's notification at
+    // all (notifyCampaign excludes the actor), so there is nothing to assert there;
+    // the DM's visibility of the real name is already covered by the session GET.
+  });
+
   it('session_scheduled: setting playedAt to an upcoming date notifies members; past dates do not', async () => {
     const future = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
     const create = await dm
