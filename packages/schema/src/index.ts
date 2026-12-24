@@ -9676,6 +9676,13 @@ export const AiDmTranscriptEventKind = z.enum([
 export type AiDmTranscriptEventKind = z.infer<typeof AiDmTranscriptEventKind>;
 
 /**
+ * What became of a change that waited for a DM (#2309): `payload.outcome` of its `tool` event.
+ * Every member reads it, so it says no more than this one word. Calls that ran at once have none.
+ */
+export const AiDmChangeOutcome = z.enum(['waiting', 'applied', 'rejected', 'failed', 'unknown']);
+export type AiDmChangeOutcome = z.infer<typeof AiDmChangeOutcome>;
+
+/**
  * Row-level role redaction for a transcript event, enforced server-side at BOTH the
  * REST read and the SSE broadcast boundary (never by client-side filtering — a player
  * must not merely fail to render a DM-only event they already received).

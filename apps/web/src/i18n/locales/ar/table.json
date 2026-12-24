@@ -193,6 +193,14 @@
       "ended": "ended"
     },
     "systemInfo": "State: {{state}}",
+    "change": {
+      "waiting": "بانتظار موافقة مدير اللعبة",
+      "applied": "تمت الموافقة والتنفيذ",
+      "rejected": "رُفض",
+      "failed": "فشل",
+      "unknown": "النتيجة غير معروفة",
+      "asked": "طلب الذكاء الاصطناعي الموافقة على: {{action}}"
+    },
     "offTitle": "The AI DM is off",
     "offHint": "No AI is running this table. The DM can switch on Driver mode (the AI acts directly as the DM) or Co-DM mode (the AI only proposes) in settings.",
     "coDmTitle": "The AI is co-DMing",

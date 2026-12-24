@@ -790,6 +790,7 @@ export function EncounterAiDriverPanel({
       <div {...NARRATION_STATUS_LIVE_REGION} className="sr-only">{narrationStatus}</div>
       <div {...NARRATION_LOG_LIVE_REGION} aria-label={t('table.narrationLogLabel')} className="sr-only">
         {narrationAnnouncements.map((addition) => <p key={addition.id}>{formatNarrationLogAddition(addition, {
+          formatOutcome: (outcome) => t(`table.change.${outcome}`),
           formatSystem: (systemAddition) => systemText({
             id: systemAddition.id,
             kind: 'system',

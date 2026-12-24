@@ -24,7 +24,7 @@
  *
  * Still a PURE reducer plus small (de)serialization helpers — no React, no network.
  */
-import type { AiDmTranscriptEvent, CampaignEvent as AiDmStreamEvent } from '@campfire/schema';
+import { AiDmChangeOutcome, type AiDmTranscriptEvent, type CampaignEvent as AiDmStreamEvent } from '@campfire/schema';
 import {
   isTranscriptRememberEnabled,
   transcriptCacheKey,
@@ -149,6 +149,8 @@ export interface ToolEntry {
   name: string;
   isError: boolean;
   proposed: boolean;
+  /** Only for a change that had to wait for a DM: what became of it (#2309). */
+  outcome?: AiDmChangeOutcome;
   /** Server-derived encounter identity when the tool mutated a fight (#825). Persisted with the transcript. */
   encounterId?: number;
   /** Authoritative per-campaign order (#572). */
@@ -223,6 +225,23 @@ export function transcriptEntryId(event: Pick<AiDmTranscriptEvent, 'eventId' | '
   return event.kind === 'narration' || event.kind === 'turn.ended'
     ? `dm:${event.turnId ?? event.eventId}`
     : event.eventId;
+}
+
+/**
+ * The `seq` to catch up from after a dropped connection. A decision changes an older line in place
+ * (#2309), so this goes back to before the oldest change still shown as waiting.
+ */
+export function catchUpSeq(state: TranscriptState): number {
+  return state.entries.reduce(
+    (from, e) => (e.kind === 'tool' && e.outcome === 'waiting' && e.seq ? Math.min(from, e.seq - 1) : from),
+    state.lastSeq ?? 0,
+  );
+}
+
+/** A page read just before a decision may arrive just after it: a decided change does not wait again (#2309). */
+function keepDecision(known: TranscriptEntry | undefined, next: TranscriptEntry): TranscriptEntry {
+  if (known?.kind !== 'tool' || next.kind !== 'tool' || next.outcome !== 'waiting') return next;
+  return known.outcome === 'applied' || known.outcome === 'rejected' || known.outcome === 'failed' ? known : next;
 }
 
 // ---- Actions --------------------------------------------------------------
@@ -403,9 +422,13 @@ function applyStream(state: TranscriptState, event: AiDmStreamEvent): Transcript
   // `transcript` frame (or in a REST page), so folding both would render everything twice.
   // Only the ephemeral turn/typing frames below stay client-side: `narration.delta` is the
   // token stream that makes the DM appear to type and is deliberately never persisted.
+  // #2309: `turn.end` / `turn.error` too. They carry no turn id, so closing the bubble here left
+  // `turn.ended`, right behind them, unable to find it: it opened a second one.
   if (
     state.authoritative
     && (event.type === 'narration.message'
+      || event.type === 'turn.end'
+      || event.type === 'turn.error'
       || event.type === 'tool'
       || event.type === 'stuck'
       || event.type === 'recovered'
@@ -418,10 +441,11 @@ function applyStream(state: TranscriptState, event: AiDmStreamEvent): Transcript
 
   switch (event.type) {
     case 'turn.start':
-      // Open a fresh bubble the deltas will fill.
+      // Open a fresh bubble the deltas will fill. One the server never put on record (it stopped
+      // mid-reply) goes: a reload would not show it, and it would catch this turn's text (#2309).
       return {
         ...state,
-        entries: push(entries, {
+        entries: push(state.authoritative ? entries.filter((e) => e.kind !== 'dm' || e.seq !== undefined) : entries, {
           id: makeId(),
           kind: 'dm',
           committed: [],
@@ -550,6 +574,7 @@ function applyStream(state: TranscriptState, event: AiDmStreamEvent): Transcript
           name: event.name,
           isError: event.isError,
           proposed: event.proposed,
+          ...(event.pendingConfirmation ? { outcome: 'waiting' as const } : {}),
           ...(event.encounterId !== undefined ? { encounterId: event.encounterId } : {}),
           at: event.at,
         }),
@@ -726,7 +751,7 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
     const idx = indexOfId(entries, entry.id);
     if (idx === -1) return { ...base, entries: orderBySeq(push(entries, entry)) };
     const next = entries.slice();
-    next[idx] = entry;
+    next[idx] = keepDecision(entries[idx], entry);
     return { ...base, entries: orderBySeq(next) };
   };
 
@@ -787,7 +812,8 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
         ...bubble,
         id,
         committed: [...bubble.committed, text],
-        live: '',
+        // A finished bubble keeps the broken-off text its `turn.ended` brought (#2309).
+        live: bubble.status === 'done' ? bubble.live : '',
         // ANCHOR the bubble at its FIRST event, never the latest. A bubble spans a whole
         // turn, but the server records each narration step BEFORE the tools that step
         // invoked; advancing the bubble's seq on every fold would push it past its own
@@ -811,13 +837,16 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
         ...(event.payload.tokensUsageUnknown === true ? { tokensUsageUnknown: true } : {}),
         ...(typeof event.payload.errorMessage === 'string' ? { errorMessage: event.payload.errorMessage } : {}),
       };
+      // #2309: the reply that broke off, as the server kept it. It belongs after every whole step,
+      // so it stays in `live`, where a second delivery of this event replaces it.
+      const unfinished = typeof event.payload.narration === 'string' ? event.payload.narration : undefined;
       if (idx === -1) {
         // A turn whose narration never landed here (late join mid-turn) still gets its
         // closing bubble, so the transcript records that a turn happened and how it ended.
         return {
           ...base,
           entries: orderBySeq(
-            push(entries, { id, kind: 'dm', committed: [], live: '', status: 'done', meta, seq: event.seq, at: event.at }),
+            push(entries, { id, kind: 'dm', committed: [], live: unfinished ?? '', status: 'done', meta, seq: event.seq, at: event.at }),
           ),
         };
       }
@@ -826,15 +855,14 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
       next[idx] = {
         ...bubble,
         id,
-        // Commit any trailing live deltas the aggregated narration never repaired — UNLESS
+        // Keep any trailing live deltas the aggregated narration never repaired — UNLESS
         // the turn was withheld (#598). THIS is the reconnect hole: a client that received
         // deltas and then dropped before `narration.withheld` reconnects into catch-up, which
         // replays the durable rows only. The retraction is an EPHEMERAL frame with no durable
         // counterpart, so it is simply absent from the replay, and this line would promote the
         // refused prose into the permanent transcript — a connection blip at the wrong instant
         // defeating the entire feature.
-        committed: commitsLiveText(meta.stopReason) && bubble.live ? [...bubble.committed, bubble.live] : bubble.committed,
-        live: '',
+        live: commitsLiveText(meta.stopReason) ? unfinished ?? bubble.live : '',
         status: 'done',
         meta,
         // turn.ended is the LAST event of a turn; adopting its seq would sort the bubble
@@ -862,6 +890,10 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
         name: asText(event.payload.name),
         isError: event.payload.isError === true,
         proposed: event.payload.proposed === true,
+        // An older server wrote only that the change waited, never what became of it.
+        ...(event.payload.pendingConfirmation === true
+          ? { outcome: AiDmChangeOutcome.catch('unknown').parse(event.payload.outcome) }
+          : {}),
         ...(typeof event.payload.encounterId === 'number' ? { encounterId: event.payload.encounterId } : {}),
         seq: event.seq,
         at: event.at,
@@ -959,7 +991,7 @@ export function transcriptReducer(state: TranscriptState, action: TranscriptActi
         .reduce<TranscriptState>(applyServerEvent, { entries: [], authoritative: true });
       const snapshotIds = new Set(snapshot.entries.map((entry) => entry.id));
       const entries = orderBySeq([
-        ...snapshot.entries,
+        ...snapshot.entries.map((entry) => keepDecision(state.entries.find((e) => e.id === entry.id), entry)),
         ...state.entries.filter((entry) => action.keepEntryIds.has(entry.id) && !snapshotIds.has(entry.id)),
       ]);
       const lastSeq = entries.reduce((max, entry) => Math.max(max, entry.seq ?? 0), 0);

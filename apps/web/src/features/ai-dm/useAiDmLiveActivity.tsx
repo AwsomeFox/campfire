@@ -48,6 +48,7 @@ import {
   clearTranscript,
   emptyTranscript,
   transcriptEntryId,
+  catchUpSeq,
   type TranscriptAction,
   type TranscriptState,
 } from './transcript';
@@ -192,8 +193,8 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
   const getTranscriptGeneration = useCallback(() => transcriptGenerationRef.current, []);
 
   useEffect(() => {
-    lastSeqRef.current = transcript.lastSeq ?? 0;
-  }, [transcript.lastSeq]);
+    lastSeqRef.current = catchUpSeq(transcript);
+  }, [transcript]);
 
   const fetchTranscript = useCallback(
     async (ownerKey: string, after?: number, requestGeneration = transcriptRequestGenerationRef.current) => {

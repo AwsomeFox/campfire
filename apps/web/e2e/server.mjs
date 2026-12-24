@@ -53,6 +53,8 @@ const child = spawn(process.execPath, [serverEntry], {
     CAMPFIRE_AI_MAP_RATE_LIMIT_MS: '0',
     // No dev-auth bypass: real sessions only (see header note).
     DEV_AUTH: '',
+    // #2309: lets one spec point a campaign of its own at a fake provider on this machine.
+    AI_PROVIDER_BASEURL_ALLOW_CIDRS: '127.0.0.1/32',
     // Issue #445 fixture: proves the admin can clear an encrypted key and see the
     // matching operator environment credential become ready without exposing it.
     OPENAI_API_KEY: 'e2e-openai-environment-key-never-render',

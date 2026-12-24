@@ -1,0 +1,164 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { openCockpitTab } from '../lib/encounterCockpit';
+import { stateFor } from './seed';
+
+/**
+ * Issue #2309 — what the AI table page shows is what the server holds, for the DM and for a
+ * player, live and after a reload. Real server, real event stream; only the AI provider is a fake.
+ */
+
+/** One reply of the fake: its text, and then a tool call or a connection that breaks off. */
+interface Reply { text?: string; tool?: { name: string; args: Record<string, unknown> }; breakOff?: boolean }
+
+let provider: Server;
+let providerUrl: string;
+const replies: Reply[] = [];
+
+test.beforeAll(async () => {
+  provider = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const { text = '', tool, breakOff } = replies.shift() ?? { text: 'Nothing was scripted.' };
+      const send = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      if (text) send({ type: 'response.output_text.delta', item_id: 'msg', output_index: 0, delta: text });
+      if (breakOff) {
+        // Long enough for the text to reach the table before the line goes dead.
+        setTimeout(() => res.destroy(), 1_000);
+        return;
+      }
+      if (tool) {
+        const item = { type: 'function_call', id: 'fc', call_id: 'call', name: tool.name, arguments: JSON.stringify(tool.args) };
+        send({ type: 'response.output_item.added', output_index: 1, item: { ...item, arguments: '' } });
+        send({ type: 'response.function_call_arguments.done', item_id: 'fc', output_index: 1, arguments: item.arguments });
+        send({ type: 'response.output_item.done', output_index: 1, item });
+      }
+      send({ type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 1, output_tokens: 1 } } });
+      res.end();
+    });
+  });
+  await new Promise<void>((done) => provider.listen(0, '127.0.0.1', done));
+  providerUrl = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`;
+});
+test.afterAll(() => new Promise<void>((done) => {
+  provider.close(() => done());
+  provider.closeAllConnections();
+}));
+
+async function ok(res: Awaited<ReturnType<APIRequestContext['post']>>) {
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return res.json();
+}
+
+/** A campaign of its own, with a running fight, whose AI runs the game on the fake provider. */
+async function table(dm: APIRequestContext, player: APIRequestContext) {
+  const { id: campaignId } = await ok(await dm.post('/api/v1/campaigns', { data: { name: 'True state' } }));
+  const me = await ok(await player.get('/api/v1/auth/me'));
+  await ok(await dm.post(`/api/v1/campaigns/${campaignId}/members`, { data: { userId: (me.user ?? me).id, role: 'player' } }));
+  const { id: encounterId } = await ok(await dm.post(`/api/v1/campaigns/${campaignId}/encounters`, { data: { name: 'The gate', hidden: false } }));
+  for (const [name, initiative] of [['Alder', 20], ['Birch', 10]] as const) {
+    await ok(await dm.post(`/api/v1/encounters/${encounterId}/combatants`, { data: { kind: 'monster', name, hpMax: 10, initiative } }));
+  }
+  await ok(await dm.post(`/api/v1/encounters/${encounterId}/start`));
+  await ok(await dm.put(`/api/v1/campaigns/${campaignId}/ai-provider`, {
+    data: { providerType: 'openai', model: 'fake', baseUrl: providerUrl, apiKey: 'not-a-real-key' },
+  }));
+  await ok(await dm.put(`/api/v1/campaigns/${campaignId}/ai-dm`, { data: { mode: 'driver', enabled: true, tokenBudget: 100_000 } }));
+  await ok(await dm.post(`/api/v1/campaigns/${campaignId}/ai-dm/collaborative`, { data: { enabled: true } }));
+  return { campaignId, encounterId };
+}
+
+const log = (page: Page) => page.locator('.cf-ai-table__log');
+/** The whole visible story, as text. */
+const story = async (page: Page) => (await log(page).innerText()).replace(/\s+/g, ' ');
+
+test('waiting changes, broken-off replies and the turn show as the server has them', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const contexts = await Promise.all(
+    (['dm', 'player'] as const).map((who) => browser.newContext({ storageState: stateFor(who) })),
+  );
+  try {
+    const [dm, player] = await Promise.all(contexts.map((c) => c.newPage()));
+    const { campaignId, encounterId } = await table(dm.request, player.request);
+    const say = async (input: string, ...script: Reply[]) => {
+      replies.push(...script);
+      const res = await player.request.post(`/api/v1/campaigns/${campaignId}/ai-dm/message`, { data: { input } });
+      expect(res.ok(), await res.text()).toBeTruthy();
+      expect(replies).toHaveLength(0);
+    };
+    const both = async (check: (page: Page) => Promise<void>) => { await check(dm); await check(player); };
+    const reload = () => both(async (page) => {
+      const before = await story(page);
+      await page.reload();
+      await expect.poll(() => story(page)).toBe(before);
+    });
+
+    await both(async (page) => {
+      await page.goto(`/c/${campaignId}/table`);
+      await expect(page.getByTestId('ai-table-fight-link')).toContainText("Alder's turn");
+    });
+
+    // The provider breaks off in the middle of a reply. The next reply is complete.
+    const breaking = say('I push the gate.', { text: 'The gate creaks and', breakOff: true });
+    await both((page) => expect(log(page)).toContainText('The gate creaks and'));
+    await breaking;
+    await say('I push again.', { text: 'It swings open at last.' });
+    await both(async (page) => {
+      await expect(log(page)).toContainText('It swings open at last.');
+      const text = await story(page);
+      for (const reply of ['The gate creaks and', 'It swings open at last.']) expect(text.split(reply)).toHaveLength(2);
+      expect(text.indexOf('The gate creaks and')).toBeLessThan(text.indexOf('It swings open at last.'));
+    });
+    await reload();
+
+    // A change of turn that waits is not a change of turn.
+    const nextTurn = { tool: { name: 'next_turn', args: { encounterId } } };
+    const fight = await contexts[1].newPage();
+    await fight.goto(`/c/${campaignId}/encounters/${encounterId}`);
+    await expect(fight.getByText('Alder').first()).toBeVisible();
+    await say('Go on.', nextTurn, { text: 'Birch is next.' });
+    await expect(fight.getByText('The AI DM asked for approval: Next turn').first()).toBeVisible();
+    await expect(fight.getByText('The AI DM next turn')).toHaveCount(0);
+    await both(async (page) => {
+      await expect(log(page)).toContainText(/next turn · waits for a DM/i);
+      await expect(page.getByTestId('ai-table-fight-link')).toContainText("Alder's turn");
+    });
+    await reload();
+
+    const decide = async (action: 'approve' | 'reject') => {
+      const queue = await ok(await dm.request.get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`));
+      await ok(await dm.request.post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`, {
+        data: { action, confirmationId: queue[0].id },
+      }));
+    };
+    await decide('approve');
+    await both(async (page) => {
+      await expect(log(page)).toContainText(/next turn · approved and made/i);
+      await expect(page.getByTestId('ai-table-fight-link')).toContainText("Birch's turn");
+      await expect(page.locator('textarea').first()).toHaveAttribute('placeholder', /Birch's turn/);
+    });
+
+    await say('And on.', nextTurn, { text: 'Alder is next.' });
+    await decide('reject');
+    await both((page) => expect(log(page)).toContainText(/next turn · rejected/i));
+    await reload();
+    await openCockpitTab(fight, 'driver');
+    await fight.getByTestId('encounter-ai-driver-toggle').click();
+    const panel = fight.getByRole('log', { name: 'Driver transcript' });
+    await expect(panel).toContainText(/next turn · approved and made/i);
+    await expect(panel).toContainText(/next turn · rejected/i);
+
+    // Somebody acts on the fight page, and ends the fight there.
+    await ok(await dm.request.post(`/api/v1/encounters/${encounterId}/next-turn`, { data: {} }));
+    await both((page) => expect(page.getByTestId('ai-table-fight-link')).toContainText("Alder's turn"));
+    await ok(await dm.request.post(`/api/v1/encounters/${encounterId}/end`, { data: {} }));
+    await both(async (page) => {
+      await expect(page.getByTestId('ai-table-fight-link')).toHaveCount(0);
+      await expect(page.locator('textarea').first()).toHaveAttribute('placeholder', 'Describe what you do…');
+    });
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
+});

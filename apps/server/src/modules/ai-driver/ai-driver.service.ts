@@ -18,7 +18,7 @@ import { ActionResolverService } from '../encounters/action-resolver.service';
 import { MembersService } from '../membership/members.service';
 import { CharactersService } from '../characters/characters.service';
 import { TableSafetyService } from '../safety/table-safety.service';
-import type { AiDmSeat, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
+import type { AiDmChangeOutcome, AiDmSeat, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
 import {
   AI_DM_PROMPT_HISTORY_MAX_DIGEST,
   AI_DM_PROMPT_HISTORY_MAX_MESSAGES,
@@ -993,7 +993,9 @@ function isStoredPendingConfirmation(value: unknown): value is AiDmPendingToolCo
     && (retainedActionChain === undefined
       || (Number.isInteger(retainedActionChain?.encounterId) && typeof retainedActionChain?.chainId === 'string'))
     && (aftermathGrantWindow === undefined
-      || (Number.isInteger(aftermathGrantWindow?.encounterId) && typeof aftermathGrantWindow?.endedAt === 'string'));
+      || (Number.isInteger(aftermathGrantWindow?.encounterId) && typeof aftermathGrantWindow?.endedAt === 'string'))
+    && (rec.transcriptEventIds === undefined
+      || (Array.isArray(rec.transcriptEventIds) && rec.transcriptEventIds.every((id) => typeof id === 'string')));
 }
 
 export interface AftermathGrantWindow {
@@ -3240,6 +3242,7 @@ export class AiDriverService {
     }
 
     for (const c of r.confirmationsDiscarded) {
+      this.setChangeOutcome(campaignId, c, 'failed');
       this.stream.emit({ type: 'tool-confirmation', campaignId, action: 'rejected', confirmationId: c.id, tool: c.tool });
       void this.audit
         .log({
@@ -3414,6 +3417,7 @@ export class AiDriverService {
   teardownSession(campaignId: number): AiDmSessionState {
     const existing = this.sessions.get(campaignId);
     if (existing) {
+      for (const c of Object.values(existing.pendingToolConfirmations ?? {})) this.setChangeOutcome(campaignId, c, 'failed');
       this.cancelGeneration(campaignId);
       existing.detached = true;
       // Release the turn slot on the detached object so its finally compare-and-set no-ops,
@@ -3560,6 +3564,18 @@ export class AiDriverService {
     });
   }
 
+  /** Say in the story what became of a change that waited for a DM (#2309). */
+  private setChangeOutcome(
+    campaignId: number,
+    change: AiDmPendingToolConfirmation,
+    outcome: AiDmChangeOutcome,
+    quiet = false,
+  ): void {
+    for (const eventId of change.transcriptEventIds ?? []) {
+      this.transcript.setChangeOutcome(campaignId, eventId, outcome, quiet);
+    }
+  }
+
   /**
    * Persist + broadcast a table control change — pause/resume, stuck/recovered, human
    * takeover, handback, seat state (#572). Thin by design: `payload` names the transition
@@ -3608,6 +3624,8 @@ export class AiDriverService {
     budgetRemaining: number,
     providerError: AiProviderError | undefined,
     tokensUsageUnknown: boolean,
+    /** Text of a reply that broke off: the table saw it, but no `narration` event holds it. */
+    unfinishedNarration: string,
   ): void {
     if (stopReason === 'provider_error') {
       this.stream.emit({
@@ -3656,6 +3674,12 @@ export class AiDriverService {
         ...(tokensUsageUnknown ? { tokensUsageUnknown: true } : {}),
         ...(stopReason === 'provider_error'
           ? { errorMessage: providerError?.message ?? describeStuck('provider_error') }
+          : {}),
+        // #2309: so that a reload shows the same broken-off reply. Other endings either have a
+        // `narration` event for all their text, or must not keep it (`content_withheld`).
+        ...(unfinishedNarration && (stopReason === 'provider_error' || shouldEmitTurnCancelled(stopReason))
+          // Text cut off on safety grounds is not kept either: the empty text takes it off the page.
+          ? { narration: providerError?.kind === 'content_filter' ? '' : unfinishedNarration }
           : {}),
       },
     });
@@ -4438,6 +4462,8 @@ export class AiDriverService {
     let totalTokens = 0;
     let budgetRemaining: number | null = seat.budgetRemaining;
     let finalNarration = '';
+    /** `finalNarration` while no `narration` event holds it yet. */
+    let unfinishedNarration = '';
     let steps = 0;
     let providerError: AiProviderError | undefined;
     let stopReason: AiDmStopReason = 'complete';
@@ -4679,6 +4705,7 @@ export class AiDriverService {
     const setNarration = (raw: string): void => {
       turnGrounding = parseGroundingBlock(raw);
       finalNarration = turnGrounding.narration;
+      unfinishedNarration = finalNarration;
     };
     let latestSeat = seat;
     stopReason = 'complete';
@@ -5321,6 +5348,7 @@ export class AiDriverService {
             // It persists the STRIPPED prose, so scrollback matches what the table watched
             // rather than replaying the raw citation block the live stream filtered out.
             this.recordNarration(campaignId, finalNarration);
+            unfinishedNarration = '';
           }
         }
 
@@ -5442,7 +5470,7 @@ export class AiDriverService {
       // consumed via `markReservationUsageUnknown`, so the seat really was charged an amount
       // nobody counted). Being detached says nothing about whether the spend was measured, and
       // omitting the argument used to claim it was.
-      this.emitTurnEnd(campaignId, detachedStopReason, finalNarration, steps, totalTokens, budgetRemaining, undefined, usageUnknown());
+      this.emitTurnEnd(campaignId, detachedStopReason, finalNarration, steps, totalTokens, budgetRemaining, undefined, usageUnknown(), unfinishedNarration);
       turnEndEmitted = true;
       return {
         narration: finalNarration,
@@ -5489,7 +5517,7 @@ export class AiDriverService {
       unsupportedClaims: grounding.unsupportedCount,
     });
 
-    this.emitTurnEnd(campaignId, stopReason, finalNarration, steps, totalTokens, budgetRemaining, providerError, usageUnknown());
+    this.emitTurnEnd(campaignId, stopReason, finalNarration, steps, totalTokens, budgetRemaining, providerError, usageUnknown(), unfinishedNarration);
     turnEndEmitted = true;
 
     return {
@@ -5517,6 +5545,7 @@ export class AiDriverService {
         budgetRemaining ?? 0,
         providerError,
         usageUnknown(),
+        unfinishedNarration,
       );
       turnEndEmitted = true;
     }
@@ -6331,6 +6360,9 @@ export class AiDriverService {
         // resolution that same chainId will make `apply()` read.
         const queuedArgs =
           rolled && call.name === 'apply_action' ? { encounterId: args.encounterId, chainId: args.chainId, ...rolled.labels } : args;
+        // Looked up first: nothing may await between queueing the change and noting its line below,
+        // or a quick answer would find no line to write on.
+        const pendingIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, false);
         // Outside co-DM mode a repeated provider call id counts as the same request.
         const confirmationAlreadyQueued = this.hasPendingToolConfirmation(session, call);
         const pending = this.queueToolConfirmation(
@@ -6368,8 +6400,11 @@ export class AiDriverService {
               : ''),
         });
         appendUntrustedToolResult(messages, call, pendingText);
-        const pendingIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, false);
-        this.emitToolEvent(campaignId, call.name, false, false, pendingIdentity, true);
+        const eventId = this.emitToolEvent(campaignId, call.name, false, false, pendingIdentity, true);
+        if (eventId) {
+          pending.transcriptEventIds = [...(pending.transcriptEventIds ?? []), eventId];
+          this.persistControlState(session);
+        }
         executed.push({
           name: call.name,
           isError: false,
@@ -6778,7 +6813,7 @@ export class AiDriverService {
     proposed: boolean,
     identity: ToolResourceIdentity,
     pendingConfirmation = false,
-  ): void {
+  ): string | undefined {
     this.stream.emit({
       type: 'tool',
       campaignId,
@@ -6792,7 +6827,7 @@ export class AiDriverService {
     // #572: one durable tool summary per call. `encounterHidden` is stored so the read /
     // broadcast boundary can strip a DM-prep encounter's id for non-DMs on EVERY delivery
     // path (live frame, REST page, export) — not just the live one.
-    this.transcript.record({
+    return this.transcript.record({
       campaignId,
       kind: 'tool',
       turnId: this.turnIdFor(campaignId),
@@ -6800,11 +6835,11 @@ export class AiDriverService {
         name,
         isError,
         proposed,
-        ...(pendingConfirmation ? { pendingConfirmation: true } : {}),
+        ...(pendingConfirmation ? { pendingConfirmation: true, outcome: 'waiting' satisfies AiDmChangeOutcome } : {}),
         ...(identity.encounterId !== undefined ? { encounterId: identity.encounterId } : {}),
         ...(identity.encounterHidden !== undefined ? { encounterHidden: identity.encounterHidden } : {}),
       },
-    });
+    })?.eventId;
   }
 
   /**
@@ -6822,6 +6857,7 @@ export class AiDriverService {
     // #2232: it never ran, so a retry may ask for it again.
     const step = this.stepForConfirmation(campaignId, evicted.id);
     if (step) step.outcome = 'failed';
+    this.setChangeOutcome(campaignId, evicted, 'failed');
     void this.audit
       .log({
         actor: `ai-dm-seat:${campaignId}`,
@@ -7326,6 +7362,8 @@ export class AiDriverService {
     // it a second time would run an irreversible write twice, which is a worse failure than the
     // one this issue is about.
     this.persistControlState(session);
+    // The story follows the journal, for the same crash.
+    this.setChangeOutcome(campaignId, pending, action === 'reject' ? 'rejected' : 'unknown', action === 'approve');
 
     if (action === 'reject') {
       this.releaseRetainedActionChain(pending);
@@ -7386,6 +7424,7 @@ export class AiDriverService {
         });
         if (step) step.outcome = 'failed';
         this.persistControlState(session);
+        this.setChangeOutcome(campaignId, pending, 'failed');
         return {
           confirmation: null,
           result: {
@@ -7419,6 +7458,7 @@ export class AiDriverService {
       });
       if (step) step.outcome = 'failed';
       this.persistControlState(session);
+      this.setChangeOutcome(campaignId, pending, 'failed');
       return { confirmation: null, result: { isError: true, text: recheck.message } };
     }
 
@@ -7432,10 +7472,13 @@ export class AiDriverService {
       session.pendingToolConfirmations = { ...session.pendingToolConfirmations, [pendingKey]: pending };
       if (step) step.outcome = 'pending';
       this.persistControlState(session);
+      this.setChangeOutcome(campaignId, pending, 'waiting');
       await this.refuseApproval(campaignId, granter, pending, toolErrorMessage(res.text));
     }
+    const outcome = failure ? (failure.outcomeUnknown ? 'unknown' : 'failed') : 'applied';
+    this.setChangeOutcome(campaignId, pending, outcome);
     if (step) {
-      step.outcome = failure ? (failure.outcomeUnknown ? 'unknown' : 'failed') : 'applied';
+      step.outcome = outcome;
       step.result = failure ? null : (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(res.text)));
       // An undo has no chain id in its result; the step already holds the one it took back.
       if (!failure) step.chainId ??= undoChainIdFrom(res.text);
