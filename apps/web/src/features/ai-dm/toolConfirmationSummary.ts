@@ -21,11 +21,16 @@
  *    on demand. Compact by default, complete on request, never silently partial.
  */
 
+import i18n from 'i18next';
+
+/** How much of a note or a private message fits in the sentence. */
+const NOTE_EXCERPT = 160;
+
 /** Character/combatant id → display name, from reads the viewer already made. */
 export type ToolArgNameLookup = Readonly<Record<number, string>>;
 
 export interface ToolConfirmationSummary {
-  /** One sentence a DM can rule on. Falls back to the tool name when the shape is unknown. */
+  /** One sentence a DM can rule on. Falls back to the tool name when the tool is unknown. */
   headline: string;
   /**
    * Argument keys NOT reflected in `headline`. Non-empty means the sentence is a summary rather
@@ -49,23 +54,20 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-/** Signed damage/healing phrasing: `-7` reads as damage, `+3` as healing. */
-function hpPhrase(delta: number, who: string): string {
-  if (delta < 0) return `Deal ${Math.abs(delta)} damage to ${who}`;
-  if (delta > 0) return `Heal ${who} for ${delta}`;
-  return `Apply no HP change to ${who}`;
+/** A sentence from the card's catalogue; the keys are `table.confirmations.<key>`. */
+function say(key: string, values: Record<string, string | number> = {}): string {
+  return i18n.t(`table.confirmations.${key}`, { ...values, interpolation: { escapeValue: false } });
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
 /**
- * Build the sentence for one queued call.
+ * Build the sentence for one queued call, in the language of the page.
  *
- * Deliberately NOT translated. The sentence is assembled from tool-specific grammar (signed
- * deltas reading as damage vs healing, possessives, list joins) that a key-per-shape catalogue
- * would either flatten into something stilted or explode into dozens of near-duplicate keys.
- * Keeping it here also keeps the module pure and unit-testable with no i18n runtime — the
- * surrounding panel chrome, which is the part a translator can actually work with, IS localised.
- * A follow-up that wants this localised should pass a translator in rather than import one, so
- * the purity survives.
+ * Every change the AI can ask for has a plain name (`table.confirmations.action.<tool>`). Where the
+ * arguments say something a DM needs, a more exact sentence (`table.confirmations.detail`) replaces it.
  */
 export function summariseToolConfirmation(
   tool: string,
@@ -75,79 +77,116 @@ export function summariseToolConfirmation(
   const keys = Object.keys(args);
   const used = new Set<string>();
   // NOT named `use` — the React lint rule treats any `use*` call as a hook, and this is a plain
-  // helper in a plain module. `take(key, value)` marks the key as reflected in the sentence.
-  const take = <T>(key: string, value: T): T => {
+  // helper in a plain module. `take(key)` marks the key as reflected in the sentence.
+  const take = (key: string): unknown => {
     used.add(key);
-    return value;
+    return args[key];
   };
   const done = (headline: string): ToolConfirmationSummary => ({
     headline,
     omittedKeys: keys.filter((k) => !used.has(k)),
   });
+  /** The plain name: no argument is in it, so all of them are reported as left out. */
+  const plain = (): ToolConfirmationSummary => ({
+    // Unknown or future tool: name it honestly and let the raw-argument disclosure carry the
+    // detail. Inventing a sentence for a shape we do not model would be a summary a DM could
+    // not trust, which is worse than no summary at all.
+    headline: i18n.exists(`table.confirmations.action.${tool}`) ? say(`action.${tool}`) : tool,
+    omittedKeys: keys,
+  });
 
   switch (tool) {
     case 'update_character_hp': {
-      const who = nameFor(lookup, take('characterId', args.characterId)) ?? 'a character';
-      const delta = num(take('hpDelta', args.hpDelta));
-      const set = num(take('hpSet', args.hpSet));
-      if (delta !== null) return done(hpPhrase(delta, who));
-      if (set !== null) return done(`Set ${who}'s HP to ${set}`);
-      return done(`Change ${who}'s HP`);
+      const who = nameFor(lookup, args.characterId);
+      const delta = num(args.delta) ?? num(args.hpDelta);
+      const set = num(args.set) ?? num(args.hpSet);
+      // Both or neither: the server refuses the call, so no sentence would be true.
+      if (who === null || (set === null ? !delta : delta !== null)) return plain();
+      take('characterId');
+      if (set !== null) {
+        take('set');
+        take('hpSet');
+        return done(say('detail.setHp', { who, value: set }));
+      }
+      take('delta');
+      take('hpDelta');
+      return done(say(Number(delta) < 0 ? 'detail.damage' : 'detail.heal', { who, amount: Math.abs(Number(delta)) }));
     }
     case 'set_character_conditions': {
-      const who = nameFor(lookup, take('characterId', args.characterId)) ?? 'a character';
-      const raw = take('conditions', args.conditions);
-      const list = Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string') : [];
-      if (list.length === 0) return done(`Clear all conditions on ${who}`);
-      return done(`Set conditions on ${who}: ${list.join(', ')}`);
+      const who = nameFor(lookup, args.characterId);
+      const add = strings(args.add);
+      const remove = strings(args.remove);
+      if (who === null || (add.length === 0 && remove.length === 0)) return plain();
+      take('characterId');
+      const parts: string[] = [];
+      if (add.length > 0) {
+        take('add');
+        parts.push(say('detail.addConditions', { who, list: add.join(', ') }));
+      }
+      if (remove.length > 0) {
+        take('remove');
+        parts.push(say('detail.removeConditions', { who, list: remove.join(', ') }));
+      }
+      return done(parts.join(' · '));
     }
     case 'apply_action':
     case 'resolve_action': {
-      const action = str(take('actionName', args.actionName));
-      const who = nameFor(lookup, take('actorCombatantId', args.actorCombatantId)) ?? 'a combatant';
-      return done(action ? `Apply "${action}" by ${who}` : `Apply a resolved action by ${who}`);
+      const action = str(args.actionName);
+      const who = nameFor(lookup, args.actorCombatantId);
+      // Without `commit` this call only works out what would happen.
+      const preview = tool === 'resolve_action' && args.commit !== true;
+      if (action === null || who === null) return plain();
+      take('actionName');
+      take('actorCombatantId');
+      if (tool === 'resolve_action') take('commit');
+      return done(say(preview ? 'detail.previewAction' : 'detail.action', { who, action }));
     }
-    case 'next_turn':
-      return done('Advance to the next turn');
-    case 'begin_encounter':
-      return done('Start the encounter');
-    case 'end_encounter':
-      return done('End the encounter');
     case 'remove_combatant': {
-      const who = nameFor(lookup, take('combatantId', args.combatantId)) ?? 'a combatant';
-      return done(`Remove ${who} from the encounter`);
+      const who = nameFor(lookup, args.combatantId);
+      if (who === null) return plain();
+      take('combatantId');
+      return done(say('detail.removeCombatant', { who }));
     }
     case 'add_combatant': {
-      const name = str(take('name', args.name));
-      return done(name ? `Add ${name} to the encounter` : 'Add a combatant to the encounter');
+      const name = str(args.name);
+      if (name === null) return plain();
+      take('name');
+      return done(say('detail.addCombatant', { name }));
     }
     case 'award_xp': {
-      const amount = num(take('amount', args.amount));
-      const who = nameFor(lookup, take('characterId', args.characterId));
-      if (amount === null) return done('Award XP');
-      return done(who ? `Award ${amount} XP to ${who}` : `Award ${amount} XP to the party`);
+      const amount = num(args.amount);
+      if (amount === null) return plain();
+      take('amount');
+      const who = nameFor(lookup, args.characterId);
+      if (who !== null) {
+        take('characterId');
+        return done(say('detail.xpTo', { who, amount }));
+      }
+      return done(say(Array.isArray(args.characterIds) ? 'detail.xpSome' : 'detail.xpParty', { amount }));
     }
     case 'level_up_character': {
-      const who = nameFor(lookup, take('characterId', args.characterId)) ?? 'a character';
-      return done(`Level up ${who}`);
+      const who = nameFor(lookup, args.characterId);
+      if (who === null) return plain();
+      take('characterId');
+      return done(say('detail.levelUp', { who }));
     }
-    case 'set_escalation_die': {
-      const value = num(take('value', args.value));
-      return done(value === null ? 'Change the escalation die' : `Set the escalation die to ${value}`);
-    }
-    case 'adjust_treasury':
-      return done('Adjust the party treasury');
     case 'add_inventory_item': {
-      const name = str(take('name', args.name));
-      return done(name ? `Add "${name}" to inventory` : 'Add an inventory item');
+      const name = str(args.name);
+      if (name === null) return plain();
+      take('name');
+      return done(say('detail.addItem', { name }));
     }
-    case 'update_inventory_item':
-      return done('Change an inventory item');
+    case 'add_note':
+    case 'whisper_to_player': {
+      const text = str(args.body);
+      if (text === null) return plain();
+      // A long text is cut in the sentence, so it still counts as left out.
+      const short = text.length > NOTE_EXCERPT ? `${text.slice(0, NOTE_EXCERPT)}…` : text;
+      if (short === text) take('body');
+      return done(say(tool === 'add_note' ? 'detail.note' : 'detail.whisper', { text: short }));
+    }
     default:
-      // Unknown or future tool: name it honestly and let the raw-argument disclosure carry the
-      // detail. Inventing a sentence for a shape we do not model would be a summary a DM could
-      // not trust, which is worse than no summary at all.
-      return { headline: tool, omittedKeys: keys };
+      return plain();
   }
 }
 

@@ -187,7 +187,7 @@ export class RollsService implements OnApplicationBootstrap {
         npcId: result.npcId ?? null,
         characterId: result.characterId ?? null,
         combatantId: result.combatantId ?? null,
-        visibility: result.visibility ?? 'party_shared',
+        visibility: user.dmOnlyRolls ? 'dm_shared' : (result.visibility ?? 'party_shared'),
         kind: result.kind ?? null,
         createdAt: nowIso(),
       })

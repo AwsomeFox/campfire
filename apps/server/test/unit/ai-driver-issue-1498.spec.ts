@@ -8,7 +8,6 @@ import {
   isDriverToolAllowed,
   type AiDmSessionState,
 } from '../../src/modules/ai-driver/ai-driver.service';
-import { DRIVER_COLLABORATIVE_DEFER_TOOLS } from '../../src/modules/ai-driver/driver-tool-policy';
 
 describe('Issue #1498 AI DM Live Play Tool Surface & Turn Economy', () => {
   const writeTool = (name: string, proposalCapable = false) => ({
@@ -79,11 +78,6 @@ describe('Issue #1498 AI DM Live Play Tool Surface & Turn Economy', () => {
       expect(isDriverToolAllowed(writeTool('set_turn_state'))).toBe(true);
       expect(isDriverToolAllowed(writeTool('end_turn'))).toBe(true);
       expect(isDriverToolAllowed(writeTool('undo_turn'))).toBe(true);
-    });
-
-    it('defers turn advancement and turn state mutations under collaborative mode', () => {
-      expect(DRIVER_COLLABORATIVE_DEFER_TOOLS.has('end_turn')).toBe(true);
-      expect(DRIVER_COLLABORATIVE_DEFER_TOOLS.has('set_turn_state')).toBe(true);
     });
   });
 

@@ -552,6 +552,76 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
       expect(await waiting()).toHaveLength(0);
     });
 
+    describe('when a DM approves every change', () => {
+      const waiting = async (campaignId: number): Promise<Array<{ id: string; tool: string }>> =>
+        (await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm)).body;
+      /** Approve the one waiting change. */
+      const approve = async (campaignId: number, tool: string): Promise<{ isError: boolean; text: string }> => {
+        const queue = await waiting(campaignId);
+        expect(queue.map((c) => c.tool)).toEqual([tool]);
+        const res = await post(campaignId, 'ai-dm/tool-confirmation', { action: 'approve', confirmationId: queue[0].id });
+        return res.body.result;
+      };
+      /** A strike that was approved, disputed, and whose undo now waits. */
+      async function disputedStrike(name: string) {
+        const { campaignId } = await table(name);
+        const { encounterId, targetId, strike } = await fight(campaignId);
+        expect((await post(campaignId, 'ai-dm/collaborative', { enabled: true })).status).toBe(200);
+        h.script(act('hit', 'resolve_action', strike), { text: 'She swings.' });
+        await h.sendMessage(campaignId, { input: 'I strike.' });
+        expect((await approve(campaignId, 'resolve_action')).isError).toBe(false);
+        expect(await combatantHp(encounterId, targetId)).toBeLessThan(10);
+        h.script(undo(encounterId, strike, lastChain()), { text: 'Let me take that back.' });
+        await h.lever(campaignId, 'flag', { objection: 'That should be rolled again.' }, player);
+        h.resetMock();
+        const retry = async (): Promise<void> => {
+          h.script(act('redo', 'resolve_action', strike), { text: 'She swings again.' });
+          expect((await h.lever(campaignId, 'nudge', {}, player)).status).toBe(201);
+        };
+        return { campaignId, targetHp: () => combatantHp(encounterId, targetId), retry };
+      }
+
+      it('Retry asks for the new strike after the DM approved the undo', async () => {
+        const { campaignId, targetHp, retry } = await disputedStrike('Approved undo');
+        expect((await approve(campaignId, 'undo_action')).isError).toBe(false);
+        expect(await targetHp()).toBe(10);
+
+        await retry();
+        expect(sent(0)).toContain('resolve_action: done, then taken back by you');
+        expect(sent(0)).not.toContain('undone by someone');
+        expect((await approve(campaignId, 'resolve_action')).isError).toBe(false);
+        expect(await targetHp()).toBeLessThan(10);
+      });
+
+      it('Retry leaves the strike undone when a person was faster and the approved undo failed', async () => {
+        const { campaignId, targetHp, retry } = await disputedStrike('Failed undo');
+        expect((await post(campaignId, 'ai-dm/undo')).status).toBe(201);
+        expect((await approve(campaignId, 'undo_action')).isError).toBe(true);
+
+        await retry();
+        expect(sent(0)).toContain('resolve_action: done, then undone by someone');
+        expect(await waiting(campaignId)).toHaveLength(0);
+        expect(await targetHp()).toBe(10);
+      });
+
+      it('Retry can end the turn again after the DM approved undo_turn', async () => {
+        const { campaignId } = await table('Approved undo_turn');
+        const { encounterId } = await fight(campaignId);
+        await post(campaignId, 'ai-dm/collaborative', { enabled: true });
+        h.script(act('next', 'next_turn', { encounterId }), { text: 'Next.' });
+        await h.sendMessage(campaignId, { input: 'I am done.' });
+        expect((await approve(campaignId, 'next_turn')).isError).toBe(false);
+        h.script(act('back', 'undo_turn', { encounterId }), { text: 'Back.' });
+        await h.lever(campaignId, 'flag', { objection: 'I was not done.' }, player);
+        expect((await approve(campaignId, 'undo_turn')).isError).toBe(false);
+
+        // Like a roll, the first repeat is answered with the earlier result and the second one counts.
+        h.script(act('n1', 'next_turn', { encounterId }), act('n2', 'next_turn', { encounterId }), { text: 'Next.' });
+        await h.lever(campaignId, 'nudge', {}, player);
+        expect((await approve(campaignId, 'next_turn')).isError).toBe(false);
+      });
+    });
+
     it('Flag: nothing runs again when the AI changed nothing else', async () => {
       const { campaignId, characterId } = await table('Stubborn');
       h.script({ text: '', toolCalls: [trap(characterId)] }, { text: 'A dart hits.' });
