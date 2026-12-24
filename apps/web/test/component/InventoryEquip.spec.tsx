@@ -104,7 +104,7 @@ describe('replacing the item that holds the slot', () => {
   });
 
   test('when another item took the slot meanwhile, the row asks again about that item', async () => {
-    const answers = [slotTaken(9, 'Old club'), slotTaken(12, 'Magic wand')];
+    const answers = [slotTaken(9, 'Old club'), slotTaken(12, 'Magic wand'), item({ equipped: true, equipSlot: 'Main hand' })];
     const server = stubServer({ 'PATCH /inventory/5': () => answers.shift() });
     renderRow(item());
     equipInto('Main hand');
@@ -116,6 +116,7 @@ describe('replacing the item that holds the slot', () => {
 
     await waitFor(() => expect(server.sent).toHaveLength(3));
     expect(server.sent[2]?.body).toMatchObject({ expectedConflictingItemId: 12 });
+    expect(await screen.findByTestId('inventory-equipped-badge')).toBeTruthy();
   });
 
   test('after any other failure the controls work again', async () => {

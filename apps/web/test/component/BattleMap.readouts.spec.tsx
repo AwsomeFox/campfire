@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { EncounterWithCombatants } from '@campfire/schema';
 import i18n from '../../src/i18n';
 import { BattleMap, type BattleMapProps } from '../../src/features/encounters/map/BattleMap';
-import { combatant, installBrowserStubs, renderInApp, stubServer } from './support/fight';
+import { combatant, installBrowserStubs, refusal, renderInApp, stubServer } from './support/fight';
 
 // jsdom lays nothing out: every element is 1000 x 600 px here, so 1% of the map is 10 px wide.
 beforeAll(() => {
@@ -49,7 +49,7 @@ function fight(overrides: Record<string, unknown> = {}): EncounterWithCombatants
 }
 
 function renderMap(overrides: Partial<BattleMapProps> = {}) {
-  stubServer({});
+  stubServer({ 'GET /encounters/1/map/derivatives': () => refusal(404) });
   const props: BattleMapProps = {
     encounter: fight(),
     campaignId: 1,
