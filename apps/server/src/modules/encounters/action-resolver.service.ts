@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import {
   deriveEquippedItemAction,
@@ -78,6 +78,7 @@ import {
   // the same effective-max/label rules so the two surfaces never disagree).
   type ActionUses,
   effectiveActionUsesMax,
+  parseRechargeRange,
   describeActionUses,
   UsableActionUses,
 } from '@campfire/schema';
@@ -100,6 +101,8 @@ import {
   concentrationCheckForDamage,
   enqueueConcentrationCheck,
   movementSlotMax,
+  resetTurnStateForStart,
+  sortCombatants,
   UNKNOWN_COMBATANT_LABEL,
   type CombatantHpState,
 } from './encounters.logic';
@@ -111,7 +114,53 @@ type ResolvedActionEconomyCost = {
   max: number | null;
 };
 
+/** The limited-use pool an action draws on; `key` is null for an untracked action. */
+type ActionUsesSpend = { key: string | null; max: number; label: string };
+
+/** A resolved action that is stored and not applied yet. */
+interface PendingResolution {
+  row: typeof actionPendingResolutions.$inferSelect;
+  resolution: ActionResolution;
+  /** Only for an action that is on no sheet. */
+  inlineSpec?: ActionSpec;
+}
+
+function readPendingResolution(row: PendingResolution['row']): PendingResolution {
+  const stored = fromJsonText<{ inlineSpec?: ActionSpec }>(row.resolutionJson, {});
+  return { row, resolution: ActionResolution.parse(stored), inlineSpec: stored.inlineSpec };
+}
+
 type SyncDb = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
+
+type TurnState = Pick<typeof encounters.$inferSelect, 'status' | 'round' | 'turnPhase' | 'currentCombatantId'>;
+
+/** Which moments of the fight a stored result fits (#2275). */
+export interface ActionResultTurn {
+  /** When it was rolled. */
+  rolledIn: TurnState;
+  /** Rolled ahead: the round of the actor's next turn. */
+  nextTurnRound: number | null;
+  /** The `turnVersion` once the turn changes that waited before this roll are approved. */
+  afterWaitingTurns: number | null;
+}
+
+/** A result that waits for a DM. */
+export interface WaitingActionResult {
+  encounterId: number;
+  chainId: string;
+  fits: ActionResultTurn;
+}
+
+/** What already waits for a DM when another result is to be added (#2275). */
+export interface WaitingChanges {
+  results: WaitingActionResult[];
+  /** Applied actions that a waiting `undo_action` takes back. */
+  undoneChainIds: string[];
+  /** Waiting changes of turn in this fight. */
+  turnChanges: number;
+  /** Something waits that can give back actions, uses or spell slots in a way that is not worked out here. */
+  mayRestore: boolean;
+}
 
 /** A sheet action has no durable id. Store a canonical content fingerprint with a pending
  * resolution so apply() can reject a same-named replacement after an edit or reorder. */
@@ -979,7 +1028,8 @@ export class ActionResolverService {
     // initially automatic preview into that same kind of pending human decision; the driver marks
     // that persisted chain with `retainPendingChainForConfirmation()` when it queues the approval.
     const chainId = this.mintChainId();
-    this.persistPendingResolution(encounter, actor, chainId, resolution, actionIndex, selectedActionFingerprint, !canApply, encounter.round, encounter.turnVersion);
+    const stored = req.spec ? { ...resolution, inlineSpec: spec } : resolution;
+    this.persistPendingResolution(encounter, actor, chainId, stored, actionIndex, selectedActionFingerprint, !canApply, encounter.round, encounter.turnVersion);
 
     let applied = false;
     let undoToken: ActionUndoToken | null = null;
@@ -1530,13 +1580,14 @@ export class ActionResolverService {
    * receives later carries nothing but the chain id, so a client cannot smuggle a different
    * `totalDamage`, an injected condition, or an unresolved effect payload into the apply step.
    * Not keyed on `targetsAllow` (unlike `action_apply_chains`): `apply()` re-validates targeting
-   * against the CURRENT spec, never a resolve-time snapshot — see `apply()`'s doc comment.
+   * against the CURRENT spec, never a resolve-time snapshot — see `apply()`'s doc comment. The
+   * exception is an inline spec (#2275): it is on no sheet, so `apply()` can only check this copy.
    */
   private persistPendingResolution(
     encounter: typeof encounters.$inferSelect,
     actor: typeof combatants.$inferSelect,
     chainId: string,
-    resolution: ActionResolution,
+    resolution: ActionResolution & { inlineSpec?: ActionSpec },
     actionIndex: number | null,
     actionFingerprint: string | null,
     awaitingConfirmation: boolean,
@@ -1711,6 +1762,254 @@ export class ActionResolverService {
     };
   }
 
+  /**
+   * What a DM has to know about a stored result before approving it (#2275). The summary names the
+   * creatures as they were read for the roll, so it is for DMs only. Null when nothing is stored
+   * under this id (never rolled, expired, or already applied). `problem` says why there is no point
+   * in asking the DM.
+   */
+  reviewPendingResolution(
+    encounterId: number,
+    chainId: string,
+    waiting: WaitingChanges,
+  ): { summary: string; fits: ActionResultTurn; problem: string | null } | null {
+    const pending = this.pendingResolution(encounterId, chainId);
+    if (!pending) return null;
+    const encounter = this.encounterRowOrThrow(encounterId);
+    const { resolution } = pending;
+    const notes = [
+      ...resolution.targets.flatMap((t) =>
+        t.effects.filter((e) => e.ongoingDamage > 0).map((e) => `${t.name}: ${e.ongoingDamage} ongoing damage`),
+      ),
+      ...(resolution.spellLevelSpent > 0 ? [`uses a level ${resolution.spellLevelSpent} spell slot`] : []),
+      ...(resolution.startsConcentration ? ['starts concentration'] : []),
+    ];
+    const fits: ActionResultTurn = {
+      rolledIn: { status: encounter.status, round: encounter.round, turnPhase: encounter.turnPhase, currentCombatantId: encounter.currentCombatantId },
+      nextTurnRound: this.nextTurnRound(encounter, resolution.actorCombatantId),
+      afterWaitingTurns: waiting.turnChanges > 0 ? encounter.turnVersion + waiting.turnChanges : null,
+    };
+    const problem = encounter.deletedAt
+      ? 'This fight has been deleted.'
+      : encounter.endedAt && pending.row.createdAt <= encounter.endedAt
+        ? 'The fight has ended since this was rolled.'
+        : pending.row.turnVersion !== encounter.turnVersion
+          ? 'This result was rolled on an earlier turn. If the action should still happen, call resolve_action again.'
+          : (this.whyResultNoLongerFits({ encounterId, chainId, fits }) ?? this.whyNotPayable(encounter, pending, waiting));
+    return { summary: [resolution.dmSummary.replace(/ —$/, ''), ...notes].join('; '), fits, problem };
+  }
+
+  /** The round of a creature's next turn; null on its own turn and outside a fight. */
+  private nextTurnRound(encounter: typeof encounters.$inferSelect, combatantId: number): number | null {
+    if (encounter.status === 'preparing') return 1;
+    if (encounter.status !== 'running' || encounter.currentCombatantId === combatantId) return null;
+    const adapter = this.adapterForCampaign(encounter.campaignId);
+    const rows = this.db.select().from(combatants).where(eq(combatants.encounterId, encounter.id)).all();
+    const order = sortCombatants(rows, 'running', (a, b) => adapter.initiativeTiebreak(a, b)).map((row) => row.id);
+    // A lair action comes just before the turn of the creature it hands over to.
+    const nextUp = encounter.turnPhase === 'lair'
+      ? order.indexOf(encounter.lairResumeCombatantId ?? -1)
+      : order.indexOf(encounter.currentCombatantId ?? -1) + 1;
+    return order.indexOf(combatantId) >= nextUp ? encounter.round : encounter.round + 1;
+  }
+
+  /**
+   * Why the actor certainly cannot pay for a stored result once everything that already waits is
+   * approved, or null when it can or when that is not certain. This plans the waiting changes on a
+   * copy and then asks the same checks that `apply()` makes, which stay the binding ones.
+   */
+  private whyNotPayable(encounter: typeof encounters.$inferSelect, pending: PendingResolution, waiting: WaitingChanges): string | null {
+    // A waiting change of turn gives actions back too, and to whom depends on what the DM approves.
+    if (waiting.mayRestore || waiting.turnChanges > 0) return null;
+    const { row, resolution } = pending;
+    const actor = this.combatantRowOrThrow(encounter.id, row.actorCombatantId);
+    const adapter = this.adapterForCampaign(encounter.campaignId);
+    const costOf = (slot: string) => this.resolveActionEconomyCost(actor, adapter, slot);
+    const undone = this.db
+      .select()
+      .from(actionApplyChains)
+      .where(and(inArray(actionApplyChains.id, waiting.undoneChainIds), eq(actionApplyChains.actorCombatantId, actor.id), isNull(actionApplyChains.undoneAt)))
+      .all();
+    const others = waiting.results
+      .filter((other) => other.encounterId === encounter.id && this.turnFits(encounter, actor.id, other.fits))
+      .flatMap((other) => this.pendingResolution(other.encounterId, other.chainId) ?? [])
+      .filter((other) => other.row.actorCombatantId === actor.id);
+
+    let advice = '';
+    try {
+      const { spec, usesKey } = this.currentSpec(actor, pending, encounter.campaignId);
+      if (others.length > 0) {
+        advice = ' This counts what already waits for the DM. If this replaces an action that still waits, ask the DM to reject that one first.';
+      }
+      let turnState = CombatantTurnState.parse(fromJsonText<unknown>(actor.turnState, null) ?? {});
+      const spentUses = fromJsonText<Record<string, { spent?: number }>>(actor.actionUses, {});
+      // An action may be rolled ahead of the actor's own turn, which starts with new actions and may
+      // recharge others. Reactions and legendary actions are for the turns of others, so what is used
+      // counts.
+      if (encounter.currentCombatantId !== actor.id && !['reaction', 'legendary'].includes(costOf(resolution.costSlot).kind)) {
+        turnState = resetTurnStateForStart(turnState);
+        if (usesKey && parseRechargeRange(spec.uses.recharge)) delete spentUses[usesKey];
+      }
+
+      for (const chain of undone) this.refundActionEconomyCost(turnState, costOf(chain.costSlot), chain.costCount);
+      for (const other of others) this.spendActionEconomyCost(turnState, costOf(other.resolution.costSlot), other.resolution.costCount);
+      const sum = (amounts: number[]): number => amounts.reduce((total, amount) => total + amount, 0);
+      if (usesKey) {
+        const left = Math.max(0, (spentUses[usesKey]?.spent ?? 0) - sum(undone.filter((c) => c.usesKey === usesKey).map((c) => c.usesSpent)));
+        const planned = others.filter((o) => o.row.actionFingerprint === row.actionFingerprint).map((o) => o.resolution.usesSpent);
+        spentUses[usesKey] = { spent: left + sum(planned) };
+      }
+      this.assertCanPay(actor, adapter, resolution, { key: usesKey, max: effectiveActionUsesMax(spec.uses), label: describeActionUses(spec.uses) }, turnState, spentUses);
+
+      const level = resolution.spellLevelSpent;
+      const character = this.linkedCharacter(actor);
+      if (level > 0 && character) {
+        const planned = others.filter((o) => o.resolution.spellLevelSpent === level).length - undone.filter((c) => c.spellLevelSpent === level).length;
+        this.spendSpellSlots(character, level, 1 + planned);
+      }
+      return null;
+    } catch (err) {
+      if (!(err instanceof HttpException)) throw err;
+      return `${err.message}${advice}`;
+    }
+  }
+
+  /**
+   * Why a stored result no longer fits the fight, in words for a DM, or null when it does (#2275).
+   *
+   * Changed hit points are not a reason: the damage is a difference, and several waiting hits may
+   * well be on the same target. The turn is one, because the action would be paid for on the wrong
+   * turn. `apply()` checks the rest (costs, uses, edited actions).
+   */
+  whyResultNoLongerFits({ encounterId, chainId, fits }: WaitingActionResult): string | null {
+    const pending = this.pendingResolution(encounterId, chainId);
+    if (!pending) return null;
+    const { resolution } = pending;
+    const encounter = this.encounterRowOrThrow(encounterId);
+    if (!this.turnFits(encounter, resolution.actorCombatantId, fits)) {
+      return encounter.status === 'ended' ? 'the fight has ended since this was rolled.' : 'the turn has changed since this was rolled.';
+    }
+
+    const rows = this.db.select().from(combatants).where(eq(combatants.encounterId, encounterId)).all();
+    const involved = [{ combatantId: resolution.actorCombatantId, name: resolution.actorName }, ...resolution.targets];
+    const gone = involved.find((who) => !rows.some((row) => row.id === who.combatantId));
+    if (gone) return `${gone.name} is no longer in this fight.`;
+    if (resolution.mode !== 'attack') return null;
+    const adapter = this.adapterForCampaign(encounter.campaignId);
+    for (const target of resolution.targets) {
+      const row = rows.find((r) => r.id === target.combatantId)!;
+      const ac = this.targetDefenseValue(row, adapter);
+      if (ac !== target.vsValue) {
+        return `the armor class of ${target.name} is now ${ac ?? 'unknown'}, and this was rolled against ${target.vsValue}.`;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * A result fits the turn it was rolled in, the actor's next turn when it was rolled ahead, and the
+   * turn that begins once the turn changes that waited before it are approved.
+   */
+  private turnFits(now: typeof encounters.$inferSelect, actorCombatantId: number, fits: ActionResultTurn): boolean {
+    const { rolledIn } = fits;
+    if (
+      now.status === rolledIn.status &&
+      now.round === rolledIn.round &&
+      now.turnPhase === rolledIn.turnPhase &&
+      now.currentCombatantId === rolledIn.currentCombatantId
+    ) {
+      return true;
+    }
+    if (now.status !== 'running') return false;
+    const nextTurn = now.turnPhase === 'combatant' && now.currentCombatantId === actorCombatantId && now.round === fits.nextTurnRound;
+    return nextTurn || now.turnVersion === fits.afterWaitingTurns;
+  }
+
+  private pendingResolution(encounterId: number, chainId: string): PendingResolution | null {
+    const row = this.db
+      .select()
+      .from(actionPendingResolutions)
+      .where(and(eq(actionPendingResolutions.id, chainId), eq(actionPendingResolutions.encounterId, encounterId)))
+      .get();
+    return row ? readPendingResolution(row) : null;
+  }
+
+  /** The action of a stored result as it is now, on the actor's sheet or, when it is on none, as it was sent. */
+  private currentSpec(actor: typeof combatants.$inferSelect, { row, inlineSpec }: PendingResolution, campaignId: number) {
+    return this.resolveSpec(actor, {
+      actorCombatantId: row.actorCombatantId,
+      actionName: row.actionName,
+      // `actionName` is not unique on character sheets. Persisting the selected index keeps
+      // this current-spec validation paired with the exact action previewed by resolve().
+      ...(row.actionIndex !== null ? { actionIndex: row.actionIndex } : {}),
+      ...(inlineSpec ? { spec: inlineSpec } : {}),
+      targetIds: [],
+      commit: false,
+    }, campaignId);
+  }
+
+  /** The slots left after a spend; throws when there are too few. */
+  private spendSpellSlots(character: Pick<typeof characters.$inferSelect, 'spellSlots'>, level: number, count: number): SpellSlotMap {
+    const outcome = applySpellSlotDelta(fromJsonText<SpellSlotMap>(character.spellSlots, {}), level, count);
+    if (outcome.ok) return outcome.slots;
+    // Same shape `patchSpellSlots` throws (#1570): `code`/`message` plus `remaining`
+    // and `max` so the caller — an AI Driver as often as a human — can self-correct
+    // (cast at a different level, or take a rest) instead of retrying blind.
+    throw new BadRequestException({
+      code: outcome.reason,
+      message: outcome.message,
+      level: outcome.level,
+      remaining: outcome.remaining,
+      max: outcome.max,
+    });
+  }
+
+  /** Throws when the actor has too few actions (#1637) or uses (#1921) left for a resolution. */
+  private assertCanPay(
+    actor: typeof combatants.$inferSelect,
+    adapter: RuleSystemAdapter,
+    resolution: ActionResolution,
+    usesSpend: ActionUsesSpend,
+    turnState: CombatantTurnState,
+    spentUses: Record<string, { spent?: number }>,
+  ): void {
+    if (resolution.costSlot && resolution.costCount > 0) {
+      const actionEconomyCost = this.resolveActionEconomyCost(actor, adapter, resolution.costSlot);
+      const usedBefore = this.turnStateUsageForCost(turnState, actionEconomyCost);
+      const max = actionEconomyCost.max;
+      // `max === null`: an unrecognised slot key — see resolveActionEconomyCost's doc comment
+      // for why that is deliberately NOT bounded rather than guessed at.
+      if (max !== null && usedBefore + resolution.costCount > max) {
+        const remaining = Math.max(0, max - usedBefore);
+        // Same shape #1570/#1571 introduced for spell slots (`code`/`message` plus
+        // `remaining`/`max`) so the caller — an AI Driver as often as a human — can
+        // self-correct (a different action, or a new turn) instead of retrying blind.
+        throw new BadRequestException({
+          code: 'action_economy_exhausted',
+          message:
+            `"${resolution.actionName}" costs ${resolution.costCount} ${resolution.costSlot}` +
+            `, but only ${remaining} of ${max} remain this turn.`,
+          slot: actionEconomyCost.slot,
+          remaining,
+          max,
+        });
+      }
+    }
+    if (usesSpend.key && resolution.usesSpent > 0) {
+      const spentBefore = spentUses[usesSpend.key]?.spent ?? 0;
+      if (spentBefore + resolution.usesSpent > usesSpend.max) {
+        throw new BadRequestException({
+          code: 'action_uses_exhausted',
+          message:
+            `"${resolution.actionName}" has no uses remaining` +
+            `${usesSpend.label ? ` (${usesSpend.label})` : ''}.`,
+          remaining: Math.max(0, usesSpend.max - spentBefore),
+          max: usesSpend.max,
+        });
+      }
+    }
+  }
+
   /** Whether an applied action has since been undone, by anyone (#2232). */
   isChainUndone(chainId: string): boolean {
     const row = this.db
@@ -1820,7 +2119,8 @@ export class ActionResolverService {
       throw new BadRequestException('This chain belongs to a different encounter.');
     }
 
-    const resolution = ActionResolution.parse(fromJsonText<unknown>(pending.resolutionJson, {}));
+    const stored = readPendingResolution(pending);
+    const { resolution } = stored;
     const actor = this.combatantRowOrThrow(encounterId, pending.actorCombatantId);
     const isDm = role === 'dm';
     if (!isDm) {
@@ -1849,15 +2149,7 @@ export class ActionResolverService {
     // This mirrors exactly what the pre-#1451 `apply()` already did; `action_pending_resolutions`
     // does not persist `targetsAllow` at all (unlike `action_apply_chains`, which UNDO
     // deliberately snapshots — undo restores a thing that already happened under the old rule).
-    const { spec, actionFingerprint: currentActionFingerprint, usesKey } = this.resolveSpec(actor, {
-      actorCombatantId: pending.actorCombatantId,
-      actionName: pending.actionName,
-      // `actionName` is not unique on character sheets. Persisting the selected index keeps
-      // this current-spec validation paired with the exact action previewed by resolve().
-      ...(pending.actionIndex !== null ? { actionIndex: pending.actionIndex } : {}),
-      targetIds: [],
-      commit: false,
-    }, encounter.campaignId);
+    const { spec, actionFingerprint: currentActionFingerprint, usesKey } = this.currentSpec(actor, stored, encounter.campaignId);
     if (spec.targets.count > 0 && resolution.targets.length > spec.targets.count) {
       this.auditRejectedApply(encounter, req.chainId, user, role, 'target_count_narrowed');
       throw new BadRequestException(
@@ -1919,7 +2211,7 @@ export class ActionResolverService {
      * spec's, never a resolve-time snapshot). `key` is null for an untracked (at-will or
      * ad-hoc) action, in which case no spend is validated or written.
      */
-    usesSpend: { key: string | null; max: number; label: string },
+    usesSpend: ActionUsesSpend,
   ): ActionUndoToken {
     const performedBy = this.performedByFrom(user, role);
     const adapter = this.adapterForCampaign(encounter.campaignId);
@@ -2013,25 +2305,12 @@ export class ActionResolverService {
       if (resolution.spellLevelSpent > 0 && actor.characterId !== null) {
         const character = tx.select().from(characters).where(eq(characters.id, actor.characterId)).get();
         if (character) {
-          const slots = fromJsonText<SpellSlotMap>(character.spellSlots, {});
-          const outcome = applySpellSlotDelta(slots, resolution.spellLevelSpent, 1);
-          if (!outcome.ok) {
-            // Same shape `patchSpellSlots` throws (#1570): `code`/`message` plus `remaining`
-            // and `max` so the caller — an AI Driver as often as a human — can self-correct
-            // (cast at a different level, or take a rest) instead of retrying blind.
-            throw new BadRequestException({
-              code: outcome.reason,
-              message: outcome.message,
-              level: outcome.level,
-              remaining: outcome.remaining,
-              max: outcome.max,
-            });
-          }
+          const slots = this.spendSpellSlots(character, resolution.spellLevelSpent, 1);
           // `priorUpdatedAt` carried to the write site below (issue #1902 rework, round 10)
           // so that write can advance the character's CAS token monotonically via
           // `nextUpdatedAt`, matching `patchSpellSlots`/`restParty` — this read is already
           // transaction-scoped (`tx.select`), so there's no separate re-read to add.
-          spellSlotSpend = { characterId: actor.characterId, slots: outcome.slots, priorUpdatedAt: character.updatedAt };
+          spellSlotSpend = { characterId: actor.characterId, slots, priorUpdatedAt: character.updatedAt };
         }
       }
 
@@ -2054,48 +2333,13 @@ export class ActionResolverService {
         // value legal): this had NO check at all — `turnState.used[costSlot]` just grew past the
         // slot's max forever, so an actor could "spend" an action/bonus/reaction it did not have,
         // repeatedly, and the sheet recorded a value out of range rather than a rejected spend.
-        if (resolution.costSlot && resolution.costCount > 0) {
-          const actionEconomyCost = this.resolveActionEconomyCost(actor, adapter, resolution.costSlot);
-          const usedBefore = this.turnStateUsageForCost(actorTurnStateBefore, actionEconomyCost);
-          const max = actionEconomyCost.max;
-          // `max === null`: an unrecognised slot key — see resolveActionEconomyCost's doc comment
-          // for why that is deliberately NOT bounded rather than guessed at.
-          if (max !== null && usedBefore + resolution.costCount > max) {
-            const remaining = Math.max(0, max - usedBefore);
-            // Same shape #1570/#1571 introduced for spell slots (`code`/`message` plus
-            // `remaining`/`max`) so the caller — an AI Driver as often as a human — can
-            // self-correct (a different action, or a new turn) instead of retrying blind.
-            throw new BadRequestException({
-              code: 'action_economy_exhausted',
-              message:
-                `"${resolution.actionName}" costs ${resolution.costCount} ${resolution.costSlot}` +
-                `, but only ${remaining} of ${max} remain this turn.`,
-              slot: actionEconomyCost.slot,
-              remaining,
-              max,
-            });
-          }
-        }
         // Issue #1921 — VALIDATE THE LIMITED-USE/RECHARGE SPEND FIRST too, same convention
         // (and for the same reason) as the spell-slot and action-economy checks above: fail
         // before any target consequence or undo snapshot is written, not late-and-unwind. A
         // second apply of an already-exhausted "Recharge 5–6" or "1/Day" action is refused
         // here, atomically against the LIVE row, rather than against whatever `spec.uses`
         // said at resolve time (which could be stale if a concurrent apply already spent it).
-        if (usesSpend.key && resolution.usesSpent > 0) {
-          const currentUses = fromJsonText<Record<string, { spent?: number }>>(actorBeforeTargets.actionUses, {});
-          const spentBefore = currentUses[usesSpend.key]?.spent ?? 0;
-          if (spentBefore + resolution.usesSpent > usesSpend.max) {
-            throw new BadRequestException({
-              code: 'action_uses_exhausted',
-              message:
-                `"${resolution.actionName}" has no uses remaining` +
-                `${usesSpend.label ? ` (${usesSpend.label})` : ''}.`,
-              remaining: Math.max(0, usesSpend.max - spentBefore),
-              max: usesSpend.max,
-            });
-          }
-        }
+        this.assertCanPay(actor, adapter, resolution, usesSpend, actorTurnStateBefore, fromJsonText(actorBeforeTargets.actionUses, {}));
         concentrationBefore = actorTurnStateBefore.concentration;
         pendingConcentrationChecksBefore = actorTurnStateBefore.pendingConcentrationChecks.map(
           (check) => ({ ...check }),

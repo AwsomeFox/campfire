@@ -1,5 +1,6 @@
 import type { DriverSessionProfile, DriverToolPolicyClass } from '@campfire/schema';
 import type { DriverTool } from '../mcp/mcp-tools';
+import type { WaitingActionResult } from '../encounters/action-resolver.service';
 
 // #1495 — DriverSessionProfile / DriverToolPolicyClass are defined in @campfire/schema (not
 // here) because the web tool-confirmation queue also needs them: AGENTS.md requires shared
@@ -72,6 +73,10 @@ export interface AiDmPendingToolConfirmation {
    * owner even when an earlier confirmation performed the false-to-true transition.
    */
   retainedActionChain?: { encounterId: number; chainId: string };
+  /** The stored result an approval applies, in words, for the DM (#2275). */
+  summary?: string;
+  /** Internal: where that result is stored, and which turn it fits. */
+  storedResult?: WaitingActionResult;
   /**
    * Internal marker of which aftermath window identity (encounterId + endedAt) this confirmation
    * was queued against (#1781 / #1495).
@@ -127,6 +132,7 @@ export const MAX_PENDING_TOOL_CONFIRMATIONS = 20;
  *
  * Every other change waits, including a tool nobody thought of here. Rolls that also write their
  * result (initiative, death saves, an answered check request) are changes and do not belong here.
+ * `resolve_action` is not here either: the driver rolls it first and lets the result wait (#2275).
  */
 export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
   'roll_dice',
@@ -137,6 +143,21 @@ export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
   'generate_ai_map',
   'refine_ai_map',
 ]);
+
+/** Changes of turn: a result rolled while one of these waits may be meant for the turn after it (#2275). */
+export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'next_turn', 'end_turn', 'undo_turn']);
+
+/**
+ * Whether a change can give a creature its action, a limited use or a spell slot back (#2275).
+ * Removing the creature whose turn it is starts the next turn.
+ */
+export function mayRestoreActions(tool: string, args: Record<string, unknown>): boolean {
+  if (tool === 'update_combatant') return 'actionUses' in args || 'statblock' in args;
+  return [
+    'set_turn_state', 'remove_combatant', 'undo_remove_combatant', 'adjust_combatant_resource', 'adjust_spell_slots',
+    'short_rest', 'long_rest', 'level_up_character',
+  ].includes(tool);
+}
 
 /**
  * Per-turn confirm budget under collaborative handoff (#1051).

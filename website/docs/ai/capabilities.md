@@ -245,6 +245,13 @@ A plain roll produces a *number*; nothing changes until something applies it, so
 wait. The AI's own rolls go to the DMs only in this mode, so the dice log does not give away a
 result you have not approved.
 
+**An attack or spell is rolled first, and its result waits.** The server rolls, changes nothing, and
+keeps the result. The waiting entry carries a summary: who acts, on whom, what was rolled, the damage and
+conditions. Approving applies exactly that result and never rolls again. If it no longer fits the
+fight, for example because the turn has moved on, a target has left or its armor class is different,
+nothing is changed and you are told why; the entry stays until you approve it later or reject it.
+Changed hit points are no reason to refuse: the damage is taken from what is left.
+
 **The AI is told to narrate a waiting action as attempted, not finished** — "she swings for the
 gap in its armour", never "she hits for nine damage". Otherwise the table would hear an outcome
 that never happened.

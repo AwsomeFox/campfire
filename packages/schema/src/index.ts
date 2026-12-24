@@ -9469,6 +9469,12 @@ export const AiDmToolConfirmation = z.object({
   actor: z.string(),
   triggeredBy: z.string(),
   turnNumber: z.number().int().nonnegative(),
+  /**
+   * The exact result an approval applies, in words: who acts, on whom, what was rolled, the damage
+   * and conditions (#2275). Written by the server from the stored roll. Only for attacks and other
+   * actions that are rolled before they wait. It names hidden creatures, so never show it to players.
+   */
+  summary: z.string().optional(),
 });
 export type AiDmToolConfirmation = z.infer<typeof AiDmToolConfirmation>;
 
