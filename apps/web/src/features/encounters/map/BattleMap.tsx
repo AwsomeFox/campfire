@@ -785,7 +785,11 @@ export const BattleMap = memo(function BattleMap({
   const [calibrateDrag, setCalibrateDrag] = useState<{ anchor: CalibrateAnchor; x: number; y: number } | null>(null);
   // Natural pixel size of the loaded map image, used to compute its letterboxed
   // (object-contain) rendered rect so the grid overlay can be clipped to it (issue #273b).
-  const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null);
+  // Kept with the map it belongs to (issue #2283): the address of the picture changes with every
+  // change in the fight, but its size only changes with the map.
+  const mapKey = `${encounter.id}:${encounter.mapAttachmentId}`;
+  const [loadedImg, setLoadedImg] = useState<{ mapKey: string; w: number; h: number } | null>(null);
+  const imgNatural = loadedImg?.mapKey === mapKey ? loadedImg : null;
   // Local viewport navigation (issue #712) — never synced to the server.
   const [viewport, setViewport] = useState<MapViewportState>(DEFAULT_MAP_VIEWPORT);
   const [viewportPan, setViewportPan] = useState(false);
@@ -943,14 +947,13 @@ export const BattleMap = memo(function BattleMap({
   );
   const gridOn = gridSize != null && gridSize > 0;
 
-  // A new map starts with unknown natural size until its <img> fires onLoad.
+  // Another fight or another map starts with the whole map in view.
   useEffect(() => {
-    setImgNatural(null);
     setViewport(DEFAULT_MAP_VIEWPORT);
     setViewportPan(false);
     pinchRef.current.pointers.clear();
     pinchRef.current.gesture = null;
-  }, [mapImageUrl]);
+  }, [mapKey]);
 
   const surfaceSize = useMemo(() => ({ w: surfaceW, h: surfaceH }), [surfaceW, surfaceH]);
 
@@ -3329,7 +3332,7 @@ export const BattleMap = memo(function BattleMap({
               draggable={false}
               className="absolute inset-0 w-full h-full object-contain"
               style={{ background: 'rgba(15,23,42,.4)' }}
-              onLoad={(e) => setImgNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+              onLoad={(e) => setLoadedImg({ mapKey, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
             />
 
             {/* Map layer (issue #464): every interactive/visual tool is positioned in the
