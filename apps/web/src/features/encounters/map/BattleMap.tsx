@@ -792,7 +792,9 @@ export const BattleMap = memo(function BattleMap({
   const [calibrateDrag, setCalibrateDrag] = useState<{ anchor: CalibrateAnchor; x: number; y: number } | null>(null);
   // Natural pixel size of the loaded map image, used to compute its letterboxed
   // (object-contain) rendered rect so the grid overlay can be clipped to it (issue #273b).
-  const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null);
+  // Always the size of the picture on the screen, with the address it was loaded for (issue #2283):
+  // the browser goes on showing the old picture until the next one has loaded.
+  const [imgNatural, setImgNatural] = useState<{ url: string; w: number; h: number } | null>(null);
   // Local viewport navigation (issue #712) — never synced to the server.
   const [viewport, setViewport] = useState<MapViewportState>(DEFAULT_MAP_VIEWPORT);
   const [viewportPan, setViewportPan] = useState(false);
@@ -950,14 +952,20 @@ export const BattleMap = memo(function BattleMap({
   );
   const gridOn = gridSize != null && gridSize > 0;
 
-  // A new map starts with unknown natural size until its <img> fires onLoad.
+  // Without a map there is no picture, and the next one starts with unknown natural size.
   useEffect(() => {
-    setImgNatural(null);
+    if (mapImageUrl == null) setImgNatural(null);
+  }, [mapImageUrl]);
+
+  // Another fight or another map starts with the whole map in view. A change in the same fight,
+  // which gives the picture a new address, leaves the view and the fingers on it alone.
+  const mapKey = `${encounter.id}:${encounter.mapAttachmentId}`;
+  useEffect(() => {
     setViewport(DEFAULT_MAP_VIEWPORT);
     setViewportPan(false);
     pinchRef.current.pointers.clear();
     pinchRef.current.gesture = null;
-  }, [mapImageUrl]);
+  }, [mapKey]);
 
   const surfaceSize = useMemo(() => ({ w: surfaceW, h: surfaceH }), [surfaceW, surfaceH]);
 
@@ -994,8 +1002,9 @@ export const BattleMap = memo(function BattleMap({
   // preview, apply, and undo validate the same physical footprint geometry.
   const tokenPlanningAspect = mapRect && mapRect.width > 0 ? mapRect.height / mapRect.width : 1;
   // When a map is attached but still loading, the fallback surface aspect is wrong for
-  // non-square maps. Disable batch placement until the intrinsic image size is known.
-  const tokenPlanningReady = encounter.mapAttachmentId == null || imgNatural != null;
+  // non-square maps, and so may be the shape of the picture shown before it. Disable batch
+  // placement until the intrinsic size of the current image is known.
+  const tokenPlanningReady = encounter.mapAttachmentId == null || (imgNatural != null && imgNatural.url === mapImageUrl);
 
   // Grid calibration (issue #417): resolve the persisted grid fields into ONE normalized
   // transform, then apply the live anchor-drag override so the overlay/snap/ruler preview
@@ -3374,7 +3383,8 @@ export const BattleMap = memo(function BattleMap({
               draggable={false}
               className="absolute inset-0 w-full h-full object-contain"
               style={{ background: 'rgba(15,23,42,.4)' }}
-              onLoad={(e) => setImgNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+              onLoad={(e) => setImgNatural({ url: mapImageUrl, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+              onError={() => setImgNatural(null)}
             />
 
             {/* Map layer (issue #464): every interactive/visual tool is positioned in the
