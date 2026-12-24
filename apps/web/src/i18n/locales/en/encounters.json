@@ -497,7 +497,10 @@
       "dismiss": "Dismiss",
       "dismissKillPrompt": "Dismiss the statblock reveal prompt",
       "maxHp": "Max HP",
-      "hpUnknown": "Unknown"
+      "hpUnknown": "Unknown",
+      "edit": "Edit statblock",
+      "useCompendium": "Use compendium version",
+      "useCompendiumConfirm": "Undo every edit to {{name}}'s statblock and go back to the compendium version?"
     },
     "whisper": {
       "button": "Whisper",

@@ -95,6 +95,44 @@ export const CombatantStatblock = z.object({
 });
 export type CombatantStatblock = z.infer<typeof CombatantStatblock>;
 
+const statblockFields = CombatantStatblock.shape;
+/**
+ * An edit to a statblock (issue #2241): only the fields the caller sends. The defaults are
+ * removed so that a field left out stays absent instead of looking like a deliberate value.
+ */
+export const CombatantStatblockPatch = z
+  .object({
+    ac: statblockFields.ac.removeDefault(),
+    hp: statblockFields.hp.removeDefault(),
+    abilityScores: statblockFields.abilityScores.removeDefault(),
+    actions: statblockFields.actions.removeDefault(),
+    resources: statblockFields.resources.removeDefault(),
+    spellSlots: statblockFields.spellSlots.removeDefault(),
+    traits: statblockFields.traits.removeDefault(),
+    notes: statblockFields.notes.removeDefault(),
+    provenance: statblockFields.provenance,
+  } satisfies Record<keyof typeof statblockFields, z.ZodTypeAny>)
+  .partial();
+export type CombatantStatblockPatch = z.infer<typeof CombatantStatblockPatch>;
+
+/**
+ * Apply an edit to a statblock. A field that is sent replaces that field; the rest is kept.
+ * In a partial edit, abilityScores also keeps the abilities that were not named. A statblock sent
+ * with every field is taken as it is, so an editor can still remove an ability by leaving it out.
+ */
+export function applyCombatantStatblockPatch(base: CombatantStatblock, patch: CombatantStatblockPatch): CombatantStatblock {
+  const next = { ...base, ...patch };
+  const complete = Object.keys(statblockFields).every((field) => field === 'provenance' || field in patch);
+  if (patch.abilityScores && !complete) {
+    next.abilityScores = { ...canonicalAbilityKeys(base.abilityScores), ...canonicalAbilityKeys(patch.abilityScores) };
+  }
+  return CombatantStatblock.parse(next);
+}
+
+function canonicalAbilityKeys(scores: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(scores).map(([key, value]) => [ABILITY_ALIASES[key.toLowerCase()] ?? key.toUpperCase(), value]));
+}
+
 /** Sensible defaults for a brand-new manual monster (issue #425). */
 export function defaultCombatantStatblock(): CombatantStatblock {
   return CombatantStatblock.parse({

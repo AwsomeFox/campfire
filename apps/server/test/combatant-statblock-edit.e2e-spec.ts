@@ -1,0 +1,183 @@
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import type { Combatant, CombatantStatblock, RollCheckDefinition, UsableAction } from '@campfire/schema';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
+import open5e from './fixtures/open5e-srd-5.2-creatures.json';
+import { DB, type DrizzleDb } from '../src/db/db.module';
+import { campaigns, ruleEntries, rulePacks } from '../src/db/schema';
+import { mapCreature } from '../src/modules/rules/open5e-importer';
+
+type Result = { status: number; body: Record<string, unknown> };
+
+/**
+ * Issue #2241 — changing one statblock field in a fight keeps the rest, for a compendium monster
+ * and for one with its own statblock. Every case runs over REST and over MCP, which is also the
+ * tool the AI DM uses.
+ */
+describe('editing part of a combatant statblock (issue #2241)', () => {
+  let ctx: TestAppContext;
+  let db: DrizzleDb;
+  let client: Client;
+  let dm: ReturnType<typeof request.agent>;
+  let packId: number;
+  let dragonEntry: number;
+  let encounterId: number;
+  let pf2eEncounterId: number;
+  const ts = new Date().toISOString();
+
+  const addEntry = async (values: { name: string; dataJson: string }) => {
+    const [row] = await db
+      .insert(ruleEntries)
+      .values({ packId, slug: values.name.toLowerCase().replace(/\W+/g, '-'), type: 'monster', createdAt: ts, updatedAt: ts, ...values })
+      .returning();
+    return row.id;
+  };
+  const fight = async (ruleSystem: string) => {
+    const campaignId = (await dm.post('/api/v1/campaigns').send({ name: ruleSystem })).body.id as number;
+    await db.update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaignId));
+    return (await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Fight' })).body.id as number;
+  };
+
+  beforeAll(async () => {
+    ctx = await createTestAppNoDevAuth();
+    db = ctx.app.get<DrizzleDb>(DB);
+    await ctx.app.listen(0);
+    const baseUrl = `http://127.0.0.1:${(ctx.app.getHttpServer().address() as { port: number }).port}`;
+    dm = request.agent(baseUrl);
+    await dm.post('/api/v1/auth/setup').send({ username: 'dm2241', password: 'password123' });
+    const [pack] = await db.insert(rulePacks).values({ slug: 'open5e-srd', name: 'Open5e', installedAt: ts }).returning();
+    packId = pack.id;
+    const dragon = (open5e.results as Array<Record<string, unknown>>).find((row) => row.name === 'Adult Black Dragon')!;
+    const mapped = mapCreature(dragon);
+    // A rollable attack with a recharge, to show that spent uses survive an edit.
+    const data = JSON.parse(mapped.dataJson!) as { actions: Array<{ name: string; usage?: unknown }> };
+    data.actions.push({ ...data.actions.find((a) => a.name === 'Rend')!, name: 'Tail', usage: { type: 'recharge', min: 5 } });
+    dragonEntry = await addEntry({ name: mapped.name, dataJson: JSON.stringify(data) });
+    encounterId = await fight('open5e-srd');
+    pf2eEncounterId = await fight('pf2e');
+
+    const token = (await dm.post('/api/v1/tokens').send({ name: 't', scope: 'dm', writeScope: 'direct' })).body.token as string;
+    client = new Client({ name: 'campfire-2241', version: '0.0.1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+  });
+  afterAll(async () => {
+    await client.close();
+    await closeTestApp(ctx);
+  });
+
+  const viaRest = async (id: number, patch: object, enc = encounterId): Promise<Result> => {
+    const res = await dm.patch(`/api/v1/encounters/${enc}/combatants/${id}`).send(patch);
+    return { status: res.status, body: res.body };
+  };
+  const viaMcp = async (id: number, patch: object, enc = encounterId): Promise<Result> => {
+    const res = await client.callTool({ name: 'update_combatant', arguments: { encounterId: enc, combatantId: id, ...patch } });
+    const text = (res.content as Array<{ text: string }>)[0].text;
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = { message: text };
+    }
+    return { status: res.isError ? ((body.error as { status?: number } | undefined)?.status ?? 400) : 200, body };
+  };
+
+  const add = async (body: object, enc = encounterId): Promise<number> => {
+    const res = await dm.post(`/api/v1/encounters/${enc}/combatants`).send({ kind: 'monster', name: 'Monster', hpMax: 20, ...body });
+    expect(res.status).toBe(201);
+    return res.body.id;
+  };
+  const statblock = async (id: number, enc = encounterId): Promise<CombatantStatblock | null> =>
+    ((await dm.get(`/api/v1/encounters/${enc}`)).body.combatants as Combatant[]).find((c) => c.id === id)!.statblock;
+  const actions = async (id: number): Promise<UsableAction[]> => (await dm.get(`/api/v1/encounters/${encounterId}/combatants/${id}/actions`)).body;
+  const checks = async (id: number, enc = encounterId): Promise<RollCheckDefinition[]> =>
+    (await dm.get(`/api/v1/encounters/${enc}/combatants/${id}/checks`)).body;
+
+  describe.each([
+    ['REST', viaRest],
+    ['MCP', viaMcp],
+  ])('over %s', (_name, patch) => {
+    it('keeps a compendium monster’s actions, spent uses, abilities and saves when only its AC changes', async () => {
+      const id = await add({ ruleEntryId: dragonEntry });
+      expect((await patch(id, { actionUses: { actionName: 'Tail', spent: 1 } })).status).toBe(200);
+      const before = { actions: await actions(id), checks: await checks(id) };
+      expect(before.actions.find((a) => a.name === 'Tail')?.uses).toMatchObject({ available: 0 });
+      expect(before.checks.some((c) => c.category === 'save')).toBe(true);
+
+      expect((await patch(id, { statblock: { ac: 5 } })).status).toBe(200);
+      expect(await statblock(id)).toMatchObject({ ac: 5, abilityScores: { STR: 23, DEX: 14 } });
+      expect(await actions(id)).toEqual(before.actions);
+      expect(await checks(id)).toEqual(before.checks);
+
+      const hero = await add({ kind: 'character', name: 'Hero', statblock: { ac: 12 } });
+      const resolve = (body: object) => dm.post(`/api/v1/encounters/${encounterId}/actions/resolve`).send(body);
+      const rend = await resolve({ actorCombatantId: id, actionName: 'Rend', targetIds: [hero] });
+      expect(rend.body).toMatchObject({ resolution: { targets: [{ vsValue: 12 }] } });
+      const spec = { mode: 'attack', attack: { bonus: '+5' }, targets: { count: 1, allow: 'any' }, outcomes: { hit: { damage: [{ flat: 1 }] } } };
+      const back = await resolve({ actorCombatantId: hero, spec, targetIds: [id] });
+      expect(back.body).toMatchObject({ resolution: { targets: [{ vsValue: 5 }] } });
+    });
+
+    it('goes back to the compendium version with null, and refuses when there is none', async () => {
+      const id = await add({ ruleEntryId: dragonEntry });
+      const before = await actions(id);
+      await patch(id, { statblock: { ac: 5, actions: [] } });
+      expect(await actions(id)).toEqual([]);
+      expect((await patch(id, { statblock: null })).status).toBe(200);
+      expect(await statblock(id)).toBeNull();
+      expect(await actions(id)).toEqual(before);
+
+      const handMade = await add({ statblock: { ac: 13 } });
+      const refused = await patch(handMade, { statblock: null });
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain('no compendium entry');
+      expect(await statblock(handMade)).toMatchObject({ ac: 13 });
+    });
+
+    it('keeps the other fields of a monster’s own statblock, and the abilities that were not named', async () => {
+      const claw = { name: 'Claw', toHit: '+3' };
+      const id = await add({
+        statblock: { ac: 13, hp: 30, abilityScores: { STR: 18, DEX: 12 }, actions: [claw], traits: [{ name: 'Keen', text: 'Smells you.' }], notes: 'mine' },
+      });
+      const before = (await statblock(id))!;
+      expect((await patch(id, { statblock: { ac: 9 } })).status).toBe(200);
+      expect(await statblock(id)).toEqual({ ...before, ac: 9 });
+      await patch(id, { statblock: { abilityScores: { strength: 8 } } });
+      expect(await statblock(id)).toEqual({ ...before, ac: 9, abilityScores: { STR: 8, DEX: 12 } });
+      await patch(id, { statblock: { actions: [] } });
+      expect((await statblock(id))?.actions).toEqual([]);
+    });
+
+    it('takes a full statblock as it is, including an ability it leaves out', async () => {
+      const id = await add({ ruleEntryId: dragonEntry });
+      const full = { ac: 12, hp: null, abilityScores: { STR: 9 }, actions: [], resources: {}, spellSlots: {}, traits: [], notes: '' };
+      expect((await patch(id, { statblock: full })).status).toBe(200);
+      expect(await statblock(id)).toEqual(full);
+    });
+
+    it('accepts the null statblock an unedited compendium monster shows as expectedStatblock', async () => {
+      const id = await add({ ruleEntryId: dragonEntry });
+      expect((await patch(id, { statblock: { ac: 5 }, expectedStatblock: null })).status).toBe(200);
+      expect((await patch(id, { statblock: { ac: 6 }, expectedStatblock: null })).status).toBe(409);
+      expect((await statblock(id))?.ac).toBe(5);
+    });
+  });
+
+  it('keeps ability modifiers right in a system that publishes modifiers', async () => {
+    const entry = await addEntry({
+      name: 'Ogre Warrior',
+      dataJson: JSON.stringify({ ac: 17, hp: 50, abilityMods: { str: 5, dex: -1 }, perception: 5, saves: { fort: 11 }, skills: { athletics: 9 } }),
+    });
+    const id = await add({ ruleEntryId: entry }, pf2eEncounterId);
+    const before = await checks(id, pf2eEncounterId);
+    expect(before.find((c) => c.id === 'ability:STR')?.modifier).toBe(5);
+    expect((await viaRest(id, { statblock: { ac: 15 } }, pf2eEncounterId)).status).toBe(200);
+    expect(await checks(id, pf2eEncounterId)).toEqual(before);
+    await viaRest(id, { statblock: { abilityScores: { STR: 14 } } }, pf2eEncounterId);
+    const after = await checks(id, pf2eEncounterId);
+    expect(after.find((c) => c.id === 'ability:STR')?.modifier).toBe(2);
+    expect(after.find((c) => c.id === 'ability:DEX')?.modifier).toBe(-1);
+    expect(after.filter((c) => c.category !== 'ability')).toEqual(before.filter((c) => c.category !== 'ability'));
+  });
+});

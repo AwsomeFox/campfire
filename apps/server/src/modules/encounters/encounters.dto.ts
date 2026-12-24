@@ -46,7 +46,7 @@ export class CombatantCreateDto extends createZodDto(CombatantCreate.strict()) {
 export class CombatantUpdateDto extends createZodDto(
   CombatantUpdate.extend({
     expectedUpdatedAt: ExpectedUpdatedAt,
-    expectedStatblock: CombatantStatblock.optional(),
+    expectedStatblock: CombatantStatblock.nullable().optional(),
   }).strict(),
 ) {}
 // Issue #1909: already `.strict()` + refined (exactly one of key|spellLevel) in the shared

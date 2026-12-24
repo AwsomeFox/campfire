@@ -44,6 +44,7 @@ import {
   ruleSystemAdapter,
   signedModifier,
   STARFINDER_ADAPTER_ID,
+  statblockFromRuleEntry,
   // #1571 — the SAME overspend rule `CharactersService.patchSpellSlots` enforces (#1039),
   // routed through here rather than re-implemented, so the standalone spend path and the
   // apply_action path cannot drift apart on what "overspend" means.
@@ -431,9 +432,24 @@ export class ActionResolverService {
     if (inline) return combatantActionsFromStatblock(inline);
     const data = this.statblockData(actor);
     if (!data) return [];
+    return expandStatblockActions(data, this.adapterForCampaign(campaignId), this.ruleSystemOf(campaignId));
+  }
+
+  /**
+   * A combatant's linked compendium entry as a statblock, or null without one (issue #2241): what
+   * an edit to an unedited compendium monster starts from. The actions are the ones combat already
+   * lists, so their order, names and spent uses stay the same after the edit.
+   */
+  compendiumStatblock(row: typeof combatants.$inferSelect, campaignId: number): CombatantStatblock | null {
+    const data = this.statblockData(row);
+    if (!data) return null;
     const adapter = this.adapterForCampaign(campaignId);
-    const c = this.db.select({ ruleSystem: campaigns.ruleSystem }).from(campaigns).where(eq(campaigns.id, campaignId)).get();
-    return expandStatblockActions(data, adapter, c?.ruleSystem ?? '');
+    const ruleSystem = this.ruleSystemOf(campaignId);
+    return { ...statblockFromRuleEntry(data, adapter, ruleSystem).statblock, actions: expandStatblockActions(data, adapter, ruleSystem) };
+  }
+
+  private ruleSystemOf(campaignId: number): string {
+    return this.db.select({ ruleSystem: campaigns.ruleSystem }).from(campaigns).where(eq(campaigns.id, campaignId)).get()?.ruleSystem ?? '';
   }
 
   /**

@@ -474,6 +474,8 @@ export const CombatantRow = memo(function CombatantRow({
     undefined,
     () => initialStatblockDraftState(combatant.statblock ?? defaultCombatantStatblock()),
   );
+  // Opens the editor that replaces the "Edit statblock" button on a compendium monster (#2241).
+  const [statblockEditorOpen, setStatblockEditorOpen] = useState(false);
   useEffect(() => {
     if (combatant.statblock) {
       dispatchStatblockDraft({ type: 'external', statblock: combatant.statblock });
@@ -1704,6 +1706,7 @@ export const CombatantRow = memo(function CombatantRow({
           <details
             className="mt-2"
             data-combatant-detail
+            open={statblockEditorOpen}
             // Issue #1992: commit only when focus actually LEAVES this editor (not on every
             // inner blur/re-focus between its own fields) — matching how nameDraft/initDraft
             // commit on their own field's blur, generalized to a whole subtree of fields.
@@ -1722,6 +1725,25 @@ export const CombatantRow = memo(function CombatantRow({
               customMechanicsProfile={customMechanicsProfile}
             />
           </details>
+        )}
+        {/* Issue #2241: a compendium monster has no statblock of its own until it is edited. An
+            empty edit makes the server give it one, filled in from its compendium entry, and the
+            editor above takes over from there. */}
+        {canEditIdentity && onPatchCombatant && combatant.kind === 'monster' && combatant.ruleEntryId != null && (
+          <button
+            type="button"
+            className="btn btn-ghost cf-target-44 text-xs mt-2"
+            disabled={syncBlocked || busy}
+            title={syncBlockedReason}
+            aria-describedby={syncBlockedDescribedBy}
+            onClick={() => {
+              if (combatant.statblock && !window.confirm(t('encounters.statblock.useCompendiumConfirm', { name: combatant.name }))) return;
+              setStatblockEditorOpen(!combatant.statblock);
+              onPatchCombatant({ statblock: combatant.statblock ? null : {} }, encounterId);
+            }}
+          >
+            {combatant.statblock ? t('encounters.statblock.useCompendium') : t('encounters.statblock.edit')}
+          </button>
         )}
         {/* Issue #1926: a revealed inline statblock, read-only, for a viewer without edit
             rights (a player, or the DM once the encounter has ended and identity edits are

@@ -219,6 +219,38 @@ describe('CombatantRow statblock template HP visibility (issue #2093)', () => {
   });
 });
 
+describe('CombatantRow statblock of a compendium monster (issue #2241)', () => {
+  const statblock = { ...defaultCombatantStatblock(), ac: 17 };
+
+  test('an unedited one can be given a statblock to edit', () => {
+    const onPatchCombatant = vi.fn();
+    renderRow({ canEditIdentity: true, onPatchCombatant, combatant: baseCombatant({ ruleEntryId: 7 }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit statblock' }));
+    expect(onPatchCombatant).toHaveBeenCalledWith({ statblock: {} }, 1);
+  });
+
+  test('an edited one goes back to the compendium version after a confirmation', () => {
+    const onPatchCombatant = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    renderRow({ canEditIdentity: true, onPatchCombatant, combatant: baseCombatant({ ruleEntryId: 7, statblock }) });
+    const button = screen.getByRole('button', { name: 'Use compendium version' });
+    fireEvent.click(button);
+    expect(onPatchCombatant).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(onPatchCombatant).toHaveBeenCalledWith({ statblock: null }, 1);
+    confirm.mockRestore();
+  });
+
+  test('neither button shows for a hand-made monster or without edit rights', () => {
+    const hidden = () => expect(screen.queryByRole('button', { name: /Edit statblock|Use compendium version/ })).toBeNull();
+    renderRow({ canEditIdentity: true, onPatchCombatant: vi.fn(), combatant: baseCombatant({ statblock }) });
+    hidden();
+    cleanup();
+    renderRow({ onPatchCombatant: vi.fn(), combatant: baseCombatant({ ruleEntryId: 7 }) });
+    hidden();
+  });
+});
+
 describe('CombatantRow creature mechanics read/roll gates (issue #1314)', () => {
   test('keeps the DM catalog mounted from the route campaign id while read-only and disables its rolls', async () => {
     const strength: RollCheckDefinition = {

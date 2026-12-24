@@ -62,7 +62,7 @@ export type { CustomMechanicsProfile, OsrMechanicsProfile };
 import type { RestModel, RestOptionDef } from './rest';
 export { type RestOptionDef, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_STARFINDER_REST_OPTIONS, restOptionsForAdapter } from './rest';
 import { CharacterAction } from './character-action';
-import { CombatantStatblock } from './combatant-statblock';
+import { CombatantStatblock, CombatantStatblockPatch } from './combatant-statblock';
 import { EquippedActionSource, type WeaponDamageModifierInput } from './equipped-item-action';
 import { NarrationLanguage } from './narration-language';
 import { normalizeProficiencyRank, PROFICIENCY_RANKS, type ProficiencyRank } from './proficiency';
@@ -6533,6 +6533,8 @@ export function resolveStatStrip(
  */
 export interface CreatureCheckCatalogInput {
   readonly data: Record<string, unknown>;
+  /** The combatant's own ability values, when it has them; `data` then only supplies saves and skills. */
+  readonly abilityScores?: Record<string, number>;
   /** Inline encounter statblocks store raw scores even in campaigns whose imported creatures use modifiers. */
   readonly abilityRepresentation?: AbilityRepresentation;
 }
@@ -6658,7 +6660,7 @@ export function creatureCheckCatalogForAdapter(
     }
   };
 
-  for (const [rawKey, rawValue] of Object.entries(mapped.abilityScores ?? {})) {
+  for (const [rawKey, rawValue] of Object.entries(creature.abilityScores ?? mapped.abilityScores ?? {})) {
     if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue;
     const ability = creatureAbilityLabel(rawKey);
     // `mapStatblock` may fold a native initiative/Perception bonus into this map for the
@@ -12415,8 +12417,14 @@ export const CombatantUpdate = z.object({
   // Token footprint size category (issue #40) — dm only, enforced server-side (an
   // identity-like attribute, alongside name/hpMax/initMod above).
   tokenSize: TokenSize.optional(),
-  // Inline homebrew statblock edits (issue #425) — dm only, enforced server-side.
-  statblock: CombatantStatblock.optional(),
+  // Statblock edits (issue #425) — dm only, enforced server-side. Fields left out are kept, and
+  // null goes back to the linked compendium entry (issue #2241).
+  statblock: CombatantStatblockPatch.nullable()
+    .optional()
+    .describe(
+      'DM only. Send only the fields to change; the rest is kept. In abilityScores, name only the abilities to change. ' +
+        'Any list you send, such as actions, replaces the whole list. null goes back to the compendium version.',
+    ),
   // Reveal/hide this monster/npc's statblock to non-DM viewers (issue #1926) — dm
   // only, enforced server-side (rejected outright for a non-DM patch, alongside
   // name/hpMax/initMod/tokenSize/initiative above). Toggling logs a combat-log
