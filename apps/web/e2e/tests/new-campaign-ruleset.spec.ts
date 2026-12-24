@@ -157,17 +157,20 @@ test.describe('Installing the rules in the wizard (#2322)', () => {
         await expect(page.getByRole('radio', { name: /Pathfinder 1e|Starfinder 1e|13th Age \(|OSR|Cepheus/ })).toHaveCount(0);
         await expect(page.getByText('bring your own book', { exact: false })).toBeVisible();
 
-        await page.getByRole('button', { name: 'Install the rules' }).click();
+        const install = page.getByRole('button', { name: 'Install the rules' });
+        await install.press('Enter');
         await expect(page.getByRole('alert').getByText('The rules could not be installed.', { exact: false })).toBeVisible();
+        await expect(install).toBeFocused();
 
         await page.getByRole('button', { name: '← Back' }).click();
         await expect(page.getByLabel('Name')).toHaveValue(campaignName);
         await page.getByRole('button', { name: /Next: rule system/ }).click();
 
         url = source.baseUrl;
-        await page.getByRole('button', { name: 'Install the rules' }).click();
+        await install.press('Enter');
         await expect(page.getByRole('radio', { name: 'Open5e SRD' })).toBeChecked();
-        await expect(page.getByRole('button', { name: 'Install the rules' })).toHaveCount(0);
+        await expect(page.getByRole('radio', { name: 'Open5e SRD' })).toBeFocused();
+        await expect(install).toHaveCount(0);
 
         const { sent, campaign } = await createCampaign(page, 'Create campaign');
         campaignId = campaign.id;

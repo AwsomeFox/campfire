@@ -17,8 +17,6 @@ import { api, ApiError, API, translateApiError } from '../../lib/api';
 import {
   isImporterOnlyRuleSystemSlug,
   type Campaign,
-  type RulePack,
-  type RulePackInstall,
   type RulePackInstallJob,
 } from '@campfire/schema';
 import {
@@ -33,7 +31,7 @@ import { useAuth } from '../../app/auth';
 import { adminRulesHref, NEW_CAMPAIGN_SETUP_PATH } from '../../lib/adminNavigation';
 import { useAnnounce } from '../../components/Announcer';
 import { buildFormDraftEnvelope, clearFormDraft, formDraftStorageKey, readFormDraft, writeFormDraft } from '../../lib/formDraftStorage';
-import { runRulePackJob } from '../../lib/rulePackInstall';
+import { isUnfinished, useServerRules } from './useServerRules';
 
 type Step = 'details' | 'system';
 
@@ -45,6 +43,7 @@ const STEP_TITLES: Record<Step, string> = {
 const DEFAULT_DOCUMENT_TITLE = 'Campfire';
 const HOMEBREW_RULE_SYSTEM_KEY = '__homebrew__';
 const DEFAULT_GAME = RULE_SYSTEMS[0]!; // D&D 5e
+const LONG_INSTALL_MS = 5 * 60_000;
 
 /** Games a campaign can run on whose rules the server can download by itself. */
 const DOWNLOADABLE_GAMES = RULE_SYSTEMS.filter(
@@ -74,39 +73,18 @@ export function NewCampaignWizard({
   );
   const [name, setName] = useState(savedDraft?.name ?? '');
   const [description, setDescription] = useState(savedDraft?.description ?? '');
-  const [ruleSystem, setRuleSystem] = useState<string | null>(null);
+  /** undefined until somebody picks a game; null is "None / homebrew". */
+  const [pickedSystem, setRuleSystem] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const [packs, setPacks] = useState<RulePack[] | null>(null);
-  const [packsError, setPacksError] = useState<string | null>(null);
-
-  /** The game whose rules are being installed; it goes on while the step changes. */
-  const [installing, setInstalling] = useState<RuleSystemMeta | null>(null);
-  const [installJob, setInstallJob] = useState<RulePackInstallJob | null>(null);
-  const [installError, setInstallError] = useState<{ game: RuleSystemMeta; message: string } | null>(null);
+  const { packs, jobs, lookError, look, install } = useServerRules(isAdmin);
+  const [starting, setStarting] = useState<RuleSystemMeta | null>(null);
+  const [startError, setStartError] = useState<{ game: RuleSystemMeta; message: string } | null>(null);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const prevStepRef = useRef<Step | null>(null);
   const ruleSystemChoiceRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
-  const loadPacks = useCallback(async () => {
-    setPacks(null);
-    setPacksError(null);
-    try {
-      const list = await api.get<RulePack[]>(`${API}/rules/packs`);
-      setPacks(list);
-      if (isAdmin || list.some((pack) => pack.slug === DEFAULT_GAME.packSlug)) setRuleSystem(DEFAULT_GAME.packSlug);
-    } catch (err) {
-      setPacks([]);
-      setRuleSystem(null);
-      setPacksError(err instanceof ApiError ? err.message : "Couldn't load rule systems.");
-    }
-  }, [isAdmin]);
-
-  useEffect(() => {
-    void loadPacks();
-  }, [loadPacks]);
 
   useEffect(() => {
     if (name || description) {
@@ -154,11 +132,12 @@ export function NewCampaignWizard({
     setSubmitting(true);
     setError(null);
     try {
+      // The server refuses a game whose rules are not installed. They may have arrived since the last look.
+      const rulesReady = !missingGame || (await look()).packs.some((pack) => pack.slug === ruleSystem);
       const campaign = await api.post<Campaign>(`${API}/campaigns`, {
         name: name.trim(),
         description: description.trim() || undefined,
-        // The server refuses a game whose rules are not installed.
-        ...(ruleSystem && !missingGame ? { ruleSystem } : {}),
+        ...(ruleSystem && rulesReady ? { ruleSystem } : {}),
       });
       clearFormDraft(draftKey, sessionStorage);
       // Awaited so the button stays in its "Creating…" state while the parent
@@ -172,14 +151,19 @@ export function NewCampaignWizard({
     }
   }
 
+  const offersDefault = packs !== null && (isAdmin || packs.some((pack) => pack.slug === DEFAULT_GAME.packSlug));
+  const ruleSystem = pickedSystem !== undefined ? pickedSystem : offersDefault ? DEFAULT_GAME.packSlug : null;
   const basePacks =
     packs?.filter((pack) => pack.kind === 'base' && !isImporterOnlyRuleSystemSlug(pack.slug, true)) ?? [];
-  const missingGames = packsError
-    ? []
-    : DOWNLOADABLE_GAMES.filter((game) => !packs?.some((pack) => pack.slug === game.packSlug));
+  const missingGames = packs
+    ? DOWNLOADABLE_GAMES.filter((game) => !packs.some((pack) => pack.slug === game.packSlug))
+    : [];
   // Only a server admin can install rules, so only they are offered games that need it.
   const offeredGames = isAdmin ? missingGames : [];
   const missingGame = offeredGames.find((game) => game.packSlug === ruleSystem) ?? null;
+  const downloading = DOWNLOADABLE_GAMES.filter(
+    (game) => game === starting || jobs.some((job) => isUnfinished(job) && job.source === game.source),
+  );
   const selectedProfile =
     packs === null || missingGame ? null : rulesetCapabilitiesForSelection(ruleSystem, packs);
 
@@ -188,29 +172,37 @@ export function NewCampaignWizard({
   }, []);
 
   async function installRules(game: RuleSystemMeta) {
-    setInstalling(game);
-    setInstallJob(null);
-    setInstallError(null);
+    setStarting(game);
+    setStartError(null);
     try {
-      const body: RulePackInstall = { source: game.source };
-      const job = await runRulePackJob('install', body, setInstallJob);
-      const pack = job.pack;
-      if (job.status !== 'completed' || !pack) {
-        setInstallError({ game, message: job.error ?? '' });
-        return;
-      }
-      setPacks((prev) => [...(prev ?? []).filter((p) => p.slug !== pack.slug), pack]);
-      announce(t('home.wizard.installed', { game: game.label }));
-      // The install button is gone now; do not leave keyboard users without a place.
-      window.requestAnimationFrame(() => {
-        if (document.activeElement === document.body) focusRuleSystemChoice(pack.slug);
-      });
+      await install(game);
     } catch (err) {
-      setInstallError({ game, message: translateApiError(err, t) });
+      setStartError({ game, message: translateApiError(err, t) });
     } finally {
-      setInstalling(null);
+      setStarting(null);
     }
   }
+
+  const unfinishedJobs = useRef<string[]>([]);
+  useEffect(() => {
+    for (const job of jobs) {
+      const game = DOWNLOADABLE_GAMES.find((g) => g.source === job.source);
+      if (game && job.status === 'completed' && unfinishedJobs.current.includes(job.id)) {
+        announce(t('home.wizard.installed', { game: game.label }));
+      }
+    }
+    unfinishedJobs.current = jobs.filter(isUnfinished).map((job) => job.id);
+  }, [jobs, announce, t]);
+
+  // The install button disappears when the rules arrive; do not leave keyboard users without a place.
+  const rulesMissing = missingGame !== null;
+  const rulesWereMissing = useRef(rulesMissing);
+  useEffect(() => {
+    if (rulesWereMissing.current && !rulesMissing && document.activeElement === document.body) {
+      focusRuleSystemChoice(ruleSystem);
+    }
+    rulesWereMissing.current = rulesMissing;
+  }, [rulesMissing, ruleSystem, focusRuleSystemChoice]);
 
   function onRuleSystemChoiceKeyDown(e: KeyboardEvent<HTMLButtonElement>, value: string | null) {
     const optionValues: Array<string | null> = [
@@ -331,11 +323,13 @@ export function NewCampaignWizard({
               {STEP_TITLES.system}
             </h2>
             <Card density="compact" elev="sm">
-              {packs === null ? (
+              {packs === null && lookError === null ? (
                 <p className="text-muted" style={{ fontSize: 13 }}>{t('home.wizard.rulesLoading')}</p>
               ) : (
                 <div className="flex flex-col gap-3">
-                  {packsError && <ErrorNote message={packsError} onRetry={loadPacks} />}
+                  {packs === null && lookError !== null && (
+                    <ErrorNote message={lookError} onRetry={() => void look().catch(() => undefined)} />
+                  )}
                   <div className="flex flex-col gap-2" role="radiogroup" aria-label={t('home.wizard.gamesLabel')}>
                     {basePacks.map((pack) => (
                       <RuleSystemChoice
@@ -361,7 +355,7 @@ export function NewCampaignWizard({
                         onSelect={() => setRuleSystem(game.packSlug)}
                         onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, game.packSlug)}
                         title={game.label}
-                        meta={t('home.wizard.notInstalled')}
+                        meta={t(downloading.includes(game) ? 'home.wizard.downloading' : 'home.wizard.notInstalled')}
                         description={game === DEFAULT_GAME ? t('home.wizard.about5e') : undefined}
                       />
                     ))}
@@ -380,9 +374,14 @@ export function NewCampaignWizard({
                   {missingGame && (
                     <InstallRules
                       game={missingGame}
-                      installing={installing}
-                      job={installJob}
-                      error={installError?.game === missingGame ? installError.message : null}
+                      downloading={downloading}
+                      job={
+                        jobs.find((job) => job.source === missingGame.source && isUnfinished(job)) ??
+                        jobs.find((job) => job.source === missingGame.source) ??
+                        null
+                      }
+                      startError={startError?.game === missingGame ? startError.message : null}
+                      connectionLost={lookError !== null}
                       onInstall={() => void installRules(missingGame)}
                     />
                   )}
@@ -405,7 +404,7 @@ export function NewCampaignWizard({
                   {selectedProfile && (
                     <RulesetCapabilityDisclosure
                       profile={selectedProfile}
-                      comparingAgainstInstalledPack={selectedProfile.isHomebrew && packs.length > 0}
+                      comparingAgainstInstalledPack={selectedProfile.isHomebrew && !!packs?.length}
                     />
                   )}
                 </div>
@@ -515,25 +514,35 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
 /** Offer to install the rules of the chosen game, with progress and what went wrong. */
 function InstallRules({
   game,
-  installing,
+  downloading,
   job,
-  error,
+  startError,
+  connectionLost,
   onInstall,
 }: {
   game: RuleSystemMeta;
-  installing: RuleSystemMeta | null;
+  /** All games that are being downloaded now, this one included. */
+  downloading: RuleSystemMeta[];
+  /** The latest job for this game that ran while the wizard was open. */
   job: RulePackInstallJob | null;
-  /** The server's own words; empty when it gave none, null when nothing failed. */
-  error: string | null;
+  /** Why the server did not confirm the start, or null. */
+  startError: string | null;
+  connectionLost: boolean;
   onInstall: () => void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
-  const running = installing?.source === game.source;
-  const total = job?.totalSections ?? 0;
+  const otherId = useId();
+  const running = downloading.includes(game);
+  const otherGame = running ? undefined : downloading[0];
+  const blocked = downloading.length > 0;
+  const failed = !running && startError === null && (job?.status === 'failed' || job?.status === 'cancelled');
+  const activeJob = job && isUnfinished(job) ? job : null;
+  const total = activeJob?.totalSections ?? 0;
   const progressText = total
-    ? t('home.wizard.installProgress', { done: job?.completedSections ?? 0, total })
+    ? t('home.wizard.installProgress', { done: activeJob?.completedSections ?? 0, total })
     : t('home.wizard.installStarting');
+  const takesLong = activeJob !== null && Date.now() - Date.parse(activeJob.createdAt) > LONG_INSTALL_MS;
   return (
     <section
       aria-labelledby={headingId}
@@ -548,29 +557,43 @@ function InstallRules({
         <div className="flex flex-col gap-1">
           <progress
             aria-label={t('home.wizard.installTitle', { game: game.label })}
-            value={total ? job?.completedSections : undefined}
+            value={total ? activeJob?.completedSections : undefined}
             max={total || undefined}
             style={{ width: '100%', accentColor: 'var(--color-accent)' }}
           />
           <span className="text-muted">{progressText}</span>
+          {takesLong && !connectionLost && <span role="status">{t('home.wizard.installLong')}</span>}
         </div>
       )}
-      {error !== null && (
+      {otherGame && (
+        <p id={otherId} style={{ margin: 0 }}>{t('home.wizard.otherDownloading', { game: otherGame.label })}</p>
+      )}
+      {connectionLost && <p role="status" style={{ margin: 0 }}>{t('home.wizard.connectionLost')}</p>}
+      {failed && (
         <div role="alert">
           <p style={{ margin: 0, color: '#f87171' }}>{t('home.wizard.installFailed')}</p>
-          {error && (
+          {job?.error && (
             <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 11.5, overflowWrap: 'anywhere' }}>
-              {t('home.wizard.installFailedDetail', { message: error })}
+              {t('home.wizard.installFailedDetail', { message: job.error })}
             </p>
           )}
         </div>
       )}
+      {startError !== null && !running && !connectionLost && (
+        <p role="alert" style={{ margin: 0, color: '#f87171', overflowWrap: 'anywhere' }}>
+          {t('home.wizard.installNotConfirmed', { message: startError })}
+        </p>
+      )}
+      {/* Not disabled while a download runs: that would drop the keyboard focus. */}
       <button
         type="button"
-        className="btn btn-primary"
+        className={`btn btn-primary${blocked ? ' cf-gated-disabled' : ''}`}
         style={{ alignSelf: 'flex-start' }}
-        disabled={installing !== null}
-        onClick={onInstall}
+        aria-disabled={blocked || undefined}
+        aria-describedby={otherGame ? otherId : undefined}
+        onClick={() => {
+          if (!blocked) onInstall();
+        }}
       >
         {t(running ? 'home.wizard.installing' : 'home.wizard.install')}
       </button>

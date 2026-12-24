@@ -47,12 +47,27 @@ import type {
   RulePackInstallSection,
   RulePackInstallSource,
 } from '@campfire/schema';
-import { api, API, translateApiError } from '../../lib/api';
+import { api, API, ApiError , translateApiError} from '../../lib/api';
 import { Card, Btn, Skeleton, EmptyState } from '../../components/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { RULE_SYSTEMS, ruleSystemBySource, sectionLabel, SOURCES_REQUIRING_URL } from '../../lib/rules';
-import { runRulePackJob } from '../../lib/rulePackInstall';
 import { timeAgo, useTimeTick } from '../../lib/format';
+
+/**
+ * Install is a non-blocking background job (issue #20): POST /rules/packs/install returns
+ * 202 with a job, and we poll GET /rules/packs/install-jobs/:id for per-section progress
+ * and the final result instead of blocking on a single long request.
+ */
+async function pollInstallJob(jobId: string, onProgress: (job: RulePackInstallJob) => void): Promise<RulePackInstallJob> {
+  const started = Date.now();
+  for (;;) {
+    const job = await api.get<RulePackInstallJob>(`${API}/rules/packs/install-jobs/${jobId}`);
+    onProgress(job);
+    if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') return job;
+    if (Date.now() - started > 5 * 60_000) throw new ApiError(0, 'Install timed out — check the server logs.');
+    await new Promise((r) => setTimeout(r, 750));
+  }
+}
 
 /** The pack slug the selected source (and OSR variant) installs under — used for the per-pack "already installed" check. */
 function selectedPackSlug(source: RulePackInstallSource, osrVariant: OsrInstallSystem): string {
@@ -339,7 +354,9 @@ function InstallPanel({
         ...(requiresUrl && url.trim() ? { url: url.trim() } : {}),
         ...(source === 'osr' ? { system: osrVariant } : {}),
       };
-      const job = await runRulePackJob('install', body, (j) => setProgress(j.progress));
+      // POST returns 202 with a background job (issue #20) — poll it for per-section progress.
+      const enqueued = await api.post<RulePackInstallJob>(`${API}/rules/packs/install`, body);
+      const job = await pollInstallJob(enqueued.id, (j) => setProgress(j.progress));
       if (job.status === 'failed') {
         onError(job.error ?? t('admin.errors.installPack'));
         return;
@@ -534,7 +551,8 @@ function RulePackUploadPanel({
         return;
       }
 
-      const job = await runRulePackJob('upload', parsed);
+      const enqueued = await api.post<RulePackInstallJob>(`${API}/rules/packs/upload`, parsed);
+      const job = await pollInstallJob(enqueued.id, () => {});
       if (job.status === 'failed') {
         setUploadError(job.error ?? 'Upload failed.');
         return;
