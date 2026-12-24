@@ -40,7 +40,7 @@
         "formLabel": "Safety tools",
         "formHelp": "Tools the table agreed to use. One entry per line.",
         "placeholder": "X-Card\nOpen Door\nScript Change",
-        "builtIn": "Campfire has a built-in X-Card: the Pause the table button, on every page. Anyone can use it, no reason needed, and it stops encounters and the AI DM immediately."
+        "builtIn": "Campfire has a built-in X-Card: the Pause the table button, on every campaign page. Anyone can use it, no reason needed. It tells everyone at once and stops the AI DM, turns, and actions in fights. Dice rolls, hit points and notes still work. Only a DM can resume play."
       },
       "houseRules": {
         "title": "House rules",
