@@ -87,6 +87,7 @@ import { MonsterHpDisplayControl } from './MonsterHpDisplayControl';
 import { useAnnounce } from '../../components/Announcer';
 import { useRollApplyDamageBridge, useRollResultToast } from '../../components/RollResultToastContext';
 import { useAiDmLiveActivity } from '../ai-dm/useAiDmLiveActivity';
+import { useAiRunsGame } from '../ai-dm/aiRunsGame';
 import { EncounterAiDriverPanel } from '../ai-dm/EncounterAiDriverPanel';
 import { AiDmPresenceTag, AiDmToolActivityRow } from '../ai-dm/AiDmActivityChip';
 import { resolveToolActivity, toolResource } from '../ai-dm/toolActivity';
@@ -908,6 +909,7 @@ export default function RunSessionPage() {
   // arrives via the existing encounter SSE channel + refetch above, unchanged; this
   // only adds the "why did this just change" signal for whoever's watching.
   const liveActivity = useAiDmLiveActivity();
+  const aiRunsGame = useAiRunsGame(cid);
   const [aiToasts, setAiToasts] = useState<Array<{ key: number; chip: ReturnType<typeof resolveToolActivity>; at: number }>>([]);
   const lastToastEventRef = useRef<string | null>(null);
   const toastSeq = useRef(0);
@@ -4641,6 +4643,18 @@ export default function RunSessionPage() {
             defaultPath={`/c/${cid}/encounters`}
             defaultLabel="← Back to encounters"
           />
+          {/* Beside Back because that corner of the header stays on screen at every width. The
+              table page uses the state to offer the way back to this fight. */}
+          {aiRunsGame && (
+            <Link
+              to={`/c/${cid}/table`}
+              state={{ fromEncounterId: eid }}
+              className="btn btn-ghost text-xs cf-density-xs"
+              data-testid="encounter-ai-table-link"
+            >
+              {t('nav.aiTable')}
+            </Link>
+          )}
         </div>
       }
       title={encounter.name}

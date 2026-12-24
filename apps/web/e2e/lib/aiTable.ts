@@ -1,0 +1,145 @@
+/**
+ * AI table page fixtures: a campaign whose AI runs the game, in the states a table meets.
+ *
+ * The AI reads are `page.route` stubs over the real app and the real seeded campaign, as in
+ * `ai-tool-confirmations.spec.ts`: a stopped turn or a waiting approval needs a live model to
+ * produce for real, and the server suite covers that half.
+ */
+import { type Page } from '@playwright/test';
+
+export type AiTableState = 'empty' | 'long' | 'paused' | 'stopped' | 'approval' | 'human';
+
+const AT = '2026-12-20T10:00:00.000Z';
+
+function sessionFor(campaignId: number, state: AiTableState) {
+  const base = {
+    campaignId,
+    status: 'idle',
+    state: 'running',
+    phase: 'active',
+    scene: 'The drowned chapel, an hour before dawn',
+    lastNarration: null,
+    lastTurnAt: null,
+    turnCount: 12,
+    stuck: null as unknown,
+    levers: ['nudge', 'flag', 'vote', 'rules_lookup', 'request_takeover', 'pause'],
+    actingDm: null as unknown,
+    vote: null,
+    takeoverRequestedBy: null,
+    lastUndoableCommit: null,
+  };
+  if (state === 'paused') return { ...base, status: 'paused', state: 'paused', levers: ['resume', 'request_takeover'] };
+  if (state === 'human') {
+    return {
+      ...base,
+      status: 'paused',
+      state: 'human_control',
+      levers: ['handback'],
+      actingDm: { memberId: '1', grantedBy: '1', grantedAt: AT, note: null },
+    };
+  }
+  if (state === 'stopped') {
+    return {
+      ...base,
+      state: 'awaiting_players',
+      stuck: {
+        reason: 'provider_error',
+        detail: 'The AI service did not answer in time. Nothing was changed. You can try again, or carry on without it.',
+        turn: 12,
+        since: AT,
+      },
+      levers: ['retry', 'continue_without_ai', 'nudge', 'flag', 'vote', 'rules_lookup', 'request_takeover', 'pause'],
+    };
+  }
+  return base;
+}
+
+const APPROVALS = [
+  { id: 'c1', tool: 'update_character_hp', args: { characterId: 999_001, hpDelta: -7 } },
+  { id: 'c2', tool: 'begin_encounter', args: { encounterId: 42 } },
+].map((c, i) => ({
+  ...c,
+  toolCallId: `call_${i}`,
+  profile: 'live',
+  policy: 'confirm',
+  requestedAt: `2026-12-20T10:00:0${i}.000Z`,
+  actor: 'ai-dm-seat:1',
+  triggeredBy: 'player-1',
+  turnNumber: 12,
+}));
+
+function transcriptEvents(campaignId: number, count: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    eventId: `e${i + 1}`,
+    seq: i + 1,
+    campaignId,
+    kind: 'player.action',
+    actorUserId: '1',
+    actorName: 'Rowan',
+    clientRef: null,
+    turnId: null,
+    payload: { text: `Story line ${i + 1}: water drips from the ruined choir while the party edges toward the altar.` },
+    at: AT,
+  }));
+}
+
+export interface AiTableMock {
+  /** Posts the page made, as `path body`, oldest first. */
+  posts: { path: string; body: unknown }[];
+}
+
+export async function mockAiTable(
+  page: Page,
+  campaignId: number,
+  state: AiTableState,
+  opts: { seat?: Record<string, unknown> } = {},
+): Promise<AiTableMock> {
+  const mock: AiTableMock = { posts: [] };
+  const seat = {
+    campaignId,
+    mode: 'driver',
+    enabled: true,
+    model: 'test',
+    instructions: '',
+    tokenBudget: 10_000,
+    tokensUsed: 2_400,
+    turnCount: 12,
+    lastTurnAt: null,
+    createdAt: AT,
+    updatedAt: AT,
+    ...opts.seat,
+  };
+  await page.route(`**/api/v1/campaigns/${campaignId}/**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+
+    if (path.endsWith('/ai-dm/stream') || path.endsWith('/events')) {
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': keepalive\n\n' });
+    }
+    if (request.method() === 'POST' && path.includes('/ai-dm/')) {
+      mock.posts.push({ path: path.slice(path.indexOf('/ai-dm/')), body: request.postDataJSON() });
+      return json({});
+    }
+    if (path.endsWith('/ai-dm') && request.method() === 'GET') return json(seat);
+    if (path.endsWith('/ai-dm/session')) return json(sessionFor(campaignId, state));
+    if (path.endsWith('/ai-dm/tool-confirmations')) return json(state === 'approval' ? APPROVALS : []);
+    if (path.endsWith('/ai-dm/grounding')) return json([]);
+    if (path.endsWith('/ai-dm/transcript')) {
+      const items = state === 'empty' ? [] : transcriptEvents(campaignId, 60);
+      return json({ items, total: items.length, hasMore: false, nextCursor: null });
+    }
+    return route.fallback();
+  });
+  return mock;
+}
+
+/** Pretend a phone keyboard covers the bottom `keyboardPx` of the window (0 puts it away). */
+export async function raiseKeyboard(page: Page, keyboardPx: number): Promise<void> {
+  await page.evaluate((px) => {
+    const vv = window.visualViewport!;
+    Object.defineProperty(vv, 'height', { configurable: true, get: () => window.innerHeight - px });
+    vv.dispatchEvent(new Event('resize'));
+  }, keyboardPx);
+}

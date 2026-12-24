@@ -18,6 +18,11 @@
     "noBudget": "No budget",
     "pause": "Pause",
     "resume": "Resume",
+    "takeOver": "اطلب تولّي الإدارة",
+    "more": "المزيد",
+    "moreLabel": "المزيد من أدوات الطاولة",
+    "barLabel": "أدوات الطاولة",
+    "sceneQueued": "المشهد الذي سيُضبط مع رسالتك التالية: {{scene}}",
     "confirmations": {
       "title": "Waiting on you",
       "blocked": "The AI proposed these actions and is waiting for your decision. Nothing has been applied yet.",

@@ -22,6 +22,11 @@
 
     "pause": "Pause",
     "resume": "Resume",
+    "takeOver": "Ask to take over",
+    "more": "More",
+    "moreLabel": "More table controls",
+    "barLabel": "Table controls",
+    "sceneQueued": "Scene to set with your next message: {{scene}}",
     "confirmations": {
       "title": "Waiting on you",
       "blocked": "The AI proposed these actions and is waiting for your decision. Nothing has been applied yet.",

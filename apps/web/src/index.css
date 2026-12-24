@@ -2307,6 +2307,150 @@ a:hover .cf-name-reveal {
   grid-template-columns: repeat(6, 1fr);
 }
 
+/* AI table page — the story comes first.
+   `useAiTableLayout` measures the room between whatever Layout stacks above the page and the tab
+   bar (or an open keyboard) and publishes it as `--ai-table-*`. The page is at least that tall,
+   the story never gets less than its share, and the alerts strip takes what is left. When even
+   the minimums do not fit (heavy zoom, a stack of banners) the page grows and scrolls instead of
+   squeezing the story, which is why these are `min-height`s and the log is out of flow. */
+main:has(> .cf-ai-table) { padding-bottom: 0; }
+.cf-ai-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 48rem;
+  min-height: var(--ai-table-height, calc(100dvh - 60px));
+  margin-inline: auto;
+  margin-bottom: var(--ai-table-covered, 0px);
+  padding: 12px 16px;
+}
+.cf-ai-table__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cf-ai-table__scene {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-control);
+  color: var(--color-neutral-200);
+}
+.cf-ai-table__alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: var(--ai-table-alerts-max, 40dvh);
+  overflow-y: auto;
+}
+.cf-ai-table__alerts:empty { display: none; }
+/* The strip scrolls its own children; none of them may shrink to avoid it. */
+.cf-ai-table__alerts > * { flex: none; }
+/* Approve, Reject, Retry, Hand back: pinned to the strip's lower edge while their item is on
+   screen, so a long explanation can never push the decision out of sight. */
+.cf-ai-table__alerts .cf-ai-table__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  width: fit-content;
+  padding-block: 4px;
+  background: var(--color-surface);
+  border-radius: var(--radius-sm, 4px);
+}
+.cf-ai-table__alerts h2 { font-size: var(--type-control); }
+.cf-ai-table__fight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: var(--type-control);
+  color: var(--color-neutral-200);
+}
+.cf-ai-table__story {
+  position: relative;
+  flex: 1 0 calc(var(--ai-table-story-min, 40dvh) + 4px);
+  overflow: hidden;
+}
+.cf-ai-table__log {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+.cf-ai-table__composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cf-ai-table__quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cf-ai-table__quick-toggle { display: none; }
+
+@media (max-width: 767px), (max-height: 599px) {
+  .cf-ai-table {
+    gap: 8px;
+    padding: 6px 12px;
+  }
+  .cf-ai-table__log { padding: 10px; }
+  .cf-ai-table__alerts .cf-inset { padding: 8px; }
+  .cf-ai-table__quick:not([data-open='true']) { display: none; }
+  .cf-ai-table__quick-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+  }
+  /* The box keeps its label and help for assistive tech; the placeholder already says both, and
+     the lock reason while it is locked. */
+  .cf-ai-table__composer .field > label,
+  .cf-ai-table__composer .field > p:not([role='alert']) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 767px) {
+  /* The scene moves to More: the bar's buttons need the row, and a second row would be taken
+     from the story. */
+  .cf-ai-table__scene { display: none; }
+  .cf-ai-table__bar { gap: 4px; }
+  .cf-ai-table__bar > .cf-chip { margin-inline-end: auto; }
+  .cf-ai-table__bar > .cf-btn {
+    padding-inline: 7px;
+    font-size: 0.75rem;
+  }
+}
+/* The least room there is: what is being decided and its buttons come first, and the panel's own
+   title and explanation follow below them in the strip. The message box gives up its second line
+   while a decision waits. */
+@media (max-height: 699px) {
+  .cf-ai-table__alerts .cf-ai-table__aside { order: 1; }
+  .cf-ai-table:has(.cf-ai-table__alerts .cf-ai-table__actions) .cf-ai-table__composer textarea {
+    /* over the field's inline minimum */
+    min-height: 44px !important;
+    height: 48px;
+  }
+}
+.cf-ai-table[data-keyboard] .cf-ai-table__aside { order: 1; }
+/* While someone types, the strip is for decisions only; the way to the fight is back as soon as
+   the keyboard is away. */
+.cf-ai-table[data-keyboard] .cf-ai-table__fight { display: none; }
+
 /* Undo snackbar (issue #794) — clears measured tab bar + safe-area + keyboard.
    Wraps on narrow viewports; Undo / Dismiss keep 44×44 hit targets. */
 .cf-undo-snackbar {
@@ -3523,7 +3667,7 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   min-width: 0;
   flex-wrap: wrap;
 }
-.cf-vtt-back { flex: none; }
+.cf-vtt-back { flex: none; display: flex; align-items: center; }
 .cf-vtt-back .btn { min-height: 32px; }
 
 .cf-vtt-title-text {

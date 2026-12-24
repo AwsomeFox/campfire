@@ -25,6 +25,7 @@ import { api, API, translateApiError } from '../../lib/api';
 import { queryKeys } from '../../lib/query';
 import { Btn, TextArea } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
+import { useDisclosure } from '../../components/useDisclosure';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 /** One validated source reference as the server returns it. */
@@ -68,12 +69,15 @@ const VISIBLE_CLAIMS = 5;
 interface GroundingPanelProps {
   campaignId: number;
   isDm: boolean;
+  /** Start as one line (the count) that opens on request, where the story needs the room. */
+  collapsible?: boolean;
 }
 
-export function GroundingPanel({ campaignId, isDm }: GroundingPanelProps) {
+export function GroundingPanel({ campaignId, isDm, collapsible = false }: GroundingPanelProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState(false);
+  const { open, buttonProps, regionProps } = useDisclosure({ focusManagement: false });
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -110,25 +114,11 @@ export function GroundingPanel({ campaignId, isDm }: GroundingPanelProps) {
     }
   }
 
-  return (
-    <div
-      className="cf-inset p-4 flex flex-col gap-3"
-      style={{ borderColor: 'var(--color-amber, #f59e0b)', background: 'color-mix(in srgb, var(--color-amber, #f59e0b) 7%, transparent)' }}
-      role="region"
-      aria-label={t('table.grounding.title')}
-    >
-      <div className="flex items-start gap-2">
-        <span className="flex text-lg"><GameIcon slug="magnifying-glass" size={UI_ICON_SIZE.md} /></span>
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-[var(--color-text)]">
-            {unverifiedCount > 0
-              ? t('table.grounding.titleUnverified', { count: unverifiedCount })
-              : t('table.grounding.title')}
-          </p>
-          <p className="text-xs text-[var(--color-neutral-400)] mt-0.5">{t('table.grounding.hint')}</p>
-        </div>
-      </div>
-
+  const title = unverifiedCount > 0
+    ? t('table.grounding.titleUnverified', { count: unverifiedCount })
+    : t('table.grounding.title');
+  const claimList = (
+    <>
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
         {shown.map((claim) => (
           <li key={claim.id} className="cf-inset p-3 flex flex-col gap-2">
@@ -237,6 +227,46 @@ export function GroundingPanel({ campaignId, isDm }: GroundingPanelProps) {
       )}
 
       {error && <p className="text-xs" style={{ color: 'var(--color-danger)' }} role="alert">{error}</p>}
+    </>
+  );
+
+  return (
+    <div
+      className={`cf-inset flex flex-col gap-3 ${collapsible ? 'p-2' : 'p-4'}`}
+      style={{ borderColor: 'var(--color-amber, #f59e0b)', background: 'color-mix(in srgb, var(--color-amber, #f59e0b) 7%, transparent)' }}
+      role="region"
+      aria-label={t('table.grounding.title')}
+    >
+      {collapsible ? (
+        <>
+          <button
+            type="button"
+            {...buttonProps}
+            className="cf-target-24 flex items-center gap-2 w-full text-start text-sm font-semibold text-[var(--color-text)]"
+          >
+            <GameIcon slug="magnifying-glass" size={UI_ICON_SIZE.sm} />
+            <span className="flex-1 min-w-0">{title}</span>
+            <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+          </button>
+          {open && (
+            <div {...regionProps} className="flex flex-col gap-3">
+              <p className="text-xs text-[var(--color-neutral-400)] m-0">{t('table.grounding.hint')}</p>
+              {claimList}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="flex items-start gap-2">
+            <span className="flex text-lg"><GameIcon slug="magnifying-glass" size={UI_ICON_SIZE.md} /></span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[var(--color-text)]">{title}</p>
+              <p className="text-xs text-[var(--color-neutral-400)] mt-0.5">{t('table.grounding.hint')}</p>
+            </div>
+          </div>
+          {claimList}
+        </>
+      )}
     </div>
   );
 }

@@ -87,7 +87,7 @@ export function ToolConfirmationsPanel({
     >
       {/* `role="status"` so a confirmation arriving while the DM is reading elsewhere on the page
           is announced, rather than silently appearing — the stall being silent is the bug. */}
-      <div role="status" className="flex items-center gap-2">
+      <div role="status" className="flex items-center gap-2 cf-ai-table__aside">
         <h2 id={headingId} className="text-sm font-semibold m-0">
           {t('table.confirmations.title')}
         </h2>
@@ -95,7 +95,7 @@ export function ToolConfirmationsPanel({
           {pending.length}
         </span>
       </div>
-      <p className="text-xs text-muted m-0">{t('table.confirmations.blocked')}</p>
+      <p className="text-xs text-muted m-0 cf-ai-table__aside">{t('table.confirmations.blocked')}</p>
 
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
         {[...pending]
@@ -157,7 +157,7 @@ function ConfirmationRow({
           {JSON.stringify(confirmation.args ?? {}, null, 2)}
         </pre>
       </details>
-      <div className="flex gap-1.5">
+      <div className="flex gap-1.5 cf-ai-table__actions">
         <Btn
           density="compact"
           busy={busy}

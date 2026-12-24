@@ -34,6 +34,7 @@ import {
   NotificationsProvider,
 } from '../features/notifications/NotificationsBell';
 import { AiDmLiveActivityProvider, useAiDmLiveActivityState } from '../features/ai-dm/useAiDmLiveActivity';
+import { useAiRunsGame } from '../features/ai-dm/aiRunsGame';
 import { GameIcon } from '../components/GameIcon';
 import { BrandMark } from '../components/BrandMark';
 import { UIIcon } from '../components/UIIcon';
@@ -571,6 +572,7 @@ function LayoutContent() {
   // Driver mode (checked inside the hook via useAiDmSeat); everything else
   // (mode off/co_dm, or no campaign in view) leaves it closed and inert.
   const liveActivity = useAiDmLiveActivityState(campaignId);
+  const aiRunsGame = useAiRunsGame(campaignId);
 
   const role = campaignId !== undefined ? roleIn(campaignId) : null;
   const { isDm, canDmWrite } = deriveCampaignAccess(role, campaign);
@@ -823,12 +825,13 @@ function LayoutContent() {
         ? buildCampaignNavGroups(t, campaignId, {
             isDm,
             canCast: canDmWrite,
+            aiRunsGame,
             inboxCount,
             pendingProposals,
             trashCount,
           })
         : [],
-    [campaignId, t, role, isDm, canDmWrite, inboxCount, pendingProposals, trashCount],
+    [campaignId, t, role, isDm, canDmWrite, aiRunsGame, inboxCount, pendingProposals, trashCount],
   );
 
   const moreSheetNavGroups = useMemo(
