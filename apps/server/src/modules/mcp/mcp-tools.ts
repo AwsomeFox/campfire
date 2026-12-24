@@ -5150,6 +5150,9 @@ export class McpToolsService {
         'Structured conditions are PREFERRED over flat string labels: use addConditionInstance, removeConditionInstanceId, ' +
         'updateConditionInstance, or conditionInstances. A ConditionInstance supports { name, durationRounds, ' +
         'roundsRemaining, saveDc, saveAbility, isConcentration, source, sourceCombatantId, ruleEntryId, stacks }. ' +
+        'updateConditionInstance changes one condition: send its id (from get_encounter) and only the fields to change, ' +
+        'such as { id, stacks }; fields left out keep their value and null clears one. An id that is not on the combatant, ' +
+        'for example because the condition just ended, is a 404 and nothing in that call is saved. ' +
         'Legacy addConditions/removeConditions flat strings are still supported. ' +
         'actorId (optional): the combatant who dealt the damage/heal/death, used to attribute the combat-log ' +
         'entry ("Ember hit Goblin 3 for 8"); omit to fall back to the current-turn combatant, or pass null to ' +

@@ -374,6 +374,38 @@ describe('CombatantRow campaign condition definitions (issue #1505)', () => {
   });
 });
 
+describe('CombatantRow condition editor (issue #2286)', () => {
+  test('emptying fields sends them as empty instead of leaving them out, so they are cleared', () => {
+    const onPatchCombatant = vi.fn();
+    renderRow({
+      canEditPermission: true,
+      conditionSuggestions: ['Poisoned'],
+      onPatchCombatant,
+      combatant: baseCombatant({
+        conditions: ['Poisoned'],
+        conditionInstances: [{
+          id: 'c1', name: 'Poisoned', ruleEntryId: 3, source: 'Dart', sourceCombatantId: null, durationRounds: 5, roundsRemaining: 2,
+          timing: 'end-of-turn', saveTiming: 'end-of-turn', saveDc: 14, saveAbility: 'CON', isConcentration: false, stacks: 2, notes: 'Burns', custom: false,
+        }],
+      }),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Poisoned' }));
+    for (const label of ['Source', 'Rule ID', 'Rounds', 'Save', 'DC', 'Notes']) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '' } });
+    }
+    fireEvent.change(screen.getByLabelText('Repeat save'), { target: { value: 'none' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update condition' }));
+
+    expect(onPatchCombatant).toHaveBeenCalledWith({
+      updateConditionInstance: {
+        id: 'c1', name: 'Poisoned', ruleEntryId: null, source: null, sourceCombatantId: null, durationRounds: null, roundsRemaining: null,
+        timing: 'none', saveTiming: 'none', saveDc: null, saveAbility: null, isConcentration: false, stacks: 2, notes: '', custom: false,
+      },
+    }, 1);
+  });
+});
+
 /**
  * Mount-gate coverage for the DM Award control (issue #1944).
  *
