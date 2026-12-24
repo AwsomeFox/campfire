@@ -6,6 +6,7 @@
  * single action to (re)download the pack.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   downloadCampaignOfflinePack,
   inspectCampaignOfflineManifest,
@@ -15,14 +16,8 @@ import {
 } from '../../lib/offlineCampaignManifest';
 import { subscribeToCachePurges } from '../../lib/swCache';
 
-const LABEL: Record<OfflinePackIndicator, string> = {
-  ready: 'Offline pack ready',
-  stale: 'Offline pack stale — refresh to keep last-known data trustworthy',
-  incomplete: 'Offline pack incomplete — some campaign reads are missing',
-  missing: 'Offline pack not downloaded — campaign reads may be unavailable offline',
-};
-
 export function OfflinePackBanner({ campaignId }: { campaignId: number }) {
+  const { t } = useTranslation();
   const [inspection, setInspection] = useState<OfflineManifestInspection | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,13 +52,13 @@ export function OfflinePackBanner({ campaignId }: { campaignId: number }) {
       if (!result.ok && result.failed.length > 0) {
         setError(
           result.quotaExceeded
-            ? 'Storage quota exhausted while saving the offline pack.'
-            : `Could not cache ${result.failed.length} offline read(s).`,
+            ? t('dashboard.offlinePack.quotaExceeded')
+            : t('dashboard.offlinePack.partialFailure', { failed: result.failed.length }),
         );
       }
       await refresh();
     } catch {
-      setError("Couldn't download the offline pack.");
+      setError(t('dashboard.offlinePack.downloadFailed'));
     } finally {
       setBusy(false);
     }
@@ -83,16 +78,22 @@ export function OfflinePackBanner({ campaignId }: { campaignId: number }) {
       data-offline-pack={indicator}
     >
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div>{LABEL[indicator]}</div>
+        <div>{t(`dashboard.offlinePack.${indicator}`)}</div>
         {error ? <div className="text-muted reading-supporting">{error}</div> : null}
         {inspection && indicator !== 'ready' ? (
           <div className="text-muted reading-supporting">
-            {inspection.missingCount} missing · {inspection.staleCount} stale
+            {t('dashboard.offlinePack.gaps', { missing: inspection.missingCount, stale: inspection.staleCount })}
           </div>
         ) : null}
       </div>
       <button className="btn btn-ghost" style={{ fontSize: 12 }} disabled={busy} onClick={() => void download()}>
-        {busy ? 'Saving…' : indicator === 'ready' ? 'Refresh pack' : 'Download for offline'}
+        {t(
+          busy
+            ? 'dashboard.offlinePack.saving'
+            : indicator === 'ready'
+              ? 'dashboard.offlinePack.refresh'
+              : 'dashboard.offlinePack.download',
+        )}
       </button>
     </div>
   );
