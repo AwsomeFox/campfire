@@ -102,6 +102,8 @@ describe('Pause the table', () => {
     const live = async (state: TableSafetyHold) => {
       mocks.get.mockResolvedValue(state);
       await act(async () => { client.setQueryData(queryKeys.tableSafety(7), state); });
+      // Once for the new state to be drawn, once for what the page does about it.
+      await wait(20);
       await wait(20);
     };
     const paused = hold({ active: true, activationCount: 1, updatedAt: '2026-01-01T00:01:00.000Z' });
@@ -115,6 +117,7 @@ describe('Pause the table', () => {
       await wait(20);
       fireEvent.click(screen.getByTestId('safety-hold-btn'));
       fireEvent.click(screen.getByTestId('safety-confirm-submit'));
+      await wait(20);
     });
     afterEach(() => { vi.useRealTimers(); });
 
@@ -138,11 +141,13 @@ describe('Pause the table', () => {
     test('a quick second press sends nothing, but after 5 seconds a new press sends a new request', async () => {
       const submit = screen.getByTestId('safety-confirm-submit');
       fireEvent.click(submit);
+      await wait(20);
       expect(answers).toHaveLength(1);
       await wait(5_100);
       expect(submit.getAttribute('aria-disabled')).toBeNull();
       fireEvent.click(submit);
       fireEvent.click(submit);
+      await wait(20);
       expect(answers).toHaveLength(2);
 
       mocks.get.mockResolvedValue(paused);
@@ -170,6 +175,7 @@ describe('Pause the table', () => {
       // And the table can be paused again.
       fireEvent.click(screen.getByTestId('safety-hold-btn'));
       fireEvent.click(screen.getByTestId('safety-confirm-submit'));
+      await wait(20);
       expect(answers).toHaveLength(2);
     });
 
