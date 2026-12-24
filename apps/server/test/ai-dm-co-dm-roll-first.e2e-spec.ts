@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import request from 'supertest';
 import { sql } from 'drizzle-orm';
 import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-harness';
@@ -17,7 +18,15 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     await h.enableExperimental();
     await h.ctx.app.listen(0, '127.0.0.1');
   });
-  beforeEach(() => h.resetMock());
+  beforeEach(() => {
+    h.resetMock();
+    // No luck in this file: every d20 shows 11, so all attacks here hit without a critical, and
+    // each roll of ten other dice in a row adds up to a different number than the one before.
+    let rolled = 0;
+    (jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock).mockImplementation((_min: number, max: number) =>
+      max === 21 ? 11 : 1 + (rolled++ % Math.min(9, max - 1)),
+    );
+  });
   afterEach(() => jest.restoreAllMocks());
   afterAll(() => h.close());
 
@@ -40,7 +49,6 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
   /** What the AI read after its nth reply. */
   const told = (n = -1): string => JSON.stringify(h.mock.received.at(n)?.messages.at(-1)).replace(/\\+"/g, '"');
 
-  /** 10 to 100 damage, so that a second roll would hardly ever give the same number. */
   const hit = { damage: [{ formula: '10d10', type: 'fire' }], effects: [{ condition: 'poisoned' }] };
   const attack = { mode: 'attack', attack: { bonus: '+50' }, targets: { count: 1, allow: 'any' }, outcomes: { hit, crit: hit } };
 
@@ -92,7 +100,25 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
       creature: async (who: string) => (await creatures()).find((c) => c.id === id[who])!,
     };
   }
+  type Fight = Awaited<ReturnType<typeof fight>>;
   const damageIn = (summary = ''): number => Number(/(\d+) damage/.exec(summary)?.[1]);
+  const pass = async (f: Fight, turns = 1) => {
+    for (let i = 0; i < turns; i++) await made(`encounters/${f.encounterId}/next-turn`);
+  };
+  const approved = async (f: Fight, entry: Waiting) => expect((await f.answer(entry.id)).body.result).toMatchObject({ isError: false });
+  const refused = async (f: Fight, entry: Waiting, reason: string) => {
+    const res = await f.answer(entry.id);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain(reason);
+    expect(await f.waiting()).toContainEqual(entry);
+  };
+  /** The call that takes back the action applied last. */
+  const undoLast = (f: Fight, actor: string): [string, object] => {
+    const { id } = db().get(sql`select id from action_apply_chains where encounter_id = ${f.encounterId} order by rowid desc limit 1`) as { id: string };
+    return ['undo_action', { encounterId: f.encounterId, actorCombatantId: f.id[actor], chainId: id }];
+  };
+  const PENDING = { pendingConfirmation: true };
+  const REFUSED = { isError: true };
 
   it('the DM reads who hits whom for how much, and approving applies exactly that', async () => {
     const f = await fight('Real result');
@@ -212,9 +238,7 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     await f.ai(['resolve_action', f.act('Mira', ['Goblin'])]);
     const [entry] = await f.waiting();
     await made(`encounters/${f.encounterId}/next-turn`);
-    const refused = await f.answer(entry.id);
-    expect(refused.status).toBe(409);
-    expect(refused.body.message).toContain('the turn has changed');
+    await refused(f, entry, 'the turn has changed');
     expect((await f.creature('Goblin')).hpCurrent).toBe(900);
     expect(await f.waiting()).toEqual([entry]);
     expect((await h.getAudit(f.campaignId)).body.map((e: { action: string }) => e.action)).toContain('ai-dm.driver.confirmation.not_applied');
@@ -237,19 +261,17 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
   });
 
   it.each([
-    ['its armor class changed', 'armor class of Goblin is now 19', (f: Awaited<ReturnType<typeof fight>>) =>
+    ['its armor class changed', 'armor class of Goblin is now 19', (f: Fight) =>
       api('patch', `encounters/${f.encounterId}/combatants/${f.id.Goblin}`, { statblock: { ac: 19, dex: 10 } })],
-    ['the target left', 'Goblin is no longer in this fight', (f: Awaited<ReturnType<typeof fight>>) =>
+    ['the target left', 'Goblin is no longer in this fight', (f: Fight) =>
       api('delete', `encounters/${f.encounterId}/combatants/${f.id.Goblin}`)],
-    ['the fight ended', 'the fight has ended', (f: Awaited<ReturnType<typeof fight>>) => api('post', `encounters/${f.encounterId}/end`)],
+    ['the fight ended', 'the fight has ended', (f: Fight) => api('post', `encounters/${f.encounterId}/end`)],
   ])('tells the DM when %s, and a rejection clears it', async (_what, reason, change) => {
     const f = await fight(reason);
     await f.ai(['resolve_action', f.act('Mira', ['Goblin'])]);
     const [entry] = await f.waiting();
     expect((await change(f)).status).toBeLessThan(300);
-    const refused = await f.answer(entry.id);
-    expect(refused.status).toBe(409);
-    expect(refused.body.message).toContain(reason);
+    await refused(f, entry, reason);
     expect((await f.answer(entry.id, 'reject')).status).toBe(201);
     expect(await f.waiting()).toHaveLength(0);
   });
@@ -260,12 +282,152 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     for (const [actor, target] of [['Mira', 'Goblin'], ['Goblin', 'Mira']]) {
       const swing: [string, object] = ['resolve_action', f.act(actor, [target])];
       expect(await f.ai(swing, swing)).toMatchObject([{ pendingConfirmation: true }, { isError: true }]);
-      expect(told(-1)).toContain('no such action left');
+      expect(told()).toContain('only 0 of 1 remain this turn');
       const [entry] = await f.waiting();
       expect((await f.answer(entry.id)).body.result).toMatchObject({ isError: false });
       expect(await f.waiting()).toHaveLength(0);
     }
     expect(await f.ai(['resolve_action', f.act('Mira', ['Goblin'])])).toMatchObject([{ isError: true }]);
+  });
+
+  it('an attack can be taken back and rolled again in one reply, and both wait', async () => {
+    const f = await fight('Undo and redo');
+    const swing: [string, object] = ['resolve_action', f.act('Mira', ['Goblin'])];
+    await f.ai(swing);
+    const [first] = await f.waiting();
+    await approved(f, first);
+    const hurt = 900 - damageIn(first.summary);
+
+    // The undo gives back one action, not two.
+    expect(await f.ai(undoLast(f, 'Mira'), swing, swing)).toMatchObject([PENDING, PENDING, REFUSED]);
+    const [undo, redo] = await f.waiting();
+    expect([undo.tool, redo.tool]).toEqual(['undo_action', 'resolve_action']);
+    expect(damageIn(redo.summary)).not.toBe(damageIn(first.summary));
+
+    // The new attack alone cannot be paid for, and the DM hears why.
+    await refused(f, redo, 'only 0 of 1 remain this turn');
+    expect((await f.creature('Goblin')).hpCurrent).toBe(hurt);
+    await approved(f, undo);
+    expect((await f.creature('Goblin')).hpCurrent).toBe(900);
+    await approved(f, redo);
+    expect((await f.creature('Goblin')).hpCurrent).toBe(900 - damageIn(redo.summary));
+  });
+
+  it('after a rejected undo the new attack changes nothing, and undoing something else gives no action back', async () => {
+    const f = await fight('Undo rejected');
+    const swing: [string, object] = ['resolve_action', f.act('Mira', ['Goblin'])];
+    await f.ai(swing);
+    await approved(f, (await f.waiting())[0]);
+    const { hpCurrent } = await f.creature('Goblin');
+    await f.ai(undoLast(f, 'Mira'), swing);
+    const [undo, redo] = await f.waiting();
+    expect((await f.answer(undo.id, 'reject')).status).toBe(201);
+    await refused(f, redo, 'only 0 of 1 remain this turn');
+    expect((await f.creature('Goblin')).hpCurrent).toBe(hpCurrent);
+    await f.answer(redo.id, 'reject');
+
+    const riposte = f.act('Goblin', ['Mira'], { spec: { ...attack, cost: { slot: 'reaction' } } });
+    await made(`encounters/${f.encounterId}/actions/resolve`, { ...riposte, encounterId: undefined });
+    expect(await f.ai(undoLast(f, 'Goblin'), swing)).toMatchObject([PENDING, REFUSED]);
+    expect(await f.waiting()).toHaveLength(1);
+  });
+
+  it('does not ask the DM about a second reaction in the same round', async () => {
+    const f = await fight('Reactions');
+    const riposte: [string, object] = ['resolve_action', f.act('Goblin', ['Mira'], { spec: { ...attack, cost: { slot: 'reaction' } } })];
+    // One waits already; then it has been used; then the goblin's own turn has brought it back.
+    expect(await f.ai(riposte, riposte)).toMatchObject([PENDING, REFUSED]);
+    await approved(f, (await f.waiting())[0]);
+    expect(await f.ai(riposte)).toMatchObject([REFUSED]);
+    expect(told()).toContain('costs 1 reaction, but only 0 of 1 remain');
+    expect(await f.waiting()).toHaveLength(0);
+    // Its action is not affected, and may be rolled ahead.
+    expect(await f.ai(['resolve_action', f.act('Goblin', ['Mira'])])).toMatchObject([PENDING]);
+    await pass(f, 2);
+    expect(await f.ai(riposte)).toMatchObject([PENDING]);
+  });
+
+  it('does not ask the DM about a limited action or a spell that is used up', async () => {
+    const f = await fight('Limited');
+    const free = { ...attack, cost: { slot: '' } };
+    const statblock = {
+      ac: 14,
+      actions: [
+        { name: 'Breath', spec: { ...free, uses: { max: 1 } } },
+        { name: 'Web', spec: { ...free, uses: { recharge: 'recharge-5-6' } } },
+      ],
+    };
+    expect((await api('patch', `encounters/${f.encounterId}/combatants/${f.id.Goblin}`, { statblock })).status).toBe(200);
+    const mira = (await f.creature('Mira')).characterId;
+    expect((await api('patch', `characters/${mira}`, { spellSlots: { 1: { max: 1, used: 0 } } })).status).toBe(200);
+    const breath: [string, object] = ['resolve_action', f.act('Goblin', ['Mira'], { actionName: 'Breath', spec: undefined })];
+    const web: [string, object] = ['resolve_action', f.act('Goblin', ['Mira'], { actionName: 'Web', spec: undefined })];
+    const spell: [string, object] = ['resolve_action', f.act('Mira', ['Goblin'], { spec: { ...free, uses: { spellLevel: 1 } } })];
+
+    for (const [call, reason] of [[breath, 'has no uses remaining (1/'], [spell, 'level 1 spell slot']] as const) {
+      expect(await f.ai(call, call)).toMatchObject([PENDING, REFUSED]);
+      await approved(f, (await f.waiting())[0]);
+      expect(await f.ai(call)).toMatchObject([REFUSED]);
+      expect(told()).toContain(reason);
+      // Taking it back gives it back.
+      expect(await f.ai(undoLast(f, call === spell ? 'Mira' : 'Goblin'), call)).toMatchObject([PENDING, PENDING]);
+      for (const entry of await f.waiting()) await approved(f, entry);
+    }
+    // A waiting rest or correction may give the slot back, so the DM decides.
+    expect(await f.ai(['adjust_spell_slots', { characterId: mira, level: 1, delta: -1 }], spell)).toMatchObject([PENDING, PENDING]);
+    for (const entry of await f.waiting()) await approved(f, entry);
+
+    // What may recharge when the creature's turn begins can be rolled ahead.
+    expect(await f.ai(web)).toMatchObject([PENDING]);
+    await approved(f, (await f.waiting())[0]);
+    expect(await f.ai(web)).toMatchObject([PENDING]);
+  });
+
+  it('one stored result waits only once', async () => {
+    const f = await fight('Only once');
+    await f.ai(['resolve_action', f.act('Goblin', ['Mira'], { commit: false })]);
+    const { chainId } = db().get(sql`select id as chainId from action_pending_resolutions where encounter_id = ${f.encounterId}`) as { chainId: string };
+    const apply: [string, object] = ['apply_action', { encounterId: f.encounterId, chainId }];
+    expect(await f.ai(apply, apply)).toMatchObject([PENDING, REFUSED]);
+    expect(told()).toContain('already waits for the DM');
+    const queue = await f.waiting();
+    expect(queue).toHaveLength(1);
+    await approved(f, queue[0]);
+    expect((await f.creature('Mira')).hpCurrent).toBe(900 - damageIn(queue[0].summary));
+    expect(await f.ai(apply)).toMatchObject([REFUSED]);
+  });
+
+  it("a result rolled ahead fits the creature's next turn, and not the one after it", async () => {
+    // The order is Mira, Goblin, lich. First rolled before the goblin's turn in a round, then after it.
+    for (const passed of [0, 2]) {
+      const f = await fight(`Ahead ${passed}`);
+      await pass(f, passed);
+      await f.ai(['resolve_action', f.act('Goblin', ['Mira'])]);
+      const [entry] = await f.waiting();
+      const untilItsTurn = passed === 0 ? 1 : 2;
+      await pass(f, untilItsTurn + 3);
+      await refused(f, entry, 'the turn has changed');
+      expect((await f.creature('Mira')).hpCurrent).toBe(900);
+      for (let i = 0; i < 3; i++) await made(`encounters/${f.encounterId}/undo-turn`);
+      await approved(f, entry);
+      expect((await f.creature('Mira')).hpCurrent).toBe(900 - damageIn(entry.summary));
+    }
+  });
+
+  it('a result rolled after a waiting change of turn fits the turn that begins with it', async () => {
+    const f = await fight('After the turn');
+    await f.ai(
+      ['next_turn', { encounterId: f.encounterId }],
+      ['resolve_action', f.act('Mira', ['Goblin'], { spec: { ...attack, cost: { slot: 'reaction' } } })],
+    );
+    for (const entry of await f.waiting()) await approved(f, entry);
+    expect((await f.creature('Goblin')).hpCurrent).toBeLessThan(900);
+
+    // It was still Mira's turn, says the table.
+    await f.ai(['undo_turn', { encounterId: f.encounterId }], ['resolve_action', f.act('Mira', ['Goblin'])]);
+    const { hpCurrent } = await f.creature('Goblin');
+    for (const entry of await f.waiting()) await approved(f, entry);
+    expect((await f.creature('Goblin')).hpCurrent).toBeLessThan(hpCurrent);
   });
 
   it('tells the DM when the action has been used up meanwhile, and keeps the entry', async () => {
@@ -274,9 +436,7 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     const queue = await f.waiting();
     await made(`encounters/${f.encounterId}/actions/resolve`, { ...f.act('Mira', ['Goblin']), encounterId: undefined });
     const { hpCurrent } = await f.creature('Goblin');
-    const refused = await f.answer(queue[0].id);
-    expect(refused.status).toBe(409);
-    expect(refused.body.message).toContain('only 0 of 1 remain this turn');
+    await refused(f, queue[0], 'only 0 of 1 remain this turn');
     expect(await f.waiting()).toEqual(queue);
     expect((await f.creature('Goblin')).hpCurrent).toBe(hpCurrent);
   });

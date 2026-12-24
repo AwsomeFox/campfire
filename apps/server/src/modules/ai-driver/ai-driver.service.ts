@@ -84,7 +84,9 @@ import {
   DRIVER_UNDOABLE_TOOLS,
   isDriverForbiddenToolName,
   isWithinAftermathWindow,
+  DRIVER_TURN_CHANGE_TOOLS,
   MAX_PENDING_TOOL_CONFIRMATIONS,
+  mayRestoreActions,
   noteDriverConfirmToolAttempt,
   noteDriverPolicyViolation,
   pendingConfirmationKey,
@@ -6926,14 +6928,18 @@ export class AiDriverService {
       }
       chainId = (JSON.parse(raw.text) as { chainId: string }).chainId;
     }
-    const alreadyWaiting = Object.values(session.pendingToolConfirmations ?? {}).flatMap((entry) => entry.storedResult?.chainId ?? []);
-    const review = this.actionResolver?.reviewPendingResolution(encounterId, chainId, alreadyWaiting);
-    if (review?.problem === 'turn_passed') {
-      return notQueuedError('This result was rolled on an earlier turn. If the action should still happen, call resolve_action again.');
+    const waiting = Object.values(session.pendingToolConfirmations ?? {});
+    const results = waiting.flatMap((entry) => entry.storedResult ?? []);
+    if (results.some((result) => result.chainId === chainId)) {
+      return notQueuedError('This result already waits for the DM. For another attack, call resolve_action.');
     }
-    if (review?.problem === 'no_action_left') {
-      return notQueuedError('This creature has no such action left on this turn, also counting what already waits for the DM.');
-    }
+    const review = this.actionResolver?.reviewPendingResolution(encounterId, chainId, {
+      results,
+      undoneChainIds: waiting.filter((entry) => entry.tool === 'undo_action').map((entry) => String(entry.args.chainId)),
+      turnChanges: waiting.filter((entry) => DRIVER_TURN_CHANGE_TOOLS.has(entry.tool) && Number(entry.args.encounterId) === encounterId).length,
+      mayRestore: waiting.some((entry) => mayRestoreActions(entry.tool, entry.args)),
+    });
+    if (review?.problem) return notQueuedError(review.problem);
     // Marks the stored result as waiting for a person, so that it does not expire meanwhile.
     const kept = this.actionResolver?.retainPendingChainForConfirmation(encounterId, chainId, seatPrincipal, 'dm');
     if (!kept) {
@@ -6944,10 +6950,8 @@ export class AiDriverService {
     return {
       labels: { actionName: kept.actionName, actorCombatantId: kept.actorCombatantId },
       waiting: {
-        ...(kept.promoted || this.hasRetainedActionChain(session, encounterId, chainId)
-          ? { retainedActionChain: { encounterId, chainId } }
-          : {}),
-        ...(review ? { summary: review.summary, storedResult: { encounterId, chainId, rolledIn: review.turn } } : {}),
+        ...(kept.promoted ? { retainedActionChain: { encounterId, chainId } } : {}),
+        ...(review ? { summary: review.summary, storedResult: { encounterId, chainId, fits: review.fits } } : {}),
       },
     };
   }
@@ -7318,7 +7322,7 @@ export class AiDriverService {
     // #2275: what waits is a stored result. Say so when it no longer fits, and leave the decision open.
     const result = pending.storedResult;
     if (action === 'approve' && result) {
-      const reason = this.actionResolver?.whyResultNoLongerFits(result.encounterId, result.chainId, result.rolledIn);
+      const reason = this.actionResolver?.whyResultNoLongerFits(result);
       if (reason) await this.refuseApproval(campaignId, granter, pending, reason);
     }
     session.pendingToolConfirmations = Object.fromEntries(
@@ -7360,7 +7364,7 @@ export class AiDriverService {
     const seatToolset = this.mcpTools.buildToolset(seatPrincipal);
     // #2275: approving an action applies its stored result. It is never resolved, and so rolled, again.
     const runTool = pending.tool === 'resolve_action' ? 'apply_action' : pending.tool;
-    const baseArgs = executableConfirmationArgs(runTool, result ?? pending.args);
+    const baseArgs = executableConfirmationArgs(runTool, result ? { ...result } : pending.args);
 
     // #1781 / #1495 — re-run execution guard and aftermath window check immediately before dispatch
     const { latestEndedEncounter } = await this.resolveSessionProfile(campaignId);

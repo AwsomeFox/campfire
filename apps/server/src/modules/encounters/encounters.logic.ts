@@ -492,11 +492,11 @@ export function sortEncountersForList<T extends EncounterListSortRow>(
   });
 }
 
-export function sortCombatants(
-  rows: Combatant[],
+export function sortCombatants<T extends Pick<Combatant, 'id' | 'initiative' | 'initMod' | 'sortOrder' | 'manualOrder'>>(
+  rows: T[],
   status: EncounterStatus,
   tiebreak?: InitiativeTiebreak,
-): Combatant[] {
+): T[] {
   if (status !== 'running') {
     return [...rows].sort((a, b) => a.sortOrder - b.sortOrder);
   }

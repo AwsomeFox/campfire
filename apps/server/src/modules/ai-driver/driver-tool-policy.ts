@@ -1,6 +1,6 @@
 import type { DriverSessionProfile, DriverToolPolicyClass } from '@campfire/schema';
 import type { DriverTool } from '../mcp/mcp-tools';
-import type { ActionResultTurn } from '../encounters/action-resolver.service';
+import type { WaitingActionResult } from '../encounters/action-resolver.service';
 
 // #1495 — DriverSessionProfile / DriverToolPolicyClass are defined in @campfire/schema (not
 // here) because the web tool-confirmation queue also needs them: AGENTS.md requires shared
@@ -75,8 +75,8 @@ export interface AiDmPendingToolConfirmation {
   retainedActionChain?: { encounterId: number; chainId: string };
   /** The stored result an approval applies, in words, for the DM (#2275). */
   summary?: string;
-  /** Internal: where that result is stored, and the moment of the fight it was rolled in. */
-  storedResult?: { encounterId: number; chainId: string; rolledIn: ActionResultTurn };
+  /** Internal: where that result is stored, and which turn it fits. */
+  storedResult?: WaitingActionResult;
   /**
    * Internal marker of which aftermath window identity (encounterId + endedAt) this confirmation
    * was queued against (#1781 / #1495).
@@ -143,6 +143,15 @@ export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
   'generate_ai_map',
   'refine_ai_map',
 ]);
+
+/** Changes of turn: a result rolled while one of these waits may be meant for the turn after it (#2275). */
+export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'next_turn', 'end_turn', 'undo_turn']);
+
+/** Whether a change can give a creature its action, a limited use or a spell slot back (#2275). */
+export function mayRestoreActions(tool: string, args: Record<string, unknown>): boolean {
+  if (tool === 'update_combatant') return 'actionUses' in args || 'statblock' in args;
+  return ['set_turn_state', 'adjust_combatant_resource', 'adjust_spell_slots', 'short_rest', 'long_rest', 'level_up_character'].includes(tool);
+}
 
 /**
  * Per-turn confirm budget under collaborative handoff (#1051).
