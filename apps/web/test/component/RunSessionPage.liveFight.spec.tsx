@@ -38,8 +38,8 @@ const http = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
-  put: vi.fn(),
-  delete: vi.fn(),
+  put: vi.fn(async () => ({})),
+  delete: vi.fn(async () => ({})),
 }));
 const stream = vi.hoisted(() => ({ subscribers: new Set<{ current: unknown }>() }));
 
@@ -351,11 +351,14 @@ describe('turn notices', () => {
 
     turnMovesTo(MIRA, 6);
     expect(screen.getByTestId('turn-takeover').textContent).toContain('Mira');
-    const pulsing = document.querySelectorAll('.cf-turn-beat-pulse');
-    expect(pulsing).toHaveLength(1);
-    expect(pulsing[0]!.textContent).toContain('Mira');
     expect(screen.getByTestId('encounter-vtt-tab-turn').getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(scrolledIntoView).toContain('turn-workspace'));
+    // Once the page has read the fight again, only Mira's own cards pulse.
+    await waitFor(() => {
+      const pulsing = [...document.querySelectorAll('.cf-turn-beat-pulse')].map((card) => card.textContent);
+      expect(pulsing.some((text) => text!.includes('Mira'))).toBe(true);
+      expect(pulsing.filter((text) => !/^MI|Mira/.test(text!))).toEqual([]);
+    });
   });
 
   test('your own turn chimes once, however often the page reads it, and again next round', async () => {
@@ -577,7 +580,7 @@ describe('what the page sends', () => {
     change(FIGHT, { currentCombatantId: MIRA });
     await openFight('player');
     intercept = (_method, path) => (path === `/encounters/${FIGHT}/end-turn` ? Promise.resolve({}) : undefined);
-    fireEvent.click(within(screen.getByTestId('turn-workspace')).getByRole('button', { name: /end turn/i }));
+    fireEvent.click(within(screen.getByTestId('turn-workspace')).getByRole('button', { name: /end (my )?turn/i }));
     await waitFor(() => expect(bodiesSent(http.post, `/encounters/${FIGHT}/end-turn`)).toHaveLength(1));
     expect(bodiesSent(http.post, `/encounters/${FIGHT}/end-turn`)[0]).toEqual({
       expectedCurrentCombatantId: MIRA,
