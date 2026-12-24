@@ -288,17 +288,18 @@ export default function CampaignSettingsPage() {
               <PublicRecapSharingCard
                 key={`recap-${campaign.id}`}
                 campaign={campaign}
-                onChanged={async () => {
-                  await load();
-                  await refreshCampaigns();
+                onChanged={(enabled) => {
+                  // Not load(): it unmounts every card, losing unsaved text and this card's message (#2277).
+                  setCampaign((c) => (c?.id === id ? { ...c, publicRecapSharingEnabled: enabled } : c));
+                  void refreshCampaigns();
                 }}
               />
               <PublicInvitesCard
                 key={`invites-${campaign.id}`}
                 campaign={campaign}
-                onChanged={async () => {
-                  await load();
-                  await refreshCampaigns();
+                onChanged={(enabled) => {
+                  setCampaign((c) => (c?.id === id ? { ...c, publicInvitesEnabled: enabled } : c));
+                  void refreshCampaigns();
                 }}
               />
               <CatalogPrivacyCard key={`catalog-privacy-${campaign.id}`} campaign={campaign} />
@@ -461,7 +462,7 @@ function SettingsCategory({
   );
 }
 
-function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; onChanged: () => Promise<void> }) {
+function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; onChanged: (enabled: boolean) => void }) {
   const [confirming, setConfirming] = useState<'disable' | 'revoke' | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -479,7 +480,7 @@ function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; o
           : `Public recap sharing disabled. ${result.revoked} ${result.revoked === 1 ? 'link was' : 'links were'} revoked.`,
       );
       setConfirming(null);
-      await onChanged();
+      onChanged(enabled);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't update public recap sharing.");
     } finally {
@@ -524,7 +525,8 @@ function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; o
         {campaign.publicRecapSharingEnabled ? (
           <button className="btn" disabled={busy} aria-busy={busy || undefined} onClick={() => setConfirming('disable')}>Disable and revoke all</button>
         ) : (
-          <button className="btn btn-primary" disabled={busy || campaign.status !== 'active'} aria-busy={busy || undefined} onClick={() => void setPolicy(true)}>
+          // Not disabled while busy: that would drop keyboard focus to the page.
+          <button className="btn btn-primary" disabled={campaign.status !== 'active'} aria-busy={busy || undefined} onClick={() => { if (!busy) void setPolicy(true); }}>
             Enable public sharing
           </button>
         )}
@@ -565,11 +567,14 @@ function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; o
  * switch deliberately. Suspend keeps invite rows (same codes can work again);
  * revoke-all deletes them permanently.
  */
-function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChanged: () => Promise<void> }) {
+function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChanged: (enabled: boolean) => void }) {
   const [confirming, setConfirming] = useState<'suspend' | 'revoke' | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Archiving suspends the invites, so "re-enabled" would no longer be true.
+  useEffect(() => setMessage(null), [campaign.status]);
 
   async function setPolicy(enabled: boolean) {
     setBusy(true);
@@ -583,7 +588,7 @@ function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChan
           : 'Public invites suspended. Outstanding links stop working until you re-enable them.',
       );
       setConfirming(null);
-      await onChanged();
+      onChanged(enabled);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't update public invites.");
     } finally {
@@ -635,9 +640,10 @@ function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChan
         ) : (
           <button
             className="btn btn-primary"
-            disabled={busy || !canEnable}
+            // Not disabled while busy: that would drop keyboard focus to the page.
+            disabled={!canEnable}
             aria-busy={busy || undefined}
-            onClick={() => void setPolicy(true)}
+            onClick={() => { if (!busy) void setPolicy(true); }}
           >
             Re-enable invites
           </button>
