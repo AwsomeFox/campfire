@@ -43,6 +43,7 @@ import {
   rollBranchDamage,
   ruleSystemAdapter,
   signedModifier,
+  STARFINDER_ADAPTER_ID,
   // #1571 — the SAME overspend rule `CharactersService.patchSpellSlots` enforces (#1039),
   // routed through here rather than re-implemented, so the standalone spend path and the
   // apply_action path cannot drift apart on what "overspend" means.
@@ -318,17 +319,28 @@ export class ActionResolverService {
     turnState.used[cost.slot] = Math.max(0, (turnState.used[cost.slot] ?? 0) - count);
   }
 
-  /** A target's AC / primary-defence number, or null when unknown (caller must not invent one). */
+  /**
+   * A target's AC / primary-defence number, or null when unknown (caller must not invent one).
+   *
+   * Precedence (issue #2228): the linked character's sheet, then the combatant's own statblock,
+   * then its compendium entry. `null` at one level means "not stated" and falls to the next.
+   *
+   * Starfinder's primary defence is KAC, which the sheet and the combatant row hold in their
+   * own column. The row's copy starts as a snapshot of the compendium value, so it only counts
+   * as the creature's own once it differs from that.
+   */
   private targetDefenseValue(row: typeof combatants.$inferSelect, adapter: RuleSystemAdapter): number | null {
+    const usesKac = adapter.id === STARFINDER_ADAPTER_ID;
     const character = this.linkedCharacter(row);
-    if (character) return character.ac ?? null;
+    const sheet = (usesKac ? character?.kac : null) ?? character?.ac ?? null;
+    if (sheet !== null) return sheet;
     const data = this.statblockData(row);
-    if (data) {
-      const mapped = adapter.mapStatblock(data);
-      const ac = Number(mapped.armorClass);
-      if (Number.isFinite(ac)) return ac;
-    }
-    return null;
+    const mapped = data ? adapter.mapStatblock(data).armorClass : null;
+    // Number(null) and Number('') are 0, which would read "unknown" as armor class 0.
+    const parsed = mapped == null || mapped === '' ? NaN : Number(mapped);
+    const compendium = Number.isFinite(parsed) ? parsed : null;
+    const ownKac = usesKac && row.kac !== compendium ? row.kac : null;
+    return ownKac ?? this.inlineStatblock(row)?.ac ?? compendium;
   }
 
   /**
@@ -972,7 +984,12 @@ export class ActionResolverService {
     // bearing, since `ResolverMathProfile` has exactly one member today.
     const systemMathSupported = resolverImplementsSystemMath(adapter);
     const mathProfile = systemMathSupported ? (adapter.resolverMath ?? null) : null;
-    return ActionResolveResult.parse({ resolution, applied, canApply, policy, undoToken, chainId, systemMathSupported, mathProfile });
+    // The DM-only fields state the creature's armor class, which a player may not read
+    // (issue #2228). apply() uses the persisted resolution, so nothing needs them sent back.
+    const visibleResolution = isDm
+      ? resolution
+      : { ...resolution, dmSummary: '', targets: resolution.targets.map((t) => ({ ...t, vsValue: null, dmText: '' })) };
+    return ActionResolveResult.parse({ resolution: visibleResolution, applied, canApply, policy, undoToken, chainId, systemMathSupported, mathProfile });
   }
 
   /** Resolve a single target: roll attack or the target's save, classify, roll damage, apply defences. */
@@ -1020,7 +1037,14 @@ export class ActionResolverService {
       const escalationApplied = actor.kind === 'character' && escalationDie > 0 && !escalationPrevented;
       if (escalationApplied) modifier += escalationDie;
       const ac = this.targetDefenseValue(target, adapter as unknown as RuleSystemAdapter);
-      if (ac === null) throw new BadRequestException(`Target "${target.name}" has no known AC — resolve manually rather than inventing one.`);
+      if (ac === null) {
+        throw new BadRequestException(
+          `Target "${target.name}" has no known AC. ` +
+            (target.characterId !== null
+              ? 'Set the armor class on their character sheet, then attack again.'
+              : 'The DM can set the armor class under "Edit statblock" on its row in the encounter, then attack again. If it has no statblock there, decide the hit by hand.'),
+        );
+      }
       // #1598 — the roll AND its classification are the adapter's own, not this resolver's:
       // resolveAttackForAdapter asks adapter.resolveAttack when the system declared one (OSR's
       // descending-AC thac0 comparison, Open Legend's exploding dice pool — see each adapter's

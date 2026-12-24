@@ -16,7 +16,7 @@ import { CharacterAction } from './character-action';
 
 /** Field-level help for the quick statblock editor and action controls. */
 export const COMBATANT_STATBLOCK_HELP = {
-  ac: 'Armor Class — the target number an attack roll must meet or exceed.',
+  ac: 'Armor Class — the target number an attack roll must meet or exceed. Leave blank if unknown.',
   hp: 'Max HP for this statblock — the template value. Saving to the campaign library carries it along, and adding from the library seeds the new combatant’s Max HP from it. Leave blank if unknown.',
   abilityScores: 'Ability scores or modifiers used for attack/save math when an action does not carry an explicit bonus.',
   actions: 'Named attacks, spells, and features. Actions with enough structure show a Use button; others keep their full prose.',
@@ -54,8 +54,10 @@ export const StatblockProvenance = z.object({
 export type StatblockProvenance = z.infer<typeof StatblockProvenance>;
 
 export const CombatantStatblock = z.object({
+  // Issue #2228: attacks read this, so an armor class nobody stated must stay `null` ("not
+  // set") — a numeric default here would silently override a linked compendium value.
   // 99, not 40: published high-level Pathfinder 2e creatures go past 40 (issue #2229).
-  ac: z.number().int().min(0).max(99).nullable().default(10),
+  ac: z.number().int().min(0).max(99).nullable().default(null),
   // Max HP TEMPLATE for this statblock (issue #2080) — distinct from the running
   // combatant row's `hpMax`, which is the live in-encounter total. Nullable, with
   // NO numeric default: a statblock persisted before this field existed has no
@@ -96,7 +98,7 @@ export type CombatantStatblock = z.infer<typeof CombatantStatblock>;
 /** Sensible defaults for a brand-new manual monster (issue #425). */
 export function defaultCombatantStatblock(): CombatantStatblock {
   return CombatantStatblock.parse({
-    ac: 10,
+    ac: null,
     abilityScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
     actions: [
       {

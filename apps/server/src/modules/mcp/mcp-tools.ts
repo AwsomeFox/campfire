@@ -5059,7 +5059,9 @@ export class McpToolsService {
         'logs a combat-log resource_changed event and an audit row). ' +
         'Battle-map token position tokenX/tokenY (0–100 percent overlay, clamped) moves the combatant\'s token on the ' +
         'encounter map. DM may modify any combatant; a player may only touch hp/temp-hp/death-saves/conditions/token ' +
-        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. When sending statblock, pass expectedStatblock (the statblock ' +
+        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. A statblock is replaced whole, not merged: ' +
+        'any field you leave out is reset, so send back the actions and abilityScores to keep along with your change. ' +
+        'When sending statblock, pass expectedStatblock (the statblock ' +
         'get_encounter last showed for THIS combatant, issue #1992) to opt into a content-based optimistic-concurrency ' +
         'check: it 409s only when the currently STORED statblock no longer matches what you started from, so an ' +
         'unrelated hp/condition/position change to this same combatant never invalidates the edit, while a genuine ' +

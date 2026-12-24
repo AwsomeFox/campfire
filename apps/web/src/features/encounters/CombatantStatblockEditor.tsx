@@ -51,10 +51,10 @@ export function CombatantStatblockEditor({
 
   const patch = (partial: Partial<CombatantStatblock>) => onChange({ ...statblock, ...partial });
 
-  const [acDraft, setAcDraft] = useState<string>(() => String(statblock.ac ?? 10));
-  // Issue #2080: statblock.hp is nullable (a genuinely unknown template HP), so an
-  // empty draft is a valid, distinct state from "invalid input" — unlike acDraft,
-  // clearing this field commits `hp: null` rather than reverting to the prior value.
+  // Issues #2080, #2228: ac and hp are nullable (genuinely unknown), so an empty draft is a
+  // valid, distinct state from "invalid input" — clearing either field commits `null` rather
+  // than reverting to the prior value.
+  const [acDraft, setAcDraft] = useState<string>(() => (statblock.ac == null ? '' : String(statblock.ac)));
   const [hpDraft, setHpDraft] = useState<string>(() => (statblock.hp == null ? '' : String(statblock.hp)));
   const [abilityDrafts, setAbilityDrafts] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
@@ -65,7 +65,7 @@ export function CombatantStatblockEditor({
   });
 
   useEffect(() => {
-    setAcDraft(String(statblock.ac ?? 10));
+    setAcDraft(statblock.ac == null ? '' : String(statblock.ac));
     setHpDraft(statblock.hp == null ? '' : String(statblock.hp));
     setAbilityDrafts(() => {
       const next: Record<string, string> = {};
@@ -96,16 +96,22 @@ export function CombatantStatblockEditor({
             min={0}
             max={99}
             disabled={disabled}
+            placeholder={t('encounters.statblock.hpUnknown', { defaultValue: 'Unknown' })}
             value={acDraft}
             onChange={(e) => {
               const raw = e.target.value;
               setAcDraft(raw);
+              if (raw.trim() === '') {
+                patch({ ac: null });
+                return;
+              }
               const parsed = parseLocalizedInteger(raw);
               if (parsed.ok) patch({ ac: parsed.value });
             }}
             onBlur={() => {
+              if (acDraft.trim() === '') return;
               const parsed = parseLocalizedInteger(acDraft);
-              if (!parsed.ok) setAcDraft(String(statblock.ac ?? 10));
+              if (!parsed.ok) setAcDraft(statblock.ac == null ? '' : String(statblock.ac));
             }}
             aria-describedby="statblock-ac-help"
           />
