@@ -23,7 +23,7 @@ function sessionFor(campaignId: number, states: AiTableState[]) {
     status: has('turn') ? 'running' : 'idle',
     state: has('collaborative') ? 'collaborative' : 'running',
     phase: 'active',
-    collaborative: false,
+    collaborative: has('collaborative'),
     scene: 'The drowned chapel, an hour before dawn',
     lastNarration: null,
     lastTurnAt: null,
