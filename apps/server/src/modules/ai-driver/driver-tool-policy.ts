@@ -147,10 +147,16 @@ export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
 /** Changes of turn: a result rolled while one of these waits may be meant for the turn after it (#2275). */
 export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'next_turn', 'end_turn', 'undo_turn']);
 
-/** Whether a change can give a creature its action, a limited use or a spell slot back (#2275). */
+/**
+ * Whether a change can give a creature its action, a limited use or a spell slot back (#2275).
+ * Removing the creature whose turn it is starts the next turn.
+ */
 export function mayRestoreActions(tool: string, args: Record<string, unknown>): boolean {
   if (tool === 'update_combatant') return 'actionUses' in args || 'statblock' in args;
-  return ['set_turn_state', 'adjust_combatant_resource', 'adjust_spell_slots', 'short_rest', 'long_rest', 'level_up_character'].includes(tool);
+  return [
+    'set_turn_state', 'remove_combatant', 'undo_remove_combatant', 'adjust_combatant_resource', 'adjust_spell_slots',
+    'short_rest', 'long_rest', 'level_up_character',
+  ].includes(tool);
 }
 
 /**

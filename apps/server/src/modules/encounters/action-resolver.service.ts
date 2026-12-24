@@ -101,7 +101,6 @@ import {
   concentrationCheckForDamage,
   enqueueConcentrationCheck,
   movementSlotMax,
-  resetLegendaryUsage,
   resetTurnStateForStart,
   sortCombatants,
   UNKNOWN_COMBATANT_LABEL,
@@ -1784,18 +1783,19 @@ export class ActionResolverService {
       ...(resolution.spellLevelSpent > 0 ? [`uses a level ${resolution.spellLevelSpent} spell slot`] : []),
       ...(resolution.startsConcentration ? ['starts concentration'] : []),
     ];
-    return {
-      summary: [resolution.dmSummary.replace(/ —$/, ''), ...notes].join('; '),
-      fits: {
-        rolledIn: { status: encounter.status, round: encounter.round, turnPhase: encounter.turnPhase, currentCombatantId: encounter.currentCombatantId },
-        nextTurnRound: this.nextTurnRound(encounter, resolution.actorCombatantId),
-        afterWaitingTurns: waiting.turnChanges > 0 ? encounter.turnVersion + waiting.turnChanges : null,
-      },
-      problem:
-        pending.row.turnVersion !== encounter.turnVersion
-          ? 'This result was rolled on an earlier turn. If the action should still happen, call resolve_action again.'
-          : this.whyNotPayable(encounter, pending, waiting),
+    const fits: ActionResultTurn = {
+      rolledIn: { status: encounter.status, round: encounter.round, turnPhase: encounter.turnPhase, currentCombatantId: encounter.currentCombatantId },
+      nextTurnRound: this.nextTurnRound(encounter, resolution.actorCombatantId),
+      afterWaitingTurns: waiting.turnChanges > 0 ? encounter.turnVersion + waiting.turnChanges : null,
     };
+    const problem = encounter.deletedAt
+      ? 'This fight has been deleted.'
+      : encounter.endedAt && pending.row.createdAt <= encounter.endedAt
+        ? 'The fight has ended since this was rolled.'
+        : pending.row.turnVersion !== encounter.turnVersion
+          ? 'This result was rolled on an earlier turn. If the action should still happen, call resolve_action again.'
+          : (this.whyResultNoLongerFits({ encounterId, chainId, fits }) ?? this.whyNotPayable(encounter, pending, waiting));
+    return { summary: [resolution.dmSummary.replace(/ —$/, ''), ...notes].join('; '), fits, problem };
   }
 
   /** The round of a creature's next turn; null on its own turn and outside a fight. */
@@ -1813,12 +1813,13 @@ export class ActionResolverService {
   }
 
   /**
-   * Why the actor could not pay for a stored result once everything that already waits is approved,
-   * or null when it could. This plans the waiting changes on a copy and then asks the same checks
-   * that `apply()` makes, which stay the binding ones.
+   * Why the actor certainly cannot pay for a stored result once everything that already waits is
+   * approved, or null when it can or when that is not certain. This plans the waiting changes on a
+   * copy and then asks the same checks that `apply()` makes, which stay the binding ones.
    */
   private whyNotPayable(encounter: typeof encounters.$inferSelect, pending: PendingResolution, waiting: WaitingChanges): string | null {
-    if (waiting.mayRestore) return null;
+    // A waiting change of turn gives actions back too, and to whom depends on what the DM approves.
+    if (waiting.mayRestore || waiting.turnChanges > 0) return null;
     const { row, resolution } = pending;
     const actor = this.combatantRowOrThrow(encounter.id, row.actorCombatantId);
     const adapter = this.adapterForCampaign(encounter.campaignId);
@@ -1833,19 +1834,19 @@ export class ActionResolverService {
       .flatMap((other) => this.pendingResolution(other.encounterId, other.chainId) ?? [])
       .filter((other) => other.row.actorCombatantId === actor.id);
 
+    let advice = '';
     try {
       const { spec, usesKey } = this.currentSpec(actor, pending, encounter.campaignId);
+      if (others.length > 0) {
+        advice = ' This counts what already waits for the DM. If this replaces an action that still waits, ask the DM to reject that one first.';
+      }
       let turnState = CombatantTurnState.parse(fromJsonText<unknown>(actor.turnState, null) ?? {});
       const spentUses = fromJsonText<Record<string, { spent?: number }>>(actor.actionUses, {});
       // An action may be rolled ahead of the actor's own turn, which starts with new actions and may
       // recharge others. Reactions and legendary actions are for the turns of others, so what is used
-      // counts, unless a waiting change of turn may bring them back first.
-      const rolledAhead =
-        encounter.currentCombatantId !== actor.id &&
-        (waiting.turnChanges > 0 ||
-          (encounter.status === 'running' && !['reaction', 'legendary'].includes(costOf(resolution.costSlot).kind)));
-      if (rolledAhead) {
-        turnState = resetTurnStateForStart(resetLegendaryUsage(turnState));
+      // counts.
+      if (encounter.currentCombatantId !== actor.id && !['reaction', 'legendary'].includes(costOf(resolution.costSlot).kind)) {
+        turnState = resetTurnStateForStart(turnState);
         if (usesKey && parseRechargeRange(spec.uses.recharge)) delete spentUses[usesKey];
       }
 
@@ -1868,7 +1869,7 @@ export class ActionResolverService {
       return null;
     } catch (err) {
       if (!(err instanceof HttpException)) throw err;
-      return `${err.message} This also counts what already waits for the DM.`;
+      return `${err.message}${advice}`;
     }
   }
 

@@ -414,6 +414,138 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     }
   });
 
+  // While a change of turn waits, the early check says nothing: approval decides who can pay.
+  const next = (f: Fight): [string, object] => ['next_turn', { encounterId: f.encounterId }];
+  const swing = (f: Fight, actor: string, target: string, slot?: string): [string, object] =>
+    ['resolve_action', f.act(actor, [target], slot ? { spec: { ...attack, cost: { slot } } } : {})];
+  /** Mira against the goblin alone. */
+  const duel = async (name: string) => {
+    const f = await fight(name);
+    expect((await api('delete', `encounters/${f.encounterId}/combatants/${f.id['Vashra the Lich']}`)).status).toBeLessThan(300);
+    return f;
+  };
+  /** Approves everything that waits, in order, and checks what each creature has left. */
+  const approveAll = async (f: Fight, before: Record<string, number>) => {
+    const left = { ...before };
+    for (const entry of await f.waiting()) {
+      await approved(f, entry);
+      const target = /— ([^:]+):/.exec(entry.summary ?? '')?.[1];
+      if (target) left[target] -= damageIn(entry.summary);
+    }
+    for (const [who, hpCurrent] of Object.entries(left)) expect(await f.creature(who)).toMatchObject({ hpCurrent });
+    return left;
+  };
+
+  it("a reaction before and after the creature's own turn both wait", async () => {
+    const f = await fight('Two reactions');
+    const riposte = swing(f, 'Goblin', 'Mira', 'reaction');
+    expect(await f.ai(riposte, next(f), swing(f, 'Goblin', 'Mira'), next(f), riposte)).toMatchObject(Array(5).fill(PENDING));
+    const { Mira } = await approveAll(f, { Mira: 900 });
+    expect(Mira).toBeLessThan(900);
+  });
+
+  it('a second round can be queued while the first still waits', async () => {
+    const f = await duel('Two rounds');
+    const round = [swing(f, 'Mira', 'Goblin'), next(f), swing(f, 'Goblin', 'Mira'), next(f)];
+    expect(await f.ai(...round)).toMatchObject(Array(4).fill(PENDING));
+    expect(await f.ai(...round)).toMatchObject(Array(4).fill(PENDING));
+    const queue = await f.waiting();
+    await approveAll(f, { Mira: 900, Goblin: 900 });
+    expect(queue.filter((entry) => entry.summary)).toHaveLength(4);
+    expect((await api('get', `encounters/${f.encounterId}`)).body.round).toBe(3);
+  });
+
+  it('the next round can be queued when the DM has approved only a part', async () => {
+    const f = await duel('Half approved');
+    await f.ai(swing(f, 'Mira', 'Goblin'), next(f), swing(f, 'Goblin', 'Mira'), next(f));
+    const [first, turn] = await f.waiting();
+    await approved(f, first);
+    await approved(f, turn);
+    const Goblin = 900 - damageIn(first.summary);
+    expect(await f.ai(swing(f, 'Mira', 'Goblin'), next(f), swing(f, 'Goblin', 'Mira'))).toMatchObject(Array(3).fill(PENDING));
+    await approveAll(f, { Mira: 900, Goblin });
+  });
+
+  it('a legendary action waits when the new round that restores it waits too', async () => {
+    const f = await duel('Legendary');
+    const tail = { name: 'Tail', kind: 'legendary', spec: { ...attack, cost: { slot: 'legendary' } } };
+    expect((await api('patch', `encounters/${f.encounterId}/combatants/${f.id.Goblin}`, { statblock: { ac: 14, actions: [tail] } })).status).toBe(200);
+    const sweep: [string, object] = ['resolve_action', f.act('Goblin', ['Mira'], { actionName: 'Tail', spec: undefined })];
+    expect(await f.ai(sweep, sweep, sweep, sweep)).toMatchObject([PENDING, PENDING, PENDING, REFUSED]);
+    const left = await approveAll(f, { Mira: 900 });
+    expect(await f.ai(sweep)).toMatchObject([REFUSED]);
+    await pass(f);
+    expect(await f.ai(swing(f, 'Goblin', 'Mira'), next(f), sweep)).toMatchObject([PENDING, PENDING, PENDING]);
+    await approveAll(f, left);
+  });
+
+  it('a reaction waits when the removal of the creature whose turn it is waits too', async () => {
+    const f = await fight('Removal');
+    const riposte = swing(f, 'Goblin', 'Vashra the Lich', 'reaction');
+    await f.ai(riposte);
+    const left = await approveAll(f, { 'Vashra the Lich': 900 });
+    const leave: [string, object] = ['remove_combatant', { encounterId: f.encounterId, combatantId: f.id.Mira }];
+    expect(await f.ai(leave, riposte)).toMatchObject([PENDING, PENDING]);
+    await approveAll(f, left);
+  });
+
+  it('before the fight starts, an action that was used does not block the one for the first turn', async () => {
+    const f = await fight('Not started');
+    const { id: encounterId } = await made(`campaigns/${f.campaignId}/encounters`, { name: 'Later' });
+    const ids: number[] = [];
+    for (const name of ['Wolf', 'Bear']) {
+      const body = { kind: 'monster', name, hpMax: 900, statblock: { ac: 14 } };
+      const res = await made(`encounters/${encounterId}/combatants`, body);
+      ids.push(res.id ?? res.combatants.at(-1).id);
+    }
+    const bite: [string, object] = ['resolve_action', f.act('Goblin', [], { encounterId, actorCombatantId: ids[0], targetIds: [ids[1]] })];
+    await f.ai(bite);
+    await approved(f, (await f.waiting())[0]);
+    expect(await f.ai(bite)).toMatchObject([PENDING]);
+  });
+
+  it('a correction is refused with advice, and waits once the DM has rejected the wrong attack', async () => {
+    const f = await fight('Correction');
+    await f.ai(swing(f, 'Mira', 'Goblin'));
+    const right = swing(f, 'Mira', 'Vashra the Lich');
+    expect(await f.ai(right)).toMatchObject([REFUSED]);
+    const advice = 'If this replaces an action that still waits, ask the DM to reject that one first.';
+    expect(told()).toContain(advice);
+    expect((await f.answer((await f.waiting())[0].id, 'reject')).status).toBe(201);
+    expect(await f.ai(right)).toMatchObject([PENDING]);
+    await approveAll(f, { Goblin: 900, 'Vashra the Lich': 900 });
+    // Nothing waits any more, so there is nothing to reject.
+    expect(await f.ai(right)).toMatchObject([REFUSED]);
+    expect(told()).toContain('only 0 of 1 remain this turn');
+    expect(told()).not.toContain(advice);
+  });
+
+  it.each<[string, string, (f: Fight) => unknown]>([
+    ['the attacker left', 'Mira is no longer in this fight', (f) => api('delete', `encounters/${f.encounterId}/combatants/${f.id.Mira}`)],
+    ['the target left', 'Goblin is no longer in this fight', (f) => api('delete', `encounters/${f.encounterId}/combatants/${f.id.Goblin}`)],
+    ['the armor class changed', 'armor class of Goblin is now 19', (f) =>
+      api('patch', `encounters/${f.encounterId}/combatants/${f.id.Goblin}`, { statblock: { ac: 19, dex: 10 } })],
+    ['the fight ended', 'The fight has ended', (f) => api('post', `encounters/${f.encounterId}/end`)],
+    ['the fight was deleted', 'This fight has been deleted', (f) => api('delete', `encounters/${f.encounterId}`)],
+    ['the character was unlinked', 'not_queued', (f) =>
+      db().run(sql`update combatants set character_id = null where id = ${f.id.Mira}`)],
+  ])('the AI hears it when %s after it looked at a result, and its reply goes on', async (what, reason, change) => {
+    const f = await fight(`Looked, then ${what}`);
+    // The lich's turn, so that removing one of the others does not also change the turn.
+    await pass(f, 2);
+    const { characterId } = await f.creature('Mira');
+    expect((await api('patch', `characters/${characterId}`, { actions: [{ name: 'Fire Bolt', spec: attack }] })).status).toBe(200);
+    const preview = { ...f.act('Mira', ['Goblin'], { spec: undefined, commit: false }), encounterId: undefined };
+    const { chainId } = await made(`encounters/${f.encounterId}/actions/resolve`, preview);
+    const res = (await change(f)) as { status?: number };
+    expect(res.status ?? 200).toBeLessThan(300);
+
+    expect(await f.ai(['apply_action', { encounterId: f.encounterId, chainId }])).toMatchObject([REFUSED]);
+    expect(told()).toContain('not_queued');
+    expect(told()).toContain(reason);
+    expect(await f.waiting()).toHaveLength(0);
+  });
+
   it('a result rolled after a waiting change of turn fits the turn that begins with it', async () => {
     const f = await fight('After the turn');
     await f.ai(
