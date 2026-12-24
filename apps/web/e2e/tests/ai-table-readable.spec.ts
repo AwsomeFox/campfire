@@ -1018,6 +1018,7 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
       await mockAiTable(page, campaignId, 'long');
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.goto(`/c/${campaignId}`);
+      await page.getByRole('link', { name: 'Play', exact: true }).click();
       await page.getByRole('link', { name: 'AI table', exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/table$`));
 
@@ -1037,7 +1038,7 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
         await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/encounters/${encounterId}$`));
       }
 
-      // Phones: the menu is the More sheet.
+      // Phones: the fight has the bar's Play slot, so the More sheet lists the table.
       await page.goto(`/c/${campaignId}/party`);
       await page.locator('.cf-tabbar').getByRole('button', { name: /more/i }).click();
       await page.getByRole('link', { name: 'AI table', exact: true }).click();
@@ -1054,7 +1055,7 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
         await mockAiTable(page, campaignId, 'long', { seat });
         await page.setViewportSize({ width: 1280, height: 720 });
         const seatRead = page.waitForResponse((r) => r.url().endsWith(`/campaigns/${campaignId}/ai-dm`));
-        await page.goto(`/c/${campaignId}`);
+        await page.goto(`/c/${campaignId}/encounters`);
         await seatRead;
         await expect(page.getByRole('link', { name: 'Encounters', exact: true }).first()).toBeVisible();
         await expect(page.getByRole('link', { name: 'AI table', exact: true })).toHaveCount(0);

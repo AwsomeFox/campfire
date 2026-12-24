@@ -3,8 +3,8 @@ import { seed, stateFor, restoreSeedEncounter } from './seed';
 import { CREDS } from '../global-setup';
 
 /**
- * Issues #637, #1472 — mobile tab bar contract:
- * Encounters is a standing tab (or Live when an encounter is running),
+ * Issues #637, #1472, #2300 — mobile tab bar contract:
+ * Play is a standing tab that opens Encounters (or Live when an encounter is running),
  * and More remains reachable mid-fight across phone viewports (320px, 375px, 430px).
  */
 
@@ -34,7 +34,7 @@ test.describe('mobile tab bar live encounter (#637, #1472)', () => {
     await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/encounters/${encounterId}`));
   });
 
-  test('shows standing Encounters tab and More when no encounter is running', async ({ page }) => {
+  test('shows standing Play tab and More when no encounter is running', async ({ page }) => {
     const { baseURL, campaignId } = seed();
     const dm = await request.newContext({ baseURL, storageState: stateFor('dm') });
     try {
@@ -50,13 +50,13 @@ test.describe('mobile tab bar live encounter (#637, #1472)', () => {
       await page.goto(`/c/${campaignId}`);
       await expect(page.getByTestId('tabbar-live')).toHaveCount(0);
 
-      const encountersTab = page.getByTestId('tabbar-encounters');
+      const playTab = page.getByTestId('tabbar-play');
       const moreBtn = page.locator('.cf-tabbar').getByRole('button', { name: /More/ });
-      await expect(encountersTab).toBeVisible();
+      await expect(playTab).toBeVisible();
       await expect(moreBtn).toBeVisible();
 
-      await encountersTab.click();
-      await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/encounters`));
+      await playTab.click();
+      await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/encounters$`));
     } finally {
       await dm.dispose();
       await restoreSeedEncounter();

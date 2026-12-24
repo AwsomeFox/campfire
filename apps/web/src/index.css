@@ -2309,7 +2309,7 @@ a:hover .cf-name-reveal {
   }
 }
 
-/* Mobile bottom tab bar (issues #637, #1472) — 6 slots: Home, Quests, Party, Encounters/Live, Notes, More */
+/* Mobile bottom tab bar (issues #637, #1472, #2300) — 6 slots: Home, Play/Live, Party, World, Journal, More */
 .cf-tabbar {
   position: fixed;
   bottom: 0;
@@ -2864,8 +2864,9 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cf-tabbar a.active {
+.cf-tabbar .active {
   color: var(--color-accent);
+  box-shadow: inset 0 2px 0 var(--color-accent);
 }
 .cf-tabbar .ico {
   font-size: 18px;
@@ -2885,8 +2886,66 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   background: var(--color-accent);
   box-shadow: 0 0 6px color-mix(in srgb, var(--color-accent) 60%, transparent);
 }
+.cf-tabbar-more {
+  position: relative;
+}
+/* How much waits for the DM in Review. */
+.cf-tabbar-count {
+  position: absolute;
+  top: -4px;
+  inset-inline-start: 60%;
+  min-width: 15px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  background: var(--color-accent-900);
+  color: var(--color-accent-200);
+  font-size: 10px;
+  line-height: 1.1;
+  text-align: center;
+}
 @media (min-width: 768px) {
   .cf-tabbar {
+    display: none;
+  }
+}
+
+/* Phone: links to the pages of the current place, above the page (issue #2300). Always one line. */
+:root {
+  --cf-place-strip-h: 45px;
+}
+.cf-place-strip {
+  display: flex;
+  height: var(--cf-place-strip-h);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-inline: var(--space-3);
+  border-bottom: 1px solid var(--color-divider);
+}
+.cf-place-strip a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--color-neutral-300);
+}
+.cf-place-strip a[aria-current='page'] {
+  color: var(--color-accent);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+/* The strip clips what sticks out, so the ring goes inside. */
+.cf-place-strip a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+@media (min-width: 768px) {
+  :root {
+    --cf-place-strip-h: 0px;
+  }
+  .cf-place-strip {
     display: none;
   }
 }

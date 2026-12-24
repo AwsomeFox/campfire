@@ -380,7 +380,7 @@ test.describe('shared notification controller', () => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     delayMs = 200;
-    await page.getByRole('link', { name: 'Quests', exact: true }).click();
+    await page.getByRole('link', { name: 'World', exact: true }).click();
     await expect.poll(() => activeRequests).toBe(1);
     await page.getByRole('link', { name: 'Party' }).click();
     await expect(page).toHaveURL(`/c/${campaignId}/party`);
@@ -590,7 +590,7 @@ test('restores a new unread count after mark-all-read across tabs', async ({ bro
     Object.defineProperty(document, 'hidden', { value: false, configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  void second.getByRole('link', { name: 'Quests', exact: true }).click();
+  void second.getByRole('link', { name: 'World', exact: true }).click();
   await expect.poll(() => staleCountStarted, { timeout: 15000 }).toBe(true);
   await first.getByRole('button', { name: /Notifications/ }).click();
   await first.getByRole('button', { name: 'Mark all (2) read' }).click();
@@ -612,7 +612,7 @@ test('restores a new unread count after mark-all-read across tabs', async ({ bro
     Object.defineProperty(document, 'hidden', { value: false, configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await second.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await second.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(second.getByRole('button', { name: 'Notifications (1 unread)' })).toBeVisible();
 
   await first.bringToFront();

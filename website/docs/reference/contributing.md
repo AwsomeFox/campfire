@@ -35,11 +35,26 @@ The **schema package is the contract** — API validation, OpenAPI shapes, and M
 schemas all derive from the Zod definitions in `packages/schema`. Don't redefine
 domain types elsewhere.
 
-**Mobile nav contract** (`apps/web/src/app/Layout.tsx`, issue #637): the bottom tab
-bar shows five primary targets — Home, Quests, Party, Notes, and either **More** or a
-temporary **Live** shortcut to the running encounter. Overflow destinations stay in the
-More sheet (reachable from the role chip in the mobile top bar when Live occupies the
-tab-bar slot). Do not add a sixth tab without condensing or replacing an existing one.
+**Campaign menu contract** (`apps/web/src/app/campaignNav.ts` and `Layout.tsx`, issues #637
+and #2300): the menu is a short list of places, the same on a computer and a phone. Choosing a
+place opens its first page.
+
+| Place | Pages |
+|---|---|
+| Home | Overview, Session Zero |
+| Play | Encounters, AI table (while the AI runs the game), Cast (DM), Compendium |
+| Party | Characters, Inventory |
+| World | Quests, Locations, NPCs, Factions, Storylines (DM) |
+| Journal | Sessions, Timeline, My Notes, My proposals (player and viewer) |
+| Review (DM) | Proposals, Scribe inbox, Moderation |
+| Settings (DM) | Campaign settings, Members, Audit log, Trash, Library |
+
+My reports and Your data (player and viewer) are in the account group. The sidebar lists the
+pages of the current place only. On a phone the bottom tab bar has six buttons — Home, Play,
+Party, World, Journal, and **More** — and a strip above the page lists the current place's
+pages. While a fight runs, a **Live** shortcut takes the slot of Play, and the More sheet lists
+Play's pages as well. More holds Review, Settings and the account. Put a new page into one of
+the places; do not add a seventh button.
 
 ## Testing — the regression safety net
 
