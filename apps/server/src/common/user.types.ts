@@ -58,6 +58,13 @@ export interface TokenContext {
    * who currently held real server-admin power. See hasServerAdminPower() below.
    */
   adminEnabled: boolean;
+  /**
+   * Set only for an app the person signed in to over OAuth, never for a personal
+   * access token. Such an app may not manage its owner's account or other
+   * credentials (see NoConnectedApps). Do not infer this from `name`: a personal
+   * access token can be given any name.
+   */
+  connectedApp?: true;
 }
 
 /** dm > player > viewer */
@@ -74,6 +81,11 @@ export function roleAtLeast(role: Role, min: Role): boolean {
 /** Lower of the two roles by ROLE_RANK — how a token's scope caps an effective role (RoleResolver, /me). */
 export function minRole(a: Role, b: Role): Role {
   return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
+}
+
+/** Higher of the two roles by ROLE_RANK. */
+export function maxRole(a: Role, b: Role): Role {
+  return ROLE_RANK[a] >= ROLE_RANK[b] ? a : b;
 }
 
 /** direct (broadest write authority) > propose > none (read-only). */
