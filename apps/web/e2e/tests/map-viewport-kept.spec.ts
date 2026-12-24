@@ -338,3 +338,107 @@ test('a replacement that fails leaves the old map with its own proportions', asy
     });
   });
 });
+
+/** Holds back every picture of the map that is asked for from now on. */
+async function holdPictures(page: Page) {
+  let answer: (how: 'send' | 'fail') => void = () => undefined;
+  const answered = new Promise<'send' | 'fail'>((resolve) => { answer = resolve; });
+  let asked = 0;
+  const address = /\/encounters\/\d+\/map\?/;
+  await page.route(address, async (route) => {
+    asked += 1;
+    await (await answered === 'send' ? route.continue() : route.abort()).catch(() => undefined);
+  });
+  return {
+    asked: () => expect.poll(() => asked).toBeGreaterThan(0),
+    send: () => answer('send'),
+    fail: async () => {
+      answer('fail');
+      await expect.poll(() => mapImage(page).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 0)).toBe(true);
+      await page.unroute(address);
+    },
+  };
+}
+
+/** The DM picks a flat picture instead of the map, in the page itself. */
+async function replaceWithFlat(page: Page) {
+  await page.getByTestId('map-setup-toggle').click();
+  await page.getByRole('button', { name: 'Replace map' }).locator('..').locator('input[type="file"]')
+    .setInputFiles({ name: 'flat.png', mimeType: 'image/png', buffer: png(600, 300) });
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Use this map' })).toBeEnabled();
+  const looks = await watch(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Use this map' }).click();
+  // The proportions the map has had since then, in order.
+  return async () => [...new Set((await looks()).map((seen) => {
+    const [width, height] = seen.split(' ').slice(-2).map(parseFloat);
+    return Math.round((height / width) * 100) / 100;
+  }))];
+}
+
+test('a replacement that fails while a picture is on its way leaves the old map with its own proportions', async ({ browser }) => {
+  test.setTimeout(60_000);
+  await withTable(async ({ dm, campaignId, fight: prepare, upload }) => {
+    const fight = await prepare(await upload(300, 600));
+    await withPage(browser, 'dm', { width: 1280, height: 800 }, async (page) => {
+      await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
+      await upToDate(page, dm, fight.id);
+      await expect.poll(() => proportions(page)).toBe(2);
+      const pictures = await holdPictures(page);
+      await json(dm.patch(`/api/v1/encounters/${fight.id}/combatants/${fight.combatants[1].id}`, { data: { hpDelta: -1 } }), 'hit point');
+      await pictures.asked();
+      await page.route(`**/api/v1/encounters/${fight.id}`, async (route) => {
+        if (route.request().method() !== 'PATCH') return route.continue();
+        // The picture arrives between the DM's press and the server's answer.
+        pictures.send();
+        await upToDate(page, dm, fight.id);
+        await route.fulfill({ status: 500, contentType: 'application/json', json: { message: 'no' } });
+      });
+      const refused = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.status() === 500);
+      const shapes = await replaceWithFlat(page);
+      await refused;
+      await expect(page.getByTestId('error-note')).toBeVisible();
+      expect(await shapes()).toEqual([2]);
+      expect(await proportions(page)).toBe(2);
+    });
+  });
+});
+
+test('the old map keeps its proportions until the replacement is on the screen', async ({ browser }) => {
+  test.setTimeout(60_000);
+  await withTable(async ({ dm, campaignId, fight: prepare, upload }) => {
+    const fight = await prepare(await upload(300, 600));
+    const goblin = `/api/v1/encounters/${fight.id}/combatants/${fight.combatants[1].id}`;
+    await json(dm.patch(goblin, { data: { tokenX: null, tokenY: null } }), 'token');
+    await withPage(browser, 'dm', { width: 1280, height: 800 }, async (page) => {
+      // Tokens are only placed by the shape of the map that they end up on.
+      const placeAll = page.getByTestId('map-token-place-all');
+      await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
+      await upToDate(page, dm, fight.id);
+      await expect.poll(() => proportions(page)).toBe(2);
+      await page.getByTestId('map-selection-toggle').click();
+      await expect(placeAll).toBeEnabled();
+
+      const pictures = await holdPictures(page);
+      const shapes = await replaceWithFlat(page);
+      await pictures.asked();
+      await expect(placeAll).toBeDisabled();
+      expect(await shapes()).toEqual([2]);
+      pictures.send();
+      await upToDate(page, dm, fight.id);
+      await expect.poll(() => proportions(page)).toBe(0.5);
+      expect(await shapes()).toEqual([2, 0.5]);
+      await expect(placeAll).toBeEnabled();
+
+      // A picture that does not arrive leaves nothing to place tokens by, until the next one.
+      const lost = await holdPictures(page);
+      await json(dm.patch(goblin, { data: { hpDelta: -1 } }), 'hit point');
+      await lost.asked();
+      await lost.fail();
+      await expect(placeAll).toBeDisabled();
+      await json(dm.patch(goblin, { data: { hpDelta: -1 } }), 'hit point');
+      await upToDate(page, dm, fight.id);
+      await expect(placeAll).toBeEnabled();
+      expect(await proportions(page)).toBe(0.5);
+    });
+  });
+});
