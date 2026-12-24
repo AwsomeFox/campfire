@@ -339,13 +339,13 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     });
 
     it('an ability check is called a check, and applying it keeps the number of the preview', async () => {
-      const at = await hero('open5e-srd', sheet);
+      const actions = [saveAction('DEX', 'check'), saveAction('DEX')].map((a) => ({ ...a, spec: { ...a.spec, targets: { count: 1, allow: 'self' } } }));
+      const at = await hero('open5e-srd', { ...sheet, actions });
       for (const [mode, total] of [['check', FACE + 4], ['save', FACE + 7]] as const) {
-        const { spec } = saveAction('DEX', mode);
         for (const [surface, resolve] of surfaces) {
-          const { resolution, chainId } = await resolve('dm', at.encounterId, { actorCombatantId: at.casterId, spec, targetIds: [at.heroId] });
-          expect(resolution.playerSummary).toContain(`DEX ${mode} fails`);
-          expect(resolution.dmSummary).toContain(`DEX ${mode} ${total} (d20 ${FACE} +${total - FACE}) vs DC 30`);
+          const { resolution, chainId } = await resolve('dm', at.encounterId, { actorCombatantId: at.heroId, actionName: `DEX ${mode}`, targetIds: [at.heroId] });
+          expect(resolution.playerSummary).toContain(`: DEX ${mode} fails`);
+          expect(resolution.dmSummary).toContain(`: DEX ${mode} ${total} (d20 ${FACE} +${total - FACE}) vs DC 30`);
           if (surface === 'REST') await rest('dm', 'post', `/encounters/${at.encounterId}/actions/apply`, { chainId });
           else await mcp('dm', 'apply_action', { encounterId: at.encounterId, chainId });
           const events = (await rest('dm', 'get', `/encounters/${at.encounterId}/events`)) as EncounterEvent[];
