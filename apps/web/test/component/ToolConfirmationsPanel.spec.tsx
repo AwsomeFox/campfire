@@ -1,7 +1,8 @@
 /** What the DM sees and can answer for a change that may already have happened (issue #2292). */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AiDmToolConfirmation } from '@campfire/schema';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import '../../src/i18n';
 
@@ -12,18 +13,23 @@ vi.mock('../../src/lib/api', async (original) => ({
 }));
 
 import { AnnounceProvider } from '../../src/components/Announcer';
-import { ToolConfirmationsPanel } from '../../src/features/ai-dm/ToolConfirmationsPanel';
+import { ToolConfirmationsPanel, type ConfirmationFailure } from '../../src/features/ai-dm/ToolConfirmationsPanel';
 
 const waiting: AiDmToolConfirmation = {
   id: 'confirm-1', tool: 'end_encounter', args: { encounterId: 3 }, toolCallId: 'call_0', profile: 'live', policy: 'confirm',
   requestedAt: '2026-01-01T00:00:00.000Z', actor: 'ai-dm-seat:7', triggeredBy: 'u1', turnNumber: 2,
 };
 
+function Panel() {
+  const [failure, setFailure] = useState<ConfirmationFailure | null>(null);
+  return <ToolConfirmationsPanel campaignId={7} isDm failure={failure} onFailure={setFailure} />;
+}
+
 function show(entries: AiDmToolConfirmation[]) {
   mocks.get.mockResolvedValue(entries);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <AnnounceProvider><ToolConfirmationsPanel campaignId={7} isDm /></AnnounceProvider>
+      <AnnounceProvider><Panel /></AnnounceProvider>
     </QueryClientProvider>,
   );
 }
@@ -44,15 +50,23 @@ describe('changes that wait for the DM', () => {
     }));
   });
 
-  test('says so when the approved change failed, also when nothing else waits', async () => {
+  test.each([
+    ['nothing else waits', []],
+    ['another one waits', [{ ...waiting, id: 'confirm-2', tool: 'begin_encounter' }]],
+  ])('names the approved change that failed until the DM closes the message, when %s', async (_, left) => {
     mocks.post.mockImplementation(async () => {
-      mocks.get.mockResolvedValue([]);
+      mocks.get.mockResolvedValue(left);
       return { confirmation: null, result: { isError: true, text: '{}' } };
     });
     show([waiting]);
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull());
-    expect(screen.getByText(/That change failed/)).toBeTruthy();
+    const note = await screen.findByTestId('error-note');
+    await waitFor(() => expect(screen.queryByText('End the encounter')).toBeNull());
+    expect(screen.queryAllByTestId('ai-tool-confirmation-row')).toHaveLength(left.length);
+    expect(note.textContent).toMatch(/That change failed.*End the encounter/);
     expect(screen.queryByText('Action approved.')).toBeNull();
+    fireEvent.click(within(note).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/That change failed/)).toBeNull();
+    expect(screen.queryAllByTestId('ai-tool-confirmation-row')).toHaveLength(left.length);
   });
 });

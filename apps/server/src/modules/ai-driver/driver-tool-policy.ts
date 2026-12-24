@@ -89,7 +89,8 @@ export const AiDmPendingToolConfirmation = AiDmToolConfirmation.extend({
   aftermathGrantWindow: z.object({ encounterId: z.number().int(), endedAt: z.string() }).optional(),
   /**
    * Internal: this DM approved it and it is running now. Saved before the change is made, so an entry
-   * that still says so after a restart may or may not have happened (#2292).
+   * that still says so after a restart may or may not have happened (#2292). `approvedBy` is their
+   * name and user id, for a person to read in the audit log.
    */
   applying: z.object({ approvedBy: z.string() }).optional(),
 });

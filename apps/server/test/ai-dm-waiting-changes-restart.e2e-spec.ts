@@ -202,7 +202,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect((await t.waiting()).map((e) => e.id)).toEqual([first.id]);
     const interrupted = await t.audit('interrupted');
     expect(interrupted).toHaveLength(1);
-    expect(interrupted[0].detail).toContain('approved by dev:ai-eval-dm');
+    expect(interrupted[0].detail).toContain('approved by ai-eval-dm (user dev:ai-eval-dm), was being applied');
     for (const userId of [dm1, dm2]) {
       expect((await notices(userId)).filter((body) => body.includes('while an approved change by the AI DM was being made'))).toHaveLength(1);
     }

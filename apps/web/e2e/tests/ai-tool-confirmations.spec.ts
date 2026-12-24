@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { liveStory, mockAiTable } from '../lib/aiTable';
+import { openCockpitTab } from '../lib/encounterCockpit';
 import { seed, stateFor } from './seed';
 
 /**
@@ -15,7 +17,8 @@ import { seed, stateFor } from './seed';
  * covers, is the browser half — the panel rendering the queue, and the button reaching the
  * endpoint.
  */
-test.use({ storageState: stateFor('dm') });
+// A service worker would answer in place of the stubs.
+test.use({ serviceWorkers: 'block', storageState: stateFor('dm') });
 
 const PENDING = [
   {
@@ -158,6 +161,57 @@ test.describe('AI tool confirmations (#1558)', () => {
     await rows.first().getByTestId('ai-tool-confirmation-reject').click();
     expect((await postPromise).postDataJSON()).toMatchObject({ action: 'reject' });
   });
+
+  test('an approved change that failed is still said when it was the last one waiting (#2292)', async ({ page }) => {
+    const { campaignId } = seed();
+    let waiting = PENDING.slice(0, 1);
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await page.route('**/ai-dm/tool-confirmations', (route) => route.fulfill({ json: waiting }));
+    await page.route('**/ai-dm/tool-confirmation', async (route) => {
+      // As on the server: the live signal can empty the list before the answer arrives.
+      waiting = [];
+      await live.say({ type: 'tool-confirmation', action: 'approved', confirmationId: 'confirm-1', tool: 'update_character_hp' });
+      await expect(page.getByTestId('ai-tool-confirmations')).toHaveCount(0);
+      await route.fulfill({ status: 201, json: { confirmation: null, result: { isError: true, text: '{}' } } });
+    });
+    await page.goto(`/c/${campaignId}/table`);
+    await page.getByTestId('ai-tool-confirmation-approve').click();
+
+    const alerts = page.getByTestId('ai-table-alerts');
+    const note = alerts.getByTestId('error-note');
+    await expect(note).toContainText('That change failed.');
+    await expect(note).toContainText('Deal 7 damage to');
+    await expect(page.getByTestId('ai-tool-confirmations')).toHaveCount(0);
+
+    // On a small phone too, all of it is on screen, with the button that closes it.
+    await page.setViewportSize({ width: 320, height: 640 });
+    const close = note.getByRole('button', { name: 'Dismiss' });
+    await expect(note).toBeInViewport({ ratio: 1 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await close.click();
+    await expect(note).toHaveCount(0);
+  });
+
+  for (const where of ['AI Table', 'encounter page']) {
+    test(`a new connection brings the changes that wait by then: ${where} (#2292)`, async ({ page }) => {
+      const { campaignId, encounterId } = seed();
+      const mock = await mockAiTable(page, campaignId, 'long');
+      const live = await liveStory(page, campaignId);
+      if (where === 'AI Table') await page.goto(`/c/${campaignId}/table`);
+      else {
+        await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
+        await openCockpitTab(page, 'driver');
+        await page.getByTestId('encounter-ai-driver-toggle').click();
+      }
+      await expect(page.getByRole('log', { name: / transcript$/ })).toContainText('Story line 60');
+      await expect(page.getByTestId('ai-tool-confirmations')).toHaveCount(0);
+      mock.states = ['long', 'approval'];
+      await live.reconnect();
+      // Well before the list is read again by itself, every 30 seconds.
+      await expect(page.getByTestId('ai-tool-confirmation-row')).toHaveCount(2);
+    });
+  }
 
   test('a player never sees the panel', async ({ browser }) => {
     const context = await browser.newContext({ storageState: stateFor('player') });

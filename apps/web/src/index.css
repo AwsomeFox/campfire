@@ -2557,7 +2557,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     flex: 0 1 auto;
     margin: 0;
   }
-  .cf-ai-table__need > :first-child { flex: none; }
+  .cf-ai-table__need > :first-child { flex: none; max-width: 100%; }
 }
 @media (max-height: 599px) {
   .cf-ai-table__composer textarea {

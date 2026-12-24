@@ -11,6 +11,9 @@ import { Btn, ErrorNote } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
 import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirmationSummary';
 
+/** What went wrong, and with which change: others may be waiting beside the message. */
+export type ConfirmationFailure = { message: string; change: string };
+
 /**
  * Pending AI tool confirmations, on the AI Table (issue #1558).
  *
@@ -39,11 +42,19 @@ import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirm
 export function ToolConfirmationsPanel({
   campaignId,
   isDm,
+  failure,
+  onFailure,
   /** Character/combatant rows the page already loaded, for name resolution. */
   knownEntities,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
+  /**
+   * An answer that did not work. It belongs to the page: this panel can be gone while the list is
+   * empty or folded away, and the DM must still learn of it (#2292).
+   */
+  failure: ConfirmationFailure | null;
+  onFailure: (failure: ConfirmationFailure | null) => void;
   knownEntities?: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined>;
 }) {
   const { t } = useTranslation();
@@ -51,41 +62,42 @@ export function ToolConfirmationsPanel({
   const announce = useAnnounce();
   const { data: pending } = useAiDmToolConfirmations(campaignId, isDm);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const headingId = useId();
 
   const lookup = useMemo(() => buildToolArgNameLookup(knownEntities), [knownEntities]);
 
   const resolve = useCallback(
-    async (confirmationId: string, action: 'approve' | 'reject') => {
+    async (confirmationId: string, action: 'approve' | 'reject', change: string) => {
       if (campaignId === undefined) return;
       setBusyId(confirmationId);
-      setError(null);
+      onFailure(null);
       try {
         const { result } = await api.post<{ result?: { isError: boolean } }>(
           `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
           { action, confirmationId },
         );
-        if (result?.isError) setError(t('table.confirmations.notDone'));
+        if (result?.isError) onFailure({ message: t('table.confirmations.notDone'), change });
         else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
-        setError(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
+        onFailure({
+          message: err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'),
+          change,
+        });
       } finally {
         setBusyId(null);
         invalidateAiDmToolConfirmations(queryClient, campaignId);
       }
     },
-    [announce, campaignId, queryClient, t],
+    [announce, campaignId, onFailure, queryClient, t],
   );
 
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
-  if (!isDm || !pending) return null;
-  // The last change left the list because it failed: that still has to be said.
-  if (pending.length === 0) return error ? <ErrorNote message={error} /> : null;
+  const waiting = pending ?? [];
+  if (!isDm || (waiting.length === 0 && !failure)) return null;
 
-  return (
+  const list = waiting.length > 0 && (
     <section
       className="cf-inset p-3 flex flex-col gap-2"
       aria-labelledby={headingId}
@@ -98,15 +110,15 @@ export function ToolConfirmationsPanel({
           {t('table.confirmations.title')}
         </h2>
         <span className="cf-chip cf-chip-dm" data-testid="ai-tool-confirmations-count">
-          {pending.length}
+          {waiting.length}
         </span>
       </div>
-      {pending.some((c) => !c.mayHaveHappened) && (
+      {waiting.some((c) => !c.mayHaveHappened) && (
         <p className="text-xs text-muted m-0 cf-ai-table__waiting-hint">{t('table.confirmations.blocked')}</p>
       )}
 
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
-        {[...pending]
+        {[...waiting]
           // Oldest first — the order the AI proposed them in.
           .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
           .map((c) => (
@@ -120,8 +132,19 @@ export function ToolConfirmationsPanel({
             />
           ))}
       </ul>
-      {error && <ErrorNote message={error} />}
     </section>
+  );
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Above the list, where a low window does not cut it off. */}
+      {failure && (
+        <div className={list ? undefined : 'cf-ai-table__need'}>
+          <ErrorNote message={failure.message} context={failure.change} onDismiss={() => onFailure(null)} />
+        </div>
+      )}
+      {list}
+    </div>
   );
 }
 
@@ -136,7 +159,7 @@ function ConfirmationRow({
   lookup: Readonly<Record<number, string>>;
   busy: boolean;
   disabled: boolean;
-  onResolve: (id: string, action: 'approve' | 'reject') => void;
+  onResolve: (id: string, action: 'approve' | 'reject', change: string) => void;
 }) {
   const { t } = useTranslation();
   const summary = useMemo(
@@ -162,7 +185,7 @@ function ConfirmationRow({
             busy={busy}
             disabled={disabled && !busy}
             aria-describedby={`${rowId}-headline`}
-            onClick={() => onResolve(confirmation.id, 'approve')}
+            onClick={() => onResolve(confirmation.id, 'approve', summary.headline)}
             data-testid="ai-tool-confirmation-approve"
           >
             {t('table.confirmations.approve')}
@@ -174,7 +197,7 @@ function ConfirmationRow({
           density="compact"
           disabled={disabled}
           aria-describedby={`${rowId}-headline`}
-          onClick={() => onResolve(confirmation.id, 'reject')}
+          onClick={() => onResolve(confirmation.id, 'reject', summary.headline)}
           data-testid="ai-tool-confirmation-reject"
         >
           {t(uncertain ? 'table.confirmations.dismiss' : 'table.confirmations.reject')}

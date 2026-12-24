@@ -58,7 +58,7 @@ import type { DriverLastUndoableCommit } from '@campfire/schema';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { aiDmPauseRequest } from './aiDmPause';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
-import { ToolConfirmationsPanel } from './ToolConfirmationsPanel';
+import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import {
   transcriptReducer,
   clearTranscript,
@@ -222,6 +222,7 @@ export default function AiTablePage() {
   const toolsTitleId = useId();
   const toolsCloseRef = useRef<HTMLButtonElement>(null);
 
+  const [approvalFailure, setApprovalFailure] = useState<ConfirmationFailure | null>(null);
   // Shared with ToolConfirmationsPanel; here for how many are waiting.
   const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
 
@@ -563,6 +564,7 @@ export default function AiTablePage() {
       // Issue #880: Reconcile local turnActive/streaming state from authoritative session state
       // upon reconnection instead of simply resetting it to false.
       invalidateAiDm(queryClient, campaignId);
+      invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
@@ -578,6 +580,7 @@ export default function AiTablePage() {
 
       // Issue #880: Same reconciliation for stream recovery
       invalidateAiDm(queryClient, campaignId);
+      invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
@@ -908,6 +911,7 @@ export default function AiTablePage() {
     setUndoBusy(false);
     setToolsOpen(false);
     setTakeoverError(null);
+    setApprovalFailure(null);
     setSceneField('');
   }, [campaignId]);
 
@@ -1107,13 +1111,22 @@ export default function AiTablePage() {
       panel: <StuckLadder section="stopped" {...ladder} />,
     });
   }
-  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal.
-  if (isDm && confirmationsQuery.data?.length) {
+  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal. But an
+  // answer that failed is still said when it was the last one waiting (#2292).
+  if (isDm && (confirmationsQuery.data?.length || approvalFailure)) {
     waiting.push({
       key: 'approvals',
       label: t('table.waiting.approvals'),
-      count: confirmationsQuery.data.length,
-      panel: <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} />,
+      count: confirmationsQuery.data?.length || undefined,
+      panel: (
+        <ToolConfirmationsPanel
+          campaignId={campaignId}
+          isDm={isDm}
+          knownEntities={confirmationEntities}
+          failure={approvalFailure}
+          onFailure={setApprovalFailure}
+        />
+      ),
     });
   }
   if (ladder && isDm && !humanControl && session.takeoverRequestedBy) {

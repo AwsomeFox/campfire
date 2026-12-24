@@ -431,12 +431,14 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
         if (campaignId !== undefined) {
           void fetchTranscript(key, lastSeqRef.current || undefined);
           invalidateAiDm(queryClient, campaignId);
+          invalidateAiDmToolConfirmations(queryClient, campaignId);
         }
       },
       onStreamRecovery: () => {
         if (campaignId !== undefined) {
           void fetchTranscript(key, lastSeqRef.current || undefined);
           invalidateAiDm(queryClient, campaignId);
+          invalidateAiDmToolConfirmations(queryClient, campaignId);
         }
       },
     },

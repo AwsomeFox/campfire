@@ -19,7 +19,7 @@ import { isTranscriptRememberEnabled, setTranscriptRemember } from './transcript
 import { usePendingHydrate } from './usePendingHydrate';
 import { StuckLadder } from './StuckLadder';
 import { AiPathGuide } from './AiSetupChecklist';
-import { ToolConfirmationsPanel } from './ToolConfirmationsPanel';
+import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import { GroundingPanel } from './GroundingPanel';
 import { systemText, TranscriptRow } from './AiDmTranscriptUi';
 import { useAiDmLiveActivity } from './useAiDmLiveActivity';
@@ -102,6 +102,7 @@ export function EncounterAiDriverPanel({
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoError, setUndoError] = useState<string | null>(null);
+  const [approvalFailure, setApprovalFailure] = useState<ConfirmationFailure | null>(null);
   // #1501 — the transient commit-undo lever. `undoSnackbar` holds the commit a fresh
   // snackbar is offering; `seenUndoChainRef` stops a reload that rehydrates a commit from
   // re-popping it. Mirrors AiTablePage so a DM supervising from the cockpit tab has the same
@@ -193,6 +194,7 @@ export function EncounterAiDriverPanel({
     setLifecycleError(null);
     setUndoBusy(false);
     setUndoError(null);
+    setApprovalFailure(null);
     return () => { composerOwnerRef.current = ''; };
   }, [campaignId, isDm, liveActivity.mode, me?.user.id, myMembership?.role]);
 
@@ -628,7 +630,13 @@ export function EncounterAiDriverPanel({
             appearance is itself the signal; mounted first so a waiting decision is seen before
             the transcript scrolls it out of view.
           */}
-          <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} />
+          <ToolConfirmationsPanel
+            campaignId={campaignId}
+            isDm={isDm}
+            knownEntities={confirmationEntities}
+            failure={approvalFailure}
+            onFailure={setApprovalFailure}
+          />
           <GroundingPanel campaignId={campaignId} isDm={isDm} />
 
           <AiPathGuide compact />

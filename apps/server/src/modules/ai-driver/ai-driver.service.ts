@@ -7467,7 +7467,7 @@ export class AiDriverService {
     // #1042 / #2292: written before the tool runs, not after. If the process dies mid-execution, the
     // entry comes back as "may have happened" and never as waiting: a DM answering it a second time
     // would run an irreversible write twice.
-    pending.applying = { approvedBy: granter.id };
+    pending.applying = { approvedBy: `${granter.name} (user ${granter.id})` };
     if (step) step.outcome = 'unknown';
     if (!this.persistControlState(session)) {
       delete pending.applying;
