@@ -298,6 +298,17 @@ describe('Pf2eAdapter — statblock mapping', () => {
     expect(Pf2eAdapter.initiativeModifier(mapped.abilityScores, mapped.abilityRepresentation)).toBe(4);
   });
 
+  it.each([Pf2eAdapter, Sf2eAdapter])('$id: names d20 scores of an entry as scores, and modifiers win when it has both', (adapter) => {
+    const scores = { strength: 18, wisdom: 14 };
+    const mapped = adapter.mapStatblock({ abilityMods: null, abilityScores: scores });
+    expect(mapped).toMatchObject({ abilityScores: scores, abilityRepresentation: 'score' });
+    expect(adapter.initiativeModifier(mapped.abilityScores, mapped.abilityRepresentation)).toBe(2);
+    // A Perception bonus is still used as it is.
+    const perceptive = adapter.mapStatblock({ abilityScores: scores, perception: 6 });
+    expect(adapter.initiativeModifier(perceptive.abilityScores, perceptive.abilityRepresentation)).toBe(6);
+    expect(adapter.mapStatblock({ abilityMods: { strength: 4 }, abilityScores: scores })).toMatchObject({ abilityScores: { strength: 4 }, abilityRepresentation: 'modifier' });
+  });
+
   it('resolves monster max HP (rounded), or null when unavailable/non-positive', () => {
     expect(Pf2eAdapter.monsterHitPoints({ hp: 300 })).toBe(300);
     expect(Pf2eAdapter.monsterHitPoints({ hitPoints: 10.6 })).toBe(11);

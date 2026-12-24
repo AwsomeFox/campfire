@@ -475,6 +475,24 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       await expectAdds(at, actor, { DEX: 5, STR: -1, WIS: 1, CHA: 0, perception: 6 });
     });
 
+    it.each(['pf2e', 'sf2e'])('%s: d20 scores in the entry are used as scores', async (system) => {
+      const at = await fight(system);
+      const ruleEntryId = await entry(`Scores ${system}`, { abilityScores: { strength: 8, dexterity: 18, wisdom: 14 }, saves: { reflex: 10 }, perception: 6 });
+      const actor = await add(at.encounterId, { ruleEntryId });
+      const expected = { DEX: 4, dexterity: 4, STR: -1, WIS: 2, CHA: 0, perception: 6 };
+      await expectAdds(at, actor, expected);
+      expect(await bonuses(at, actor, 'WIS')).toEqual([2, 2]);
+      expect(await bonuses(at, actor, 'DEX', 'check')).toEqual([4, 4]);
+      const wisdom = expect.objectContaining({ id: 'ability:WIS', modifier: 2 });
+      expect(await rest('dm', 'get', `/encounters/${at.encounterId}/combatants/${actor}/checks`)).toContainEqual(wisdom);
+      expect(await mcp('dm', 'list_creature_checks', { encounterId: at.encounterId, combatantId: actor })).toContainEqual(wisdom);
+      // The edited copy keeps the scores, and the printed Reflex save moves with Dexterity.
+      await patch(`/encounters/${at.encounterId}/combatants/${actor}`, { statblock: { abilityScores: { DEX: 20 } } });
+      expect(await scoresOf(at.encounterId, actor)).toEqual({ STR: 8, DEX: 20, WIS: 14 });
+      await expectAdds(at, actor, { ...expected, DEX: 5, dexterity: 5 });
+      expect(await bonuses(at, actor, 'Reflex')).toEqual([11, 11]);
+    });
+
     it('Pathfinder 1e and Starfinder: long and short ability names', async () => {
       for (const system of ['pathfinder-1e', 'starfinder-1e']) {
         const at = await fight(system);
@@ -496,6 +514,18 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       await expectAdds(at, hero, { DEX: 3, STR: 0 });
       await patch(`/encounters/${at.encounterId}/combatants/${hero}`, { statblock: { abilityScores: { DEX: 20 } } });
       await expectAdds(at, hero, { DEX: 5, STR: 0 });
+    });
+
+    it('a hand-made creature keeps an ability of its own that is named like a save', async () => {
+      const at = await fight('open5e-srd');
+      const named = { WILL: 16, WIL: 14, REFLEX: 18, REF: 20, FORTITUDE: 6, FORT: 12 };
+      const actor = await add(at.encounterId, { statblock: { abilityScores: { ...TENS, ...named } } });
+      await expectAdds(at, actor, { WILL: 3, Will: 3, WIL: 2, REFLEX: 4, REF: 5, FORTITUDE: -2, FORT: 1, WIS: 0 });
+      // A saving throw with that name still belongs to Wisdom, Dexterity or Constitution.
+      for (const save of Object.keys(named)) expect([save, await bonuses(at, actor, save)]).toEqual([save, [0, 0]]);
+      // Without an ability of that name, it means the ability behind the save.
+      const plain = await add(at.encounterId, { statblock: { abilityScores: { DEX: 18, CON: 14, WIS: 8 } } });
+      await expectAdds(at, plain, { WILL: -1, REFLEX: 4, FORT: 2 });
     });
 
     it.each([

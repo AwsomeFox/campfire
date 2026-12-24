@@ -6701,8 +6701,12 @@ export function creatureSaveModifier(
   mode: 'save' | 'check',
 ): number {
   const known = creatureAbilityKeys(adapter);
-  const wanted = creatureSaveAbility(known, ability);
   const mapped = adapter.mapStatblock(creature.data);
+  const scores = ownCreatureAbilityScores(creature, mapped);
+  // A creature can have an ability of its own under the name of a save, like Will.
+  const label = creatureAbilityLabel(ability);
+  const named = mode === 'check' && [scores, mapped.abilityScores].some((map) => statedAbilityModifier(adapter, map, undefined, label) !== null);
+  const wanted = named ? label : creatureSaveAbility(known, ability);
   // Only this system's abilities: a printed save under any other name says nothing about its bonus.
   if (mode === 'save' && known.has(wanted)) {
     for (const [key, modifier] of Object.entries(creatureSaveModifierMap(adapter, creature, mapped))) {
@@ -6711,11 +6715,13 @@ export function creatureSaveModifier(
   }
   // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
   const foreign = !known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted);
-  const own = foreign ? undefined : ownCreatureAbilityScores(creature, mapped);
+  const own = foreign ? undefined : scores;
   const stated = statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted);
   // A statblock copied from an entry leaves out names the system does not know, like Perception.
   if (stated !== null || (own && known.has(wanted))) return stated ?? 0;
-  return statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted) ?? 0;
+  // Pathfinder 2e adds its Perception bonus to the abilities; it is never a score.
+  const representation = wanted === 'PERCEPTION' ? 'modifier' : mapped.abilityRepresentation;
+  return statedAbilityModifier(adapter, mapped.abilityScores, representation, wanted) ?? 0;
 }
 
 function creatureCheckLabel(key: string): string {
@@ -7158,9 +7164,9 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
     // under `abilityMods`. Surface those under the seam's `abilityScores` field with
     // `abilityRepresentation: 'modifier'`, and fold in the flat Perception modifier so
     // initiativeModifier (above) can read it back out without a second conversion.
-    const mods = (d.abilityMods ?? d.ability_mods ?? d.abilityScores ?? d.abilities) as
-      | Record<string, unknown>
-      | undefined;
+    // An entry can also hold d20 `abilityScores` instead; those stay scores.
+    const statedMods = d.abilityMods ?? d.ability_mods;
+    const mods = (statedMods ?? d.abilityScores ?? d.abilities) as Record<string, unknown> | undefined;
     const perception = d.perception ?? d.perceptionMod;
     const abilityScores =
       mods && typeof mods === 'object'
@@ -7184,7 +7190,7 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
       hitPoints: d.hp ?? d.hitPoints ?? d.hit_points,
       speed: d.speed ?? d.speeds,
       abilityScores,
-      abilityRepresentation: 'modifier',
+      abilityRepresentation: statedMods == null && d.abilityScores != null ? 'score' : 'modifier',
       specialAbilities: d.specialAbilities ?? d.special ?? d.abilities_special,
       actions: d.actions ?? d.attacks,
     };

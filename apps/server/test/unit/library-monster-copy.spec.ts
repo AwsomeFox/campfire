@@ -91,6 +91,8 @@ describe('copying a compendium monster into the campaign library (issue #2229)',
     expect(Pf2eAdapter.abilityModifier(statblock.abilityScores.DEX)).toBe(-1);
     expect(statblock.actions.map((a) => a.name)).toEqual(['jaws +38']);
     expect(reasons(notCopied, 'unsupported')).toContain('perception');
+    // An entry that already holds scores keeps them.
+    expect(statblockFromRuleEntry({ abilityScores: { strength: 18 } }, Pf2eAdapter, 'pf2e').statblock.abilityScores).toEqual({ STR: 18 });
   });
 
   it('keeps a text-only attack section, and reports what does not fit instead of failing', () => {
