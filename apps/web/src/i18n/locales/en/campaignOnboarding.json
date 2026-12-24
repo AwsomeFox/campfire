@@ -36,6 +36,7 @@
       }
     },
     "sampleBody": "Adds four sample characters and a fight with four bandits and a map to this campaign. You can delete the characters and the fight later.",
+    "sampleUnfinished": "The sample fight was not finished. If part of it was made, the fight is in Encounters and the sample characters are in Party. You can delete them there and try again.",
     "ai": {
       "body": "Want the AI to help, or to run the game?",
       "action": "Set up AI"

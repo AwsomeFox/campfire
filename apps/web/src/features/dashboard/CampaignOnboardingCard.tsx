@@ -33,7 +33,11 @@ export function CampaignOnboardingCard({
 
   // Kept here, not in the sample box: the box and the card go away when a half-made fight is found.
   const [sampleError, setSampleError] = useState<string | null>(null);
-  const { start: startSampleFight, loading: sampleLoading } = useSampleFight(campaignId, setSampleError);
+  const { start: startSampleFight, loading: sampleLoading } = useSampleFight(
+    campaignId,
+    setSampleError,
+    'campaignOnboarding.sampleUnfinished',
+  );
 
   useEffect(() => {
     setPrefs(readCampaignOnboardingPrefs(typeof localStorage === 'undefined' ? null : localStorage, campaignId));

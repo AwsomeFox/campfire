@@ -4,6 +4,12 @@ import { stateFor } from './seed';
 
 const PHONE = { width: 390, height: 844 };
 
+/** What the server answers when it breaks: its text does not name the sample fight. */
+const SERVER_BROKE = {
+  status: 500,
+  json: { statusCode: 500, code: 'internal_error', message: 'Something went wrong. Please try again later.' },
+};
+
 let dm: APIRequestContext;
 let campaignId: number;
 
@@ -146,7 +152,7 @@ test.describe('campaign setup card (#507, #2301)', () => {
 
   test('a sample fight that fails says so and can be tried again', async ({ browser }) => {
     const page = await openHome(browser);
-    await page.route('**/sample-encounter', (route) => route.fulfill({ status: 500, json: {} }));
+    await page.route('**/sample-encounter', (route) => route.fulfill(SERVER_BROKE));
     const card = page.getByTestId('campaign-onboarding-card');
     const button = card.getByRole('button', { name: 'Try a sample fight' });
     await button.click();
@@ -174,12 +180,14 @@ test.describe('campaign setup card (#507, #2301)', () => {
     await page.route('**/sample-encounter', async (route) => {
       await ok(`/campaigns/${campaignId}/characters`, { name: 'Sample: Torvald', level: 1, hpMax: 12, hpCurrent: 12 });
       fightId = (await ok(`/campaigns/${campaignId}/encounters`, { name: 'Sample Fight' })).id;
-      await route.fulfill({ status: 500, json: {} });
+      await route.fulfill(SERVER_BROKE);
     });
     const card = page.getByTestId('campaign-onboarding-card');
     const play = page.getByTestId('campaign-onboarding-step-play');
     await card.getByRole('button', { name: 'Try a sample fight' }).click();
-    await expect(card.getByRole('alert')).toBeVisible();
+    await expect(card.getByRole('alert')).toContainText(
+      'The sample fight was not finished. If part of it was made, the fight is in Encounters and the sample characters are in Party.',
+    );
 
     // The next refresh finds the fight. That finishes the setup, which would take the card away.
     await expect(play).toHaveAttribute('data-done', 'true', { timeout: 15_000 });
@@ -239,9 +247,9 @@ test.describe('campaign setup card (#507, #2301)', () => {
     await expect(card.getByRole('button', { name: 'جرّب قتالًا تجريبيًا' })).toBeVisible();
     expect(await card.innerText()).not.toMatch(/[A-Za-z]/);
 
-    // The error text itself comes from the server; the button beside it is ours.
-    await page.route('**/sample-encounter', (route) => route.fulfill({ status: 500, json: {} }));
+    await page.route('**/sample-encounter', (route) => route.fulfill(SERVER_BROKE));
     await card.getByRole('button', { name: 'جرّب قتالًا تجريبيًا' }).click();
+    await expect(card.getByRole('alert')).toContainText('لم يكتمل إنشاء القتال التجريبي.');
     await expect(card.getByRole('button', { name: 'تجاهل', exact: true })).toBeVisible();
 
     const overflow = await page.evaluate(
