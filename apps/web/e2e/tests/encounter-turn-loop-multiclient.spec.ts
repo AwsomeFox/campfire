@@ -1,4 +1,4 @@
-import { expect, request, test } from '@playwright/test';
+import { expect, request, test, type Route } from '@playwright/test';
 import { seed, stateFor } from './seed';
 import { CREDS } from '../global-setup';
 
@@ -135,6 +135,25 @@ test.describe('encounter turn loop multi-client (issue #1465)', () => {
       // Step C: Concurrent race test — DM Next turn and Player End turn fired together.
       const playerEndBtn = playerPage.getByTestId('workspace-end-turn');
       const dmNextBtn = dmPage.getByTestId('encounter-header-next-turn');
+
+      // A disabled button swallows a DOM click without an error, and the DM's stays disabled
+      // until Step B has settled.
+      await expect(playerEndBtn).toBeEnabled();
+      await expect(dmNextBtn).toBeEnabled();
+
+      // Hold both requests until both have left their browser. Without this, one advance could
+      // reach the other page over SSE before that page's click, so nobody lost and no banner came.
+      let waiting = 2;
+      let release = () => {};
+      const bothSent = new Promise<void>((resolve) => { release = resolve; });
+      const holdUntilBothSent = async (route: Route) => {
+        waiting -= 1;
+        if (waiting === 0) release();
+        await bothSent;
+        await route.continue();
+      };
+      await playerPage.route('**/end-turn', holdUntilBothSent);
+      await dmPage.route('**/next-turn', holdUntilBothSent);
 
       // Both buttons are confirmed actionable right above (the awaited toBeVisible() on
       // Hero's turn). But Playwright's `.click()` is not a single atomic dispatch: it
