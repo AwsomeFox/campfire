@@ -10,6 +10,12 @@ const SERVER_BROKE = {
   json: { statusCode: 500, code: 'internal_error', message: 'Something went wrong. Please try again later.' },
 };
 
+/** The map is made last, so a full storage refuses it when the characters and the fight exist. */
+const STORAGE_FULL = {
+  status: 413,
+  json: { statusCode: 413, code: 'payload_too_large', message: "Upload would exceed this campaign's storage quota." },
+};
+
 let dm: APIRequestContext;
 let campaignId: number;
 
@@ -175,22 +181,28 @@ test.describe('campaign setup card (#507, #2301)', () => {
 
   test('the error of a half-made sample fight stays until it is dismissed, and a deleted fight does not count', async ({ browser, baseURL }) => {
     await addPlayer(baseURL!);
+    await ok(`/campaigns/${campaignId}/catch-up/mark`, {});
+    await ok(`/campaigns/${campaignId}/quests`, { title: 'Find the fox' });
     const page = await openHome(browser);
     let fightId = 0;
     await page.route('**/sample-encounter', async (route) => {
       await ok(`/campaigns/${campaignId}/characters`, { name: 'Sample: Torvald', level: 1, hpMax: 12, hpCurrent: 12 });
       fightId = (await ok(`/campaigns/${campaignId}/encounters`, { name: 'Sample Fight' })).id;
-      await route.fulfill(SERVER_BROKE);
+      await route.fulfill(STORAGE_FULL);
     });
     const card = page.getByTestId('campaign-onboarding-card');
     const play = page.getByTestId('campaign-onboarding-step-play');
     await card.getByRole('button', { name: 'Try a sample fight' }).click();
     await expect(card.getByRole('alert')).toContainText(
-      'The sample fight was not finished. If part of it was made, the fight is in Encounters and the sample characters are in Party.',
+      'Part or all of it may have been made, so look in Encounters and Party before you try again. '
+      + "The server answered: Upload would exceed this campaign's storage quota.",
     );
 
-    // The next refresh finds the fight. That finishes the setup, which would take the card away.
+    // The refresh finds the fight. That finishes the setup, which would take the card away.
     await expect(play).toHaveAttribute('data-done', 'true', { timeout: 15_000 });
+    // The refresh must not leave a second copy of the list above the card.
+    await expect(page.getByText(/^Refreshing/)).toHaveCount(0);
+    await expect(page.locator('.catch-up-panel')).toHaveCount(1);
     await expect(page.getByTestId('campaign-onboarding-sample')).toHaveCount(0);
     await expect(card).toContainText('3 of 3 steps done');
     await expect(card.getByRole('alert')).toBeVisible();
@@ -249,7 +261,7 @@ test.describe('campaign setup card (#507, #2301)', () => {
 
     await page.route('**/sample-encounter', (route) => route.fulfill(SERVER_BROKE));
     await card.getByRole('button', { name: 'جرّب قتالًا تجريبيًا' }).click();
-    await expect(card.getByRole('alert')).toContainText('لم يكتمل إنشاء القتال التجريبي.');
+    await expect(card.getByRole('alert')).toContainText('ربما أُنشئ جزء منه أو كله');
     await expect(card.getByRole('button', { name: 'تجاهل', exact: true })).toBeVisible();
 
     const overflow = await page.evaluate(

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { CampaignMember, CampaignSummary } from '@campfire/schema';
-import { api, API } from '../../lib/api';
+import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { queryKeys, useAiDmSeat } from '../../lib/query';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useAnnounce } from '../../components/Announcer';
@@ -16,13 +17,26 @@ import {
   type CampaignOnboardingPrefs,
 } from './campaignOnboardingState';
 
+/**
+ * True for every failure: the server keeps what it made before an error, and a lost answer says
+ * nothing about the result. Only an answer with a `code` is the server's own, not a proxy's.
+ */
+function describeSampleFailure(err: unknown, t: TFunction): string {
+  const text = t('campaignOnboarding.sampleFailed');
+  if (!(err instanceof ApiError && err.code)) return text;
+  return `${text} ${t('campaignOnboarding.sampleFailedAnswer', { reason: translateApiError(err, t) })}`;
+}
+
 /** The DM's one setup card on Home (#2301): three steps, a sample fight, and the way to the AI setup. */
 export function CampaignOnboardingCard({
   campaignId,
   summary,
+  onChange,
 }: {
   campaignId: number;
   summary: CampaignSummary;
+  /** Loads the summary again. */
+  onChange: () => void;
 }) {
   const { t } = useTranslation();
   const announce = useAnnounce();
@@ -36,8 +50,13 @@ export function CampaignOnboardingCard({
   const { start: startSampleFight, loading: sampleLoading } = useSampleFight(
     campaignId,
     setSampleError,
-    'campaignOnboarding.sampleUnfinished',
+    describeSampleFailure,
   );
+
+  // Show at once what the failed request made. An effect, so that nothing loads after the DM left Home.
+  useEffect(() => {
+    if (sampleError) onChange();
+  }, [sampleError, onChange]);
 
   useEffect(() => {
     setPrefs(readCampaignOnboardingPrefs(typeof localStorage === 'undefined' ? null : localStorage, campaignId));

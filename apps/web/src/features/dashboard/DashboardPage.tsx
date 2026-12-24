@@ -329,7 +329,8 @@ export default function DashboardPage() {
           the reason the page was opened. */}
       <CatchUpPanel key={id} campaignId={id} />
 
-      <CampaignOnboardingCard key={id} campaignId={id} summary={summary} />
+      {/* Not the same key as its neighbour above: React then leaves copies of that list behind. */}
+      <CampaignOnboardingCard key={`setup-${id}`} campaignId={id} summary={summary} onChange={load} />
 
       {/*
         Three-pane command deck from the design template
