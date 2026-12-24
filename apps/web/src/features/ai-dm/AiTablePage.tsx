@@ -121,8 +121,12 @@ const STATUS_VARIANT: Record<'idle' | 'narrating' | 'paused' | 'human' | 'collab
   collaborative: 'dm',
 };
 
-/** A click follows its tap well within this time, or not at all. */
-const TAP_WITHOUT_CLICK_MS = 300;
+/** So long the button stays after a tap: a late click, or a second tap, must not press what is under it. */
+const JUMP_STAYS_AFTER_TAP_MS = 700;
+/** A swipe that still rolls when the button is pressed has begun to move the story again by then. */
+const SWIPE_ROLLS_MS = 3000;
+/** The steps of one swipe follow each other faster than this. */
+const NEXT_SWIPE_STEP_MS = 1000;
 
 export default function AiTablePage() {
   const { t } = useTranslation();
@@ -599,8 +603,8 @@ export default function AiTablePage() {
   useAiTableLayout(layoutRefs, tableShown);
   /** The reader has moved the story by hand, so a swipe may still be rolling. */
   const movedByHandRef = useRef(false);
-  /** "Jump to latest" was pressed after that, and nothing has been touched since. */
-  const jumpWinsRef = useRef(false);
+  /** "Jump to latest" was pressed after that: until this time, or the next touch, it wins. */
+  const jumpWinsUntilRef = useRef(0);
   /** One rule decides, from positions alone: see `followAfterScroll`. */
   const followRef = useRef<FeedFollow>({ follows: true, mark: 0 });
   const [followLatest, setFollowLatest] = useState(true);
@@ -637,13 +641,16 @@ export default function AiTablePage() {
     if (up && el && el.scrollTop > 0 && followRef.current.follows) setFollow({ follows: false, mark: el.scrollTop });
   }, [setFollow]);
 
-  const tapTimerRef = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(tapTimerRef.current), [campaignId]);
+  const [jumpTappedAt, setJumpTappedAt] = useState(0);
+  useEffect(() => {
+    if (!jumpTappedAt) return;
+    const timer = window.setTimeout(() => setJumpTappedAt(0), JUMP_STAYS_AFTER_TAP_MS);
+    return () => window.clearTimeout(timer);
+  }, [jumpTappedAt]);
   const jumpToLatest = useCallback(() => {
-    window.clearTimeout(tapTimerRef.current);
     const el = transcriptRef.current;
     if (!el) return;
-    jumpWinsRef.current = movedByHandRef.current;
+    jumpWinsUntilRef.current = movedByHandRef.current ? performance.now() + SWIPE_ROLLS_MS : 0;
     scrollToEnd(el);
   }, [scrollToEnd]);
 
@@ -655,7 +662,8 @@ export default function AiTablePage() {
     if (!tableShown || !el || !content) return;
     // A campaign switch must not inherit where the previous table stood.
     setFollow({ follows: true, mark: 0 });
-    movedByHandRef.current = jumpWinsRef.current = false;
+    movedByHandRef.current = false;
+    jumpWinsUntilRef.current = 0;
 
     let width = 0;
     /** A finger is on the story, and whether it grew under it. */
@@ -670,8 +678,11 @@ export default function AiTablePage() {
       if (max <= 1) {
         // Everything fits, so there is nothing to read back.
         setFollow({ follows: true, mark: el.scrollTop });
-      } else if (jumpWinsRef.current) {
-        // Whatever moves it now is the swipe from before the press, however late.
+      } else if (performance.now() < jumpWinsUntilRef.current) {
+        // Whatever moves it now is the swipe from before the press, which can go on for a while.
+        if (el.scrollTop < followRef.current.mark - 1) {
+          jumpWinsUntilRef.current = Math.max(jumpWinsUntilRef.current, performance.now() + NEXT_SWIPE_STEP_MS);
+        }
         scrollToEnd(el);
       } else if (turned && place && !followRef.current.follows) {
         // Not the reader but the new width moved it.
@@ -698,7 +709,7 @@ export default function AiTablePage() {
     el.addEventListener('scroll', () => settle(true), { passive: true, signal });
     // A screen reader scrolls without any of these: its jump follows no swipe, and holds nothing.
     const byHand = ({ target }: Event) => {
-      jumpWinsRef.current = false;
+      jumpWinsUntilRef.current = 0;
       if (el.contains(target as Node)) movedByHandRef.current = true;
     };
     for (const kind of ['touchstart', 'touchmove', 'pointerdown', 'wheel', 'keydown']) {
@@ -708,7 +719,8 @@ export default function AiTablePage() {
     const release = () => {
       // By the next frame the page knows how far a quick swipe went.
       if (grew) window.requestAnimationFrame(() => settle(false));
-      held = grew = jumpWinsRef.current = false;
+      held = grew = false;
+      jumpWinsUntilRef.current = 0;
     };
     el.addEventListener('touchstart', ({ target }) => {
       held = true;
@@ -1252,17 +1264,16 @@ export default function AiTablePage() {
             )}
           </div>
         </div>
-        {!followLatest && (
+        {(!followLatest || jumpTappedAt > 0) && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">
             <Btn
               type="button"
               onClick={jumpToLatest}
               // While a swipe still rolls, some browsers use up the tap to stop it and send no click.
-              // Others do send one, a moment later, so the button must still be there to take it.
               onPointerUp={({ pointerType, currentTarget, clientX, clientY }) => {
                 if (pointerType !== 'touch' || !currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
-                window.clearTimeout(tapTimerRef.current);
-                tapTimerRef.current = window.setTimeout(jumpToLatest, TAP_WITHOUT_CLICK_MS);
+                setJumpTappedAt(performance.now());
+                jumpToLatest();
               }}
               data-testid="transcript-jump-latest"
             >
