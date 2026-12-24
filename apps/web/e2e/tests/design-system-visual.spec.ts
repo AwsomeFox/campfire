@@ -60,7 +60,7 @@ test.describe('Design-system visual geometry (#674)', () => {
     test('dashboard party card uses compact density', async ({ page, request }) => {
       const campaign = await firstCampaign(request);
       await page.goto(`/c/${campaign.id}`);
-      const party = page.locator('section.cf-card', { has: page.getByText('Party', { exact: true }) });
+      const party = page.locator('section.cf-card', { has: page.locator('.card-kicker', { hasText: /^Party$/ }) });
       await expect(party).toBeVisible();
       const { paddingTop, borderRadius } = await party.evaluate((node) => {
         const style = getComputedStyle(node);
