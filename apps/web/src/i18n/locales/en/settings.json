@@ -30,9 +30,8 @@
       "title": "AI Dungeon Master",
       "loading": "Loading AI DM settings…",
       "saved": "Saved.",
-      "inheritedNotice": "<0>{{fields}}</0> still come from the server's defaults and change with them, until you save a setting here.",
+      "inheritedNotice": "Follows the server's defaults until you save a setting here: <0>{{fields}}</0>.",
       "inheritedFieldLabels": {
-        "mode": "who runs the game",
         "instructions": "instructions",
         "tokenBudget": "token budget",
         "actionQueueDepth": "action queue depth"
@@ -90,6 +89,8 @@
         "sectionTitle": "Connection",
         "readyServer": "Ready: {{provider}} / {{model}}, from the server.",
         "readyCampaign": "Ready: {{provider}} / {{model}}, this campaign's own.",
+        "notReadyServer": "Not ready: {{provider}} / {{model}}, from the server.",
+        "notReadyCampaign": "Not ready: {{provider}} / {{model}}, this campaign's own.",
         "unavailable": "Couldn't check the connection.",
         "test": "Test connection",
         "testing": "Testing…",

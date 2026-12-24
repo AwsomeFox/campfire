@@ -50,7 +50,7 @@ import { AI_DM_COMPREHENSION_SECTION_ID, aiDmComprehensionSelectId } from './aiD
 import { ProviderForm } from './ProviderForm';
 import { queryKeys } from '../../lib/query';
 import { useAuth } from '../../app/auth';
-import { AiCheckWarning, AiTransparencyNote } from '../ai-dm/AiSetupChecklist';
+import { AiCheckNote, AiCheckWarning, AiTransparencyNote, ProviderRepair } from '../ai-dm/AiSetupChecklist';
 import { CostDisclosure } from '../ai-dm/CostDisclosure';
 import { formatUsdRange } from '../ai-dm/costEstimate';
 import { TermHelp } from '../../components/TermHelp';
@@ -91,11 +91,18 @@ export const MODES: { value: AiDmMode; label: string; blurb: string }[] = [
 
 /** Field names as a DM would read them in the inherited-defaults notice (#1070). English fallback. */
 const INHERITED_FIELD_LABEL: Record<string, string> = {
-  mode: 'who runs the game',
   instructions: 'instructions',
   tokenBudget: 'token budget',
   actionQueueDepth: 'action queue depth',
 };
+
+/**
+ * Who runs the game right now. A campaign can carry a mode while its seat is not switched on, for
+ * example one that follows the server's defaults (#1070); the AI refuses every request then.
+ */
+function activeMode(seat: AiDmSeat): AiDmMode {
+  return seat.enabled ? seat.mode : 'off';
+}
 
 export default function AiDmCard({
   campaignId,
@@ -158,6 +165,9 @@ export default function AiDmCard({
 
   if (!seat) return null;
 
+  const mode = activeMode(seat);
+  // A server default for the mode switches nothing on, so the notice does not name it.
+  const inheritedFields = seat.inheritedFields.filter((field) => field !== 'mode');
   const committedTokens = seat.tokensUsed + seat.tokensReserved + seat.tokensUnknown;
   const rulesCheck = failedCheck(readiness, 'rulesContent');
   const consentCheck = failedCheck(readiness, 'supportConsent');
@@ -179,12 +189,12 @@ export default function AiDmCard({
         decision, not discovered after it. Saving anything here detaches this campaign, seeded
         from what it is inheriting now, so nothing it currently shows will silently change.
       */}
-      {seat.inheritedFields.length > 0 && (
+      {inheritedFields.length > 0 && (
         <p className="cf-inset p-3 text-muted" style={{ margin: 0, fontSize: 11.5 }} data-testid="ai-dm-inherited-notice">
           <Trans
             i18nKey="settings.aiDm.inheritedNotice"
             values={{
-              fields: seat.inheritedFields
+              fields: inheritedFields
                 .map((f) => t(`settings.aiDm.inheritedFieldLabels.${f}`, { defaultValue: INHERITED_FIELD_LABEL[f] ?? f }))
                 .join(', '),
             }}
@@ -197,6 +207,7 @@ export default function AiDmCard({
       <ConnectionSection
         key={providerSaves} // A test result belongs to the provider that was tested, not to the next one.
         campaignId={campaignId}
+        mode={mode}
         readiness={readiness}
         failed={readinessQuery.isError}
         onRetry={refreshReadiness}
@@ -210,6 +221,8 @@ export default function AiDmCard({
         isAdmin={isAdmin}
         onChanged={(s) => { setSeat(s); refreshReadiness(); }}
       />
+      {rulesCheck && <AiCheckNote check={rulesCheck} />}
+      {consentCheck && <AiCheckNote check={consentCheck} />}
 
       <Fold
         id={AI_DM_INSTRUCTIONS_SECTION_ID}
@@ -217,7 +230,6 @@ export default function AiDmCard({
         summary={t('settings.aiDm.instructions.body')}
       >
         <InstructionsSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
-        {rulesCheck && <AiCheckWarning check={rulesCheck} isAdmin={isAdmin} />}
       </Fold>
       <Fold title={t('settings.aiDm.folds.style.title')} summary={t('settings.aiDm.folds.style.summary')}>
         <TableStyleSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
@@ -226,7 +238,6 @@ export default function AiDmCard({
       </Fold>
       <Fold title={t('settings.aiDm.folds.privacy.title')} summary={t('settings.aiDm.folds.privacy.summary')}>
         <AiTransparencyNote />
-        {consentCheck && <AiCheckWarning check={consentCheck} isAdmin={isAdmin} />}
         <AiProviderPrivacyNotice />
       </Fold>
       <Fold
@@ -251,7 +262,9 @@ function failedCheck(readiness: AiDmReadiness | null, key: AiDmReadinessCheckKey
 /**
  * A folded group (#2325). Its content stays mounted, so closing it keeps text that is not saved
  * yet. A link to the fold, or to anything in it, opens it. That happens before the browser paints
- * and before the settings page moves focus there, because a closed fold cannot take focus.
+ * and before the settings page moves focus there, because nothing in a closed fold can take focus.
+ * The id is on the title, which takes focus by itself: a tabindex on the details element would make
+ * Chrome skip the whole fold when moving with Tab.
  */
 function Fold({ id, title, summary, children }: { id?: string; title: string; summary: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -261,8 +274,8 @@ function Fold({ id, title, summary, children }: { id?: string; title: string; su
     if (ref.current && target && ref.current.contains(target)) ref.current.open = true;
   }, [hash, key]);
   return (
-    <details ref={ref} id={id} className="settings-fold settings-anchor" tabIndex={-1}>
-      <summary>
+    <details ref={ref} className="settings-fold">
+      <summary id={id} className="settings-anchor">
         <h3 style={{ display: 'inline', fontSize: 13, fontWeight: 600 }}>{title}</h3>
         <span className="text-muted" style={{ display: 'block', fontSize: 11.5 }}>{summary}</span>
       </summary>
@@ -371,13 +384,19 @@ function ModeSection({
   const { t } = useTranslation();
   const [saving, setSaving] = useState<AiDmMode | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const current = activeMode(seat);
 
   async function pick(mode: AiDmMode) {
-    if (mode === seat.mode || saving) return;
+    if (mode === current || saving) return;
     setSaving(mode);
     setError(null);
     try {
-      const updated = await api.put<AiDmSeat>(`${API}/campaigns/${campaignId}/ai-dm`, { mode });
+      const updated = await api.put<AiDmSeat>(`${API}/campaigns/${campaignId}/ai-dm`, {
+        mode,
+        // Switching on can start spending, so it takes the inherited limit shown here, not one
+        // the server admin has changed since.
+        ...(seat.inheritedFields.includes('tokenBudget') ? { tokenBudget: seat.tokenBudget } : {}),
+      });
       onChanged(updated);
     } catch (err) {
       // 409 = Driver preconditions not met; 403 = feature disabled. Surface verbatim.
@@ -398,7 +417,7 @@ function ModeSection({
                 id={inputId}
                 type="radio"
                 name="ai-dm-mode"
-                checked={seat.mode === m.value}
+                checked={current === m.value}
                 disabled={!!saving}
                 onChange={() => void pick(m.value)}
                 style={{ marginTop: 2 }}
@@ -437,12 +456,14 @@ const CONNECTION_CHECKS: AiDmReadinessCheckKey[] = ['serverFlag', 'provider', 'm
  */
 function ConnectionSection({
   campaignId,
+  mode,
   readiness,
   failed,
   onRetry,
   isAdmin,
 }: {
   campaignId: number;
+  mode: AiDmMode;
   readiness: AiDmReadiness | null;
   failed: boolean;
   onRetry: () => void;
@@ -456,7 +477,7 @@ function ConnectionSection({
   async function test() {
     if (!provider?.providerType || !provider.model) return;
     setTesting(true);
-    setResult(null);
+    setResult((last) => last && { ...last, text: '' }); // A failed test counts until the next one is done.
     try {
       const basePath = `${API}/campaigns/${campaignId}/ai-provider`;
       // A campaign key must be tried at the campaign's own address, which only this read has.
@@ -479,7 +500,10 @@ function ConnectionSection({
 
   const problem =
     CONNECTION_CHECKS.map((key) => failedCheck(readiness, key)).find(Boolean) ??
-    (readiness?.mode === 'driver' ? failedCheck(readiness, 'driverTools') : undefined);
+    (mode === 'driver' ? failedCheck(readiness, 'driverTools') : undefined);
+
+  const testFailed = result?.ok === false;
+  const source = provider?.source === 'campaign' ? 'Campaign' : 'Server';
 
   return (
     <Section title={t('settings.aiDm.connection.sectionTitle')} id="ai-dm-connection">
@@ -491,12 +515,12 @@ function ConnectionSection({
           {failed && <button className="btn btn-secondary" style={{ fontSize: 12.5 }} onClick={onRetry}>{t('common.retry')}</button>}
         </div>
       ) : problem ? (
-        <AiCheckWarning check={problem} isAdmin={isAdmin} />
+        <AiCheckWarning check={problem} readiness={readiness} isAdmin={isAdmin} />
       ) : (
         <>
           <div className="flex gap-2 items-center flex-wrap" style={{ fontSize: 13 }}>
             <span>
-              {t(`settings.aiDm.connection.${provider?.source === 'campaign' ? 'readyCampaign' : 'readyServer'}`, {
+              {t(`settings.aiDm.connection.${testFailed ? 'notReady' : 'ready'}${source}`, {
                 provider: provider?.providerType,
                 model: provider?.model,
               })}
@@ -508,6 +532,7 @@ function ConnectionSection({
           <p role="status" className="text-sm" style={{ margin: 0, color: result?.ok ? 'var(--color-accent)' : '#f87171' }}>
             {result?.text}
           </p>
+          {testFailed && <ProviderRepair readiness={readiness} isAdmin={isAdmin} />}
         </>
       )}
     </Section>
@@ -574,12 +599,12 @@ function BudgetSection({
         {t('settings.aiDm.budget.body')}
         {readiness && ` ${t('settings.aiDm.budget.perTurn', { tokens: formatNumber(readiness.estimatedCost.estimatedTotalTokens) })}`}
       </p>
-      {seat.mode !== 'off' && seat.budgetRemaining <= 0 && (
+      {activeMode(seat) !== 'off' && seat.budgetRemaining <= 0 && (
         <p className="cf-inset p-3 text-xs" style={{ margin: 0 }} data-testid="ai-budget-empty">
           {t('settings.aiDm.budget.empty')}
         </p>
       )}
-      {serverCap && <AiCheckWarning check={serverCap} isAdmin={isAdmin} />}
+      {serverCap && readiness && <AiCheckWarning check={serverCap} readiness={readiness} isAdmin={isAdmin} />}
       <div className="field" style={{ maxWidth: 200 }}>
         <label htmlFor={AI_DM_BUDGET_INPUT_ID}>{t('settings.aiDm.budget.label')}</label>
         <input

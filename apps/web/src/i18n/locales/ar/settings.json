@@ -30,9 +30,8 @@
       "title": "سيد اللعبة بالذكاء الاصطناعي",
       "loading": "جارٍ تحميل إعدادات سيد اللعبة بالذكاء الاصطناعي…",
       "saved": "تم الحفظ.",
-      "inheritedNotice": "ما زالت <0>{{fields}}</0> تأتي من الإعدادات الافتراضية للخادم وتتغيّر معها، إلى أن تحفظ إعدادًا هنا.",
+      "inheritedNotice": "يتبع الإعدادات الافتراضية للخادم إلى أن تحفظ إعدادًا هنا: <0>{{fields}}</0>.",
       "inheritedFieldLabels": {
-        "mode": "من يدير اللعبة",
         "instructions": "التوجيهات",
         "tokenBudget": "ميزانية الرموز",
         "actionQueueDepth": "عمق قائمة الإجراءات"
@@ -90,6 +89,8 @@
         "sectionTitle": "الاتصال",
         "readyServer": "جاهز: {{provider}} / {{model}}، من الخادم.",
         "readyCampaign": "جاهز: {{provider}} / {{model}}، خاص بهذه الحملة.",
+        "notReadyServer": "غير جاهز: {{provider}} / {{model}}، من الخادم.",
+        "notReadyCampaign": "غير جاهز: {{provider}} / {{model}}، خاص بهذه الحملة.",
         "unavailable": "تعذّر فحص الاتصال.",
         "test": "اختبار الاتصال",
         "testing": "جارٍ الاختبار…",

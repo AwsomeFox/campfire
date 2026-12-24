@@ -61,7 +61,8 @@
         "provider": {
           "ready": "Using {{providerType}} / {{model}} from {{source}} with {{credentialSource}} credentials.",
           "noCredential": "An AI provider is chosen, but it has no key that can be used.",
-          "unconfigured": "No AI provider is set up, so the AI can't answer. Ask your server admin to set one up, or use your own for this campaign."
+          "unconfigured": "No AI provider is set up, so the AI can't answer.",
+          "noServerCredential": "The server's AI provider has no key that can be used."
         },
         "model": {
           "allowed": "Execution model {{model}} passes the server allowlist.",
@@ -85,7 +86,7 @@
         },
         "rulesContent": {
           "present": "Session-zero safety, house-rule, or tone guidance is available to the AI.",
-          "missing": "The AI has no limits, safety tools or house rules from your table yet. Add them in session zero."
+          "missing": "The AI has no limits, safety tools or house rules from your table yet."
         },
         "supportConsent": {
           "none": "No participant support notes are on file.",
@@ -132,7 +133,13 @@
         }
       },
       "costTokens": "Plan for up to {{tokens}} tokens (about {{prompt}} prompt + {{completion}} completion).",
-      "costTokensTotal": "Plan for up to {{tokens}} tokens per turn."
+      "costTokensTotal": "Plan for up to {{tokens}} tokens per turn.",
+      "providerRepair": {
+        "changeOwn": "Change this campaign's provider",
+        "askAdmin": "Only a server admin can repair this. You can send this request:",
+        "request": "Please set up a working AI provider, with its key and model (Server admin → AI console), so I can use the AI in my campaign.",
+        "useOwn": "Or use a provider of your own for this campaign"
+      }
     },
     "runCost": {
       "label": "Estimated next AI turn:",

@@ -168,7 +168,7 @@ test.describe('AI provider visible-draft connection test', () => {
       await expect(result).not.toContainText('Connection OK');
       await expect(result).not.toContainText('campaign-controlled.example');
 
-      const accessibilityScan = await new AxeBuilder({ page }).include('#ai-dm-provider').analyze();
+      const accessibilityScan = await new AxeBuilder({ page }).include('.settings-fold[open]').analyze();
       expect(accessibilityScan.violations).toEqual([]);
     });
   });

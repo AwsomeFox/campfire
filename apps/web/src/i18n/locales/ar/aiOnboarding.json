@@ -61,7 +61,8 @@
         "provider": {
           "ready": "Using {{providerType}} / {{model}} from {{source}} with {{credentialSource}} credentials.",
           "noCredential": "تم اختيار مزوّد ذكاء اصطناعي، لكن لا يوجد له مفتاح صالح للاستخدام.",
-          "unconfigured": "لم يُضبط أي مزوّد ذكاء اصطناعي، لذا لا يمكنه الرد. اطلب من مسؤول الخادم ضبط واحد، أو استخدم مزوّدًا خاصًا بهذه الحملة."
+          "unconfigured": "لم يُضبط أي مزوّد ذكاء اصطناعي، لذا لا يمكنه الرد.",
+          "noServerCredential": "لا يوجد لمزوّد الذكاء الاصطناعي الخاص بالخادم مفتاح صالح للاستخدام."
         },
         "model": {
           "allowed": "Execution model {{model}} passes the server allowlist.",
@@ -85,7 +86,7 @@
         },
         "rulesContent": {
           "present": "Session-zero safety, house-rule, or tone guidance is available to the AI.",
-          "missing": "لا يعرف الذكاء الاصطناعي بعد حدود طاولتك أو أدوات الأمان أو قواعدها الخاصة. أضفها في الجلسة صفر."
+          "missing": "لا يعرف الذكاء الاصطناعي بعد حدود طاولتك أو أدوات الأمان أو قواعدها الخاصة."
         },
         "supportConsent": {
           "none": "No participant support notes are on file.",
@@ -132,7 +133,13 @@
         }
       },
       "costTokens": "Plan for up to {{tokens}} tokens (about {{prompt}} prompt + {{completion}} completion).",
-      "costTokensTotal": "Plan for up to {{tokens}} tokens per turn."
+      "costTokensTotal": "Plan for up to {{tokens}} tokens per turn.",
+      "providerRepair": {
+        "changeOwn": "غيّر مزوّد هذه الحملة",
+        "askAdmin": "لا يستطيع إصلاح هذا إلا مسؤول الخادم. يمكنك إرسال هذا الطلب:",
+        "request": "من فضلك اضبط مزوّد ذكاء اصطناعي يعمل، مع مفتاحه ونموذجه (Server admin ← AI console)، حتى أتمكن من استخدام الذكاء الاصطناعي في حملتي.",
+        "useOwn": "أو استخدم مزوّدًا خاصًا بك لهذه الحملة"
+      }
     },
     "runCost": {
       "label": "Estimated next AI turn:",

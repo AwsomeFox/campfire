@@ -44,6 +44,7 @@ describe('ai-dm server-wide seat defaults (#1070, e2e)', () => {
 
     expect(seat.body.instructions).toContain('House rule');
     expect(seat.body.tokenBudget).toBe(250_000);
+    expect(seat.body.budgetRemaining).toBe(250_000); // Nothing is used yet (#2325).
     expect(seat.body.actionQueueDepth).toBe(4);
 
     // The DM can see the inherited budget BEFORE the seat is enabled — enabling is the act

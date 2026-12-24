@@ -150,7 +150,7 @@ function defaultSeat(campaignId: number, defaults?: AiDmSeatDefaults): AiDmSeat 
     tokensRefunded: 0,
     tokensUnknown: 0,
     tokensOverage: 0,
-    budgetRemaining: 0,
+    budgetRemaining: defaults?.tokenBudget ?? 0,
     turnCount: 0,
     lastTurnAt: null,
     proactiveSettings: {

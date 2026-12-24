@@ -197,9 +197,10 @@ review the figures, and save them; only then do they become live pricing, and th
 entry records that it came from the reference list along with the date that list was
 verified, so staleness stays visible.
 
-The estimate or the disclosure appears **before you switch a campaign to Driver mode**,
-in the setup checklist directly above the mode selector, and again beside the token
-budget field as you type a number.
+In a campaign's AI settings, the estimate or the disclosure is in the third row,
+**Spending limit**, below the choice of who runs the game and the connection. It follows
+the number you type, before you save it. While the AI is off, the setup steps on the AI
+table page show the estimate for one turn.
 
 ### The shipped provider still makes no vendor call
 
