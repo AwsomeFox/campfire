@@ -1689,6 +1689,16 @@ export class ActionResolverService {
     };
   }
 
+  /** Whether an applied action has since been undone, by anyone (#2232). */
+  isChainUndone(chainId: string): boolean {
+    const row = this.db
+      .select({ undoneAt: actionApplyChains.undoneAt })
+      .from(actionApplyChains)
+      .where(eq(actionApplyChains.id, chainId))
+      .get();
+    return row?.undoneAt != null;
+  }
+
   /** Release the temporary TTL exemption created for a collaborative AI confirmation. */
   releasePendingChainForConfirmation(encounterId: number, chainId: string): void {
     this.db

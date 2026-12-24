@@ -305,6 +305,7 @@
         "footnote": "Set a campaign's budget from its own AI-DM settings, or raise the server cap above. Usage aggregates the per-turn metering, active reservations, and conservative unknown-usage holds."
       },
       "health": {
+        "actionsFailed": "Connected, but actions don't work",
         "heading": "Provider health",
         "testAll": "Test all",
         "testing": "Testing…",

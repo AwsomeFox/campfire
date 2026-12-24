@@ -7418,6 +7418,20 @@ export function ddbImportSupported(ruleSystem?: string | null): boolean {
 }
 
 /**
+ * Whether a pack's monsters may be read with the campaign's adapter: only the campaign's own
+ * rule system, or an enabled extension of it. Other enabled packs are for reference, because
+ * reading their numbers with the wrong adapter gives wrong numbers (issue #2229).
+ */
+export function rulePackFitsCampaign(
+  pack: { slug: string; extendsPackSlug?: string | null },
+  campaign: { ruleSystem?: string | null; enabledPackSlugs?: readonly string[] },
+): boolean {
+  if (!campaign.ruleSystem) return false;
+  if (pack.slug === campaign.ruleSystem) return true;
+  return pack.extendsPackSlug === campaign.ruleSystem && (campaign.enabledPackSlugs ?? []).includes(pack.slug);
+}
+
+/**
  * Whether encounter-difficulty estimation should run for a campaign whose `ruleSystem`
  * is the given slug (issue #429).
  *
@@ -10184,6 +10198,11 @@ export const AiProviderTestCredentialSource = z.enum([
 ]);
 export type AiProviderTestCredentialSource = z.infer<typeof AiProviderTestCredentialSource>;
 
+// Whether the AI can act through a provider that answers (#2231): `failed` means connected, but
+// an action was refused or lost its details; `not_tested` means the test could not tell.
+export const AiProviderActionsCheck = z.enum(['ok', 'failed', 'not_tested']);
+export type AiProviderActionsCheck = z.infer<typeof AiProviderActionsCheck>;
+
 // Result of POST .../ai-provider/test — a live, non-persisting probe of the
 // submitted candidate. `testedTarget` distinguishes a campaign draft that can use
 // its own endpoint from one whose blank key inherits the server credential AND,
@@ -10197,6 +10216,9 @@ export const AiProviderTestResult = z.object({
   baseUrl: z.string().nullable(),
   credentialSource: AiProviderTestCredentialSource,
   testedAt: IsoDate,
+  // `ok` alone answers "does it connect"; this answers "can the AI DM act through it".
+  actions: AiProviderActionsCheck.default('not_tested'),
+  // With `ok: true` and `actions: 'failed'`, why the provider refused the action (when it said).
   error: z.string().nullable().default(null),
 });
 export type AiProviderTestResult = z.infer<typeof AiProviderTestResult>;
@@ -10283,6 +10305,7 @@ export const AiProviderHealthEntry = z.object({
   // broader (e.g. 'custom'); a health readout just displays whatever ran.
   providerType: z.string(),
   model: z.string(),
+  actions: AiProviderActionsCheck.optional(), // absent when the probe timed out
   error: z.string().nullable(),
 });
 export type AiProviderHealthEntry = z.infer<typeof AiProviderHealthEntry>;

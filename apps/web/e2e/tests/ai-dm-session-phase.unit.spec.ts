@@ -91,6 +91,16 @@ test.describe('session lifecycle phase — client wiring (#1043)', () => {
     }
   });
 
+  test('a stuck AI never locks the composer, and the help says how to carry on (#2232)', () => {
+    for (const file of [TABLE, ENCOUNTER_PANEL]) {
+      const src = readFileSync(file, 'utf8');
+      // The lock lists only deliberate stops; a stuck AI (`awaiting`) must not be one of them.
+      expect(src.match(/const locked = [^;]*;/)?.[0]).toBe('const locked = streaming || paused || humanControl || ended;');
+      expect(src).toMatch(/awaiting \? 'table\.composerHelpAwaiting' : 'table\.composerHelp'/);
+    }
+    for (const lng of ['en', 'ar']) expect(catalog(lng).composerHelpAwaiting).toBeTruthy();
+  });
+
   test('an ended session locks the composer, and says why', () => {
     // After a normal wrap-up the server refuses every player action with AI_DM_SESSION_ENDED, so
     // an enabled composer is an input that CANNOT succeed — for every up-to-date client, not just
@@ -99,7 +109,7 @@ test.describe('session lifecycle phase — client wiring (#1043)', () => {
     for (const file of [TABLE, ENCOUNTER_PANEL]) {
       const src = readFileSync(file, 'utf8');
       expect(src).toMatch(/const ended = phase === 'ended'/);
-      expect(src).toMatch(/locked = streaming \|\| paused \|\| humanControl \|\| awaiting \|\| ended/);
+      expect(src).toMatch(/locked = streaming \|\| paused \|\| humanControl \|\| ended;/);
       expect(src).toMatch(/composerLockedEnded/);
       // Start Session is still rendered while `ended`, so the lock is never a dead end...
       expect(src).toMatch(/canCompose && phase !== 'greeting' && phase !== 'wrap_up'/);
