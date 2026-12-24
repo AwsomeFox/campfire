@@ -202,16 +202,20 @@ describe('factions (e2e) — issue #221', () => {
 
   it('faction is searchable and appears as an @-mention target', async () => {
     const server = ctx.app.getHttpServer();
+    // hidden defaults to true on create when omitted (issue #754's private-by-default
+    // prep) — pass false explicitly, since this test is about an ordinary VISIBLE
+    // faction appearing as a mention target, not about the hidden case (which the
+    // issue #2218 review's "mentions never offer a hidden entity" test covers).
     await request(server)
       .post(`/api/v1/campaigns/${campaignId}/factions`)
       .set(dm)
-      .send({ name: 'The Emerald Enclave', body: 'Druids and rangers guarding the wilds' });
+      .send({ name: 'The Emerald Enclave', body: 'Druids and rangers guarding the wilds', hidden: false });
 
     const search = await request(server).get(`/api/v1/campaigns/${campaignId}/search?q=Emerald`).set(dm);
     expect(search.status).toBe(200);
     expect(search.body.results.some((r: { type: string; title: string }) => r.type === 'faction' && r.title === 'The Emerald Enclave')).toBe(true);
 
     const mentions = await request(server).get(`/api/v1/campaigns/${campaignId}/mentions`).set(dm);
-    expect(mentions.body.some((m: { type: string; name: string }) => m.type === 'faction' && m.name === 'The Emerald Enclave')).toBe(true);
+    expect(mentions.body.targets.some((m: { type: string; name: string }) => m.type === 'faction' && m.name === 'The Emerald Enclave')).toBe(true);
   });
 });

@@ -17,16 +17,7 @@ import { RevisionsService } from '../revisions/revisions.service';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { SchedulingService } from './scheduling.service';
-import { SessionMentionsService, normalizeMentionText } from './session-mentions.service';
-
-/**
- * SQL `substr` cap for the list-shape `recapExcerpt` column (issue #2218 review).
- * Must exceed the final ~200-char display excerpt by enough margin that a mention
- * token never straddles the cut — a stored token is always the short, fixed
- * `[mention](/.cf/<type>/<id>)` form, so a 400-char margin is generous (the longest
- * possible token, with a many-digit id, is well under 40 chars).
- */
-const EXCERPT_SQL_BUFFER = 600;
+import { stripMentionLinksToPlainLabel } from './session-mentions.service';
 
 type SessionCreateInput = z.infer<typeof SessionCreate>;
 type SessionUpdateInput = z.infer<typeof SessionUpdate>;
@@ -176,7 +167,6 @@ export class SessionsService {
     private readonly notifications: NotificationsService,
     private readonly revisions: RevisionsService,
     private readonly scheduling: SchedulingService,
-    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   /**
@@ -194,13 +184,13 @@ export class SessionsService {
         number: sessions.number,
         title: sessions.title,
         playedAt: sessions.playedAt,
-        // EXCERPT_SQL_BUFFER comfortably covers any mention token straddling the final
-        // ~200-char excerpt boundary (issue #2218 review): a stored token is always the
-        // short, fixed `[mention](/.cf/<type>/<id>)` form (normalizeMentionText), so this
-        // margin cannot be exhausted by an authored name the way the pre-review design's
-        // real-name labels could. Resolution MUST run before excerpt() truncates further,
-        // on this buffer, not after — truncate-then-resolve can land mid-token.
-        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, ${EXCERPT_SQL_BUFFER})`,
+        // substr caps what SQLite reads/returns; excerpt() then flattens+trims to ~200
+        // chars. stripMentionLinksToPlainLabel runs between the two (issue #2218 review
+        // item 6) so a typed link's markdown syntax doesn't land raw/cut-off mid-token
+        // in a plain-text excerpt — it's a cosmetic step, not a secrecy one: the label
+        // is exactly what the author wrote, same as anything else in a party-visible
+        // recap.
+        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, 400)`,
         dmSecret: sessions.dmSecret,
         scheduledSessionId: sessions.scheduledSessionId,
         createdAt: sessions.createdAt,
@@ -212,23 +202,13 @@ export class SessionsService {
       .$dynamic();
     q = applyPage(q, page);
     const rows = await q;
-    // Resolve BEFORE excerpt() truncates — see the recapExcerpt comment above — and
-    // before the dmSecret redaction that must be the literal last step of this method
-    // (issue #2218 review: the reflective dmsecret-redaction-coverage guard only trusts
-    // a return built from redactSecret(...)/redactSecrets(...) as its outermost call).
-    const resolved = await this.sessionMentions.resolveMentionTexts(
-      campaignId,
-      role,
-      rows.map((r) => r.recapExcerpt ?? ''),
-      'plain',
-    );
-    const items: SessionListItem[] = rows.map((r, i) => ({
+    const items: SessionListItem[] = rows.map((r) => ({
       id: r.id,
       campaignId: r.campaignId,
       number: r.number,
       title: r.title,
       playedAt: r.playedAt,
-      recapExcerpt: excerpt(resolved[i]),
+      recapExcerpt: excerpt(stripMentionLinksToPlainLabel(r.recapExcerpt ?? '')),
       dmSecret: r.dmSecret,
       scheduledSessionId: r.scheduledSessionId,
       createdAt: r.createdAt,
@@ -259,7 +239,7 @@ export class SessionsService {
         number: sessions.number,
         title: sessions.title,
         playedAt: sessions.playedAt,
-        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, ${EXCERPT_SQL_BUFFER})`,
+        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, 400)`,
         dmSecret: sessions.dmSecret,
         scheduledSessionId: sessions.scheduledSessionId,
         createdAt: sessions.createdAt,
@@ -271,20 +251,14 @@ export class SessionsService {
       .$dynamic();
     q = applyPage(q, { limit, offset });
     const rows = await q;
-    // Resolve before excerpt()/redactSecrets — see listForCampaign's comment above.
-    const resolved = await this.sessionMentions.resolveMentionTexts(
-      campaignId,
-      role,
-      rows.map((r) => r.recapExcerpt ?? ''),
-      'plain',
-    );
-    const items: SessionListItem[] = rows.map((r, i) => ({
+    // stripMentionLinksToPlainLabel before excerpt() — see listForCampaign's comment.
+    const items: SessionListItem[] = rows.map((r) => ({
       id: r.id,
       campaignId: r.campaignId,
       number: r.number,
       title: r.title,
       playedAt: r.playedAt,
-      recapExcerpt: excerpt(resolved[i]),
+      recapExcerpt: excerpt(stripMentionLinksToPlainLabel(r.recapExcerpt ?? '')),
       dmSecret: r.dmSecret,
       scheduledSessionId: r.scheduledSessionId,
       createdAt: r.createdAt,
@@ -314,12 +288,7 @@ export class SessionsService {
       .$dynamic();
     q = applyPage(q, page);
     const rows = await q;
-    // Resolve before redactSecrets — see listForCampaign's comment above. 'markdown'
-    // format: this feeds the MCP recap-reading surface, which expects the normal
-    // typed-link rendering, not bare plain text.
-    const recaps = await this.sessionMentions.resolveMentionTexts(campaignId, role, rows.map((r) => r.recap), 'markdown');
-    const items = rows.map((row, i) => ({ ...toDomain(row), recap: recaps[i] }));
-    return redactSecrets(items, role);
+    return redactSecrets(rows.map(toDomain), role);
   }
 
   /**
@@ -346,21 +315,7 @@ export class SessionsService {
       .where(and(eq(sessions.campaignId, campaignId), notDeleted(sessions.deletedAt)))
       .orderBy(desc(sessions.number));
 
-    // Resolve hidden-entity mentions BEFORE matching (not just before returning) — a
-    // player's search must not even confirm a hidden NPC/quest/location/faction's
-    // name exists by surfacing an otherwise-invisible hit against it (issue #2218) —
-    // and before redactSecrets, which must be this method's literal last transform
-    // (see listForCampaign's comment above). 'plain': a search snippet is plain text.
-    const recapsResolved = await this.sessionMentions.resolveMentionTexts(campaignId, role, rows.map((r) => r.recap), 'plain');
-    const items = rows.map((r, i) => ({
-      id: r.id,
-      campaignId: r.campaignId,
-      number: r.number,
-      title: r.title,
-      recap: recapsResolved[i],
-      dmSecret: r.dmSecret,
-    }));
-    const redacted = redactSecrets(items, role);
+    const redacted = redactSecrets(rows, role);
 
     return redacted
       .filter((s) => {
@@ -388,23 +343,7 @@ export class SessionsService {
 
   async getOrThrow(id: number, role: Role): Promise<Session> {
     const row = await this.getRowOrThrow(id);
-    // Resolve before redactSecret — see listForCampaign's comment above. 'markdown':
-    // this feeds the recap editor/renderer, which expects a normal typed link.
-    const [recap] = await this.sessionMentions.resolveMentionTexts(row.campaignId, role, [row.recap], 'markdown');
-    return redactSecret({ ...toDomain(row), recap }, role);
-  }
-
-  /**
-   * A `recap_posted` notification fans out to every campaign member at once —
-   * there is no per-recipient body (issue #2218 review item 3). Resolving at the
-   * most restrictive non-DM visibility ('player', identical to 'viewer' for every
-   * hidden-ness check this service applies) keeps the single shared body safe for
-   * every recipient, DM included — the DM already sees the real text on the
-   * session page itself.
-   */
-  private async plainRecapForEveryRecipient(campaignId: number, recap: string): Promise<string> {
-    const [resolved] = await this.sessionMentions.resolveMentionTexts(campaignId, 'player', [recap], 'plain');
-    return resolved;
+    return redactSecret(toDomain(row), role);
   }
 
   /**
@@ -475,9 +414,7 @@ export class SessionsService {
 
   async create(campaignId: number, input: SessionCreateInput, user: RequestUser, role: Role): Promise<Session> {
     const ts = nowIso();
-    // Issue #2218 review item 1: store no names — every typed `@`-mention is
-    // normalized to its fixed neutral marker before the row is ever written.
-    const recap = normalizeMentionText(input.recap ?? '');
+    const recap = input.recap ?? '';
     const requestedScheduledSessionId = input.scheduledSessionId ?? null;
 
     // Number assignment and the insert happen in one synchronous better-sqlite3
@@ -612,7 +549,7 @@ export class SessionsService {
       await this.notifications.notifyCampaign(campaignId, user, {
         type: 'recap_posted',
         title: `Recap posted for ${this.sessionLabel(row)}`,
-        body: excerpt(await this.plainRecapForEveryRecipient(campaignId, row.recap)),
+        body: excerpt(stripMentionLinksToPlainLabel(row.recap)),
         entityType: 'session',
         entityId: row.id,
         actorName: user.name,
@@ -637,10 +574,6 @@ export class SessionsService {
     role: Role,
     opts?: { expectedUpdatedAt?: string },
   ): Promise<Session> {
-    // Issue #2218 review item 1: store no names — normalize BEFORE anything below
-    // reads `input.recap` (the stale-write guard, the revision snapshot, and the
-    // patch itself all must see the already-normalized text).
-    if (input.recap !== undefined) input = { ...input, recap: normalizeMentionText(input.recap) };
     const existing = await this.getRowOrThrow(id);
     // Optimistic concurrency (#157): 409 if the caller's expectedUpdatedAt is stale,
     // BEFORE any write or revision snapshot, so a losing writer never clobbers.
@@ -758,7 +691,7 @@ export class SessionsService {
       await this.notifications.notifyCampaign(existing.campaignId, user, {
         type: 'recap_posted',
         title: `Recap posted for ${this.sessionLabel(row)}`,
-        body: excerpt(await this.plainRecapForEveryRecipient(existing.campaignId, row.recap)),
+        body: excerpt(stripMentionLinksToPlainLabel(row.recap)),
         entityType: 'session',
         entityId: id,
         actorName: user.name,

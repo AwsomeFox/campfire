@@ -63,7 +63,6 @@ describe('SearchService unit coverage tests', () => {
       emptyMock as any,
       emptyMock as any,
       emptyMock as any,
-      emptyMock as any,
     );
 
     const [camp] = await db

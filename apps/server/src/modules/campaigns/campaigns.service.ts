@@ -144,6 +144,25 @@ function safeImportedCompendiumRef(value: unknown): string | null {
   return parsed.success ? JSON.stringify(parsed.data) : null;
 }
 
+/**
+ * Issue #2218 review item 5: a `session` revision's snapshot JSON (`{ recap }`)
+ * keeps its SOURCE campaign's @-mention ids, same as the live session row —
+ * remap or drop them through the destination campaign's fresh-id maps before
+ * the copied revision is written. A no-op (and the original string, untouched)
+ * for every other entity type's snapshot shape.
+ */
+function remapSessionRevisionSnapshot(
+  entityType: string,
+  snapshotJson: string,
+  mentionIdMaps: Partial<Record<string, Map<number, number>>>,
+  sessionMentions: SessionMentionsService,
+): string {
+  if (entityType !== 'session') return snapshotJson;
+  const snapshot = fromJsonText<Record<string, string>>(snapshotJson, {});
+  if (typeof snapshot.recap !== 'string') return snapshotJson;
+  return JSON.stringify({ ...snapshot, recap: sessionMentions.remapOrDropMentionLinks(snapshot.recap, mentionIdMaps) });
+}
+
 /** Generous cap on an uploaded import archive: several full-size (8MB) maps + text. */
 const MAX_IMPORT_ARCHIVE_BYTES = 128 * 1024 * 1024;
 
@@ -2560,15 +2579,15 @@ export class CampaignsService {
         timelineEventMap.set(ev.id, row.id);
       }
 
-      // Issue #2218 review item 5: a cloned session's recap keeps its SOURCE
-      // campaign's @-mention ids, which won't resolve against the fresh clone's
-      // rows — resolveMentionTexts already fails that closed to the placeholder
-      // for every role, so this is a safe no-op if any map below were somehow
-      // incomplete, but it would needlessly lose every mention and backlink.
-      // Rewrite each token's id through the SAME maps built above, now that
-      // every entity type a mention can target (including arcs/beats/timeline,
-      // finished just above) has one. Guarded by `!template` because sessions —
-      // and therefore sessionMap/sessionRows — only exist on a full clone.
+      // Issue #2218 review item 5: a cloned session's recap/dmSecret keep their
+      // SOURCE campaign's @-mention ids, which on a fresh server could silently
+      // collide with an unrelated entity (ids restart at 1, so a token for an
+      // entity that wasn't copied — e.g. it was trashed before the clone — could
+      // coincidentally match a different, real one). remapOrDropMentionLinks
+      // rewrites a token's id through the matching map, or drops the link
+      // entirely (keeping the label as plain words) when the type has no map or
+      // the id has no entry. Guarded by `!template` because sessions — and
+      // therefore sessionMap/sessionRows — only exist on a full clone.
       if (!template) {
         const mentionIdMaps: Partial<Record<string, Map<number, number>>> = {
           npc: npcMap,
@@ -2584,9 +2603,10 @@ export class CampaignsService {
         for (const s of sessionRows) {
           const newSessionId = sessionMap.get(s.id);
           if (newSessionId == null) continue;
-          const remapped = this.sessionMentions.remapMentionText(s.recap, mentionIdMaps);
-          if (remapped !== s.recap) {
-            tx.update(sessions).set({ recap: remapped }).where(eq(sessions.id, newSessionId)).run();
+          const recap = this.sessionMentions.remapOrDropMentionLinks(s.recap, mentionIdMaps);
+          const dmSecret = this.sessionMentions.remapOrDropMentionLinks(s.dmSecret, mentionIdMaps);
+          if (recap !== s.recap || dmSecret !== s.dmSecret) {
+            tx.update(sessions).set({ recap, dmSecret }).where(eq(sessions.id, newSessionId)).run();
           }
         }
       }
@@ -2646,6 +2666,20 @@ export class CampaignsService {
           }
           return revisionEntityMaps[entityType]?.get(sourceEntityId);
         };
+        // Issue #2218 review item 5: a cloned session revision snapshot keeps its
+        // SOURCE campaign's @-mention ids in `recap`, for the same reason the live
+        // session row above needs remapping — see that block's comment.
+        const revisionMentionIdMaps: Partial<Record<string, Map<number, number>>> = {
+          npc: npcMap,
+          quest: questMap,
+          faction: factionMap,
+          location: locMap,
+          character: charMap,
+          session: sessionMap,
+          timeline: timelineEventMap,
+          arc: arcMap,
+          beat: beatMap,
+        };
         for (const rev of revisionRows) {
           const entityId = resolveRevisionEntityId(rev.entityType, rev.entityId);
           if (entityId == null) continue;
@@ -2655,7 +2689,7 @@ export class CampaignsService {
               campaignId: cloneId,
               entityType: rev.entityType,
               entityId,
-              snapshot: rev.snapshot,
+              snapshot: remapSessionRevisionSnapshot(rev.entityType, rev.snapshot, revisionMentionIdMaps, this.sessionMentions),
               authorUserId: rev.authorUserId,
               authorName: rev.authorName,
               authorImported: rev.authorImported,
@@ -3821,6 +3855,21 @@ export class CampaignsService {
       const revisionSource = (value: unknown): 'human' | 'ai' | 'tool' =>
         typeof value === 'string' && revisionSourceKinds.has(value) ? (value as 'human' | 'ai' | 'tool') : 'human';
       const revisionIdMap = new Map<number, number>();
+      // Issue #2218 review item 5: a `session` revision snapshot's `recap` keeps its
+      // SOURCE export's @-mention ids too — remap or drop them the same way the live
+      // session row below does. timeline/beat maps aren't built yet at this point in
+      // import (they're populated further down, after this loop) — an old revision
+      // mentioning one of those simply degrades to plain words, the documented safe
+      // fallback for any type with no map, rather than failing to import at all.
+      const revisionMentionIdMaps: Partial<Record<string, Map<number, number>>> = {
+        npc: npcMap,
+        quest: questMap,
+        faction: factionMap,
+        location: locMap,
+        character: charMap,
+        session: sessionMap,
+        arc: arcMap,
+      };
       // Two passes so restoredFromRevisionId can point at a sibling imported later.
       for (const rev of revisionRows) {
         const srcId = intOrNull(rev.id);
@@ -3835,6 +3884,9 @@ export class CampaignsService {
         const snapshotText: Record<string, string> = {};
         for (const [key, value] of Object.entries(snapshot)) {
           if (typeof value === 'string') snapshotText[key] = value;
+        }
+        if (entityType === 'session' && typeof snapshotText.recap === 'string') {
+          snapshotText.recap = this.sessionMentions.remapOrDropMentionLinks(snapshotText.recap, revisionMentionIdMaps);
         }
         const [row] = tx
           .insert(entityRevisions)
@@ -3946,9 +3998,9 @@ export class CampaignsService {
       }
 
       // Issue #2218 review item 5 — see clone()'s identical comment above: an
-      // imported session's recap keeps its SOURCE export's @-mention ids, which
-      // must be rewritten through the same fresh-id maps every other imported
-      // cross-reference above already uses.
+      // imported session's recap/dmSecret keep their SOURCE export's @-mention
+      // ids, which must be rewritten through the same fresh-id maps every other
+      // imported cross-reference above already uses.
       {
         const mentionIdMaps: Partial<Record<string, Map<number, number>>> = {
           npc: npcMap,
@@ -3965,9 +4017,10 @@ export class CampaignsService {
           const srcId = intOrNull(s.id);
           const newSessionId = srcId != null ? sessionMap.get(srcId) : undefined;
           if (newSessionId == null) continue;
-          const remapped = this.sessionMentions.remapMentionText(str(s.recap), mentionIdMaps);
-          if (remapped !== str(s.recap)) {
-            tx.update(sessions).set({ recap: remapped }).where(eq(sessions.id, newSessionId)).run();
+          const recap = this.sessionMentions.remapOrDropMentionLinks(str(s.recap), mentionIdMaps);
+          const dmSecret = this.sessionMentions.remapOrDropMentionLinks(str(s.dmSecret), mentionIdMaps);
+          if (recap !== str(s.recap) || dmSecret !== str(s.dmSecret)) {
+            tx.update(sessions).set({ recap, dmSecret }).where(eq(sessions.id, newSessionId)).run();
           }
         }
       }

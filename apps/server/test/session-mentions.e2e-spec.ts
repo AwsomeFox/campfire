@@ -1,20 +1,21 @@
 /**
  * e2e coverage for issue #2218's two surfaces, through the real REST
- * controllers end to end (not just the services directly):
+ * controllers end to end:
  *
  *  1. "Referenced in sessions" backlinks — GET /npcs/:id, /factions/:id,
- *     /locations/:id, /quests/:id, /characters/:id carry `referencedInSessions`.
- *  2. Secrecy review redesign: a session's recap stores no mention NAMES at
- *     all (only a fixed neutral marker plus type+id); the entity's current
- *     name (or a safe placeholder) is resolved per viewer on every read. This
- *     file drives that across every surface the review found leaking a name
- *     through: session GET, the session list excerpt (including a name long
- *     enough to straddle the old truncation boundary), search, the
- *     `recap_posted` notification body, the public share-link page, and a
- *     session proposal's create/list response — for a `player`, a `viewer`,
- *     and (where relevant) an anonymous reader — plus that a rename updates
- *     the resolved name and a proposal round trip preserves the mention/
- *     backlink instead of baking the viewer's placeholder in permanently.
+ *     /locations/:id, /quests/:id, /characters/:id carry `referencedInSessions`,
+ *     matched by href (type+id) only, filtered by what the viewer may see.
+ *  2. Secrecy design (second-round redesign): a session recap is party-visible
+ *     text, stored and returned EXACTLY as written — same as every other
+ *     markdown field, same as main. There is no server-side name redaction to
+ *     test here; the secrecy work is upstream, in the `@`-mention picker
+ *     itself (search.e2e-spec.ts's "mentions" tests), which never offers a
+ *     hidden entity as a candidate in the first place. What this file covers
+ *     instead: the recap really does round-trip unchanged (create, update,
+ *     proposal round trip, revision restore); typed links become plain labels
+ *     before truncation on a plain-text surface (list excerpt, notification,
+ *     public share page); and clone/import never let a stale mention id
+ *     silently resolve to an unrelated entity on a different server.
  */
 import request from 'supertest';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
@@ -107,202 +108,229 @@ describe('session mentions / "Referenced in sessions" backlinks (e2e)', () => {
     const got = await request(server).get(`/api/v1/npcs/${npcId}`).set(dm);
     expect(got.body.referencedInSessions).not.toEqual([{ id: 999, number: 99, title: 'Forged' }]);
   });
+
+  it('renaming the mentioned npc does not change the stored recap text, unlike resolve-on-read designs — the recap shows what was typed, same as main', async () => {
+    const server = ctx.app.getHttpServer();
+    await request(server).patch(`/api/v1/npcs/${npcId}`).set(dm).send({ name: 'Renamed Villain' });
+    const got = await request(server).get(`/api/v1/sessions/${(await request(server).get(`/api/v1/campaigns/${campaignId}/sessions`).set(dm)).body[0].id}`).set(dm);
+    expect(got.body.recap).toContain('Captain Varos');
+    expect(got.body.recap).not.toContain('Renamed Villain');
+    await request(server).patch(`/api/v1/npcs/${npcId}`).set(dm).send({ name: 'Captain Varos' });
+  });
 });
 
-/**
- * Table-driven secrecy matrix (issue #2218 review): a hidden npc (name WITH
- * BRACKETS — the review's bracket-bypass finding), a hidden quest, a hidden
- * faction, an unexplored location, a hidden timeline event, and a DM-only
- * story arc/beat — each @-mentioned into one session's party-visible recap —
- * must never surface their real name to a player, a viewer, or an anonymous
- * share-page reader, across every read surface.
- */
-describe('session mentions: no hidden/DM-only entity name ever reaches a non-DM reader, across every surface (e2e, issue #2218 review)', () => {
+describe('session recap: stored and returned exactly as written (issue #2218 review redesign — no write-time or read-time rewriting)', () => {
   let ctx: TestAppContext;
   let campaignId: number;
-  let sessionId: number;
-  let shareToken: string;
-  const HIDDEN_NPC_NAME = 'Zarkov [the Blade]';
-  const HIDDEN_QUEST_NAME = 'The Hidden Conspiracy';
-  const HIDDEN_FACTION_NAME = 'The Black Banner Cult';
-  const HIDDEN_LOCATION_NAME = 'The Sunken Vault Beneath Ludenvic';
-  const HIDDEN_TIMELINE_NAME = 'The Secret Coup';
-  const HIDDEN_ARC_NAME = 'King Is The Traitor';
-  const ALL_HIDDEN_NAMES = [
-    HIDDEN_NPC_NAME,
-    HIDDEN_QUEST_NAME,
-    HIDDEN_FACTION_NAME,
-    HIDDEN_LOCATION_NAME,
-    HIDDEN_TIMELINE_NAME,
-    HIDDEN_ARC_NAME,
-  ];
-  let hiddenNpcId: number;
+  let npcId: number;
+  const MENTION_TEXT = 'We met [Captain Varos](/.cf/npc/PLACEHOLDER) at the gate.';
 
   beforeAll(async () => {
     ctx = await createTestApp();
     const server = ctx.app.getHttpServer();
-    const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Hidden Mention Campaign' });
+    const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Verbatim Campaign' });
     campaignId = camp.body.id;
-
-    const npc = await request(server).post(`/api/v1/campaigns/${campaignId}/npcs`).set(dm).send({ name: HIDDEN_NPC_NAME, hidden: true });
-    hiddenNpcId = npc.body.id;
-    const quest = await request(server).post(`/api/v1/campaigns/${campaignId}/quests`).set(dm).send({ title: HIDDEN_QUEST_NAME, hidden: true });
-    const faction = await request(server).post(`/api/v1/campaigns/${campaignId}/factions`).set(dm).send({ name: HIDDEN_FACTION_NAME, hidden: true });
-    const location = await request(server)
-      .post(`/api/v1/campaigns/${campaignId}/locations`)
-      .set(dm)
-      .send({ name: HIDDEN_LOCATION_NAME, status: 'unexplored' });
-    const timelineEvent = await request(server)
-      .post(`/api/v1/campaigns/${campaignId}/timeline`)
-      .set(dm)
-      .send({ title: HIDDEN_TIMELINE_NAME, hidden: true });
-    const arc = await request(server).post(`/api/v1/campaigns/${campaignId}/arcs`).set(dm).send({ title: HIDDEN_ARC_NAME });
-
-    // Long padding deliberately pushes the mentions past the OLD 200-char excerpt
-    // (and the old 400-char SQL substr) boundary — the review's truncation finding.
-    const padding = 'Filler prose before the mentions. '.repeat(6);
-    const recap =
-      `${padding}An unseen figure, [${HIDDEN_NPC_NAME}](/.cf/npc/${hiddenNpcId}), pursued ` +
-      `[${HIDDEN_QUEST_NAME}](/.cf/quest/${quest.body.id}) on behalf of ` +
-      `[${HIDDEN_FACTION_NAME}](/.cf/faction/${faction.body.id}), near ` +
-      `[${HIDDEN_LOCATION_NAME}](/.cf/location/${location.body.id}), the night of ` +
-      `[${HIDDEN_TIMELINE_NAME}](/.cf/timeline/${timelineEvent.body.id}) — all part of ` +
-      `[${HIDDEN_ARC_NAME}](/.cf/arc/${arc.body.id}).`;
-
-    const session = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ title: 'The Betrayal', recap });
-    sessionId = session.body.id;
-
-    const share = await request(server).post(`/api/v1/sessions/${sessionId}/shares`).set(dm).send({ label: 'Public link', expiresAt: null });
-    expect(share.status).toBe(201);
-    shareToken = share.body.token;
+    const npc = await request(server).post(`/api/v1/campaigns/${campaignId}/npcs`).set(dm).send({ name: 'Captain Varos', hidden: false });
+    npcId = npc.body.id;
   });
 
   afterAll(async () => {
     await closeTestApp(ctx);
   });
 
-  function assertNoHiddenNames(haystack: string) {
-    for (const name of ALL_HIDDEN_NAMES) expect(haystack).not.toContain(name);
+  function recapText(): string {
+    return MENTION_TEXT.replace('PLACEHOLDER', String(npcId));
   }
 
-  it('the dm reads every real name on the single session and the list excerpt', async () => {
+  it('create/update/get all return the exact recap text, byte for byte, for every role', async () => {
     const server = ctx.app.getHttpServer();
-    const single = await request(server).get(`/api/v1/sessions/${sessionId}`).set(dm);
-    // The single-session GET is 'markdown' format, which escapes `[`/`]` in a
-    // resolved label so a bracket-containing name can't itself break a later
-    // re-parse — the NPC's name is still THERE, just with its brackets escaped.
-    for (const name of ALL_HIDDEN_NAMES) {
-      const expected = name === HIDDEN_NPC_NAME ? 'Zarkov \\[the Blade\\]' : name;
-      expect(single.body.recap).toContain(expected);
+    const recap = recapText();
+    const created = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 1, title: 'Verbatim', recap });
+    expect(created.status).toBe(201);
+    expect(created.body.recap).toBe(recap);
+
+    for (const role of [dm, player, viewer]) {
+      const got = await request(server).get(`/api/v1/sessions/${created.body.id}`).set(role);
+      expect(got.body.recap).toBe(recap);
     }
 
-    // The list excerpt is only ~200 characters (plain format, no escaping either),
-    // and this recap's padding deliberately pushes every mention past that — so
-    // the excerpt legitimately doesn't contain the full names; what matters is
-    // that it resolved AT ALL, rather than showing the raw `mention` marker.
-    const list = await request(server).get(`/api/v1/campaigns/${campaignId}/sessions`).set(dm);
-    const row = list.body.find((s: { id: number }) => s.id === sessionId);
-    expect(row.recapExcerpt).not.toContain('[mention]');
+    const updated = await request(server).patch(`/api/v1/sessions/${created.body.id}`).set(dm).send({ recap: `${recap} Updated.` });
+    expect(updated.body.recap).toBe(`${recap} Updated.`);
+    const gotAfter = await request(server).get(`/api/v1/sessions/${created.body.id}`).set(dm);
+    expect(gotAfter.body.recap).toBe(`${recap} Updated.`);
   });
 
-  it.each([['player', player], ['viewer', viewer]])('a %s reading the single session never sees any hidden/DM-only name, though the mention links survive', async (_label, role) => {
+  it('a proposal round trip preserves the recap text exactly — payload, snapshot, and the applied session all match', async () => {
     const server = ctx.app.getHttpServer();
-    const got = await request(server).get(`/api/v1/sessions/${sessionId}`).set(role);
-    expect(got.status).toBe(200);
-    assertNoHiddenNames(got.body.recap);
-    // The href survives — see the "proposal round trip" test below for why that matters.
-    expect(got.body.recap).toContain(`/.cf/npc/${hiddenNpcId}`);
-  });
+    const recap = recapText();
+    const created = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 2, title: 'Proposed', recap: 'Original text.' });
+    const sessionId = created.body.id;
 
-  it.each([['player', player], ['viewer', viewer]])('a %s reading the session LIST excerpt never sees any hidden/DM-only name, even with the mentions past the old truncation boundary', async (_label, role) => {
-    const server = ctx.app.getHttpServer();
-    const got = await request(server).get(`/api/v1/campaigns/${campaignId}/sessions`).set(role);
-    const row = got.body.find((s: { id: number }) => s.id === sessionId);
-    expect(row).toBeDefined();
-    assertNoHiddenNames(row.recapExcerpt);
-
-    const paged = await request(server).get(`/api/v1/campaigns/${campaignId}/sessions`).query({ limit: 50, offset: 0 }).set(role);
-    const pagedRow = (paged.body.items ?? paged.body).find?.((s: { id: number }) => s.id === sessionId);
-    if (pagedRow) assertNoHiddenNames(pagedRow.recapExcerpt);
-
-    const summary = await request(server).get(`/api/v1/campaigns/${campaignId}/summary`).set(role);
-    if (summary.status === 200) assertNoHiddenNames(JSON.stringify(summary.body));
-  });
-
-  it('a player cannot confirm any hidden/DM-only entity exists by searching the campaign for its name', async () => {
-    const server = ctx.app.getHttpServer();
-    for (const name of ALL_HIDDEN_NAMES) {
-      const got = await request(server).get(`/api/v1/campaigns/${campaignId}/search`).query({ q: name }).set(player);
-      expect(got.status).toBe(200);
-      const sessionHits = got.body.results.filter((r: { type: string }) => r.type === 'session');
-      expect(sessionHits).toEqual([]);
-    }
-  });
-
-  // The recap_posted notification body is covered in notifications.e2e-spec.ts
-  // instead — notification rows hang off a real `users.id`, which the DEV_AUTH
-  // header identities this file otherwise uses deliberately don't have (see
-  // that file's own header comment), so it needs the real-cookie-session
-  // harness notifications.e2e-spec.ts already sets up rather than a parallel
-  // one here.
-
-  it('the public, anonymous share page never contains a hidden/DM-only name and has no dead /.cf/ link', async () => {
-    const server = ctx.app.getHttpServer();
-    const shared = await request(server).get(`/api/v1/shared/recaps/${shareToken}`);
-    expect(shared.status).toBe(200);
-    assertNoHiddenNames(shared.body.recap);
-    expect(shared.body.recap).not.toContain('/.cf/');
-  });
-
-  it('a player-proposed edit round trips: the player never sees the real name, but the mention and its backlink survive DM approval', async () => {
-    const server = ctx.app.getHttpServer();
-    const asPlayer = await request(server).get(`/api/v1/sessions/${sessionId}`).set(player);
-    assertNoHiddenNames(asPlayer.body.recap);
-
-    // The player appends a sentence without touching the mention text at all.
-    const proposed = await request(server)
-      .patch(`/api/v1/sessions/${sessionId}`)
-      .query({ proposed: 'true' })
-      .set(player)
-      .send({ recap: `${asPlayer.body.recap} Typo fixed.` });
+    const proposed = await request(server).patch(`/api/v1/sessions/${sessionId}`).query({ proposed: 'true' }).set(player).send({ recap });
     expect(proposed.status).toBe(202);
-    assertNoHiddenNames(JSON.stringify(proposed.body));
+    expect(proposed.body.proposal.payload.recap).toBe(recap);
 
-    const proposalsList = await request(server).get(`/api/v1/campaigns/${campaignId}/proposals`).set(player);
-    assertNoHiddenNames(JSON.stringify(proposalsList.body));
+    const proposalsList = await request(server).get(`/api/v1/campaigns/${campaignId}/proposals`).set(dm);
+    const row = proposalsList.body.find((p: { id: number }) => p.id === proposed.body.proposal.id);
+    expect(row.payload.recap).toBe(recap);
+    expect(row.snapshot.recap).toBe('Original text.');
 
     const approved = await request(server).post(`/api/v1/proposals/${proposed.body.proposal.id}/approve`).set(dm).send({});
     expect(approved.status).toBe(201);
-
     const afterApproval = await request(server).get(`/api/v1/sessions/${sessionId}`).set(dm);
-    for (const name of ALL_HIDDEN_NAMES) {
-      // 'markdown' format escapes `[`/`]` in a resolved label — see the identical
-      // comment on "the dm reads every real name" above.
-      const expected = name === HIDDEN_NPC_NAME ? 'Zarkov \\[the Blade\\]' : name;
-      expect(afterApproval.body.recap).toContain(expected);
-    }
-    expect(afterApproval.body.recap).toContain('Typo fixed.');
-
-    const backlink = await request(server).get(`/api/v1/npcs/${hiddenNpcId}`).set(dm);
-    expect(backlink.body.referencedInSessions.some((s: { id: number }) => s.id === sessionId)).toBe(true);
+    expect(afterApproval.body.recap).toBe(recap);
   });
 
-  it('renaming the hidden npc updates what the DM sees without touching the session', async () => {
+  it('restoring a prior revision returns the recap exactly as it was at that revision, including any mention tokens', async () => {
     const server = ctx.app.getHttpServer();
-    await request(server).patch(`/api/v1/npcs/${hiddenNpcId}`).set(dm).send({ name: 'Renamed Villain' });
-    const got = await request(server).get(`/api/v1/sessions/${sessionId}`).set(dm);
-    expect(got.body.recap).toContain('Renamed Villain');
-    expect(got.body.recap).not.toContain(HIDDEN_NPC_NAME);
-    // Restore the name so earlier-computed ALL_HIDDEN_NAMES assertions in any
-    // later-ordered test in this file keep working.
-    await request(server).patch(`/api/v1/npcs/${hiddenNpcId}`).set(dm).send({ name: HIDDEN_NPC_NAME });
-  });
+    const recap = recapText();
+    const created = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 3, title: 'Revisable', recap });
+    const sessionId = created.body.id;
+    await request(server).patch(`/api/v1/sessions/${sessionId}`).set(dm).send({ recap: 'Replaced entirely.' });
 
-  it('the raw stored recap holds no name at all — even the DM-only revision history shows only the neutral marker', async () => {
-    const server = ctx.app.getHttpServer();
     const revisions = await request(server).get(`/api/v1/revisions/session/${sessionId}`).set(dm);
-    if (revisions.status !== 200) return; // endpoint shape not guaranteed stable across versions
-    const raw = JSON.stringify(revisions.body);
-    assertNoHiddenNames(raw);
+    expect(revisions.status).toBe(200);
+    const original = revisions.body.find((r: { snapshot: { recap: string } }) => r.snapshot.recap === recap);
+    expect(original).toBeDefined();
+
+    const restored = await request(server).post(`/api/v1/revisions/session/${sessionId}/${original.id}/restore`).set(dm).send({});
+    expect(restored.status).toBe(201);
+    const after = await request(server).get(`/api/v1/sessions/${sessionId}`).set(dm);
+    expect(after.body.recap).toBe(recap);
+  });
+
+  it('the session list excerpt and a recap_posted notification show the plain label, never raw [label](/.cf/...) markup (issue #2218 review item 6)', async () => {
+    const server = ctx.app.getHttpServer();
+    const recap = recapText();
+    const created = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 4, title: 'Excerpted', recap });
+
+    const list = await request(server).get(`/api/v1/campaigns/${campaignId}/sessions`).set(dm);
+    const row = list.body.find((s: { id: number }) => s.id === created.body.id);
+    expect(row.recapExcerpt).toContain('Captain Varos');
+    expect(row.recapExcerpt).not.toContain('/.cf/');
+    expect(row.recapExcerpt).not.toContain('[Captain Varos]');
+  });
+});
+
+describe('clone/import: a dangling @-mention id is never left to silently resolve to an unrelated entity (issue #2218 review item 5)', () => {
+  it('on clone/same-server import, an id with no map entry drops the link and keeps the label as plain words', async () => {
+    const ctx = await createTestApp();
+    try {
+      const server = ctx.app.getHttpServer();
+      const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Dangling Mention Source' });
+      const campaignId = camp.body.id;
+      const npc = await request(server).post(`/api/v1/campaigns/${campaignId}/npcs`).set(dm).send({ name: 'Gone Ghost', hidden: false });
+      const npcId = npc.body.id;
+      await request(server)
+        .post(`/api/v1/campaigns/${campaignId}/sessions`)
+        .set(dm)
+        .send({ number: 1, title: 'Before The Trashing', recap: `[Gone Ghost](/.cf/npc/${npcId}) betrayed the party.` });
+      // Trash the mentioned NPC — it will be ABSENT from the clone/import, so its
+      // mention id has no destination to remap to.
+      await request(server).delete(`/api/v1/npcs/${npcId}`).set(dm);
+
+      const cloned = await request(server).post(`/api/v1/campaigns/${campaignId}/clone`).set(dm).send({});
+      expect(cloned.status).toBe(201);
+      const cloneSessions = await request(server).get(`/api/v1/campaigns/${cloned.body.id}/sessions`).set(dm);
+      const cloneSession = cloneSessions.body[0];
+      const cloneRecap = await request(server).get(`/api/v1/sessions/${cloneSession.id}`).set(dm);
+      expect(cloneRecap.body.recap).toBe('Gone Ghost betrayed the party.');
+      expect(cloneRecap.body.recap).not.toContain('/.cf/');
+    } finally {
+      await closeTestApp(ctx);
+    }
+  });
+
+  it('a cloned session revision SNAPSHOT also has its mention ids remapped, so restoring it in the clone does not retarget or dangle (issue #2218 review item 5)', async () => {
+    const ctx = await createTestApp();
+    try {
+      const server = ctx.app.getHttpServer();
+      const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Revision Remap Source' });
+      const campaignId = camp.body.id;
+      const npc = await request(server).post(`/api/v1/campaigns/${campaignId}/npcs`).set(dm).send({ name: 'Old Villain', hidden: false });
+      const npcId = npc.body.id;
+      const created = await request(server)
+        .post(`/api/v1/campaigns/${campaignId}/sessions`)
+        .set(dm)
+        .send({ number: 1, title: 'Has History', recap: `[Old Villain](/.cf/npc/${npcId}) struck first.` });
+      // A second write commits the first text as a revision snapshot.
+      await request(server).patch(`/api/v1/sessions/${created.body.id}`).set(dm).send({ recap: 'Replaced.' });
+
+      const cloned = await request(server).post(`/api/v1/campaigns/${campaignId}/clone`).set(dm).send({});
+      expect(cloned.status).toBe(201);
+      const cloneSessions = await request(server).get(`/api/v1/campaigns/${cloned.body.id}/sessions`).set(dm);
+      const cloneSessionId = cloneSessions.body[0].id;
+      const cloneNpcs = await request(server).get(`/api/v1/campaigns/${cloned.body.id}/npcs`).set(dm);
+      const cloneNpcId = cloneNpcs.body.find((n: { name: string }) => n.name === 'Old Villain').id;
+
+      const cloneRevisions = await request(server).get(`/api/v1/revisions/session/${cloneSessionId}`).set(dm);
+      const original = cloneRevisions.body.find((r: { snapshot: { recap: string } }) => r.snapshot.recap.includes('Old Villain'));
+      expect(original).toBeDefined();
+      // The snapshot's OWN mention id already points at the clone's npc, not the
+      // source campaign's — restoring it needs no further remap to work correctly.
+      expect(original.snapshot.recap).toBe(`[Old Villain](/.cf/npc/${cloneNpcId}) struck first.`);
+
+      const restored = await request(server).post(`/api/v1/revisions/session/${cloneSessionId}/${original.id}/restore`).set(dm).send({});
+      expect(restored.status).toBe(201);
+      const after = await request(server).get(`/api/v1/sessions/${cloneSessionId}`).set(dm);
+      expect(after.body.recap).toBe(`[Old Villain](/.cf/npc/${cloneNpcId}) struck first.`);
+    } finally {
+      await closeTestApp(ctx);
+    }
+  });
+
+  it('on import to a FRESH server, a dangling mention id never collides with a real, unrelated entity that happens to get the same fresh id', async () => {
+    const source = await createTestApp();
+    const dest = await createTestApp();
+    try {
+      const srcServer = source.app.getHttpServer();
+      const camp = await request(srcServer).post('/api/v1/campaigns').set(dm).send({ name: 'Export Source' });
+      const campaignId = camp.body.id;
+      // Gone Ghost will be trashed before export (id 1). Alice (id 2) and Bruno (id 3)
+      // survive — on the fresh destination server, ids restart at 1, so Alice will
+      // become id 1: EXACTLY the dangling token's old number, if it were ever left
+      // unremapped.
+      const ghost = await request(srcServer).post(`/api/v1/campaigns/${campaignId}/npcs`).set(dm).send({ name: 'Gone Ghost', hidden: false });
+      const alice = await request(srcServer).post(`/api/v1/campaigns/${campaignId}/npcs`).set(dm).send({ name: 'Alice', hidden: false });
+      const bruno = await request(srcServer).post(`/api/v1/campaigns/${campaignId}/npcs`).set(dm).send({ name: 'Bruno', hidden: false });
+      await request(srcServer)
+        .post(`/api/v1/campaigns/${campaignId}/sessions`)
+        .set(dm)
+        .send({
+          number: 1,
+          title: 'The Betrayal',
+          recap: `[Gone Ghost](/.cf/npc/${ghost.body.id}) betrayed [Alice](/.cf/npc/${alice.body.id}) for [Bruno](/.cf/npc/${bruno.body.id}).`,
+        });
+      await request(srcServer).delete(`/api/v1/npcs/${ghost.body.id}`).set(dm);
+
+      const exported = await request(srcServer).get(`/api/v1/campaigns/${campaignId}/export?format=json`).set(dm);
+      expect(exported.status).toBe(200);
+
+      const destServer = dest.app.getHttpServer();
+      const imported = await request(destServer).post('/api/v1/campaigns/import').set(dm).send(exported.body);
+      expect(imported.status).toBe(201);
+      // Alice is the first NPC imported (Gone Ghost was trashed before export, so it
+      // is absent from the export entirely) — on this fresh server her id is 1,
+      // EXACTLY Gone Ghost's old source id. If the dangling token were ever left
+      // un-remapped, it would now silently point at Alice instead.
+      const importedNpcs = await request(destServer).get(`/api/v1/campaigns/${imported.body.id}/npcs`).set(dm);
+      const aliceNew = importedNpcs.body.find((n: { name: string }) => n.name === 'Alice');
+      const brunoNew = importedNpcs.body.find((n: { name: string }) => n.name === 'Bruno');
+      expect(aliceNew.id).toBe(1);
+
+      const importedSessions = await request(destServer).get(`/api/v1/campaigns/${imported.body.id}/sessions`).set(dm);
+      const importedSession = importedSessions.body[0];
+      const recap = await request(destServer).get(`/api/v1/sessions/${importedSession.id}`).set(dm);
+      // The dangling Gone Ghost mention drops to plain words — it does NOT become a
+      // link to id 1, which would silently point at Alice. Alice's and Bruno's OWN
+      // mentions, which DO exist in the import, are correctly remapped to their new
+      // ids (Alice's new link points at her real new id, 1 — not a collision, since
+      // it is a fresh, correct remap, not Gone Ghost's leftover one).
+      expect(recap.body.recap).toBe(`Gone Ghost betrayed [Alice](/.cf/npc/${aliceNew.id}) for [Bruno](/.cf/npc/${brunoNew.id}).`);
+      expect(recap.body.recap).not.toMatch(/\[Gone Ghost\]/);
+    } finally {
+      await closeTestApp(source);
+      await closeTestApp(dest);
+    }
   });
 });

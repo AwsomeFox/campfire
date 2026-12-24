@@ -23,22 +23,6 @@ import { toDomain as characterToDomain } from '../characters/characters.service'
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
 import { projectProposal, projectProposals } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
-import { normalizeMentionText } from '../sessions/session-mentions.service';
-
-/**
- * Issue #2218 review item 1: a proposed session create/update's `recap` must never
- * carry a real-name mention label either — the player who reads back their OWN
- * pending proposal (over REST or MCP) must see the same neutral marker a live
- * session read would show. Pure/sync; safe to call on every proposal regardless of
- * `entityType` (a no-op unless `payload.recap` is present and a string).
- */
-function normalizeProposalPayload(
-  entityType: ProposableEntityType,
-  payload: Record<string, unknown>,
-): Record<string, unknown> {
-  if (entityType !== 'session' || typeof payload.recap !== 'string') return payload;
-  return { ...payload, recap: normalizeMentionText(payload.recap) };
-}
 
 // The entity types that can be filed as a proposal. Co-DM authoring (issue #313) added
 // `encounter` and `map`: a co-DM draft never writes canon directly, so those two must
@@ -137,7 +121,6 @@ export class ProposalRecordsService {
     // principal's default so a driver-forced proposal badges as an AI author, never the seat's
     // audit-actor id. Real users carry no proposalAttribution, so their path is unchanged.
     const attr = (attribution ?? user.proposalAttribution) as typeof attribution | undefined;
-    payload = normalizeProposalPayload(entityType, payload);
 
     // Capture the target's current state so the DM review UI can show a real
     // before/after diff (issue #3). Creates have no "before"; snapshot stays null.
@@ -251,7 +234,6 @@ export class ProposalRecordsService {
     role: Role,
     attr: ProposalAttribution | undefined,
   ): typeof proposals.$inferSelect {
-    payload = normalizeProposalPayload(entityType, payload);
     const snapshot =
       action !== 'create' && entityId !== null
         ? this.captureAuthorizedSnapshotInDb(db, campaignId, entityType, entityId, role)
@@ -389,10 +371,7 @@ export class ProposalRecordsService {
           .limit(1);
         if (!row) throw new NotFoundException(`Session ${entityId} not found`);
         // Sessions are member-visible; dmSecret is stripped only at proposer projection.
-        // Issue #2218 review item 6: normalize defensively — a row that predates the
-        // write-time normalization (or #739, before any normalization existed) may
-        // still carry a real-name label; the snapshot must never persist one.
-        return { ...sessionToDomain(row), recap: normalizeMentionText(row.recap) };
+        return { ...sessionToDomain(row) };
       }
       case 'character': {
         const [row] = await this.db
@@ -536,8 +515,7 @@ export class ProposalRecordsService {
           .limit(1)
           .get();
         if (!row) throw new NotFoundException(`Session ${entityId} not found`);
-        // Issue #2218 review item 6 — see captureAuthorizedSnapshot's identical comment.
-        return { ...sessionToDomain(row), recap: normalizeMentionText(row.recap) };
+        return { ...sessionToDomain(row) };
       }
       case 'character': {
         const row = db
@@ -739,7 +717,6 @@ export class ProposalRecordsService {
    * concurrently-resolved proposal isn't rewritten.
    */
   async updatePayload(id: number, payload: Record<string, unknown>): Promise<void> {
-    payload = await this.normalizeExistingProposalPayload(id, payload);
     await this.db
       .update(proposals)
       .set({ payload: toJsonText(payload), updatedAt: nowIso() })
@@ -755,30 +732,12 @@ export class ProposalRecordsService {
    * `role` projects the returned proposal for non-DM proposers (#817).
    */
   async revisePayload(id: number, payload: Record<string, unknown>, role: Role): Promise<Proposal | null> {
-    payload = await this.normalizeExistingProposalPayload(id, payload);
     const [row] = await this.db
       .update(proposals)
       .set({ payload: toJsonText(payload), updatedAt: nowIso() })
       .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')))
       .returning();
     return row ? projectProposal(toDomain(row), role) : null;
-  }
-
-  /**
-   * `updatePayload`/`revisePayload` amend an EXISTING proposal's payload and take
-   * no `entityType` parameter, so this looks it up to apply the same issue #2218
-   * review item-1 normalization `create`/`insertProposalRow` apply at creation —
-   * an amended session payload must not reintroduce a real-name mention label
-   * either. A no-op (and no extra query) for every other entity type's shape.
-   */
-  private async normalizeExistingProposalPayload(
-    id: number,
-    payload: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    if (typeof payload.recap !== 'string') return payload;
-    const [row] = await this.db.select({ entityType: proposals.entityType }).from(proposals).where(eq(proposals.id, id)).limit(1);
-    if (!row || row.entityType !== 'session') return payload;
-    return normalizeProposalPayload('session', payload);
   }
 
   /**

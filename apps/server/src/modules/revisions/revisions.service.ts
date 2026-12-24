@@ -26,7 +26,6 @@ import { nextUpdatedAt } from '../../common/stale-write';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { ModerationService, type ModerationTx } from '../moderation/moderation.service';
-import { normalizeMentionText } from '../sessions/session-mentions.service';
 
 /**
  * Prose revision history + optimistic-concurrency guard (issue #157 / #813 / #513).
@@ -963,11 +962,7 @@ export class RevisionsService {
 
     const field = PROSE_FIELD[entityType];
     const snapshot = fromJsonText<Record<string, string>>(revision.snapshot, {});
-    // Issue #2218 review item 1 — a restore writes `recap` directly, bypassing
-    // SessionsService.update's own normalization, so this must normalize too (a
-    // revision snapshot can itself predate write-time normalization). A no-op for
-    // every other entity type's prose field.
-    const restoredProse = entityType === 'session' ? normalizeMentionText(snapshot[field] ?? '') : (snapshot[field] ?? '');
+    const restoredProse = snapshot[field] ?? '';
     const ts = nowIso();
 
     // better-sqlite3 serializes this synchronous callback: tip close, tip open, prose

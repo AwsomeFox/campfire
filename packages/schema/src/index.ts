@@ -14810,7 +14810,10 @@ export type SearchResponse = z.infer<typeof SearchResponse>;
 // that the Markdown renderer may auto-link by name). Notes/inventory items/
 // comments are excluded — a comment has no name to match, and notes/items are
 // not narrative link targets. Timeline events and (DM-only) story arcs/beats are
-// named narrative entities and ARE linkable (issue #265).
+// named narrative entities and ARE linkable by hand-typed `/.cf/<type>/<id>` text
+// (issue #265) — but never offered as a PICKER suggestion (issue #2218 review):
+// a recap is party-visible text shown exactly as written, so the picker must
+// never be able to insert a mention of something a player can't already see.
 export const MentionTargetType = z.enum(['quest', 'npc', 'location', 'character', 'session', 'faction', 'timeline', 'arc', 'beat']);
 export type MentionTargetType = z.infer<typeof MentionTargetType>;
 
@@ -14818,13 +14821,22 @@ export const MentionTarget = z.object({
   type: MentionTargetType,
   id: Id,
   name: z.string(), // quest/session title, or entity name — what to match & display
-  // True when this target is hidden/unexplored/DM-only-by-nature (arc, beat) — purely
-  // a DM-facing hint in the picker UI that the name won't resolve for anyone else
-  // (issue #2218 review); never present in a non-DM caller's own list, since those
-  // entities are excluded from it entirely rather than flagged.
-  hidden: z.boolean().optional(),
 });
 export type MentionTarget = z.infer<typeof MentionTarget>;
+
+// GET /campaigns/:id/mentions (issue #2218 review redesign). `targets` is the
+// SAME player-visible set regardless of caller role — a hidden npc/quest/
+// faction/timeline event, an unexplored location, or a story arc/beat is never
+// included, even for the DM, so the picker can never put a secret into a
+// party-visible recap. `hiddenNames` is a DM-only hint for the picker's "not
+// offered here" message: bare names only (no id, no type — nothing a non-DM
+// could use to tell which entity it is), and omitted entirely for any other
+// role, so a non-DM caller receives no hint that it exists at all.
+export const MentionsResponse = z.object({
+  targets: z.array(MentionTarget),
+  hiddenNames: z.array(z.string()).optional(),
+});
+export type MentionsResponse = z.infer<typeof MentionsResponse>;
 
 // ---------- server-admin campaign metadata catalog (issue #587) ----------
 //

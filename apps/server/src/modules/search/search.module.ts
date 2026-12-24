@@ -6,7 +6,6 @@ import { FactionsModule } from '../factions/factions.module';
 import { LocationsModule } from '../locations/locations.module';
 import { CharactersModule } from '../characters/characters.module';
 import { SessionsModule } from '../sessions/sessions.module';
-import { SessionMentionsModule } from '../sessions/session-mentions.module';
 import { NotesModule } from '../notes/notes.module';
 import { TimelineModule } from '../timeline/timeline.module';
 import { InventoryModule } from '../inventory/inventory.module';
@@ -30,7 +29,6 @@ import { SearchController } from './search.controller';
     LocationsModule,
     CharactersModule,
     SessionsModule,
-    SessionMentionsModule,
     NotesModule,
     TimelineModule,
     InventoryModule,

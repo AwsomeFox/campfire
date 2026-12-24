@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, useRef, type ChangeEvent, type CompositionEvent, type KeyboardEvent, forwardRef } from 'react';
+import { useId, useMemo, useState, useRef, useEffect, type ChangeEvent, type CompositionEvent, type KeyboardEvent, forwardRef } from 'react';
 import type { MentionTarget } from '@campfire/schema';
 import { TextArea, Btn, Card } from './ui';
 import { Markdown } from './Markdown';
@@ -65,6 +65,46 @@ function filterMentionTargets(targets: readonly MentionTarget[], query: string):
     .map((s) => s.target);
 }
 
+/**
+ * True when the query matches a DM-only hidden entity's bare name — used to
+ * show the picker's "not offered here" line (issue #2218 review item 2).
+ * `hiddenNames` is only ever populated for a DM; empty for every other role.
+ */
+function matchesHiddenName(hiddenNames: readonly string[], query: string): boolean {
+  const needle = normalizeMentionName(query);
+  if (!needle) return false;
+  return hiddenNames.some((name) => normalizeMentionName(name).includes(needle));
+}
+
+/**
+ * Escapes `\`, `[`, `]` in a label before it's inserted as a typed link (issue
+ * #2218 review item 3) — an entity name containing those characters would
+ * otherwise produce a malformed `[label](href)` token (e.g. a stray `]` ends
+ * the label early), corrupting the markdown for every reader, not just this
+ * one mention.
+ */
+function escapeMentionLabel(label: string): string {
+  return label.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+}
+
+/**
+ * Two targets with the same name (and type) are indistinguishable in a plain
+ * suggestion list (issue #2218 review). Returns the ids that need a
+ * disambiguating suffix — only ever more than one entry when a name repeats.
+ */
+function duplicateNameIds(candidates: readonly MentionTarget[]): ReadonlySet<number> {
+  const seen = new Map<string, number[]>();
+  for (const t of candidates) {
+    const key = `${t.type}:${normalizeMentionName(t.name)}`;
+    seen.set(key, [...(seen.get(key) ?? []), t.id]);
+  }
+  const dupes = new Set<number>();
+  for (const ids of seen.values()) {
+    if (ids.length > 1) for (const id of ids) dupes.add(id);
+  }
+  return dupes;
+}
+
 export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProps>(
   function MarkdownEditor(
     { showToolbar = false, className = '', value = '', onChange, onKeyDown, onKeyUp, onClick, onBlur, ...props },
@@ -73,7 +113,7 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
     const [tab, setTab] = useState<'write' | 'preview'>('write');
     const localRef = useRef<HTMLTextAreaElement>(null);
     const textareaRef = (ref as React.RefObject<HTMLTextAreaElement>) || localRef;
-    const { targets: mentionTargets, refresh: refreshMentionTargets } = useMentions();
+    const { targets: mentionTargets, hiddenNames, refresh: refreshMentionTargets } = useMentions();
     const [mention, setMention] = useState<MentionTrigger | null>(null);
     const [activeMentionIndex, setActiveMentionIndex] = useState(0);
     const composingRef = useRef(false);
@@ -82,7 +122,12 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
       () => (mention ? filterMentionTargets(mentionTargets, mention.query) : []),
       [mention, mentionTargets],
     );
-    const mentionOpen = mention !== null && mentionCandidates.length > 0;
+    const duplicateIds = useMemo(() => duplicateNameIds(mentionCandidates), [mentionCandidates]);
+    // A DM's query that matches only hidden things shows one plain, non-selectable
+    // line instead of the real suggestions (issue #2218 review item 2) — never
+    // true for a non-DM, since `hiddenNames` is only ever populated for a DM.
+    const hiddenHintVisible = mention !== null && mentionCandidates.length === 0 && matchesHiddenName(hiddenNames, mention.query);
+    const mentionOpen = mention !== null && (mentionCandidates.length > 0 || hiddenHintVisible);
     const activeIndex = Math.min(activeMentionIndex, Math.max(mentionCandidates.length - 1, 0));
     // Issue #2218 review: the mention list is fetched once per campaign visit, so an
     // entity created or renamed afterward would stay missing/stale until a reload.
@@ -118,7 +163,9 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
       const before = text.slice(0, mention.start);
       const after = text.slice(caret);
       const needsSpace = after.length > 0 && !/^\s/.test(after);
-      const inserted = `[${target.name}](${cfLinkToken(target.type, target.id)})${needsSpace ? ' ' : ''}`;
+      // Issue #2218 review item 3: escape the label so a name containing `[`/`]`/`\`
+      // can't itself produce a malformed link token.
+      const inserted = `[${escapeMentionLabel(target.name)}](${cfLinkToken(target.type, target.id)})${needsSpace ? ' ' : ''}`;
       const newValue = before + inserted + after;
       const newCaret = before.length + inserted.length;
 
@@ -159,28 +206,32 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
 
     const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
       if (mentionOpen) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          setActiveMentionIndex((i) => (i + 1) % mentionCandidates.length);
-          return;
-        }
-        if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          setActiveMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
-          return;
-        }
-        if (e.key === 'Enter' || e.key === 'Tab') {
-          // Issue #2218 review: an IME composing a name sends its OWN confirming Enter
-          // through as a real keydown (some platforms report key:'Process' instead, but
-          // Chromium on macOS reports the real key with isComposing:true — keyCode 229
-          // is the older cross-browser signal some engines still set). That Enter must
-          // confirm the composition, not commit whatever candidate happens to be active.
-          if (e.key === 'Enter' && (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229)) {
+        // An IME composing a name sends its OWN confirming Enter OR Tab through as a
+        // real keydown (some platforms report key:'Process' instead, but Chromium on
+        // macOS reports the real key with isComposing:true — keyCode 229 is the older
+        // cross-browser signal some engines still set). Either key must confirm the
+        // composition, not commit/navigate the picker (issue #2218 review item 7).
+        const composing = composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229;
+        if (composing && (e.key === 'Enter' || e.key === 'Tab')) return;
+        // The hidden-entities hint line is not selectable — with no real candidates,
+        // every one of these keys does its ordinary thing instead (Tab tabs away,
+        // Enter inserts a newline, arrows do nothing special).
+        if (mentionCandidates.length > 0) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveMentionIndex((i) => (i + 1) % mentionCandidates.length);
             return;
           }
-          e.preventDefault();
-          commitMention(mentionCandidates[activeIndex]);
-          return;
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+            return;
+          }
+          if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            commitMention(mentionCandidates[activeIndex]);
+            return;
+          }
         }
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -217,6 +268,17 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
       const el = e.target as HTMLTextAreaElement;
       updateMentionState(el.value, el.selectionStart ?? el.value.length);
     };
+
+    // Issue #2218 review: ArrowDown/ArrowUp moved the highlight past the visible
+    // part of the list without scrolling it into view. `instant` behavior keeps
+    // fast repeated presses from queuing a pile of smooth-scroll animations.
+    useEffect(() => {
+      if (!mentionOpen || mentionCandidates.length === 0) return;
+      const option = document.getElementById(`${listboxId}-${activeIndex}`);
+      if (option && typeof option.scrollIntoView === 'function') {
+        option.scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior });
+      }
+    }, [mentionOpen, mentionCandidates.length, activeIndex, listboxId]);
 
     return (
       <div className={`cf-markdown-editor flex flex-col space-y-2 ${className}`}>
@@ -259,7 +321,18 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
         </div>
 
         <div className="relative min-w-0">
-          <div style={{ display: tab === 'write' ? 'block' : 'none' }}>
+          {/*
+            Issue #2218 review: ARIA's combobox role is not allowed on a <textarea>
+            (axe's aria-allowed-role finding) — the wrapper, not the textarea itself,
+            carries role="combobox" + aria-expanded + aria-haspopup, the standard
+            "textbox with a popup listbox" pattern. The textarea keeps only the
+            relationship/state attributes (aria-autocomplete, aria-controls,
+            aria-activedescendant), which ARE allowed on it directly.
+          */}
+          <div
+            style={{ display: tab === 'write' ? 'block' : 'none' }}
+            {...(mentionOpen ? { role: 'combobox', 'aria-expanded': true, 'aria-haspopup': 'listbox' as const, 'aria-owns': listboxId } : {})}
+          >
             <TextArea
               ref={textareaRef}
               value={value}
@@ -289,11 +362,9 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
               className="w-full"
               {...(mentionOpen
                 ? {
-                    role: 'combobox',
-                    'aria-expanded': true,
                     'aria-controls': listboxId,
                     'aria-autocomplete': 'list' as const,
-                    'aria-activedescendant': `${listboxId}-${activeIndex}`,
+                    'aria-activedescendant': mentionCandidates.length > 0 ? `${listboxId}-${activeIndex}` : undefined,
                   }
                 : {})}
               {...props}
@@ -320,21 +391,23 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
                     }}
                     onMouseEnter={() => setActiveMentionIndex(i)}
                   >
-                    <span className="truncate">{t.name}</span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      {t.hidden && (
-                        // Issue #2218 review: a hint for the DM only — this target's name
-                        // won't resolve for anyone it isn't visible to (hidden/unexplored/
-                        // DM-only prep); the mentions list already excludes it entirely
-                        // for a non-DM caller, so this never shows in a player's own picker.
-                        <span className="text-xs text-[var(--color-warning-400,var(--color-neutral-400))]" title="Not visible to players">
-                          DM only
-                        </span>
-                      )}
-                      <span className="text-xs text-[var(--color-neutral-400)] uppercase">{t.type}</span>
+                    <span className="truncate">
+                      {t.name}
+                      {/* Issue #2218 review: two targets sharing a name are otherwise
+                          indistinguishable in this list — the id tells them apart. */}
+                      {duplicateIds.has(t.id) && <span className="text-[var(--color-neutral-400)]"> #{t.id}</span>}
                     </span>
+                    <span className="text-xs text-[var(--color-neutral-300)] uppercase shrink-0">{t.type}</span>
                   </li>
                 ))}
+                {hiddenHintVisible && (
+                  <li
+                    aria-disabled="true"
+                    className="px-3 py-2 text-sm text-[var(--color-neutral-400)] italic cursor-default select-none"
+                  >
+                    Hidden from players, so not offered here
+                  </li>
+                )}
               </ul>
             )}
           </div>

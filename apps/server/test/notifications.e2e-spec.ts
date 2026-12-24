@@ -186,23 +186,23 @@ describe('notifications (e2e)', () => {
     expect((await listFor(player)).filter((n) => n.type === 'recap_posted')).toHaveLength(2); // still 2
   });
 
-  it('recap_posted: a hidden NPC @-mentioned into the recap never reaches the notification body (issue #2218 review)', async () => {
-    const npc = await dm.post(`/api/v1/campaigns/${campaignId}/npcs`).send({ name: 'Vex Hidden', hidden: true });
+  it('recap_posted: a typed @-mention in the notification body shows its plain label, not raw markdown (issue #2218 review item 6)', async () => {
+    // A recap is party-visible text shown exactly as written — a typed mention of
+    // a NON-hidden npc is expected to carry its real name into the notification,
+    // same as every other markdown field; what item 6 fixes is that this plain-text
+    // surface shows the bare label, never the `[label](/.cf/...)` link syntax.
+    const npc = await dm.post(`/api/v1/campaigns/${campaignId}/npcs`).send({ name: 'Vex Visible', hidden: false });
     expect(npc.status).toBe(201);
     const create = await dm
       .post(`/api/v1/campaigns/${campaignId}/sessions`)
-      .send({ number: 10, title: 'Hidden mention', recap: `We saw [Vex Hidden](/.cf/npc/${npc.body.id}) lurking.` });
+      .send({ number: 10, title: 'Typed mention', recap: `We saw [Vex Visible](/.cf/npc/${npc.body.id}) lurking.` });
     expect(create.status).toBe(201);
 
     const mine = await listFor(player);
     const recapNotif = mine.find((n) => n.type === 'recap_posted' && n.entityId === create.body.id);
     expect(recapNotif).toBeDefined();
-    expect(recapNotif!.body).not.toContain('Vex Hidden');
+    expect(recapNotif!.body).toContain('We saw Vex Visible lurking.');
     expect(recapNotif!.body).not.toContain('/.cf/');
-
-    // The DM's own notification feed carries none of THIS create's notification at
-    // all (notifyCampaign excludes the actor), so there is nothing to assert there;
-    // the DM's visibility of the real name is already covered by the session GET.
   });
 
   it('session_scheduled: setting playedAt to an upcoming date notifies members; past dates do not', async () => {

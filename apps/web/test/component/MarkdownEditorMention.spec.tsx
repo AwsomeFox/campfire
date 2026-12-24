@@ -18,7 +18,13 @@ const FAKE_TARGETS: MentionTarget[] = [
   { type: 'npc', id: 5, name: 'Captain Varos' },
   { type: 'npc', id: 6, name: 'Captain Zell' },
   { type: 'location', id: 12, name: 'Ludenvic Keep' },
+  { type: 'npc', id: 20, name: 'Mirela' },
+  { type: 'npc', id: 21, name: 'Mirela' },
+  { type: 'npc', id: 30, name: 'Zarkov [the Blade]' },
 ];
+// Never offered as a real candidate — only ever used for the "not offered here"
+// hint, and only when `hiddenNames` is non-empty (DM-only per the real endpoint).
+const FAKE_HIDDEN_NAMES = ['Shadow Conspiracy'];
 
 const refreshSpy = vi.fn();
 
@@ -26,7 +32,7 @@ vi.mock('../../src/app/MentionsContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/app/MentionsContext')>();
   return {
     ...actual,
-    useMentions: () => ({ campaignId: 1, targets: FAKE_TARGETS, refresh: refreshSpy }),
+    useMentions: () => ({ campaignId: 1, targets: FAKE_TARGETS, hiddenNames: FAKE_HIDDEN_NAMES, refresh: refreshSpy }),
   };
 });
 
@@ -212,5 +218,76 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     // Closing the trigger and opening a fresh one refreshes again.
     typeInto(textarea, 'done. @Lud');
     expect(refreshSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test('Tab while an IME is composing confirms the composition instead of committing a mention (issue #2218 review)', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Cap');
+    expect(screen.getByRole('listbox')).toBeTruthy();
+
+    fireEvent.compositionStart(textarea);
+    fireEvent.keyDown(textarea, { key: 'Tab', isComposing: true });
+
+    expect(textarea.value).toBe('@Cap');
+  });
+
+  test('a label containing brackets is escaped on insert, so the token still parses correctly on a later read', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, 'Saw @Zarkov');
+    const option = screen.getByRole('option', { name: /Zarkov/ });
+    fireEvent.mouseDown(option);
+
+    expect(textarea.value).toBe('Saw [Zarkov \\[the Blade\\]](/.cf/npc/30)');
+  });
+
+  test('two entities sharing a name are each shown with a distinguishing id, so a DM is never guessing', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Mirela');
+
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(2);
+    expect(options.map((o) => o.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining('#20'), expect.stringContaining('#21')]),
+    );
+  });
+
+  test('a single, non-duplicated name shows no distinguishing id', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, 'We met @Varos');
+
+    const [option] = screen.getAllByRole('option');
+    expect(option.textContent).not.toContain('#');
+  });
+
+  test('a DM query matching only a hidden entity shows one plain, non-selectable hint, and never offers it as a candidate', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Shadow');
+
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    const hint = screen.getByText('Hidden from players, so not offered here');
+    expect(hint).toBeTruthy();
+
+    // Enter must not commit anything — there is no selectable candidate.
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe('@Shadow');
+  });
+
+  test('a query matching NOTHING at all (not even a hidden entity) opens no picker', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Nonexistent');
+
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 });

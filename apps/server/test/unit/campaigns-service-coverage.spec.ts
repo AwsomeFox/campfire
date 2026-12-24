@@ -67,10 +67,10 @@ describe('CampaignsService unit coverage tests', () => {
       listForCampaign: jest.fn().mockResolvedValue([]),
       recomputeSessionStatsInTx: jest.fn(),
     } as unknown as SessionsService;
-    // Real instance, not a double — clone()/importCampaign() call `remapMentionText`
-    // (pure/sync, no DB) directly inside their transaction to rewrite a cloned/
-    // imported session's @-mention tokens through the fresh id maps (issue #2218
-    // review item 5).
+    // Real instance, not a double — clone()/importCampaign() call
+    // `remapOrDropMentionLinks` (pure/sync, no DB) directly inside their
+    // transaction to rewrite a cloned/imported session's @-mention tokens
+    // through the fresh id maps (issue #2218 review item 5).
     const dummySessionMentions = new SessionMentionsService(db);
     const dummyScheduling = {
       nextSession: jest.fn().mockResolvedValue(null),

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
-import type { MentionTarget, Role, SearchResponse, SearchResult, SearchResultType } from '@campfire/schema';
+import type { MentionTarget, MentionsResponse, Role, SearchResponse, SearchResult, SearchResultType } from '@campfire/schema';
 import type { RequestUser } from '../../common/user.types';
 import { compareSearchText, firstTokenMatchIndex, foldForSearch, foldedIndexOf, matchesSearchQuery, scheduledAtSearchText } from '../../common/text-search';
 import { notDeleted } from '../../common/soft-delete';
@@ -30,7 +30,6 @@ import { QuestsService } from '../quests/quests.service';
 import { LocationsService } from '../locations/locations.service';
 import { CharactersService } from '../characters/characters.service';
 import { SessionsService } from '../sessions/sessions.service';
-import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { NotesService } from '../notes/notes.service';
 import { TimelineService } from '../timeline/timeline.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -181,13 +180,6 @@ export class SearchService {
     private readonly storylines: StorylinesService,
     private readonly encounters: EncountersService,
     private readonly scheduling: SchedulingService,
-    // Issue #2218 review: redacts a hidden-entity @-mention out of a session recap
-    // snippet before it reaches a non-DM. Appended LAST — this service, like
-    // McpToolsService, is constructed positionally with placeholder arguments in
-    // test/unit/search-service-coverage.spec.ts and test/search-fts.perf.spec.ts, so
-    // inserting a parameter anywhere but the end would silently shift every
-    // dependency after it rather than failing loudly.
-    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   async search(campaignId: number, user: RequestUser, role: Role, q: string, limit = DEFAULT_LIMIT): Promise<SearchResponse> {
@@ -698,16 +690,11 @@ export class SearchService {
         inArray(sessions.id, sessionIds),
         notDeleted(sessions.deletedAt),
       ));
-      // Issue #2218 review: resolve mentions in the matched/snippet text — 'plain',
-      // a search snippet is plain text — exactly like SessionsService's own read
-      // paths, and for the same reason: resolving AFTER a match check would let a
-      // hit on raw hidden text confirm an entity's existence to a non-DM searcher.
-      const recaps = await this.sessionMentions.resolveMentionTexts(campaignId, role, rows.map((s) => s.recap), 'plain');
-      rows.forEach((s, i) => {
+      rows.forEach((s) => {
         const title = s.title.trim() || `Session ${s.number}`;
         addHit({ type: 'session', id: s.id, title, fields: [
           { field: 'title', text: title },
-          { field: 'recap', text: recaps[i] },
+          { field: 'recap', text: s.recap },
           { field: 'dmSecret', text: role === 'dm' ? s.dmSecret : '' },
         ] });
       });
@@ -1020,8 +1007,21 @@ export class SearchService {
    * never include a hidden NPC or unexplored location. Sessions are titled
    * `Session N` when they have no explicit title.
    */
-  async mentions(campaignId: number, user: RequestUser, role: Role): Promise<MentionTarget[]> {
+  /**
+   * `@`-mention picker targets (issue #2218 review redesign): `targets` is the
+   * SAME player-visible set regardless of caller role, even the DM — a hidden
+   * npc/quest/faction/timeline event, an unexplored location, or a DM-only
+   * story arc/beat is never offered as a selectable suggestion, because the
+   * recap it would be inserted into is party-visible text shown exactly as
+   * written. There is no secret to redact later if the picker never offers one
+   * to begin with. `hiddenNames` is a DM-only hint, bare names only, for the
+   * picker's "not offered here" message when a DM's query matches only hidden
+   * things — never present for a non-DM caller.
+   */
+  async mentions(campaignId: number, user: RequestUser, role: Role): Promise<MentionsResponse> {
     const isDm = role === 'dm';
+    // Fetched with the real role so a DM's own `hidden`/`status` fields are visible —
+    // filtered below to the player-visible subset for `targets` either way.
     const [quests, npcs, factions, locations, characters, sessions, timelineEvents, arcs] = await Promise.all([
       this.quests.listForCampaign(campaignId, role),
       this.npcs.listForCampaign(campaignId, role),
@@ -1029,31 +1029,28 @@ export class SearchService {
       this.locations.listForCampaign(campaignId, role),
       this.characters.listForCampaign(campaignId, user, role),
       this.sessions.listForCampaign(campaignId, role),
-      // Role-filtered: a hidden timeline event is dropped for non-DM.
       this.timeline.listEvents(campaignId, role),
-      // Story arcs/beats are DM-only prep — only a DM gets them as link targets.
       isDm ? this.storylines.listArcsWithBeats(campaignId) : Promise.resolve([]),
     ]);
-    // `hidden` is a DM-facing hint only (issue #2218 review) — these lists already
-    // EXCLUDE anything a non-DM caller can't see, so it's never misleadingly absent
-    // there; for the DM it flags an item whose name won't resolve for anyone else.
-    return [
-      ...quests.map((q) => ({ type: 'quest' as const, id: q.id, name: q.title, hidden: q.hidden || undefined })),
-      ...npcs.map((n) => ({ type: 'npc' as const, id: n.id, name: n.name, hidden: n.hidden || undefined })),
-      ...factions.map((f) => ({ type: 'faction' as const, id: f.id, name: f.name, hidden: f.hidden || undefined })),
-      ...locations.map((l) => ({
-        type: 'location' as const,
-        id: l.id,
-        name: l.name,
-        hidden: l.status === 'unexplored' || undefined,
-      })),
+    const targets: MentionTarget[] = [
+      ...quests.filter((q) => !q.hidden).map((q) => ({ type: 'quest' as const, id: q.id, name: q.title })),
+      ...npcs.filter((n) => !n.hidden).map((n) => ({ type: 'npc' as const, id: n.id, name: n.name })),
+      ...factions.filter((f) => !f.hidden).map((f) => ({ type: 'faction' as const, id: f.id, name: f.name })),
+      ...locations.filter((l) => l.status !== 'unexplored').map((l) => ({ type: 'location' as const, id: l.id, name: l.name })),
       ...characters.map((c) => ({ type: 'character' as const, id: c.id, name: c.name })),
       ...sessions.map((s) => ({ type: 'session' as const, id: s.id, name: s.title || `Session ${s.number}` })),
-      ...timelineEvents.map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title, hidden: e.hidden || undefined })),
-      ...arcs.flatMap((arc) => [
-        { type: 'arc' as const, id: arc.id, name: arc.title, hidden: true as const },
-        ...arc.beats.map((beat) => ({ type: 'beat' as const, id: beat.id, name: beat.title, hidden: true as const })),
-      ]),
+      ...timelineEvents.filter((e) => !e.hidden).map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title })),
+      // arcs/beats: never offered as a selectable target, even to a DM.
     ];
+    if (!isDm) return { targets };
+    const hiddenNames = [
+      ...quests.filter((q) => q.hidden).map((q) => q.title),
+      ...npcs.filter((n) => n.hidden).map((n) => n.name),
+      ...factions.filter((f) => f.hidden).map((f) => f.name),
+      ...locations.filter((l) => l.status === 'unexplored').map((l) => l.name),
+      ...timelineEvents.filter((e) => e.hidden).map((e) => e.title),
+      ...arcs.flatMap((arc) => [arc.title, ...arc.beats.map((beat) => beat.title)]),
+    ];
+    return { targets, hiddenNames };
   }
 }
