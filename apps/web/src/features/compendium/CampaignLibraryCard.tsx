@@ -21,6 +21,7 @@ export function CampaignLibraryCard({
   onUpdated: () => void;
 }) {
   const { t } = useTranslation();
+  const credit = monster.statblock.provenance;
   const [editing, setEditing] = useState(false);
   const [cloning, setCloning] = useState(false);
   const [editName, setEditName] = useState(monster.name);
@@ -82,8 +83,21 @@ export function CampaignLibraryCard({
           <span style={{ fontWeight: 600, fontSize: 14 }}>{monster.name}</span>
           <span className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
             Library Monster · AC {monster.statblock.ac ?? '—'}
-            {monster.sourceRuleEntryId ? ` · Derived from SRD #${monster.sourceRuleEntryId}` : ''}
+            {!credit && monster.sourceRuleEntryId ? ` · Derived from SRD #${monster.sourceRuleEntryId}` : ''}
           </span>
+          {credit && (
+            <span className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
+              {[credit.source, credit.author, credit.license, credit.attribution].filter(Boolean).join(' · ')}
+              {credit.sourceUrl && (
+                <>
+                  {' '}
+                  <a href={credit.sourceUrl} target="_blank" rel="noopener noreferrer">
+                    {t('compendium.libraryCopy.source')}
+                  </a>
+                </>
+              )}
+            </span>
+          )}
         </span>
         <span className="tag tag-accent" style={{ fontSize: 9.5, flex: 'none' }}>
           library monster

@@ -25,8 +25,9 @@ export class CampaignLibraryController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a campaign library monster (issue #425)' })
-  @ApiResponse({ status: 201, description: 'Created library entry.' })
+  @ApiOperation({ summary: 'Create a campaign library monster, or copy a compendium monster by sourceRuleEntryId (issues #425, #2229)' })
+  @ApiResponse({ status: 201, description: 'Created library entry. When a compendium monster was copied, notCopied lists what could not be carried over.' })
+  @ApiResponse({ status: 400, description: 'No statblock or source given, or the source entry is missing or not a monster.' })
   async create(
     @Param('campaignId', ParseIntPipe) campaignId: number,
     @Body() body: CampaignLibraryMonsterCreateDto,

@@ -5547,7 +5547,7 @@ export class McpToolsService {
       server,
       user,
       'create_campaign_library_monster',
-      'DM only: save a homebrew monster statblock to the campaign library (issue #425).',
+      'DM only: save a homebrew monster statblock to the campaign library, or copy a compendium monster: pass sourceRuleEntryId without a statblock and the server converts it. The reply lists anything it could not carry over in notCopied (issues #425, #2229).',
       { campaignId: CampaignIdArg, ...CampaignLibraryMonsterCreate.shape },
       async ({ campaignId, ...fields }) => {
         const role = await this.access.requireRole(user, campaignId as number, 'dm');

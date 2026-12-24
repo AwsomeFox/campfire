@@ -19,6 +19,8 @@
  * bridges the two so #312 can bind a real provider without reshaping either interface.
  */
 
+import type { AiProviderTurnState } from './turn-state';
+
 /** Which built-in adapter (or a fully custom binding) backs a provider. */
 export type AiProviderType = 'openai' | 'anthropic' | 'gemini' | 'mock' | 'noop' | 'custom';
 
@@ -50,6 +52,11 @@ export interface AiMessage {
   content?: string;
   /** assistant only — tool calls the model wants executed this turn. */
   toolCalls?: AiToolCall[];
+  /**
+   * assistant only — `AiGenerateResult.providerState` of the reply that asked for `toolCalls`.
+   * Opaque: pass it along untouched, never read, store, log or show it (#2231).
+   */
+  providerState?: AiProviderTurnState;
   /** tool only — the id of the assistant tool call this message answers. */
   toolCallId?: string;
   /** tool only — the tool's name (informational; some wire formats want it). */
@@ -144,16 +151,23 @@ export interface AiGenerateResult {
    * character count leaks nothing a token count does not already. Never widen this to a string.
    */
   refusalChars?: number;
+  /**
+   * Opaque vendor data that has to go back with the action results (#2231). Present only when
+   * the reply asked for actions; copy it onto the assistant {@link AiMessage} that carries them.
+   */
+  providerState?: AiProviderTurnState;
 }
 
 /**
  * A streaming event. `text` deltas flow token-by-token to the driver runtime;
  * `tool_call` deltas accumulate an argument string per call index; `done` carries the
  * fully-aggregated `AiGenerateResult` so a consumer can ignore deltas and just await
- * the terminal event if it wants the non-streaming shape.
+ * the terminal event if it wants the non-streaming shape. `thinking` says only that the model is
+ * at work before it answers; what it thinks is never passed on.
  */
 export type AiStreamEvent =
   | { type: 'text'; delta: string }
+  | { type: 'thinking' }
   | { type: 'tool_call'; index: number; id?: string; name?: string; argumentsDelta?: string }
   | { type: 'usage'; usage: AiUsage }
   | { type: 'done'; result: AiGenerateResult };

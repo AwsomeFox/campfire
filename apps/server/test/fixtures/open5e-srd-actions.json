@@ -438,6 +438,44 @@
         "type": "RECHARGE_ON_ROLL",
         "param": 5
       }
+    },
+    "srd-2024_swarm-of-venomous-snakes/Bites": {
+      "name": "Bites",
+      "desc": "Melee Attack Roll: +6, reach 5 ft. 8 (1d8 + 4) Piercing damage—or 6 (1d4 + 4) Piercing damage if the swarm is Bloodied—plus 10 (3d6) Poison damage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Bites attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 6,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": 1,
+          "damage_die_type": "D8",
+          "damage_bonus": 4,
+          "damage_type": {
+            "name": "Piercing",
+            "key": "piercing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": {
+            "name": "Poison",
+            "key": "poison"
+          },
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 0,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
     }
   }
 }

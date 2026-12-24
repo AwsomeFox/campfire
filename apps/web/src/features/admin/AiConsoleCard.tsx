@@ -506,7 +506,9 @@ function HealthPanel({ onError }: { onError: (msg: string | null) => void }) {
         <ul className="space-y-1">
           {results.map((r, i) => (
             <li key={`${r.scope}-${r.campaignId ?? 'server'}-${i}`} className="text-[11px] flex items-center gap-2">
-              <span className={r.ok ? 'text-emerald-400' : 'text-rose-400'}>{r.ok ? '✓' : '✗'}</span>
+              <span className={!r.ok ? 'text-rose-400' : r.actions === 'failed' ? 'text-amber-400' : 'text-emerald-400'}>
+                {!r.ok ? '✗' : r.actions === 'failed' ? '!' : '✓'}
+              </span>
               <span className="text-slate-300">
                 {r.scope === 'server' ? t('admin.aiConsole.health.serverDefault') : r.campaignName}
               </span>
@@ -515,6 +517,9 @@ function HealthPanel({ onError }: { onError: (msg: string | null) => void }) {
                 {r.providerType} / {r.model || '—'}
               </span>
               {!r.ok && r.error && <span className="text-rose-400/80 truncate">— {r.error}</span>}
+              {r.ok && r.actions === 'failed' && (
+                <span className="text-amber-400/80 truncate">— {t('admin.aiConsole.health.actionsFailed')}</span>
+              )}
             </li>
           ))}
         </ul>

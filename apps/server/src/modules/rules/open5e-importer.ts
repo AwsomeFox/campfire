@@ -490,7 +490,8 @@ function usageFrom(action: Record<string, unknown>): Record<string, unknown> | n
   const raw = asRecord(action.usage_limits ?? action.usage);
   const type = asString(raw?.type).toUpperCase();
   const param = numberOrNull(raw?.param ?? raw?.uses);
-  if (type === 'RECHARGE_ON_ROLL' && param !== null) {
+  // SRD 5.2 rows such as the Medusa's gaze say plain `RECHARGE` for the same thing (issue #2229).
+  if ((type === 'RECHARGE_ON_ROLL' || type === 'RECHARGE') && param !== null) {
     return { ...raw, type: 'recharge', min: param, max: 6, label: `Recharge ${param}\u20136` };
   }
   if (type === 'PER_DAY' && param !== null) {
