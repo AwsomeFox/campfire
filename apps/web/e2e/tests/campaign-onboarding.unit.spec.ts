@@ -41,11 +41,20 @@ test.describe('campaign setup steps (#507, #2301)', () => {
   });
 
   test('the AI offer appears only while the AI is off and never replaces the next step', () => {
-    for (const [aiMode, offered] of [['off', true], ['co_dm', false], ['driver', false], [undefined, false]] as const) {
-      const plan = deriveCampaignOnboarding(summary(), { campaignId: 42, memberCount: 2, aiMode });
-      expect(plan.offerAiSetup, String(aiMode)).toBe(offered);
-      expect(plan.nextStep?.id, String(aiMode)).toBe('party');
-      expect(plan.totalCount, String(aiMode)).toBe(3);
+    for (const [aiSeat, offered] of [
+      [{ enabled: false, mode: 'off' }, true],
+      [{ enabled: true, mode: 'off' }, true],
+      // A new campaign that inherited its mode from the server's defaults.
+      [{ enabled: false, mode: 'driver' }, true],
+      [{ enabled: true, mode: 'co_dm' }, false],
+      [{ enabled: true, mode: 'driver' }, false],
+      [undefined, false],
+    ] as const) {
+      const plan = deriveCampaignOnboarding(summary(), { campaignId: 42, memberCount: 2, aiSeat });
+      const label = JSON.stringify(aiSeat);
+      expect(plan.offerAiSetup, label).toBe(offered);
+      expect(plan.nextStep?.id, label).toBe('party');
+      expect(plan.totalCount, label).toBe(3);
     }
   });
 
@@ -89,12 +98,13 @@ test.describe('campaign setup steps (#507, #2301)', () => {
   });
 
   test('playing leads to the table when the AI runs the game, and to a new fight otherwise', () => {
-    const hrefFor = (aiMode: 'off' | 'co_dm' | 'driver') =>
-      deriveCampaignOnboarding(summary(), { campaignId: 42, memberCount: 2, aiMode })
+    const hrefFor = (enabled: boolean, mode: 'off' | 'co_dm' | 'driver') =>
+      deriveCampaignOnboarding(summary(), { campaignId: 42, memberCount: 2, aiSeat: { enabled, mode } })
         .steps.find((step) => step.id === 'play')?.href;
-    expect(hrefFor('driver')).toBe('/c/42/table');
-    expect(hrefFor('co_dm')).toBe('/c/42/encounters?action=new');
-    expect(hrefFor('off')).toBe('/c/42/encounters?action=new');
+    expect(hrefFor(true, 'driver')).toBe('/c/42/table');
+    expect(hrefFor(false, 'driver')).toBe('/c/42/encounters?action=new');
+    expect(hrefFor(true, 'co_dm')).toBe('/c/42/encounters?action=new');
+    expect(hrefFor(false, 'off')).toBe('/c/42/encounters?action=new');
   });
 });
 

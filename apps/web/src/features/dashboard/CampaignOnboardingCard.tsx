@@ -42,7 +42,7 @@ export function CampaignOnboardingCard({
   });
   const aiSeatQuery = useAiDmSeat(canDmWrite ? campaignId : undefined);
   const memberCount = membersQuery.data?.length;
-  const aiMode = aiSeatQuery.data?.mode;
+  const aiSeat = aiSeatQuery.data;
 
   const updatePrefs = useCallback((patch: Partial<CampaignOnboardingPrefs>, announcement: string) => {
     setPrefs((current) => {
@@ -56,8 +56,8 @@ export function CampaignOnboardingCard({
   const plan = useMemo(
     () => memberCount === undefined
       ? null
-      : deriveCampaignOnboarding(summary, { campaignId, memberCount, soloMode: prefs.soloMode, aiMode }),
-    [aiMode, campaignId, memberCount, prefs.soloMode, summary],
+      : deriveCampaignOnboarding(summary, { campaignId, memberCount, soloMode: prefs.soloMode, aiSeat }),
+    [aiSeat, campaignId, memberCount, prefs.soloMode, summary],
   );
 
   // Wait for both reads: a campaign that is already set up must not flash this card.

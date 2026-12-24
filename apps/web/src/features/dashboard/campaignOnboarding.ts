@@ -1,4 +1,5 @@
-import type { AiDmMode, CampaignSummary } from '@campfire/schema';
+import type { AiDmSeat, CampaignSummary } from '@campfire/schema';
+import { aiRunsGame as seatRunsGame } from '../ai-dm/aiRunsGame';
 
 export type CampaignOnboardingStepId = 'invite' | 'party' | 'play';
 
@@ -8,8 +9,8 @@ export interface CampaignOnboardingContext {
   memberCount: number;
   /** The DM said that nobody else will be invited. */
   soloMode?: boolean;
-  /** `undefined` when the mode could not be read. */
-  aiMode?: AiDmMode;
+  /** `undefined` when it could not be read. */
+  aiSeat?: Pick<AiDmSeat, 'enabled' | 'mode'>;
 }
 
 export interface CampaignOnboardingStep {
@@ -37,13 +38,13 @@ type SummaryInput = Pick<CampaignSummary, 'party' | 'encounters' | 'sessions'>;
 /** The DM's setup steps (#2301), derived from what the campaign already contains. */
 export function deriveCampaignOnboarding(
   summary: SummaryInput,
-  { campaignId, memberCount, soloMode = false, aiMode }: CampaignOnboardingContext,
+  { campaignId, memberCount, soloMode = false, aiSeat }: CampaignOnboardingContext,
 ): CampaignOnboardingPlan {
   const base = `/c/${campaignId}`;
   // The web form creates every character as a draft, so a draft counts as added.
   const hasCharacter = summary.party.some(({ status }) => status !== 'dead' && status !== 'retired');
   const draft = summary.party.find(({ status }) => status === 'draft');
-  const aiRunsGame = aiMode === 'driver';
+  const aiRunsGame = seatRunsGame(aiSeat);
 
   const steps: CampaignOnboardingStep[] = [
     {
@@ -91,7 +92,8 @@ export function deriveCampaignOnboarding(
     doneCount: steps.filter((step) => step.done).length,
     totalCount: steps.length,
     complete: nextStep === null,
-    offerAiSetup: aiMode === 'off',
+    // A new campaign can inherit a mode from the server's defaults and still be switched off.
+    offerAiSetup: aiSeat !== undefined && (!aiSeat.enabled || aiSeat.mode === 'off'),
     offerSampleFight: summary.encounters.length === 0,
   };
 }
