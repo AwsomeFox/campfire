@@ -53,7 +53,7 @@ test.describe('New campaign rule system persistence (#539)', () => {
 
     await expect(page).toHaveURL(new RegExp(`/c/${body.id}$`));
 
-    await page.goto(`/c/${body.id}/settings`);
+    await page.goto(`/c/${body.id}/settings#rule-system`);
     const ruleCard = page.locator('.card').filter({ hasText: 'Rule system' }).first();
     await expect(ruleCard.getByText(E2E_PACK_NAME, { exact: true })).toBeVisible();
     await expect(ruleCard.getByText('pack installed')).toBeVisible();

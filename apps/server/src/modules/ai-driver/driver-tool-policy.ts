@@ -1,5 +1,6 @@
 import type { DriverSessionProfile, DriverToolPolicyClass } from '@campfire/schema';
 import type { DriverTool } from '../mcp/mcp-tools';
+import type { WaitingActionResult } from '../encounters/action-resolver.service';
 
 // #1495 — DriverSessionProfile / DriverToolPolicyClass are defined in @campfire/schema (not
 // here) because the web tool-confirmation queue also needs them: AGENTS.md requires shared
@@ -34,9 +35,8 @@ export interface DriverToolPolicyContext {
   /** Whether the tool is on the explicit live-play allow-list (default-deny writes). */
   onLivePlayAllowList: boolean;
   /**
-   * Collaborative handoff (#1051): the AI narrates, a human decides the mechanics. Promotes the
-   * tools in {@link DRIVER_COLLABORATIVE_DEFER_TOOLS} from `auto` to `confirm`; nothing else
-   * changes. See that set for which tools defer and why.
+   * Co-DM mode, stored as the "collaborative" flag (#1051): the AI runs the game and a person
+   * approves. Every change waits for a DM unless it is in {@link DRIVER_CO_DM_SAFE_TOOLS}.
    */
   collaborative?: boolean;
 }
@@ -73,6 +73,10 @@ export interface AiDmPendingToolConfirmation {
    * owner even when an earlier confirmation performed the false-to-true transition.
    */
   retainedActionChain?: { encounterId: number; chainId: string };
+  /** The stored result an approval applies, in words, for the DM (#2275). */
+  summary?: string;
+  /** Internal: where that result is stored, and which turn it fits. */
+  storedResult?: WaitingActionResult;
   /**
    * Internal marker of which aftermath window identity (encounterId + endedAt) this confirmation
    * was queued against (#1781 / #1495).
@@ -121,60 +125,39 @@ export const DRIVER_POLICY_VIOLATIONS_BEFORE_EMERGENCY_PAUSE = 5;
 export const MAX_PENDING_TOOL_CONFIRMATIONS = 20;
 
 /**
- * Tools that defer to the DM under collaborative handoff (#1051).
+ * The only writing tools that run without a DM's approval in co-DM mode (#1051), because they
+ * change nothing in the game: a roll is a number until something applies it, and an AI map preview
+ * lives in memory until a person attaches it. The rolls go to the DMs only, see
+ * {@link RequestUser.dmOnlyRolls}.
  *
- * THE LINE THIS SET DRAWS is between producing INFORMATION and COMMITTING A MECHANICAL
- * OUTCOME. "The AI narrates, the human decides mechanics" is not "the AI asks permission to
- * think" — it is "the AI does not change the board without a human saying so".
- *
- * DEFERRED — each one changes the mechanical state of play: what a creature's numbers are, who
- * is on the board, or whose turn it is. These are the calls a DM would want to make themselves
- * in a game where they have handed narration to a co-DM but kept the rules.
- *
- * NOT DEFERRED, deliberately:
- *  - `roll_dice` / `roll_action_dice` / `roll_initiative` / `saving_throw`. A roll produces a
- *    NUMBER; it does not change anything until something applies it. Gating dice would make the
- *    mode unusable — a single attack is a roll, a save, and an apply — and would burn the
- *    per-turn confirm budget on results nobody needs to approve. Applying is where the decision
- *    lives, and applying is gated.
- *  - `undo_action` / `undo_remove_combatant`. They exist to reverse a mistake. Putting a confirmation in front of the undo
- *    button means a wrong outcome stays on the board until someone approves removing it.
- *  - Reads, canon writes (already `propose`), and anything already `confirm` or `deny` in the
- *    active profile — collaborative mode only ever tightens `auto`, never loosens anything.
- *
- * Note the overlap with {@link DRIVER_UNDOABLE_TOOLS}: those four are the mechanical commits the
- * resolver can reverse, so they are necessarily in here. The set is written out explicitly
- * rather than derived from that one, because a policy list is read by people auditing what the
- * AI may do unsupervised, and a clever derivation is a worse answer to "which tools?" than a
- * list.
+ * Every other change waits, including a tool nobody thought of here. Rolls that also write their
+ * result (initiative, death saves, an answered check request) are changes and do not belong here.
+ * `resolve_action` is not here either: the driver rolls it first and lets the result wait (#2275).
  */
-export const DRIVER_COLLABORATIVE_DEFER_TOOLS: ReadonlySet<string> = new Set([
-  // Committing an action's outcome onto the board.
-  'resolve_action',
-  'apply_action',
-  'update_character_hp',
-  'set_character_conditions',
-  // Unlike ordinary dice tools, this roll commits its result to the death-save state.
-  'roll_death_save',
-  // Issue #1904 review finding: same reasoning as roll_death_save above, not the "a roll is
-  // just a number" carve-out the bulk roll_initiative/ordinary dice tools get. This ONE-
-  // combatant roll immediately writes the combatant's initiative, an encounter event, AND a
-  // shared dice-log row in a single transaction — nothing downstream "applies" it the way a
-  // damage roll waits for apply_action. Deferring (not forbidding, unlike #1951's
-  // displaceEquipped) keeps the capability: rolling a combatant's own initiative is a
-  // legitimate thing to hand to a collaborative co-DM, as long as the human sees it first.
-  'roll_combatant_initiative',
-  // Who is on the board, and whose turn it is.
-  'next_turn',
-  'end_turn',
-  'set_turn_state',
-  'add_combatant',
-  'update_combatant',
-  'set_escalation_die',
-  // Standing up a fight. (`begin_encounter` is already `confirm` in every profile, #474.)
-  'create_encounter',
-  'commit_encounter',
+export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
+  'roll_dice',
+  'roll_action_dice',
+  'roll_check',
+  'saving_throw',
+  'roll_creature_check',
+  'generate_ai_map',
+  'refine_ai_map',
 ]);
+
+/** Changes of turn: a result rolled while one of these waits may be meant for the turn after it (#2275). */
+export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'next_turn', 'end_turn', 'undo_turn']);
+
+/**
+ * Whether a change can give a creature its action, a limited use or a spell slot back (#2275).
+ * Removing the creature whose turn it is starts the next turn.
+ */
+export function mayRestoreActions(tool: string, args: Record<string, unknown>): boolean {
+  if (tool === 'update_combatant') return 'actionUses' in args || 'statblock' in args;
+  return [
+    'set_turn_state', 'remove_combatant', 'undo_remove_combatant', 'adjust_combatant_resource', 'adjust_spell_slots',
+    'short_rest', 'long_rest', 'level_up_character',
+  ].includes(tool);
+}
 
 /**
  * Per-turn confirm budget under collaborative handoff (#1051).
@@ -314,6 +297,17 @@ export function isDriverForbiddenToolName(name: string): boolean {
  * destructive / irreversible live-play tools require DM confirmation in the active profile.
  */
 export function resolveDriverToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDecision {
+  const decision = resolveSoloToolPolicy(ctx);
+  // Co-DM mode only ever tightens: what would run by itself waits, in every session profile. What
+  // is refused, proposed or already waiting stays that way.
+  if (ctx.collaborative && ctx.tool.mutating && decision.policy === 'auto' && !DRIVER_CO_DM_SAFE_TOOLS.has(ctx.tool.name)) {
+    return { ...decision, policy: 'confirm', reason: `${ctx.tool.name} changes the game, so a DM approves it first.` };
+  }
+  return decision;
+}
+
+/** The policy when nobody approves the AI's changes, by session profile. */
+function resolveSoloToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDecision {
   const { tool, profile, onLivePlayAllowList } = ctx;
   const undoable = DRIVER_UNDOABLE_TOOLS.has(tool.name);
 
@@ -341,18 +335,6 @@ export function resolveDriverToolPolicy(ctx: DriverToolPolicyContext): DriverToo
   }
 
   if (onLivePlayAllowList) {
-    // #1051 — collaborative handoff promotes mechanical commits to `confirm`. Applied HERE, at
-    // the bottom of the chain, so it can only ever tighten: a tool the profile already denies,
-    // proposes, or confirms never reaches this branch, and a read never gets here at all.
-    if (ctx.collaborative && DRIVER_COLLABORATIVE_DEFER_TOOLS.has(tool.name)) {
-      return {
-        policy: 'confirm',
-        profile,
-        offer: true,
-        reason: `${tool.name} is a mechanical decision — the table is in collaborative handoff, so a DM confirms it.`,
-        undoable,
-      };
-    }
     return { policy: 'auto', profile, offer: true, undoable };
   }
 
@@ -430,14 +412,16 @@ export function checkDriverPolicyRateLimits(
     return {
       ok: false,
       code: 'confirm_tool_rate_limit',
-      message: `The driver may queue at most ${confirmCap} confirmation-required tool(s) per turn.`,
+      message:
+        `The driver may queue at most ${confirmCap} confirmation-required tool(s) per turn.` +
+        (opts?.collaborative ? ' This call was not queued and will not happen. Finish your turn without it.' : ''),
       emergencyPause: false,
     };
   }
   return { ok: true };
 }
 
-/** Stable key for a pending confirmation (tool + toolCallId). */
+/** Key of a pending confirmation outside co-DM mode: a repeated provider call id is one entry. */
 export function pendingConfirmationKey(tool: string, toolCallId: string): string {
   return `${tool}:${toolCallId}`;
 }

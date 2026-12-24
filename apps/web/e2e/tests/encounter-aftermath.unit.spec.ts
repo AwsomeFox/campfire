@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import {
-  consumeEncounterAftermathRecap,
+  clearEncounterAftermathRecap,
   encounterAftermathRecapStorageKey,
+  readEncounterAftermathRecap,
   storeEncounterAftermathRecap,
 } from '../../src/features/encounters/encounterAftermathHandoff';
 
@@ -9,7 +10,7 @@ import {
  * Node has no `sessionStorage`, and encounterAftermathHandoff wraps every access in
  * try/catch so a blocked store degrades to "the deep link still opens the recap form".
  * That is correct for production and fatal for this test: without a stub the round-trip
- * silently no-ops, `consume` returns null, and the spec would assert nothing. The bare
+ * silently no-ops, `read` returns null, and the spec would assert nothing. The bare
  * `sessionStorage.removeItem` this test used to open with sat outside that try/catch and
  * threw ReferenceError, which is the only reason the gap was visible at all.
  *
@@ -53,18 +54,25 @@ test.afterAll(() => {
 });
 
 test.describe('encounter aftermath handoff storage (issue #473)', () => {
-  test('stores and consumes a recap draft once', () => {
-    const key = encounterAftermathRecapStorageKey(4, 99);
-    sessionStorage.removeItem(key);
-    storeEncounterAftermathRecap(4, 99, '## Recap\n- Fight happened');
-    expect(sessionStorage.getItem(key)).toContain('Fight happened');
-    expect(consumeEncounterAftermathRecap(4, 99)).toContain('Fight happened');
-    expect(consumeEncounterAftermathRecap(4, 99)).toBeNull();
+  test('keeps a recap draft until it is cleared', () => {
+    storeEncounterAftermathRecap(7, 4, 99, '## Recap\n- Fight happened');
+    expect(readEncounterAftermathRecap(7, 4, 99)).toContain('Fight happened');
+    expect(readEncounterAftermathRecap(7, 4, 99)).toContain('Fight happened');
+    clearEncounterAftermathRecap(7, 4, 99);
+    expect(readEncounterAftermathRecap(7, 4, 99)).toBeNull();
+  });
+
+  test('a recap draft belongs to one user, campaign and encounter', () => {
+    storeEncounterAftermathRecap(7, 4, 99, 'Only for user 7');
+    expect(readEncounterAftermathRecap(8, 4, 99)).toBeNull();
+    expect(readEncounterAftermathRecap(7, 5, 99)).toBeNull();
+    expect(readEncounterAftermathRecap(7, 4, 98)).toBeNull();
+    clearEncounterAftermathRecap(7, 4, 99);
   });
 
   test('a blank recap is never stored', () => {
-    const key = encounterAftermathRecapStorageKey(4, 100);
-    storeEncounterAftermathRecap(4, 100, '   ');
+    const key = encounterAftermathRecapStorageKey(7, 4, 100);
+    storeEncounterAftermathRecap(7, 4, 100, '   ');
     expect(sessionStorage.getItem(key)).toBeNull();
   });
 });

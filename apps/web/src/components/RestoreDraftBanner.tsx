@@ -1,6 +1,7 @@
 /**
  * Restore prompt when a namespaced local draft exists (issue #641).
  */
+import { useTranslation } from 'react-i18next';
 import { Card, Btn } from './ui';
 import { formatDateTime } from '../lib/format';
 
@@ -15,20 +16,21 @@ export function RestoreDraftBanner({
   onRestore: () => void;
   onDismiss: () => void;
 }) {
+  const { t } = useTranslation();
   const when = formatDraftSavedAt(savedAt);
   return (
-    <Card density="compact" elev="sm" className="space-y-2" role="region" aria-label="Draft restore">
+    <Card density="compact" elev="sm" className="space-y-2" role="region" aria-label={t('common.unsavedDraft.title')}>
       <p className="m-0 text-sm text-slate-200">
         {stale
-          ? `You have a local draft from ${when}, but the server copy changed since then. Restoring may overwrite newer work.`
-          : `You have an unsaved local draft from ${when}.`}
+          ? t('common.unsavedDraft.offerStale', { savedAt: when })
+          : t('common.unsavedDraft.offer', { savedAt: when })}
       </p>
       <div className="flex flex-wrap gap-2">
         <Btn density="xs" className="text-xs" onClick={onRestore}>
-          Restore draft
+          {t('common.unsavedDraft.restore')}
         </Btn>
         <Btn density="xs" ghost className="text-xs" onClick={onDismiss}>
-          Discard draft
+          {t('common.unsavedDraft.discard')}
         </Btn>
       </div>
     </Card>

@@ -7,6 +7,9 @@
  * never silently drops an argument.
  */
 import { expect, test } from '@playwright/test';
+import i18next from 'i18next';
+import tableEn from '../../src/i18n/locales/en/table.json';
+import tableAr from '../../src/i18n/locales/ar/table.json';
 import {
   buildToolArgNameLookup,
   summariseToolConfirmation,
@@ -18,6 +21,63 @@ const PARTY = buildToolArgNameLookup([
 ]);
 
 test.describe('summariseToolConfirmation (#1558)', () => {
+  test.beforeAll(async () => {
+    await i18next.init({
+      lng: 'en',
+      fallbackLng: 'en',
+      resources: { en: { translation: tableEn }, ar: { translation: tableAr } },
+    });
+  });
+
+  test('reads the arguments the tools really take', () => {
+    const say = (tool: string, args: Record<string, unknown>) => summariseToolConfirmation(tool, args, PARTY);
+    expect(say('update_character_hp', { characterId: 3, delta: -7 })).toEqual({ headline: 'Deal 7 damage to Thorne', omittedKeys: [] });
+    expect(say('update_character_hp', { characterId: 3, delta: 4 }).headline).toBe('Heal Thorne for 4');
+    expect(say('update_character_hp', { characterId: 3, set: 0 }).headline).toBe("Set Thorne's HP to 0");
+    // Used to read "Clear all conditions on Thorne", the opposite of what was asked.
+    expect(say('set_character_conditions', { characterId: 3, add: ['poisoned', 'prone'] })).toEqual({
+      headline: 'Give Thorne: poisoned, prone',
+      omittedKeys: [],
+    });
+    expect(say('set_character_conditions', { characterId: 3, add: ['prone'], remove: ['poisoned'] }).headline).toBe(
+      'Give Thorne: prone · Remove from Thorne: poisoned',
+    );
+    expect(say('award_xp', { campaignId: 1, characterIds: [3, 4], amount: 50 }).headline).toBe('Award 50 XP to some characters');
+    expect(say('resolve_action', { encounterId: 1, actorCombatantId: 4, actionName: 'Dagger' }).headline).toBe(
+      'Try out "Dagger" by Mira without applying it',
+    );
+    expect(say('resolve_action', { encounterId: 1, actorCombatantId: 4, actionName: 'Dagger', commit: true }).headline).toBe(
+      'Apply "Dagger" by Mira',
+    );
+  });
+
+  test('shows what a private message says, and says so when it is cut', () => {
+    const args = { campaignId: 1, recipientUserId: '5', body: 'The <b>mayor</b> & his $t(x) lie.' };
+    expect(summariseToolConfirmation('whisper_to_player', args)).toEqual({
+      headline: 'Tell one player in private: "The <b>mayor</b> & his $t(x) lie."',
+      omittedKeys: ['campaignId', 'recipientUserId'],
+    });
+    const long = summariseToolConfirmation('add_note', { body: 'x'.repeat(500) });
+    expect(long.headline.length).toBeLessThan(200);
+    expect(long.omittedKeys).toEqual(['body']);
+  });
+
+  test('speaks the language of the page', async () => {
+    await i18next.changeLanguage('ar');
+    try {
+      for (const tool of Object.keys(tableEn.table.confirmations.action)) {
+        const { headline } = summariseToolConfirmation(tool, {});
+        expect(headline, tool).toMatch(/[\u0600-\u06FF]/);
+        expect(headline, tool).not.toMatch(/[A-Za-z{}]/);
+      }
+      expect(summariseToolConfirmation('update_character_hp', { characterId: 3, delta: -7 }, PARTY).headline).toBe(
+        'إلحاق 7 ضرر بـ Thorne',
+      );
+    } finally {
+      await i18next.changeLanguage('en');
+    }
+  });
+
   test('reads as a decision, not a function call', () => {
     expect(summariseToolConfirmation('update_character_hp', { characterId: 3, hpDelta: -7 }, PARTY).headline)
       .toBe('Deal 7 damage to Thorne');
@@ -72,7 +132,8 @@ test.describe('summariseToolConfirmation (#1558)', () => {
     // These come from a language model. Every branch has to survive the wrong type.
     for (const args of [
       { characterId: 'three', hpDelta: null },
-      { characterId: 3, conditions: 'poisoned' },
+      { characterId: 3, add: 'poisoned' },
+      { characterId: 3, delta: -1, set: 4 },
       { actorCombatantId: {}, actionName: 42 },
       {},
     ] as Array<Record<string, unknown>>) {

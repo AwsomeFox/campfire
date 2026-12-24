@@ -76,8 +76,7 @@ export type Props = {
   riskyBlocked: boolean;
   /** #599: mirrors the server's assertNoSafetyHold rejection on start/nextTurn/undoTurn —
    *  no server change, just surfacing the table-wide safety-hold state as a reason on the
-   *  controls it actually blocks. The cockpit does not mount SafetyHoldBar, so this reason
-   *  is the only place the hold is named here. */
+   *  controls it actually blocks. */
   safetyHoldActive: boolean;
   needsInitiativeCount: number;
   /**
@@ -135,7 +134,8 @@ export function DmLifecycleHeader({
   if (!canDmWrite) return null;
 
   return (
-    <div className="flex gap-2 flex-wrap">
+    // Phone layout hooks (index.css): mid-fight these stay on screen while the page scrolls.
+    <div className={`cf-vtt-actions flex gap-2 flex-wrap${lifecycle.nextTurn ? ' cf-vtt-actions--pinned' : ''}`}>
       {/* Issue #1935 review: gated like every sibling control here — hidden once the
           encounter is 'ended' (PATCH would 409 via assertMutable, producing an
           unexplained error banner for a tap that can never succeed), and disabled

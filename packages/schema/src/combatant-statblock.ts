@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { ActionCost, ActionSpec, isResolvableSpec } from './action-resolver';
 import { CharacterAction } from './character-action';
+import { damagePartAmount, readDamageAmount, readDamageList } from './damage-list';
 
 // ---------------------------------------------------------------------------
 // Inline help (issue #425) — surfaced in the statblock editor + Use flow.
@@ -102,8 +103,8 @@ const statblockFields = CombatantStatblock.shape;
  */
 export const CombatantStatblockPatch = z
   .object({
-    ac: statblockFields.ac.removeDefault(),
-    hp: statblockFields.hp.removeDefault(),
+    ac: statblockFields.ac.removeDefault().describe('Armor class; null clears it, leave it out to keep it'),
+    hp: statblockFields.hp.removeDefault().describe('Maximum hit points; null clears it, leave it out to keep it'),
     abilityScores: statblockFields.abilityScores.removeDefault(),
     actions: statblockFields.actions.removeDefault(),
     resources: statblockFields.resources.removeDefault(),
@@ -119,18 +120,43 @@ export type CombatantStatblockPatch = z.infer<typeof CombatantStatblockPatch>;
  * Apply an edit to a statblock. A field that is sent replaces that field; the rest is kept.
  * In a partial edit, abilityScores also keeps the abilities that were not named. A statblock sent
  * with every field is taken as it is, so an editor can still remove an ability by leaving it out.
+ *
+ * `entryScores` are the compendium entry's scores, for a base whose own scores are only filled-in
+ * 10s ({@link hasOnlyDefaultAbilityScores}). They replace those 10s. An editor that sends the whole
+ * list back repeats the 10s nobody changed, so there a 10 still means "not given".
  */
-export function applyCombatantStatblockPatch(base: CombatantStatblock, patch: CombatantStatblockPatch): CombatantStatblock {
-  const next = { ...base, ...patch };
+export function applyCombatantStatblockPatch(
+  base: CombatantStatblock,
+  patch: CombatantStatblockPatch,
+  entryScores: Record<string, number> = {},
+): CombatantStatblock {
+  const repair = Object.keys(entryScores).length > 0;
+  const scores = canonicalAbilityKeys(repair ? entryScores : base.abilityScores);
+  const next = { ...base, ...(repair ? { abilityScores: scores } : {}), ...patch };
   const complete = Object.keys(statblockFields).every((field) => field === 'provenance' || field in patch);
-  if (patch.abilityScores && !complete) {
-    next.abilityScores = { ...canonicalAbilityKeys(base.abilityScores), ...canonicalAbilityKeys(patch.abilityScores) };
+  if (patch.abilityScores) {
+    const sent = canonicalAbilityKeys(patch.abilityScores);
+    if (repair && (complete || Object.keys(base.abilityScores).every((key) => key in sent))) {
+      for (const key of Object.keys(sent)) if (sent[key] === base.abilityScores[key]) sent[key] = scores[key] ?? sent[key];
+      next.abilityScores = sent;
+    }
+    if (!complete) next.abilityScores = { ...scores, ...sent };
   }
   return CombatantStatblock.parse(next);
 }
 
 function canonicalAbilityKeys(scores: Record<string, number>): Record<string, number> {
   return Object.fromEntries(Object.entries(scores).map(([key, value]) => [ABILITY_ALIASES[key.toLowerCase()] ?? key.toUpperCase(), value]));
+}
+
+/**
+ * Six 10s are also what a statblock sent without ability scores was saved with, so on a creature
+ * whose compendium entry states scores they count as "not given". Six 10s that somebody typed in
+ * look the same and are read the same way.
+ */
+export function hasOnlyDefaultAbilityScores(scores: Record<string, number>): boolean {
+  const defaults = statblockFields.abilityScores.parse(undefined);
+  return Object.keys(scores).length === Object.keys(defaults).length && Object.keys(defaults).every((key) => scores[key] === defaults[key]);
 }
 
 /** Sensible defaults for a brand-new manual monster (issue #425). */
@@ -255,7 +281,8 @@ function numberOrNull(v: unknown): number | null {
   return null;
 }
 
-function formatDamageList(raw: unknown): string {
+/** A structured damage list as text: as printed, or `forRoll`, so that the damage button reads each entry as one part. */
+function formatDamageList(raw: unknown, forRoll = false): string {
   if (!Array.isArray(raw)) return '';
   const parts: string[] = [];
   for (const item of raw) {
@@ -268,7 +295,9 @@ function formatDamageList(raw: unknown): string {
           ? o.damage_dice
           : '';
     const type = typeof o.type === 'string' ? o.type : '';
-    const bit = type ? `${expr} ${type}`.trim() : expr.trim();
+    // "1d8+3 + 1d6" is all of this type here, but would read as two parts with the type behind it.
+    const split = forRoll && type && (readDamageList(expr)?.length ?? 0) > 1 ? readDamageAmount(expr) : null;
+    const bit = `${split ? damagePartAmount(split) : expr} ${type}`.trim();
     if (bit) parts.push(bit);
   }
   return parts.join(' + ');
@@ -288,19 +317,11 @@ function damagePartsFrom(raw: unknown): Array<{ formula: string; flat: number; t
           : '';
     const type = typeof o.type === 'string' ? o.type.toLowerCase() : '';
     if (!expr.trim()) continue;
-    const m = expr.trim().match(/^(\d+d\d+)(?:\s*([+-])\s*(\d+))?$/i);
-    if (m) {
-      const base = m[1];
-      const sign = m[2] === '-' ? -1 : 1;
-      const flat = m[3] ? sign * Number(m[3]) : 0;
-      // #1053: `flat` accepts negatives now, so a penalty stays OUT of the dice formula. It
-      // used to be folded back in as "1d8-1" because the schema was `.min(0)` — and a 5e
-      // critical then re-rolled that formula and doubled the penalty. Keeping the split is
-      // what lets the resolver apply the campaign system's critical rule to the right half.
-      out.push({ formula: base, flat, type });
-    } else {
-      out.push({ formula: expr.trim(), flat: 0, type });
-    }
+    // #1053: `flat` stays OUT of the dice formula, penalties included, so the resolver can apply
+    // the campaign system's critical rule to the right half.
+    const amount = readDamageAmount(expr);
+    if (amount) out.push({ ...amount, type });
+    else out.push({ formula: expr.trim(), flat: 0, type });
   }
   return out;
 }
@@ -426,7 +447,7 @@ export function expandRawStatblockAction(raw: unknown, source: string, ruleSyste
           : source.slice(0, 40);
 
   const attackBonus = attackBonusFrom(item);
-  const damageText = formatDamageList(item.damage);
+  const damageText = formatDamageList(item.damage, true);
   const damageParts = damagePartsFrom(item.damage);
   const save = savingThrowFrom(item, desc);
   const recharge = rechargeFromUsage(item.usage);

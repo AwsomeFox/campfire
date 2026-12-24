@@ -27,12 +27,12 @@
  * before comparing their z-index numbers.
  *
  * Re-measured on the current tree (not the `c44baf05a` snapshot the issue cites, nor the
- * pre-fix count from this file's own first version), index.css has 25 `z-index`
+ * pre-fix count from this file's own first version), index.css has 28 `z-index`
  * declarations:
  *
  *   - 10 already consume a `--cf-layer-*` token (or `calc()` over one) — never audited here.
  *   - 2 are resets (`0`, `auto`) that are not stacking-tier decisions.
- *   - 13 are raw literals, enumerated and classified below. Every one of the remaining 13
+ *   - 16 are raw literals, enumerated and classified below. Every one of the remaining 16
  *     turned out to be genuinely LOCAL once its containing stacking context was traced —
  *     including `.cf-death-save-spectator-toast`, the other site #2163 flagged as "plausible
  *     real drift" (see its note below and the live measurement in
@@ -111,7 +111,7 @@ function allZIndexDeclarations(css: string): Declaration[] {
 const TOKEN_RE = /var\(--cf-layer-/;
 
 /**
- * The 13 raw (non-token, non-reset) z-index literals as re-measured on the current tree,
+ * The 16 raw (non-token, non-reset) z-index literals as re-measured on the current tree,
  * each with why it is genuinely local rather than a scale bypass. Order matches source order.
  *
  * `.cf-gated-hint` is deliberately NOT here — it was in the first version of this list
@@ -144,6 +144,9 @@ const AUDITED_RAW_LITERALS: Array<Declaration & { note: string }> = [
     value: '20',
     note: 'A grid item ordered among .cf-vtt’s own header/banners/body/children siblings, entirely inside .cf-vtt’s own local stacking context (41). Never compared to anything outside it.',
   },
+  { selector: '.cf-vtt-actions--pinned', value: '15', note: 'Phone layout only: the DM’s turn buttons, pinned to the top of the scrolling fight. Above everything that scrolls under them (the map rail is the highest, 10), below the turn-timer choices (20).' },
+  { selector: 'html:not(.cf-vtt-chrome-overflow) .cf-vtt .cf-pause-table', value: '16', note: 'Phone layout from 768px: the pause button, beside the pinned turn buttons and above their bar (15).' },
+  { selector: '.cf-vtt-prompt-below', value: '16', note: 'A child of .cf-vtt: the button that leads to a waiting prompt, over whatever scrolls under it.' },
   { selector: '.cf-vtt-panel-reopen', value: '12', note: 'VTT cockpit local nesting order (issue #2163 body) — the side-panel reopen tab.' },
   { selector: '.cf-vtt-strip', value: '9', note: 'VTT cockpit local nesting order (issue #2163 body) — the mobile turn strip.' },
   { selector: '.cf-vtt-strip-toggle', value: '2', note: 'VTT cockpit local nesting order (issue #2163 body) — must sit above the strip it opens.' },
@@ -165,7 +168,7 @@ const AUDITED_RESETS: Declaration[] = [
 ];
 
 test.describe('z-index bypass audit (issue #2163)', () => {
-  test('every raw z-index literal in index.css is one of the 13 audited local-context sites', () => {
+  test('every raw z-index literal in index.css is one of the 16 audited local-context sites', () => {
     const css = readFileSync(INDEX_CSS, 'utf8');
     const declarations = allZIndexDeclarations(css);
 
@@ -175,7 +178,7 @@ test.describe('z-index bypass audit (issue #2163)', () => {
 
     // Re-measured counts (see the module doc comment) — a change here means the inventory
     // itself moved and needs re-auditing, not that this test's numbers should just follow.
-    expect(declarations, 'total z-index declarations in index.css').toHaveLength(25);
+    expect(declarations, 'total z-index declarations in index.css').toHaveLength(28);
     expect(tokenized, 'declarations already consuming a --cf-layer-* token').toHaveLength(10);
     expect(resets, 'z-index:0 / z-index:auto resets').toHaveLength(2);
     expect(raw, 'raw literal z-index declarations').toHaveLength(AUDITED_RAW_LITERALS.length);

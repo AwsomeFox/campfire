@@ -32,7 +32,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('dialog opens with correct focus on the confirmation input', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     await openCampaignDeleteDialog(page);
 
@@ -46,7 +46,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('cancel restores focus to the trigger button', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     const trigger = await openCampaignDeleteDialog(page);
 
@@ -57,7 +57,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('mismatch prevents submission — button disabled with non-color explanation', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     await openCampaignDeleteDialog(page);
     const confirmBtn = page.getByTestId('confirm-destructive-confirm');
@@ -77,7 +77,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('exact match enables the destructive button', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     await openCampaignDeleteDialog(page);
     const input = page.getByTestId('confirm-destructive-input');
@@ -93,7 +93,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('server error is announced and associated with the input', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     await openCampaignDeleteDialog(page);
     const input = page.getByTestId('confirm-destructive-input');
@@ -129,7 +129,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
     expect(createRes.ok()).toBeTruthy();
     const { id: trashId } = (await createRes.json()) as { id: number };
 
-    await page.goto(`/c/${trashId}/settings`);
+    await page.goto(`/c/${trashId}/settings#danger-zone`);
     await openCampaignDeleteDialog(page);
     await page.getByTestId('confirm-destructive-input').fill(trashName);
 
@@ -145,7 +145,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('Escape key closes the dialog', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     const trigger = await openCampaignDeleteDialog(page);
 
@@ -156,7 +156,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('keyboard Tab cycles within the dialog', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     await openCampaignDeleteDialog(page);
     const input = page.getByTestId('confirm-destructive-input');
@@ -176,7 +176,7 @@ test.describe('destructive confirmation dialog — campaign deletion (#775)', ()
 
   test('axe accessibility check passes on the open dialog', async ({ page }) => {
     const { campaignId } = seed();
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#danger-zone`);
 
     await openCampaignDeleteDialog(page);
 

@@ -1,4 +1,4 @@
-import { Dnd5eAdapter, checkProficiencyBonusForAdapter, normalizeStats, type RuleSystemAdapter } from '@campfire/schema';
+import { Dnd5eAdapter, checkProficiencyBonusForAdapter, missingAbilityScore, normalizeStats, type RuleSystemAdapter } from '@campfire/schema';
 
 export type SaveAbility = 'STR' | 'DEX' | 'CON' | 'INT' | 'WIS' | 'CHA';
 
@@ -49,7 +49,7 @@ export function resolveSavingThrow(input: {
 } {
   const adapter = input.adapter ?? Dnd5eAdapter;
   const stats = normalizeStats(input.stats);
-  const score = Number(stats[input.ability] ?? 10);
+  const score = Number(stats[input.ability] ?? missingAbilityScore(adapter));
   const mod = abilityMod(score, adapter);
   const proficient = (input.saveProficiencies ?? []).some(
     (entry) => String(entry).trim().toUpperCase() === input.ability,

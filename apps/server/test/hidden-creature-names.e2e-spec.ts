@@ -421,4 +421,19 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
     await must(rest('dm', 'delete', path));
     await expectMasked([roll()]);
   });
+
+  it('the recap draft after the fight masks the creature, because players read the recap', async () => {
+    await must(rest('dm', 'post', `/encounters/${secondEncounterId}/end`, {}));
+    // The first fight kept only log lines about its hidden creatures; the second still has one.
+    for (const id of [encounterId, secondEncounterId]) {
+      const replies = [rest('dm', 'get', `/encounters/${id}/aftermath`), mcp('dm', 'get_encounter_aftermath', { encounterId: id })];
+      for (const reply of replies) {
+        const aftermath = await must<{ recapDraft: string; combatLogHighlights: string[]; outcome: object }>(reply);
+        expect(aftermath.recapDraft).toContain(UNKNOWN_COMBATANT_LABEL);
+        expect(JSON.stringify([aftermath.recapDraft, aftermath.combatLogHighlights])).not.toContain(SECRET);
+        // The DM's own outcome list still says who it was.
+        if (id === secondEncounterId) expect(JSON.stringify(aftermath.outcome)).toContain(MINION_NAME);
+      }
+    }
+  });
 });

@@ -399,13 +399,13 @@ export class AiDriverController {
   @Post('collaborative')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Turn collaborative handoff on or off (AI narrates, DM decides mechanics)',
+    summary: 'Turn collaborative handoff on or off (the AI runs the game, a DM approves every change)',
     description:
       'DM only. A middle rung between full autonomy and a full human takeover: the AI keeps ' +
-      'narrating and keeps calling tools, but every call that would COMMIT a mechanical outcome — ' +
-      'applying an action, changing HP or conditions, advancing the turn, changing who is on the ' +
-      'board — routes to the existing confirm-policy queue (#474) instead of executing, and a DM ' +
-      'resolves it via POST /ai-dm/tool-confirmation. Dice rolls, reads and undo stay automatic. ' +
+      'narrating and keeps calling tools, but every call that changes the game waits in the ' +
+      'confirm-policy queue (#474) until a DM resolves it via POST /ai-dm/tool-confirmation. Only ' +
+      'reads, plain rolls (shown to the DMs only) and AI map previews run at once. At most 20 ' +
+      'changes wait; a further one is refused and the AI is told so. ' +
       'Idempotent. Survives pause, takeover, stuck states and restarts, so autonomy is never ' +
       'restored as a side effect of some unrelated control.',
   })

@@ -20,6 +20,7 @@ import { Card, Skeleton, ErrorNote } from '../../components/ui';
 import { StatusHeader } from './StatusHeader';
 import { InstallHintBanner } from './InstallHintBanner';
 import { OfflinePackBanner } from './OfflinePackBanner';
+import { MakeCharacterCard } from './MakeCharacterCard';
 import { RegionMap } from './RegionMap';
 import { QuestsCard } from './QuestsCard';
 import { NpcGrid } from './NpcGrid';
@@ -318,21 +319,21 @@ export default function DashboardPage() {
           when the seat isn't in Driver mode. */}
       <AiDmDashboardActivity campaignId={id} isDm={role === 'dm'} />
 
+      {/* A player who cannot play yet needs this before the news (#2270). It also has to sit
+          above the catch-up list because that list loads later and would push the button
+          down, and a new member's list goes back to the last session. */}
+      <MakeCharacterCard campaignId={id} characters={summary.characters} />
+
       {/* What CHANGED comes before what the app would like you to set up.
-          The one-shot checklist, the AI-DM pitch, the install hint and the offline-pack
-          notice used to stack above this, so a returning DM opening their campaign met
-          roughly 430px of onboarding and system chrome before the first line of their own
-          content. All four are dismissible and none is urgent; the catch-up list is the
-          reason the page was opened. Ordering only — nothing is hidden or removed. */}
+          The one-shot checklist and the AI-DM pitch used to stack above this, so a returning
+          DM met them before the first line of their own content. Both are dismissible and
+          neither is urgent; the catch-up list is the reason the page was opened. */}
       <CatchUpPanel key={id} campaignId={id} />
 
       <CampaignOnboardingCard campaignId={id} summary={summary} isDm={role === 'dm'} />
 
       {/* Onboarding nudge (#343) — DM-only, dismissible, shown only while the seat is off. */}
       <AiDmDashboardOnboarding campaignId={id} isDm={role === 'dm'} isAdmin={isAdmin} />
-
-      <InstallHintBanner />
-      <OfflinePackBanner campaignId={id} />
 
       {/*
         Three-pane command deck from the design template
@@ -396,6 +397,9 @@ export default function DashboardPage() {
           />
         </aside>
       </div>
+
+      <InstallHintBanner />
+      <OfflinePackBanner campaignId={id} />
 
       <p className="reading-supporting text-secondary pb-4">
         Players can tick objectives and edit their own character; viewers can read and leave notes.

@@ -62,7 +62,7 @@ export type { CustomMechanicsProfile, OsrMechanicsProfile };
 import type { RestModel, RestOptionDef } from './rest';
 export { type RestOptionDef, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_STARFINDER_REST_OPTIONS, restOptionsForAdapter } from './rest';
 import { CharacterAction } from './character-action';
-import { CombatantStatblock, CombatantStatblockPatch } from './combatant-statblock';
+import { CombatantStatblock, CombatantStatblockPatch, hasOnlyDefaultAbilityScores } from './combatant-statblock';
 import { EquippedActionSource, type WeaponDamageModifierInput } from './equipped-item-action';
 import { NarrationLanguage } from './narration-language';
 import { normalizeProficiencyRank, PROFICIENCY_RANKS, type ProficiencyRank } from './proficiency';
@@ -82,6 +82,7 @@ export * from './rest';
 export * from './character-action';
 export * from './combatant-statblock';
 export * from './canonical-json';
+export * from './damage-list';
 export * from './dice-bounds';
 export * from './equipped-item-action';
 export * from './proficiency';
@@ -5154,6 +5155,11 @@ export interface RuleSystemAdapter {
    */
   readonly hasNeutralD20Checks?: boolean;
   /**
+   * OPTIONAL — true when statblocks print a save as the number to roll ("DEX 14" means 14 or
+   * more), not as a bonus. Default false.
+   */
+  readonly hasTargetNumberSaves?: boolean;
+  /**
    * OPTIONAL — the ability/attribute this system's initiative derives from ('DEX', 'AGILITY'),
    * for adapters that use the neutral roll catalog.
    *
@@ -6585,7 +6591,7 @@ function creatureCheckModifierMap(value: unknown): Record<string, number> {
   return out;
 }
 
-function creatureSaveModifierMap(data: Record<string, unknown>): Record<string, number> {
+function printedCreatureSaves(data: Record<string, unknown>): Record<string, number> {
   const saves: Record<string, number> = {};
   const canonicalKeys = new Set<string>();
   for (const [key, modifier] of Object.entries(creatureCheckModifierMap(data.saves ?? data.savingThrows ?? data.saving_throws))) {
@@ -6618,6 +6624,96 @@ function creatureAbilityLabel(key: string): string {
     intelligence: 'INT', int: 'INT', wisdom: 'WIS', wis: 'WIS', charisma: 'CHA', cha: 'CHA',
   };
   return aliases[normalized] ?? key.trim().toUpperCase();
+}
+
+/** The d20 systems with three saves print them by name; each one belongs to an ability. */
+const SAVE_NAME_ABILITIES: Record<string, string> = {
+  FORTITUDE: 'CON', FORT: 'CON', FOR: 'CON', REFLEX: 'DEX', REF: 'DEX', WILL: 'WIS', WIL: 'WIS',
+};
+
+function creatureAbilityKeys(adapter: RuleSystemAdapter): Set<string> {
+  return new Set((adapter.characterSheet?.abilityFields ?? []).map((field) => field.key.toUpperCase()));
+}
+
+/** The ability a save belongs to; a name this system has no ability for comes back unchanged. */
+function creatureSaveAbility(known: ReadonlySet<string>, name: string): string {
+  const label = creatureAbilityLabel(name);
+  return known.has(label) ? label : (SAVE_NAME_ABILITIES[label] ?? label);
+}
+
+/** The ability key behind a save as an action names it: Reflex is DEX, and in Open Legend Will stays WILL. */
+export function saveAbilityForAdapter(adapter: RuleSystemAdapter, name: string): string {
+  return creatureSaveAbility(creatureAbilityKeys(adapter), name);
+}
+
+/** The creature's own ability scores, unless they are only filled-in 10s and its entry has real ones. */
+function ownCreatureAbilityScores(creature: CreatureCheckCatalogInput, mapped: MonsterStatblockData): Record<string, number> | undefined {
+  const own = creature.abilityScores;
+  if (!own || !hasOnlyDefaultAbilityScores(own)) return own;
+  return Object.keys(creatureCheckModifierMap(mapped.abilityScores)).length > 0 ? undefined : own;
+}
+
+function statedAbilityModifier(
+  adapter: RuleSystemAdapter,
+  scores: Record<string, unknown> | undefined,
+  representation: AbilityRepresentation | undefined,
+  ability: string,
+): number | null {
+  for (const [key, value] of Object.entries(creatureCheckModifierMap(scores))) {
+    if (creatureAbilityLabel(key) === ability) return resolveAbilityModifier(adapter, value, representation);
+  }
+  return null;
+}
+
+/**
+ * The save bonuses a creature's entry prints. When the creature's own ability differs from the
+ * entry's, the bonus moves by the difference between the two modifiers, so proficiency stays in it.
+ * Empty in the systems that print target numbers, which are not bonuses.
+ */
+function creatureSaveModifierMap(
+  adapter: RuleSystemAdapter,
+  creature: CreatureCheckCatalogInput,
+  mapped: MonsterStatblockData,
+): Record<string, number> {
+  if (adapter.hasTargetNumberSaves) return {};
+  const known = creatureAbilityKeys(adapter);
+  const own = ownCreatureAbilityScores(creature, mapped);
+  return Object.fromEntries(
+    Object.entries(printedCreatureSaves(creature.data)).map(([key, printed]) => {
+      const ability = creatureSaveAbility(known, key);
+      const now = known.has(ability) ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, ability) : null;
+      const original = statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, ability);
+      return [key, now === null || original === null ? printed : printed + now - original];
+    }),
+  );
+}
+
+/**
+ * What a creature adds when an action makes it roll a save or an ability check. A save bonus
+ * printed in its statblock counts before the bare ability modifier; a check uses only the ability.
+ * An ability the statblock does not state adds 0.
+ */
+export function creatureSaveModifier(
+  adapter: RuleSystemAdapter,
+  creature: CreatureCheckCatalogInput,
+  ability: string,
+  mode: 'save' | 'check',
+): number {
+  const known = creatureAbilityKeys(adapter);
+  const wanted = creatureSaveAbility(known, ability);
+  const mapped = adapter.mapStatblock(creature.data);
+  // Only this system's abilities: a printed save under any other name says nothing about its bonus.
+  if (mode === 'save' && known.has(wanted)) {
+    for (const [key, modifier] of Object.entries(creatureSaveModifierMap(adapter, creature, mapped))) {
+      if (creatureSaveAbility(known, key) === wanted) return modifier;
+    }
+  }
+  // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
+  const own = known.has(wanted) ? ownCreatureAbilityScores(creature, mapped) : undefined;
+  const modifier = own
+    ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted)
+    : statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted);
+  return modifier ?? 0;
 }
 
 function creatureCheckLabel(key: string): string {
@@ -6683,7 +6779,8 @@ export function creatureCheckCatalogForAdapter(
 
   const mapped = adapter.mapStatblock(creature.data);
   const supportsDegrees = typeof adapter.degreeOfSuccess === 'function';
-  const abilityRepresentation = creature.abilityRepresentation ?? mapped.abilityRepresentation;
+  const own = ownCreatureAbilityScores(creature, mapped);
+  const abilityRepresentation = (own === creature.abilityScores && creature.abilityRepresentation) || mapped.abilityRepresentation;
   // Advantage is a 5e mechanic; do not present it for PF2e merely because both use a d20.
   const supportsAdvantage = adapter.id === DND5E_ADAPTER_ID;
   const out: RollCheckDefinition[] = [];
@@ -6696,7 +6793,7 @@ export function creatureCheckCatalogForAdapter(
     }
   };
 
-  for (const [rawKey, rawValue] of Object.entries(creature.abilityScores ?? mapped.abilityScores ?? {})) {
+  for (const [rawKey, rawValue] of Object.entries(own ?? mapped.abilityScores ?? {})) {
     if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue;
     const ability = creatureAbilityLabel(rawKey);
     // `mapStatblock` may fold a native initiative/Perception bonus into this map for the
@@ -6719,7 +6816,7 @@ export function creatureCheckCatalogForAdapter(
     });
   }
 
-  const saves = creatureSaveModifierMap(creature.data);
+  const saves = creatureSaveModifierMap(adapter, creature, mapped);
   for (const [rawKey, modifier] of Object.entries(saves)) {
     const label = creatureCheckLabel(rawKey);
     add({
@@ -8463,7 +8560,14 @@ export type CampaignInvite = z.infer<typeof CampaignInvite>;
 export const InviteCreate = z.object({
   role: InviteRole.default('player'),
   expiresInDays: z.number().int().min(1).max(365).default(7), // invites always expire — default one week
-  maxUses: z.number().int().min(1).max(1000).nullable().optional(),
+  maxUses: z
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .nullable()
+    .optional()
+    .describe('How many people may join with this link. null or left out means no limit until it expires'),
 });
 export type InviteCreate = z.infer<typeof InviteCreate>;
 
@@ -9374,6 +9478,12 @@ export const AiDmToolConfirmation = z.object({
   actor: z.string(),
   triggeredBy: z.string(),
   turnNumber: z.number().int().nonnegative(),
+  /**
+   * The exact result an approval applies, in words: who acts, on whom, what was rolled, the damage
+   * and conditions (#2275). Written by the server from the stored roll. Only for attacks and other
+   * actions that are rolled before they wait. It names hidden creatures, so never show it to players.
+   */
+  summary: z.string().optional(),
 });
 export type AiDmToolConfirmation = z.infer<typeof AiDmToolConfirmation>;
 
@@ -10872,7 +10982,7 @@ export const AoeTemplateUpdate = z.object({
   y: z.number().min(0).max(100).optional(),
   sizeFt: z.number().positive().max(1000).optional(),
   angleDeg: z.number().min(-360).max(360).optional(),
-  color: z.string().max(24).nullable().optional(),
+  color: z.string().max(24).nullable().optional().describe('Template color; null clears it. On update, leave it out to keep it'),
 }).strict();
 export type AoeTemplateUpdate = z.infer<typeof AoeTemplateUpdate>;
 
@@ -12100,6 +12210,38 @@ export const ConditionInstance = z.object({
 });
 export type ConditionInstance = z.infer<typeof ConditionInstance>;
 
+const conditionFields = ConditionInstance.shape;
+const KEEP_OR_CLEAR = 'null clears it; leave it out to keep it';
+/**
+ * A change to one condition that is already on a combatant (issue #2286): the id plus only the
+ * fields the caller sends. The defaults are removed so that a field left out stays absent instead
+ * of looking like a deliberate value. A note may be cleared with null as well as with ''.
+ */
+export const ConditionInstancePatch = z
+  .object({
+    name: conditionFields.name,
+    ruleEntryId: conditionFields.ruleEntryId.removeDefault().describe(KEEP_OR_CLEAR),
+    source: conditionFields.source.removeDefault().describe(KEEP_OR_CLEAR),
+    sourceCombatantId: conditionFields.sourceCombatantId.removeDefault().describe(KEEP_OR_CLEAR),
+    durationRounds: conditionFields.durationRounds
+      .removeDefault()
+      .describe(`Full length in rounds; the countdown is roundsRemaining. ${KEEP_OR_CLEAR}`),
+    roundsRemaining: conditionFields.roundsRemaining
+      .removeDefault()
+      .describe(`Rounds left before it ends by itself. ${KEEP_OR_CLEAR}`),
+    timing: conditionFields.timing.removeDefault(),
+    saveTiming: conditionFields.saveTiming.removeDefault(),
+    saveDc: conditionFields.saveDc.removeDefault().describe(KEEP_OR_CLEAR),
+    saveAbility: conditionFields.saveAbility.removeDefault().describe(KEEP_OR_CLEAR),
+    isConcentration: conditionFields.isConcentration.removeDefault(),
+    stacks: conditionFields.stacks.removeDefault(),
+    notes: conditionFields.notes.removeDefault().nullable().describe(KEEP_OR_CLEAR),
+    custom: conditionFields.custom.removeDefault(),
+  } satisfies Record<Exclude<keyof typeof conditionFields, 'id'>, z.ZodTypeAny>)
+  .partial()
+  .extend({ id: conditionFields.id });
+export type ConditionInstancePatch = z.infer<typeof ConditionInstancePatch>;
+
 /**
  * Derive string condition names from a list of condition instances.
  */
@@ -12362,7 +12504,11 @@ export const CombatantCreate = z.object({
   count: z.number().int().min(1).max(50).optional(),
   // Inline homebrew statblock (issue #425). When omitted on a manual add, the server
   // seeds sensible defaults so the monster can act; its armor class stays unknown (issue #2228).
-  statblock: CombatantStatblock.optional(),
+  // Fields left out stay absent here, so the server can take them from the linked entry (issue #2276).
+  statblock: CombatantStatblockPatch.optional().describe(
+    'With a ruleEntryId or libraryMonsterId, send only what differs: every field left out comes from there. ' +
+      'An empty actions list means no actions.',
+  ),
   // Add from a saved campaign-library monster (snapshot copied server-side).
   libraryMonsterId: Id.optional(),
 });
@@ -12432,7 +12578,12 @@ export const CombatantUpdate = z.object({
   // reference a combatant in the same encounter (validated server-side); an unknown id
   // is ignored rather than 400ing so a stale client (e.g. one that removed the
   // attacker) can still apply damage without a second round-trip.
-  actorId: Id.nullable().optional(),
+  actorId: Id.nullable()
+    .optional()
+    .describe(
+      'DM only. The combatant who caused the damage or healing, for the combat log. ' +
+        'Leave it out to name whoever has the current turn; null names nobody.',
+    ),
   // Death-save counters, absolute set 0–3 (issue #57). Reaching 3 failures -> dead;
   // 3 successes -> stable. Cleared automatically when the combatant is healed above 0.
   deathSaveSuccesses: z.number().int().min(0).max(3).optional(),
@@ -12443,7 +12594,10 @@ export const CombatantUpdate = z.object({
   // Structured condition instance mutations (issue #423)
   addConditionInstance: ConditionInstance.optional().describe('Add a single structured condition instance. Preferred over addConditions.'),
   removeConditionInstanceId: z.string().min(1).max(40).optional().describe('Remove a structured condition instance by its ID (e.g. from conditionInstances).'),
-  updateConditionInstance: ConditionInstance.optional().describe('Update an existing structured condition instance (must match its ID).'),
+  // Fields left out are kept; an id that is not on the combatant is a 404 (issue #2286).
+  updateConditionInstance: ConditionInstancePatch.optional().describe(
+    'Change one condition already on this combatant. Send its id (from conditionInstances) and only the fields to change; the rest is kept.',
+  ),
   conditionInstances: z.array(ConditionInstance).max(50).optional().describe('Absolute set of structured condition instances.'),
   // Nullable so a mistaken value can be cleared back to the unrolled state (issue
   // #715): `initiative: null` writes NULL onto the row (distinguished from omitting

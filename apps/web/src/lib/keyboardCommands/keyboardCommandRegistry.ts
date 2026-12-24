@@ -34,6 +34,8 @@ export type KeyboardCommandMeta = {
   defaultChord: KeyChord;
   /** Secondary chords that also trigger this command (e.g. `/` for search). */
   altChords?: KeyChord[];
+  /** Also runs from a text field, a dialog or the search palette. See `worksWhileTyping`. */
+  whileTyping?: boolean;
 };
 
 export const KEYBOARD_COMMANDS: readonly KeyboardCommandMeta[] = [
@@ -64,21 +66,18 @@ export const KEYBOARD_COMMANDS: readonly KeyboardCommandMeta[] = [
     defaultChord: { key: '.', mod: true },
   },
   {
-    // #599. Escape is not available (it closes dialogs) and every unmodified letter is
-    // swallowed by the typing guard, so this is a chord — but it is a chord nobody has to
-    // remember under pressure, because the button it mirrors is on screen beside it.
+    // #599. Escape is not available (it closes dialogs) and an unmodified letter would be
+    // typed into a text field, so this is a chord — but it is a chord nobody has to
+    // remember under pressure, because the button it mirrors is on every campaign page.
     //
-    // Still not gated by application STATE — there is no point in a session at which
+    // Not gated by application STATE — there is no point in a session at which
     // stopping the table is unavailable, so the handler passes an unconditional action.
-    // The hint is about LOCATION: the handler is registered by `SafetyHoldBar`, which now
-    // mounts only on the Table page, so the chord is live exactly where the button is.
-    // Saying so beats a shortcuts panel that lists it as unconditional and then does
-    // nothing when someone presses it mid-combat.
     id: 'safetyHold',
     label: 'Pause the table (safety)',
-    description: 'Immediately stop encounter advancement and the AI DM. No reason required.',
-    contextHint: 'On the Table page, alongside the Pause the table button.',
+    description: 'Stop turns and actions in fights, and the AI DM, at once. No reason required.',
+    contextHint: 'On every campaign page. With Ctrl or ⌘ in the shortcut, it also works while you type.',
     defaultChord: { key: 'x', mod: true, shift: true },
+    whileTyping: true,
   },
 ] as const;
 
@@ -128,6 +127,23 @@ export function isShortcutContextBlocked(
   if (isEditableElement(document.activeElement)) return true;
   const foreignDialog = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-keyboard-command-overlay])');
   return Boolean(foreignDialog);
+}
+
+/**
+ * True when `id` may run even where `isShortcutContextBlocked` would stop it. That is the safety
+ * pause: the moment to stop the table can come in the middle of a sentence.
+ *
+ * It needs Ctrl or Cmd, and no Alt. Someone can rebind the pause to a plain letter, and Ctrl+Alt
+ * is how some keyboards type characters; ordinary typing must not pause the table.
+ */
+export function worksWhileTyping(
+  id: KeyboardCommandId,
+  event: CompositionKeyEvent & Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey'>,
+): boolean {
+  return keyboardCommandMeta(id).whileTyping === true
+    && (event.ctrlKey || event.metaKey)
+    && !event.altKey
+    && !isImeComposing(event);
 }
 
 export function chordFromKeyboardEvent(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>): KeyChord {

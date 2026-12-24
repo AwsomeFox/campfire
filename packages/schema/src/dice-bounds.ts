@@ -5,7 +5,7 @@
  * `DiceExprPattern` (index.ts) describes the SHAPE of a dice expression; it does not bound
  * the numbers. The authoritative roller in `apps/server/src/common/dice.ts` additionally
  * rejects a count outside 1..20, a non-polyhedral side count, and an oversized modifier —
- * so `21d6` and `1d3` both match the pattern and both throw when rolled.
+ * so `21d6` and `1d7` both match the pattern and both throw when rolled.
  *
  * That gap mattered because anything building an `ActionSpec` has promised something: a spec
  * marked resolvable will be rolled mid-combat. A spec built on `21d6` degrades not to a
@@ -18,8 +18,8 @@
  * drift from the other, and neither creates an import cycle with index.ts.
  */
 
-/** Standard polyhedral faces. A d3 or d7 is not rollable, however plausible it looks. */
-export const DICE_ALLOWED_SIDES: ReadonlySet<number> = new Set([2, 4, 6, 8, 10, 12, 20, 100]);
+/** Standard polyhedral faces, and the d3 that small weapons deal. A d7 is not rollable. */
+export const DICE_ALLOWED_SIDES: ReadonlySet<number> = new Set([2, 3, 4, 6, 8, 10, 12, 20, 100]);
 /** Maximum dice in one term. */
 export const DICE_MAX_COUNT = 20;
 /** Maximum absolute value of a flat modifier. */

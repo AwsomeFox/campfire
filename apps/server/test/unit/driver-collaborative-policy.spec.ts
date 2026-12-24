@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from '@jest/globals';
+import { DRIVER_LIVE_PLAY_TOOL_NAMES } from '../../src/modules/ai-driver/ai-driver.service';
 import {
+  DRIVER_CO_DM_SAFE_TOOLS,
   DRIVER_COLLABORATIVE_CONFIRM_ATTEMPTS_PER_TURN,
-  DRIVER_COLLABORATIVE_DEFER_TOOLS,
   DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN,
-  DRIVER_UNDOABLE_TOOLS,
   checkDriverPolicyRateLimits,
   resolveDriverToolPolicy,
   type DriverSessionProfile,
@@ -24,51 +26,45 @@ describe('collaborative handoff tool policy (#1051)', () => {
     onLivePlayAllowList: true,
   });
 
-  it('promotes mechanical commits from auto to confirm', () => {
-    const promoted: string[] = [];
-    for (const name of DRIVER_COLLABORATIVE_DEFER_TOOLS) {
-      const solo = resolveDriverToolPolicy(livePlay(name));
-      const collab = resolveDriverToolPolicy({ ...livePlay(name), collaborative: true });
-      expect(collab.policy).toBe('confirm');
-      expect(collab.offer).toBe(true); // still offered — the AI keeps calling them
-      if (solo.policy === 'auto') promoted.push(name);
+  const PROFILES: DriverSessionProfile[] = ['prep', 'live', 'aftermath', 'downtime'];
+  /** Changes nobody may add to by accident: this is the whole list of what runs without approval. */
+  const SAFE = ['generate_ai_map', 'refine_ai_map', 'roll_action_dice', 'roll_check', 'roll_creature_check', 'roll_dice', 'saving_throw'];
+
+  it.each(PROFILES)('lets only the short safe list run by itself (%s)', (profile) => {
+    expect([...DRIVER_CO_DM_SAFE_TOOLS].sort()).toEqual(SAFE);
+    for (const name of DRIVER_LIVE_PLAY_TOOL_NAMES) {
+      const ctx = { ...livePlay(name), profile };
+      const solo = resolveDriverToolPolicy(ctx);
+      const coDm = resolveDriverToolPolicy({ ...ctx, collaborative: true });
+      const expected = SAFE.includes(name) ? 'auto' : solo.policy === 'deny' ? 'deny' : 'confirm';
+      expect({ name, policy: coDm.policy, offer: coDm.offer }).toEqual({ name, policy: expected, offer: expected !== 'deny' });
     }
-    // Some of the set is already `confirm` in the live profile (#474), so the loop above would
-    // pass even if the flag did nothing. These are the ones the flag actually changes.
-    expect(promoted).toEqual(
-      expect.arrayContaining([
-        'resolve_action',
-        'apply_action',
-        'update_character_hp',
-        'set_character_conditions',
-        'next_turn',
-      ]),
-    );
   });
 
-  it('leaves dice, reads and undo automatic', () => {
-    // A roll produces a NUMBER; nothing changes until something applies it. Gating dice would
-    // make the mode unusable — one attack is a roll, a save and an apply — and would spend the
-    // confirm budget on results nobody needs to approve.
-    for (const name of ['roll_dice', 'roll_action_dice', 'roll_initiative', 'saving_throw']) {
-      expect(resolveDriverToolPolicy({ ...livePlay(name), collaborative: true }).policy).toBe('auto');
-    }
-    expect(resolveDriverToolPolicy({ ...livePlay('roll_death_save'), collaborative: true }).policy).toBe('confirm');
-    // Issue #1904: unlike the bulk roll_initiative above (which produces numbers nothing has
-    // applied yet), rolling ONE combatant's initiative immediately writes the combatant row,
-    // an encounter event, and a shared dice-log entry — classified with roll_death_save, not
-    // with the ordinary dice rolls.
-    expect(resolveDriverToolPolicy({ ...livePlay('roll_combatant_initiative'), collaborative: true }).policy).toBe('confirm');
-    // Undo exists to reverse a mistake. A confirmation in front of the undo button leaves a
-    // wrong outcome on the board until someone approves removing it.
-    expect(resolveDriverToolPolicy({ ...livePlay('undo_action'), collaborative: true }).policy).toBe('auto');
+  it.each(PROFILES)('makes a tool nobody listed wait (%s)', (profile) => {
+    const ctx = { ...livePlay('some_future_tool'), profile };
+    expect(resolveDriverToolPolicy(ctx).policy).toBe('auto');
+    expect(resolveDriverToolPolicy({ ...ctx, collaborative: true })).toMatchObject({ policy: 'confirm', offer: true });
+  });
 
-    const read = {
-      profile: 'live' as DriverSessionProfile,
-      tool: { name: 'get_party', mutating: false, proposalCapable: false },
-      onLivePlayAllowList: false,
-    };
-    expect(resolveDriverToolPolicy({ ...read, collaborative: true }).policy).toBe('auto');
+  it('keeps reads automatic', () => {
+    const tool = { name: 'get_party', mutating: false, proposalCapable: false };
+    expect(resolveDriverToolPolicy({ profile: 'live', tool, onLivePlayAllowList: false, collaborative: true }).policy).toBe('auto');
+  });
+
+  it('names every change that can wait, in English and in Arabic', () => {
+    const names = (lng: string): Record<string, string> =>
+      JSON.parse(readFileSync(join(__dirname, `../../../web/src/i18n/locales/${lng}/table.json`), 'utf8')).table.confirmations
+        .action;
+    const en = names('en');
+    const ar = names('ar');
+    // add_session_recap has a proposal path, so it never waits here.
+    const waiting = DRIVER_LIVE_PLAY_TOOL_NAMES.filter((name) => !SAFE.includes(name) && name !== 'add_session_recap');
+    expect(Object.keys(en).sort()).toEqual([...waiting].sort());
+    for (const name of waiting) {
+      expect(en[name]).toMatch(/^[A-Z][^_]+$/);
+      expect(ar[name]).toMatch(/[\u0600-\u06FF]/);
+    }
   });
 
   it('only ever tightens — it can never turn a deny or a propose into something weaker', () => {
@@ -93,7 +89,7 @@ describe('collaborative handoff tool policy (#1051)', () => {
     };
     expect(resolveDriverToolPolicy({ ...forbidden, collaborative: true }).policy).toBe('deny');
 
-    // And an aftermath `deny` stays denied even though the tool is in the defer set.
+    // And an aftermath `deny` stays denied.
     const aftermathRemove = {
       profile: 'aftermath' as DriverSessionProfile,
       tool: { name: 'remove_combatant', mutating: true, proposalCapable: false },
@@ -103,20 +99,10 @@ describe('collaborative handoff tool policy (#1051)', () => {
   });
 
   it('changes nothing at all when the mode is off', () => {
-    for (const name of [...DRIVER_COLLABORATIVE_DEFER_TOOLS, 'roll_dice', 'undo_action']) {
+    for (const name of DRIVER_LIVE_PLAY_TOOL_NAMES) {
       const off = resolveDriverToolPolicy(livePlay(name));
       const undefinedFlag = resolveDriverToolPolicy({ ...livePlay(name), collaborative: undefined });
       expect(undefinedFlag).toEqual(off);
-    }
-  });
-
-  it('every reversible mechanical commit is in the defer set', () => {
-    // DRIVER_UNDOABLE_TOOLS is the set the action resolver can reverse — i.e. exactly the calls
-    // that COMMIT an outcome. If one of them were ever missing here, collaborative mode would be
-    // letting the AI change the board unsupervised in the mode whose entire purpose is that it
-    // does not.
-    for (const name of DRIVER_UNDOABLE_TOOLS) {
-      expect(DRIVER_COLLABORATIVE_DEFER_TOOLS.has(name)).toBe(true);
     }
   });
 

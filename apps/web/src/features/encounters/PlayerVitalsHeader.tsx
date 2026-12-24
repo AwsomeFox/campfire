@@ -151,7 +151,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
   }
 
   return (
-    <div className="sticky top-0 z-10 w-full mb-4">
+    <div className="cf-player-vitals sticky top-0 z-10 w-full mb-4">
       <TurnElapsedChip
         turnStartedAt={turnStartedAt}
         turnTimerSeconds={turnTimerSeconds}

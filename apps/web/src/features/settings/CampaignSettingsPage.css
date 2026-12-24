@@ -27,8 +27,12 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  scroll-margin-block-start: 5rem;
+  scroll-margin-block-start: var(--app-jump-offset);
   border-radius: var(--radius-md);
+}
+
+.settings-category[hidden] {
+  display: none;
 }
 
 .settings-category__header {
@@ -52,7 +56,7 @@
 }
 
 .settings-anchor {
-  scroll-margin-block-start: 5rem;
+  scroll-margin-block-start: var(--app-jump-offset);
 }
 
 .settings-anchor:focus {
@@ -123,13 +127,25 @@
   .settings-side-nav {
     display: block;
     position: sticky;
-    top: 1rem;
-    max-height: calc(100vh - 2rem);
+    top: calc(var(--app-header-h) + 1rem);
+    max-height: calc(100vh - var(--app-header-h) - 2rem);
     overflow-y: auto;
   }
 
   .settings-compact-nav {
     display: none;
+  }
+}
+
+/* Opening a section or a card scrolls to it. Leave room for the page title and the section
+   list above it; a section's first card also has the section's heading above it. */
+@media (max-width: 63.99rem) {
+  .settings-category {
+    scroll-margin-block-start: calc(var(--app-jump-offset) + 8rem);
+  }
+
+  .settings-category .settings-anchor {
+    scroll-margin-block-start: calc(var(--app-jump-offset) + 12rem);
   }
 }
 

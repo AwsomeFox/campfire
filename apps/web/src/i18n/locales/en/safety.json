@@ -1,18 +1,26 @@
 {
   "safety": {
     "hold": "Pause the table",
-    "holdTitle": "Immediately pause the table. No reason needed.",
+    "holdTitle": "Pause the table for everyone. No reason needed.",
+    "confirmTitle": "Pause the table?",
+    "confirmBody": "Everyone will see that the table is paused. You don’t need to give a reason, and nobody is told it was you unless you add your name. Only a DM can resume play.",
     "attribute": "Include my name",
     "activateFailed": "Couldn’t pause the table — say it out loud and try again.",
+    "activateStalled": "The pause hasn’t gone through yet, so say it out loud. It is still being sent.",
     "paused": "The table is paused.",
-    "pausedByAnyone": "Someone used the safety hold. Play stays stopped until a facilitator resolves it.",
-    "pausedByNamed": "{{name}} used the safety hold. Play stays stopped until a facilitator resolves it.",
-    "resolve": "Resolve",
-    "resolveTitle": "Resolve the safety hold",
+    "pausedByAnyone": "Someone asked to stop.",
+    "pausedByNamed": "{{name}} asked to stop.",
+    "resumeHintMember": "Only a DM can resume play, from this message on their screen.",
+    "resumeHintDm": "When everyone is ready, choose Resume play.",
+    "resumeHintArchived": "This campaign is archived, so reactivate it in Settings before you resume play.",
+    "resumed": "The table is no longer paused.",
+    "resolve": "Resume play",
+    "resolveTitle": "Resume play",
     "resolveHint": "Talk it through first. Choose how the table moves on.",
-    "resolveSubmit": "Resolve",
-    "releaseFailed": "Couldn’t resolve the hold. Try again.",
+    "resolveSubmit": "Continue",
+    "releaseFailed": "Couldn’t resume play. Try again.",
     "cancel": "Cancel",
+    "close": "Close",
     "recovery": "How does the table move on?",
     "recoveryOption": {
       "resume": "Resume — pick up where we stopped",
@@ -26,6 +34,6 @@
     "noteLabel": "Note for the table (optional)",
     "notePlaceholder": "Anything the table should know",
     "stillPaused": "The AI DM stays paused. Resume it from the AI Table when you’re ready.",
-    "displayHint": "Play is stopped."
+    "displayHint": "A DM can resume play from any campaign page."
   }
 }

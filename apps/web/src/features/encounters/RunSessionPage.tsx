@@ -33,6 +33,7 @@ import { rulesetCapabilitiesForSelection } from '../../lib/rules';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API, ApiError, isAmbiguousMutation, isReadTimeout, isStaleWrite, isTransientError, translateApiError } from '../../lib/api';
 import { formatDateTime, formatTime, useFormattingLocale, useTimeFormat } from '../../lib/format';
+import { PauseTableButton } from '../../components/SafetyHoldBar';
 import { queryKeys, invalidateCampaignCharacters, invalidateCampaignCheckRequests, invalidateEncounter, invalidateEncounterActions, invalidateTableSafety, useTableSafety } from '../../lib/query';
 import { newOperationId, useKeyedMutation } from '../../lib/keyedMutation';
 import { beginReconcile, blocksFurtherActions, clearReconcile, completeReconcile, IDLE_RECONCILE, isAmbiguousOutcome, type ReconcileState } from '../../lib/ambiguousMutation';
@@ -73,6 +74,7 @@ import { shouldRevealInitiative } from './initiativeReveal';
 import { CheckRequestPanel, GroupCheckBoard } from './CheckRequests';
 import { EncounterQuickWhisperPanel } from './EncounterQuickWhisperPanel';
 import { ActionUsePanel, legalTargets } from './ActionUseFlow';
+import { StartHiddenQuestion, type StartHiddenAnswer } from './StartHiddenQuestion';
 import { revealCockpitPanel } from './vtt/revealCockpitPanel';
 import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
@@ -85,6 +87,7 @@ import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { VisibleToPlayersBar } from '../../components/VisibleToPlayersBar';
 import { MonsterHpDisplayControl } from './MonsterHpDisplayControl';
 import { useAnnounce } from '../../components/Announcer';
+import { focusProgrammatically } from '../../app/routeFocus';
 import { useRollApplyDamageBridge, useRollResultToast } from '../../components/RollResultToastContext';
 import { useAiDmLiveActivity } from '../ai-dm/useAiDmLiveActivity';
 import { EncounterAiDriverPanel } from '../ai-dm/EncounterAiDriverPanel';
@@ -140,6 +143,32 @@ const STATUS_TAG_CLASS: Record<string, string> = {
   ended: 'tag tag-outline',
 };
 
+
+/**
+ * Start and Show to players both remove the button that was pressed. Without a new home,
+ * keyboard focus falls to the page.
+ */
+function focusFightTitle() {
+  const title = document.querySelector<HTMLElement>('.cf-vtt-title-text');
+  if (title) focusProgrammatically(title);
+}
+
+/** True on a phone, where the whole fight scrolls (index.css) and not only its panel. */
+function fightPageScrolls(): boolean {
+  const shell = document.querySelector('.cf-vtt');
+  return shell != null && getComputedStyle(shell).overflowY === 'auto';
+}
+
+/** Scrolls the cockpit's panel to an element, if it is not showing there, and nothing around it. */
+function scrollPanelBodyTo(elementId: string) {
+  const el = document.getElementById(elementId);
+  const body = el?.closest('.cf-vtt-panel-body');
+  if (!el || !body) return;
+  const at = el.getBoundingClientRect();
+  const within = body.getBoundingClientRect();
+  if (at.top >= within.top && at.top < within.bottom) return;
+  body.scrollBy({ top: at.top - within.top, behavior: scrollBehavior() });
+}
 
 /** Stable serialization for suppressing an equivalent encounter PATCH while it is in flight. */
 function encounterPatchKey(value: unknown): string {
@@ -504,9 +533,17 @@ const InitiativeStrip = memo(function InitiativeStrip({
   // transition while retaining the user's reduced-motion preference (#1956).
   useLayoutEffect(() => {
     if (currentCombatantId == null) return;
-    combatantRefs.current
-      .get(currentCombatantId)
-      ?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'center' });
+    const tile = combatantRefs.current.get(currentCombatantId);
+    const strip = tile?.parentElement;
+    if (!tile || !strip) return;
+    if (!fightPageScrolls()) {
+      tile.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'center' });
+      return;
+    }
+    // Sideways only: on a phone `scrollIntoView` would also pull the whole fight to the strip.
+    const at = tile.getBoundingClientRect();
+    const within = strip.getBoundingClientRect();
+    strip.scrollBy({ left: at.left + at.width / 2 - (within.left + within.width / 2), behavior: scrollBehavior() });
   }, [currentCombatantId]);
 
   useEffect(() => {
@@ -869,10 +906,8 @@ export default function RunSessionPage() {
   const announce = useAnnounce();
   // #599/#1933: mirrors the server's assertNoSafetyHold rejection on start/nextTurn/
   // undoTurn/endTurn as a GatedControl reason — no server or authorization change, just
-  // reading the table-wide safety-hold state. The cockpit does not mount SafetyHoldBar
-  // (it is on the Table page), so these gate reasons are the whole of the in-cockpit
-  // signal that a hold is up: they must keep saying WHY the control is dead, not just
-  // that it is.
+  // reading the table-wide safety-hold state. Layout's banner above the cockpit says the
+  // table is paused; these reasons say WHY each control is dead.
   const { data: tableSafety } = useTableSafety(Number.isFinite(cid) ? cid : undefined);
   const safetyHoldActive = tableSafety?.active === true;
 
@@ -1108,6 +1143,12 @@ export default function RunSessionPage() {
 
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [confirmReopen, setConfirmReopen] = useState(false);
+  // The encounter the question is about: this page stays mounted from one fight to the next.
+  const [askStartHiddenFor, setAskStartHiddenFor] = useState<number | null>(null);
+  // On a phone the tray opens below its button, which can be past the bottom of the screen.
+  useEffect(() => {
+    if (diceTrayOpen) document.getElementById('encounter-vtt-dice-tray')?.scrollIntoView({ block: 'nearest' });
+  }, [diceTrayOpen]);
   /** Issue #466: per-conflict resync direction chosen in the Reopen dialog. */
   const [hpResyncChoices, setHpResyncChoices] = useState<Record<number, HpResyncDirection>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1344,6 +1385,19 @@ export default function RunSessionPage() {
     refetchInterval: 5_000,
   });
   const encounter = encounterQuery.data ?? null;
+  const startQuestionOpen = askStartHiddenFor === encounter?.id && encounter?.status === 'preparing';
+  const focusTitleAfterQuestion = useRef(false);
+  // An effect, not a frame: the page behind the question is inert, and cannot take focus,
+  // until the dialog's own cleanup has run. That cleanup comes before this.
+  useEffect(() => {
+    if (startQuestionOpen || !focusTitleAfterQuestion.current) return;
+    focusTitleAfterQuestion.current = false;
+    focusFightTitle();
+  }, [startQuestionOpen]);
+  // Someone else started the fight, or this is another one. Do not ask again on the way back.
+  useEffect(() => {
+    if (askStartHiddenFor !== null && encounter && !startQuestionOpen) setAskStartHiddenFor(null);
+  }, [askStartHiddenFor, encounter, startQuestionOpen]);
 
   // is the opposite: the Turn tab is their sheet and their End turn. Either way the
   // Turn tab only has content while combat is running, so a preparing or ended
@@ -1635,6 +1689,12 @@ export default function RunSessionPage() {
     // A turn change must not pull a player away from an active form or dialog.
     const active = document.activeElement as HTMLElement | null;
     if (!active?.closest('form, [role="dialog"], input, textarea, select')) {
+      if (fightPageScrolls()) {
+        // Phone: bring it up inside the panel, but leave the page where it is. The player may
+        // be on the map, dragging a token. The "you're up" notice shows wherever they are.
+        revealCockpitPanel('turn-workspace', () => scrollPanelBodyTo('turn-workspace'));
+        return;
+      }
       // Reveal first. In the cockpit the workspace stays MOUNTED under whichever tab is
       // not showing, and the whole panel can be collapsed, so a bare `scrollIntoView()`
       // scrolled something invisible and left the player on an unrelated surface at the
@@ -3397,7 +3457,11 @@ export default function RunSessionPage() {
   );
 
   const rollInitiative = () => runControl.mutate({ action: 'roll-initiative' });
-  const startEncounter = () => runControl.mutate({ action: 'start' });
+  const startEncounter = () => {
+    // New fights are hidden by default, so ask instead of letting a DM run rounds nobody sees.
+    if (encounter?.hidden) setAskStartHiddenFor(encounter.id);
+    else runControl.mutate({ action: 'start' });
+  };
   // Issue #580: next-turn no longer rides the generic (unkeyed) runControl mutation. It
   // carries an operation id AND the combatant the DM believes holds the turn, so a lost
   // response replays and a co-DM's simultaneous advance conflicts instead of skipping.
@@ -3736,6 +3800,35 @@ export default function RunSessionPage() {
     },
     [eid, queryClient, setMap.mutateAsync],
   );
+
+  const showEncounterToPlayers = () => {
+    focusFightTitle();
+    const revealed = queueEncounterPatch({ hidden: false });
+    if (revealed) {
+      // A failed write is already reported, and rolled back, by the encounter patch mutation.
+      revealed.then(() => announce(t('encounters.run.shownToPlayers')), () => undefined);
+    }
+  };
+  /** Start first, then reveal: a refused start must not leave the prepared fight on show. */
+  const startHiddenEncounter = async (answer: StartHiddenAnswer) => {
+    let started: EncounterWithCombatants;
+    focusTitleAfterQuestion.current = true;
+    try {
+      started = (await runControl.mutateAsync({ action: 'start' })) as EncounterWithCombatants;
+    } catch {
+      focusTitleAfterQuestion.current = false;
+      return; // reported by runControl's onError
+    } finally {
+      setAskStartHiddenFor(null);
+    }
+    // The reveal is versioned: give it the revision Start just wrote, not the one before it.
+    queryClient.setQueryData<EncounterWithCombatants>(queryKeys.encounter(started.id), (current) =>
+      preferNewerEncounterSnapshot(current, started),
+    );
+    if (answer === 'show' && started.hidden) showEncounterToPlayers();
+    // Another DM showed it in the moment before this start, too late to change the question.
+    if (answer === 'keepHidden' && !started.hidden) surfaceActionError(t('encounters.run.startedInView'));
+  };
 
   // #1589 — the single place that decides "is a grid default still missing, and have we not
   // already attempted it". Reads the QUERY CLIENT directly rather than a closed-over
@@ -4293,6 +4386,11 @@ export default function RunSessionPage() {
         const top = bounds?.top ?? 0;
         const bottom = bounds?.bottom ?? window.innerHeight;
         if (rect.bottom > top && rect.top < bottom) return;
+        if (scroller && fightPageScrolls()) {
+          // Move the roster only. A DM looking at the map should not be pulled away from it.
+          scroller.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior: scrollBehavior() });
+          return;
+        }
         el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       });
     });
@@ -4472,6 +4570,8 @@ export default function RunSessionPage() {
 
   const lifecycle = dmLifecycleActions(encounter.status);
   const deleteCopy = deleteConfirmCopy(encounter.status);
+  // Only a DM can load a hidden encounter at all; the server answers everyone else with a 404.
+  const runningHidden = encounterRunning && encounter.hidden;
 
   const encounterBanners = (
     <>
@@ -4646,9 +4746,22 @@ export default function RunSessionPage() {
       title={encounter.name}
       titleBadges={
         <>
-          <span className={STATUS_TAG_CLASS[encounter.status]}>
-            {STATUS_LABEL[encounter.status]}
-          </span>
+          {runningHidden ? (
+            <>
+              <span className="tag tag-amber" data-testid="encounter-running-hidden">
+                {t('encounters.run.runningHidden')}
+              </span>
+              {canEditEncounter && (
+                <Btn density="xs" onClick={showEncounterToPlayers}>
+                  {t('encounters.run.showToPlayers')}
+                </Btn>
+              )}
+            </>
+          ) : (
+            <span className={STATUS_TAG_CLASS[encounter.status]}>
+              {STATUS_LABEL[encounter.status]}
+            </span>
+          )}
           <DifficultyBadge difficulty={difficulty} />
         </>
       }
@@ -4689,13 +4802,16 @@ export default function RunSessionPage() {
       }
       statusSlot={
         <>
-          <span
-            className={`cf-chip ${encounterSyncChipClass(encounterSync)}`}
-            data-testid={ENCOUNTER_SYNC_CHIP_TESTID}
-            title={encounterSyncLastSyncTitle}
-          >
-            {encounterSyncChip}
-          </span>
+          {/* "Live" is about the connection, but reads as "players can see this". Outages still show. */}
+          {!(runningHidden && encounterSync === 'live') && (
+            <span
+              className={`cf-chip ${encounterSyncChipClass(encounterSync)}`}
+              data-testid={ENCOUNTER_SYNC_CHIP_TESTID}
+              title={encounterSyncLastSyncTitle}
+            >
+              {encounterSyncChip}
+            </span>
+          )}
           {/* AI-DM presence chip (#344) — the Driver's live session chat is available
               on this running encounter. */}
           {liveActivity.mode === 'driver' && <AiDmPresenceTag turnActive={liveActivity.turnActive} />}
@@ -4718,6 +4834,9 @@ export default function RunSessionPage() {
           >
             ↻ Refresh
           </button>
+          {/* #599: the cockpit covers the sidebar, where this button normally is. On a phone the
+              top bar above the cockpit has it. */}
+          <PauseTableButton campaignId={cid} />
           {/* `ml-auto` was the old card header's push-right; the cockpit header has its
               own spacer between the status chips and the turn controls. */}
           {isDm && <PrintControl resetKey={encounter.id} />}
@@ -5834,6 +5953,15 @@ export default function RunSessionPage() {
             await undoAction.mutateAsync(actionUndo.token);
           }}
           onExpire={() => setActionUndo(null)}
+        />
+      )}
+      {startQuestionOpen && (
+        <StartHiddenQuestion
+          key={String(encounter.hidden)}
+          hidden={encounter.hidden}
+          busy={runControl.isPending}
+          onAnswer={(answer) => void startHiddenEncounter(answer)}
+          onCancel={() => setAskStartHiddenFor(null)}
         />
       )}
       {confirmEnd && (

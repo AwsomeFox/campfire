@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql, 
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
+import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
   // Issue #1921 — limited-use/recharge action pools: the recharge-condition parser used by
   // the turn tick, the same pure math the resolver uses so this service can never decide a
   // pool recharges differently than an apply/reject message described it.
@@ -312,6 +312,21 @@ function parseCombatantStatblock(text: string | null): CombatantStatblock | null
   if (text == null) return null;
   const parsed = CombatantStatblock.safeParse(fromJsonText(text, null));
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Apply the statblock fields a caller sent (issues #2241, #2276). Fields left out keep their value:
+ * the creature's own, else its compendium entry's.
+ */
+function patchCombatantStatblock(
+  own: CombatantStatblock | null,
+  compendium: () => CombatantStatblock | null,
+  patch: CombatantStatblockPatch,
+): CombatantStatblock {
+  const base = own ?? compendium() ?? CombatantStatblock.parse({});
+  // An edit must not turn filled-in 10s into scores somebody chose.
+  const entryScores = own && hasOnlyDefaultAbilityScores(own.abilityScores) ? compendium()?.abilityScores : undefined;
+  return applyCombatantStatblockPatch(base, patch, entryScores);
 }
 
 function parseInitiativeBreakdown(text: string | null): CombatantInitiativeBreakdown | null {
@@ -1663,23 +1678,29 @@ export class EncountersService {
     if (isDmFacing || allEvents.length === 0) {
       return allEvents;
     }
-    // DM-only roll detail carries a creature's armor class (issue #2228).
+    const combatantRows = await this.listCombatantRows(encounterId);
+    const characterIds = new Set(combatantRows.filter((c) => c.kind === 'character').map((c) => c.id));
+    // DM-only roll detail carries a creature's armor class (issue #2228), and its save total
+    // next to the natural roll would tell its save bonus.
     const events = allEvents.map((e) => {
-      if (e.metadata.dmText === undefined && e.metadata.vsValue === undefined) return e;
-      const { dmText: _dmText, vsValue: _vsValue, ...metadata } = e.metadata;
-      return { ...e, metadata };
+      const { dmText: _dmText, vsValue: _vsValue, saveTotal, ...metadata } = e.metadata;
+      return { ...e, metadata: e.targetId !== null && characterIds.has(e.targetId) ? { ...metadata, saveTotal } : metadata };
     });
+    return (await this.maskHiddenNamesInEvents(events, encounterId, row.campaignId)).filter((e) => afterId == null || e.id > afterId);
+  }
 
+  /** Combat-log lines with the names of creatures linked to a hidden NPC replaced. */
+  private async maskHiddenNamesInEvents(events: EncounterEvent[], encounterId: number, campaignId: number): Promise<EncounterEvent[]> {
     const combatantRows = await this.listCombatantRows(encounterId);
     const hiddenNpcRows = await this.db
       .select({ id: npcs.id, name: npcs.name })
       .from(npcs)
-      .where(and(eq(npcs.campaignId, row.campaignId), eq(npcs.hidden, true)));
+      .where(and(eq(npcs.campaignId, campaignId), eq(npcs.hidden, true)));
     return redactEncounterEventsForViewer(
       events,
       combatantRows.map((c) => ({ id: c.id, name: c.name, npcId: c.npcId, npcIdentitySourceId: c.npcIdentitySourceId })),
       new Map(hiddenNpcRows.map((npc) => [npc.id, npc.name])),
-    ).filter((e) => afterId == null || e.id > afterId);
+    );
   }
 
   /**
@@ -3374,7 +3395,11 @@ export class EncountersService {
     const events = await this.listEvents(encounterId, role);
     const difficulty = await this.getDifficulty(encounterId, role);
     const outcome = aftermathOutcome(encounter.combatants, encounter.round);
-    const { recapDraft, combatLogHighlights } = buildEncounterAftermathRecapDraft(encounter, events);
+    // Players read the published recap, so its draft names a hidden creature as they saw it.
+    const { recapDraft, combatLogHighlights } = buildEncounterAftermathRecapDraft(
+      { ...encounter, combatants: encounter.combatants.map((c) => this.maskHiddenIdentity(c)) },
+      await this.maskHiddenNamesInEvents(events, encounterId, encounter.campaignId),
+    );
     const characterCount = encounter.combatants.filter((c) => c.kind === 'character').length;
     const xp = suggestedXpFromDifficulty(difficulty, characterCount);
     const campaignId = encounter.campaignId;
@@ -4593,6 +4618,7 @@ export class EncountersService {
    *    falling back to whatever the caller explicitly provided
    *  - libraryMonsterId -> hp only, from the saved statblock's template HP
    *    (CombatantStatblock.hp), when that entry has one stored (issue #2080)
+   *  - a statblock.hp sent along counts before the linked or duplicated value (issue #2276)
    *  - otherwise the caller must provide name + hpMax directly
    * Throws 400 if, after resolution, we still don't have a name or an hpMax.
    */
@@ -4674,7 +4700,7 @@ export class EncountersService {
       }
       name ??= source.name;
       replacesSourceRuleEntry = input.ruleEntryId !== undefined && input.ruleEntryId !== source.ruleEntryId;
-      if (!replacesSourceRuleEntry) hpMax ??= source.hpMax ?? undefined;
+      if (!replacesSourceRuleEntry) hpMax ??= input.statblock?.hp ?? source.hpMax ?? undefined;
       if (input.initMod === undefined) {
         initMod = source.initMod;
       }
@@ -4822,7 +4848,7 @@ export class EncountersService {
       // 5e reads dataJson.hitPoints and derives init from abilityScores.dexterity — rather
       // than inlining those field names here, so a non-5e monster statblock maps its own way.
       if (hpMax === undefined) {
-        const hp = adapter.monsterHitPoints(data);
+        const hp = input.statblock?.hp ?? adapter.monsterHitPoints(data);
         hpMax = hp ?? 0;
       }
       const mapped = adapter.mapStatblock(data) as StarfinderStatblockData;
@@ -4878,8 +4904,8 @@ export class EncountersService {
     let libraryMonster: CampaignLibraryMonster | null = null;
     if (input.libraryMonsterId !== undefined) {
       libraryMonster = await this.campaignLibrary.getOrThrow(input.libraryMonsterId, encounterRow.campaignId);
-      if (hpMax === undefined && libraryMonster.statblock.hp != null) {
-        hpMax = libraryMonster.statblock.hp;
+      if (hpMax === undefined) {
+        hpMax = input.statblock?.hp ?? libraryMonster.statblock.hp ?? undefined;
       }
     }
 
@@ -4895,11 +4921,13 @@ export class EncountersService {
     if (hpCurrent === undefined) hpCurrent = hpMax;
 
     // Issue #425: inline homebrew statblock or campaign-library snapshot.
-    if (input.libraryMonsterId !== undefined) {
-      const lib = libraryMonster ?? (await this.campaignLibrary.getOrThrow(input.libraryMonsterId, encounterRow.campaignId));
-      statblockJson = toJsonText(lib.statblock);
-    } else if (input.statblock !== undefined) {
-      statblockJson = toJsonText(CombatantStatblock.parse(input.statblock));
+    if (input.statblock !== undefined) {
+      // Issue #2276: the caller's fields go on top of the creature it starts from.
+      const own = libraryMonster?.statblock ?? (input.ruleEntryId === undefined ? parseCombatantStatblock(duplicateStatblockJson) : null);
+      const entry = this.actionResolver?.compendiumStatblock({ encounterId, ruleEntryId }, encounterRow.campaignId) ?? null;
+      statblockJson = toJsonText(own || entry ? patchCombatantStatblock(own, () => entry, input.statblock) : CombatantStatblock.parse(input.statblock));
+    } else if (libraryMonster) {
+      statblockJson = toJsonText(libraryMonster.statblock);
     } else if (duplicateStatblockJson !== null && input.ruleEntryId === undefined) {
       statblockJson = duplicateStatblockJson;
     } else if (
@@ -5522,16 +5550,18 @@ export class EncountersService {
       throw new BadRequestException('Critical damage requires the dice-only damage subtotal');
     }
     if (!isDm) {
-      const updateRetainsExistingConditionName = patch.updateConditionInstance !== undefined &&
+      // Undefined when the update leaves the name out, so the condition keeps the one it has.
+      const updatedConditionName = patch.updateConditionInstance?.name;
+      const updateRetainsExistingConditionName = updatedConditionName !== undefined &&
         parseConditionInstances(existing.conditionInstances, fromJsonText<string[]>(existing.conditions, []))
           .some((instance) =>
             instance.id === patch.updateConditionInstance!.id &&
-            instance.name.trim().toLowerCase() === patch.updateConditionInstance!.name.trim().toLowerCase(),
+            instance.name.trim().toLowerCase() === updatedConditionName.trim().toLowerCase(),
           );
       const conditionNames = [
         ...(patch.addConditions ?? []),
         ...(patch.addConditionInstance ? [patch.addConditionInstance.name] : []),
-        ...(patch.updateConditionInstance && !updateRetainsExistingConditionName ? [patch.updateConditionInstance.name] : []),
+        ...(updatedConditionName !== undefined && !updateRetainsExistingConditionName ? [updatedConditionName] : []),
         ...(patch.conditionInstances?.map((instance) => instance.name) ?? []),
       ];
       // Most player patches (HP, token movement, or condition removal) do not
@@ -5904,34 +5934,40 @@ export class EncountersService {
               else instances.push(patch.addConditionInstance);
             }
             if (patch.updateConditionInstance !== undefined) {
-              // Update a single instance by id; ignore if not present (no-op).
+              // Issue #2286: change only the fields that were sent, on the FRESH instance. An id
+              // that is not here (it may have just ended) rolls the whole request back, so damage
+              // sent along with it is not applied by a call that reports an error.
               const upd = patch.updateConditionInstance;
               const updIdx = instances.findIndex((i) => i.id === upd.id);
-              if (updIdx >= 0) {
-                if (!isDm) {
-                  const existingNameMatch =
-                    instances[updIdx].name.trim().toLowerCase() === upd.name.trim().toLowerCase();
-                  if (!existingNameMatch) {
-                    const [campaign] = tx
-                      .select({ conditionDefinitions: campaigns.conditionDefinitions })
-                      .from(campaigns)
-                      .where(eq(campaigns.id, freshEncounter.campaignId))
-                      .limit(1)
-                      .all();
-                    const campaignConditionNames = CampaignConditionDefinitions.catch([])
-                      .parse(fromJsonText<unknown>(campaign?.conditionDefinitions ?? null, []))
-                      .map((definition) => definition.name);
-                    const vocabulary = [...adapter.conditions, ...campaignConditionNames];
-                    if (!isKnownCondition(vocabulary, upd.name)) {
-                      throw new BadRequestException(
-                        `Unknown condition for this campaign: ${JSON.stringify(upd.name)}. ` +
-                          'Players may only add conditions from the active rule vocabulary or the campaign definitions; the DM may mint custom entries.',
-                      );
-                    }
+              if (updIdx < 0) {
+                throw new NotFoundException(
+                  `Condition ${upd.id} not found on this combatant. It may have ended already. Nothing in this request was saved.`,
+                );
+              }
+              if (!isDm && upd.name !== undefined) {
+                const existingNameMatch =
+                  instances[updIdx].name.trim().toLowerCase() === upd.name.trim().toLowerCase();
+                if (!existingNameMatch) {
+                  const [campaign] = tx
+                    .select({ conditionDefinitions: campaigns.conditionDefinitions })
+                    .from(campaigns)
+                    .where(eq(campaigns.id, freshEncounter.campaignId))
+                    .limit(1)
+                    .all();
+                  const campaignConditionNames = CampaignConditionDefinitions.catch([])
+                    .parse(fromJsonText<unknown>(campaign?.conditionDefinitions ?? null, []))
+                    .map((definition) => definition.name);
+                  const vocabulary = [...adapter.conditions, ...campaignConditionNames];
+                  if (!isKnownCondition(vocabulary, upd.name)) {
+                    throw new BadRequestException(
+                      `Unknown condition for this campaign: ${JSON.stringify(upd.name)}. ` +
+                        'Players may only add conditions from the active rule vocabulary or the campaign definitions; the DM may mint custom entries.',
+                    );
                   }
                 }
-                instances[updIdx] = upd;
               }
+              const { notes = instances[updIdx].notes, ...sent } = upd;
+              instances[updIdx] = { ...instances[updIdx], ...sent, notes: notes ?? '' };
             }
             if (patch.removeConditionInstanceId !== undefined) {
               // Remove only the targeted instance — not all instances with the same name.
@@ -5987,8 +6023,7 @@ export class EncountersService {
             }
             writeSet.statblockJson = null;
           } else {
-            const base = parseCombatantStatblock(fresh.statblockJson) ?? compendium() ?? CombatantStatblock.parse({});
-            writeSet.statblockJson = toJsonText(applyCombatantStatblockPatch(base, patch.statblock));
+            writeSet.statblockJson = toJsonText(patchCombatantStatblock(parseCombatantStatblock(fresh.statblockJson), compendium, patch.statblock));
           }
         }
         if (patch.eac !== undefined && isDm) writeSet.eac = patch.eac;
@@ -10603,6 +10638,7 @@ export class EncountersService {
     const mode = body.mode || 'flat';
     let formula = '';
     const isToHit = body.kind === 'to-hit';
+    const damageParts = isToHit ? [] : quickDamageParts(body.expr);
     let damageTypeIcon = '⚔️';
     let damageType = '';
 
@@ -10620,12 +10656,10 @@ export class EncountersService {
       else if (mode === 'disadvantage') formula = `2d20kl1${sign}`;
       else formula = `1d20${sign}`;
     } else {
-      formula = body.expr.trim();
-      const match = /^(\d+d\d+(?:\s*[+-]\s*\d+)?)\s*(.*)$/i.exec(formula);
-      if (match) {
-        formula = match[1].replace(/\s+/g, '');
-        damageType = match[2].trim();
-      }
+      // The dice roller needs a sign in front of a fixed amount.
+      const sum = damageParts.map(damagePartAmount).reduce((all, amount) => all + (amount.startsWith('-') ? '' : '+') + amount, '');
+      formula = sum.replace(/^\+(?=\d*d)/i, '') || body.expr.trim();
+      damageType = damageParts.map((part) => part.type).filter(Boolean).join(' + ');
       if (damageType) {
         const t = damageType.toLowerCase();
         if (t.includes('fire')) damageTypeIcon = '🔥';
@@ -10646,7 +10680,16 @@ export class EncountersService {
     const isNat20 = isToHit && naturalRoll === 20;
     const isNat1 = isToHit && naturalRoll === 1;
 
-    const breakdown = `${formula} (${rollRes.rolls.join(', ')}) = ${rollRes.total}`;
+    let breakdown = `${formula}${rollRes.rolls.length ? ` (${rollRes.rolls.join(', ')})` : ''} = ${rollRes.total}`;
+    if (damageParts.length > 1) {
+      // "1d6+4+5d6 (3, 2, 2, 2, 2, 2) = 17: 7 Piercing + 10 Poison"
+      const values = (rollRes.terms ?? []).map((term) => term.value);
+      const shares = damageParts.map((part) => {
+        const terms = damagePartAmount(part).split(/(?!^)[+-]/).length;
+        return `${values.splice(0, terms).reduce((sum, value) => sum + value, 0)} ${part.type}`.trim();
+      });
+      breakdown += `: ${shares.join(' + ')}`;
+    }
     const detail = isToHit
       ? `${body.actionName} (to-hit): ${rollRes.total} [${breakdown}]${isNat20 ? ' — CRITICAL HIT! (Nat 20)' : isNat1 ? ' — CRITICAL MISS! (Nat 1)' : ''}`
       : `${body.actionName} (damage): ${rollRes.total} ${damageTypeIcon} [${breakdown}]`;
