@@ -610,6 +610,7 @@ describe('coverage gaps: scheduling / quests / party notes / proposals (issue #2
   const ofType = (rows: Notification[], type: string) => rows.filter((n) => n.type === type);
 
   beforeAll(async () => {
+    process.env.LEGACY_FEATURES_ENABLED = '1';
     ctx = await createTestAppNoDevAuth();
     const server = ctx.app.getHttpServer();
 

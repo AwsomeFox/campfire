@@ -165,6 +165,7 @@ running on 8080 — maps to the container's internal 8080).
 | `AI_PROVIDER_BASEURL_ALLOW_HOSTS` | *(unset)* | Optional comma-separated hostname allowlist for provider `baseUrl` |
 | `AI_PROVIDER_BASEURL_DENY_HOSTS` | *(unset)* | Optional comma-separated hostname denylist for provider `baseUrl` |
 | `TZ` | *(unset, UTC)* | Container timezone, e.g. `America/Denver` — affects displayed session/log timestamps |
+| `LEGACY_FEATURES_ENABLED` | *(unset)* | Set to `1` to turn on two features that no page of the app uses: packaged campaign modules and organized play (venues, rooms, recurring series). Off by default. A server that already holds data of one of them keeps that one on without this setting |
 | `BACKUP_SCHEDULE_ENABLED` | *(unset)* | Set to `1` to enable periodic on-disk backups (see **Backup & restore** below). Off by default |
 | `BACKUP_INTERVAL_HOURS` | `24` | Hours between scheduled backups (only when `BACKUP_SCHEDULE_ENABLED=1`) |
 | `BACKUP_DIR` | `$DATA_DIR/backups` | Where scheduled backup archives are written (only when `BACKUP_SCHEDULE_ENABLED=1`) |

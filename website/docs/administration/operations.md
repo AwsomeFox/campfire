@@ -194,6 +194,20 @@ may not share, and there is nowhere for those references to land on import. Impo
 a campaign with organized-play scheduling therefore flattens every occurrence into an
 ordinary one-off night — this is intentional, not a bug (issue #1548).
 
+## Campaign modules and organized play
+
+Packaged campaign modules (`/api/v1/campaigns/:id/modules`, `/api/v1/module-updates`) and
+organized play (`/api/v1/organized-play`, `/api/v1/campaigns/:id/series`: venues, rooms and
+recurring series) are **off by default**, because no page of the app uses them. While one
+is off, its routes answer `403` and say how to turn it on.
+
+- To turn both on, set `LEGACY_FEATURES_ENABLED=1` and restart the server.
+- A server that already holds data of one of them keeps that one on without the setting,
+  also after you restore a backup that contains such data. If you delete the last of that
+  data, the feature turns off again.
+- Nothing is deleted. Planning ordinary game nights, exports and backups work the same
+  either way.
+
 ## Upgrading
 
 1. **Take a backup first** (see below).
