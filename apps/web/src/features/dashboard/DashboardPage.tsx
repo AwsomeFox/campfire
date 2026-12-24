@@ -30,7 +30,6 @@ import { HandoutsCard } from './HandoutsCard';
 import { TableRail } from './TableRail';
 import { CampaignOnboardingCard } from './CampaignOnboardingCard';
 import { AiDmDashboardActivity } from '../ai-dm/AiDmDashboardActivity';
-import { AiDmDashboardOnboarding } from '../ai-dm/AiSetupChecklist';
 import { CatchUpPanel } from './CatchUpPanel';
 import { BookmarksPanel } from './BookmarksPanel';
 import { RecentPanel } from './RecentPanel';
@@ -50,7 +49,7 @@ type ScheduleSyncState = 'live' | 'stale' | 'offline';
 export default function DashboardPage() {
   const { campaignId } = useParams<{ campaignId: string }>();
   const id = Number(campaignId);
-  const { roleIn, isAdmin, staleIdentity } = useAuth();
+  const { roleIn, staleIdentity } = useAuth();
   const role = roleIn(id);
   const { refresh: refreshCampaigns } = useCampaigns();
   const { lostAccess, handle: handleAccessError } = useCampaignAccessError();
@@ -325,15 +324,12 @@ export default function DashboardPage() {
       <MakeCharacterCard campaignId={id} characters={summary.characters} />
 
       {/* What CHANGED comes before what the app would like you to set up.
-          The one-shot checklist and the AI-DM pitch used to stack above this, so a returning
-          DM met them before the first line of their own content. Both are dismissible and
-          neither is urgent; the catch-up list is the reason the page was opened. */}
+          The setup card used to stack above this, so a returning DM met it before the first
+          line of their own content. It can be skipped and is not urgent; the catch-up list is
+          the reason the page was opened. */}
       <CatchUpPanel key={id} campaignId={id} />
 
-      <CampaignOnboardingCard campaignId={id} summary={summary} isDm={role === 'dm'} />
-
-      {/* Onboarding nudge (#343) — DM-only, dismissible, shown only while the seat is off. */}
-      <AiDmDashboardOnboarding campaignId={id} isDm={role === 'dm'} isAdmin={isAdmin} />
+      <CampaignOnboardingCard campaignId={id} summary={summary} />
 
       {/*
         Three-pane command deck from the design template
