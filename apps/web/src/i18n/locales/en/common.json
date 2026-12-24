@@ -19,6 +19,19 @@
       "saved": "{{subject}} saved {{savedAt}}.",
       "failure": "Save failed for {{subject}}. Your edits are still here; try again.",
       "failureWithDetail": "Save failed for {{subject}}. {{error}}. Your edits are still here; try again."
+    },
+    "unsavedDraft": {
+      "title": "Draft restore",
+      "offer": "You have an unsaved local draft from {{savedAt}}.",
+      "offerStale": "You have a local draft from {{savedAt}}, but the server copy changed since then. Restoring may overwrite newer work.",
+      "restore": "Restore draft",
+      "discard": "Discard draft"
+    },
+    "leaveUnsaved": {
+      "title": "Save your changes?",
+      "body": "You have unsaved work on this page. Keep editing, discard your changes, or save before leaving.",
+      "keep": "Keep editing",
+      "discard": "Discard changes"
     }
   }
 }

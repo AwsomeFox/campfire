@@ -64,21 +64,28 @@ async function expectOnScreen(target: Locator): Promise<void> {
 
 const newBody = (page: Page) => page.locator('#new-recap-body');
 const editBody = (page: Page, sessionId: number) => page.locator(`#session-${sessionId}-recap`);
-const restoreOffer = (page: Page) => page.getByRole('region', { name: 'Draft restore' });
+const restoreOffer = (page: Page, name = 'Draft restore') => page.getByRole('region', { name });
 const fightOffer = (page: Page) => page.getByRole('region', { name: 'Recap draft from the fight' });
 
 const PHONE = { width: 375, height: 812 };
+const WIDE = { width: 1280, height: 800 };
 const PHONE_LANGUAGES = [
   {
     locale: 'en',
     offerTitle: 'Recap draft from the fight',
     add: 'Add to recap',
+    restoreTitle: 'Draft restore',
+    restoreText: 'You have an unsaved local draft from',
+    restore: 'Restore draft',
     sessionMissing: 'The session linked to this fight was not found.',
   },
   {
     locale: 'ar',
     offerTitle: 'مسودة الملخص من القتال',
     add: 'إضافة إلى الملخص',
+    restoreTitle: 'المسودة غير المحفوظة',
+    restoreText: 'لديك مسودة محلية غير محفوظة بتاريخ',
+    restore: 'استعادة المسودة',
     sessionMissing: 'لم يتم العثور على الجلسة المرتبطة بهذا القتال.',
   },
 ] as const;
@@ -143,7 +150,7 @@ test.describe('a recap draft is kept until it is saved', () => {
     expect(await savedRecap(request, session)).toContain(FOE);
   });
 
-  for (const { locale, offerTitle, add, sessionMissing } of PHONE_LANGUAGES) {
+  for (const { locale, offerTitle, add, restoreTitle, restoreText, restore, sessionMissing } of PHONE_LANGUAGES) {
     test(`on a phone the fight draft is offered in view next to a written recap (${locale})`, async ({ page, request }) => {
       const session = await addSession(request, campaignId, 1, 'What the DM already wrote.');
       const fight = await endedFight(request, campaignId, session);
@@ -178,10 +185,12 @@ test.describe('a recap draft is kept until it is saved', () => {
       await writeRecapFromFight(page, campaignId, fight);
       await expect(editBody(page, session)).toHaveValue('Saved text.');
 
-      const restore = restoreOffer(page).getByRole('button', { name: 'Restore draft' });
-      await expectOnScreen(restoreOffer(page));
-      await expectOnScreen(restore);
-      await restore.click();
+      const unsaved = restoreOffer(page, restoreTitle);
+      const restoreButton = unsaved.getByRole('button', { name: restore });
+      await expect(unsaved).toContainText(restoreText);
+      await expectOnScreen(unsaved);
+      await expectOnScreen(restoreButton);
+      await restoreButton.click();
       await expect(editBody(page, session)).toHaveValue('Saved text. And an hour of typing.');
       await expectOnScreen(page.getByRole('region', { name: offerTitle }));
     });
@@ -237,6 +246,76 @@ test.describe('a recap draft is kept until it is saved', () => {
     const fight = await endedFight(request, campaignId, session);
     await writeRecapFromFight(page, campaignId, fight);
     await expect(editBody(page, session)).toHaveValue(new RegExp(FOE));
+  });
+
+  /** Each way to a new recap, with the number of sessions the campaign already has. */
+  const NEW_RECAPS: { from: string; earlier: number; open: (page: Page, request: APIRequestContext) => Promise<void> }[] = [
+    {
+      from: 'as the first of a campaign',
+      earlier: 0,
+      open: async (page) => {
+        await page.goto(`/c/${campaignId}/sessions`);
+      },
+    },
+    {
+      from: 'after more sessions than the list first loads',
+      earlier: 51,
+      open: async (page) => {
+        await page.goto(`/c/${campaignId}/sessions`);
+        await page.getByRole('button', { name: '+ Add recap' }).click();
+      },
+    },
+    {
+      from: 'from a scheduled game',
+      earlier: 1,
+      open: async (page, request) => {
+        const game = await call<{ id: number }>(request, 'post', `/campaigns/${campaignId}/schedule`, {
+          title: 'Saturday game',
+          scheduledAt: '2032-07-24T19:30:00.000Z',
+          notes: 'Bring dice.',
+        });
+        await page.goto(`/c/${campaignId}/sessions?action=new-recap&fromSchedule=${game.id}`);
+        await expect(newBody(page)).toHaveValue('Bring dice.');
+      },
+    },
+    {
+      from: "from a fight's draft",
+      earlier: 1,
+      open: async (page, request) => {
+        await writeRecapFromFight(page, campaignId, await endedFight(request, campaignId));
+        await expect(newBody(page)).toHaveValue(new RegExp(FOE));
+      },
+    },
+  ];
+  for (const [screen, size] of [['a wide screen', WIDE], ['a phone', PHONE]] as const) {
+    for (const { from, earlier, open } of NEW_RECAPS) {
+      test(`on ${screen} a recap published ${from} is open afterwards`, async ({ page, request }) => {
+        for (let n = 1; n <= earlier; n += 1) await addSession(request, campaignId, n, `Night ${n} text.`);
+        await page.setViewportSize(size);
+        await open(page, request);
+        await page.locator('#new-recap-title').fill('The newest night');
+        await newBody(page).fill('What happened last.');
+        const listReloaded = page.waitForResponse((res) => res.url().includes(`/campaigns/${campaignId}/sessions?limit=`));
+        await page.getByRole('button', { name: 'Publish recap' }).click();
+        await listReloaded;
+
+        await expect(newBody(page)).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'The newest night' })).toBeVisible();
+        const { items } = await call<{ items: { id: number; title: string }[] }>(request, 'get', `/campaigns/${campaignId}/sessions?limit=1&offset=0`);
+        expect(items[0].title).toBe('The newest night');
+        await expect(page).toHaveURL(new RegExp(`/sessions[?]session=${items[0].id}$`));
+      });
+    }
+  }
+
+  test('a link to a session that is gone opens the latest one on a wide screen', async ({ page, request }) => {
+    const gone = await addSession(request, campaignId, 1, 'In the trash.');
+    const latest = await addSession(request, campaignId, 2, 'A later night.');
+    expect((await request.delete(`/api/v1/sessions/${gone}`)).ok()).toBe(true);
+    await page.setViewportSize(WIDE);
+    await page.goto(`/c/${campaignId}/sessions?session=${gone}`);
+    await expect(page.getByRole('heading', { name: 'Night 2' })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`[?]session=${latest}$`));
   });
 
   test('typed text in an open recap survives a reload', async ({ page, request }) => {
