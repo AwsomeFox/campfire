@@ -6,7 +6,7 @@ import { auditActor, roleAtLeast, type RequestUser } from '../../common/user.typ
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDriverControlState, aiDriverWithheldTurns } from '../../db/schema';
+import { aiDriverControlState, aiDriverWithheldTurns, campaigns } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService, excerpt } from '../notifications/notifications.service';
 import { AiDmService, type AiDmTokenReservation } from '../ai-dm/ai-dm.service';
@@ -52,6 +52,7 @@ import {
   resolveFallbackForExecution,
   resolveProviderForExecution,
   type AiProviderResolver,
+  type ResolvedExecution,
 } from './ai-provider-resolver';
 // #1052 — transient-failure retry + provider failover. The POLICY is pure and lives here so
 // the guard ordering (safety → already-broadcast → affordability → attempts) is testable
@@ -124,15 +125,20 @@ import {
 } from './driver-safety';
 import { describeDriverActionError } from './driver-action-error';
 import {
-  driverStepKey,
+  driverCallKey,
   findRepeatedStep,
-  newDriverTurnJournal,
+  finishDriverTurn,
+  isDriverPreview,
+  markUndoneSteps,
+  nextDriverTurnJournal,
+  notePreview,
   parseDriverTurnJournal,
   renderDriverRecoverySection,
   repeatedStepResult,
   startDriverTurnRecovery,
   summarizeForJournal,
   undoChainIdFrom,
+  unknownDriverTurnJournal,
   type DriverStepOutcome,
   type DriverTurnJournal,
   type DriverTurnRecovery,
@@ -141,8 +147,8 @@ import {
 
 /**
  * Default output cap for one driver step, clamped to the remaining budget. Models that think
- * first spend part of it before they write anything; 1,024 cut them off mid-reply (#2232). Equal
- * to the most a DM may ask for per request, and a cap, not a cost: only tokens used are charged.
+ * first spend part of it before they write anything; 1,024 cut them off mid-reply (#2232). A limit
+ * set on the provider or in the message request wins. A cap, not a cost: only tokens used are charged.
  */
 const DEFAULT_STEP_MAX_TOKENS = 4096;
 /** Default / hard ceiling on tool-loop iterations in one turn (stop-condition backstop). */
@@ -150,6 +156,8 @@ const DEFAULT_MAX_STEPS = 6;
 const HARD_MAX_STEPS = 12;
 /** Steps in a row in which every action failed before the turn gives up (#2232). */
 const MAX_CONSECUTIVE_FAILED_STEPS = 3;
+/** Steps with an action the seat is not allowed to take before the turn gives up (#2232). */
+const MAX_REFUSED_STEPS = 2;
 
 /** How long an unresolved table vote stays open before it lazily fails (#382) — 30 minutes. */
 const VOTE_TTL_MS = 30 * 60_000;
@@ -3466,6 +3474,13 @@ export class AiDriverService {
     }
     if (isFrozen(session)) return 'frozen';
     if (!(await this.aiDm.isExperimentalEnabled())) return 'cancelled';
+    // #2232: an archived campaign refuses every change, so do not pay for more steps either.
+    const campaign = this.db
+      ?.select({ status: campaigns.status })
+      .from(campaigns)
+      .where(eq(campaigns.id, campaignId))
+      .get();
+    if (campaign && campaign.status !== 'active') return 'cancelled';
     return 'ok';
   }
 
@@ -4444,12 +4459,14 @@ export class AiDriverService {
     // value is persisted and rehydrated. A player hint never lands here: `nudge` carries it in
     // `opts.untrustedNote` precisely so it cannot accrete onto the replay input.
     this.lastInputs.set(campaignId, input);
-    // #2232: a new message starts an empty journal; a repeat keeps the steps already taken.
-    // If the last turn stopped early, the AI is still told what it did there: people often answer
-    // a stuck turn with "go on" rather than Retry.
-    const unfinished = !opts.replayOf && !opts.lifecycle && session.stuck ? this.turnJournals.get(campaignId) : undefined;
-    if (!opts.replayOf) this.turnJournals.set(campaignId, newDriverTurnJournal());
-    const recovery = startDriverTurnRecovery(this.turnJournalFor(campaignId));
+    // #2232: a repeat keeps the steps already taken for its message. A new message starts its own
+    // list, and brings along the steps of messages that never finished: people often answer a
+    // stopped turn with "go on" rather than Retry. Until this turn ends normally it counts as
+    // unfinished too, which is what a crash or a pause leaves behind.
+    if (!opts.replayOf) this.turnJournals.set(campaignId, nextDriverTurnJournal(this.turnJournals.get(campaignId)));
+    const recovery = startDriverTurnRecovery(this.turnJournalFor(campaignId), opts.lever === 'flag');
+    recovery.journal.finished = false;
+    const earlierSteps = recovery.journal.earlier;
     this.persistControlState(session);
     const prevNarration = session.lastNarration;
 
@@ -4612,9 +4629,8 @@ export class AiDriverService {
 
     // #2232 — a repeated message continues from the steps it already took. Plain text rather than
     // replayed tool messages, so it works after a restart and with whichever provider answers now.
-    const earlier = unfinished ?? recovery.journal;
-    this.refreshUndoneSteps(earlier);
-    const recoverySection = renderDriverRecoverySection(earlier, opts.replayOf !== undefined, wrapUntrustedPromptData);
+    this.refreshUndoneSteps(recovery.journal);
+    const recoverySection = renderDriverRecoverySection(recovery.journal, wrapUntrustedPromptData);
     if (recoverySection) messages.push({ role: 'user', content: recoverySection });
 
     // status is already 'running' (reserved synchronously above, #381).
@@ -4632,10 +4648,12 @@ export class AiDriverService {
 
     // #1499: a non-DM caller's step/token caps are clamped to the campaign DEFAULT rather than
     // the DM's HARD ceiling, so no player can make one message cost more than an ordinary turn.
-    // The token default is also the ceiling (#2232), so only the step limit differs by role.
     const isDmCaller = opts.callerRole === 'dm';
     const maxSteps = clamp(opts.maxSteps ?? DEFAULT_MAX_STEPS, 1, isDmCaller ? HARD_MAX_STEPS : DEFAULT_MAX_STEPS);
-    const perStepCap = clamp(opts.maxTokens ?? DEFAULT_STEP_MAX_TOKENS, 1, DEFAULT_STEP_MAX_TOKENS);
+    // #2232: the message's own limit, else the one set on the provider that answers, else the
+    // default. A non-DM caller cannot go above what the campaign would use anyway.
+    const stepCapFor = (configured: number = DEFAULT_STEP_MAX_TOKENS): number =>
+      clamp(opts.maxTokens ?? configured, 1, isDmCaller ? Math.max(configured, DEFAULT_STEP_MAX_TOKENS) : configured);
 
     totalTokens = 0;
     budgetRemaining = seat.budgetRemaining;
@@ -4652,6 +4670,7 @@ export class AiDriverService {
     stopReason = 'complete';
     const executed: AiDmExecutedTool[] = [];
     let failedSteps = 0;
+    let refusedSteps = 0;
     steps = 0;
     const { signal: generationSignal, handle: generationHandle } = this.beginGeneration(campaignId);
     providerError = undefined;
@@ -4701,7 +4720,7 @@ export class AiDriverService {
         //
         // #1052: ONE attempt. The retry/failover loop below calls this repeatedly, taking
         // and releasing the lock each time.
-        const runAttempt = async (attemptProvider: AiProvider, attemptModel: string) =>
+        const runAttempt = async ({ provider: attemptProvider, model: attemptModel, maxTokens: configuredCap }: ResolvedExecution) =>
           this.aiDm.withSpendLock(campaignId, async () => {
             const currentSeat = await this.aiDm.getSeat(campaignId);
             const currentRemaining = currentSeat.budgetRemaining;
@@ -4723,7 +4742,7 @@ export class AiDriverService {
             }
             let reservation: AiDmTokenReservation;
             try {
-              reservation = await this.aiDm.reserveTokenBudget(campaignId, Math.min(perStepCap, currentRemaining));
+              reservation = await this.aiDm.reserveTokenBudget(campaignId, Math.min(stepCapFor(configuredCap), currentRemaining));
             } catch {
               return { kind: 'server_cap' as const, seat: currentSeat, budgetRemaining: currentRemaining };
             }
@@ -5088,11 +5107,10 @@ export class AiDriverService {
         // eslint-disable-next-line no-constant-condition
         for (;;) {
           const useFallback = providerForAttempt(attempt, !!fallbackExecution) === 'fallback';
-          const attemptProvider = useFallback ? fallbackExecution!.provider : provider;
-          const attemptModel = useFallback ? fallbackExecution!.model : execModel;
-          spend = await runAttempt(attemptProvider, attemptModel);
-          servedName = attemptProvider.name;
-          servedModel = attemptModel;
+          const serving = useFallback ? fallbackExecution! : execution;
+          spend = await runAttempt(serving);
+          servedName = serving.provider.name;
+          servedModel = serving.model;
           retryOutcome = { attempts: attempt, gaveUp: null };
           if (spend.kind !== 'provider_error' || !spend.error) break;
 
@@ -5305,7 +5323,10 @@ export class AiDriverService {
 
         // Feed the assistant's tool-call turn back, then execute each call and append its result.
         messages.push({ role: 'assistant', content: text || undefined, toolCalls });
-        const { toolErrored, progressed, authorityStop } = await this.executeToolCalls(
+        // #2232: the emergency pause counts refusals within one step. Spread over several steps
+        // they end the turn below instead, which leaves the table able to go on without a DM.
+        session.policyViolationsThisTurn = 0;
+        const { toolErrored, progressed, policyRefused, authorityStop } = await this.executeToolCalls(
           campaignId,
           session,
           sessionProfile,
@@ -5330,7 +5351,9 @@ export class AiDriverService {
         // step and budget limits. Only a run of steps in which nothing worked ends the turn.
         if (progressed) failedSteps = 0;
         else if (toolErrored) failedSteps += 1;
-        if (failedSteps >= MAX_CONSECUTIVE_FAILED_STEPS) {
+        // An action the rules forbid stays forbidden, so a second step with one ends it as well.
+        if (policyRefused) refusedSteps += 1;
+        if (failedSteps >= MAX_CONSECUTIVE_FAILED_STEPS || refusedSteps >= MAX_REFUSED_STEPS) {
           stopReason = 'tool_error';
           break;
         }
@@ -5362,6 +5385,8 @@ export class AiDriverService {
         session.status = 'idle';
         slotReleased = true;
       }
+      // #2232: a lifecycle turn only narrates, so it cannot finish what an earlier message began.
+      if (stopReason === 'complete' && finalNarration && !opts.lifecycle) finishDriverTurn(recovery.journal);
       // Never write ladder counters onto a detached (replaced) session object.
       if (!session.detached) {
         session.lastNarration = finalNarration || session.lastNarration;
@@ -5427,7 +5452,7 @@ export class AiDriverService {
       ledger,
       // #2232 — changes made by an earlier attempt are real, so narrating them is truthful.
       executed: [
-        ...[...recovery.carried]
+        ...[...earlierSteps, ...recovery.carried]
           .filter((step) => step.outcome === 'applied')
           .map((step) => ({ name: step.tool, isError: false, proposed: false })),
         ...executed,
@@ -6077,14 +6102,20 @@ export class AiDriverService {
      * scoping rule is: a provider can emit a call for a tool it was never offered.
      */
     lifecycle = false,
-  ): Promise<{ toolErrored: boolean; progressed: boolean; authorityStop: Exclude<GenerationAuthority, 'ok'> | null }> {
+  ): Promise<{
+    toolErrored: boolean;
+    progressed: boolean;
+    policyRefused: boolean;
+    authorityStop: Exclude<GenerationAuthority, 'ok'> | null;
+  }> {
     let toolErrored = false;
+    let policyRefused = false;
     // #2232 — at least one call worked, or is waiting for a person to approve it.
     let progressed = false;
     for (const call of toolCalls) {
       const authority = await this.checkGenerationAuthority(campaignId, session, generationSignal);
       if (authority !== 'ok') {
-        return { toolErrored: false, progressed, authorityStop: authority };
+        return { toolErrored: false, progressed, policyRefused, authorityStop: authority };
       }
 
       const rateLimit = checkDriverPolicyRateLimits(session, { collaborative: session.collaborative });
@@ -6136,6 +6167,7 @@ export class AiDriverService {
         this.emitToolEvent(campaignId, call.name, true, false, blockedIdentity);
         executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(blockedIdentity) });
         this.logger.warn(`Blocked out-of-scope tool ${call.name} for ${actor} (triggered by ${triggeredBy.id})`);
+        policyRefused = true;
         const violations = noteDriverPolicyViolation(session);
         await this.audit.log({
           actor,
@@ -6177,11 +6209,15 @@ export class AiDriverService {
 
       // (1a) #2232 — a repeated message never makes the same change twice. Checked before the
       // approval queue too, so a retry cannot ask a DM for the same thing again.
-      if (tool?.mutating) {
+      const preview = isDriverPreview(call.name, args);
+      const changes = tool?.mutating === true && !preview;
+      // The guards below may rewrite `args`; the journal compares what the model asked for.
+      const stepKey = driverCallKey(recovery, call.name, args);
+      if (changes) {
         this.refreshUndoneSteps(recovery.journal);
-        const repeated = findRepeatedStep(recovery, call.name, args);
+        const repeated = findRepeatedStep(recovery, call.name, stepKey);
         if (repeated) {
-          appendUntrustedToolResult(messages, call, repeatedStepResult(repeated));
+          appendUntrustedToolResult(messages, call, repeatedStepResult(repeated, recovery.redecide));
           await this.audit.log({
             actor,
             actorRole: 'dm',
@@ -6193,8 +6229,6 @@ export class AiDriverService {
           continue;
         }
       }
-      // The guards below may rewrite `args`; the journal compares what the model asked for.
-      const stepKey = driverStepKey(call.name, args);
 
       // (1b) Battle-map live-play guards (#488 / #474 policy-lite): bounded generate_map budget,
       // VTT-only update_encounter fields, map linkage restricted to session-generated maps.
@@ -6211,6 +6245,7 @@ export class AiDriverService {
           this.emitToolEvent(campaignId, call.name, true, false, liveIdentity);
           executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(liveIdentity) });
           this.logger.warn(`Blocked live-play guard on ${call.name} for ${actor} (triggered by ${triggeredBy.id}): ${liveGuard.code}`);
+          policyRefused = true;
           const violations = noteDriverPolicyViolation(session);
           await this.audit.log({
             actor,
@@ -6286,7 +6321,7 @@ export class AiDriverService {
           retainedActionChain,
         );
         // A reused call id keeps the approval already waiting under it and drops this call.
-        if (!confirmationAlreadyQueued) {
+        if (changes && !confirmationAlreadyQueued) {
           this.recordStep(session, recovery.journal, call.name, stepKey, args, 'pending').confirmationId = pending.id;
           this.persistControlState(session);
         }
@@ -6444,7 +6479,7 @@ export class AiDriverService {
       const toolset = useSeatPrincipal ? seatToolset : contextToolset;
       // #2232 — written down BEFORE the change is attempted: if the process dies in between, the
       // step is still known as "may have happened" and a retry will not blindly repeat it.
-      const step = tool?.mutating ? this.recordStep(session, recovery.journal, call.name, stepKey, args, 'unknown') : null;
+      const step = changes ? this.recordStep(session, recovery.journal, call.name, stepKey, args, 'unknown') : null;
       const raw = await toolset.call(call.name, args);
       const failure = raw.isError
         ? describeDriverActionError(raw.text, {
@@ -6458,9 +6493,10 @@ export class AiDriverService {
         step.outcome = failure ? (failure.outcomeUnknown ? 'unknown' : 'failed') : proposed ? 'proposed' : 'applied';
         // A roll made under a one-time secret approval (#1314) must not outlive that approval.
         step.result = failure || approvedSecret ? null : summarizeForJournal(redactSecretsFromToolResult(raw.text));
-        step.chainId = failure ? undefined : undoChainIdFrom(raw.text);
+        if (!failure) step.chainId ??= undoChainIdFrom(raw.text);
         this.persistControlState(session);
       }
+      if (preview && !failure) notePreview(recovery, args, raw.text);
 
       if (call.name === 'generate_map' && !res.isError) {
         try {
@@ -6630,14 +6666,14 @@ export class AiDriverService {
       if (res.isError) toolErrored = true;
       else progressed = true;
     }
-    return { toolErrored, progressed, authorityStop: null };
+    return { toolErrored, progressed, policyRefused, authorityStop: null };
   }
 
   /** The journal of the message that would be replayed now (#2232). */
   private turnJournalFor(campaignId: number): DriverTurnJournal {
     let journal = this.turnJournals.get(campaignId);
     if (!journal) {
-      journal = newDriverTurnJournal(false);
+      journal = unknownDriverTurnJournal();
       this.turnJournals.set(campaignId, journal);
     }
     return journal;
@@ -6665,6 +6701,7 @@ export class AiDriverService {
       outcome,
       args: summarizeForJournal(redactSecretsFromToolResult(JSON.stringify(args))),
       result: null,
+      ...(tool === 'undo_action' && typeof args.chainId === 'string' ? { chainId: args.chainId } : {}),
     };
     journal.steps.push(step);
     this.persistControlState(session);
@@ -6673,16 +6710,13 @@ export class AiDriverService {
 
   /** Recognise actions someone has undone since they were applied (#2232). */
   private refreshUndoneSteps(journal: DriverTurnJournal): void {
-    for (const step of journal.steps) {
-      if (step.outcome === 'applied' && step.chainId && this.actionResolver?.isChainUndone(step.chainId)) {
-        step.outcome = 'undone';
-      }
-    }
+    markUndoneSteps(journal, (chainId) => this.actionResolver?.isChainUndone(chainId) ?? false);
   }
 
-  /** The step a queued approval belongs to, if its message is still the current one (#2232). */
+  /** The step a queued approval belongs to, while its message is still being kept track of (#2232). */
   private stepForConfirmation(campaignId: number, confirmationId: string): DriverTurnStep | undefined {
-    return this.turnJournals.get(campaignId)?.steps.find((step) => step.confirmationId === confirmationId);
+    const journal = this.turnJournals.get(campaignId);
+    return [...(journal?.earlier ?? []), ...(journal?.steps ?? [])].find((step) => step.confirmationId === confirmationId);
   }
 
   /**
@@ -8383,7 +8417,7 @@ function toolArgNames(tool: DriverTool | undefined, args: Record<string, unknown
 function describeStuck(reason: AiDmStuckReason): string {
   switch (reason) {
     case 'tool_error':
-      return 'The AI stopped because several actions in a row failed. Anything it already did still stands.';
+      return 'The AI stopped because several of its actions failed. Anything it already did still stands.';
     case 'budget_exhausted':
       return 'The AI ran out of its token budget for this campaign.';
     case 'max_steps':

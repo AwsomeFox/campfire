@@ -1,12 +1,13 @@
 import { describeDriverActionError } from '../../src/modules/ai-driver/driver-action-error';
 import {
   driverStepKey,
-  findRepeatedStep,
+  findRepeatedStep as findByKey,
   newDriverTurnJournal,
   parseDriverTurnJournal,
   renderDriverRecoverySection,
   startDriverTurnRecovery,
   type DriverStepOutcome,
+  type DriverTurnRecovery,
   type DriverTurnStep,
 } from '../../src/modules/ai-driver/driver-turn-journal';
 
@@ -17,6 +18,8 @@ const step = (tool: string, args: Record<string, unknown>, outcome: DriverStepOu
   args: '{}',
   result: null,
 });
+const findRepeatedStep = (recovery: DriverTurnRecovery, tool: string, args: Record<string, unknown>) =>
+  findByKey(recovery, tool, driverStepKey(tool, args));
 const recoverFrom = (...steps: DriverTurnStep[]) => startDriverTurnRecovery({ ...newDriverTurnJournal(), steps });
 
 describe('driver turn journal (#2232)', () => {
@@ -37,6 +40,7 @@ describe('driver turn journal (#2232)', () => {
     ['undone', true],
     ['unknown', true],
     ['failed', false],
+    ['reversed', false],
   ])('a step that was %s blocks a repeat: %s', (outcome, blocked) => {
     const args = { characterId: 1, delta: -5 };
     const recovery = recoverFrom(step('update_character_hp', args, outcome));
@@ -55,7 +59,7 @@ describe('driver turn journal (#2232)', () => {
     expect(findRepeatedStep(recovery, 'update_character_hp', args)?.outcome).toBe('unknown');
   });
 
-  it('answers each earlier roll or preview once, but never re-runs a committed action', () => {
+  it('answers each earlier roll once, but never re-runs a committed action', () => {
     const roll = { expr: '1d20' };
     const recovery = recoverFrom(step('roll_dice', roll, 'applied'), step('roll_dice', roll, 'applied'));
     expect(findRepeatedStep(recovery, 'roll_dice', roll)).not.toBeNull();
@@ -69,11 +73,20 @@ describe('driver turn journal (#2232)', () => {
 
   it('lists the steps that were taken, not the ones that were refused', () => {
     const { journal } = recoverFrom(step('add_combatant', {}, 'failed'), step('update_character_hp', {}, 'applied'));
-    const text = renderDriverRecoverySection(journal, true, (s) => `<${s}>`);
-    expect(text).toContain('1. update_character_hp: done.');
+    const text = renderDriverRecoverySection(journal, (s) => `<${s}>`);
+    expect(text).toContain('- update_character_hp: done.');
     expect(text).not.toContain('add_combatant');
-    expect(renderDriverRecoverySection(recoverFrom(step('a', {}, 'failed')).journal, true, String)).toBe('');
-    expect(renderDriverRecoverySection(newDriverTurnJournal(), false, String)).toBe('');
+    expect(renderDriverRecoverySection(recoverFrom(step('a', {}, 'failed')).journal, String)).toBe('');
+    expect(renderDriverRecoverySection(newDriverTurnJournal(), String)).toBe('');
+  });
+
+  it('keeps the newest steps and says so when the list is too long', () => {
+    const many = Array.from({ length: 5_000 }, (_, i) => ({ ...step('add_note', { i }, 'applied'), args: `note ${i}` }));
+    const text = renderDriverRecoverySection({ ...newDriverTurnJournal(), earlier: many }, String);
+    expect(text.length).toBeLessThan(26_000);
+    expect(text).toContain('note 4999');
+    expect(text).not.toContain('note 1"');
+    expect(text).toContain('Some earlier steps are not listed');
   });
 
   it('reads stored journals safely', () => {
@@ -85,6 +98,12 @@ describe('driver turn journal (#2232)', () => {
     for (const bad of [null, '', '{', '[]', '{"id":"j"}']) {
       expect(parseDriverTurnJournal(bad)).toMatchObject({ complete: false, steps: [] });
     }
+    expect(parseDriverTurnJournal(null).finished).toBe(true);
+    expect(parseDriverTurnJournal('{').finished).toBe(false);
+    const oddChain = { ...stored, steps: [{ ...stored.steps[1], chainId: 7 }], earlier: [stored.steps[0], null] };
+    const odd = parseDriverTurnJournal(JSON.stringify(oddChain));
+    expect(odd.steps[0].chainId).toBeUndefined();
+    expect(odd).toMatchObject({ complete: false, earlier: [{ outcome: 'failed' }] });
     const damaged = { ...stored, steps: [...stored.steps, { tool: 'x', outcome: 'constructor', key: 'k' }] };
     expect(parseDriverTurnJournal(JSON.stringify(damaged))).toMatchObject({ id: 'j', complete: false });
   });
