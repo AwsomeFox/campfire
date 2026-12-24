@@ -59,6 +59,12 @@
       "shareInactiveHome": "Go to Campfire",
       "shareInactiveSignIn": "Sign in"
     },
+    "fightDraft": {
+      "title": "Recap draft from the fight",
+      "offer": "This recap already has text. You can add the draft from the fight below it.",
+      "add": "Add to recap",
+      "decline": "Don't add"
+    },
     "discussion": {
       "inboxTitle": "Discussions",
       "unreadLabel": "Unread",

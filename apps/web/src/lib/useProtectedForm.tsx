@@ -52,6 +52,11 @@ export type UseProtectedFormResult = {
   restorePrompt: ReactNode | null;
   leavePrompt: ReactNode | null;
   clearPersistedDraft: () => void;
+  /**
+   * True once the form is open and no stored draft waits for the user's decision.
+   * Fill a form automatically only then, so that never replaces the stored draft.
+   */
+  restoreSettled: boolean;
 };
 
 /** Fallback equality when callers omit `isDraftEqual`. JSON serialization is sufficient for plain draft objects but can mis-compare key order or throw on circular refs. */
@@ -96,11 +101,22 @@ export function useProtectedForm<T>({
     ),
   );
 
-  const blocker = useBlocker(active && dirty);
+  // A save or discard ends the guard at once, so the form can navigate in the same step.
+  // Not while the leave prompt is open: that prompt owns the pending navigation.
+  const guardedRef = useRef(false);
+  guardedRef.current = active && dirty;
+  const promptOpenRef = useRef(false);
+  const blocker = useBlocker(useCallback(() => guardedRef.current || promptOpenRef.current, []));
+  promptOpenRef.current = blocker.state === 'blocked';
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<FormDraftEnvelope<T> | null>(null);
   const [hasStoredDraft, setHasStoredDraft] = useState(false);
+  const [restoreSettled, setRestoreSettled] = useState(false);
   const restoreDismissedRef = useRef(false);
+  /** The baseline that the unsaved text in storage was typed over; null when none was typed. */
+  const typedOverRef = useRef<{ baseline: T } | null>(null);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const onRestoreDraftRef = useRef(onRestoreDraft);
   const onDiscardRef = useRef(onDiscard);
   const onSaveRef = useRef(onSave);
@@ -109,43 +125,63 @@ export function useProtectedForm<T>({
   onSaveRef.current = onSave;
 
   const clearPersistedDraft = useCallback(() => {
+    guardedRef.current = false;
     if (!storageKey) return;
     clearFormDraft(storageKey, storage);
+    typedOverRef.current = null;
     setHasStoredDraft(false);
     setPendingRestore(null);
+    setRestoreSettled(true);
   }, [storage, storageKey]);
 
   // Offer a stored draft once per open cycle when it differs from the baseline.
   // Issue #1986: normalize the restored draft data against baseline so newly-added
   // fields are defaulted rather than restoring as undefined into typed form state.
   useEffect(() => {
-    if (!active || !storageKey || restoreDismissedRef.current) {
-      if (!active) restoreDismissedRef.current = false;
+    if (!active) {
+      restoreDismissedRef.current = false;
+      typedOverRef.current = null;
+      setRestoreSettled(false);
+      return;
+    }
+    // A newer server copy just replaced unsaved text: offer that text again.
+    if (typedOverRef.current && !dirtyRef.current && !isDraftEqual(typedOverRef.current.baseline, baseline)) {
+      restoreDismissedRef.current = false;
+    }
+    if (!storageKey || restoreDismissedRef.current) {
+      setRestoreSettled(true);
       return;
     }
     const stored = readFormDraft<T>(storageKey, storage);
-    setHasStoredDraft(stored != null);
-    if (!stored) {
+    const normalizedData = stored ? normalize(stored.data, baseline) : baseline;
+    if (!stored || isDraftEqual(normalizedData, baseline)) {
+      if (stored) clearFormDraft(storageKey, storage);
+      setHasStoredDraft(false);
       setPendingRestore(null);
+      setRestoreSettled(true);
       return;
     }
-    const normalizedData = normalize(stored.data, baseline);
-    if (isDraftEqual(normalizedData, baseline)) {
-      setPendingRestore(null);
-      return;
-    }
+    setHasStoredDraft(true);
     setPendingRestore({ ...stored, data: normalizedData });
+    setRestoreSettled(false);
   }, [active, baseline, isDraftEqual, normalize, storage, storageKey]);
 
-  // Persist while dirty; clear once the form matches the server baseline again.
+  // Persist while dirty; clear once the user undid every change. A form that was only
+  // opened, or that took over a newer server copy, must leave the stored draft alone.
   useEffect(() => {
     if (!active || !storageKey) return;
     if (!dirty) {
-      if (isDraftEqual(draft, baseline)) clearPersistedDraft();
+      const typedOver = typedOverRef.current;
+      if (!isDraftEqual(draft, baseline)) return;
+      typedOverRef.current = null;
+      if (!typedOver || !isDraftEqual(typedOver.baseline, baseline)) return;
+      if (pendingRestore) writeFormDraft(storageKey, pendingRestore, storage);
+      else clearPersistedDraft();
       return;
     }
+    typedOverRef.current = { baseline };
     writeFormDraft(storageKey, buildFormDraftEnvelope(draft, serverUpdatedAt ?? null), storage);
-  }, [active, baseline, clearPersistedDraft, dirty, draft, isDraftEqual, serverUpdatedAt, storage, storageKey]);
+  }, [active, baseline, clearPersistedDraft, dirty, draft, isDraftEqual, pendingRestore, serverUpdatedAt, storage, storageKey]);
 
   const saveStatus = deriveProtectedFormSaveStatus({
     dirty,
@@ -163,6 +199,7 @@ export function useProtectedForm<T>({
         onRestore={() => {
           onRestoreDraftRef.current(pendingRestore.data);
           setPendingRestore(null);
+          setRestoreSettled(true);
           restoreDismissedRef.current = true;
         }}
         onDismiss={() => {
@@ -210,5 +247,6 @@ export function useProtectedForm<T>({
     restorePrompt,
     leavePrompt,
     clearPersistedDraft,
+    restoreSettled,
   };
 }
