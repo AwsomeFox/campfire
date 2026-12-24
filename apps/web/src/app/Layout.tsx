@@ -54,10 +54,11 @@ import {
   type ConnectionSyncState,
 } from '../lib/connectionSync';
 import { KeyboardCommandProvider, useKeyboardCommands, useKeyboardCommandHint } from '../components/KeyboardCommandProvider';
-import { SafetyHoldBar } from '../components/SafetyHoldBar';
+import { PauseTableButton, SafetyHoldBar } from '../components/SafetyHoldBar';
 import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet } from '../lib/proposalsBadgeBus';
 import { buildCampaignNavGroups, isActiveNavPath, navGroupsForMoreSheet, type NavGroup, type NavItem } from './campaignNav';
 import { UI_ICON_SIZE } from '../lib/uiIcons';
+import { usePublishedTopStripHeight } from './usePublishedTopStripHeight';
 import { CheckRequestPrompts } from '../features/encounters/CheckRequests';
 import { deriveCampaignAccess } from './campaignAccess';
 
@@ -513,6 +514,7 @@ function LayoutContent() {
   useEffect(() => {
     return subscribeConnectionSync(() => setConnectionSync(getConnectionSyncSnapshot()));
   }, []);
+  const topStripRef = usePublishedTopStripHeight();
   const formattingLocale = useFormattingLocale();
   const clearAnnouncements = useClearAnnouncements();
   const params = useParams<{ campaignId: string }>();
@@ -844,27 +846,6 @@ function LayoutContent() {
   // with sub-page links instead of the flat single entry used everywhere else.
   const onAdminRoute = location.pathname.startsWith('/admin');
 
-  /**
-   * The table safety hold (issue #599) is scoped to the AI Table — the one surface where a
-   * table is being run through this app — rather than to every campaign route.
-   *
-   * #599 mounted it everywhere on the reasoning that a safety tool you have to navigate to
-   * is one you do not have when you need it. What that bought in practice was a permanent
-   * red bar above the quest list, the compendium and the character sheet: prep and reading
-   * surfaces where nobody is at a table to stop. The keyboard shortcut travels with the
-   * component, so it is live on exactly this surface too.
-   *
-   * The encounter cockpit is deliberately NOT included, and does not mount its own copy
-   * either. It is the densest screen in the app and every row it spends is a row off the
-   * board; the hold is one route away on the Table page.
-   *
-   * `/c/:id/screen` is likewise absent, and always was in effect — the player display is
-   * routed OUTSIDE this layout (see router.tsx), so the `screen` arm this pattern used to
-   * carry could never match. That surface gets `SafetyHoldDisplayOverlay` instead: a cast
-   * screen is a television with no keyboard, so it acknowledges a hold rather than raising
-   * one.
-   */
-  const onPlaySurface = /^\/c\/\d+\/table(?:\/|$)/.test(location.pathname);
   const adminNav: NavItem[] = isAdmin
     ? [
         { key: 'admin-overview', label: t('nav.adminOverview'), to: '/admin' },
@@ -942,6 +923,9 @@ function LayoutContent() {
           </div>
 
           {campaignId !== undefined && <SidebarSearch campaignId={campaignId} />}
+          {campaignId !== undefined && (
+            <PauseTableButton key={campaignId} campaignId={campaignId} className="mx-0.5 mb-2" />
+          )}
 
           {campaignNavGroups.map((group, index) => (
             <div key={group.key}>
@@ -1016,9 +1000,12 @@ function LayoutContent() {
       )}
 
       <div className="flex-1 min-w-0 flex flex-col">
+        {/* One sticky strip for the phone top bar and the "table is paused" banner (#599), so
+            the banner stays in view below the bar however tall the bar is. */}
+        <div ref={topStripRef} className="sticky top-0 z-30">
         {/* Mobile topbar */}
         <header
-          className="cf-print-chrome md:hidden sticky top-0 z-30 flex items-center gap-2.5 px-3.5 py-2.5 border-b backdrop-blur"
+          className="cf-print-chrome md:hidden flex items-center gap-1.5 px-2.5 py-2.5 border-b backdrop-blur"
           style={{
             borderColor: 'var(--color-divider)',
             background: 'color-mix(in srgb, var(--color-bg) 88%, transparent)',
@@ -1033,12 +1020,18 @@ function LayoutContent() {
           >
             <BrandMark variant="mark" className="shrink-0" />
           </Link>
-          <div className="leading-tight min-w-0">
-            <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 500, fontSize: 14 }}>
+          <div className="leading-tight min-w-0 flex-1 wrap-anywhere">
+            <div
+              className="line-clamp-4"
+              title={campaign?.name ?? undefined}
+              style={{ fontFamily: 'var(--font-heading)', fontWeight: 500, fontSize: 13 }}
+            >
               {campaign?.name ?? 'Campfire'}
             </div>
           </div>
-          <div className="flex-1" />
+          {campaignId !== undefined && (
+            <PauseTableButton key={campaignId} campaignId={campaignId} iconOnly />
+          )}
           {campaignId !== undefined && <MobileSearchButton campaignId={campaignId} />}
           {!desktopLayout && <NotificationsBell />}
           {campaignId !== undefined && roleLabel && (
@@ -1082,6 +1075,8 @@ function LayoutContent() {
             </div>
           )}
         </header>
+        {campaignId !== undefined && <SafetyHoldBar key={campaignId} campaignId={campaignId} />}
+        </div>
 
         {/* Desktop-only header for non-campaign, non-admin routes (home, tokens,
             preferences, credits) — /admin* gets the sidebar above instead, same
@@ -1155,12 +1150,6 @@ function LayoutContent() {
             )}
           </div>
         )}
-
-        {/* #599 — the participant safety hold. Mounted here, above <main>, so it is on screen
-            on every PLAY surface (see `onPlaySurface`) rather than only on the one whose author
-            remembered to add it. It renders nothing outside a campaign, and nothing until the
-            hold read resolves. */}
-        {campaignId !== undefined && onPlaySurface && <SafetyHoldBar campaignId={campaignId} />}
 
         <main
           ref={mainRef}

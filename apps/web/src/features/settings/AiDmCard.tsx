@@ -186,7 +186,7 @@ export default function AiDmCard({
       id="ai-dm"
       tabIndex={-1}
       aria-labelledby="ai-dm-heading"
-      style={{ scrollMarginTop: 72 }}
+      style={{ scrollMarginTop: 'var(--app-jump-offset)' }}
     >
       <div className="flex items-center gap-2 flex-wrap">
         <span id="ai-dm-heading" className="card-kicker" style={{ margin: 0 }}>{t('settings.aiDm.title')}</span>
@@ -257,7 +257,7 @@ function Section({ title, id, children }: { title: string; id: string; children:
     <div
       id={id}
       className="flex flex-col gap-2 settings-anchor"
-      style={{ borderTop: '1px solid var(--color-neutral-800, #2a2a2a)', paddingTop: 12, marginTop: 4, scrollMarginTop: 72 }}
+      style={{ borderTop: '1px solid var(--color-neutral-800, #2a2a2a)', paddingTop: 12, marginTop: 4, scrollMarginTop: 'var(--app-jump-offset)' }}
       tabIndex={-1}
       aria-labelledby={headingId}
     >

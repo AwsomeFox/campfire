@@ -3,7 +3,8 @@
  * screen readers (issue #93). Nothing dynamic was announced before: dice
  * results, turn/round changes, and HP mutations were visual-only.
  *
- * Two visually-hidden live regions are mounted once at the app root:
+ * Two visually-hidden live regions are mounted once, directly in <body>. An open dialog makes
+ * the rest of the page inert, and `useDialog` leaves these out so they are still heard:
  *  - polite   (aria-live="polite")   — roll results, turn changes, HP changes
  *  - assertive(role="alert")         — failures the user must notice now
  *
@@ -19,6 +20,7 @@
  * tear down an identity or campaign scope use `useClearAnnouncements()`.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   createAnnounceQueue,
   createBrowserAnnouncerScheduler,
@@ -163,23 +165,30 @@ export function AnnounceProvider({ children }: { children: ReactNode }) {
     <AnnounceContext.Provider value={announce}>
       <ClearContext.Provider value={clear}>
         {children}
-        <div
-          data-testid="app-announcer-polite"
-          aria-live="polite"
-          aria-atomic="true"
-          className="sr-only"
-        >
-          {polite}
-        </div>
-        <div
-          data-testid="app-announcer-assertive"
-          role="alert"
-          aria-live="assertive"
-          aria-atomic="true"
-          className="sr-only"
-        >
-          {assertive}
-        </div>
+        {createPortal(
+          <>
+            <div
+              data-testid="app-announcer-polite"
+              data-app-announcer
+              aria-live="polite"
+              aria-atomic="true"
+              className="sr-only"
+            >
+              {polite}
+            </div>
+            <div
+              data-testid="app-announcer-assertive"
+              data-app-announcer
+              role="alert"
+              aria-live="assertive"
+              aria-atomic="true"
+              className="sr-only"
+            >
+              {assertive}
+            </div>
+          </>,
+          document.body,
+        )}
       </ClearContext.Provider>
     </AnnounceContext.Provider>
   );
