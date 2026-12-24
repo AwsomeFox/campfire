@@ -197,18 +197,27 @@ test.describe('campaign settings section navigation', () => {
     await context.close();
   });
 
-  test('a phone opens a section with the section list in view, in Arabic too', async ({ browser }) => {
-    for (const locale of ['en', 'ar']) {
-      const context = await browser.newContext({ storageState: stateFor('dm'), viewport: { width: 375, height: 812 } });
+  test('a phone opens a section or its first card with the section list in view, in Arabic too', async ({ browser }) => {
+    for (const { locale, viewport } of [
+      { locale: 'en', viewport: { width: 320, height: 640 } },
+      { locale: 'ar', viewport: { width: 375, height: 812 } },
+    ]) {
+      const context = await browser.newContext({ storageState: stateFor('dm'), viewport });
       await context.addInitScript((value) => {
         localStorage.setItem('cf.lang', JSON.stringify({ version: 1, mode: 'language', locale: value }));
       }, locale);
       const page = await context.newPage();
-      for (const { id } of categories) {
+      const firstCards = [
+        { id: 'status', section: 'campaign' },
+        { id: 'rule-system', section: 'gameplay-rules' },
+        { id: 'ai-dm', section: 'ai' },
+        { id: 'export', section: 'data' },
+      ];
+      for (const { id, section } of [...categories.map((category) => ({ id: category.id, section: category.id })), ...firstCards]) {
         await page.goto(settingsPath(`#${id}`));
         await expect(page.locator(`#${id}`)).toBeFocused();
         await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
-        await expectOnlySection(page, id);
+        await expectOnlySection(page, section);
         // The page scrolls to the section more than once while it loads; the last pass is after a second.
         await page.waitForTimeout(1_100);
         const listIsOnTop = await page.locator('.settings-compact-nav summary').evaluate((summary) => {

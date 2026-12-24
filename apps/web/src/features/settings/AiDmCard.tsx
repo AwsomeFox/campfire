@@ -186,7 +186,6 @@ export default function AiDmCard({
       id="ai-dm"
       tabIndex={-1}
       aria-labelledby="ai-dm-heading"
-      style={{ scrollMarginTop: 'var(--app-jump-offset)' }}
     >
       <div className="flex items-center gap-2 flex-wrap">
         <span id="ai-dm-heading" className="card-kicker" style={{ margin: 0 }}>{t('settings.aiDm.title')}</span>
@@ -249,7 +248,7 @@ export default function AiDmCard({
 /**
  * Divider + subsection heading to keep the one card readable. The optional `id` is the
  * deep-link anchor the onboarding checklist (#343) targets (e.g. #ai-dm-provider);
- * `scrollMarginTop` keeps the heading clear of the sticky app header when jumped to.
+ * `settings-anchor` keeps the heading clear of the sticky app header when jumped to.
  */
 function Section({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
   const headingId = `${id}-heading`;
@@ -257,7 +256,7 @@ function Section({ title, id, children }: { title: string; id: string; children:
     <div
       id={id}
       className="flex flex-col gap-2 settings-anchor"
-      style={{ borderTop: '1px solid var(--color-neutral-800, #2a2a2a)', paddingTop: 12, marginTop: 4, scrollMarginTop: 'var(--app-jump-offset)' }}
+      style={{ borderTop: '1px solid var(--color-neutral-800, #2a2a2a)', paddingTop: 12, marginTop: 4 }}
       tabIndex={-1}
       aria-labelledby={headingId}
     >
