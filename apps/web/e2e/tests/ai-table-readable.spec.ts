@@ -659,7 +659,7 @@ test.describe('AI table controls', () => {
       await page.addInitScript((lang) =>
         localStorage.setItem('cf.lang', JSON.stringify({ version: 1, mode: 'language', locale: lang })), locale);
       for (const state of ['long', 'paused', 'human'] as const) {
-        await mockAiTable(page, campaignId, state);
+        await mockAiTable(page, campaignId, state === 'long' ? ['long', 'turn'] : state);
         await page.goto(`/c/${campaignId}/table`);
         const bar = page.locator('.cf-ai-table__bar');
         await expect(bar).toBeVisible();
@@ -813,6 +813,43 @@ test.describe('AI table under a finger', () => {
     await expect.poll(() => distance(page)).toBeGreaterThan(100);
     await page.getByTestId('transcript-jump-latest').tap();
     await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+  });
+
+  test('a step of the swipe that lands after Jump to latest does not undo it', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+    const jump = page.getByTestId('transcript-jump-latest');
+    const swipe = (px: number) => story(page).evaluate((el, by) => {
+      el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+      el.scrollTop -= by;
+      el.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
+    }, px);
+    await swipe(250);
+    await jump.tap();
+    await expect(jump).toHaveCount(0);
+    // However late the steps come, and while the story grows as well.
+    await live.start(60);
+    for (let step = 1; step <= 5; step += 1) {
+      await page.waitForTimeout(100);
+      const followed = await story(page).evaluate(async (el) => {
+        const frame = () => new Promise((done) => { requestAnimationFrame(done); });
+        el.scrollTop -= 40;
+        await frame();
+        await frame();
+        return el.scrollHeight - el.scrollTop - el.clientHeight;
+      });
+      expect(followed, `late step ${step}`).toBeLessThanOrEqual(30);
+      await expect(jump, `late step ${step}`).toHaveCount(0);
+    }
+    // A new touch is the reader again, at once and to stay.
+    await swipe(250);
+    await expect(jump).toBeVisible();
+    await expect.poll(() => distance(page)).toBeGreaterThan(200);
+    await live.stop();
+    await expect(jump).toBeVisible();
   });
 
   test('touching the text the AI is writing keeps following it', async ({ page }) => {
