@@ -212,7 +212,7 @@ jobs:
   # change the number of parts, change only the matrix.
   coverage-parts:
     name: coverage-parts (${{ matrix.shard }}/${{ strategy.job-total }})
-    timeout-minutes: 15
+    timeout-minutes: 1
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
