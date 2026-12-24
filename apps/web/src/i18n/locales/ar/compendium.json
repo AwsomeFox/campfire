@@ -8,7 +8,8 @@
       "loadMore": "تعذّر تحميل more results.",
       "updateIcon": "تعذّر التحديث the icon.",
       "loadEntry": "تعذّر تحميل this entry.",
-      "loadCampaign": "تعذّر تحميل this campaign. Check your connection and retry."
+      "loadCampaign": "تعذّر تحميل this campaign. Check your connection and retry.",
+      "copyToLibrary": "تعذّر نسخ هذا الوحش إلى مكتبتك."
     },
     "notFound": "Entry not found.",
     "a11y": {
@@ -133,11 +134,35 @@
       "countAsImpact": "يُحتسب كأثر",
       "requirements": "الشروط",
       "sectionLabel": "الإحصائيات",
-      "traits": "السمات"
+      "traits": "السمات",
+      "armorClass": "فئة الدرع",
+      "hitPoints": "نقاط الحياة",
+      "abilityScores": "قيم القدرات",
+      "creatureType": "نوع المخلوق",
+      "challengeRating": "تصنيف التحدي",
+      "rulesText": "نص القواعد",
+      "resistances_and_immunities": "المقاومات والمناعات",
+      "damage_resistances": "مقاومات الضرر",
+      "damage_immunities": "مناعات الضرر",
+      "damage_vulnerabilities": "نقاط ضعف الضرر",
+      "lairActions": "أفعال العرين",
+      "initiative": "المبادرة"
     },
     "factValues": {
       "yes": "نعم",
       "no": "لا"
+    },
+    "libraryCopy": {
+      "done": "أُضيف {{name}} إلى مكتبة حملتك.",
+      "open": "الانتقال إلى وحوش المكتبة",
+      "missing": "غير موجود في المصدر، لذلك تُرك فارغًا: {{fields}}",
+      "unstorable": "موجود في المصدر، لكن لا يمكن لوحش المكتبة حفظ قيمته، لذلك تُرك فارغًا: {{fields}}",
+      "shortened": "نُسخ جزئيًا فقط: {{fields}}",
+      "rollByHand": "لا تتوفر رمية بنقرة واحدة لأن جزءًا من الضرر تعذّرت قراءته. ارمِ الضرر يدويًا اعتمادًا على نص الإجراء: {{fields}}",
+      "unsupported": "لا يمكن لوحوش المكتبة تخزين هذه الحقول، فراجعها هنا: {{fields}}",
+      "wrongSystem": "لا يمكن نسخه إلى المكتبة: {{pack}} ليست جزءًا من نظام قواعد هذه الحملة.",
+      "noSystem": "لنسخ هذا الوحش، اختر أولًا نظام قواعد في إعدادات الحملة.",
+      "source": "المصدر الأصلي"
     }
   }
 }
