@@ -1678,14 +1678,12 @@ export const CombatantRow = memo(function CombatantRow({
             surface the linked entry's AC / attacks / ability scores inline so the DM can
             answer "does a 17 hit?" without leaving the tracker. Collapsible so the row
             stays scannable; lazily fetched on first expand. */}
-        {statblock && (
-          <div data-combatant-statblock>
-            {/* Issue #2241: the entry still holds text an edited monster needs (senses, skills),
-                so it stays, marked as the original. */}
-            {combatant.statblock && <p className="text-xs text-muted mt-2 mb-0">{t('encounters.statblock.compendiumOriginal')}</p>}
-            {statblock}
-          </div>
+        {/* Issue #2241: the entry still holds text an edited monster needs (senses, skills), so it
+            stays, marked as the original. */}
+        {statblock && combatant.statblock && (
+          <p className="text-xs text-muted mt-2 mb-0">{t('encounters.statblock.compendiumOriginal')}</p>
         )}
+        {statblock && <div data-combatant-statblock>{statblock}</div>}
         {combatant.kind !== 'character' && routeCampaignId != null && canViewCreatureChecks && (
           <CreatureStatCard
             encounterId={encounterId}
