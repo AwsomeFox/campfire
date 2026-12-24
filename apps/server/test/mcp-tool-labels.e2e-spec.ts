@@ -24,11 +24,10 @@ describe('MCP tool labels', () => {
   beforeAll(async () => {
     ctx = await createTestAppNoDevAuth();
     const agent = request.agent(ctx.app.getHttpServer());
-    await agent.post('/api/v1/auth/setup').send({ username: 'label-dm', password: 'dm-password-1' }).expect(201);
+    const setup = await agent.post('/api/v1/auth/setup').send({ username: 'label-dm', password: 'dm-password-1' }).expect(201);
     // The AI tools only start a job when this is on. No provider is set up, so nothing is sent.
     await agent.patch('/api/v1/settings').send({ experimentalAiDm: true }).expect(200);
-    const me = await agent.get('/api/v1/me').expect(200);
-    const user: RequestUser = { id: String(me.body.id), name: 'label-dm', serverRole: 'admin' };
+    const user: RequestUser = { id: String(setup.body.user.id), name: 'label-dm', serverRole: 'admin' };
     toolset = ctx.app.get(McpToolsService).buildToolset(user);
 
     const listed = await agent
