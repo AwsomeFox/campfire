@@ -1391,6 +1391,19 @@ h1, h2, h3, h4, h5, h6 {
   outline-offset: 2px;
 }
 
+/* Issue #2268: on a touch screen the button to take a token off the map would cover most of a
+   small token, so it is not drawn there. The token's own touch area reaches a little further out
+   instead; BattleMap keeps it clear of the other tokens. */
+.cf-map-token-remove { display: grid; }
+@media (hover: none) and (pointer: coarse) {
+  .cf-map-token-remove { display: none; }
+  .cf-map-token::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--cf-token-touch-pad, 0px));
+  }
+}
+
 /* Live token-state rings are intentionally subtle. The canonical global
    reduced-motion policy below disables this animation (issue #1905). */
 @keyframes cf-token-state-pulse {
