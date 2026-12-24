@@ -111,8 +111,13 @@ for (const role of ['dm', 'player'] as const) {
             await openTable(page, campaignId);
             const box = composer(page).getByRole('textbox', { name: 'Your action' });
             if (keyboard) {
-              if (await box.isEnabled()) await box.focus();
+              const typing = await box.isEnabled();
+              if (typing) await box.focus();
               await raiseKeyboard(page, keyboard);
+              // The page answers a keyboard once, by bringing the box above it. Let it, before
+              // scrolling anywhere else.
+              await expect(page.locator('.cf-ai-table')).toHaveAttribute('data-keyboard');
+              if (typing) await expectPressable(box, `${at}: message box as the keyboard opens`);
             }
             for (const name of mainActions(role, state)) {
               // With a keyboard up on a short phone the bar may be a scroll away; without one,
