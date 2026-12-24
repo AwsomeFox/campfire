@@ -21,6 +21,7 @@ import { PrintOnly } from '../../components/PrintOnly';
 import { npcDispositionPresentation } from '../../components/entitySemantics';
 import { NotesRail } from '../../components/NotesRail';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
+import { SessionBacklinksCard } from '../../components/SessionBacklinksCard';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { VisibleToPlayersBar } from '../../components/VisibleToPlayersBar';
@@ -53,7 +54,18 @@ export default function NpcPage() {
   const navigate = useNavigate();
   const { role, isDm, canDmWrite } = useCampaignAccess();
 
-  const [npc, setNpc] = useState<Npc | null>(null);
+  const [npc, setNpcState] = useState<Npc | null>(null);
+  // Issue #2218 review: a PATCH response never carries `referencedInSessions`
+  // (it's computed from OTHER entities' session text, not from this npc's own
+  // patch), so replacing state wholesale with it made the "Referenced in
+  // sessions" card vanish until the next full GET/reload. Every existing
+  // `setNpc(...)` call site below is unaffected — this carries the prior
+  // value forward transparently whenever the new value omits the field.
+  const setNpc = useCallback((next: Npc | null) => {
+    setNpcState((prev) => (next && prev && next.referencedInSessions === undefined
+      ? { ...next, referencedInSessions: prev.referencedInSessions }
+      : next));
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -118,7 +130,7 @@ export default function NpcPage() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, setNpc]);
 
   useEffect(() => {
     if (Number.isFinite(cid) && Number.isFinite(id)) void load();
@@ -519,6 +531,8 @@ export default function NpcPage() {
                   </div>
                 )}
               </Card>
+
+              <SessionBacklinksCard campaignId={cid} sessions={npc.referencedInSessions ?? []} />
 
               <div className="cf-print-hide"><EntityDiscussion campaignId={cid} entityType="npc" entityId={id} /></div>
             </div>

@@ -152,6 +152,7 @@ import { NpcsService } from '../npcs/npcs.service';
 import { FactionsService } from '../factions/factions.service';
 import { LocationsService } from '../locations/locations.service';
 import { SessionsService, buildRecapDraft } from '../sessions/sessions.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { SessionSharesService } from '../sessions/session-shares.service';
 import { CharactersService, CHECK_REQUEST_LIST_MAX_LIMIT, type RestPartyResult } from '../characters/characters.service';
 import { NotesService } from '../notes/notes.service';
@@ -555,6 +556,9 @@ export class McpToolsService {
     // constructs this service positionally with placeholder arguments, so inserting a
     // parameter anywhere but the end would silently shift every dependency after it.
     private readonly sampleEncounter: SampleEncounterService,
+    // Issue #2218: "Referenced in sessions" backlinks for get_quest/get_npc/get_faction/
+    // get_location/get_character — same positional-constructor-test reason, appended last.
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   /**
@@ -1007,7 +1011,14 @@ export class McpToolsService {
       async ({ questId }) => {
         const row = await this.quests.getRowOrThrow(questId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.quests.getWithObjectivesOrThrow(questId as number, role);
+        const quest = await this.quests.getWithObjectivesOrThrow(questId as number, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'quest',
+          questId as number,
+        );
+        return { ...quest, referencedInSessions };
       },
     );
 
@@ -1062,7 +1073,9 @@ export class McpToolsService {
     this.tool(server, 'get_npc', 'Get an NPC by id. Ids come from list_npcs or get_campaign_summary.', { npcId: Id.describe('NPC id') }, async ({ npcId }) => {
       const row = await this.npcs.getRowOrThrow(npcId as number);
       const role = await this.access.requireMember(user, row.campaignId);
-      return this.npcs.getOrThrow(npcId as number, role);
+      const npc = await this.npcs.getOrThrow(npcId as number, role);
+      const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'npc', npcId as number);
+      return { ...npc, referencedInSessions };
     });
 
     this.tool(server, 'list_npcs', 'List NPCs in a campaign.', { campaignId: CampaignIdArg }, async ({ campaignId }) => {
@@ -1078,7 +1091,14 @@ export class McpToolsService {
       async ({ factionId }) => {
         const row = await this.factions.getRowOrThrow(factionId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.factions.getWithMembersOrThrow(factionId as number, role);
+        const faction = await this.factions.getWithMembersOrThrow(factionId as number, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'faction',
+          factionId as number,
+        );
+        return { ...faction, referencedInSessions };
       },
     );
 
@@ -1095,7 +1115,14 @@ export class McpToolsService {
       async ({ locationId }) => {
         const row = await this.locations.getRowOrThrow(locationId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.locations.getOrThrow(locationId as number, role);
+        const location = await this.locations.getOrThrow(locationId as number, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'location',
+          locationId as number,
+        );
+        return { ...location, referencedInSessions };
       },
     );
 
@@ -1118,7 +1145,14 @@ export class McpToolsService {
       async ({ characterId }) => {
         const row = await this.characters.getRowOrThrow(characterId as number);
         const role = await this.access.requireMember(user, row.campaignId);
-        return this.characters.getOrThrow(characterId as number, user, role);
+        const character = await this.characters.getOrThrow(characterId as number, user, role);
+        const referencedInSessions = await this.sessionMentions.findReferencingSessions(
+          row.campaignId,
+          role,
+          'character',
+          characterId as number,
+        );
+        return { ...character, referencedInSessions };
       },
     );
 
@@ -5059,8 +5093,8 @@ export class McpToolsService {
         'logs a combat-log resource_changed event and an audit row). ' +
         'Battle-map token position tokenX/tokenY (0–100 percent overlay, clamped) moves the combatant\'s token on the ' +
         'encounter map. DM may modify any combatant; a player may only touch hp/temp-hp/death-saves/conditions/token ' +
-        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. A statblock is replaced whole, not merged: ' +
-        'any field you leave out is reset, so send back the actions and abilityScores to keep along with your change. ' +
+        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. A statblock edit changes only the fields you send, ' +
+        'so to change armor class send just { ac }; statblock null undoes all edits and goes back to the compendium version. ' +
         'When sending statblock, pass expectedStatblock (the statblock ' +
         'get_encounter last showed for THIS combatant, issue #1992) to opt into a content-based optimistic-concurrency ' +
         'check: it 409s only when the currently STORED statblock no longer matches what you started from, so an ' +
@@ -5070,7 +5104,7 @@ export class McpToolsService {
         encounterId: Id.describe('Encounter id'),
         combatantId: Id.describe('Combatant id — from get_encounter'),
         expectedUpdatedAt: ExpectedUpdatedAt,
-        expectedStatblock: CombatantStatblock.optional().describe(
+        expectedStatblock: CombatantStatblock.nullable().optional().describe(
           'Content-based CAS guard for the statblock field only (issue #1992): the statblock get_encounter last ' +
             'showed for THIS combatant. Rejected with 409 only when the currently stored statblock no longer ' +
             'deep-equals this value — an unrelated hp/condition/position write to the same combatant does not ' +
@@ -5101,7 +5135,7 @@ export class McpToolsService {
           {
             ...validated,
             expectedUpdatedAt: expectedUpdatedAt as string | undefined,
-            expectedStatblock: expectedStatblock as CombatantStatblock | undefined,
+            expectedStatblock: expectedStatblock as CombatantStatblock | null | undefined,
           },
           user,
           role,

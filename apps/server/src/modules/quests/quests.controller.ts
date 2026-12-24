@@ -10,6 +10,7 @@ import { requireWriteMode } from '../../common/proposed.util';
 import { Proposable } from '../../common/decorators/proposable.decorator';
 import { QuestsService } from './quests.service';
 import { EncountersService } from '../encounters/encounters.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import {
   QuestCreateDto,
   QuestUpdateDto,
@@ -97,6 +98,7 @@ export class QuestsController {
     private readonly access: CampaignAccessService,
     private readonly proposals: ProposalRecordsService,
     private readonly encounters: EncountersService,
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   @Get(':id')
@@ -107,7 +109,8 @@ export class QuestsController {
     const role = await this.access.requireMember(user, row.campaignId);
     const quest = await this.quests.getWithObjectivesOrThrow(id, role);
     const linkedEncounters = await this.encounters.listBacklinks(row.campaignId, { questId: id }, role);
-    return { ...quest, linkedEncounters };
+    const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'quest', id);
+    return { ...quest, linkedEncounters, referencedInSessions };
   }
 
   @Patch(':id')
