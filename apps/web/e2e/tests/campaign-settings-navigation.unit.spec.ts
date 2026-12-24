@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { AI_EXTERNAL_PROVIDER_PRIVACY } from '@campfire/schema';
 import settingsCatalog from '../../src/i18n/locales/en/settings.json';
 import {
   SETTINGS_SECTIONS,
@@ -40,6 +41,8 @@ test.describe('campaign settings navigation model', () => {
     expect(settingsSectionForHash('#ai-dm')).toBe('ai');
     expect(settingsSectionForHash('#ai-dm-mode')).toBe('ai');
     expect(settingsSectionForHash('#ai-dm-provider')).toBe('ai');
+    // The provider form links to its own privacy notice.
+    expect(settingsSectionForHash(`#${AI_EXTERNAL_PROVIDER_PRIVACY.settingsAnchorId}`)).toBe('ai');
     expect(settingsSectionForHash('#ai-dm-budget')).toBe('ai');
     expect(settingsSectionForHash('#ai-dm-instructions')).toBe('ai');
     // #1049 structured table style shares the AI category, so its deep link selects it too.

@@ -28,6 +28,7 @@ const HASH_SECTION: Readonly<Record<string, SettingsSectionId>> = {
   'ai-dm-mode': 'ai',
   'ai-dm-narration-language': 'ai',
   'ai-dm-provider': 'ai',
+  'ai-provider-privacy': 'ai',
   'ai-dm-budget': 'ai',
   'ai-dm-instructions': 'ai',
   'ai-dm-style': 'ai',

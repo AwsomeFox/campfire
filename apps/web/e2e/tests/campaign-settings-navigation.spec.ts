@@ -104,6 +104,11 @@ test.describe('campaign settings section navigation', () => {
     await expect(navigation.getByRole('link', { name: 'AI', exact: true })).toHaveAttribute('aria-current', 'location');
     await expect(page.locator('[id="ai-dm-budget"]')).toHaveCount(1);
     await expect(page.getByRole('spinbutton', { name: 'Token budget' })).toHaveAttribute('id', 'ai-dm-budget-input');
+
+    // A link inside the section stays in the section.
+    await page.getByRole('link', { name: 'AI privacy notice' }).click();
+    await expect(page.getByTestId('ai-provider-privacy-notice')).toBeInViewport();
+    await expectOnlySection(page, 'ai');
     await context.close();
   });
 
