@@ -5,6 +5,7 @@ import {
   settingsHashTarget,
   settingsSectionForHash,
 } from '../../src/features/settings/settingsNavigation';
+import { adminRulesHref } from '../../src/lib/adminNavigation';
 
 test.describe('campaign settings navigation model', () => {
   test('keeps the five canonical categories stable, ordered, and translated', () => {
@@ -30,7 +31,12 @@ test.describe('campaign settings navigation model', () => {
   test('maps canonical, card, and legacy AI deep links to selected categories', () => {
     expect(settingsSectionForHash('#campaign')).toBe('campaign');
     expect(settingsSectionForHash('#campaign-general')).toBe('campaign');
+    expect(settingsSectionForHash('#catalog-privacy')).toBe('campaign');
+    expect(settingsSectionForHash('#export-requests')).toBe('campaign');
     expect(settingsSectionForHash('#rule-system')).toBe('gameplay-rules');
+    // The setup guide's old address opens the same card.
+    expect(settingsSectionForHash('#campaign-rules')).toBe('gameplay-rules');
+    expect(settingsHashTarget('#campaign-rules')).toBe('rule-system');
     expect(settingsSectionForHash('#ai-dm')).toBe('ai');
     expect(settingsSectionForHash('#ai-dm-mode')).toBe('ai');
     expect(settingsSectionForHash('#ai-dm-provider')).toBe('ai');
@@ -50,5 +56,13 @@ test.describe('campaign settings navigation model', () => {
     expect(settingsHashTarget('#%E0%A4%A')).toBeNull();
     expect(settingsSectionForHash('#not-a-settings-section')).toBeNull();
     expect(settingsSectionForHash('')).toBeNull();
+  });
+
+  test('the rule packs page can only return to settings or its rule system card', () => {
+    const back = (path: string) => `/admin/rules?returnTo=${encodeURIComponent(path)}`;
+    expect(adminRulesHref('/c/7/settings#rule-system')).toBe(back('/c/7/settings#rule-system'));
+    expect(adminRulesHref('/c/7/settings')).toBe(back('/c/7/settings'));
+    expect(adminRulesHref('/c/7/settings#rule-system/../..')).toBe('/admin/rules');
+    expect(adminRulesHref('/c/7/settings#ai')).toBe('/admin/rules');
   });
 });

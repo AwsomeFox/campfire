@@ -17,6 +17,8 @@ const HASH_SECTION: Readonly<Record<string, SettingsSectionId>> = {
   'campaign-general': 'campaign',
   'public-recap-sharing': 'campaign',
   'public-invites': 'campaign',
+  'catalog-privacy': 'campaign',
+  'export-requests': 'campaign',
   'cast-sessions': 'campaign',
   'gameplay-rules': 'gameplay-rules',
   'rule-system': 'gameplay-rules',
@@ -41,7 +43,9 @@ const HASH_SECTION: Readonly<Record<string, SettingsSectionId>> = {
 export function settingsHashTarget(hash: string): string | null {
   if (!hash || hash === '#') return null;
   try {
-    return decodeURIComponent(hash.slice(1));
+    const target = decodeURIComponent(hash.slice(1));
+    // The setup guide linked here before #2269; no card has this id.
+    return target === 'campaign-rules' ? 'rule-system' : target;
   } catch {
     return null;
   }
