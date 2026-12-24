@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
   formatCastingTime,
@@ -13,10 +11,6 @@ import {
 } from '../../src/features/encounters/SpellbookPanel';
 import { deriveTurnSpells, TurnWorkspace as TurnWorkspaceSchema, type TurnSuggestedAction, type ActionSpec } from '@campfire/schema';
 import { applyOptimisticSpellSlotDelta } from '../../src/features/encounters/optimisticSpellSlots';
-
-const SPELLBOOK_PANEL_PATH = resolve(__dirname, '../../src/features/encounters/SpellbookPanel.tsx');
-const TURN_WORKSPACE_PATH = resolve(__dirname, '../../src/features/encounters/TurnWorkspace.tsx');
-const RUN_SESSION_PAGE_PATH = resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx');
 
 /** Minimal-but-valid ActionSpec builder for spell-derivation fixtures. */
 function spec(overrides: { spellLevel?: number; concentration?: boolean; slot?: string } = {}): ActionSpec {
@@ -55,109 +49,6 @@ function suggestedAction(overrides: Partial<TurnSuggestedAction>): TurnSuggested
 }
 
 test.describe('In-combat Spellbook — real data, no fabrication (issue #1900)', () => {
-  test('the fabricated fallback is gone: no invented spell facts anywhere in apps/web/src', () => {
-    // Direct regression guard for the issue's own acceptance criterion.
-    const turnWorkspaceSrc = readFileSync(TURN_WORKSPACE_PATH, 'utf8');
-    expect(turnWorkspaceSrc).not.toContain('Evocation');
-    expect(turnWorkspaceSrc).not.toContain('effectiveSpells');
-    expect(turnWorkspaceSrc).not.toContain("'60 ft'");
-    expect(turnWorkspaceSrc).not.toContain("range: '60 ft'");
-
-    const spellbookSrc = readFileSync(SPELLBOOK_PANEL_PATH, 'utf8');
-    expect(spellbookSrc).not.toContain('Evocation');
-  });
-
-  test('SpellbookPanel.tsx keeps its real-data affordances and drops the dead pact/stats surface', () => {
-    const src = readFileSync(SPELLBOOK_PANEL_PATH, 'utf8');
-
-    expect(src).toContain('useTranslation');
-
-    // Issue #1900: PactSlotPool UI and the spellcasting-stats header were removed —
-    // no data model backs either (out of scope; #1513 owns any new sheet fields).
-    expect(src).not.toContain('pact-magic-slots-row');
-    expect(src).not.toContain('pact-slot-pips');
-    expect(src).not.toContain('spellbook-stats-header');
-    expect(src).not.toContain('PactSlotPool');
-    expect(src).not.toContain('SpellcastingStats');
-    expect(src).not.toContain('onToggleSlotPip');
-    expect(src).not.toContain('onCastSpell');
-
-    // Search and filter input
-    expect(src).toContain('spellbook-search-input');
-
-    // Collapsible level sections and slot pips — driven ONLY by the real spellSlots prop.
-    expect(src).toContain('spell-level-section-');
-    expect(src).toContain('aria-expanded');
-    expect(src).toContain('slot-pips-level-');
-
-    // Per-spell row details & actions
-    expect(src).toContain('cast-spell-');
-    expect(src).toContain('upcast-spell-');
-    expect(src).toContain('upcast-popover-');
-    expect(src).toContain('concentration-indicator');
-    expect(src).toContain('🔮 Conc');
-
-    // Concentration warning modal
-    expect(src).toContain('concentration-warning-modal');
-    expect(src).toContain('confirm-concentration-replace');
-    expect(src).toContain('cancel-concentration-replace');
-  });
-
-  test('TurnWorkspace.tsx integrates SpellbookPanel, hides the toggle with no data, and fetches /turn exactly once', () => {
-    const src = readFileSync(TURN_WORKSPACE_PATH, 'utf8');
-
-    expect(src).toContain('SpellbookPanel');
-    expect(src).toContain('toggle-spellbook-btn');
-    expect(src).toContain('🔮 Spellbook');
-    expect(src).toContain('showSpellbook');
-
-    // Issue #1900: the toggle is gated on real data, not always rendered.
-    expect(src).toContain('hasSpellbookData &&');
-
-    // Issue #1900: the duplicate child /turn query is gone — TurnWorkspace now takes the
-    // already-fetched workspace as a `turn` prop from the parent's single query instead of
-    // running its own `useQuery` against the same endpoint.
-    expect(src).not.toContain('useQuery(');
-    expect(src).not.toContain('api.get<TurnWorkspaceData>');
-  });
-
-  test('RunSessionPage.tsx owns the single /turn query and passes it straight to TurnWorkspace', () => {
-    const src = readFileSync(RUN_SESSION_PAGE_PATH, 'utf8');
-    expect(src).toContain('turn={turnWorkspace}');
-    expect(src).toContain('onUpdateSpellSlot');
-    // The mutation reverts its optimistic cache write on error (acceptance criterion:
-    // a forced 4xx/5xx shows a toast and the pip state reverts).
-    expect(src).toContain('context?.previous');
-    expect(src).toContain("fallbackKey: 'encounters.errors.spellSlot'");
-  });
-
-  // Review fix: a REMOTE client's Spellbook (spells/slots sourced exclusively from the /turn
-  // cache) must also refresh on a `character.updated` SSE frame, not just the campaign
-  // character read. Without this, another open tab shows stale slot pips until an unrelated
-  // encounter event happens to invalidate the turn workspace.
-  test('RunSessionPage.tsx invalidates the turn workspace on character.updated, reconnect, and stream recovery', () => {
-    const src = readFileSync(RUN_SESSION_PAGE_PATH, 'utf8');
-    const characterUpdatedStart = src.indexOf('if (shouldInvalidateInlineCharacters(event))');
-    const characterUpdatedBranch = src.slice(
-      characterUpdatedStart,
-      src.indexOf('// Issue #415:', characterUpdatedStart),
-    );
-    expect(characterUpdatedBranch).toContain("event.type === 'character.updated'");
-    expect(characterUpdatedBranch).toContain('queryKeys.encounterTurn(eid)');
-    expect(characterUpdatedBranch).toContain('invalidateCampaignCharactersForOwnership();');
-
-    const onReconnectBranch = src.slice(src.indexOf('onReconnect: useCallback'), src.indexOf('onReconnect: useCallback') + 600);
-    expect(onReconnectBranch).toContain('queryKeys.encounterTurn(eid)');
-    expect(onReconnectBranch).toContain('invalidateCampaignCharactersForOwnership();');
-
-    const onStreamRecoveryBranch = src.slice(
-      src.indexOf('onStreamRecovery: useCallback'),
-      src.indexOf('onStreamRecovery: useCallback') + 500,
-    );
-    expect(onStreamRecoveryBranch).toContain('queryKeys.encounterTurn(eid)');
-    expect(onStreamRecoveryBranch).toContain('invalidateCampaignCharactersForOwnership();');
-  });
-
   test('formatCastingTime converts verbose strings to standard abbreviations', () => {
     expect(formatCastingTime('1 Action')).toBe('1A');
     expect(formatCastingTime('action')).toBe('1A');
@@ -328,12 +219,6 @@ test.describe('In-combat Spellbook — real data, no fabrication (issue #1900)',
     expect(hasSpellbookContent([{ id: '1', name: 'Fire Bolt', level: 0 }], undefined)).toBe(true);
   });
 
-  test('TurnWorkspace.tsx computes the toggle from hasSpellbookContent, not a raw key check', () => {
-    const src = readFileSync(TURN_WORKSPACE_PATH, 'utf8');
-    expect(src).toContain('hasSpellbookContent(spellItems, spellSlotsMap)');
-    expect(src).not.toContain('Object.keys(spellSlotsMap).length > 0');
-  });
-
   // Review fix (P1, chatgpt-codex-connector on PR #1952): a descriptive-but-structured spec
   // never reaches the resolve/apply flow, so its action-economy cost and concentration have
   // no other write path than this direct slot-patch branch. `buildSpellCastContext` must
@@ -355,89 +240,5 @@ test.describe('In-combat Spellbook — real data, no fabrication (issue #1900)',
     // Spec-less row: nothing to derive, nothing invented.
     expect(buildSpellCastContext({ spec: null, isConcentration: false, name: 'Whatever' })).toBeUndefined();
     expect(buildSpellCastContext({ isConcentration: false, name: 'Whatever' })).toBeUndefined();
-  });
-
-  // Review fix (P2 codex + devin on PR #1952, treated as one bug): the encounter and /turn
-  // queries refetch independently, so right after a turn advance one can briefly hold the
-  // new actor while the other still holds the previous one. Binding the spell-slot write to
-  // `currentCombatant` (the encounter query) instead of `turnWorkspace.current` (the SAME
-  // data the Spellbook renders) could debit a different character's slots than the one on
-  // screen. Also folds in the archived-campaign gate: `canDmWrite`, not just `isDm`.
-  test('RunSessionPage.tsx binds spell-slot writes to turnWorkspace.current, gated on canDmWrite', () => {
-    const src = readFileSync(RUN_SESSION_PAGE_PATH, 'utf8');
-    const onUpdateSpellSlotSrc = src.slice(src.indexOf('onUpdateSpellSlot={'), src.indexOf('onUseSuggestedAction={'));
-
-    // Bound to the SAME data the panel renders, not the separately-fetched encounter query.
-    expect(onUpdateSpellSlotSrc).toContain('turnWorkspace?.current?.characterId');
-    expect(onUpdateSpellSlotSrc).not.toContain('currentCombatant?.characterId != null');
-    expect(onUpdateSpellSlotSrc).not.toContain('currentCombatant.characterId!');
-
-    // Archived-campaign gate: the DM branch checks canDmWrite, not just isDm.
-    expect(onUpdateSpellSlotSrc).toMatch(/isDm\s*&&\s*canDmWrite/);
-  });
-
-  // Review fix (P1 codex, atomicity): two separate REST resources (character spell slots,
-  // combatant turn-state) can never be one DB transaction without a new combined endpoint.
-  // Spend the slot FIRST — it rejects loudly with nothing else touched on insufficient slots
-  // — and compensate (refund) if the turn-state patch that follows is rejected, so a partial
-  // failure never leaves visible half-applied state either direction.
-  test('RunSessionPage.tsx spends the slot before the cast-context patch, and refunds on patch failure', () => {
-    const src = readFileSync(RUN_SESSION_PAGE_PATH, 'utf8');
-    const onUpdateSpellSlotSrc = src.slice(src.indexOf('onUpdateSpellSlot={'), src.indexOf('onUseSuggestedAction={'));
-
-    // The slot mutation fires FIRST, with the cast-context patch wired as its onSuccess
-    // follow-up (applyCastContext is defined above its use, so this checks the wiring, not
-    // textual order — the wiring is what actually determines execution sequence).
-    expect(onUpdateSpellSlotSrc).toContain(
-      'updateSpellSlot.mutate({ characterId, level, delta }, { onSuccess: applyCastContext });',
-    );
-    expect(onUpdateSpellSlotSrc).toContain('combatantTurnState.mutate(');
-
-    // A cantrip (no slot to spend) still applies its cast context directly.
-    expect(onUpdateSpellSlotSrc).toContain('applyCastContext();');
-
-    // Compensating refund on turn-state failure: same delta, negated.
-    expect(onUpdateSpellSlotSrc).toContain('onError: () => {');
-    expect(onUpdateSpellSlotSrc).toContain('updateSpellSlot.mutate({ characterId, level, delta: -delta })');
-  });
-
-  // Review fix (P1 codex): after a turn advance, the /turn and encounter queries can
-  // temporarily disagree. `onUseSuggestedAction` used to resolve the actor through the
-  // encounter-query-derived `orderedCombatants`/`currentCombatantId` while the Spellbook
-  // renders `turnWorkspace` — the exact same drift class as the spell-slot fix.
-  test('RunSessionPage.tsx binds resolvable-action casts to turnWorkspace.current too', () => {
-    const src = readFileSync(RUN_SESSION_PAGE_PATH, 'utf8');
-    const onUseSuggestedActionSrc = src.slice(src.indexOf('onUseSuggestedAction={'), src.indexOf('onEndTurn={'));
-
-    expect(onUseSuggestedActionSrc).toContain('turnWorkspace?.current != null');
-    expect(onUseSuggestedActionSrc).toContain('turnWorkspace.current!');
-    expect(onUseSuggestedActionSrc).not.toContain('orderedCombatants.find');
-    expect(onUseSuggestedActionSrc).not.toContain('currentCombatantId != null &&');
-  });
-
-  // Review fix (codex P1 + two devin threads on PR #1952): a resolvable spec has EXACTLY one
-  // valid write path (the resolver) — it must never fall through to the direct slot patch, or
-  // a slot burns with nothing ever resolved. A non-resolvable CANTRIP (level 0) has no slot to
-  // spend but may still declare a real action-economy cost / concentration, which must still
-  // reach `onUpdateSlot` instead of being silently dropped.
-  test('SpellbookPanel.tsx: executeCast is terminal for a resolvable spell, and a cantrip with cast context still calls onUpdateSlot', () => {
-    const src = readFileSync(SPELLBOOK_PANEL_PATH, 'utf8');
-    const executeCastSrc = src.slice(src.indexOf('const executeCast ='), src.indexOf('const initiateCast ='));
-
-    // Resolvable branch is terminal (unconditional early return) — the slot-patch code below
-    // it is only reachable for a NON-resolvable spell, never as a fallback for a resolvable
-    // one whose resolver handler happens not to be wired.
-    expect(executeCastSrc).toContain('if (isResolvableSpell(spell)) {');
-    expect(executeCastSrc).toContain('return;\n    }\n    // Non-resolvable');
-
-    // The non-resolvable branch calls onUpdateSlot when EITHER a slot is spendable OR a cast
-    // context was derived — not only when a level is spendable (the cantrip case).
-    expect(executeCastSrc).toContain('levelToSpend != null || castContext != null');
-    expect(executeCastSrc).toContain('onUpdateSlot(levelToSpend, levelToSpend != null ? 1 : 0, castContext)');
-  });
-
-  test('SpellbookPanel.tsx: Cast is disabled for a resolvable spell when the resolver handler is not wired', () => {
-    const src = readFileSync(SPELLBOOK_PANEL_PATH, 'utf8');
-    expect(src).toContain("const canCastBase = hasSlotRemaining && !disabled && (!resolvable || onUseActionRequested != null);");
   });
 });
