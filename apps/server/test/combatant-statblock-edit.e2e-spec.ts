@@ -270,6 +270,8 @@ describe('editing part of a combatant statblock (issue #2241)', () => {
       const source = await created({ ruleEntryId: dragonEntry, statblock: { ac: 5, notes: 'mine' } });
       const copy = await created({ duplicateOfCombatantId: source.id, name: 'Copy', statblock: { ac: 7 } });
       expect(copy.statblock).toEqual({ ...source.statblock, ac: 7 });
+      expect(copy.hpMax).toBe(195);
+      expect(await created({ duplicateOfCombatantId: source.id, name: 'Weak copy', statblock: { hp: 30 } })).toMatchObject({ hpMax: 30, hpCurrent: 30 });
     });
 
     it('leaves a hand-made creature and a complete statblock as they are', async () => {

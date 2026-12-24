@@ -4618,7 +4618,7 @@ export class EncountersService {
    *    falling back to whatever the caller explicitly provided
    *  - libraryMonsterId -> hp only, from the saved statblock's template HP
    *    (CombatantStatblock.hp), when that entry has one stored (issue #2080)
-   *  - a statblock.hp sent along with either link counts before the linked value (issue #2276)
+   *  - a statblock.hp sent along counts before the linked or duplicated value (issue #2276)
    *  - otherwise the caller must provide name + hpMax directly
    * Throws 400 if, after resolution, we still don't have a name or an hpMax.
    */
@@ -4700,7 +4700,7 @@ export class EncountersService {
       }
       name ??= source.name;
       replacesSourceRuleEntry = input.ruleEntryId !== undefined && input.ruleEntryId !== source.ruleEntryId;
-      if (!replacesSourceRuleEntry) hpMax ??= source.hpMax ?? undefined;
+      if (!replacesSourceRuleEntry) hpMax ??= input.statblock?.hp ?? source.hpMax ?? undefined;
       if (input.initMod === undefined) {
         initMod = source.initMod;
       }
