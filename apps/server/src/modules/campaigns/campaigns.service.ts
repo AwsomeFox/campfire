@@ -3660,6 +3660,8 @@ export class CampaignsService {
               conditions: jsonCol(c.conditions, '[]'),
               ruleEntryId: compendiumResolved.ruleEntryId,
               sortOrder: intOr(c.sortOrder, 0),
+              // Without it, ties the DM arranged fall back to the rule system (issue #2102).
+              manualOrder: intOrNull(c.manualOrder),
             })
             .returning()
             .all();

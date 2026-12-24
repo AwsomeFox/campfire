@@ -11754,11 +11754,13 @@ describe('encounters — issue #2084: manualOrder records only the DM\'s crossed
     expect(reorderEvents.at(-1)!.detail).toBe('reordered in initiative');
     expect(reorderEvents.at(-1)!.detail).not.toContain('now');
 
-    // The landing "tie group" is null-initiative — never stamped (finding 1's rule:
-    // skipped entirely when the landing initiative is null).
+    // Only V, the one the DM moved, is remembered as placed (issue #2102). U is not: marking
+    // it would let add order decide a later tie the DM never touched (finding 1).
     const db = ctx.app.get<DrizzleDb>(DB);
     const rows = await db.select().from(combatantsTable).where(inArray(combatantsTable.id, [uId, vId]));
-    expect(rows.every((r) => r.manualOrder === null)).toBe(true);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get(vId)!.manualOrder).not.toBeNull();
+    expect(byId.get(uId)!.manualOrder).toBeNull();
   });
 
   it('the exact reported no-op (an unrolled combatant dropped where it already sits, next to another unrolled row) writes nothing (finding 2, Codex repro)', async () => {
@@ -11857,6 +11859,217 @@ describe('encounters — issue #2084: manualOrder records only the DM\'s crossed
 
     const afterRow = await db.select().from(combatantsTable).where(eq(combatantsTable.id, fighterId));
     expect(afterRow[0]!.manualOrder).toBeNull();
+  });
+});
+
+/**
+ * Issue #2102 — a tie on initiative that includes a creature the DM placed keeps the order of
+ * the list the DM saw. Low, Mid and High are added in that order with rising modifiers, so the
+ * 5e rule alone would always reverse them: any slip back to the rule system shows.
+ */
+describe('encounters — issue #2102: equal initiative keeps the order the DM gave (e2e)', () => {
+  let ctx: TestAppContext;
+  let campaignId: number;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    campaignId = (await request(ctx.app.getHttpServer()).post('/api/v1/campaigns').set(dm).send({ name: 'Issue 2102 Campaign' })).body.id;
+  });
+
+  afterAll(async () => {
+    await closeTestApp(ctx);
+  });
+
+  async function newEncounter(): Promise<number> {
+    const server = ctx.app.getHttpServer();
+    const running = await request(server).get(`/api/v1/campaigns/${campaignId}/encounters`).query({ status: 'running' }).set(dm);
+    for (const e of running.body as Array<{ id: number }>) await request(server).post(`/api/v1/encounters/${e.id}/end`).set(dm);
+    const created = await request(server).post(`/api/v1/campaigns/${campaignId}/encounters`).set(dm).send({ name: 'Equal totals', hidden: false });
+    expect(created.status).toBe(201);
+    return created.body.id as number;
+  }
+
+  async function add(encounterId: number, name: string, initMod: number): Promise<number> {
+    const res = await request(ctx.app.getHttpServer())
+      .post(`/api/v1/encounters/${encounterId}/combatants`)
+      .set(dm)
+      .send({ kind: 'monster', name, hpMax: 10, initMod });
+    expect(res.status).toBe(201);
+    return res.body.id as number;
+  }
+
+  async function setInitiative(encounterId: number, ids: number[], initiative: number): Promise<void> {
+    for (const id of ids) {
+      const res = await request(ctx.app.getHttpServer()).patch(`/api/v1/encounters/${encounterId}/combatants/${id}`).set(dm).send({ initiative });
+      expect(res.status).toBe(200);
+    }
+  }
+
+  async function read(encounterId: number): Promise<{ turnVersion: number; currentCombatantId: number; turnIndex: number; combatants: Array<{ id: number; name: string }> }> {
+    const res = await request(ctx.app.getHttpServer()).get(`/api/v1/encounters/${encounterId}`).set(dm);
+    expect(res.status).toBe(200);
+    return res.body;
+  }
+
+  async function names(encounterId: number): Promise<string[]> {
+    return (await read(encounterId)).combatants.map((c) => c.name);
+  }
+
+  async function move(encounterId: number, id: number, afterCombatantId: number | 'top'): Promise<void> {
+    const { turnVersion } = await read(encounterId);
+    const res = await request(ctx.app.getHttpServer())
+      .post(`/api/v1/encounters/${encounterId}/combatants/${id}/reorder`)
+      .set(dm)
+      .send({ afterCombatantId, expectedTurnVersion: turnVersion });
+    expect(res.status).toBe(201);
+  }
+
+  async function start(encounterId: number): Promise<void> {
+    const res = await request(ctx.app.getHttpServer()).post(`/api/v1/encounters/${encounterId}/start`).set(dm);
+    expect(res.status).toBe(201);
+  }
+
+  /** Low, Mid and High with nobody rolled; the DM then drags High between the other two. */
+  async function arrangedBeforeRolling(): Promise<{ encounterId: number; low: number; mid: number; high: number }> {
+    const encounterId = await newEncounter();
+    const low = await add(encounterId, 'Low', 0);
+    const mid = await add(encounterId, 'Mid', 1);
+    const high = await add(encounterId, 'High', 2);
+    await move(encounterId, high, low);
+    expect(await names(encounterId)).toEqual(['Low', 'High', 'Mid']);
+    return { encounterId, low, mid, high };
+  }
+
+  it('an order set before anyone rolled holds at the start and into the next round', async () => {
+    const { encounterId, low, mid, high } = await arrangedBeforeRolling();
+    await setInitiative(encounterId, [low, mid, high], 14);
+    await start(encounterId);
+    expect(await names(encounterId)).toEqual(['Low', 'High', 'Mid']);
+
+    const acted: number[] = [];
+    for (let turn = 0; turn < 4; turn += 1) {
+      acted.push((await read(encounterId)).currentCombatantId);
+      const next = await request(ctx.app.getHttpServer()).post(`/api/v1/encounters/${encounterId}/next-turn`).set(dm);
+      expect(next.status).toBe(201);
+    }
+    expect(acted).toEqual([low, high, mid, low]);
+    expect(await names(encounterId)).toEqual(['Low', 'High', 'Mid']);
+  });
+
+  it('rolling, and rolling again, before the fight does not lose the order', async () => {
+    const { encounterId, low, mid, high } = await arrangedBeforeRolling();
+    const server = ctx.app.getHttpServer();
+    expect((await request(server).post(`/api/v1/encounters/${encounterId}/roll-initiative`).set(dm)).status).toBe(201);
+    const again = await request(server)
+      .post(`/api/v1/encounters/${encounterId}/combatants/${high}/roll-initiative`)
+      .set(dm)
+      .send({ idempotencyKey: 'high-again-2102', overwrite: true });
+    expect(again.status).toBe(201);
+    // The dice are random; typing equal totals over them makes the tie certain.
+    await setInitiative(encounterId, [low, mid, high], 21);
+    await start(encounterId);
+    expect(await names(encounterId)).toEqual(['Low', 'High', 'Mid']);
+  });
+
+  it('a tie among creatures the DM did not move still belongs to the rule system', async () => {
+    const encounterId = await newEncounter();
+    const low = await add(encounterId, 'Low', 0);
+    const mid = await add(encounterId, 'Mid', 1);
+    const high = await add(encounterId, 'High', 2);
+    await move(encounterId, high, 'top');
+    await setInitiative(encounterId, [low, mid], 14);
+    await setInitiative(encounterId, [high], 20);
+    await start(encounterId);
+    expect(await names(encounterId)).toEqual(['High', 'Mid', 'Low']);
+  });
+
+  it('creatures added during the fight keep the order they were given before rolling', async () => {
+    const encounterId = await newEncounter();
+    const boss = await add(encounterId, 'Boss', 0);
+    await setInitiative(encounterId, [boss], 20);
+    await start(encounterId);
+    const low = await add(encounterId, 'Low', 0);
+    const mid = await add(encounterId, 'Mid', 1);
+    const high = await add(encounterId, 'High', 2);
+    await move(encounterId, high, low);
+    await setInitiative(encounterId, [mid, low, high], 14);
+    expect(await names(encounterId)).toEqual(['Boss', 'Low', 'High', 'Mid']);
+  });
+
+  it('a creature that comes back to the tie during the fight takes its place again', async () => {
+    const encounterId = await newEncounter();
+    const boss = await add(encounterId, 'Boss', 5);
+    const low = await add(encounterId, 'Low', 0);
+    const high = await add(encounterId, 'High', 2);
+    await setInitiative(encounterId, [boss], 20);
+    await setInitiative(encounterId, [low, high], 14);
+    await start(encounterId);
+    expect(await names(encounterId)).toEqual(['Boss', 'High', 'Low']);
+    await move(encounterId, low, boss);
+    expect(await names(encounterId)).toEqual(['Boss', 'Low', 'High']);
+    await setInitiative(encounterId, [low], 5);
+    expect(await names(encounterId)).toEqual(['Boss', 'High', 'Low']);
+    await setInitiative(encounterId, [low], 14);
+    expect(await names(encounterId)).toEqual(['Boss', 'Low', 'High']);
+  });
+
+  it('the others keep their order when the moved creature is removed, and undo puts it back', async () => {
+    const { encounterId, low, mid, high } = await arrangedBeforeRolling();
+    await setInitiative(encounterId, [low, mid, high], 14);
+    await start(encounterId);
+    const server = ctx.app.getHttpServer();
+    const removed = await request(server).delete(`/api/v1/encounters/${encounterId}/combatants/${high}`).set(dm);
+    expect(removed.status).toBe(200);
+    const without = await read(encounterId);
+    expect(without.combatants.map((c) => c.name)).toEqual(['Low', 'Mid']);
+    expect(without.combatants[without.turnIndex]!.id).toBe(without.currentCombatantId);
+
+    const undone = await request(server)
+      .post(`/api/v1/encounters/${encounterId}/combatants/undo-remove`)
+      .set(dm)
+      .send({ undoToken: removed.body.undoToken });
+    expect(undone.status).toBe(201);
+    expect(await names(encounterId)).toEqual(['Low', 'High', 'Mid']);
+  });
+
+  it('the others keep their order when the moved creature gets another number or place', async () => {
+    const server = ctx.app.getHttpServer();
+    for (const leave of [
+      async (encounterId: number, high: number) => setInitiative(encounterId, [high], 5),
+      async (encounterId: number, high: number, last: number) => move(encounterId, high, last),
+      async (encounterId: number, high: number) => {
+        // Below 10 whatever the die shows, so the re-roll always leaves the tie.
+        await request(server).patch(`/api/v1/encounters/${encounterId}/combatants/${high}`).set(dm).send({ initMod: -20 });
+        const res = await request(server)
+          .post(`/api/v1/encounters/${encounterId}/combatants/${high}/roll-initiative`)
+          .set(dm)
+          .send({ idempotencyKey: `high-leaves-${encounterId}`, overwrite: true });
+        expect(res.status).toBe(201);
+      },
+    ]) {
+      const { encounterId, low, mid, high } = await arrangedBeforeRolling();
+      const last = await add(encounterId, 'Last', 0);
+      await setInitiative(encounterId, [low, mid, high], 14);
+      await setInitiative(encounterId, [last], 10);
+      await start(encounterId);
+      expect(await names(encounterId)).toEqual(['Low', 'High', 'Mid', 'Last']);
+      await leave(encounterId, high, last);
+      expect((await names(encounterId)).filter((name) => name !== 'High')).toEqual(['Low', 'Mid', 'Last']);
+    }
+  });
+
+  it('an exported and imported campaign keeps the order', async () => {
+    const { encounterId, low, mid, high } = await arrangedBeforeRolling();
+    await setInitiative(encounterId, [low, mid, high], 14);
+    await start(encounterId);
+    const server = ctx.app.getHttpServer();
+    const exported = await request(server).get(`/api/v1/campaigns/${campaignId}/export`).query({ format: 'json' }).set(dm);
+    expect(exported.status).toBe(200);
+    const imported = await request(server).post('/api/v1/campaigns/import').set(dm).send(exported.body);
+    expect(imported.status).toBe(201);
+    const copies = await request(server).get(`/api/v1/campaigns/${imported.body.id}/encounters`).query({ status: 'running' }).set(dm);
+    expect(copies.body).toHaveLength(1);
+    expect(await names(copies.body[0].id)).toEqual(['Low', 'High', 'Mid']);
   });
 });
 
