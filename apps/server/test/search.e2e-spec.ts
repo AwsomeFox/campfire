@@ -622,7 +622,7 @@ describe('campaign search finds a session by the name of a typed @-mention (issu
     await closeTestApp(ctx);
   });
 
-  it('finds the session by the mentioned name, for both the DM and a player — the recap is stored and indexed exactly as written', async () => {
+  it('finds the session by the mentioned name, for both the DM and a player — the result shows the plain name', async () => {
     for (const role of [dm, player]) {
       const res = await request(ctx.app.getHttpServer())
         .get(`/api/v1/campaigns/${campaignId}/search?q=Quillon`)
@@ -631,7 +631,14 @@ describe('campaign search finds a session by the name of a typed @-mention (issu
       const hit = (res.body.results as Result[]).find((r) => r.type === 'session' && r.id === sessionId);
       expect(hit).toBeTruthy();
       expect(hit!.matchedField).toBe('recap');
+      expect(hit!.snippet).toBe('We met Quillon Ashgrove at the pier.');
     }
+  });
+
+  it('does not match a word that only stands in the address of a mention', async () => {
+    const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/search?q=npc`).set(dm);
+    expect(res.status).toBe(200);
+    expect((res.body.results as Result[]).filter((r) => r.type === 'session')).toEqual([]);
   });
 });
 

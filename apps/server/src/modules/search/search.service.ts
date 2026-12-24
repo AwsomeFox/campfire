@@ -37,6 +37,7 @@ import { CommentsService } from '../comments/comments.service';
 import { StorylinesService } from '../storylines/storylines.service';
 import { EncountersService } from '../encounters/encounters.service';
 import { SchedulingService } from '../sessions/scheduling.service';
+import { stripMentionLinksToPlainLabel } from '../sessions/session-mentions.service';
 
 /** Max results returned from one search (keeps a broad query bounded). */
 const DEFAULT_LIMIT = 50;
@@ -387,8 +388,8 @@ export class SearchService {
       push('session', s.id, title, [
         { field: 'title', text: title },
         // Full recap body via SessionsService.searchForCampaign (issue #442).
-        { field: 'recap', text: s.recap },
-        { field: 'dmSecret', text: s.dmSecret },
+        { field: 'recap', text: stripMentionLinksToPlainLabel(s.recap) },
+        { field: 'dmSecret', text: stripMentionLinksToPlainLabel(s.dmSecret) },
       ]);
     }
     for (const encounter of encounterRows) {
@@ -694,8 +695,8 @@ export class SearchService {
         const title = s.title.trim() || `Session ${s.number}`;
         addHit({ type: 'session', id: s.id, title, fields: [
           { field: 'title', text: title },
-          { field: 'recap', text: s.recap },
-          { field: 'dmSecret', text: role === 'dm' ? s.dmSecret : '' },
+          { field: 'recap', text: stripMentionLinksToPlainLabel(s.recap) },
+          { field: 'dmSecret', text: role === 'dm' ? stripMentionLinksToPlainLabel(s.dmSecret) : '' },
         ] });
       }
     }
