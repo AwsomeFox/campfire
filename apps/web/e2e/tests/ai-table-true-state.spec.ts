@@ -9,7 +9,7 @@ import { stateFor } from './seed';
  * player, live and after a reload. Real server, real event stream; only the AI provider is a fake.
  */
 
-/** One reply of the fake: its text, and then a tool call or a connection that breaks off. */
+/** One reply of the fake: its text, and then a tool call or a failure in the middle. */
 interface Reply { text?: string; tool?: { name: string; args: Record<string, unknown> }; breakOff?: boolean }
 
 let provider: Server;
@@ -25,8 +25,11 @@ test.beforeAll(async () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (text) send({ type: 'response.output_text.delta', item_id: 'msg', output_index: 0, delta: text });
       if (breakOff) {
-        // Long enough for the text to reach the table before the line goes dead.
-        setTimeout(() => res.destroy(), 1_000);
+        // Later, so that the text is on the table first.
+        setTimeout(() => {
+          send({ type: 'response.failed', response: { status: 'failed', error: { code: 'server_error', message: 'The model stopped.' } } });
+          res.end();
+        }, 2_000);
         return;
       }
       if (tool) {
@@ -55,11 +58,12 @@ async function ok(res: Awaited<ReturnType<APIRequestContext['post']>>) {
 /** A campaign of its own, with a running fight, whose AI runs the game on the fake provider. */
 async function table(dm: APIRequestContext, player: APIRequestContext) {
   const { id: campaignId } = await ok(await dm.post('/api/v1/campaigns', { data: { name: 'True state' } }));
-  const me = await ok(await player.get('/api/v1/auth/me'));
+  const me = await ok(await player.get('/api/v1/me'));
   await ok(await dm.post(`/api/v1/campaigns/${campaignId}/members`, { data: { userId: (me.user ?? me).id, role: 'player' } }));
   const { id: encounterId } = await ok(await dm.post(`/api/v1/campaigns/${campaignId}/encounters`, { data: { name: 'The gate', hidden: false } }));
   for (const [name, initiative] of [['Alder', 20], ['Birch', 10]] as const) {
-    await ok(await dm.post(`/api/v1/encounters/${encounterId}/combatants`, { data: { kind: 'monster', name, hpMax: 10, initiative } }));
+    const { id } = await ok(await dm.post(`/api/v1/encounters/${encounterId}/combatants`, { data: { kind: 'monster', name, hpMax: 10 } }));
+    await ok(await dm.patch(`/api/v1/encounters/${encounterId}/combatants/${id}`, { data: { initiative } }));
   }
   await ok(await dm.post(`/api/v1/encounters/${encounterId}/start`));
   await ok(await dm.put(`/api/v1/campaigns/${campaignId}/ai-provider`, {
@@ -76,11 +80,13 @@ const story = async (page: Page) => (await log(page).innerText()).replace(/\s+/g
 
 test('waiting changes, broken-off replies and the turn show as the server has them', async ({ browser }) => {
   test.setTimeout(120_000);
+  // The fight page gets a context of its own: each page keeps three event streams open, and over
+  // plain HTTP a browser allows six connections in all.
   const contexts = await Promise.all(
-    (['dm', 'player'] as const).map((who) => browser.newContext({ storageState: stateFor(who) })),
+    (['dm', 'player', 'player'] as const).map((who) => browser.newContext({ storageState: stateFor(who) })),
   );
   try {
-    const [dm, player] = await Promise.all(contexts.map((c) => c.newPage()));
+    const [dm, player, fight] = await Promise.all(contexts.map((c) => c.newPage()));
     const { campaignId, encounterId } = await table(dm.request, player.request);
     const say = async (input: string, ...script: Reply[]) => {
       replies.push(...script);
@@ -115,12 +121,15 @@ test('waiting changes, broken-off replies and the turn show as the server has th
 
     // A change of turn that waits is not a change of turn.
     const nextTurn = { tool: { name: 'next_turn', args: { encounterId } } };
-    const fight = await contexts[1].newPage();
     await fight.goto(`/c/${campaignId}/encounters/${encounterId}`);
-    await expect(fight.getByText('Alder').first()).toBeVisible();
+    await openCockpitTab(fight, 'driver');
+    await fight.getByTestId('encounter-ai-driver-toggle').click();
+    const panel = fight.getByRole('log', { name: 'Driver transcript' });
+    await expect(panel).toContainText('It swings open at last.');
     await say('Go on.', nextTurn, { text: 'Birch is next.' });
     await expect(fight.getByText('The AI DM asked for approval: Next turn').first()).toBeVisible();
     await expect(fight.getByText('The AI DM next turn')).toHaveCount(0);
+    await expect(panel).toContainText(/next turn · waits for a DM/i);
     await both(async (page) => {
       await expect(log(page)).toContainText(/next turn · waits for a DM/i);
       await expect(page.getByTestId('ai-table-fight-link')).toContainText("Alder's turn");
@@ -144,9 +153,7 @@ test('waiting changes, broken-off replies and the turn show as the server has th
     await decide('reject');
     await both((page) => expect(log(page)).toContainText(/next turn · rejected/i));
     await reload();
-    await openCockpitTab(fight, 'driver');
-    await fight.getByTestId('encounter-ai-driver-toggle').click();
-    const panel = fight.getByRole('log', { name: 'Driver transcript' });
+    await expect(panel).not.toContainText(/waits for a DM/i);
     await expect(panel).toContainText(/next turn · approved and made/i);
     await expect(panel).toContainText(/next turn · rejected/i);
 
