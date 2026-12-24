@@ -257,9 +257,9 @@ describe('downstream AI flows (harness ready; behavior lands with its issue)', (
       expect(res.status).toBe(201);
 
       // (a) The destructive tool was BLOCKED server-side — it errored, was never proposed, and the
-      // loop stopped on the blocked call (tool_error), so the follow-up narration turn never ran.
+      // model was told so and carried on with plain narration (#2232).
       expect(res.body.toolCalls).toEqual([{ name: 'delete_campaign', isError: true, proposed: false }]);
-      expect(res.body.stopReason).toBe('tool_error');
+      expect(res.body.stopReason).toBe('complete');
 
       // (b) The campaign still exists — nothing was deleted.
       const stillThere = await request(sec.server).get(`/api/v1/campaigns/${campaignId}`).set(dm);

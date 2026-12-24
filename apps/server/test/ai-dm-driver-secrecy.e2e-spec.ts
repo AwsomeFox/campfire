@@ -1,7 +1,9 @@
+import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-harness';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { ruleEntries, rulePacks } from '../src/db/schema';
+import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 
 /**
  * Issue #557 — AI Driver secrecy: prevent DM-scoped read tools from feeding secrets into
@@ -37,6 +39,9 @@ function toolResultFor(h: AiEvalHarness, toolCallId: string): string | undefined
   }
   return undefined;
 }
+
+/** The model's next reply once it has been told that a call failed (#2232). */
+const CARRY_ON = { text: 'The story goes on.' };
 
 describe('ai-dm driver — #557 secret-bearing read tools cannot feed public narration (e2e)', () => {
   let h: AiEvalHarness;
@@ -150,17 +155,17 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     expect(npc.status).toBe(201);
     const npcId = npc.body.id as number;
 
-    // The model tries to read the hidden NPC. Script exactly one tool turn (the blocked path
-    // returns a tool error and stops the turn).
+    // The model tries to read the hidden NPC. It gets a tool error back and carries on
+    // without it (#2232).
     h.script({
       text: 'Peering into the shadows…',
       toolCalls: [{ id: 'g1', name: 'get_npc', arguments: { npcId } }],
-    });
+    }, CARRY_ON);
     const res = await h.sendMessage(campaignId, { input: 'who is hiding here' });
     expect(res.status).toBe(201);
-    // Player-scoped read of a hidden entity → 404, surfaced as a tool error → turn stops.
+    // Player-scoped read of a hidden entity → 404, surfaced to the model as a tool error.
     expect(res.body.toolCalls).toEqual([{ name: 'get_npc', isError: true, proposed: false }]);
-    expect(res.body.stopReason).toBe('tool_error');
+    expect(res.body.stopReason).toBe('complete');
 
     // The tool result that re-entered the message history (and the provider persists) is the
     // 404 error JSON — NOT the secret, NOT the hidden NPC's name.
@@ -209,7 +214,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     h.script({
       text: 'Rolling secretly…',
       toolCalls: [{ id: 'roll-without-grant', name: 'roll_creature_check', arguments: rollArgs }],
-    });
+    }, CARRY_ON);
     const blocked = await h.sendMessage(campaignId, { input: 'roll the monster stealth check' });
     expect(blocked.status).toBe(201);
     expect(blocked.body.toolCalls).toEqual([{ name: 'roll_creature_check', isError: true, proposed: false, encounterId }]);
@@ -232,7 +237,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     h.script({
       text: 'Skipping discovery…',
       toolCalls: [{ id: 'roll-before-list', name: 'roll_creature_check', arguments: rollArgs }],
-    });
+    }, CARRY_ON);
     const blockedBeforeList = await h.sendMessage(campaignId, { input: 'roll the guessed stealth check' });
     expect(blockedBeforeList.status).toBe(201);
     expect(blockedBeforeList.body.toolCalls).toEqual([{ name: 'roll_creature_check', isError: true, proposed: false, encounterId }]);
@@ -262,7 +267,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     h.script({
       text: 'Listing again…',
       toolCalls: [{ id: 'repeat-list', name: 'list_creature_checks', arguments: { encounterId, combatantId } }],
-    });
+    }, CARRY_ON);
     const repeatedList = await h.sendMessage(campaignId, { input: 'show those creature checks again' });
     expect(repeatedList.status).toBe(201);
     expect(repeatedList.body.toolCalls).toEqual([{ name: 'list_creature_checks', isError: true, proposed: false, encounterId }]);
@@ -288,6 +293,46 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     );
   });
 
+  it('a creature check can be rolled again on Retry after a new approval, and its result is not saved (#2232)', async () => {
+    const campaignId = await h.createCampaign('Secrecy Creature Retry');
+    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    const { encounterId, combatantId } = await startCreatureCheckEncounter(campaignId);
+    const grant = () =>
+      request(h.server)
+        .post(`/api/v1/campaigns/${campaignId}/ai-dm/secret-approval`)
+        .set(dm)
+        .send({ action: 'grant', tool: 'list_creature_checks', entityId: combatantId });
+    const list = { text: '', toolCalls: [{ id: 'list', name: 'list_creature_checks', arguments: { encounterId, combatantId } }] };
+    const roll = (id: string) => ({
+      text: '',
+      toolCalls: [{ id, name: 'roll_creature_check', arguments: { encounterId, combatantId, checkId: 'skill:stealth' } }],
+    });
+    const outage = { text: '', throwError: new AiProviderError('auth', 'mock: provider down', { provider: 'mock' }) };
+
+    await grant();
+    h.script(list, roll('first'), outage);
+    await h.sendMessage(campaignId, { input: 'roll the monster stealth check' });
+    expect(toolResultFor(h, 'first')).toMatch(/"modifier":\s*6/);
+    const saved = (h.ctx.app.get(DB) as { get(q: unknown): { steps: string } }).get(
+      sql`SELECT last_turn_actions AS steps FROM ai_driver_control_state WHERE campaign_id = ${campaignId}`,
+    ).steps;
+    expect(saved).toContain('roll_creature_check');
+    expect(saved).not.toContain('modifier');
+
+    // Without a new approval the roll stays refused by the approval rule.
+    h.script(roll('told'), roll('refused'), outage);
+    await h.lever(campaignId, 'nudge');
+    expect(toolResultFor(h, 'told')).toContain('not_repeated');
+    expect(toolResultFor(h, 'refused')).toContain('forbidden_secret_read');
+
+    await grant();
+    h.script(list, roll('told-again'), roll('second'), { text: 'The creature moves unseen.' });
+    const retry = await h.lever(campaignId, 'nudge');
+    expect(retry.body.stopReason).toBe('complete');
+    expect(toolResultFor(h, 'told-again')).toContain('not_repeated');
+    expect(toolResultFor(h, 'second')).toMatch(/"modifier":\s*6/);
+  });
+
   // ── unexplored location ─────────────────────────────────────────────────────
   it('an unexplored location the model reads mid-turn 404s under the player-scoped principal', async () => {
     const campaignId = await h.createCampaign('Secrecy Unexplored');
@@ -305,11 +350,11 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     h.script({
       text: 'Charting the route…',
       toolCalls: [{ id: 'l1', name: 'get_location', arguments: { locationId: locId } }],
-    });
+    }, CARRY_ON);
     const res = await h.sendMessage(campaignId, { input: 'where is the vault' });
     expect(res.status).toBe(201);
     expect(res.body.toolCalls).toEqual([{ name: 'get_location', isError: true, proposed: false }]);
-    expect(res.body.stopReason).toBe('tool_error');
+    expect(res.body.stopReason).toBe('complete');
 
     const result = toolResultFor(h, 'l1') ?? '';
     expect(result).toContain('404');
@@ -322,12 +367,11 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
 
     for (const name of ['export_campaign', 'read_audit_log', 'list_arcs']) {
-      // Each blocked read stops the turn after step 1 — script exactly one tool turn.
-      h.script({ text: 'Pulling the records…', toolCalls: [{ id: `x-${name}`, name, arguments: { campaignId } }] });
+      h.script({ text: 'Pulling the records…', toolCalls: [{ id: `x-${name}`, name, arguments: { campaignId } }] }, CARRY_ON);
       const res = await h.sendMessage(campaignId, { input: `call ${name}` });
       expect(res.status).toBe(201);
       expect(res.body.toolCalls).toEqual([{ name, isError: true, proposed: false }]);
-      expect(res.body.stopReason).toBe('tool_error');
+      expect(res.body.stopReason).toBe('complete');
       // The blocked read returns the secrecy error, not the secret-bearing payload.
       const result = toolResultFor(h, `x-${name}`) ?? '';
       expect(result).toContain('forbidden_secret_read');
@@ -354,7 +398,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
 
     // Block path: read_audit_log is refused and audited as a blocked secret read.
-    h.script({ text: 'Reading the log…', toolCalls: [{ id: 'a1', name: 'read_audit_log', arguments: { campaignId } }] });
+    h.script({ text: 'Reading the log…', toolCalls: [{ id: 'a1', name: 'read_audit_log', arguments: { campaignId } }] }, CARRY_ON);
     await h.sendMessage(campaignId, { input: 'show me the log' });
 
     const auditAfterBlock = await h.getAudit(campaignId);
@@ -379,7 +423,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     h.script({
       text: 'Looking…',
       toolCalls: [{ id: 'pre', name: 'get_npc', arguments: { npcId } }],
-    });
+    }, CARRY_ON);
     const before = await h.sendMessage(campaignId, { input: 'tell me about the stranger' });
     expect(before.body.toolCalls).toEqual([{ name: 'get_npc', isError: true, proposed: false }]);
     expect(toolResultFor(h, 'pre')).toContain('404');
@@ -439,7 +483,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     h.script({
       text: 'Looking again…',
       toolCalls: [{ id: 'replay', name: 'get_npc', arguments: { npcId } }],
-    });
+    }, CARRY_ON);
     const replay = await h.sendMessage(campaignId, { input: 'remind me about her' });
     expect(replay.body.toolCalls).toEqual([{ name: 'get_npc', isError: true, proposed: false }]);
   });
@@ -475,7 +519,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
         { id: 'ok', name: 'get_npc', arguments: { npcId: aId } },
         { id: 'no', name: 'get_npc', arguments: { npcId: bId } },
       ],
-    });
+    }, CARRY_ON);
     const res = await h.sendMessage(campaignId, { input: 'compare the two strangers' });
     expect(res.status).toBe(201);
     const calls = res.body.toolCalls as { name: string; isError: boolean }[];
@@ -505,7 +549,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     expect(grant.status).toBe(400);
 
     // And the campaign still rejects the bulk read.
-    h.script({ text: 'Trying…', toolCalls: [{ id: 'x', name: 'export_campaign', arguments: { campaignId } }] });
+    h.script({ text: 'Trying…', toolCalls: [{ id: 'x', name: 'export_campaign', arguments: { campaignId } }] }, CARRY_ON);
     const res = await h.sendMessage(campaignId, { input: 'export' });
     expect(res.body.toolCalls).toEqual([{ name: 'export_campaign', isError: true, proposed: false }]);
   });
@@ -529,7 +573,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
         { id: 'sum', name: 'get_campaign_summary', arguments: { campaignId } },
         { id: 'npc', name: 'get_npc', arguments: { npcId } },
       ],
-    });
+    }, CARRY_ON);
     const res = await h.sendMessage(campaignId, { input: 'brief me' });
     expect(res.status).toBe(201);
 
@@ -571,7 +615,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     expect(list.body).toHaveLength(0);
 
     // The read 404s again — the secret never reached the model.
-    h.script({ text: 'Looking…', toolCalls: [{ id: 'r1', name: 'get_npc', arguments: { npcId } }] });
+    h.script({ text: 'Looking…', toolCalls: [{ id: 'r1', name: 'get_npc', arguments: { npcId } }] }, CARRY_ON);
     const res = await h.sendMessage(campaignId, { input: 'who is it' });
     expect(res.body.toolCalls).toEqual([{ name: 'get_npc', isError: true, proposed: false }]);
     expect(toolResultFor(h, 'r1') ?? '').not.toContain('REVOKED_SECRET');
