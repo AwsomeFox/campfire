@@ -6632,6 +6632,11 @@ function creatureSaveAbility(known: ReadonlySet<string>, name: string): string {
   return known.has(label) ? label : (SAVE_NAME_ABILITIES[label] ?? label);
 }
 
+/** The ability key behind a save as an action names it: Reflex is DEX, and in Open Legend Will stays WILL. */
+export function saveAbilityForAdapter(adapter: RuleSystemAdapter, name: string): string {
+  return creatureSaveAbility(creatureAbilityKeys(adapter), name);
+}
+
 /** The creature's own ability scores, unless they are only filled-in 10s and its entry has real ones. */
 function ownCreatureAbilityScores(creature: CreatureCheckCatalogInput, mapped: MonsterStatblockData): Record<string, number> | undefined {
   const own = creature.abilityScores;
@@ -12452,8 +12457,11 @@ export const CombatantCreate = z.object({
   count: z.number().int().min(1).max(50).optional(),
   // Inline homebrew statblock (issue #425). When omitted on a manual add, the server
   // seeds sensible defaults so the monster can act; its armor class stays unknown (issue #2228).
-  // Ability scores left out stay absent here, so the server can take them from the linked entry.
-  statblock: CombatantStatblock.extend({ abilityScores: CombatantStatblockPatch.shape.abilityScores }).optional(),
+  // Fields left out stay absent here, so the server can take them from the linked entry (issue #2276).
+  statblock: CombatantStatblockPatch.optional().describe(
+    'With a ruleEntryId or libraryMonsterId, send only what differs: every field left out comes from there. ' +
+      'An empty actions list means no actions.',
+  ),
   // Add from a saved campaign-library monster (snapshot copied server-side).
   libraryMonsterId: Id.optional(),
 });
