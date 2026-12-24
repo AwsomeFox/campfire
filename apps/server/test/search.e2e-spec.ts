@@ -478,10 +478,10 @@ describe('campaign search + mentions (e2e, issue #64)', () => {
     expect(['name', 'title']).toContain(results[0].matchedField);
   });
 
-  it('mentions lists visible targets for a player and hides hidden ones', async () => {
+  it('mentions lists visible targets for a player and excludes hidden ones entirely — no `hidden` flag, since there is nothing left to flag', async () => {
     const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/mentions`).set(player);
     expect(res.status).toBe(200);
-    const { targets, hiddenNames } = res.body as { targets: Array<{ type: string; id: number; name: string }>; hiddenNames?: string[] };
+    const targets: Array<{ type: string; id: number; name: string; hidden?: boolean }> = res.body;
     expect(targets.some((t) => t.type === 'npc' && t.id === visibleNpcId)).toBe(true);
     expect(targets.some((t) => t.type === 'npc' && t.id === hiddenNpcId)).toBe(false);
     expect(targets.some((t) => t.type === 'quest' && t.id === hiddenQuestId)).toBe(false);
@@ -497,34 +497,28 @@ describe('campaign search + mentions (e2e, issue #64)', () => {
     // Inventory items and comments are not mention link targets.
     expect(targets.some((t) => t.type === 'item')).toBe(false);
     expect(targets.some((t) => t.type === 'comment')).toBe(false);
-    // A non-DM gets no hint at all that anything hidden exists (issue #2218 review).
-    expect(hiddenNames).toBeUndefined();
+    // A non-DM's response carries no `hidden: true` target at all (issue #2218 review).
+    expect(targets.every((t) => !t.hidden)).toBe(true);
   });
 
-  it('mentions never offer a hidden entity or a story arc/beat as a selectable target, even to a DM (issue #2218 review redesign)', async () => {
+  it('mentions flags `hidden` for the DM — a rendering hint for Markdown.tsx, never a selectable picker candidate (issue #2218 review)', async () => {
     const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/mentions`).set(dm);
     expect(res.status).toBe(200);
-    const { targets } = res.body as { targets: Array<{ type: string; id: number }> };
-    // The DM's own `targets` is the SAME player-visible set — a recap is
-    // party-visible text, so the picker must never put a secret into it.
-    expect(targets.some((t) => t.type === 'npc' && t.id === hiddenNpcId)).toBe(false);
-    expect(targets.some((t) => t.type === 'quest' && t.id === hiddenQuestId)).toBe(false);
-    expect(targets.some((t) => t.type === 'timeline' && t.id === hiddenEventId)).toBe(false);
-    expect(targets.some((t) => t.type === 'arc')).toBe(false);
-    expect(targets.some((t) => t.type === 'beat')).toBe(false);
-    // Visible entities are still offered to the DM exactly as to a player.
-    expect(targets.some((t) => t.type === 'npc' && t.id === visibleNpcId)).toBe(true);
-    expect(targets.some((t) => t.type === 'timeline' && t.id === visibleEventId)).toBe(true);
-  });
+    const targets: Array<{ type: string; id: number; name: string; hidden?: boolean }> = res.body;
+    const byTypeId = (type: string, id: number) => targets.find((t) => t.type === type && t.id === id);
 
-  it('mentions gives the DM a bare-name hint for hidden/DM-only entities, with no id or type attached', async () => {
-    const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/mentions`).set(dm);
-    expect(res.status).toBe(200);
-    const { hiddenNames } = res.body as { hiddenNames: string[] };
-    expect(hiddenNames).toEqual(expect.arrayContaining(['Vex the Hidden Assassin', 'The secret Vex conspiracy']));
-    // A player calling the same endpoint gets no such field, and so no hint at all.
-    const asPlayer = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/mentions`).set(player);
-    expect((asPlayer.body as { hiddenNames?: string[] }).hiddenNames).toBeUndefined();
+    // The DM sees every entity, hidden ones included — unlike the picker's own
+    // candidate list (apps/web/src/components/MarkdownEditor.tsx filters these
+    // out client-side), this full list is also what Markdown.tsx needs to
+    // resolve/auto-link a mention in content the DM is already looking at.
+    expect(byTypeId('npc', hiddenNpcId)?.hidden).toBe(true);
+    expect(byTypeId('npc', visibleNpcId)?.hidden).toBeFalsy();
+    expect(byTypeId('quest', hiddenQuestId)?.hidden).toBe(true);
+    expect(byTypeId('timeline', hiddenEventId)?.hidden).toBe(true);
+    expect(byTypeId('timeline', visibleEventId)?.hidden).toBeFalsy();
+    // Arcs/beats are DM-only prep in their entirety — always flagged.
+    expect(byTypeId('arc', arcId)?.hidden).toBe(true);
+    expect(byTypeId('beat', beatId)?.hidden).toBe(true);
   });
 });
 

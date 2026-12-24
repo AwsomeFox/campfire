@@ -45,7 +45,12 @@ function detectMentionTrigger(textBeforeCaret: string): MentionTrigger | null {
   return { start: matchStart + m[1].length, query: m[2] };
 }
 
-/** Prefix matches rank above substring matches; both are Unicode-folded (issue #627 helper). */
+/**
+ * Prefix matches rank above substring matches; both are Unicode-folded (issue
+ * #627 helper). `targets` here must already be the picker-eligible subset —
+ * see the `hidden`-filtering comment where this is called — this function
+ * itself has no visibility rule of its own.
+ */
 function filterMentionTargets(targets: readonly MentionTarget[], query: string): MentionTarget[] {
   const needle = normalizeMentionName(query);
   const scored: { target: MentionTarget; rank: number }[] = [];
@@ -66,14 +71,16 @@ function filterMentionTargets(targets: readonly MentionTarget[], query: string):
 }
 
 /**
- * True when the query matches a DM-only hidden entity's bare name — used to
+ * True when the query matches a `hidden`-flagged target's bare name — used to
  * show the picker's "not offered here" line (issue #2218 review item 2).
- * `hiddenNames` is only ever populated for a DM; empty for every other role.
+ * `targets` is the FULL list from context, not yet filtered to the picker's
+ * eligible subset; for a non-DM, no target is ever `hidden`, so this is
+ * always false (no hint, matching that "a non-DM gets no hint at all").
  */
-function matchesHiddenName(hiddenNames: readonly string[], query: string): boolean {
+function matchesHiddenName(targets: readonly MentionTarget[], query: string): boolean {
   const needle = normalizeMentionName(query);
   if (!needle) return false;
-  return hiddenNames.some((name) => normalizeMentionName(name).includes(needle));
+  return targets.some((t) => t.hidden && normalizeMentionName(t.name).includes(needle));
 }
 
 /**
@@ -113,20 +120,26 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
     const [tab, setTab] = useState<'write' | 'preview'>('write');
     const localRef = useRef<HTMLTextAreaElement>(null);
     const textareaRef = (ref as React.RefObject<HTMLTextAreaElement>) || localRef;
-    const { targets: mentionTargets, hiddenNames, refresh: refreshMentionTargets } = useMentions();
+    const { targets: mentionTargets, refresh: refreshMentionTargets } = useMentions();
     const [mention, setMention] = useState<MentionTrigger | null>(null);
     const [activeMentionIndex, setActiveMentionIndex] = useState(0);
     const composingRef = useRef(false);
     const listboxId = useId();
+    // The PICKER's own candidates exclude every `hidden` target, even for the DM
+    // (issue #2218 review) — `mentionTargets` also feeds Markdown.tsx's rendering,
+    // which needs the full, unfiltered list, so the restriction happens here, at
+    // the one place that decides what is SELECTABLE, not at the data source.
+    const pickerEligibleTargets = useMemo(() => mentionTargets.filter((t) => !t.hidden), [mentionTargets]);
     const mentionCandidates = useMemo(
-      () => (mention ? filterMentionTargets(mentionTargets, mention.query) : []),
-      [mention, mentionTargets],
+      () => (mention ? filterMentionTargets(pickerEligibleTargets, mention.query) : []),
+      [mention, pickerEligibleTargets],
     );
     const duplicateIds = useMemo(() => duplicateNameIds(mentionCandidates), [mentionCandidates]);
     // A DM's query that matches only hidden things shows one plain, non-selectable
     // line instead of the real suggestions (issue #2218 review item 2) — never
-    // true for a non-DM, since `hiddenNames` is only ever populated for a DM.
-    const hiddenHintVisible = mention !== null && mentionCandidates.length === 0 && matchesHiddenName(hiddenNames, mention.query);
+    // true for a non-DM, since no target in their own `mentionTargets` is ever
+    // `hidden` (the server excludes it entirely rather than flagging it).
+    const hiddenHintVisible = mention !== null && mentionCandidates.length === 0 && matchesHiddenName(mentionTargets, mention.query);
     const mentionOpen = mention !== null && (mentionCandidates.length > 0 || hiddenHintVisible);
     const activeIndex = Math.min(activeMentionIndex, Math.max(mentionCandidates.length - 1, 0));
     // Issue #2218 review: the mention list is fetched once per campaign visit, so an

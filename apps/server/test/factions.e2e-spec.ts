@@ -216,6 +216,6 @@ describe('factions (e2e) — issue #221', () => {
     expect(search.body.results.some((r: { type: string; title: string }) => r.type === 'faction' && r.title === 'The Emerald Enclave')).toBe(true);
 
     const mentions = await request(server).get(`/api/v1/campaigns/${campaignId}/mentions`).set(dm);
-    expect(mentions.body.targets.some((m: { type: string; name: string }) => m.type === 'faction' && m.name === 'The Emerald Enclave')).toBe(true);
+    expect(mentions.body.some((m: { type: string; name: string }) => m.type === 'faction' && m.name === 'The Emerald Enclave')).toBe(true);
   });
 });

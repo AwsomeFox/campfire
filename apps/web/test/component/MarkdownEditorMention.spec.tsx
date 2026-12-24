@@ -21,10 +21,10 @@ const FAKE_TARGETS: MentionTarget[] = [
   { type: 'npc', id: 20, name: 'Mirela' },
   { type: 'npc', id: 21, name: 'Mirela' },
   { type: 'npc', id: 30, name: 'Zarkov [the Blade]' },
+  // `hidden: true` (DM-only data, per the real /mentions endpoint) — never a
+  // selectable candidate; only ever surfaces as the "not offered here" hint.
+  { type: 'arc', id: 40, name: 'Shadow Conspiracy', hidden: true },
 ];
-// Never offered as a real candidate — only ever used for the "not offered here"
-// hint, and only when `hiddenNames` is non-empty (DM-only per the real endpoint).
-const FAKE_HIDDEN_NAMES = ['Shadow Conspiracy'];
 
 const refreshSpy = vi.fn();
 
@@ -32,7 +32,7 @@ vi.mock('../../src/app/MentionsContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/app/MentionsContext')>();
   return {
     ...actual,
-    useMentions: () => ({ campaignId: 1, targets: FAKE_TARGETS, hiddenNames: FAKE_HIDDEN_NAMES, refresh: refreshSpy }),
+    useMentions: () => ({ campaignId: 1, targets: FAKE_TARGETS, refresh: refreshSpy }),
   };
 });
 

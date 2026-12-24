@@ -674,7 +674,7 @@ describe('characters (e2e)', () => {
     expect(teammateRoster).not.toHaveProperty('spellSlots');
     expect(teammateRoster).not.toHaveProperty('actions');
     const otherMentions = await request(server).get(`/api/v1/campaigns/${campaignId}/mentions`).set(nonOwner);
-    expect(otherMentions.body.targets.some((target: { type: string; id: number }) => target.type === 'character' && target.id === characterId)).toBe(false);
+    expect(otherMentions.body.some((target: { type: string; id: number }) => target.type === 'character' && target.id === characterId)).toBe(false);
   });
 
   it('owning player cannot write dmSecret (silently ignored), dm can', async () => {

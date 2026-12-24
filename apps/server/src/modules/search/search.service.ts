@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
-import type { MentionTarget, MentionsResponse, Role, SearchResponse, SearchResult, SearchResultType } from '@campfire/schema';
+import type { MentionTarget, Role, SearchResponse, SearchResult, SearchResultType } from '@campfire/schema';
 import type { RequestUser } from '../../common/user.types';
 import { compareSearchText, firstTokenMatchIndex, foldForSearch, foldedIndexOf, matchesSearchQuery, scheduledAtSearchText } from '../../common/text-search';
 import { notDeleted } from '../../common/soft-delete';
@@ -1008,20 +1008,27 @@ export class SearchService {
    * `Session N` when they have no explicit title.
    */
   /**
-   * `@`-mention picker targets (issue #2218 review redesign): `targets` is the
-   * SAME player-visible set regardless of caller role, even the DM — a hidden
-   * npc/quest/faction/timeline event, an unexplored location, or a DM-only
-   * story arc/beat is never offered as a selectable suggestion, because the
-   * recap it would be inserted into is party-visible text shown exactly as
-   * written. There is no secret to redact later if the picker never offers one
-   * to begin with. `hiddenNames` is a DM-only hint, bare names only, for the
-   * picker's "not offered here" message when a DM's query matches only hidden
-   * things — never present for a non-DM caller.
+   * `@`-mention targets: every named entity the caller's role may see, shaped
+   * exactly like every other role-filtered list (a non-DM's response simply
+   * excludes a hidden npc/quest/faction/timeline event, an unexplored
+   * location, or a story arc/beat entirely — never flagged, since there is
+   * nothing to flag it WITH once it's excluded). `hidden` marks a DM-visible
+   * target the same request would have dropped for a non-DM.
+   *
+   * Two different consumers read this with two different rules (issue #2218
+   * review): `Markdown.tsx` uses the full, role-appropriate list to resolve or
+   * auto-link a mention already present in content the caller can already
+   * see (e.g. the DM's own quest prep naming a story arc) — that is a
+   * rendering concern, unaffected by `hidden`. The `@`-mention PICKER
+   * (MarkdownEditor.tsx), by contrast, must never offer a `hidden` target as
+   * a selectable suggestion, even to the DM, because what it inserts goes
+   * into party-visible recap text shown to everyone — so it additionally
+   * filters `hidden` targets out of its own candidate list and uses them only
+   * for its "not offered here" hint. A non-DM's response carries no `hidden`
+   * target at all, so neither concern can ever reach a non-DM.
    */
-  async mentions(campaignId: number, user: RequestUser, role: Role): Promise<MentionsResponse> {
+  async mentions(campaignId: number, user: RequestUser, role: Role): Promise<MentionTarget[]> {
     const isDm = role === 'dm';
-    // Fetched with the real role so a DM's own `hidden`/`status` fields are visible —
-    // filtered below to the player-visible subset for `targets` either way.
     const [quests, npcs, factions, locations, characters, sessions, timelineEvents, arcs] = await Promise.all([
       this.quests.listForCampaign(campaignId, role),
       this.npcs.listForCampaign(campaignId, role),
@@ -1030,27 +1037,26 @@ export class SearchService {
       this.characters.listForCampaign(campaignId, user, role),
       this.sessions.listForCampaign(campaignId, role),
       this.timeline.listEvents(campaignId, role),
+      // Story arcs/beats are DM-only prep — only a DM gets them as link targets.
       isDm ? this.storylines.listArcsWithBeats(campaignId) : Promise.resolve([]),
     ]);
-    const targets: MentionTarget[] = [
-      ...quests.filter((q) => !q.hidden).map((q) => ({ type: 'quest' as const, id: q.id, name: q.title })),
-      ...npcs.filter((n) => !n.hidden).map((n) => ({ type: 'npc' as const, id: n.id, name: n.name })),
-      ...factions.filter((f) => !f.hidden).map((f) => ({ type: 'faction' as const, id: f.id, name: f.name })),
-      ...locations.filter((l) => l.status !== 'unexplored').map((l) => ({ type: 'location' as const, id: l.id, name: l.name })),
+    return [
+      ...quests.map((q) => ({ type: 'quest' as const, id: q.id, name: q.title, hidden: q.hidden || undefined })),
+      ...npcs.map((n) => ({ type: 'npc' as const, id: n.id, name: n.name, hidden: n.hidden || undefined })),
+      ...factions.map((f) => ({ type: 'faction' as const, id: f.id, name: f.name, hidden: f.hidden || undefined })),
+      ...locations.map((l) => ({
+        type: 'location' as const,
+        id: l.id,
+        name: l.name,
+        hidden: l.status === 'unexplored' || undefined,
+      })),
       ...characters.map((c) => ({ type: 'character' as const, id: c.id, name: c.name })),
       ...sessions.map((s) => ({ type: 'session' as const, id: s.id, name: s.title || `Session ${s.number}` })),
-      ...timelineEvents.filter((e) => !e.hidden).map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title })),
-      // arcs/beats: never offered as a selectable target, even to a DM.
+      ...timelineEvents.map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title, hidden: e.hidden || undefined })),
+      ...arcs.flatMap((arc) => [
+        { type: 'arc' as const, id: arc.id, name: arc.title, hidden: true as const },
+        ...arc.beats.map((beat) => ({ type: 'beat' as const, id: beat.id, name: beat.title, hidden: true as const })),
+      ]),
     ];
-    if (!isDm) return { targets };
-    const hiddenNames = [
-      ...quests.filter((q) => q.hidden).map((q) => q.title),
-      ...npcs.filter((n) => n.hidden).map((n) => n.name),
-      ...factions.filter((f) => f.hidden).map((f) => f.name),
-      ...locations.filter((l) => l.status === 'unexplored').map((l) => l.name),
-      ...timelineEvents.filter((e) => e.hidden).map((e) => e.title),
-      ...arcs.flatMap((arc) => [arc.title, ...arc.beats.map((beat) => beat.title)]),
-    ];
-    return { targets, hiddenNames };
   }
 }

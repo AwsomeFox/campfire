@@ -14821,22 +14821,17 @@ export const MentionTarget = z.object({
   type: MentionTargetType,
   id: Id,
   name: z.string(), // quest/session title, or entity name — what to match & display
+  // True when hidden/unexplored/DM-only-by-nature (arc, beat) — present only for
+  // a DM caller (a non-DM's list excludes such a target entirely, rather than
+  // flagging it, so a non-DM response never carries this field at all). This is
+  // a rendering concern (Markdown.tsx resolves/auto-links a typed or plain-text
+  // mention the DM is already looking at, e.g. in their own quest prep), NOT a
+  // picker concern — the `@`-mention picker itself must additionally exclude
+  // every `hidden` target from what it offers as a selectable suggestion, even
+  // for the DM, since a recap is party-visible text (issue #2218 review).
+  hidden: z.boolean().optional(),
 });
 export type MentionTarget = z.infer<typeof MentionTarget>;
-
-// GET /campaigns/:id/mentions (issue #2218 review redesign). `targets` is the
-// SAME player-visible set regardless of caller role — a hidden npc/quest/
-// faction/timeline event, an unexplored location, or a story arc/beat is never
-// included, even for the DM, so the picker can never put a secret into a
-// party-visible recap. `hiddenNames` is a DM-only hint for the picker's "not
-// offered here" message: bare names only (no id, no type — nothing a non-DM
-// could use to tell which entity it is), and omitted entirely for any other
-// role, so a non-DM caller receives no hint that it exists at all.
-export const MentionsResponse = z.object({
-  targets: z.array(MentionTarget),
-  hiddenNames: z.array(z.string()).optional(),
-});
-export type MentionsResponse = z.infer<typeof MentionsResponse>;
 
 // ---------- server-admin campaign metadata catalog (issue #587) ----------
 //
