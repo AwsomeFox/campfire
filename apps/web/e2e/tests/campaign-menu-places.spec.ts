@@ -192,9 +192,13 @@ test.describe('campaign menu, phone details', () => {
     expect([...x].sort((a, b) => b - a)).toEqual(x);
     const bar = page.locator('.cf-tabbar').locator('a, button');
     await expect(bar).toHaveCount(6);
-    for (const item of await bar.all()) {
-      expect(await item.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-      await expect(item).toHaveText(/^[^A-Za-z]+$/);
+    // Arabic fonts differ in width from system to system, so also with wider letters than here.
+    for (const letterWidth of ['11px', '14px']) {
+      await bar.evaluateAll((items, size) => items.forEach((el) => { (el as HTMLElement).style.fontSize = size; }), letterWidth);
+      for (const item of await bar.all()) {
+        expect(await item.evaluate((el) => el.scrollWidth - el.clientWidth), letterWidth).toBeLessThanOrEqual(0);
+        await expect(item).toHaveText(/^[^A-Za-z]+$/);
+      }
     }
   });
 

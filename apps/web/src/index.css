@@ -2320,7 +2320,8 @@ a:hover .cf-name-reveal {
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--color-divider);
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  /* Equal shares, but a long word at 320 px takes the room a short one leaves. */
+  grid-template-columns: repeat(6, minmax(max-content, 1fr));
 }
 
 /* AI table page — the story comes first.
