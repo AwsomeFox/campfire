@@ -43,8 +43,12 @@ test.describe('transcript feed scroll follow (#590)', () => {
 
   test('steps too small to count alone add up', () => {
     let feed = following;
-    for (const top of [899, 898, 897]) feed = followAfterScroll(feed, { top, max: 900 });
-    expect(feed.follows).toBe(false);
+    // One pixel can be rounding, two cannot.
+    feed = followAfterScroll(feed, { top: 899, max: 900 });
+    expect(feed).toEqual(following);
+    expect(followAfterScroll(feed, { top: 898, max: 900 }).follows).toBe(false);
+    // Once new text has moved the end away, nothing but the reader explains even one.
+    expect(followAfterScroll(feed, { top: 899, max: 924 }).follows).toBe(false);
   });
 
   test('a reader close to the end keeps their place until they come back down', () => {
@@ -61,8 +65,8 @@ test.describe('transcript feed scroll follow (#590)', () => {
     expect(followAfterScroll({ follows: false, mark: 200 }, { top: 500, max: 900 }).follows).toBe(false);
   });
 
-  test('the end coming to the reader counts as being there', () => {
-    expect(followAfterScroll({ follows: false, mark: 860 }, { top: 700, max: 700 }).follows).toBe(true);
+  test('the end coming up to someone reading back is not their return', () => {
+    expect(followAfterScroll({ follows: false, mark: 860 }, { top: 700, max: 700 }).follows).toBe(false);
   });
 
   test('hydrated transcript at scrollTop 0 should pin to tail on mount', () => {

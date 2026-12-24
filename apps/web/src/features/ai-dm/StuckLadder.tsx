@@ -29,7 +29,7 @@ import { formatTime } from '../../lib/format';
 import { Btn, TextArea, TextInput } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
-import { NoteModal } from './NoteModal';
+import { NoteAction } from './NoteAction';
 
 /** Which lever ids the server may offer (mirrors AiDriverService.leversFor). */
 type Lever = 'retry' | 'continue_without_ai' | 'nudge' | 'flag' | 'vote' | 'rules_lookup' | 'request_takeover' | 'pause';
@@ -73,7 +73,7 @@ interface StuckLadderProps {
   onRulesAnswer: (query: string, answer: string) => void;
 }
 
-type Dialog = 'nudge' | 'flag' | 'vote' | 'rules' | 'grant' | 'handback' | null;
+type Dialog = 'nudge' | 'flag' | 'vote' | 'rules' | null;
 
 export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm, canAct, myUserId, onRulesAnswer }: StuckLadderProps) {
   const { t } = useTranslation();
@@ -125,12 +125,6 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
     setDialog((prev) => (prev === d ? null : d));
   }
 
-  /** The error belongs to the dialog it showed in. */
-  function closeDialog() {
-    setError(null);
-    setDialog(null);
-  }
-
   // ---- Individual lever actions -----------------------------------------
   const doRetry = () => run('retry', () => post('nudge', {}));
   const doContinueWithoutAi = () => run('continue_without_ai', () => post('continue-without-ai'));
@@ -142,10 +136,12 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
     run('vote-open', () => post('vote', { action: 'open', kind }), () => setDialog(null));
   const doCastVote = (choice: boolean) => run(`cast-${choice}`, () => post('vote', { action: 'cast', choice }));
   const doRequestTakeover = () => run('request_takeover', () => post('request-takeover', {}));
-  const doGrant = (note: string) =>
-    run('grant', () => post('grant-takeover', note ? { note } : {}), () => setDialog(null));
-  const doHandback = (note: string) =>
-    run('handback', () => post('handback', note ? { note } : {}), () => setDialog(null));
+  /** Granting the seat or handing it back; its own dialog reports a failure. */
+  const passSeat = (path: 'grant-takeover' | 'handback') => async (note: string) => {
+    await post(path, note ? { note } : {});
+    invalidateAiDm(queryClient, campaignId);
+    onDone?.();
+  };
   const doPause = () => run('pause', () => post('pause', { paused: true }));
   const doRulesLookup = (query: string) =>
     run('rules', async () => {
@@ -198,9 +194,14 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
           </div>
           {canAct && (
             <div className="cf-ai-table__need">
-              <Btn onClick={() => openDialog('handback')} disabled={busy !== null}>
-                {t('ladder.handback')}
-              </Btn>
+              <NoteAction
+                key={session.actingDm?.grantedAt}
+                label={t('ladder.handback')}
+                placeholder={t('ladder.handbackNotePlaceholder')}
+                submitLabel={t('ladder.handbackConfirm')}
+                disabled={busy !== null}
+                onSubmit={passSeat('handback')}
+              />
             </div>
           )}
           <p className="text-xs text-[var(--color-neutral-400)]">{t('ladder.humanControlHint')}</p>
@@ -208,17 +209,6 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
             <p className="text-xs text-[var(--color-neutral-400)] italic">
               {t('ladder.grantNoteLabel')} {session.actingDm.note}
             </p>
-          )}
-          {dialog === 'handback' && (
-            <NoteModal
-              title={t('ladder.handback')}
-              placeholder={t('ladder.handbackNotePlaceholder')}
-              submitLabel={t('ladder.handbackConfirm')}
-              busy={busy === 'handback'}
-              error={error}
-              onCancel={closeDialog}
-              onSubmit={doHandback}
-            />
           )}
         </div>
       )}
@@ -272,21 +262,15 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
         <div className="cf-inset p-3 flex flex-wrap items-center gap-2">
           <span className="text-sm"><GameIcon slug="hand" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{t('ladder.takeoverRequested', { name: nameFor(session.takeoverRequestedBy) })}</span>
           <div className="ms-auto cf-ai-table__need">
-            <Btn onClick={() => openDialog('grant')} disabled={busy !== null}>
-              {t('ladder.grantTakeover')}
-            </Btn>
-          </div>
-          {dialog === 'grant' && (
-            <NoteModal
-              title={t('ladder.grantTakeover')}
+            <NoteAction
+              key={session.takeoverRequestedBy}
+              label={t('ladder.grantTakeover')}
               placeholder={t('ladder.grantNotePlaceholder')}
               submitLabel={t('ladder.grantConfirm')}
-              busy={busy === 'grant'}
-              error={error}
-              onCancel={closeDialog}
-              onSubmit={doGrant}
+              disabled={busy !== null}
+              onSubmit={passSeat('grant-takeover')}
             />
-          )}
+          </div>
         </div>
       )}
 
@@ -347,9 +331,7 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
         </div>
       )}
 
-      {error && dialog !== 'handback' && dialog !== 'grant' && (
-        <p className="text-xs text-rose-400 px-1">{error}</p>
-      )}
+      {error && <p className="text-xs text-rose-400 px-1">{error}</p>}
     </div>
   );
 

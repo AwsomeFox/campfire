@@ -1,8 +1,8 @@
 /**
  * Transcript / feed scroll follow helpers (issue #590).
  *
- * Pure functions only — Playwright unit specs pin follow-vs-read-history behaviour
- * without a browser (mirrors combatLogAccessibility / narrationAccessibility).
+ * Playwright unit specs pin follow-vs-read-history behaviour without a browser (mirrors
+ * combatLogAccessibility / narrationAccessibility); only the reading place needs the page.
  */
 
 export const FEED_NEAR_BOTTOM_PX = 48;
@@ -35,8 +35,6 @@ export function followLatestAfterUserScroll(nearBottom: boolean): boolean {
   return nearBottom;
 }
 
-/** More than rounding: the reader moved the feed. */
-const READER_MOVED_PX = 2;
 /** Clearly on the way down, not a finger trembling on the way up. */
 const HEADING_DOWN_PX = 8;
 
@@ -47,26 +45,22 @@ export type FeedFollow = {
 };
 
 /**
- * Whether the feed goes on following after a scroll, from positions alone.
+ * Whether the feed goes on following after it moved or grew, from positions alone.
  *
  * While it follows, only the reader moves it up: the page scrolls to the end, and the browser
- * moves it only when its end moves up. Once they have, it stays theirs, however small the steps
- * and however close the end, until they come back down to the end or the end comes to them.
+ * moves it only to an end that came up. (`max` is rounded, so it can be a pixel off.) Once they
+ * have, it stays theirs, however close the end, until they come back down to it.
  */
 export function followAfterScroll(before: FeedFollow, now: { top: number; max: number }): FeedFollow {
   if (before.follows) {
-    const left = Math.min(before.mark, now.max);
-    if (now.top < left - READER_MOVED_PX) return { follows: false, mark: now.top };
-    // Small steps add up instead of each being too small to count.
-    return { follows: true, mark: Math.max(left, now.top) };
+    return now.top < Math.min(before.mark - 0.5, now.max - 1)
+      ? { follows: false, mark: now.top }
+      // Not `now.top`: on its own a first pixel up can be rounding, and with the next one it is not.
+      : { follows: true, mark: Math.max(now.top, Math.min(before.mark, now.max)) };
   }
   const down = now.top - before.mark;
-  const toEnd = now.max - now.top;
-  const back = down > 0 && toEnd <= (down > HEADING_DOWN_PX ? FEED_NEAR_BOTTOM_PX : READER_MOVED_PX);
-  const endCameUp = now.max < before.mark - 1;
-  return back || endCameUp
-    ? { follows: true, mark: now.top }
-    : { follows: false, mark: Math.min(before.mark, now.top) };
+  const back = down > 0 && now.max - now.top <= (down > HEADING_DOWN_PX ? FEED_NEAR_BOTTOM_PX : 2);
+  return back ? { follows: true, mark: now.top } : { follows: false, mark: Math.min(before.mark, now.top) };
 }
 
 /** Hydrated transcripts start at scrollTop 0; pin to the tail on first layout when entries exist. */
@@ -78,4 +72,22 @@ export function shouldScrollTranscriptToTailOnMount(
 ): boolean {
   if (entryCount === 0) return false;
   return !isFeedNearBottom(scrollTop, scrollHeight, clientHeight);
+}
+
+/** The entry at the top of the window, and how much of it is above. */
+export type ReadingPlace = { entry: Element; above: number };
+
+export function readingPlace(feed: Element, content: Element | null): ReadingPlace | null {
+  const top = feed.getBoundingClientRect().top;
+  for (const entry of Array.from(content?.children ?? [])) {
+    const box = entry.getBoundingClientRect();
+    if (box.bottom > top) return { entry, above: (top - box.top) / box.height };
+  }
+  return null;
+}
+
+/** Put the same words at the top again after the lines have been broken anew. */
+export function returnToPlace(feed: Element, { entry, above }: ReadingPlace): void {
+  const box = entry.getBoundingClientRect();
+  if (entry.isConnected) feed.scrollTop += box.top + above * box.height - feed.getBoundingClientRect().top;
 }

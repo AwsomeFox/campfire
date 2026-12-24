@@ -7,6 +7,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { liveStory, mockAiTable, raiseKeyboard, type AiTableState } from '../lib/aiTable';
+import { openCockpitTab } from '../lib/encounterCockpit';
 import { assertAxeClean, createAxeBuilder } from '../lib/axe';
 import { seed, stateFor } from './seed';
 
@@ -237,6 +238,32 @@ for (const role of ['dm', 'player'] as const) {
   });
 }
 
+for (const role of ['dm', 'player'] as const) {
+  test.describe(`a turn that uses tools, ${role}`, () => {
+    test.use({ storageState: stateFor(role) });
+
+    test('the text after a tool line still scrolls into view', async ({ page }) => {
+      test.slow();
+      const { campaignId } = seed();
+      await mockAiTable(page, campaignId, 'long');
+      const live = await liveStory(page, campaignId);
+      const toEnd = () => story(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+      for (const size of [{ width: 375, height: 812 }, { width: 1280, height: 720 }]) {
+        await page.setViewportSize(size);
+        await openTable(page, campaignId);
+        await live.start(30, { tools: true });
+        for (const stone of [15, 45, 95]) {
+          await expect(story(page)).toContainText(`past stone ${stone}.`);
+          await expect.poll(toEnd, `${size.width}: following at stone ${stone}`).toBeLessThanOrEqual(2);
+        }
+        await live.stop();
+        await expect.poll(toEnd, `${size.width}: after the turn`).toBeLessThanOrEqual(2);
+        await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
+      }
+    });
+  });
+}
+
 // Two or more things wait at once, most urgent first.
 const TOGETHER: { role: 'dm' | 'player'; items: [Waiting, Waiting, ...Waiting[]] }[] = [
   { role: 'dm', items: ['stopped', 'approval'] },
@@ -448,18 +475,25 @@ test.describe('AI table controls', () => {
       reason: 'no_retrieval', provider: 'test', model: 'test', createdAt: '2026-12-20T10:00:00.000Z',
       correction: null, correctedBy: null, correctedAt: null,
     };
-    const mock = await mockAiTable(page, campaignId, 'stopped', { claims: [claim] });
+    const others = (ids: number[]) => ids.map((id) => ({ ...claim, id, claimText: `Claim ${id}.` }));
+    const mock = await mockAiTable(page, campaignId, 'stopped', { claims: [...others([11, 10, 9, 8]), claim, ...others([6])] });
+    const live = await liveStory(page, campaignId);
     await page.setViewportSize({ width: 320, height: 640 });
     await openTable(page, campaignId);
     const claims = page.getByRole('region', { name: 'AI claims to check' });
     await claims.getByRole('button').first().click();
-    await claims.getByRole('button', { name: 'Correct this' }).click();
+    await expect(claims.getByRole('listitem')).toHaveCount(5);
+    await claims.getByRole('button', { name: 'Correct this' }).last().click();
     const dialog = page.getByRole('dialog', { name: 'Correct this' });
     // Nothing to save without the text, so that is where typing starts.
     await expect(dialog.getByRole('textbox')).toBeFocused();
     const save = dialog.getByRole('button', { name: 'Save correction' });
     await expect(save).toBeDisabled();
     await page.keyboard.type('Fire stops trolls healing.');
+    // The AI's next turn pushes this claim off the short list. The half-done correction stays.
+    mock.claims = [...others([12]), ...mock.claims];
+    await live.say({ type: 'grounding' });
+    await expect(page.getByText('Claim 12.')).toBeVisible();
     await expectPressable(save, 'Save correction');
     await save.click();
     await expect(dialog).toBeHidden();
@@ -489,6 +523,56 @@ test.describe('AI table controls', () => {
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
     expect(mock.posts.map((p) => p.path)).toEqual(['/ai-dm/handback']);
+  });
+
+  test('on the fight page a dialog goes with what it was about, and never comes back unasked', async ({ page }) => {
+    test.slow();
+    const { campaignId, encounterId } = seed();
+    const claim = {
+      id: 7, turn: 12, kind: 'rule', claimText: 'Fire heals trolls.', citations: [], status: 'unsupported',
+      reason: 'no_retrieval', provider: 'test', model: 'test', createdAt: '2026-12-20T10:00:00.000Z',
+      correction: null, correctedBy: null, correctedAt: null,
+    };
+    const mock = await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
+    await openCockpitTab(page, 'driver');
+    await page.getByTestId('encounter-ai-driver-toggle').click();
+    const box = page.getByRole('textbox', { name: 'Your action' });
+    await expect(box).toBeVisible();
+
+    const become = async (state: AiTableState, claims: unknown[]) => {
+      mock.states = [state];
+      mock.claims = claims;
+      await live.say({ type: 'state', state: 'running' });
+      await live.say({ type: 'grounding' });
+    };
+    for (const [name, state, claims] of [
+      ['Grant human takeover', 'takeover', []],
+      ['Hand back to the AI', 'human', []],
+      ['Correct this', 'long', [claim]],
+    ] as const) {
+      await become(state, [...claims]);
+      await button(page, name).click();
+      await expect(page.getByRole('dialog', { name }), name).toBeVisible();
+      // Someone else settles it, and later it is asked again.
+      await become('long', []);
+      await expect(page.getByRole('dialog'), `${name}: settled elsewhere`).toHaveCount(0);
+      await box.fill('I am typing');
+      await become(state, [...claims]);
+      await expect(button(page, name), `${name}: asked again`).toBeVisible();
+      await page.waitForTimeout(300);
+      await expect(page.getByRole('dialog'), `${name}: stays closed`).toHaveCount(0);
+      await page.keyboard.type(' on');
+      // Asking for it still works.
+      await button(page, name).click();
+      await expect(page.getByRole('dialog', { name })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await become('long', []);
+      await expect(button(page, name)).toHaveCount(0);
+    }
+    expect(mock.posts).toEqual([]);
   });
 
   test('one press of the Up arrow keeps its place while text streams in', async ({ page }) => {
@@ -707,6 +791,72 @@ test.describe('AI table under a finger', () => {
     }
     await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
     await live.stop();
+  });
+
+  test('a slow drag wins over text that arrives fast', async ({ page }) => {
+    test.slow();
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    await live.start(20);
+    await expect(story(page)).toContainText('past stone 20.');
+    const cdp = await page.context().newCDPSession(page);
+    const jump = page.getByTestId('transcript-jump-latest');
+    for (let i = 1; i <= 3; i += 1) {
+      const { x, y } = await onLastLine(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      // One pixel at a time, so that no step between two pieces of text is large.
+      for (let dy = 1; dy <= 90; dy += 1) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + dy }] });
+        await page.waitForTimeout(20);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(jump, `drag ${i}`).toBeVisible();
+      await expect.poll(() => distance(page), `drag ${i}`).toBeGreaterThan(60);
+      await jump.tap();
+      await expect(jump).toHaveCount(0);
+      await expect.poll(() => distance(page), `jump ${i}`).toBeLessThanOrEqual(2);
+    }
+    await live.stop();
+  });
+
+  test('turning the phone keeps the place, reading back or at the end', async ({ page }) => {
+    test.slow();
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    await openTable(page, campaignId);
+    const jump = page.getByTestId('transcript-jump-latest');
+    /** The line at the top of the window. */
+    const topLine = () => story(page).evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      return Array.from(el.querySelectorAll('*'))
+        .filter((node) => node.childElementCount === 0 && node.textContent?.startsWith('Story line'))
+        .find((node) => node.getBoundingClientRect().bottom > top + 1)?.textContent;
+    });
+    const turn = async (width: number, height: number) => {
+      const before = await story(page).evaluate((el) => el.clientWidth);
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => story(page).evaluate((el) => el.clientWidth)).not.toBe(before);
+      await page.waitForTimeout(300);
+    };
+    for (const back of [300, 900, 3500]) {
+      await story(page).evaluate((el, px) => { el.scrollTop = el.scrollHeight - el.clientHeight - px; }, back);
+      await expect(jump).toBeVisible();
+      const reading = await topLine();
+      await turn(812, 375);
+      await expect(jump, `${back} px back, turned`).toBeVisible();
+      expect(await topLine(), `${back} px back, turned`).toBe(reading);
+      await turn(375, 812);
+      await expect(jump, `${back} px back, and back again`).toBeVisible();
+      expect(await topLine(), `${back} px back, and back again`).toBe(reading);
+    }
+    await jump.tap();
+    await turn(812, 375);
+    await expect.poll(() => distance(page), 'at the end, turned').toBeLessThanOrEqual(2);
+    await turn(375, 812);
+    await expect.poll(() => distance(page), 'at the end, and back again').toBeLessThanOrEqual(2);
+    await expect(jump).toHaveCount(0);
   });
 
   test('dragging back in the text the AI is writing keeps the place, and Jump to latest returns', async ({ page }) => {

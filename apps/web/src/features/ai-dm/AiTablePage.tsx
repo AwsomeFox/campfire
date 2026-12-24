@@ -65,7 +65,6 @@ import {
   newClientRef,
   saveTranscript,
   speakerPrefix,
-  dmEntryText,
   emptyTranscript,
 } from './transcript';
 import { invalidateForToolEvent } from './toolActivity';
@@ -86,7 +85,14 @@ import {
   type NarrationLogAddition,
   type NarrationLogCursor,
 } from './narrationAccessibility';
-import { followAfterScroll, unreadAfterFeedGrowth, type FeedFollow } from './feedScrollFollow';
+import {
+  followAfterScroll,
+  readingPlace,
+  returnToPlace,
+  unreadAfterFeedGrowth,
+  type FeedFollow,
+  type ReadingPlace,
+} from './feedScrollFollow';
 import { AiSetupChecklist, AiGateExplainer, AiTransparencyNote } from './AiSetupChecklist';
 import { StuckLadder } from './StuckLadder';
 import { AiTableWaiting, type WaitingItem } from './AiTableWaiting';
@@ -560,17 +566,22 @@ export default function AiTablePage() {
 
   // Auto-scroll only while the reader is pinned to the tail (#590).
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const alertsRef = useRef<HTMLDivElement>(null);
   const storyRef = useRef<HTMLDivElement>(null);
   const layoutRefs = useMemo(() => ({ page: pageRef, alerts: alertsRef, story: storyRef }), []);
   // The same conditions as the early returns below: the refs exist only once the table renders.
-  useAiTableLayout(layoutRefs, isDriver && !seatQuery.isLoading && !seatQuery.isError);
+  const tableShown = isDriver && !seatQuery.isLoading && !seatQuery.isError;
+  useAiTableLayout(layoutRefs, tableShown);
   /** One rule decides, from positions alone: see `followAfterScroll`. */
   const followRef = useRef<FeedFollow>({ follows: true, mark: 0 });
   const [followLatest, setFollowLatest] = useState(true);
   const [unreadBelow, setUnreadBelow] = useState(0);
   const prevEntryCountRef = useRef(transcript.entries.length);
+  /** Where someone reads back, and at which width: a turned phone moves every line. */
+  const placeRef = useRef<ReadingPlace | null>(null);
+  const widthRef = useRef(0);
 
   const setFollow = useCallback((next: FeedFollow) => {
     followRef.current = next;
@@ -579,19 +590,8 @@ export default function AiTablePage() {
   }, []);
 
   useEffect(() => {
-    // Campaign switches must not inherit follow/unread state from the previous table.
-    setFollow({ follows: true, mark: 0 });
     prevEntryCountRef.current = 0;
-  }, [campaignId, setFollow]);
-
-  const transcriptRevision = useMemo(() => {
-    const last = transcript.entries[transcript.entries.length - 1];
-    const tail =
-      last?.kind === 'dm' && last.status === 'streaming'
-        ? `${last.id}:${dmEntryText(last).length}`
-        : (last?.id ?? '');
-    return `${transcript.entries.length}:${tail}`;
-  }, [transcript.entries]);
+  }, [campaignId]);
 
   useEffect(() => {
     const prev = prevEntryCountRef.current;
@@ -604,6 +604,13 @@ export default function AiTablePage() {
   const readScroll = useCallback((el: HTMLDivElement) => {
     setFollow(followAfterScroll(followRef.current, { top: el.scrollTop, max: el.scrollHeight - el.clientHeight }));
   }, [setFollow]);
+
+  const handleScroll = useCallback((el: HTMLDivElement) => {
+    // Not the reader but the new width moved it; the observer below puts it back.
+    if (el.clientWidth !== widthRef.current) return;
+    readScroll(el);
+    placeRef.current = followRef.current.follows ? null : readingPlace(el, contentRef.current);
+  }, [readScroll]);
 
   const scrollToEnd = useCallback((el: HTMLDivElement) => {
     // Prefer scrollTop over scrollIntoView — the latter can move the window when
@@ -629,35 +636,37 @@ export default function AiTablePage() {
     });
   }, [scrollToEnd]);
 
+  // The story's real size, not which entry changed: during a turn the text grows in a bubble that
+  // can stand above the lines of the tools it used.
   useLayoutEffect(() => {
-    if (!isDriver) return;
     const el = transcriptRef.current;
-    if (!el) return;
+    const content = contentRef.current;
+    if (!tableShown || !el || !content) return;
+    // A campaign switch must not inherit where the previous table stood.
+    setFollow({ follows: true, mark: 0 });
+    placeRef.current = null;
 
-    const sync = () => {
-      // Everything fits, so there is nothing to read back.
-      if (el.scrollHeight <= el.clientHeight + 1) {
-        if (!followRef.current.follows) setFollow({ follows: true, mark: el.scrollTop });
-        return;
+    const observer = new ResizeObserver(() => {
+      const turned = widthRef.current !== el.clientWidth;
+      widthRef.current = el.clientWidth;
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 1) {
+        // Everything fits, so there is nothing to read back.
+        setFollow({ follows: true, mark: el.scrollTop });
+      } else if (followRef.current.follows) {
+        // They may have moved it already, with the scroll event still to come: a quick swipe on a
+        // slow phone is over before the event is out.
+        readScroll(el);
+        if (followRef.current.follows && max > followRef.current.mark + 1) scrollToEnd(el);
+      } else if (turned && placeRef.current) {
+        returnToPlace(el, placeRef.current);
+        setFollow({ follows: false, mark: el.scrollTop });
       }
-      if (!followRef.current.follows) return;
-      // They may have moved it already, with the scroll event still to come: a quick swipe on a
-      // slow phone is over before the event is out.
-      readScroll(el);
-      if (followRef.current.follows) scrollToEnd(el);
-    };
-
-    sync();
-    const raf = window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(sync);
     });
-    const observer = new ResizeObserver(sync);
     observer.observe(el);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      observer.disconnect();
-    };
-  }, [isDriver, transcriptRevision, campaignId, readScroll, scrollToEnd, setFollow]);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [tableShown, campaignId, readScroll, scrollToEnd, setFollow]);
 
   // Composer lock: streaming OR a state the stuck-ladder issue (#340) owns.
   const paused = session?.state === 'paused';
@@ -1163,30 +1172,32 @@ export default function AiTablePage() {
         <div
           ref={transcriptRef}
           {...NARRATION_VISUAL_TRANSCRIPT}
-          onScroll={(e) => readScroll(e.currentTarget)}
+          onScroll={(e) => handleScroll(e.currentTarget)}
           onWheel={(e) => handleReaderGesture(e.deltaY < 0)}
           onKeyDown={(e) => handleReaderGesture(
             e.target === e.currentTarget
               && (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)),
           )}
-          className="cf-ai-table__log space-y-3"
+          className="cf-ai-table__log"
           aria-label={t('table.transcriptLabel')}
           aria-busy={streaming || undefined}
           tabIndex={0}
           style={{ overflowAnchor: 'none' }}
         >
-          {transcript.entries.length === 0 ? (
-            <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
-          ) : (
-            transcript.entries.map((entry) => (
-              <TranscriptRow
-                key={entry.id}
-                entry={entry}
-                campaignId={campaignId!}
-                encounterId={activeEncounterId}
-              />
-            ))
-          )}
+          <div ref={contentRef} className="space-y-3">
+            {transcript.entries.length === 0 ? (
+              <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
+            ) : (
+              transcript.entries.map((entry) => (
+                <TranscriptRow
+                  key={entry.id}
+                  entry={entry}
+                  campaignId={campaignId!}
+                  encounterId={activeEncounterId}
+                />
+              ))
+            )}
+          </div>
         </div>
         {!followLatest && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">

@@ -85,8 +85,12 @@ function transcriptEvents(campaignId: number, count: number) {
 }
 
 export interface AiTableMock {
+  /** What the session read answers from now on; the page reads it again on a `state` event. */
+  states: AiTableState[];
   /** Posts the page made, as `path body`, oldest first. */
   posts: { path: string; body: unknown }[];
+  /** The AI's claims the server could not verify; read again on a `grounding` event. */
+  claims: unknown[];
   /** The whole table is paused: the server then refuses to resume the AI alone. */
   held: boolean;
 }
@@ -98,8 +102,7 @@ export async function mockAiTable(
   state: AiTableState | AiTableState[],
   opts: { seat?: Record<string, unknown>; held?: boolean; claims?: unknown[] } = {},
 ): Promise<AiTableMock> {
-  const mock: AiTableMock = { posts: [], held: opts.held ?? false };
-  const states = [state].flat();
+  const mock: AiTableMock = { posts: [], held: opts.held ?? false, states: [state].flat(), claims: opts.claims ?? [] };
   const seat = {
     campaignId,
     mode: 'driver',
@@ -135,8 +138,8 @@ export async function mockAiTable(
       return json({});
     }
     if (path.endsWith('/ai-dm') && request.method() === 'GET') return json(seat);
-    if (path.endsWith('/ai-dm/session')) return json(sessionFor(campaignId, states));
-    if (path.endsWith('/ai-dm/tool-confirmations')) return json(states.includes('approval') ? APPROVALS : []);
+    if (path.endsWith('/ai-dm/session')) return json(sessionFor(campaignId, mock.states));
+    if (path.endsWith('/ai-dm/tool-confirmations')) return json(mock.states.includes('approval') ? APPROVALS : []);
     if (path.endsWith('/safety') && request.method() === 'GET') {
       return json({
         campaignId,
@@ -151,9 +154,9 @@ export async function mockAiTable(
         facilitatorNote: '',
       });
     }
-    if (path.endsWith('/ai-dm/grounding')) return json(opts.claims ?? []);
+    if (path.endsWith('/ai-dm/grounding')) return json(mock.claims);
     if (path.endsWith('/ai-dm/transcript')) {
-      const items = states.includes('empty') ? [] : transcriptEvents(campaignId, 60);
+      const items = mock.states.includes('empty') ? [] : transcriptEvents(campaignId, 60);
       return json({ items, total: items.length, hasMore: false, nextCursor: null });
     }
     return route.fallback();
@@ -175,6 +178,9 @@ export async function raiseKeyboard(page: Page, keyboardPx: number): Promise<voi
  *
  * A stubbed route can only answer whole, so the page's own `fetch` of the event stream gets a
  * body that stays open. Call it before the page loads.
+ *
+ * With `tools`, the turn is the usual one: after a first step of text the AI uses a tool, whose
+ * line stands below the bubble that then goes on growing.
  */
 export async function liveStory(page: Page, campaignId: number) {
   await page.addInitScript((id) => {
@@ -182,6 +188,7 @@ export async function liveStory(page: Page, campaignId: number) {
     // Several parts of the page listen, each on a stream of its own.
     const feeds = new Set<ReadableStreamDefaultController<Uint8Array>>();
     let timer = 0;
+    let seq = 1000;
     const say = (event: Record<string, unknown>) => {
       const frame = `data: ${JSON.stringify({ campaignId: id, at: new Date().toISOString(), ...event })}\n\n`;
       for (const feed of feeds) feed.enqueue(new TextEncoder().encode(frame));
@@ -202,10 +209,30 @@ export async function liveStory(page: Page, campaignId: number) {
     };
     Object.assign(window, {
       __story: {
-        start: (everyMs: number) => {
+        say,
+        start: (everyMs: number, tools: boolean) => {
           say({ type: 'turn.start' });
           let n = 0;
-          timer = window.setInterval(() => say({ type: 'narration.delta', text: `The water rises past stone ${n++}. ` }), everyMs);
+          let step = '';
+          const record = (kind: string, payload: object) => {
+            seq += 1;
+            say({
+              type: 'transcript',
+              event: {
+                eventId: `live-${seq}`, seq, campaignId: id, kind, actorUserId: null, actorName: null,
+                clientRef: null, turnId: 'turn-live', payload, at: new Date().toISOString(),
+              },
+            });
+          };
+          timer = window.setInterval(() => {
+            const text = `The water rises past stone ${n++}. `;
+            step += text;
+            say({ type: 'narration.delta', text });
+            if (!tools || n % 10 !== 0) return;
+            record('narration', { text: step });
+            step = '';
+            record('tool', { name: n % 20 === 0 ? 'add_note' : 'roll_dice', isError: false, proposed: false });
+          }, everyMs);
         },
         stop: () => {
           window.clearInterval(timer);
@@ -214,10 +241,16 @@ export async function liveStory(page: Page, campaignId: number) {
       },
     });
   }, campaignId);
-  type Story = { __story: { start(ms: number): void; stop(): void } };
+  type Story = {
+    __story: { say(event: Record<string, unknown>): void; start(ms: number, tools: boolean): void; stop(): void };
+  };
   return {
-    async start(everyMs: number) {
-      await page.evaluate((ms) => (window as unknown as Story).__story.start(ms), everyMs);
+    /** Anything else the server would tell the page. */
+    async say(event: Record<string, unknown>) {
+      await page.evaluate((e) => (window as unknown as Story).__story.say(e), event);
+    },
+    async start(everyMs: number, { tools = false } = {}) {
+      await page.evaluate(([ms, t]) => (window as unknown as Story).__story.start(ms, t), [everyMs, tools] as const);
       await page.locator('.cf-ai-table__log[aria-busy="true"]').waitFor();
     },
     async stop() {
