@@ -76,8 +76,7 @@ export type Props = {
   riskyBlocked: boolean;
   /** #599: mirrors the server's assertNoSafetyHold rejection on start/nextTurn/undoTurn —
    *  no server change, just surfacing the table-wide safety-hold state as a reason on the
-   *  controls it actually blocks. The cockpit does not mount SafetyHoldBar, so this reason
-   *  is the only place the hold is named here. */
+   *  controls it actually blocks. */
   safetyHoldActive: boolean;
   needsInitiativeCount: number;
   /**

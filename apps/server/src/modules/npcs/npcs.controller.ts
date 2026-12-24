@@ -8,6 +8,7 @@ import { CampaignAccessService } from '../membership/campaign-access.service';
 import { ProposalRecordsService } from '../proposals/proposal-records.service';
 import { requireWriteMode } from '../../common/proposed.util';
 import { Proposable } from '../../common/decorators/proposable.decorator';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { NpcsService } from './npcs.service';
 import { NpcCreateDto, NpcUpdateDto } from './npcs.dto';
 
@@ -61,6 +62,7 @@ export class NpcsController {
     private readonly npcs: NpcsService,
     private readonly access: CampaignAccessService,
     private readonly proposals: ProposalRecordsService,
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   @Get(':id')
@@ -69,7 +71,9 @@ export class NpcsController {
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     const row = await this.npcs.getRowOrThrow(id);
     const role = await this.access.requireMember(user, row.campaignId);
-    return this.npcs.getOrThrow(id, role);
+    const npc = await this.npcs.getOrThrow(id, role);
+    const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'npc', id);
+    return { ...npc, referencedInSessions };
   }
 
   @Patch(':id')

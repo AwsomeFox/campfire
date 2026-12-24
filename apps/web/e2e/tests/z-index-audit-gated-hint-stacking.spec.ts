@@ -6,8 +6,8 @@
  * used by `DiceTray`'s advantage/disadvantage toggle, which `SharedDiceLog` mounts on the
  * plain Dashboard (`DiceWidget`) and the character sheet — neither wrapped in `.cf-vtt` or
  * any other stacking-context-establishing ancestor. There the hint sits directly inside
- * `.cf-authed-shell`, the SAME local stacking context Layout's sticky mobile header (Tailwind
- * `z-30`) does. Before this fix the hint's own `z-index` was the literal `30` — an exact tie
+ * `.cf-authed-shell`, the SAME local stacking context Layout's sticky top strip (Tailwind
+ * `z-30`; it holds the mobile header) does. Before this fix the hint's own `z-index` was the literal `30` — an exact tie
  * with the header, decided only by DOM order (the hint always renders later), so it could
  * paint over chrome by coincidence rather than by the documented scale. The fix reuses the
  * existing `--cf-layer-immersive` token (already used by `.cf-gated-hint--escaped` for the
@@ -95,7 +95,8 @@ test.describe('z-index audit — gated hint vs. sticky header on the dashboard (
       }
 
       const hintEl = document.querySelector('[data-testid="gated-control-hint"]');
-      const headerEl = document.querySelector('header');
+      // The sticky, z-indexed element is the strip Layout wraps the header in (#599).
+      const headerEl = document.querySelector('header')?.parentElement;
       if (!hintEl || !headerEl) return { ok: false as const, reason: 'missing hint or header' };
 
       const hintContext = nearestStackingContextAncestor(hintEl);

@@ -48,7 +48,7 @@ export default function GlossaryPage() {
               tabIndex={-1}
               density="compact" elev="sm" className="settings-anchor"
               aria-labelledby={headingId}
-              style={{ scrollMarginTop: 72 }}
+              style={{ scrollMarginTop: 'var(--app-jump-offset)' }}
             >
               <div className="flex items-start gap-2 flex-wrap">
                 <h2 id={headingId} className="text-lg font-bold text-white m-0">

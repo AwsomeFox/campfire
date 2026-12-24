@@ -186,6 +186,25 @@ describe('notifications (e2e)', () => {
     expect((await listFor(player)).filter((n) => n.type === 'recap_posted')).toHaveLength(2); // still 2
   });
 
+  it('recap_posted: a typed @-mention in the notification body shows its plain label, not raw markdown (issue #2218 review item 6)', async () => {
+    // A recap is party-visible text shown exactly as written — a typed mention of
+    // a NON-hidden npc is expected to carry its real name into the notification,
+    // same as every other markdown field; what item 6 fixes is that this plain-text
+    // surface shows the bare label, never the `[label](/.cf/...)` link syntax.
+    const npc = await dm.post(`/api/v1/campaigns/${campaignId}/npcs`).send({ name: 'Vex Visible', hidden: false });
+    expect(npc.status).toBe(201);
+    const create = await dm
+      .post(`/api/v1/campaigns/${campaignId}/sessions`)
+      .send({ number: 10, title: 'Typed mention', recap: `We saw [Vex Visible](/.cf/npc/${npc.body.id}) lurking.` });
+    expect(create.status).toBe(201);
+
+    const mine = await listFor(player);
+    const recapNotif = mine.find((n) => n.type === 'recap_posted' && n.entityId === create.body.id);
+    expect(recapNotif).toBeDefined();
+    expect(recapNotif!.body).toContain('We saw Vex Visible lurking.');
+    expect(recapNotif!.body).not.toContain('/.cf/');
+  });
+
   it('session_scheduled: setting playedAt to an upcoming date notifies members; past dates do not', async () => {
     const future = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
     const create = await dm

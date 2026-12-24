@@ -17,9 +17,22 @@ import { RevisionsService } from '../revisions/revisions.service';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { SchedulingService } from './scheduling.service';
+import { stripMentionLinksToPlainLabel } from './session-mentions.service';
 
 type SessionCreateInput = z.infer<typeof SessionCreate>;
 type SessionUpdateInput = z.infer<typeof SessionUpdate>;
+
+/**
+ * How much of a recap is read to build its excerpt. Links are flattened to their
+ * labels first, so this must leave ~200 visible characters even when a recap opens
+ * with nothing but mentions (about 25 characters of address each); a link cut in
+ * half at the end is then always beyond the excerpt.
+ */
+const RECAP_EXCERPT_SOURCE_CHARS = 8000;
+
+function recapExcerpt(recap: string): string {
+  return excerpt(stripMentionLinksToPlainLabel(recap.slice(0, RECAP_EXCERPT_SOURCE_CHARS)));
+}
 
 export type SessionSearchEntry = {
   id: number;
@@ -183,8 +196,8 @@ export class SessionsService {
         number: sessions.number,
         title: sessions.title,
         playedAt: sessions.playedAt,
-        // substr caps what SQLite reads/returns; excerpt() then flattens+trims to ~200 chars.
-        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, 400)`,
+        // substr caps what SQLite reads/returns; recapExcerpt() then flattens+trims to ~200 chars.
+        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, ${RECAP_EXCERPT_SOURCE_CHARS})`,
         dmSecret: sessions.dmSecret,
         scheduledSessionId: sessions.scheduledSessionId,
         createdAt: sessions.createdAt,
@@ -202,7 +215,7 @@ export class SessionsService {
       number: r.number,
       title: r.title,
       playedAt: r.playedAt,
-      recapExcerpt: excerpt(r.recapExcerpt ?? ''),
+      recapExcerpt: recapExcerpt(r.recapExcerpt ?? ''),
       dmSecret: r.dmSecret,
       scheduledSessionId: r.scheduledSessionId,
       createdAt: r.createdAt,
@@ -233,7 +246,7 @@ export class SessionsService {
         number: sessions.number,
         title: sessions.title,
         playedAt: sessions.playedAt,
-        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, 400)`,
+        recapExcerpt: sql<string>`substr(${sessions.recap}, 1, ${RECAP_EXCERPT_SOURCE_CHARS})`,
         dmSecret: sessions.dmSecret,
         scheduledSessionId: sessions.scheduledSessionId,
         createdAt: sessions.createdAt,
@@ -251,7 +264,7 @@ export class SessionsService {
       number: r.number,
       title: r.title,
       playedAt: r.playedAt,
-      recapExcerpt: excerpt(r.recapExcerpt ?? ''),
+      recapExcerpt: recapExcerpt(r.recapExcerpt ?? ''),
       dmSecret: r.dmSecret,
       scheduledSessionId: r.scheduledSessionId,
       createdAt: r.createdAt,
@@ -552,7 +565,7 @@ export class SessionsService {
       await this.notifications.notifyCampaign(campaignId, user, {
         type: 'recap_posted',
         title: `Recap posted for ${this.sessionLabel(row)}`,
-        body: excerpt(row.recap),
+        body: recapExcerpt(row.recap),
         entityType: 'session',
         entityId: row.id,
         actorName: user.name,
@@ -694,7 +707,7 @@ export class SessionsService {
       await this.notifications.notifyCampaign(existing.campaignId, user, {
         type: 'recap_posted',
         title: `Recap posted for ${this.sessionLabel(row)}`,
-        body: excerpt(row.recap),
+        body: recapExcerpt(row.recap),
         entityType: 'session',
         entityId: id,
         actorName: user.name,

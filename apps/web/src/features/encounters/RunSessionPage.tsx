@@ -33,6 +33,7 @@ import { rulesetCapabilitiesForSelection } from '../../lib/rules';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API, ApiError, isAmbiguousMutation, isReadTimeout, isStaleWrite, isTransientError, translateApiError } from '../../lib/api';
 import { formatDateTime, formatTime, useFormattingLocale, useTimeFormat } from '../../lib/format';
+import { PauseTableButton } from '../../components/SafetyHoldBar';
 import { queryKeys, invalidateCampaignCharacters, invalidateCampaignCheckRequests, invalidateEncounter, invalidateEncounterActions, invalidateTableSafety, useTableSafety } from '../../lib/query';
 import { newOperationId, useKeyedMutation } from '../../lib/keyedMutation';
 import { beginReconcile, blocksFurtherActions, clearReconcile, completeReconcile, IDLE_RECONCILE, isAmbiguousOutcome, type ReconcileState } from '../../lib/ambiguousMutation';
@@ -905,10 +906,8 @@ export default function RunSessionPage() {
   const announce = useAnnounce();
   // #599/#1933: mirrors the server's assertNoSafetyHold rejection on start/nextTurn/
   // undoTurn/endTurn as a GatedControl reason — no server or authorization change, just
-  // reading the table-wide safety-hold state. The cockpit does not mount SafetyHoldBar
-  // (it is on the Table page), so these gate reasons are the whole of the in-cockpit
-  // signal that a hold is up: they must keep saying WHY the control is dead, not just
-  // that it is.
+  // reading the table-wide safety-hold state. Layout's banner above the cockpit says the
+  // table is paused; these reasons say WHY each control is dead.
   const { data: tableSafety } = useTableSafety(Number.isFinite(cid) ? cid : undefined);
   const safetyHoldActive = tableSafety?.active === true;
 
@@ -4835,6 +4834,9 @@ export default function RunSessionPage() {
           >
             ↻ Refresh
           </button>
+          {/* #599: the cockpit covers the sidebar, where this button normally is. On a phone the
+              top bar above the cockpit has it. */}
+          <PauseTableButton campaignId={cid} />
           {/* `ml-auto` was the old card header's push-right; the cockpit header has its
               own spacer between the status chips and the turn controls. */}
           {isDm && <PrintControl resetKey={encounter.id} />}
