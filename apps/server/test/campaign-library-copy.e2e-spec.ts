@@ -163,6 +163,10 @@ describe('copying a compendium monster into the campaign library (e2e)', () => {
       expect((await copy(dm, { name: 'Extension', sourceRuleEntryId: ids['Giant Fly'] })).status).toBe(201);
       await set({ enabledPackSlugs: '[]' });
       expect((await copy(dm, { name: 'Not enabled', sourceRuleEntryId: ids['Giant Fly'] })).status).toBe(400);
+      await set({ ruleSystem: '' });
+      const noSystem = await copy(dm, { name: 'No system', sourceRuleEntryId });
+      expect(noSystem.status).toBe(400);
+      expect(noSystem.body.message).toContain('has no rule system yet');
     } finally {
       await db.update(rulePacks).set({ kind: 'base', extendsPackSlug: null }).where(eq(rulePacks.id, packId));
       await set({ ruleSystem: 'open5e-srd', enabledPackSlugs: '[]' });

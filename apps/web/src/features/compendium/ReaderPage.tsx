@@ -229,7 +229,7 @@ export default function ReaderPage() {
             {entry.type === 'monster' && !entry.campaignId && isDm && canDmWrite && (
               <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}>
                 {campaign && pack && !rulePackFitsCampaign(pack, campaign) ? (
-                  <span className="text-muted text-xs">{t('compendium.libraryCopy.wrongSystem', { pack: pack.name })}</span>
+                  <span className="text-muted text-xs">{campaign.ruleSystem ? t('compendium.libraryCopy.wrongSystem', { pack: pack.name }) : t('compendium.libraryCopy.noSystem')}</span>
                 ) : (
                   <Btn density="xs" ghost className="text-xs" disabled={acting} onClick={copyToLibrary}>
                     Copy into my library

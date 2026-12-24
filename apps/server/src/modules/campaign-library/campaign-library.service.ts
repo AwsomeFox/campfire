@@ -708,7 +708,9 @@ export class CampaignLibraryService {
       (pack && rulePackFitsCampaign(pack, { ruleSystem: campaign?.ruleSystem, enabledPackSlugs: fromJsonText<string[]>(campaign?.enabledPackSlugs, []) }));
     if (!fits) {
       throw new BadRequestException(
-        `Only monsters from this campaign's rule system, or an enabled extension of it, can be copied. "${pack?.name ?? 'This pack'}" is neither, so its numbers would come out wrong.`,
+        campaign?.ruleSystem
+          ? `Only monsters from this campaign's rule system, or an enabled extension of it, can be copied. "${pack?.name ?? 'This pack'}" is neither, so its numbers would come out wrong.`
+          : "This campaign has no rule system yet. Choose one in the campaign's settings, then copy the monster.",
       );
     }
     const adapter = ruleSystemAdapter(campaign?.ruleSystem, fromJsonText<CustomMechanicsProfile | null>(campaign?.customMechanicsProfile ?? null, null));

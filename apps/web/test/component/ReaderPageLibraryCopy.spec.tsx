@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import '../../src/i18n';
 
-const { getMock, postMock } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn() }));
+const { getMock, postMock, campaign } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn(), campaign: { id: 7, ruleSystem: 'open5e-srd' } }));
 vi.mock('../../src/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/lib/api')>();
   return { ...actual, api: { ...actual.api, get: getMock, post: postMock } };
 });
-vi.mock('../../src/app/CampaignContext', () => ({ useCampaign: () => ({ id: 7, ruleSystem: 'open5e-srd' }) }));
+vi.mock('../../src/app/CampaignContext', () => ({ useCampaign: () => campaign }));
 vi.mock('../../src/app/CampaignAccessContext', () => ({ useCampaignAccess: () => ({ isDm: true, canDmWrite: true, canPlayerWrite: true }) }));
 vi.mock('../../src/app/auth', () => ({ useAuth: () => ({ me: { user: { id: 1 } } }) }));
 
@@ -29,7 +29,7 @@ function open(type: string, packs: object[] = []) {
   );
 }
 
-beforeEach(() => { getMock.mockReset(); postMock.mockReset(); });
+beforeEach(() => { getMock.mockReset(); postMock.mockReset(); campaign.ruleSystem = 'open5e-srd'; });
 afterEach(() => cleanup());
 
 describe('Copy into my library', () => {
@@ -52,6 +52,13 @@ describe('Copy into my library', () => {
   test("explains itself instead of copying from another game's pack", async () => {
     open('monster', [{ id: 1, slug: 'pf2e-srd', name: 'Pathfinder 2e', extendsPackSlug: null }]);
     expect(await screen.findByText(/Pathfinder 2e is not part of this campaign's rule system/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy into my library' })).toBeNull();
+  });
+
+  test('says to choose a rule system when the campaign has none', async () => {
+    campaign.ruleSystem = '';
+    open('monster', [{ id: 1, slug: 'open5e-srd', name: 'Open5e SRD', extendsPackSlug: null }]);
+    expect(await screen.findByText(/first choose a rule system/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Copy into my library' })).toBeNull();
   });
 
