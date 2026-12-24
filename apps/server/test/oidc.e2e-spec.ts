@@ -42,6 +42,9 @@ import {
  */
 
 const SERVER_DIST_ENTRY = path.resolve(__dirname, '..', 'dist', 'main.js');
+// The child gets the same listen address as every other test server (issue #2295). On all
+// addresses it would start fine beside a stranger on 127.0.0.1, who then gets our requests.
+const LISTEN_ON_LOOPBACK = path.resolve(__dirname, 'listen-on-loopback.cjs');
 const CHILD_BOOT_TIMEOUT_MS = 15_000;
 const CHILD_POLL_INTERVAL_MS = 100;
 const CHILD_KILL_GRACE_MS = 2_000;
@@ -55,16 +58,15 @@ interface ReservedPort {
 }
 
 /**
- * Allocates an ephemeral TCP port the same way Nest's `app.listen(port)` binds
- * (all interfaces). Holding the socket open until `release()` prevents another
- * parallel Jest worker from stealing the port in the probe→listen window.
+ * Allocates an ephemeral TCP port the same way the child's `app.listen(port)` binds
+ * (127.0.0.1 only, see LISTEN_ON_LOOPBACK). Holding the socket open until `release()`
+ * prevents another parallel Jest worker from stealing the port in the probe→listen window.
  */
 async function reservePort(): Promise<ReservedPort> {
   return new Promise((resolve, reject) => {
     const srv = createServer();
     srv.once('error', reject);
-    // No host argument: match Nest's default listen family (`::` / dual-stack on
-    // Linux). Probing only `127.0.0.1` left `:::port` free for other workers.
+    // No host argument, like Nest: listen-on-loopback.cjs decides the address for both.
     srv.listen(0, () => {
       const address = srv.address();
       if (!address || typeof address === 'string') {
@@ -167,7 +169,7 @@ async function spawnAppOnce(
       })()
     : ['ignore', 'pipe', 'pipe'];
 
-  const child: ChildProcess = spawn('node', [SERVER_DIST_ENTRY], {
+  const child: ChildProcess = spawn('node', ['--require', LISTEN_ON_LOOPBACK, SERVER_DIST_ENTRY], {
     cwd: path.resolve(__dirname, '..'),
     env,
     stdio,
