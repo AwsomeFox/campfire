@@ -761,8 +761,12 @@ function CampaignSessionsPage() {
               fightSessionMissing={recapAction === 'new-recap' && fightSessionMissing}
               onFightDraftSettled={settleFightDraft}
               fromScheduleId={fromScheduleId}
-              onCreated={(created) => {
+              onCreated={({ recap, ...created }) => {
                 setShowAddForm(false);
+                // List the new session before the reload answers: opening one that is not
+                // listed makes the auto-open effect replace it with the latest listed one.
+                setSessions((prev) => [{ ...created, recapExcerpt: recap.slice(0, 200) }, ...prev]);
+                setTotalSessions((prev) => prev + 1);
                 setSearchParams(
                   (prev) => {
                     const next = new URLSearchParams(prev);

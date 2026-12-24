@@ -188,7 +188,7 @@ function categoryKeys(category: string, ranged: boolean): string[] {
 }
 
 // Review (chatgpt-codex-connector P2): this used to be a local regex, which accepted shapes
-// the ROLLER rejects — `21d6` (over the 20-dice cap) and `1d3` (not a polyhedral face) both
+// the ROLLER rejects — `21d6` (over the 20-dice cap) and `1d7` (not a polyhedral face) both
 // look like dice and both throw when rolled. A spec built on one degraded not to a text-only
 // action but to an error mid-combat. `isRollableDamageExpression` asks the roller's own
 // bounds, so "resolvable" now means the same thing here as it does at roll time.

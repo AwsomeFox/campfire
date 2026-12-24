@@ -29,6 +29,7 @@ describe('reading a printed damage list', () => {
     ['20d6 + 20d6 + 5d6 + 4 fire', [['20d6+20d6+5d6+4', 'fire']]],
     ['2d6 fire plus 1d6 radiant', [['2d6', 'fire'], ['1d6', 'radiant']]],
     ['1d8-1 slashing damage', [['1d8-1', 'slashing']]],
+    ['1d8 slashing + 1d3 fire', [['1d8', 'slashing'], ['1d3', 'fire']]],
     ['1d4 + -1 cold', [['1d4', ''], ['-1', 'cold']]],
   ])('reads every part of "%s"', (text, expected) => {
     expect(read(text)).toEqual(expected);
@@ -56,7 +57,7 @@ describe('reading a printed damage list', () => {
   it.each([
     '1d8+4 slashing', '1d8+3', '1d6', '2d6+5', '1d8 S', '1d6 P', '1d6 E', '1d8 F', '1d4+2 piercing', '8d6 fire', '4d10+18 piercing',
     '2d4 plus grab', '3d6 fire (half on save)', '1d8 ichor', '1d8-1 slashing', '9d9+9 force', '1d6+7 B', '2d6 + 4', '3d6 cold or fire',
-    '1d8+4 slashing + 1d6 if raging', '1d8 slashing + 1d3 fire', '1d3 + 2 piercing', '1d6+1000 fire',
+    '1d8+4 slashing + 1d6 if raging', '1d8 slashing + 1d7 fire', '1d3 + 2 piercing', '1d6+1000 fire',
     '001d6 slashing', 'DC 15 DEX, 2d6 fire', 'Might vs Guard', 'a big hit', 'nonsense', '4d6kh3 fire', '2d20kh1', '+5-2', '10 (3d6) fire',
   ])('rolls "%s" as before', (text) => {
     const before = /^(\d+d\d+(?:\s*[+-]\s*\d+)?)\s*(.*)$/i.exec(text);

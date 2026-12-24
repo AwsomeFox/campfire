@@ -29,7 +29,6 @@ import {
   confirmDiscardUnsavedWork,
   hasUnsavedWork,
   setUnsavedWork,
-  UNSAVED_WORK_CONFIRM_MESSAGE,
 } from '../../src/lib/unsavedWork';
 
 class MemoryStorage {
@@ -319,16 +318,16 @@ test.describe('unsaved-work protection (#760)', () => {
 
   test('confirm proceeds when clean', () => {
     expect(hasUnsavedWork()).toBe(false);
-    expect(confirmDiscardUnsavedWork(() => false)).toBe(true);
+    expect(confirmDiscardUnsavedWork('Leave?', () => false)).toBe(true);
   });
 
   test('confirm asks when dirty and honors cancel/accept', () => {
     setUnsavedWork('settings', true);
     expect(hasUnsavedWork()).toBe(true);
-    expect(confirmDiscardUnsavedWork(() => false)).toBe(false);
+    expect(confirmDiscardUnsavedWork('Leave?', () => false)).toBe(false);
     expect(
-      confirmDiscardUnsavedWork((message) => {
-        expect(message).toBe(UNSAVED_WORK_CONFIRM_MESSAGE);
+      confirmDiscardUnsavedWork('Leave?', (message) => {
+        expect(message).toBe('Leave?');
         return true;
       }),
     ).toBe(true);

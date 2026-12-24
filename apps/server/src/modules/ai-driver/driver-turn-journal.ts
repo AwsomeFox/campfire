@@ -107,10 +107,19 @@ export function unknownDriverTurnJournal(): DriverTurnJournal {
   return { ...newDriverTurnJournal(), complete: false, finished: true };
 }
 
-/** The journal for a new message. Steps of messages that never finished come along with it. */
+/** Made after a DM's approval, so the AI never saw the result and does not know the new id. */
+function isApprovedCreation(step: DriverTurnStep): boolean {
+  return step.outcome === 'applied' && !!step.confirmationId && ['generate_map', 'create_encounter'].includes(step.tool);
+}
+
+/**
+ * The journal for a new message. Steps of messages that never finished come along with it, and so
+ * does what a DM's approval created for the message just before.
+ */
 export function nextDriverTurnJournal(previous: DriverTurnJournal | undefined): DriverTurnJournal {
   const journal = newDriverTurnJournal();
-  if (!previous || previous.finished) return journal;
+  if (!previous) return journal;
+  if (previous.finished) return { ...journal, earlier: previous.steps.filter(isApprovedCreation) };
   return { ...journal, complete: previous.complete, earlier: [...previous.earlier, ...previous.steps] };
 }
 
@@ -302,7 +311,9 @@ export function renderDriverRecoverySection(
   const ownLines = list(own);
   const earlierLines = list(earlier);
   const out: string[] = [];
-  if (earlier.length > 0) {
+  if (earlier.length > 0 && earlier.every(isApprovedCreation)) {
+    out.push('## Approved by the DM before this message', 'You can use the ids of what was made:', ...earlierLines);
+  } else if (earlier.length > 0) {
     out.push(
       '## Your previous turn stopped early',
       'These steps were already taken for messages before this one, oldest first.',

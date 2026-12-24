@@ -617,7 +617,7 @@ function LayoutContent() {
 
   /** Switch-campaign leave: confirm dirty forms, then go to hub with source path. */
   function onSwitchCampaignClick(event: { preventDefault(): void }): void {
-    if (!confirmDiscardUnsavedWork()) {
+    if (!confirmDiscardUnsavedWork(t('common.leaveUnsaved.campaign'))) {
       event.preventDefault();
     }
   }

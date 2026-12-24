@@ -28,6 +28,7 @@ import {
   combatantActionsFromStatblock,
   computeAttackModifier,
   computeSaveDc,
+  creatureSaveModifier,
   CombatantStatblock,
   CombatantTurnState,
   ConditionInstance,
@@ -38,7 +39,6 @@ import {
   isResolvableSpec,
   normalizeStats,
   pickOutcomeBranch,
-  resolveAbilityModifier,
   resolverImplementsSystemMath,
   rollBranchDamage,
   ruleSystemAdapter,
@@ -396,8 +396,8 @@ export class ActionResolverService {
     };
   }
 
-  /** A target's saving-throw modifier for one ability (character: mod + prof; monster: statblock mod). */
-  private targetSaveModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter): number {
+  /** A target's saving-throw modifier for one ability (character: mod + prof; creature: its own statblock, then its compendium entry). */
+  private targetSaveModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter, mode: 'save' | 'check'): number {
     const character = this.linkedCharacter(row);
     if (character) {
       const stats = normalizeStats(fromJsonText<Record<string, number>>(character.stats, {}));
@@ -406,16 +406,13 @@ export class ActionResolverService {
       const profs = fromJsonText<string[]>(character.saveProficiencies, []).map((a) => a.toUpperCase());
       return mod + (profs.includes(ability.toUpperCase()) ? this.proficiencyBonus(adapter, character.level) : 0);
     }
-    const data = this.statblockData(row);
-    if (data) {
-      const mapped = adapter.mapStatblock(data);
-      const scores = mapped.abilityScores;
-      if (scores) {
-        const raw = scores[ability.toLowerCase()] ?? scores[ability.toUpperCase()] ?? scores[ability];
-        if (typeof raw === 'number') return resolveAbilityModifier(adapter, raw, mapped.abilityRepresentation);
-      }
-    }
-    return 0;
+    const abilityScores = this.inlineStatblock(row)?.abilityScores;
+    return creatureSaveModifier(
+      adapter,
+      { data: this.statblockData(row) ?? {}, ...(abilityScores ? { abilityScores, abilityRepresentation: 'score' as const } : {}) },
+      ability,
+      mode,
+    );
   }
 
   /** Parse inline homebrew statblock JSON from a combatant row (issue #425). */
@@ -942,12 +939,16 @@ export class ActionResolverService {
 
     const resolvedTargets: ResolvedTarget[] = [];
     const visibleTargetNames: string[] = [];
+    const visibleSaveTotals: Array<number | null> = [];
     for (const tid of targetIds) {
       const target = this.combatantRowOrThrow(encounterId, tid);
       this.assertTargetAllowed(spec.targets.allow, actor, target, name);
       const visibleName = nameFor(target);
       visibleTargetNames.push(visibleName);
-      resolvedTargets.push(this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, visibleName, req.rollMode));
+      const resolved = this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, visibleName, req.rollMode);
+      resolvedTargets.push(resolved);
+      // Next to the natural roll, a creature's total would tell a player its save bonus.
+      visibleSaveTotals.push(target.kind === 'character' ? resolved.saveTotal : null);
     }
 
     const resolution = this.buildResolution(spec, name, actor, resolvedTargets);
@@ -1019,7 +1020,7 @@ export class ActionResolverService {
             spec,
             name,
             { ...actor, name: nameFor(actor) },
-            resolvedTargets.map((t, i) => ({ ...t, name: visibleTargetNames[i], vsValue: null, dmText: '' })),
+            resolvedTargets.map((t, i) => ({ ...t, name: visibleTargetNames[i], vsValue: null, saveTotal: visibleSaveTotals[i], dmText: '' })),
           ),
           dmSummary: '',
         };
@@ -1126,7 +1127,7 @@ export class ActionResolverService {
     } else if (spec.mode === 'save' || spec.mode === 'check') {
       const { dc } = computeSaveDc(spec.save.dc, adapter, actorStats, prof);
       if (dc === null) throw new BadRequestException(`"${actionName}" has no resolvable DC — resolve manually rather than inventing one.`);
-      const saveMod = this.targetSaveModifier(target, spec.save.ability, adapter as unknown as RuleSystemAdapter);
+      const saveMod = this.targetSaveModifier(target, spec.save.ability, adapter as unknown as RuleSystemAdapter, spec.mode);
       const nat = this.rollD20(roll, rollMode);
       const total = nat + saveMod;
       const { outcome: o, degree } = classifySaveOutcome(adapter, total, nat, dc);
