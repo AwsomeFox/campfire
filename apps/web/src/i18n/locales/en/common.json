@@ -31,7 +31,8 @@
       "title": "Save your changes?",
       "body": "You have unsaved work on this page. Keep editing, discard your changes, or save before leaving.",
       "keep": "Keep editing",
-      "discard": "Discard changes"
+      "discard": "Discard changes",
+      "campaign": "You have unsaved changes. Leave this campaign and discard them?"
     }
   }
 }

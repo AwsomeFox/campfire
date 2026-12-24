@@ -360,6 +360,21 @@ test.describe('a recap draft is kept until it is saved', () => {
     await expect(newBody(page)).toHaveValue('What really happened.');
   });
 
+  test('switching campaigns with typed text asks in Arabic', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('cf.lang', JSON.stringify({ version: 1, mode: 'language', locale: 'ar' }));
+    });
+    await page.goto(`/c/${campaignId}/sessions?action=new-recap`);
+    await newBody(page).fill('Typed but not saved.');
+    const asked = page.waitForEvent('dialog');
+    const click = page.locator('aside a[href="/"]').first().click();
+    const dialog = await asked;
+    expect(dialog.message()).toBe('لديك تغييرات غير محفوظة. هل تريد مغادرة هذه الحملة وتجاهلها؟');
+    await dialog.dismiss();
+    await click;
+    await expect(newBody(page)).toHaveValue('Typed but not saved.');
+  });
+
   test('typed text stays in its own campaign', async ({ page, request }) => {
     await addSession(request, campaignId, 1, 'An earlier night.');
     const second = await call<{ id: number }>(request, 'post', '/campaigns', { name: 'Recap kept, second campaign' });
