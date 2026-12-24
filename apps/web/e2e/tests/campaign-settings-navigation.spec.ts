@@ -208,7 +208,7 @@ test.describe('campaign settings section navigation', () => {
       }, locale);
       const page = await context.newPage();
       const firstCards = [
-        { id: 'status', section: 'campaign' },
+        { id: 'status', section: 'lifecycle' },
         { id: 'rule-system', section: 'gameplay-rules' },
         { id: 'ai-dm', section: 'ai' },
         { id: 'export', section: 'data' },
