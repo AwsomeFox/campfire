@@ -35,13 +35,15 @@ export function buildCampaignNavGroups(
   opts: {
     isDm: boolean;
     canCast: boolean;
+    /** The campaign's AI runs the game (see `aiRunsGame`), so its table gets a link. */
+    aiRunsGame?: boolean;
     inboxCount: number;
     pendingProposals: number;
     trashCount: number;
   },
 ): NavGroup[] {
   const base = `/c/${campaignId}`;
-  const { isDm, canCast, inboxCount, pendingProposals, trashCount } = opts;
+  const { isDm, canCast, aiRunsGame = false, inboxCount, pendingProposals, trashCount } = opts;
 
   const groups: NavGroup[] = [
     {
@@ -52,6 +54,7 @@ export function buildCampaignNavGroups(
         { key: 'party', label: t('nav.party'), to: `${base}/party` },
         { key: 'inventory', label: t('nav.inventory'), to: `${base}/inventory` },
         { key: 'encounters', label: t('nav.encounters'), to: `${base}/encounters` },
+        ...(aiRunsGame ? [{ key: 'ai-table', label: t('nav.aiTable'), to: `${base}/table` }] : []),
         ...(canCast ? [{ key: 'screen', label: t('nav.playerDisplay'), to: `${base}/screen?from=${base}/encounters` }] : []),
         { key: 'notes', label: t('nav.myNotes'), to: `${base}/notes` },
       ],

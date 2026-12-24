@@ -458,6 +458,30 @@ export class NotificationsService implements OnApplicationBootstrap {
   }
 
   /**
+   * Tell server admins that a moderation report waits for them. Admins are not campaign
+   * members, so the campaign only says where the report came from. The caller picks the
+   * recipients (never the person the report is about). No actor is stored: the reporter's
+   * name must not travel, and a block between two people must not hide the report.
+   */
+  async notifyReportEscalated(campaignId: number, reportId: number, adminUserIds: number[]): Promise<void> {
+    try {
+      await this.dispatch(
+        adminUserIds,
+        campaignId,
+        {
+          type: 'report_escalated',
+          title: 'A report is waiting for a server administrator',
+          body: "The campaign's own DMs can't handle it. Open Reports in Server admin to review it.",
+          entityId: reportId,
+        },
+        null,
+      );
+    } catch (err) {
+      this.logger.warn(`notifyReportEscalated failed for report ${reportId}: ${String(err)}`);
+    }
+  }
+
+  /**
    * Apply per-recipient preference + quiet-hours gating, then write immediate
    * rows and enqueue deferred (digest / quiet-hours) rows in batches. Efficient:
    * at most two preference lookups regardless of recipient count (no N+1), and

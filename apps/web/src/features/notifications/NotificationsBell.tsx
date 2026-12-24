@@ -229,6 +229,7 @@ function typeIcon(type: Notification['type']): string {
     case 'inbox_submitted':
       return 'envelope';
     case 'proposal_resolved':
+    case 'report_escalated':
       return 'scales';
     case 'ai_dm_alert':
       return 'robot-golem';

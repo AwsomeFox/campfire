@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Character, Combatant, EncounterWithCombatants, DriverLastUndoableCommit } from '@campfire/schema';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { useAuth } from '../../app/auth';
-import { queryKeys, useAiDmSession, invalidateAiDm } from '../../lib/query';
+import { queryKeys, useAiDmSession, useTableSafety, invalidateAiDm, invalidateTableSafety } from '../../lib/query';
 import { aiDmPauseRequest } from './aiDmPause';
 import { newClientRef, saveTranscript, speakerPrefix } from './transcript';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
@@ -95,6 +95,9 @@ export function EncounterAiDriverPanel({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pauseError, setPauseError] = useState<string | null>(null);
   const [pauseBusy, setPauseBusy] = useState(false);
+  // While the whole table is paused the server refuses to resume the AI alone.
+  const tableHeld = useTableSafety(isDm ? campaignId : undefined).data?.active === true;
+  useEffect(() => setPauseError(null), [tableHeld]);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
@@ -363,6 +366,8 @@ export function EncounterAiDriverPanel({
       if (composerOwnerRef.current === owner) invalidateAiDm(queryClient, campaignId);
     } catch {
       if (composerOwnerRef.current === owner) setPauseError(t('table.pauseFailed'));
+      // It may have been refused because someone has just paused the whole table.
+      invalidateTableSafety(queryClient, campaignId);
     } finally {
       if (composerOwnerRef.current === owner) setPauseBusy(false);
     }
@@ -640,12 +645,22 @@ export function EncounterAiDriverPanel({
               )}
             </p>
             {isDm && (
-              <Btn density="xs" ghost className="" onClick={onTogglePause} disabled={pauseBusy}>
+              <Btn
+                density="xs"
+                ghost
+                className=""
+                onClick={onTogglePause}
+                disabled={pauseBusy || (tableHeld && paused)}
+                aria-describedby={tableHeld && paused ? 'encounter-ai-held' : undefined}
+              >
                 {paused ? t('table.resume') : t('table.pause')}
               </Btn>
             )}
           </div>
           {pauseError && <p className="text-xs text-rose-400 m-0">{pauseError}</p>}
+          {isDm && tableHeld && paused && (
+            <p id="encounter-ai-held" className="text-xs text-secondary m-0">{t('table.resumeHeld')}</p>
+          )}
           {phase !== 'active' && (
             <p className="text-xs text-secondary m-0" data-testid="encounter-ai-phase-note">
               {t(`table.phaseNote.${phase}`)}

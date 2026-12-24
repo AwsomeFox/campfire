@@ -28,7 +28,7 @@
       "vote": "Call a vote",
       "rules_lookup": "Rules lookup",
       "request_takeover": "Request takeover",
-      "pause": "Pause"
+      "pause": "Pause AI"
     },
 
     "nudgeHintPlaceholder": "Optional hint to steer the DM (leave blank for a plain retry)…",
@@ -56,6 +56,7 @@
     "voteCastYes": "Vote yes",
     "voteCastNo": "Vote no",
 
+    "stuckCarryOn": "Or send a message to carry on.",
     "takeoverRequested": "{{name}} asked for a human to take the DM seat.",
     "grantTakeover": "Grant human takeover",
     "grantNotePlaceholder": "Optional note recorded with the grant…",

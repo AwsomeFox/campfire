@@ -21,10 +21,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, API, translateApiError } from '../../lib/api';
+import { api, API } from '../../lib/api';
 import { queryKeys } from '../../lib/query';
-import { Btn, TextArea } from '../../components/ui';
+import { Btn } from '../../components/ui';
+import { NoteAction } from './NoteAction';
 import { GameIcon } from '../../components/GameIcon';
+import { useDisclosure } from '../../components/useDisclosure';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 /** One validated source reference as the server returns it. */
@@ -68,16 +70,15 @@ const VISIBLE_CLAIMS = 5;
 interface GroundingPanelProps {
   campaignId: number;
   isDm: boolean;
+  /** Start as one line (the count) that opens on request, where the story needs the room. */
+  collapsible?: boolean;
 }
 
-export function GroundingPanel({ campaignId, isDm }: GroundingPanelProps) {
+export function GroundingPanel({ campaignId, isDm, collapsible = false }: GroundingPanelProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState<number | null>(null);
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { open, buttonProps, regionProps } = useDisclosure({ focusManagement: false });
 
   const claimsQuery = useQuery({
     queryKey: queryKeys.aiDmGrounding(campaignId),
@@ -89,49 +90,22 @@ export function GroundingPanel({ campaignId, isDm }: GroundingPanelProps) {
   // at. Corrected claims stay listed so the table can see the ruling that superseded them.
   const needsAttention = claims.filter((c) => c.status !== 'supported');
   if (needsAttention.length === 0) return null;
-  const shown = expanded ? needsAttention : needsAttention.slice(0, VISIBLE_CLAIMS);
   const unverifiedCount = needsAttention.filter((c) => c.status === 'unsupported').length;
 
-  async function submitCorrection(claimId: number) {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.post(`${API}/campaigns/${campaignId}/ai-dm/grounding/correct`, {
-        claimId,
-        correction: draft.trim(),
-      });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.aiDmGrounding(campaignId) });
-      setEditing(null);
-      setDraft('');
-    } catch (err) {
-      setError(translateApiError(err, t));
-    } finally {
-      setBusy(false);
-    }
+  async function submitCorrection(claimId: number, correction: string) {
+    await api.post(`${API}/campaigns/${campaignId}/ai-dm/grounding/correct`, { claimId, correction });
+    await queryClient.invalidateQueries({ queryKey: queryKeys.aiDmGrounding(campaignId) });
   }
 
-  return (
-    <div
-      className="cf-inset p-4 flex flex-col gap-3"
-      style={{ borderColor: 'var(--color-amber, #f59e0b)', background: 'color-mix(in srgb, var(--color-amber, #f59e0b) 7%, transparent)' }}
-      role="region"
-      aria-label={t('table.grounding.title')}
-    >
-      <div className="flex items-start gap-2">
-        <span className="flex text-lg"><GameIcon slug="magnifying-glass" size={UI_ICON_SIZE.md} /></span>
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-[var(--color-text)]">
-            {unverifiedCount > 0
-              ? t('table.grounding.titleUnverified', { count: unverifiedCount })
-              : t('table.grounding.title')}
-          </p>
-          <p className="text-xs text-[var(--color-neutral-400)] mt-0.5">{t('table.grounding.hint')}</p>
-        </div>
-      </div>
-
+  const title = unverifiedCount > 0
+    ? t('table.grounding.titleUnverified', { count: unverifiedCount })
+    : t('table.grounding.title');
+  const claimList = (
+    <>
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
-        {shown.map((claim) => (
-          <li key={claim.id} className="cf-inset p-3 flex flex-col gap-2">
+        {/* Older ones stay mounted: a new claim must not close a correction being typed. */}
+        {needsAttention.map((claim, i) => (
+          <li key={claim.id} className="cf-inset p-3 flex flex-col gap-2" hidden={!expanded && i >= VISIBLE_CLAIMS}>
             <div className="flex items-center gap-2 flex-wrap">
               <span
                 className="text-[11px] uppercase tracking-wide px-1.5 py-0.5 rounded"
@@ -196,31 +170,15 @@ export function GroundingPanel({ campaignId, isDm }: GroundingPanelProps) {
             )}
 
             {isDm && claim.status !== 'corrected' && (
-              editing === claim.id ? (
-                <div className="flex flex-col gap-2">
-                  <TextArea
-                    rows={2}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder={t('table.grounding.correctPlaceholder')}
-                    aria-label={t('table.grounding.correctPlaceholder')}
-                  />
-                  <div className="flex gap-2">
-                    <Btn onClick={() => void submitCorrection(claim.id)} disabled={busy || draft.trim() === ''}>
-                      {t('table.grounding.correctSubmit')}
-                    </Btn>
-                    <Btn onClick={() => { setEditing(null); setDraft(''); }} disabled={busy}>
-                      {t('table.grounding.cancel')}
-                    </Btn>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <Btn onClick={() => { setEditing(claim.id); setDraft(''); setError(null); }}>
-                    {t('table.grounding.correct')}
-                  </Btn>
-                </div>
-              )
+              <div>
+                <NoteAction
+                  label={t('table.grounding.correct')}
+                  placeholder={t('table.grounding.correctPlaceholder')}
+                  submitLabel={t('table.grounding.correctSubmit')}
+                  required
+                  onSubmit={(correction) => submitCorrection(claim.id, correction)}
+                />
+              </div>
             )}
           </li>
         ))}
@@ -235,8 +193,46 @@ export function GroundingPanel({ campaignId, isDm }: GroundingPanelProps) {
           </Btn>
         </div>
       )}
+    </>
+  );
 
-      {error && <p className="text-xs" style={{ color: 'var(--color-danger)' }} role="alert">{error}</p>}
+  return (
+    <div
+      className={`cf-inset flex flex-col gap-3 ${collapsible ? 'p-2' : 'p-4'}`}
+      style={{ borderColor: 'var(--color-amber, #f59e0b)', background: 'color-mix(in srgb, var(--color-amber, #f59e0b) 7%, transparent)' }}
+      role="region"
+      aria-label={t('table.grounding.title')}
+    >
+      {collapsible ? (
+        <>
+          <button
+            type="button"
+            {...buttonProps}
+            className="cf-target-24 flex items-center gap-2 w-full text-start text-sm font-semibold text-[var(--color-text)]"
+          >
+            <GameIcon slug="magnifying-glass" size={UI_ICON_SIZE.sm} />
+            <span className="flex-1 min-w-0">{title}</span>
+            <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+          </button>
+          {open && (
+            <div {...regionProps} className="flex flex-col gap-3">
+              <p className="text-xs text-[var(--color-neutral-400)] m-0">{t('table.grounding.hint')}</p>
+              {claimList}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="flex items-start gap-2">
+            <span className="flex text-lg"><GameIcon slug="magnifying-glass" size={UI_ICON_SIZE.md} /></span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[var(--color-text)]">{title}</p>
+              <p className="text-xs text-[var(--color-neutral-400)] mt-0.5">{t('table.grounding.hint')}</p>
+            </div>
+          </div>
+          {claimList}
+        </>
+      )}
     </div>
   );
 }
