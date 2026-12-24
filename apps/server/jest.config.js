@@ -18,6 +18,9 @@ module.exports = {
   moduleNameMapper: {
     '^@campfire/schema$': '<rootDir>/../../packages/schema/src/index.ts',
   },
+  // A test server without an address listens on 127.0.0.1 only, so a request can
+  // never reach another program that has the same port there (issue #2295).
+  setupFiles: ['<rootDir>/test/listen-on-loopback.cjs'],
   testTimeout: 30000,
   // `scripts/with-test-lock.sh` lowers this for local runs, where several agent
   // sessions share one machine and 50% of the cores each is not 50% of the
