@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql, 
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockFromRuleEntry, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
+import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
   // Issue #1921 — limited-use/recharge action pools: the recharge-condition parser used by
   // the turn tick, the same pure math the resolver uses so this service can never decide a
   // pool recharges differently than an apply/reject message described it.
@@ -312,6 +312,21 @@ function parseCombatantStatblock(text: string | null): CombatantStatblock | null
   if (text == null) return null;
   const parsed = CombatantStatblock.safeParse(fromJsonText(text, null));
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Apply the statblock fields a caller sent (issues #2241, #2276). Fields left out keep their value:
+ * the creature's own, else its compendium entry's.
+ */
+function patchCombatantStatblock(
+  own: CombatantStatblock | null,
+  compendium: () => CombatantStatblock | null,
+  patch: CombatantStatblockPatch,
+): CombatantStatblock {
+  const base = own ?? compendium() ?? CombatantStatblock.parse({});
+  // An edit must not turn filled-in 10s into scores somebody chose.
+  const entryScores = own && hasOnlyDefaultAbilityScores(own.abilityScores) ? compendium()?.abilityScores : undefined;
+  return applyCombatantStatblockPatch(base, patch, entryScores);
 }
 
 function parseInitiativeBreakdown(text: string | null): CombatantInitiativeBreakdown | null {
@@ -4603,6 +4618,7 @@ export class EncountersService {
    *    falling back to whatever the caller explicitly provided
    *  - libraryMonsterId -> hp only, from the saved statblock's template HP
    *    (CombatantStatblock.hp), when that entry has one stored (issue #2080)
+   *  - a statblock.hp sent along counts before the linked or duplicated value (issue #2276)
    *  - otherwise the caller must provide name + hpMax directly
    * Throws 400 if, after resolution, we still don't have a name or an hpMax.
    */
@@ -4666,7 +4682,6 @@ export class EncountersService {
     let duplicateRuleEntryId: number | undefined;
     let duplicateStatblockJson: string | null = null;
     let replacesSourceRuleEntry = false;
-    let entryAbilityScores: Record<string, number> | undefined;
 
     if (input.duplicateOfCombatantId !== undefined) {
       const [source] = await this.db
@@ -4685,7 +4700,7 @@ export class EncountersService {
       }
       name ??= source.name;
       replacesSourceRuleEntry = input.ruleEntryId !== undefined && input.ruleEntryId !== source.ruleEntryId;
-      if (!replacesSourceRuleEntry) hpMax ??= source.hpMax ?? undefined;
+      if (!replacesSourceRuleEntry) hpMax ??= input.statblock?.hp ?? source.hpMax ?? undefined;
       if (input.initMod === undefined) {
         initMod = source.initMod;
       }
@@ -4829,15 +4844,11 @@ export class EncountersService {
       ruleEntryId = entry.id;
       name = name ?? entry.name;
       const data = fromJsonText<Record<string, unknown>>(entry.dataJson, {});
-      if (input.statblock) {
-        const { abilityScores } = statblockFromRuleEntry(data, adapter).statblock;
-        if (Object.keys(abilityScores).length > 0) entryAbilityScores = abilityScores;
-      }
       // HP + initiative come from the RuleSystemAdapter's statblock mapping (issue #70) —
       // 5e reads dataJson.hitPoints and derives init from abilityScores.dexterity — rather
       // than inlining those field names here, so a non-5e monster statblock maps its own way.
       if (hpMax === undefined) {
-        const hp = adapter.monsterHitPoints(data);
+        const hp = input.statblock?.hp ?? adapter.monsterHitPoints(data);
         hpMax = hp ?? 0;
       }
       const mapped = adapter.mapStatblock(data) as StarfinderStatblockData;
@@ -4893,8 +4904,8 @@ export class EncountersService {
     let libraryMonster: CampaignLibraryMonster | null = null;
     if (input.libraryMonsterId !== undefined) {
       libraryMonster = await this.campaignLibrary.getOrThrow(input.libraryMonsterId, encounterRow.campaignId);
-      if (hpMax === undefined && libraryMonster.statblock.hp != null) {
-        hpMax = libraryMonster.statblock.hp;
+      if (hpMax === undefined) {
+        hpMax = input.statblock?.hp ?? libraryMonster.statblock.hp ?? undefined;
       }
     }
 
@@ -4910,12 +4921,13 @@ export class EncountersService {
     if (hpCurrent === undefined) hpCurrent = hpMax;
 
     // Issue #425: inline homebrew statblock or campaign-library snapshot.
-    if (input.libraryMonsterId !== undefined) {
-      const lib = libraryMonster ?? (await this.campaignLibrary.getOrThrow(input.libraryMonsterId, encounterRow.campaignId));
-      statblockJson = toJsonText(lib.statblock);
-    } else if (input.statblock !== undefined) {
-      const abilityScores = input.statblock.abilityScores ?? entryAbilityScores;
-      statblockJson = toJsonText(CombatantStatblock.parse({ ...input.statblock, abilityScores }));
+    if (input.statblock !== undefined) {
+      // Issue #2276: the caller's fields go on top of the creature it starts from.
+      const own = libraryMonster?.statblock ?? (input.ruleEntryId === undefined ? parseCombatantStatblock(duplicateStatblockJson) : null);
+      const entry = this.actionResolver?.compendiumStatblock({ encounterId, ruleEntryId }, encounterRow.campaignId) ?? null;
+      statblockJson = toJsonText(own || entry ? patchCombatantStatblock(own, () => entry, input.statblock) : CombatantStatblock.parse(input.statblock));
+    } else if (libraryMonster) {
+      statblockJson = toJsonText(libraryMonster.statblock);
     } else if (duplicateStatblockJson !== null && input.ruleEntryId === undefined) {
       statblockJson = duplicateStatblockJson;
     } else if (
@@ -6003,11 +6015,7 @@ export class EncountersService {
             }
             writeSet.statblockJson = null;
           } else {
-            const own = parseCombatantStatblock(fresh.statblockJson);
-            const base = own ?? compendium() ?? CombatantStatblock.parse({});
-            // An edit must not turn filled-in 10s into scores somebody chose.
-            const entryScores = own && hasOnlyDefaultAbilityScores(own.abilityScores) ? compendium()?.abilityScores : undefined;
-            writeSet.statblockJson = toJsonText(applyCombatantStatblockPatch(base, patch.statblock, entryScores));
+            writeSet.statblockJson = toJsonText(patchCombatantStatblock(parseCombatantStatblock(fresh.statblockJson), compendium, patch.statblock));
           }
         }
         if (patch.eac !== undefined && isDm) writeSet.eac = patch.eac;

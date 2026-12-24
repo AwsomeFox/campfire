@@ -204,6 +204,88 @@ describe('editing part of a combatant statblock (issue #2241)', () => {
     });
   });
 
+  const addRest = async (body: object): Promise<Result> => {
+    const res = await dm.post(`/api/v1/encounters/${encounterId}/combatants`).send({ kind: 'monster', ...body });
+    return { status: res.status === 201 ? 200 : res.status, body: res.body };
+  };
+  const addMcp = async (body: object): Promise<Result> => {
+    const res = await client.callTool({ name: 'add_combatant', arguments: { encounterId, kind: 'monster', ...body } });
+    return { status: res.isError ? 400 : 200, body: JSON.parse((res.content as Array<{ text: string }>)[0].text) };
+  };
+  describe.each([
+    ['REST', addRest],
+    ['MCP', addMcp],
+  ])('adding with part of a statblock over %s (issue #2276)', (surface, create) => {
+    const created = async (body: object): Promise<Combatant> => {
+      const res = await create(body);
+      expect(res).toMatchObject({ status: 200 });
+      return res.body as unknown as Combatant;
+    };
+
+    it('gives the same creature as adding the entry and editing it afterwards', async () => {
+      const plain = await created({ ruleEntryId: dragonEntry });
+      const entryActions = await actions(plain.id);
+      expect(entryActions.length).toBeGreaterThan(3);
+      for (const statblockPatch of [{ ac: 5 }, { abilityScores: { DEX: 20 } }, { notes: 'mine' }, {}]) {
+        const edited = await created({ ruleEntryId: dragonEntry });
+        await viaRest(edited.id, { statblock: statblockPatch });
+        const partial = await created({ ruleEntryId: dragonEntry, statblock: statblockPatch });
+        expect(partial.statblock).toEqual(await statblock(edited.id));
+        expect(partial).toMatchObject({ hpMax: 195, hpCurrent: 195, name: 'Adult Black Dragon', initMod: plain.initMod });
+        expect(await actions(partial.id)).toEqual(entryActions);
+        expect(await checks(partial.id)).toEqual(await checks(edited.id));
+      }
+    });
+
+    it('keeps an empty list of actions empty, and takes the rest from the entry', async () => {
+      const quiet = await created({ ruleEntryId: dragonEntry, statblock: { actions: [] } });
+      expect(quiet.statblock).toMatchObject({ actions: [], ac: 19, hp: 195, abilityScores: { STR: 23 } });
+      expect(await actions(quiet.id)).toEqual([]);
+    });
+
+    it('gives every copy the actions, and uses hit points that were sent', async () => {
+      const name = `Pack ${surface}`;
+      await created({ ruleEntryId: dragonEntry, name, count: 3, statblock: { hp: 60 } });
+      const all = (await dm.get(`/api/v1/encounters/${encounterId}`)).body.combatants as Combatant[];
+      const copies = all.filter((c) => c.name.startsWith(name));
+      expect(copies.map((c) => c.hpMax)).toEqual([60, 60, 60]);
+      for (const copy of copies) expect((await actions(copy.id)).map((a) => a.name)).toContain('Rend');
+      expect(await created({ ruleEntryId: dragonEntry, hpMax: 70, statblock: { hp: 60 } })).toMatchObject({ hpMax: 70 });
+    });
+
+    it('keeps what a library monster has, with its credit', async () => {
+      const saved = await dm
+        .post(`/api/v1/campaigns/${(await dm.get(`/api/v1/encounters/${encounterId}`)).body.campaignId}/library/monsters`)
+        .send({ name: 'Library Dragon', sourceRuleEntryId: dragonEntry });
+      expect(saved.status).toBe(201);
+      const base = saved.body.statblock as CombatantStatblock;
+      expect(base.provenance?.source).toBe('Open5e');
+      const from = { name: 'Library Dragon', libraryMonsterId: saved.body.id };
+      expect(await created(from)).toMatchObject({ statblock: base, hpMax: 195 });
+      expect(await created({ ...from, statblock: { ac: 5 } })).toMatchObject({ statblock: { ...base, ac: 5 }, hpMax: 195 });
+      expect(await created({ ...from, statblock: { hp: 60, actions: [] } })).toMatchObject({ statblock: { ...base, hp: 60, actions: [] }, hpMax: 60 });
+    });
+
+    it('starts a duplicate from the creature it copies', async () => {
+      const source = await created({ ruleEntryId: dragonEntry, statblock: { ac: 5, notes: 'mine' } });
+      const copy = await created({ duplicateOfCombatantId: source.id, name: 'Copy', statblock: { ac: 7 } });
+      expect(copy.statblock).toEqual({ ...source.statblock, ac: 7 });
+      expect(copy.hpMax).toBe(195);
+      expect(await created({ duplicateOfCombatantId: source.id, name: 'Weak copy', statblock: { hp: 30 } })).toMatchObject({ hpMax: 30, hpCurrent: 30 });
+    });
+
+    it('leaves a hand-made creature and a complete statblock as they are', async () => {
+      const own = await created({ name: 'Own', hpMax: 9, statblock: { ac: 13, abilityScores: { DEX: 18 } } });
+      const rest = { hp: null, actions: [], resources: {}, spellSlots: {}, traits: [], notes: '' };
+      expect(own.statblock).toEqual({ ...rest, ac: 13, abilityScores: { DEX: 18 } });
+      const scores = { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 };
+      expect((await created({ name: 'Own', hpMax: 9, statblock: { ac: 13 } })).statblock).toEqual({ ...rest, ac: 13, abilityScores: scores });
+      expect((await create({ name: 'Own', statblock: { hp: 9 } })).status).toBe(400);
+      const full = { ...rest, ac: 12, abilityScores: { STR: 9 } };
+      expect((await created({ ruleEntryId: dragonEntry, statblock: full })).statblock).toEqual(full);
+    });
+  });
+
   it('keeps ability modifiers right in a system that publishes modifiers', async () => {
     const entry = await addEntry({
       name: 'Ogre Warrior',
