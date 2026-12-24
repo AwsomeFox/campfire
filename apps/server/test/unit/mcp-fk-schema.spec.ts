@@ -1,7 +1,7 @@
-import { flattenNullableNumericFks } from '../../src/modules/mcp/mcp-tools';
+import { flattenNullableNumericFks, publishNullableAsSingleType } from '../../src/modules/mcp/mcp-tools';
 
-// Issue #371: nullable numeric FK fields must serialize with a concrete top-level
-// numeric `type`, not an untyped `anyOf` union that MCP clients can't read.
+// Issue #371: nullable numeric FK fields offered to the in-app AI carry a top-level
+// numeric `type`, not an untyped `anyOf` union.
 describe('flattenNullableNumericFks (#371)', () => {
   it('flattens anyOf:[<integer>, null] into a top-level type:["integer","null"], keeping constraints & metadata', () => {
     const input = {
@@ -56,5 +56,59 @@ describe('flattenNullableNumericFks (#371)', () => {
       },
     }) as { properties: { nested: { properties: { parentId: { type?: unknown } } } } };
     expect(out.properties.nested.properties.parentId.type).toEqual(['integer', 'null']);
+  });
+});
+
+// Issue #2211: MCP clients get ONE plain type per field; null is announced beside it.
+describe('publishNullableAsSingleType (#2211)', () => {
+  it('turns a type list with null into the one type, keeping limits and dropping a null default', () => {
+    expect(publishNullableAsSingleType({ type: ['integer', 'null'], minimum: 0, default: null })).toEqual({
+      type: 'integer',
+      minimum: 0,
+      nullable: true,
+      description: 'null means no value',
+    });
+  });
+
+  it('merges a null variant in either order, for numbers, text and objects', () => {
+    for (const variant of [
+      { type: 'integer', exclusiveMinimum: 0 },
+      { type: 'string', maxLength: 500 },
+      { type: 'object', properties: { x: { type: 'number' } } },
+    ]) {
+      const expected = { ...variant, nullable: true, description: 'null means no value' };
+      expect(publishNullableAsSingleType({ anyOf: [variant, { type: 'null' }] })).toEqual(expected);
+      expect(publishNullableAsSingleType({ anyOf: [{ type: 'null' }, variant] })).toEqual(expected);
+    }
+  });
+
+  it('keeps a real default and a description that already explains null', () => {
+    const node = { type: ['integer', 'null'], default: 10, description: 'Armor class; null clears it' };
+    expect(publishNullableAsSingleType(node)).toEqual({ ...node, type: 'integer', nullable: true });
+    expect(publishNullableAsSingleType({ type: ['string', 'null'], description: 'Label' })).toMatchObject({
+      description: 'Label (null means no value)',
+    });
+  });
+
+  it('adds the shared type to a union of objects and keeps its variants', () => {
+    const anyOf = [{ type: 'object', required: ['a'] }, { type: 'object', required: ['b'] }];
+    expect(publishNullableAsSingleType({ anyOf })).toEqual({ type: 'object', anyOf });
+    expect(publishNullableAsSingleType({ anyOf: [...anyOf, { type: 'null' }] })).toMatchObject({
+      type: 'object',
+      anyOf,
+      nullable: true,
+    });
+  });
+
+  it('leaves everything else alone, including mixed unions, conditions and data', () => {
+    for (const node of [
+      { type: 'integer', exclusiveMinimum: 0, description: 'Campaign id' },
+      { anyOf: [{ type: 'string', const: 'top' }, { type: 'integer' }] },
+      { anyOf: [{ anyOf: [{ type: 'string' }, { type: 'integer' }] }, { type: 'null' }], default: null },
+      { anyOf: [{ required: ['x'] }, { required: ['y'] }] },
+      { type: 'object', default: { type: ['integer', 'null'] } },
+    ]) {
+      expect(publishNullableAsSingleType(node)).toEqual(node);
+    }
   });
 });
