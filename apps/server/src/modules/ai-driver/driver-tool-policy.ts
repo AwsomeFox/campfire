@@ -1,5 +1,6 @@
 import type { DriverSessionProfile, DriverToolPolicyClass } from '@campfire/schema';
 import type { DriverTool } from '../mcp/mcp-tools';
+import type { ActionResultTurn } from '../encounters/action-resolver.service';
 
 // #1495 — DriverSessionProfile / DriverToolPolicyClass are defined in @campfire/schema (not
 // here) because the web tool-confirmation queue also needs them: AGENTS.md requires shared
@@ -72,6 +73,10 @@ export interface AiDmPendingToolConfirmation {
    * owner even when an earlier confirmation performed the false-to-true transition.
    */
   retainedActionChain?: { encounterId: number; chainId: string };
+  /** The stored result an approval applies, in words, for the DM (#2275). */
+  summary?: string;
+  /** Internal: where that result is stored, and the moment of the fight it was rolled in. */
+  storedResult?: { encounterId: number; chainId: string; rolledIn: ActionResultTurn };
   /**
    * Internal marker of which aftermath window identity (encounterId + endedAt) this confirmation
    * was queued against (#1781 / #1495).
@@ -127,6 +132,7 @@ export const MAX_PENDING_TOOL_CONFIRMATIONS = 20;
  *
  * Every other change waits, including a tool nobody thought of here. Rolls that also write their
  * result (initiative, death saves, an answered check request) are changes and do not belong here.
+ * `resolve_action` is not here either: the driver rolls it first and lets the result wait (#2275).
  */
 export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
   'roll_dice',

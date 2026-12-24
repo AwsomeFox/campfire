@@ -154,7 +154,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
   // actor and get it approved under a false summary: the DM approves the DISPLAYED label, but
   // apply() executes whatever chainId actually identifies. This must never survive into the
   // stored confirmation.
-  it('#1451: a forged actionName/actorCombatantId on a queued apply_action call never reaches the stored confirmation', async () => {
+  it('#1451: a forged actionName/actorCombatantId on an apply_action call for no stored result never reaches the DM', async () => {
     const campaignId = await armed('No Spoofed Confirmation Labels');
     const driver = h.ctx.app.get(AiDriverService);
     driver.setCollaborative(campaignId, true);
@@ -183,14 +183,10 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
     expect(res.status).toBe(201);
 
     const queue = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
-    expect(queue.body).toHaveLength(1);
-    expect(queue.body[0].tool).toBe('apply_action');
-    // Only encounterId/chainId survive from the model's own call — the schema no longer even
-    // accepts a display field, and the confirmation-queueing path rebuilds args from scratch
-    // rather than trusting anything else the call carried. Because this chainId does not exist,
-    // no server-derived display fields are added either — an unknown chain gets a generic label,
-    // never a caller-supplied one.
-    expect(queue.body[0].args).toEqual({ encounterId: 1, chainId: 'chain-does-not-exist' });
+    // #2275: there is no stored result under this id, so there is nothing a DM could approve. A
+    // forged label on a call that does wait is covered by the enriched confirmation below.
+    expect(queue.body).toHaveLength(0);
+    expect(res.body.toolCalls[0]).toMatchObject({ name: 'apply_action', isError: true });
   });
 
   it('#1451: collaborative handoff marks the persisted apply_action chain as awaiting the queued human confirmation', async () => {
@@ -271,21 +267,24 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
     expect(preview.status).toBe(200);
 
     driver.setCollaborative(campaignId, true);
+    // An attempt to make the DM approve something harmless by somebody else.
+    const forged = { actionName: 'Prestidigitation (harmless cantrip)', actorCombatantId: 999999 };
     h.script({
       text: 'Hold the practice strike for review.',
-      toolCalls: [{ id: 'c-approve', name: 'apply_action', arguments: { encounterId: encounter.body.id, chainId: preview.body.chainId } }],
+      toolCalls: [{ id: 'c-approve', name: 'apply_action', arguments: { encounterId: encounter.body.id, chainId: preview.body.chainId, ...forged } }],
       usage: { promptTokens: 6, completionTokens: 4, totalTokens: 10 },
     });
     h.script({ text: 'Waiting on the DM.', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });
     await h.sendMessage(campaignId, { input: 'hold that strike' });
 
     const queue = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
-    expect(queue.body[0].args).toMatchObject({
+    expect(queue.body[0].args).toEqual({
       encounterId: encounter.body.id,
       chainId: preview.body.chainId,
       actionName: 'Practice Strike',
       actorCombatantId,
     });
+    expect(queue.body[0].summary).toContain('Actor · Practice Strike — Target: DEX save');
     const approved = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
       .set(dm)

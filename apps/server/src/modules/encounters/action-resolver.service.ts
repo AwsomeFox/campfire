@@ -112,6 +112,13 @@ type ResolvedActionEconomyCost = {
 
 type SyncDb = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 
+/** The moment of a fight in which a result was rolled (#2275). */
+export type ActionResultTurn = Pick<typeof encounters.$inferSelect, 'status' | 'round' | 'turnPhase' | 'currentCombatantId'>;
+
+function turnOf({ status, round, turnPhase, currentCombatantId }: ActionResultTurn): ActionResultTurn {
+  return { status, round, turnPhase, currentCombatantId };
+}
+
 /** A sheet action has no durable id. Store a canonical content fingerprint with a pending
  * resolution so apply() can reject a same-named replacement after an edit or reorder. */
 function actionFingerprint(action: unknown): string {
@@ -974,7 +981,8 @@ export class ActionResolverService {
     // initially automatic preview into that same kind of pending human decision; the driver marks
     // that persisted chain with `retainPendingChainForConfirmation()` when it queues the approval.
     const chainId = this.mintChainId();
-    this.persistPendingResolution(encounter, actor, chainId, resolution, actionIndex, selectedActionFingerprint, !canApply, encounter.round, encounter.turnVersion);
+    const stored = req.spec ? { ...resolution, inlineSpec: spec } : resolution;
+    this.persistPendingResolution(encounter, actor, chainId, stored, actionIndex, selectedActionFingerprint, !canApply, encounter.round, encounter.turnVersion);
 
     let applied = false;
     let undoToken: ActionUndoToken | null = null;
@@ -1525,13 +1533,14 @@ export class ActionResolverService {
    * receives later carries nothing but the chain id, so a client cannot smuggle a different
    * `totalDamage`, an injected condition, or an unresolved effect payload into the apply step.
    * Not keyed on `targetsAllow` (unlike `action_apply_chains`): `apply()` re-validates targeting
-   * against the CURRENT spec, never a resolve-time snapshot — see `apply()`'s doc comment.
+   * against the CURRENT spec, never a resolve-time snapshot — see `apply()`'s doc comment. The
+   * exception is an inline spec (#2275): it is on no sheet, so `apply()` can only check this copy.
    */
   private persistPendingResolution(
     encounter: typeof encounters.$inferSelect,
     actor: typeof combatants.$inferSelect,
     chainId: string,
-    resolution: ActionResolution,
+    resolution: ActionResolution & { inlineSpec?: ActionSpec },
     actionIndex: number | null,
     actionFingerprint: string | null,
     awaitingConfirmation: boolean,
@@ -1706,6 +1715,122 @@ export class ActionResolverService {
     };
   }
 
+  /**
+   * What a DM has to know about a stored result before approving it (#2275). The summary names the
+   * creatures as they were read for the roll, so it is for DMs only. Null when nothing is stored
+   * under this id (never rolled, expired, or already applied). `problem` is set when there is no
+   * point in asking: the turn it was rolled in has passed, or its actor has no such action left,
+   * also counting the results in `alreadyWaiting`.
+   */
+  reviewPendingResolution(
+    encounterId: number,
+    chainId: string,
+    alreadyWaiting: string[],
+  ): { summary: string; turn: ActionResultTurn; problem: 'turn_passed' | 'no_action_left' | null } | null {
+    const pending = this.pendingResolution(encounterId, chainId);
+    if (!pending) return null;
+    const encounter = this.encounterRowOrThrow(encounterId);
+    const { resolution } = pending;
+    const turnPassed = pending.turnVersion !== encounter.turnVersion;
+    const notes = [
+      ...resolution.targets.flatMap((t) =>
+        t.effects.filter((e) => e.ongoingDamage > 0).map((e) => `${t.name}: ${e.ongoingDamage} ongoing damage`),
+      ),
+      ...(resolution.spellLevelSpent > 0 ? [`uses a level ${resolution.spellLevelSpent} spell slot`] : []),
+      ...(resolution.startsConcentration ? ['starts concentration'] : []),
+    ];
+    return {
+      summary: [resolution.dmSummary.replace(/ —$/, ''), ...notes].join('; '),
+      turn: turnOf(encounter),
+      problem: turnPassed ? 'turn_passed' : this.hasActionLeft(encounter, resolution, alreadyWaiting.filter((id) => id !== chainId)) ? null : 'no_action_left',
+    };
+  }
+
+  /**
+   * Whether the actor can still pay for a stored result as well as for `others`. `apply()` makes the
+   * binding check. What the actor used before does not count while somebody else has the turn,
+   * because its own turn starts with new actions.
+   */
+  private hasActionLeft(encounter: typeof encounters.$inferSelect, resolution: ActionResolution, others: string[]): boolean {
+    const { actorCombatantId, costSlot, costCount } = resolution;
+    if (!costSlot || costCount === 0) return true;
+    const actor = this.combatantRowOrThrow(encounter.id, actorCombatantId);
+    const cost = this.resolveActionEconomyCost(actor, this.adapterForCampaign(encounter.campaignId), costSlot);
+    if (cost.max === null) return true;
+    const othersTurn = encounter.status === 'running' && encounter.currentCombatantId !== actorCombatantId;
+    const turnState = CombatantTurnState.parse(fromJsonText<unknown>(actor.turnState, null) ?? {});
+    const waiting = this.db
+      .select({ resolutionJson: actionPendingResolutions.resolutionJson })
+      .from(actionPendingResolutions)
+      .where(
+        and(
+          eq(actionPendingResolutions.encounterId, encounter.id),
+          eq(actionPendingResolutions.actorCombatantId, actorCombatantId),
+          eq(actionPendingResolutions.turnVersion, encounter.turnVersion),
+          inArray(actionPendingResolutions.id, others),
+        ),
+      )
+      .all()
+      .map((row) => ActionResolution.parse(fromJsonText<unknown>(row.resolutionJson, {})))
+      .filter((other) => other.costSlot === costSlot)
+      .reduce((sum, other) => sum + other.costCount, 0);
+    return (othersTurn ? 0 : this.turnStateUsageForCost(turnState, cost)) + waiting + costCount <= cost.max;
+  }
+
+  /**
+   * Why a stored result no longer fits the fight, in words for a DM, or null when it does (#2275).
+   *
+   * Changed hit points are not a reason: the damage is a difference, and several waiting hits may
+   * well be on the same target. The turn is one, because the action would be paid for on the wrong
+   * turn. A result rolled ahead of its actor's turn, while the change of turn was itself waiting for
+   * the DM, fits once that turn has begun. `apply()` checks the rest (costs, uses, edited actions).
+   */
+  whyResultNoLongerFits(encounterId: number, chainId: string, rolledIn: ActionResultTurn): string | null {
+    const pending = this.pendingResolution(encounterId, chainId);
+    if (!pending) return null;
+    const { resolution } = pending;
+    const encounter = this.encounterRowOrThrow(encounterId);
+    const now = turnOf(encounter);
+    const sameTurn =
+      now.status === rolledIn.status &&
+      now.round === rolledIn.round &&
+      now.turnPhase === rolledIn.turnPhase &&
+      now.currentCombatantId === rolledIn.currentCombatantId;
+    const itsTurnHasBegun =
+      now.status === 'running' &&
+      now.turnPhase === 'combatant' &&
+      now.currentCombatantId === resolution.actorCombatantId &&
+      rolledIn.currentCombatantId !== resolution.actorCombatantId &&
+      now.round - rolledIn.round <= 1;
+    if (!sameTurn && !itsTurnHasBegun) {
+      return now.status === 'ended' ? 'the fight has ended since this was rolled.' : 'the turn has changed since this was rolled.';
+    }
+
+    const rows = this.db.select().from(combatants).where(eq(combatants.encounterId, encounterId)).all();
+    const involved = [{ combatantId: resolution.actorCombatantId, name: resolution.actorName }, ...resolution.targets];
+    const gone = involved.find((who) => !rows.some((row) => row.id === who.combatantId));
+    if (gone) return `${gone.name} is no longer in this fight.`;
+    if (resolution.mode !== 'attack') return null;
+    const adapter = this.adapterForCampaign(encounter.campaignId);
+    for (const target of resolution.targets) {
+      const row = rows.find((r) => r.id === target.combatantId)!;
+      const ac = this.targetDefenseValue(row, adapter);
+      if (ac !== target.vsValue) {
+        return `the armor class of ${target.name} is now ${ac ?? 'unknown'}, and this was rolled against ${target.vsValue}.`;
+      }
+    }
+    return null;
+  }
+
+  private pendingResolution(encounterId: number, chainId: string): { resolution: ActionResolution; turnVersion: number } | null {
+    const row = this.db
+      .select()
+      .from(actionPendingResolutions)
+      .where(and(eq(actionPendingResolutions.id, chainId), eq(actionPendingResolutions.encounterId, encounterId)))
+      .get();
+    return row ? { resolution: ActionResolution.parse(fromJsonText<unknown>(row.resolutionJson, {})), turnVersion: row.turnVersion } : null;
+  }
+
   /** Whether an applied action has since been undone, by anyone (#2232). */
   isChainUndone(chainId: string): boolean {
     const row = this.db
@@ -1815,7 +1940,8 @@ export class ActionResolverService {
       throw new BadRequestException('This chain belongs to a different encounter.');
     }
 
-    const resolution = ActionResolution.parse(fromJsonText<unknown>(pending.resolutionJson, {}));
+    const stored = fromJsonText<{ inlineSpec?: ActionSpec }>(pending.resolutionJson, {});
+    const resolution = ActionResolution.parse(stored);
     const actor = this.combatantRowOrThrow(encounterId, pending.actorCombatantId);
     const isDm = role === 'dm';
     if (!isDm) {
@@ -1850,6 +1976,7 @@ export class ActionResolverService {
       // `actionName` is not unique on character sheets. Persisting the selected index keeps
       // this current-spec validation paired with the exact action previewed by resolve().
       ...(pending.actionIndex !== null ? { actionIndex: pending.actionIndex } : {}),
+      ...(stored.inlineSpec ? { spec: stored.inlineSpec } : {}),
       targetIds: [],
       commit: false,
     }, encounter.campaignId);
