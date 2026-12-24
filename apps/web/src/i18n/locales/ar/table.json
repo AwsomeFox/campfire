@@ -147,7 +147,6 @@
       "correct": "Correct this",
       "correctSubmit": "Save correction",
       "correctPlaceholder": "What is actually true? The AI is told this from the next turn on.",
-      "cancel": "Cancel",
       "showAll": "Show all {{count}}",
       "showFewer": "Show fewer",
       "kind": {

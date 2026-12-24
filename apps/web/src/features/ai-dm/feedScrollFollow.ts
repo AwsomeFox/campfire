@@ -35,16 +35,38 @@ export function followLatestAfterUserScroll(nearBottom: boolean): boolean {
   return nearBottom;
 }
 
+/** More than rounding: the reader moved the feed. */
+const READER_MOVED_PX = 2;
+/** Clearly on the way down, not a finger trembling on the way up. */
+const HEADING_DOWN_PX = 8;
+
+export type FeedFollow = {
+  follows: boolean;
+  /** While following, where the feed was left; while reading back, the furthest up since then. */
+  mark: number;
+};
+
 /**
- * Whether the reader moved the feed up. The page itself only ever scrolls to the end, and a feed
- * that got shorter is moved by the browser, so any other move up is theirs, even one that
- * arrives in the middle of an automatic scroll.
+ * Whether the feed goes on following after a scroll, from positions alone.
+ *
+ * While it follows, only the reader moves it up: the page scrolls to the end, and the browser
+ * moves it only when its end moves up. Once they have, it stays theirs, however small the steps
+ * and however close the end, until they come back down to the end or the end comes to them.
  */
-export function readerScrolledUp(
-  previous: { top: number; max: number },
-  now: { top: number; max: number },
-): boolean {
-  return now.top < previous.top - 1 && now.max >= previous.max - 1 && now.max - now.top > 2;
+export function followAfterScroll(before: FeedFollow, now: { top: number; max: number }): FeedFollow {
+  if (before.follows) {
+    const left = Math.min(before.mark, now.max);
+    if (now.top < left - READER_MOVED_PX) return { follows: false, mark: now.top };
+    // Small steps add up instead of each being too small to count.
+    return { follows: true, mark: Math.max(left, now.top) };
+  }
+  const down = now.top - before.mark;
+  const toEnd = now.max - now.top;
+  const back = down > 0 && toEnd <= (down > HEADING_DOWN_PX ? FEED_NEAR_BOTTOM_PX : READER_MOVED_PX);
+  const endCameUp = now.max < before.mark - 1;
+  return back || endCameUp
+    ? { follows: true, mark: now.top }
+    : { follows: false, mark: Math.min(before.mark, now.top) };
 }
 
 /** Hydrated transcripts start at scrollTop 0; pin to the tail on first layout when entries exist. */

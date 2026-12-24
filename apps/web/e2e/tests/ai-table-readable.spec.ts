@@ -6,7 +6,7 @@
  * meets, and check that the actions people need stay on screen and nothing folded away is lost.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mockAiTable, raiseKeyboard, type AiTableState } from '../lib/aiTable';
+import { liveStory, mockAiTable, raiseKeyboard, type AiTableState } from '../lib/aiTable';
 import { assertAxeClean, createAxeBuilder } from '../lib/axe';
 import { seed, stateFor } from './seed';
 
@@ -197,6 +197,46 @@ for (const role of ['dm', 'player'] as const) {
   });
 }
 
+for (const role of ['dm', 'player'] as const) {
+  test.describe(`the whole table is paused, ${role}`, () => {
+    test.use({ storageState: stateFor(role) });
+
+    test('the story keeps its share below the pause banner', async ({ page }) => {
+      test.slow();
+      const { campaignId } = seed();
+      const waiting = role === 'dm' ? [[], ['approval'], ['approval', 'vote']] : [[]];
+      for (const items of waiting as Waiting[][]) {
+        await mockAiTable(page, campaignId, ['paused', ...items], { held: true });
+        for (const { width, height, keyboard } of SIZES) {
+          if (keyboard) continue;
+          const at = `${role} held ${items.join('+')} ${width}x${height}`;
+          await page.setViewportSize({ width, height });
+          await page.goto(`/c/${campaignId}/table`);
+          await expect(page.getByTestId('safety-banner')).toBeVisible();
+          if (items.length > 0) await expectOpen(page, items[0], at);
+          const box = composer(page).getByRole('textbox', { name: 'Your action' });
+          const share = async () => {
+            const { seen, windowPx } = await seenHeight(story(page));
+            return seen / windowPx;
+          };
+          // The smallest phone cannot hold the banner, a decision, the story and the (locked)
+          // message box at once: the decision comes first there and the page scrolls to the rest.
+          const tight = items.length > 0 && width === 320;
+          await expect.poll(share, { message: `${at}: share of the window the story shows` })
+            .toBeGreaterThanOrEqual(tight ? 1 / 3 : STORY_SHARE);
+          if (process.env.AI_TABLE_OUT) {
+            console.log('M', at, JSON.stringify({ share: await share(), box: await seenHeight(box) }));
+            await page.screenshot({ path: `${process.env.AI_TABLE_OUT}/${at.replaceAll(' ', '-')}.png` });
+          }
+          if (tight) await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+          await expectPressable(box, `${at}: message box`);
+        }
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+      }
+    });
+  });
+}
+
 // Two or more things wait at once, most urgent first.
 const TOGETHER: { role: 'dm' | 'player'; items: [Waiting, Waiting, ...Waiting[]] }[] = [
   { role: 'dm', items: ['stopped', 'approval'] },
@@ -348,7 +388,8 @@ test.describe('AI table controls', () => {
     await expect(resume).toBeDisabled();
     const reason = 'The whole table is paused. The AI can resume once that pause is over.';
     await expect(resume).toHaveAccessibleDescription(reason);
-    await expectReadable(page.getByText(reason), 'why the AI cannot resume');
+    // The banner every page shows is the one place that says it on screen.
+    await expectReadable(page.getByTestId('safety-banner').locator('p'), 'why the AI cannot resume');
     await expect(page.getByTestId('ai-table-alerts').getByRole('alert')).toHaveCount(0);
 
     // Coming back to the window asks again, as the live event does.
@@ -356,6 +397,127 @@ test.describe('AI table controls', () => {
     await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
     await expect(resume).toBeEnabled();
     await expect(page.getByText(reason)).toHaveCount(0);
+  });
+
+  for (const [state, start, confirm, path] of [
+    ['human', 'Hand back to the AI', 'Hand back the seat', '/ai-dm/handback'],
+    ['takeover', 'Grant human takeover', 'Grant the seat', '/ai-dm/grant-takeover'],
+  ] as const) {
+    test(`${start}: the step that completes it is whole on every size`, async ({ page }) => {
+      test.slow();
+      const { campaignId } = seed();
+      // Approvals open beside a human in the seat; a takeover request then waits behind them.
+      for (const states of [[state], [state, 'approval']] as AiTableState[][]) {
+        const mock = await mockAiTable(page, campaignId, states);
+        for (const [width, height] of [[1280, 720], [1024, 768], [375, 812], [320, 640]] as const) {
+          const at = `${width}x${height} ${states.join('+')}`;
+          await page.setViewportSize({ width, height });
+          await openTable(page, campaignId);
+          const folded = page.getByTestId('ai-table-also-waiting').getByRole('button', { name: 'Takeover request' });
+          if (state === 'takeover' && states.length > 1 && width < 1024) await folded.click();
+
+          await button(page, start).click();
+          await expectPressable(button(page, 'Cancel'), `${at}: Cancel`);
+          const done = button(page, confirm);
+          await expectPressable(done, `${at}: ${confirm}`);
+          const { height: px, seen } = await seenHeight(done);
+          expect(seen, `${at}: ${confirm} is whole`).toBeGreaterThanOrEqual(px - 1);
+          if (process.env.AI_TABLE_OUT) {
+            await page.screenshot({ path: `${process.env.AI_TABLE_OUT}/${states.join('+')}-note-${width}x${height}.png` });
+          }
+          await page.keyboard.press('Escape');
+          await expect(done).toBeHidden();
+          await expect(button(page, start)).toBeFocused();
+
+          await button(page, start).click();
+          await page.getByRole('dialog').getByRole('textbox').fill('The ferry sank.');
+          await done.click();
+          await expect(done).toBeHidden();
+          await expect.poll(() => mock.posts, at).toEqual([{ path, body: { note: 'The ferry sank.' } }]);
+          mock.posts.length = 0;
+        }
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+      }
+    });
+  }
+
+  test('a correction to what the AI claimed is typed and saved in a dialog', async ({ page }) => {
+    const { campaignId } = seed();
+    const claim = {
+      id: 7, turn: 12, kind: 'rule', claimText: 'Fire heals trolls.', citations: [], status: 'unsupported',
+      reason: 'no_retrieval', provider: 'test', model: 'test', createdAt: '2026-12-20T10:00:00.000Z',
+      correction: null, correctedBy: null, correctedAt: null,
+    };
+    const mock = await mockAiTable(page, campaignId, 'stopped', { claims: [claim] });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openTable(page, campaignId);
+    const claims = page.getByRole('region', { name: 'AI claims to check' });
+    await claims.getByRole('button').first().click();
+    await claims.getByRole('button', { name: 'Correct this' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Correct this' });
+    // Nothing to save without the text, so that is where typing starts.
+    await expect(dialog.getByRole('textbox')).toBeFocused();
+    const save = dialog.getByRole('button', { name: 'Save correction' });
+    await expect(save).toBeDisabled();
+    await page.keyboard.type('Fire stops trolls healing.');
+    await expectPressable(save, 'Save correction');
+    await save.click();
+    await expect(dialog).toBeHidden();
+    expect(mock.posts).toEqual([
+      { path: '/ai-dm/grounding/correct', body: { claimId: 7, correction: 'Fire stops trolls healing.' } },
+    ]);
+  });
+
+  test('a hand back the server refuses says so in the dialog, and can be tried again', async ({ page }) => {
+    const { campaignId } = seed();
+    const mock = await mockAiTable(page, campaignId, 'human');
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openTable(page, campaignId);
+    let refuse = true;
+    await page.route('**/ai-dm/handback', (route) => refuse
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"statusCode":500,"message":"No."}' })
+      : route.fallback());
+    await button(page, 'Hand back to the AI').click();
+    const dialog = page.getByRole('dialog', { name: 'Hand back to the AI' });
+    // The note is optional, so Enter completes it and no phone keyboard opens by itself.
+    await expect(dialog.getByRole('button', { name: 'Hand back the seat' })).toBeFocused();
+    assertAxeClean(await createAxeBuilder(page).include('[data-testid="ai-note-modal"]').analyze());
+    await page.keyboard.press('Enter');
+    await expectReadable(dialog.getByRole('alert'), 'the refusal');
+    refuse = false;
+    await expect(dialog.getByRole('button', { name: 'Hand back the seat' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    expect(mock.posts.map((p) => p.path)).toEqual(['/ai-dm/handback']);
+  });
+
+  test('one press of the Up arrow keeps its place while text streams in', async ({ page }) => {
+    test.slow();
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openTable(page, campaignId);
+    const at = () => story(page).evaluate((el) => ({
+      top: el.scrollTop,
+      end: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+    }));
+    await live.start(60);
+    await story(page).focus();
+    for (let press = 1; press <= 12; press += 1) {
+      await expect.poll(async () => (await at()).end, `press ${press}: at the end`).toBeLessThanOrEqual(2);
+      await page.keyboard.press('ArrowUp');
+      // Long enough for the smooth scroll to end and more text to come in.
+      await page.waitForTimeout(500);
+      const { top, end } = await at();
+      expect(end, `press ${press}`).toBeGreaterThan(20);
+      await page.waitForTimeout(200);
+      expect((await at()).top, `press ${press}: stays put`).toBe(top);
+      // Coming back down to the end follows again.
+      await page.keyboard.press('End');
+      await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
+    }
+    await live.stop();
   });
 
   test('Asking to take over and Approve act from the page itself', async ({ page }) => {
@@ -484,6 +646,14 @@ test.describe('AI table under a finger', () => {
   const distance = (page: Page) =>
     story(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 
+  /** A point on the last paragraph, well above the end so that a drag down has room. */
+  const onLastLine = (page: Page) =>
+    story(page).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const text = Array.from(el.querySelectorAll('p')).at(-1)!;
+      return { x: box.left + 60, y: Math.max(text.getBoundingClientRect().top, box.top) + 12 };
+    });
+
   test('dragging the story down to read back stops following it', async ({ page }) => {
     const { campaignId } = seed();
     await mockAiTable(page, campaignId, 'long');
@@ -516,6 +686,70 @@ test.describe('AI table under a finger', () => {
     await expect.poll(() => distance(page)).toBeGreaterThan(100);
     await page.getByTestId('transcript-jump-latest').tap();
     await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+  });
+
+  test('touching the text the AI is writing keeps following it', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    await live.start(60);
+    await expect(story(page)).toContainText('past stone 20.');
+    const cdp = await page.context().newCDPSession(page);
+    for (let i = 1; i <= 3; i += 1) {
+      // Each new piece replaces the paragraph under the finger, so its touch ends out of our sight.
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onLastLine(page)] });
+      await page.waitForTimeout(150);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const before = await story(page).evaluate((el) => el.scrollHeight);
+      await expect.poll(() => story(page).evaluate((el) => el.scrollHeight)).toBeGreaterThan(before + 60);
+      await expect.poll(() => distance(page), `tap ${i}`).toBeLessThanOrEqual(2);
+    }
+    await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
+    await live.stop();
+  });
+
+  test('dragging back in the text the AI is writing keeps the place, and Jump to latest returns', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    await live.start(60);
+    await expect(story(page)).toContainText('past stone 20.');
+    const cdp = await page.context().newCDPSession(page);
+    const jump = page.getByTestId('transcript-jump-latest');
+    for (let i = 1; i <= 6; i += 1) {
+      const from = await onLastLine(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      for (let dy = 20; dy <= 200; dy += 20) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y + dy }] });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(jump, `drag ${i}`).toBeVisible();
+      await expect.poll(() => distance(page), `drag ${i}`).toBeGreaterThan(100);
+      // The swipe rolls on for a while, only ever further back, and then stays there. Every
+      // other time the button is pressed while it still rolls.
+      if (i % 2 === 1) {
+        const top = () => story(page).evaluate((el) => el.scrollTop);
+        let last = await top();
+        await expect.poll(async () => {
+          await page.waitForTimeout(300);
+          const now = await top();
+          expect(now, `drag ${i}: never pulled down`).toBeLessThanOrEqual(last);
+          const settled = now === last;
+          last = now;
+          return settled;
+        }).toBe(true);
+      }
+      await jump.tap();
+      await expect(jump).toHaveCount(0);
+      await expect.poll(() => distance(page), `jump ${i}`).toBeLessThanOrEqual(2);
+      // and it goes on following from there
+      await page.waitForTimeout(400);
+      await expect.poll(() => distance(page), `after jump ${i}`).toBeLessThanOrEqual(2);
+    }
+    await live.stop();
   });
 });
 

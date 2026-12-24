@@ -96,9 +96,9 @@ export async function mockAiTable(
   campaignId: number,
   /** Several are all true at once, as a table can have them. */
   state: AiTableState | AiTableState[],
-  opts: { seat?: Record<string, unknown> } = {},
+  opts: { seat?: Record<string, unknown>; held?: boolean; claims?: unknown[] } = {},
 ): Promise<AiTableMock> {
-  const mock: AiTableMock = { posts: [], held: false };
+  const mock: AiTableMock = { posts: [], held: opts.held ?? false };
   const states = [state].flat();
   const seat = {
     campaignId,
@@ -151,7 +151,7 @@ export async function mockAiTable(
         facilitatorNote: '',
       });
     }
-    if (path.endsWith('/ai-dm/grounding')) return json([]);
+    if (path.endsWith('/ai-dm/grounding')) return json(opts.claims ?? []);
     if (path.endsWith('/ai-dm/transcript')) {
       const items = states.includes('empty') ? [] : transcriptEvents(campaignId, 60);
       return json({ items, total: items.length, hasMore: false, nextCursor: null });
@@ -168,4 +168,60 @@ export async function raiseKeyboard(page: Page, keyboardPx: number): Promise<voi
     Object.defineProperty(vv, 'height', { configurable: true, get: () => window.innerHeight - px });
     vv.dispatchEvent(new Event('resize'));
   }, keyboardPx);
+}
+
+/**
+ * Let the AI tell its story live: a piece of text every `everyMs`, until `stop`.
+ *
+ * A stubbed route can only answer whole, so the page's own `fetch` of the event stream gets a
+ * body that stays open. Call it before the page loads.
+ */
+export async function liveStory(page: Page, campaignId: number) {
+  await page.addInitScript((id) => {
+    const realFetch = window.fetch;
+    // Several parts of the page listen, each on a stream of its own.
+    const feeds = new Set<ReadableStreamDefaultController<Uint8Array>>();
+    let timer = 0;
+    const say = (event: Record<string, unknown>) => {
+      const frame = `data: ${JSON.stringify({ campaignId: id, at: new Date().toISOString(), ...event })}\n\n`;
+      for (const feed of feeds) feed.enqueue(new TextEncoder().encode(frame));
+    };
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.endsWith(`/campaigns/${id}/events`)) return realFetch(input, init);
+      let feed: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          feed = controller;
+          feeds.add(feed);
+          feed.enqueue(new TextEncoder().encode(': connected\n\n'));
+        },
+        cancel() { feeds.delete(feed); },
+      });
+      return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    };
+    Object.assign(window, {
+      __story: {
+        start: (everyMs: number) => {
+          say({ type: 'turn.start' });
+          let n = 0;
+          timer = window.setInterval(() => say({ type: 'narration.delta', text: `The water rises past stone ${n++}. ` }), everyMs);
+        },
+        stop: () => {
+          window.clearInterval(timer);
+          say({ type: 'turn.end', stopReason: 'end_turn', steps: 1, tokensUsed: 10, budgetRemaining: 1000 });
+        },
+      },
+    });
+  }, campaignId);
+  type Story = { __story: { start(ms: number): void; stop(): void } };
+  return {
+    async start(everyMs: number) {
+      await page.evaluate((ms) => (window as unknown as Story).__story.start(ms), everyMs);
+      await page.locator('.cf-ai-table__log[aria-busy="true"]').waitFor();
+    },
+    async stop() {
+      await page.evaluate(() => (window as unknown as Story).__story.stop());
+    },
+  };
 }

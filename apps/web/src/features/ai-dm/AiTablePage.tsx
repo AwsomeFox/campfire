@@ -86,14 +86,7 @@ import {
   type NarrationLogAddition,
   type NarrationLogCursor,
 } from './narrationAccessibility';
-import {
-  followLatestAfterUserScroll,
-  FEED_NEAR_BOTTOM_PX,
-  isFeedNearBottom,
-  readerScrolledUp,
-  shouldScrollTranscriptToTailOnMount,
-  unreadAfterFeedGrowth,
-} from './feedScrollFollow';
+import { followAfterScroll, unreadAfterFeedGrowth, type FeedFollow } from './feedScrollFollow';
 import { AiSetupChecklist, AiGateExplainer, AiTransparencyNote } from './AiSetupChecklist';
 import { StuckLadder } from './StuckLadder';
 import { AiTableWaiting, type WaitingItem } from './AiTableWaiting';
@@ -573,32 +566,23 @@ export default function AiTablePage() {
   const layoutRefs = useMemo(() => ({ page: pageRef, alerts: alertsRef, story: storyRef }), []);
   // The same conditions as the early returns below: the refs exist only once the table renders.
   useAiTableLayout(layoutRefs, isDriver && !seatQuery.isLoading && !seatQuery.isError);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const followLatestRef = useRef(true);
+  /** One rule decides, from positions alone: see `followAfterScroll`. */
+  const followRef = useRef<FeedFollow>({ follows: true, mark: 0 });
   const [followLatest, setFollowLatest] = useState(true);
   const [unreadBelow, setUnreadBelow] = useState(0);
   const prevEntryCountRef = useRef(transcript.entries.length);
-  const transcriptMountScrollDoneRef = useRef(false);
-  /** Suppress unpin-on-scroll while a programmatic pin assigns scrollTop (#590). */
-  const ignoreScrollUnpinRef = useRef(false);
-  /** Where the transcript stood after its last scroll, to tell the reader's moves from ours. */
-  const lastScrollRef = useRef({ top: 0, max: 0 });
-  const touchingRef = useRef(false);
+
+  const setFollow = useCallback((next: FeedFollow) => {
+    followRef.current = next;
+    setFollowLatest(next.follows);
+    if (next.follows) setUnreadBelow(0);
+  }, []);
 
   useEffect(() => {
     // Campaign switches must not inherit follow/unread state from the previous table.
-    transcriptMountScrollDoneRef.current = false;
-    followLatestRef.current = true;
-    setFollowLatest(true);
-    setUnreadBelow(0);
+    setFollow({ follows: true, mark: 0 });
     prevEntryCountRef.current = 0;
-    ignoreScrollUnpinRef.current = false;
-    lastScrollRef.current = { top: 0, max: 0 };
-  }, [campaignId]);
-
-  useEffect(() => {
-    followLatestRef.current = followLatest;
-  }, [followLatest]);
+  }, [campaignId, setFollow]);
 
   const transcriptRevision = useMemo(() => {
     const last = transcript.entries[transcript.entries.length - 1];
@@ -613,120 +597,37 @@ export default function AiTablePage() {
     const prev = prevEntryCountRef.current;
     const next = transcript.entries.length;
     prevEntryCountRef.current = next;
-    setUnreadBelow((unread) => unreadAfterFeedGrowth(unread, followLatestRef.current, prev, next));
+    setUnreadBelow((unread) => unreadAfterFeedGrowth(unread, followRef.current.follows, prev, next));
   }, [transcript.entries.length]);
 
-  const stopFollowing = useCallback(() => {
-    ignoreScrollUnpinRef.current = false;
-    followLatestRef.current = false;
-    setFollowLatest(false);
-  }, []);
+  /** Take in where the feed stands now: the reader may have moved it. */
+  const readScroll = useCallback((el: HTMLDivElement) => {
+    setFollow(followAfterScroll(followRef.current, { top: el.scrollTop, max: el.scrollHeight - el.clientHeight }));
+  }, [setFollow]);
 
-  /** The reader moving up always wins, also in the middle of an automatic scroll. */
-  const yieldToReader = useCallback((el: HTMLDivElement) => {
-    const now = { top: el.scrollTop, max: el.scrollHeight - el.clientHeight };
-    const up = readerScrolledUp(lastScrollRef.current, now);
-    lastScrollRef.current = now;
-    if (up) stopFollowing();
-    return up;
-  }, [stopFollowing]);
-
-  const handleTranscriptScroll = useCallback(() => {
-    const el = transcriptRef.current;
-    if (!el || yieldToReader(el)) return;
-    // Programmatic pinTranscriptToTail fires scroll events; don't treat those as the
-    // reader leaving the tail (flex settle on short viewports can land ~50–60px off,
-    // just outside FEED_NEAR_BOTTOM_PX, and would otherwise show jump-to-latest).
-    if (ignoreScrollUnpinRef.current) return;
-    const near = isFeedNearBottom(el.scrollTop, el.scrollHeight, el.clientHeight);
-    const pin = followLatestAfterUserScroll(near);
-    followLatestRef.current = pin;
-    setFollowLatest((prev) => (prev === pin ? prev : pin));
-    if (pin) setUnreadBelow(0);
-  }, [yieldToReader]);
-
-  // While text streams in, the page can scroll to the end before the browser reports the reader's
-  // own move, so the gesture itself counts too.
-  const handleReaderGesture = useCallback((up: boolean) => {
-    const el = transcriptRef.current;
-    if (up && el && el.scrollTop > 0) stopFollowing();
-  }, [stopFollowing]);
-
-  const pinTranscriptToTail = useCallback((el: HTMLDivElement) => {
-    // Not under a finger: it may be about to scroll up. Lifting it catches up.
-    if (touchingRef.current) return;
-    // It may have moved already, with the scroll event still to come: a quick swipe on a slow
-    // phone is over before the event is out.
-    if (yieldToReader(el)) return;
+  const scrollToEnd = useCallback((el: HTMLDivElement) => {
     // Prefer scrollTop over scrollIntoView — the latter can move the window when
     // nested flex overflow is still settling (issue #590 mount flake).
-    ignoreScrollUnpinRef.current = true;
     el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-    lastScrollRef.current = { top: el.scrollTop, max: el.scrollHeight - el.clientHeight };
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        ignoreScrollUnpinRef.current = false;
-        // Layout may have moved us off the tail during the suppressed window; re-pin
-        // while follow is still intended so jump-to-latest does not stick (#590).
-        const node = transcriptRef.current;
-        if (node && followLatestRef.current && !touchingRef.current && !yieldToReader(node)) {
-          node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight);
-        }
-      });
-    });
-  }, [yieldToReader]);
+    setFollow({ follows: true, mark: el.scrollTop });
+  }, [setFollow]);
 
-  const syncTranscriptTailScroll = useCallback(() => {
+  // A smooth scroll starts slowly, so a wheel or key that moves up counts before the feed has moved.
+  const handleReaderGesture = useCallback((up: boolean) => {
     const el = transcriptRef.current;
-    if (!el || transcript.entries.length === 0) return;
-
-    const canScroll = el.scrollHeight > el.clientHeight + 1;
-
-    if (!transcriptMountScrollDoneRef.current) {
-      // Wait for a real overflow box; early layouts with equal scroll/client height
-      // would otherwise mark the mount done and leave the reader at the top.
-      if (!canScroll) return;
-      transcriptMountScrollDoneRef.current = true;
-      if (
-        shouldScrollTranscriptToTailOnMount(
-          transcript.entries.length,
-          el.scrollTop,
-          el.scrollHeight,
-          el.clientHeight,
-        )
-      ) {
-        pinTranscriptToTail(el);
-        followLatestRef.current = true;
-        setFollowLatest(true);
-        setUnreadBelow(0);
-        return;
-      }
-    }
-
-    if (!canScroll) return;
-
-    // Prefer previous follow intent over post-growth distance: a tall append can
-    // push "near bottom" false even when the reader was pinned (orchestrator / #590).
-    if (followLatestRef.current) {
-      setUnreadBelow(0);
-      pinTranscriptToTail(el);
-    }
-  }, [pinTranscriptToTail, transcript.entries.length]);
-
-  const handleTouchEnd = useCallback(() => {
-    touchingRef.current = false;
-    syncTranscriptTailScroll();
-  }, [syncTranscriptTailScroll]);
+    if (up && el && el.scrollTop > 0 && followRef.current.follows) setFollow({ follows: false, mark: el.scrollTop });
+  }, [setFollow]);
 
   const jumpToLatest = useCallback(() => {
-    lastScrollRef.current = { top: 0, max: 0 };
-    followLatestRef.current = true;
-    setFollowLatest(true);
-    setUnreadBelow(0);
     const el = transcriptRef.current;
-    if (el) pinTranscriptToTail(el);
-    else bottomRef.current?.scrollIntoView({ block: 'end' });
-  }, [pinTranscriptToTail]);
+    if (!el) return;
+    scrollToEnd(el);
+    // A swipe that was still rolling can land one last step after this; the button outranks it.
+    window.requestAnimationFrame(() => {
+      scrollToEnd(el);
+      window.requestAnimationFrame(() => scrollToEnd(el));
+    });
+  }, [scrollToEnd]);
 
   useLayoutEffect(() => {
     if (!isDriver) return;
@@ -734,16 +635,16 @@ export default function AiTablePage() {
     if (!el) return;
 
     const sync = () => {
-      // If follow-latest is on but layout left us away from the tail (flex
-      // overflow settling on CI), allow mount pin to run again (#590 flake).
-      if (
-        followLatestRef.current &&
-        el.scrollHeight > el.clientHeight + 1 &&
-        el.scrollHeight - el.scrollTop - el.clientHeight > FEED_NEAR_BOTTOM_PX
-      ) {
-        transcriptMountScrollDoneRef.current = false;
+      // Everything fits, so there is nothing to read back.
+      if (el.scrollHeight <= el.clientHeight + 1) {
+        if (!followRef.current.follows) setFollow({ follows: true, mark: el.scrollTop });
+        return;
       }
-      syncTranscriptTailScroll();
+      if (!followRef.current.follows) return;
+      // They may have moved it already, with the scroll event still to come: a quick swipe on a
+      // slow phone is over before the event is out.
+      readScroll(el);
+      if (followRef.current.follows) scrollToEnd(el);
     };
 
     sync();
@@ -756,7 +657,7 @@ export default function AiTablePage() {
       window.cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [isDriver, transcriptRevision, campaignId, syncTranscriptTailScroll]);
+  }, [isDriver, transcriptRevision, campaignId, readScroll, scrollToEnd, setFollow]);
 
   // Composer lock: streaming OR a state the stuck-ladder issue (#340) owns.
   const paused = session?.state === 'paused';
@@ -1233,9 +1134,8 @@ export default function AiTablePage() {
         {!toolsOpen && errorLines.map((line) => (
           <p key={line} role="alert" className="text-xs text-rose-400 m-0">{line}</p>
         ))}
-        {aiHeld && (
-          <p id="ai-table-held" className="text-xs text-secondary m-0">{t('table.resumeHeld')}</p>
-        )}
+        {/* For the button's description only: the pause banner above says it on screen. */}
+        {aiHeld && <p id="ai-table-held" className="sr-only">{t('table.resumeHeld')}</p>}
         <AiTableWaiting items={waiting} />
         {phase !== 'active' && (
           <div className="flex items-center gap-2 flex-wrap">
@@ -1263,15 +1163,12 @@ export default function AiTablePage() {
         <div
           ref={transcriptRef}
           {...NARRATION_VISUAL_TRANSCRIPT}
-          onScroll={handleTranscriptScroll}
+          onScroll={(e) => readScroll(e.currentTarget)}
           onWheel={(e) => handleReaderGesture(e.deltaY < 0)}
           onKeyDown={(e) => handleReaderGesture(
             e.target === e.currentTarget
               && (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)),
           )}
-          onTouchStart={() => { touchingRef.current = true; }}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchEnd}
           className="cf-ai-table__log space-y-3"
           aria-label={t('table.transcriptLabel')}
           aria-busy={streaming || undefined}
@@ -1290,7 +1187,6 @@ export default function AiTablePage() {
               />
             ))
           )}
-          <div ref={bottomRef} />
         </div>
         {!followLatest && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">

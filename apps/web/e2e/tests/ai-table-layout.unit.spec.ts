@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { aiTableLayout, STORY_SHARE } from '../../src/features/ai-dm/useAiTableLayout';
 
-const roomy = { windowPx: 900, visiblePx: 900, topPx: 60, tabbarPx: 0, otherPx: 160, typingInAlerts: false, needPx: 0 };
+const roomy = { windowPx: 900, visiblePx: 900, topPx: 60, tabbarPx: 0, otherPx: 160, needPx: 0 };
 
 test.describe('AI table layout', () => {
   test('gives the story its share and the alerts what is left', () => {
@@ -32,6 +32,5 @@ test.describe('AI table layout', () => {
     expect(layout.storyMinPx).toBe(200);
     // whatever the first line and the buttons of what is waiting measure
     expect(aiTableLayout({ ...cramped, needPx: 131.4 }).alertsMaxPx).toBe(132);
-    expect(aiTableLayout({ ...cramped, typingInAlerts: true }).alertsMaxPx).toBeGreaterThan(layout.alertsMaxPx);
   });
 });

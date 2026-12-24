@@ -2508,8 +2508,9 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     white-space: nowrap;
   }
   .cf-ai-table__alerts [data-testid='ai-tool-confirmation-row']:first-child > p:first-child { padding-inline-end: 40px; }
-  /* The way to the fight moves to More while something waits. */
-  .cf-ai-table:has([data-waiting]) .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
+  /* The way to the fight moves to More while something waits, or the pause banner takes the room. */
+  .cf-ai-table:has([data-waiting]) .cf-ai-table__bar > .cf-ai-table__fight,
+  :root:has(.cf-safety-banner) .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
 }
 @media (max-height: 699px) {
   .cf-ai-table {

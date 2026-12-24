@@ -23,7 +23,8 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API, translateApiError } from '../../lib/api';
 import { queryKeys } from '../../lib/query';
-import { Btn, TextArea } from '../../components/ui';
+import { Btn } from '../../components/ui';
+import { NoteModal } from './NoteModal';
 import { GameIcon } from '../../components/GameIcon';
 import { useDisclosure } from '../../components/useDisclosure';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
@@ -79,7 +80,6 @@ export function GroundingPanel({ campaignId, isDm, collapsible = false }: Ground
   const [expanded, setExpanded] = useState(false);
   const { open, buttonProps, regionProps } = useDisclosure({ focusManagement: false });
   const [editing, setEditing] = useState<number | null>(null);
-  const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,17 +96,16 @@ export function GroundingPanel({ campaignId, isDm, collapsible = false }: Ground
   const shown = expanded ? needsAttention : needsAttention.slice(0, VISIBLE_CLAIMS);
   const unverifiedCount = needsAttention.filter((c) => c.status === 'unsupported').length;
 
-  async function submitCorrection(claimId: number) {
+  async function submitCorrection(claimId: number, correction: string) {
     setBusy(true);
     setError(null);
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/grounding/correct`, {
         claimId,
-        correction: draft.trim(),
+        correction,
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.aiDmGrounding(campaignId) });
       setEditing(null);
-      setDraft('');
     } catch (err) {
       setError(translateApiError(err, t));
     } finally {
@@ -186,31 +185,11 @@ export function GroundingPanel({ campaignId, isDm, collapsible = false }: Ground
             )}
 
             {isDm && claim.status !== 'corrected' && (
-              editing === claim.id ? (
-                <div className="flex flex-col gap-2">
-                  <TextArea
-                    rows={2}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder={t('table.grounding.correctPlaceholder')}
-                    aria-label={t('table.grounding.correctPlaceholder')}
-                  />
-                  <div className="flex gap-2">
-                    <Btn onClick={() => void submitCorrection(claim.id)} disabled={busy || draft.trim() === ''}>
-                      {t('table.grounding.correctSubmit')}
-                    </Btn>
-                    <Btn onClick={() => { setEditing(null); setDraft(''); }} disabled={busy}>
-                      {t('table.grounding.cancel')}
-                    </Btn>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <Btn onClick={() => { setEditing(claim.id); setDraft(''); setError(null); }}>
-                    {t('table.grounding.correct')}
-                  </Btn>
-                </div>
-              )
+              <div>
+                <Btn onClick={() => { setEditing(claim.id); setError(null); }}>
+                  {t('table.grounding.correct')}
+                </Btn>
+              </div>
             )}
           </li>
         ))}
@@ -226,7 +205,18 @@ export function GroundingPanel({ campaignId, isDm, collapsible = false }: Ground
         </div>
       )}
 
-      {error && <p className="text-xs" style={{ color: 'var(--color-danger)' }} role="alert">{error}</p>}
+      {editing !== null && (
+        <NoteModal
+          title={t('table.grounding.correct')}
+          placeholder={t('table.grounding.correctPlaceholder')}
+          submitLabel={t('table.grounding.correctSubmit')}
+          busy={busy}
+          error={error}
+          required
+          onCancel={() => setEditing(null)}
+          onSubmit={(correction) => void submitCorrection(editing, correction)}
+        />
+      )}
     </>
   );
 

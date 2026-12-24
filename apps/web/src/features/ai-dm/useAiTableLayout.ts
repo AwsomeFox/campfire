@@ -13,9 +13,6 @@ export const STORY_SHARE = 0.4;
 const KEYBOARD_MIN_PX = 120;
 /** The least the alerts strip shrinks to when nothing in it needs an answer: one line. */
 const ALERTS_MIN_PX = 40;
-/** Room for the note box and its buttons while someone types in the alerts strip itself. */
-const ALERTS_MIN_NOTE_PX = 150;
-
 /** Air below the buttons, so that they do not touch the strip's edge. */
 const NEED_MARGIN_PX = 4;
 
@@ -28,7 +25,6 @@ export type AiTableMeasures = {
   tabbarPx: number;
   /** Everything in the page except the story and the alerts strip. */
   otherPx: number;
-  typingInAlerts: boolean;
   /** Down to the buttons of what is waiting: each open item's first line and its actions. */
   needPx: number;
 };
@@ -39,7 +35,7 @@ export function aiTableLayout(m: AiTableMeasures) {
   const bottomPx = keyboardUp ? m.visiblePx : m.windowPx - m.tabbarPx;
   const heightPx = Math.max(0, bottomPx - m.topPx);
   const storyMinPx = Math.ceil((keyboardUp ? m.visiblePx : m.windowPx) * STORY_SHARE);
-  const alertsMinPx = Math.max(m.typingInAlerts ? ALERTS_MIN_NOTE_PX : ALERTS_MIN_PX, Math.ceil(m.needPx));
+  const alertsMinPx = Math.max(ALERTS_MIN_PX, Math.ceil(m.needPx));
   return {
     keyboardUp,
     bottomPx,
@@ -93,14 +89,12 @@ export function useAiTableLayout(
       const rect = box.getBoundingClientRect();
       // Only a text field: after a navigation the page's own heading holds focus.
       const field = document.activeElement instanceof HTMLTextAreaElement ? document.activeElement : null;
-      const typingInAlerts = alertsBox.contains(field);
       const layout = aiTableLayout({
         windowPx: window.innerHeight,
         visiblePx,
         topPx: rect.top + window.scrollY,
         tabbarPx: tabbarHeightPx(),
         otherPx: rect.height - alertsBox.getBoundingClientRect().height - storyBox.getBoundingClientRect().height,
-        typingInAlerts,
         needPx: neededPx(alertsBox),
       });
       box.style.setProperty('--ai-table-height', `${layout.heightPx}px`);
@@ -111,7 +105,7 @@ export function useAiTableLayout(
 
       // The keyboard can leave the message box below the fold on a very short phone: bring the
       // end of the page up to the keyboard, once, when it opens.
-      if (layout.keyboardUp && !wasKeyboardUp && !typingInAlerts && field && box.contains(field)) {
+      if (layout.keyboardUp && !wasKeyboardUp && field && box.contains(field)) {
         const after = box.getBoundingClientRect();
         window.scrollTo(0, Math.max(0, after.bottom + window.scrollY - layout.bottomPx));
       }

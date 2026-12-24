@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import {
   FEED_NEAR_BOTTOM_PX,
+  followAfterScroll,
   followLatestAfterUserScroll,
   isFeedNearBottom,
-  readerScrolledUp,
   shouldScrollTranscriptToTailOnMount,
   unreadAfterFeedGrowth,
 } from '../../src/features/ai-dm/feedScrollFollow';
@@ -29,13 +29,40 @@ test.describe('transcript feed scroll follow (#590)', () => {
     expect(followLatestAfterUserScroll(false)).toBe(false);
   });
 
+  const following = { follows: true, mark: 900 };
+
   test('a move up is the reader\'s unless the feed got shorter', () => {
-    expect(readerScrolledUp({ top: 900, max: 900 }, { top: 860, max: 900 })).toBe(true);
-    expect(readerScrolledUp({ top: 900, max: 900 }, { top: 860, max: 940 })).toBe(true);
+    expect(followAfterScroll(following, { top: 860, max: 900 })).toEqual({ follows: false, mark: 860 });
+    expect(followAfterScroll(following, { top: 860, max: 940 }).follows).toBe(false);
     // The browser moves a feed that lost height to its new end.
-    expect(readerScrolledUp({ top: 900, max: 900 }, { top: 860, max: 860 })).toBe(false);
-    // The page scrolling to the end.
-    expect(readerScrolledUp({ top: 900, max: 900 }, { top: 940, max: 940 })).toBe(false);
+    expect(followAfterScroll(following, { top: 860, max: 860 })).toEqual({ follows: true, mark: 860 });
+    // The feed grew, or the page scrolled to the end.
+    expect(followAfterScroll(following, { top: 900, max: 960 }).follows).toBe(true);
+    expect(followAfterScroll(following, { top: 940, max: 940 })).toEqual({ follows: true, mark: 940 });
+  });
+
+  test('steps too small to count alone add up', () => {
+    let feed = following;
+    for (const top of [899, 898, 897]) feed = followAfterScroll(feed, { top, max: 900 });
+    expect(feed.follows).toBe(false);
+  });
+
+  test('a reader close to the end keeps their place until they come back down', () => {
+    let feed = { follows: false, mark: 900 };
+    // One arrow press: a smooth scroll that ends in steps of a pixel, while text comes in.
+    for (const top of [899, 890, 868, 861, 860]) feed = followAfterScroll(feed, { top, max: 900 });
+    expect(feed).toEqual({ follows: false, mark: 860 });
+    // A trembling finger is not a return.
+    expect(followAfterScroll(feed, { top: 863, max: 900 }).follows).toBe(false);
+    // Text moves the end away while they scroll down to it.
+    expect(followAfterScroll(feed, { top: 900, max: 924 }).follows).toBe(true);
+    // All the way down counts however short the way was.
+    expect(followAfterScroll({ follows: false, mark: 896 }, { top: 900, max: 900 }).follows).toBe(true);
+    expect(followAfterScroll({ follows: false, mark: 200 }, { top: 500, max: 900 }).follows).toBe(false);
+  });
+
+  test('the end coming to the reader counts as being there', () => {
+    expect(followAfterScroll({ follows: false, mark: 860 }, { top: 700, max: 700 }).follows).toBe(true);
   });
 
   test('hydrated transcript at scrollTop 0 should pin to tail on mount', () => {
