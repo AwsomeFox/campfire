@@ -64,6 +64,7 @@ import {
   statblockSectionHasEntries,
   type ActionEconomySlotKind,
   type ActionRollFn,
+  type ActorAbilities,
   CharacterAction,
   equippedActionHasContent,
   type OutcomeBranch,
@@ -447,7 +448,7 @@ export class ActionResolverService {
     };
   }
 
-  /** What a target adds to a save or an ability check (character: mod, plus prof on a save only; creature: its own statblock, then its compendium entry). */
+  /** What a target adds to a save or an ability check (character: mod, plus prof on a save only; creature: see creatureModifier). */
   private targetSaveModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter, mode: 'save' | 'check'): number {
     const character = this.linkedCharacter(row);
     if (character) {
@@ -461,6 +462,11 @@ export class ActionResolverService {
       const profs = fromJsonText<string[]>(character.saveProficiencies, []).map((a) => a.toUpperCase());
       return mod + (profs.includes(key) ? this.proficiencyBonus(adapter, character.level) : 0);
     }
+    return this.creatureModifier(row, ability, adapter, mode);
+  }
+
+  /** What a creature adds for a save or an ability: its own statblock, then its compendium entry. */
+  private creatureModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter, mode: 'save' | 'check'): number {
     const abilityScores = this.inlineStatblock(row)?.abilityScores;
     return creatureSaveModifier(
       adapter,
@@ -738,32 +744,18 @@ export class ActionResolverService {
     return { key: usesKey, max, name, uses: spec.uses };
   }
 
-  /** Actor ability stats + level for the modifier/DC math (character or monster statblock). */
-  private actorStats(row: typeof combatants.$inferSelect): { stats: Record<string, number>; level: number } {
-    const inline = this.inlineStatblock(row);
-    if (inline?.abilityScores) {
-      return { stats: normalizeStats(inline.abilityScores), level: 1 };
-    }
-    const data = this.statblockData(row);
-    if (data) {
-      const encounter = this.db.select({ campaignId: encounters.campaignId }).from(encounters).where(eq(encounters.id, row.encounterId)).get();
-      if (encounter) {
-        const adapter = this.adapterForCampaign(encounter.campaignId);
-        const mapped = adapter.mapStatblock(data);
-        if (mapped.abilityScores && typeof mapped.abilityScores === 'object') {
-          const scores: Record<string, number> = {};
-          for (const [k, v] of Object.entries(mapped.abilityScores)) {
-            if (typeof v === 'number') scores[k.toUpperCase()] = v;
-          }
-          return { stats: normalizeStats(scores), level: 1 };
-        }
-      }
-    }
+  /**
+   * The abilities and the level that count for the attack bonus and the DC of a combatant's own
+   * actions. A creature uses the same rule as for its ability checks.
+   */
+  private actorStats(row: typeof combatants.$inferSelect, adapter: RuleSystemAdapter): { stats: ActorAbilities; level: number } {
     const character = this.linkedCharacter(row);
-    if (character) {
-      return { stats: normalizeStats(fromJsonText<Record<string, number>>(character.stats, {})), level: character.level };
-    }
-    return { stats: {}, level: 1 };
+    if (!character) return { stats: (ability) => this.creatureModifier(row, ability, adapter, 'check'), level: 1 };
+    // A statblock on a character's own row counts before the sheet.
+    const data = this.statblockData(row);
+    const scores = this.inlineStatblock(row)?.abilityScores ?? (data && adapter.mapStatblock(data).abilityScores);
+    if (scores) return { stats: normalizeStats(scores as Record<string, number>), level: 1 };
+    return { stats: normalizeStats(fromJsonText<Record<string, number>>(character.stats, {})), level: character.level };
   }
 
   private isCombatantControlledBy(row: typeof combatants.$inferSelect, user: RequestUser, role?: Role): boolean {
@@ -984,7 +976,7 @@ export class ActionResolverService {
       const r = rollDice(expr);
       return { total: r.total, rolls: r.rolls };
     };
-    const { stats: actorStats, level } = this.actorStats(actor);
+    const { stats: actorStats, level } = this.actorStats(actor, adapter);
     const prof = this.proficiencyBonus(adapter, level);
 
     // A non-DM reads a hidden creature's name as their encounter view shows it. The stored
@@ -1090,7 +1082,7 @@ export class ActionResolverService {
     adapter: ResolverAdapter,
     encounter: typeof encounters.$inferSelect,
     actor: typeof combatants.$inferSelect,
-    actorStats: Record<string, number>,
+    actorStats: ActorAbilities,
     prof: number,
     roll: ActionRollFn,
     target: typeof combatants.$inferSelect,

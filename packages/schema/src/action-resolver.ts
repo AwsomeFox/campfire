@@ -1023,12 +1023,17 @@ export function missingAbilityScore(adapter: Pick<ResolverAdapter, 'abilityModif
   return adapter.abilityModifier(10) === 0 ? 10 : 0;
 }
 
-/** Read an ability score from a stats map tolerantly (uppercase-folded; a missing one adds nothing). */
-function readScore(adapter: ResolverAdapter, stats: Record<string, number> | null | undefined, ability: string): number {
-  if (!stats || !ability) return missingAbilityScore(adapter);
-  const up = ability.toUpperCase();
-  const raw = stats[up] ?? stats[ability] ?? stats[ability.toLowerCase()];
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : missingAbilityScore(adapter);
+/**
+ * The abilities of whoever acts: the scores on a character's sheet, or for a creature a function
+ * that returns its modifier, because a creature's entry may state modifiers instead of scores.
+ */
+export type ActorAbilities = Record<string, number> | ((ability: string) => number) | null | undefined;
+
+/** What the actor adds for an ability (a sheet is read uppercase-folded; a missing score adds nothing). */
+function actorAbilityModifier(adapter: ResolverAdapter, actor: ActorAbilities, ability: string): number {
+  if (typeof actor === 'function') return actor(ability);
+  const raw = actor?.[ability.toUpperCase()] ?? actor?.[ability] ?? actor?.[ability.toLowerCase()];
+  return adapter.abilityModifier(typeof raw === 'number' && Number.isFinite(raw) ? raw : missingAbilityScore(adapter));
 }
 
 /** One component of a transparent attack/DC breakdown. */
@@ -1046,7 +1051,7 @@ export interface ResolverBreakdown {
 export function computeAttackModifier(
   spec: ActionSpec,
   adapter: ResolverAdapter,
-  actorStats: Record<string, number> | null | undefined,
+  actorAbilities: ActorAbilities,
   proficiencyBonus: number,
 ): { modifier: number; breakdown: ResolverBreakdown[] } {
   const a = spec.attack;
@@ -1057,7 +1062,7 @@ export function computeAttackModifier(
   const breakdown: ResolverBreakdown[] = [];
   let modifier = 0;
   if (a.ability) {
-    const mod = adapter.abilityModifier(readScore(adapter, actorStats, a.ability));
+    const mod = actorAbilityModifier(adapter, actorAbilities, a.ability);
     modifier += mod;
     breakdown.push({ label: a.ability.toUpperCase(), value: mod });
   }
@@ -1077,7 +1082,7 @@ export function computeAttackModifier(
 export function computeSaveDc(
   source: DcSource,
   adapter: ResolverAdapter,
-  actorStats: Record<string, number> | null | undefined,
+  actorAbilities: ActorAbilities,
   proficiencyBonus: number,
 ): { dc: number | null; breakdown: ResolverBreakdown[] } {
   if (source.kind === 'fixed') {
@@ -1087,7 +1092,7 @@ export function computeSaveDc(
     const breakdown: ResolverBreakdown[] = [{ label: 'base', value: source.base }];
     let dc = source.base;
     if (source.ability) {
-      const mod = adapter.abilityModifier(readScore(adapter, actorStats, source.ability));
+      const mod = actorAbilityModifier(adapter, actorAbilities, source.ability);
       dc += mod;
       breakdown.push({ label: source.ability.toUpperCase(), value: mod });
     }

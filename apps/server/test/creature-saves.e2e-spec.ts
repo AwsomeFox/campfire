@@ -416,6 +416,126 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     });
   });
 
+  describe('the attack bonus and the DC of its own actions', () => {
+    const base = { cost: { slot: '' }, targets: { count: 1, allow: 'any' }, outcomes: {} };
+    const attackWith = (ability: string, proficient = false) => ({ ...base, mode: 'attack', attack: { ability, proficient } });
+    const dcFrom = (ability: string, proficient = false) => ({ ...base, mode: 'save', save: { ability: 'STR', dc: { kind: 'ability', ability, base: 8, proficient } } });
+    type At = { encounterId: number; casterId: number };
+
+    /** What an ability adds: the DC and the attack total of each surface, and the number shown to the DM. */
+    async function adds(at: At, actorCombatantId: number, ability: string): Promise<number> {
+      const targetIds = [await add(at.encounterId, { statblock: { ac: 12 } })];
+      const seen: number[] = [];
+      for (const [, resolve] of surfaces) {
+        const attack = (await resolve('dm', at.encounterId, { actorCombatantId, spec: attackWith(ability), targetIds })).resolution;
+        seen.push(Number(new RegExp(`${ability.toUpperCase()} ([+-]\\d+)`).exec(attack.dmSummary)![1]));
+        // Open Legend rolls a pool of dice instead of adding the number to a d20.
+        if (attack.targets[0].naturalRoll !== null) seen.push(attack.targets[0].attackTotal! - FACE);
+        const save = (await resolve('dm', at.encounterId, { actorCombatantId, spec: dcFrom(ability), targetIds })).resolution;
+        seen.push(save.targets[0].saveDc! - 8);
+      }
+      expect(seen).toEqual(seen.map(() => seen[0]));
+      return seen[0];
+    }
+    const expectAdds = async (at: At, actorId: number, expected: Record<string, number>): Promise<void> => {
+      for (const [ability, bonus] of Object.entries(expected)) expect([ability, await adds(at, actorId, ability)]).toEqual([ability, bonus]);
+    };
+
+    it('D&D 5e: every creature of the real Open5e sample uses its scores, also after an edit', async () => {
+      const at = await fight('open5e-srd');
+      for (const row of open5e.results as Array<Record<string, unknown>>) {
+        const { name, dataJson } = mapCreature(row);
+        const scores = row.ability_scores as Record<string, number>;
+        const actor = await add(at.encounterId, { ruleEntryId: await entry(`${name} acting`, dataJson!) });
+        const expected = Object.fromEntries(Object.entries(scores).map(([ability, score]) => [ability.slice(0, 3).toUpperCase(), Math.floor((score - 10) / 2)]));
+        await expectAdds(at, actor, expected);
+        await patch(`/encounters/${at.encounterId}/combatants/${actor}`, { statblock: { abilityScores: { DEX: 30 } } });
+        await expectAdds(at, actor, { ...expected, DEX: 10, dexterity: 10 });
+        // The filled-in 10s of an older row are not the creature's scores.
+        await db.update(combatantRows).set({ statblockJson: JSON.stringify({ ac: 15, abilityScores: TENS }) }).where(eq(combatantRows.id, actor));
+        await expectAdds(at, actor, expected);
+      }
+    });
+
+    it.each(['pf2e', 'sf2e'])('%s: a modifier in the entry is used as it is', async (system) => {
+      const at = await fight(system);
+      const actor = await add(at.encounterId, {
+        ruleEntryId: await entry(`Modifiers ${system}`, { abilityMods: { strength: -1, dexterity: 4, wisdom: 1 }, saves: { reflex: 10 }, perception: 6 }),
+      });
+      // Not the printed Reflex save; an ability that is not stated adds nothing.
+      await expectAdds(at, actor, { DEX: 4, dexterity: 4, STR: -1, WIS: 1, CHA: 0, perception: 6 });
+      const [targetIds, actorCombatantId] = [[at.casterId], actor];
+      for (const [, resolve] of surfaces) {
+        const dcOf = async (spec: object) => (await resolve('dm', at.encounterId, { actorCombatantId, spec, targetIds })).resolution.targets[0].saveDc;
+        expect(await dcOf(dcFrom('DEX', true))).toBe(8 + 4 + 3); // trained at level 1
+        expect(await dcOf({ ...base, mode: 'save', save: { ability: 'STR', dc: { kind: 'fixed', dc: 21 } } })).toBe(21);
+      }
+      // The edited copy holds scores, which give the same modifiers.
+      await patch(`/encounters/${at.encounterId}/combatants/${actor}`, { statblock: { abilityScores: { DEX: 20 } } });
+      await expectAdds(at, actor, { DEX: 5, STR: -1, WIS: 1, CHA: 0, perception: 6 });
+    });
+
+    it('Pathfinder 1e and Starfinder: long and short ability names', async () => {
+      for (const system of ['pathfinder-1e', 'starfinder-1e']) {
+        const at = await fight(system);
+        for (const abilityScores of [{ strength: 9, dexterity: 18 }, { str: 9, dex: 18 }]) {
+          const actor = await add(at.encounterId, { ruleEntryId: await entry(`${system} ${Object.keys(abilityScores)[0]}`, { abilityScores }) });
+          await expectAdds(at, actor, { DEX: 4, dexterity: 4, STR: -1, CON: 0 });
+        }
+      }
+    });
+
+    it('a hand-made creature keeps its scores, also one under a name of its own', async () => {
+      const at = await fight('open5e-srd');
+      const actor = await add(at.encounterId, { statblock: { abilityScores: { dex: 14, DEX: 18, STR: 7, HON: 16 } } });
+      await expectAdds(at, actor, { DEX: 4, STR: -2, HON: 3, CON: 0, dexterity: 4 });
+      expect(await bonuses(at, actor, 'HON', 'check')).toEqual([3, 3]);
+      // A character uses its sheet, or a statblock put on its row in the fight.
+      const characterId = await id(rest('dm', 'post', `/campaigns/${at.campaignId}/characters`, { name: 'Hero', hpCurrent: 40, hpMax: 40, stats: { DEX: 16 } }));
+      const hero = await add(at.encounterId, { kind: 'character', characterId });
+      await expectAdds(at, hero, { DEX: 3, STR: 0 });
+      await patch(`/encounters/${at.encounterId}/combatants/${hero}`, { statblock: { abilityScores: { DEX: 20 } } });
+      await expectAdds(at, hero, { DEX: 5, STR: 0 });
+    });
+
+    it.each([
+      ['open-legend-srd', 'AGILITY'],
+      ['ironsworn-starforged', 'EDGE'],
+    ])('%s: the filled-in d20 scores of a hand-made creature add nothing', async (system, native) => {
+      const at = await fight(system);
+      const actor = await add(at.encounterId, {});
+      expect(await scoresOf(at.encounterId, actor)).toEqual(TENS);
+      await expectAdds(at, actor, { DEX: 0, STR: 0, [native]: 0 });
+      await patch(`/encounters/${at.encounterId}/combatants/${actor}`, { statblock: { abilityScores: { [native]: 5 } } });
+      await expectAdds(at, actor, { DEX: 0, [native]: 5 });
+    });
+
+    it('its listed action keeps the previewed number when it is applied, and a printed bonus stays', async () => {
+      const at = await fight('pf2e');
+      const outcomes = { failure: { damage: [{ flat: 1 }] }, success: { damage: [{ flat: 1 }] }, critFailure: { damage: [{ flat: 1 }] } };
+      const actions = [
+        { name: 'Breath', kind: 'action', spec: { ...dcFrom('DEX'), outcomes } },
+        { name: 'Claw', kind: 'action', spec: { ...base, mode: 'attack', attack: { bonus: '+9', ability: 'DEX' } } },
+      ];
+      const ruleEntryId = await entry('Breather', { abilityMods: { dexterity: 4 } });
+      const actorCombatantId = await add(at.encounterId, { ruleEntryId, statblock: { ac: 20, actions } });
+      // A row that was saved without its own scores.
+      await db.update(combatantRows).set({ statblockJson: JSON.stringify({ ac: 20, actions }) }).where(eq(combatantRows.id, actorCombatantId));
+      const targetIds = [await add(at.encounterId, { statblock: { ac: 12 } })];
+      for (const [surface, resolve] of surfaces) {
+        const claw = (await resolve('dm', at.encounterId, { actorCombatantId, actionName: 'Claw', targetIds })).resolution;
+        expect(claw.targets[0].attackTotal).toBe(FACE + 9);
+        const { resolution, chainId } = await resolve('dm', at.encounterId, { actorCombatantId, actionName: 'Breath', targetIds });
+        expect(resolution.targets[0].saveDc).toBe(12);
+        expect(resolution.dmSummary).toContain('vs DC 12');
+        if (surface === 'REST') await rest('dm', 'post', `/encounters/${at.encounterId}/actions/apply`, { chainId });
+        else await mcp('dm', 'apply_action', { encounterId: at.encounterId, chainId });
+        const events = (await rest('dm', 'get', `/encounters/${at.encounterId}/events`)) as EncounterEvent[];
+        expect(events.filter((e) => e.chainId === chainId).map((e) => e.metadata.saveDc)).toContain(12);
+      }
+    });
+  });
+
   it('Open Legend: uses its own attributes and ignores d20 ability scores', async () => {
     const at = await fight('open-legend-srd');
     const imported = await add(at.encounterId, { ruleEntryId: await entry('Legend', { attributes: { agility: 5, will: 3 } }) });

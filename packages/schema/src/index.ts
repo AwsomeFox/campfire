@@ -6650,10 +6650,10 @@ function statedAbilityModifier(
   representation: AbilityRepresentation | undefined,
   ability: string,
 ): number | null {
-  for (const [key, value] of Object.entries(creatureCheckModifierMap(scores))) {
-    if (creatureAbilityLabel(key) === ability) return resolveAbilityModifier(adapter, value, representation);
-  }
-  return null;
+  const values = creatureCheckModifierMap(scores);
+  // The exact name wins over another spelling of it, as in normalizeStats.
+  const key = ability in values ? ability : Object.keys(values).find((name) => creatureAbilityLabel(name) === ability);
+  return key === undefined ? null : resolveAbilityModifier(adapter, values[key], representation);
 }
 
 /**
@@ -6680,8 +6680,9 @@ function creatureSaveModifierMap(
 }
 
 /**
- * What a creature adds when an action makes it roll a save or an ability check. A save bonus
- * printed in its statblock counts before the bare ability modifier; a check uses only the ability.
+ * What a creature adds when an action makes it roll a save or an ability check, or when its own
+ * action uses one of its abilities (mode `check`). A save bonus printed in its statblock counts
+ * before the bare ability modifier; a check uses only the ability.
  * An ability the statblock does not state adds 0.
  */
 export function creatureSaveModifier(
@@ -6700,11 +6701,12 @@ export function creatureSaveModifier(
     }
   }
   // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
-  const own = known.has(wanted) ? ownCreatureAbilityScores(creature, mapped) : undefined;
-  const modifier = own
-    ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted)
-    : statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted);
-  return modifier ?? 0;
+  const foreign = !known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted);
+  const own = foreign ? undefined : ownCreatureAbilityScores(creature, mapped);
+  const stated = statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted);
+  // A statblock copied from an entry leaves out names the system does not know, like Perception.
+  if (stated !== null || (own && known.has(wanted))) return stated ?? 0;
+  return statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted) ?? 0;
 }
 
 function creatureCheckLabel(key: string): string {
