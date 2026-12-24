@@ -143,7 +143,7 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
         'campaign_id', 'status', 'state', 'scene', 'last_narration', 'last_turn_at',
         'turn_count', 'stuck', 'acting_dm', 'vote', 'takeover_requested_by', 'last_input',
         'announced_recovery',
-        'last_turn_actions', // #2232 — added by 0191
+        'last_turn_actions', // #2232 — added by 0192
         // #1042 — the two grant maps, added by 0131 as a separate additive migration.
         'secret_read_approvals', 'pending_tool_confirmations',
         'phase', // #1043 — session lifecycle, added by 0133 as a separate additive migration.

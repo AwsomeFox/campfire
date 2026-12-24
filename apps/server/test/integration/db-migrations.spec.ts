@@ -758,7 +758,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
-        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -1360,7 +1360,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
-        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -1447,7 +1447,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
-        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -2696,11 +2696,11 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
     }
   });
 
-  it('0191 adds last_turn_actions to an existing control-state row and leaves it unknown (#2232)', () => {
+  it('0192 adds last_turn_actions to an existing control-state row and leaves it unknown (#2232)', () => {
     dataDir = makeTempDataDir();
     const first = openDatabase(dataDir);
     first.sqlite.exec('ALTER TABLE ai_driver_control_state DROP COLUMN last_turn_actions');
-    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
     first.sqlite.pragma('foreign_keys = OFF');
     first.sqlite
       .prepare(`INSERT INTO ai_driver_control_state (campaign_id, last_input, updated_at) VALUES (1, 'I open the chest.', '2026-01-01T00:00:00.000Z')`)

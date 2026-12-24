@@ -5801,7 +5801,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   // real database under 0188, so renumbering is safe by the same argument used above for
   // 0174/0177/0186/0187.
   { name: '0190_characters_defenses_2156', run: migrateCharactersTableForDefenses2156 },
-  { name: '0191_ai_driver_last_turn_actions_2232', run: migrateAiDriverLastTurnActions2232 },
+  { name: '0192_ai_driver_last_turn_actions_2232', run: migrateAiDriverLastTurnActions2232 },
 ];
 
 /**
