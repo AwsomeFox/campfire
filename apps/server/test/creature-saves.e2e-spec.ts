@@ -331,6 +331,29 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       expect(await bonuses(at, at.heroId, 'Death')).toEqual([0, 0]);
     });
 
+    it.each(['open5e-srd', 'pf2e', 'sf2e'])('%s: an ability check uses only the ability, also when that save is proficient', async (system) => {
+      const at = await hero(system, sheet);
+      for (const [names, modifier] of [[['DEX', 'dex', ' Dexterity ', 'Reflex'], 4], [['WIS', 'wisdom', 'Will'], -2], [['CON'], 2]] as const) {
+        for (const name of names) expect([name, await bonuses(at, at.heroId, name, 'check')]).toEqual([name, [modifier, modifier]]);
+      }
+    });
+
+    it('an ability check is called a check, and applying it keeps the number of the preview', async () => {
+      const at = await hero('open5e-srd', sheet);
+      for (const [mode, total] of [['check', FACE + 4], ['save', FACE + 7]] as const) {
+        const { spec } = saveAction('DEX', mode);
+        for (const [surface, resolve] of surfaces) {
+          const { resolution, chainId } = await resolve('dm', at.encounterId, { actorCombatantId: at.casterId, spec, targetIds: [at.heroId] });
+          expect(resolution.playerSummary).toContain(`DEX ${mode} fails`);
+          expect(resolution.dmSummary).toContain(`DEX ${mode} ${total} (d20 ${FACE} +${total - FACE}) vs DC 30`);
+          if (surface === 'REST') await rest('dm', 'post', `/encounters/${at.encounterId}/actions/apply`, { chainId });
+          else await mcp('dm', 'apply_action', { encounterId: at.encounterId, chainId });
+          const events = (await rest('dm', 'get', `/encounters/${at.encounterId}/events`)) as EncounterEvent[];
+          expect(events.filter((e) => e.chainId === chainId && e.metadata.saveTotal != null).map((e) => e.metadata.saveTotal)).toEqual([total]);
+        }
+      }
+    });
+
     it('Open Legend: Will is an attribute of its own', async () => {
       const at = await hero('open-legend-srd', { stats: { WILL: 3, WIS: 18 } });
       expect(await bonuses(at, at.heroId, 'Will')).toEqual([3, 3]);

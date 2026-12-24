@@ -397,7 +397,7 @@ export class ActionResolverService {
     };
   }
 
-  /** A target's saving-throw modifier for one ability (character: mod + prof; creature: its own statblock, then its compendium entry). */
+  /** What a target adds to a save or an ability check (character: mod, plus prof on a save only; creature: its own statblock, then its compendium entry). */
   private targetSaveModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter, mode: 'save' | 'check'): number {
     const character = this.linkedCharacter(row);
     if (character) {
@@ -407,6 +407,7 @@ export class ActionResolverService {
       const key = named in stats ? named : saveAbilityForAdapter(adapter, ability);
       const score = stats[key] ?? 10;
       const mod = adapter.abilityModifier(score);
+      if (mode === 'check') return mod;
       const profs = fromJsonText<string[]>(character.saveProficiencies, []).map((a) => a.toUpperCase());
       return mod + (profs.includes(key) ? this.proficiencyBonus(adapter, character.level) : 0);
     }
@@ -1141,8 +1142,8 @@ export class ActionResolverService {
       base.naturalRoll = nat;
       base.degree = degree;
       const savedText = degree === 'criticalSuccess' ? 'critically succeeds' : degree === 'success' ? 'succeeds' : degree === 'criticalFailure' ? 'critically fails' : 'fails';
-      playerVerb = `${spec.save.ability || 'the'} save ${savedText}`;
-      dmDetail = `${spec.save.ability || ''} save ${total} (d20 ${nat} ${signedModifier(saveMod)}) vs DC ${dc} → ${degree}`;
+      playerVerb = `${spec.save.ability || 'the'} ${spec.mode} ${savedText}`;
+      dmDetail = `${spec.save.ability || ''} ${spec.mode} ${total} (d20 ${nat} ${signedModifier(saveMod)}) vs DC ${dc} → ${degree}`;
     } else {
       outcome = 'hit'; // mode 'none' shouldn't reach here (isResolvableSpec gates it)
     }
