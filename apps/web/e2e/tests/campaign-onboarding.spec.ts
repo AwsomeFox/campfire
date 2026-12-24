@@ -147,11 +147,57 @@ test.describe('campaign setup card (#507, #2301)', () => {
   test('a sample fight that fails says so and can be tried again', async ({ browser }) => {
     const page = await openHome(browser);
     await page.route('**/sample-encounter', (route) => route.fulfill({ status: 500, json: {} }));
-    const sample = page.getByTestId('campaign-onboarding-sample');
-    const button = sample.getByRole('button', { name: 'Try a sample fight' });
+    const card = page.getByTestId('campaign-onboarding-card');
+    const button = card.getByRole('button', { name: 'Try a sample fight' });
     await button.click();
-    await expect(sample.getByRole('alert')).toBeVisible();
+    await expect(card.getByRole('alert')).toBeVisible();
     await expect(button).toBeEnabled();
+
+    await page.unroute('**/sample-encounter');
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    await page.route('**/sample-encounter', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await button.click();
+    await expect(card.getByRole('alert')).toHaveCount(0);
+    finish();
+    await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/encounters/\\d+$`));
+    await page.context().close();
+  });
+
+  test('the error of a half-made sample fight stays until it is dismissed, and a deleted fight does not count', async ({ browser, baseURL }) => {
+    await addPlayer(baseURL!);
+    const page = await openHome(browser);
+    let fightId = 0;
+    await page.route('**/sample-encounter', async (route) => {
+      await ok(`/campaigns/${campaignId}/characters`, { name: 'Sample: Torvald', level: 1, hpMax: 12, hpCurrent: 12 });
+      fightId = (await ok(`/campaigns/${campaignId}/encounters`, { name: 'Sample Fight' })).id;
+      await route.fulfill({ status: 500, json: {} });
+    });
+    const card = page.getByTestId('campaign-onboarding-card');
+    const play = page.getByTestId('campaign-onboarding-step-play');
+    await card.getByRole('button', { name: 'Try a sample fight' }).click();
+    await expect(card.getByRole('alert')).toBeVisible();
+
+    // The next refresh finds the fight. That finishes the setup, which would take the card away.
+    await expect(play).toHaveAttribute('data-done', 'true', { timeout: 15_000 });
+    await expect(page.getByTestId('campaign-onboarding-sample')).toHaveCount(0);
+    await expect(card).toContainText('3 of 3 steps done');
+    await expect(card.getByRole('alert')).toBeVisible();
+
+    await card.getByRole('button', { name: 'Skip setup' }).click();
+    const strip = page.getByTestId('campaign-onboarding-resume');
+    await expect(strip.getByRole('alert')).toBeVisible();
+    await strip.getByRole('button', { name: 'Resume setup' }).click();
+    await card.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(page.locator('[data-testid^="campaign-onboarding"]')).toHaveCount(0);
+
+    expect((await dm.delete(`/api/v1/encounters/${fightId}`)).ok()).toBe(true);
+    await expect(play).toHaveAttribute('data-done', 'false', { timeout: 15_000 });
+    await expect(card.getByRole('button', { name: 'Try a sample fight' })).toBeVisible();
+    await expect(card.getByRole('alert')).toHaveCount(0);
     await page.context().close();
   });
 
@@ -192,6 +238,11 @@ test.describe('campaign setup card (#507, #2301)', () => {
     await expect(card.getByRole('link', { name: 'إنشاء دعوة' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'جرّب قتالًا تجريبيًا' })).toBeVisible();
     expect(await card.innerText()).not.toMatch(/[A-Za-z]/);
+
+    // The error text itself comes from the server; the button beside it is ours.
+    await page.route('**/sample-encounter', (route) => route.fulfill({ status: 500, json: {} }));
+    await card.getByRole('button', { name: 'جرّب قتالًا تجريبيًا' }).click();
+    await expect(card.getByRole('button', { name: 'تجاهل', exact: true })).toBeVisible();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

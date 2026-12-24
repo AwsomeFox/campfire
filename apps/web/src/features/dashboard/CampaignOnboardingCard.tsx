@@ -31,6 +31,10 @@ export function CampaignOnboardingCard({
     readCampaignOnboardingPrefs(typeof localStorage === 'undefined' ? null : localStorage, campaignId),
   );
 
+  // Kept here, not in the sample box: the box and the card go away when a half-made fight is found.
+  const [sampleError, setSampleError] = useState<string | null>(null);
+  const { start: startSampleFight, loading: sampleLoading } = useSampleFight(campaignId, setSampleError);
+
   useEffect(() => {
     setPrefs(readCampaignOnboardingPrefs(typeof localStorage === 'undefined' ? null : localStorage, campaignId));
   }, [campaignId]);
@@ -61,13 +65,21 @@ export function CampaignOnboardingCard({
   );
 
   // Wait for both reads: a campaign that is already set up must not flash this card.
-  if (!canDmWrite || !plan || aiSeatQuery.isPending || plan.complete) return null;
+  if (!canDmWrite || !plan || aiSeatQuery.isPending || (plan.complete && !sampleError)) return null;
 
   const progress = t('campaignOnboarding.progress', { done: plan.doneCount, total: plan.totalCount });
+  const sampleErrorNote = sampleError && (
+    <ErrorNote
+      message={sampleError}
+      onDismiss={() => setSampleError(null)}
+      dismissLabel={t('encounters.statblock.dismiss')}
+      density="compact"
+    />
+  );
 
   if (prefs.skipped) {
     return (
-      <Card density="compact" data-testid="campaign-onboarding-resume">
+      <Card density="compact" className="space-y-3" data-testid="campaign-onboarding-resume">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-sm font-bold text-[var(--color-text)]">{t('campaignOnboarding.pausedTitle')}</p>
@@ -82,6 +94,7 @@ export function CampaignOnboardingCard({
             {t('campaignOnboarding.actions.resume')}
           </Btn>
         </div>
+        {sampleErrorNote}
       </Card>
     );
   }
@@ -118,8 +131,9 @@ export function CampaignOnboardingCard({
             />
           ))}
         </ol>
-        {plan.offerSampleFight && <SampleFight key={campaignId} campaignId={campaignId} />}
+        {plan.offerSampleFight && <SampleFight onStart={() => void startSampleFight()} loading={sampleLoading} />}
       </div>
+      {sampleErrorNote}
 
       {plan.offerAiSetup && (
         <p className="text-sm text-[var(--color-neutral-400)]" data-testid="campaign-onboarding-ai">
@@ -189,17 +203,14 @@ function StepRow({
   );
 }
 
-function SampleFight({ campaignId }: { campaignId: number }) {
+function SampleFight({ onStart, loading }: { onStart: () => void; loading: boolean }) {
   const { t } = useTranslation();
-  const [error, setError] = useState<string | null>(null);
-  const { start, loading } = useSampleFight(campaignId, setError);
   return (
     <div className="cf-inset p-3 space-y-2 lg:w-64 lg:shrink-0" data-testid="campaign-onboarding-sample">
-      <Btn type="button" density="compact" ghost className="text-xs w-full" onClick={() => void start()} busy={loading}>
+      <Btn type="button" density="compact" ghost className="text-xs w-full" onClick={onStart} busy={loading}>
         {loading ? t('encounters.empty.sampleFightLoading') : t('encounters.empty.sampleFight')}
       </Btn>
       <p className="text-xs text-[var(--color-neutral-400)]">{t('campaignOnboarding.sampleBody')}</p>
-      {error && <ErrorNote message={error} density="compact" />}
     </div>
   );
 }

@@ -329,7 +329,7 @@ export default function DashboardPage() {
           the reason the page was opened. */}
       <CatchUpPanel key={id} campaignId={id} />
 
-      <CampaignOnboardingCard campaignId={id} summary={summary} />
+      <CampaignOnboardingCard key={id} campaignId={id} summary={summary} />
 
       {/*
         Three-pane command deck from the design template

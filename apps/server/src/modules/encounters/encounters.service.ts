@@ -4567,7 +4567,10 @@ export class EncountersService {
    * reflects fallen party members rather than every corpse on the field.
    */
   async digestForCampaign(campaignId: number, viewerRole?: Role): Promise<EncounterDigest[]> {
-    const allRows = await this.db.select().from(encounters).where(eq(encounters.campaignId, campaignId));
+    const allRows = await this.db
+      .select()
+      .from(encounters)
+      .where(and(eq(encounters.campaignId, campaignId), notDeleted(encounters.deletedAt)));
     // Entity-level secrecy (issue #262): drop hidden encounters from a non-DM's campaign
     // summary, mirroring how quests/npcs are role-filtered in CampaignsService.summary.
     const rows = viewerRole === undefined || viewerRole === 'dm' ? allRows : allRows.filter((r) => !r.hidden);
