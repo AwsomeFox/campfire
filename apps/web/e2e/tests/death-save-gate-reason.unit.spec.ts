@@ -13,14 +13,12 @@
  * Returning `undefined` in those cases leaves the control natively disabled, which is the
  * honest state: not yours / not right now, with no reason claimed. The click was always
  * swallowed either way — the defect was the misleading state and reason, not a write leak.
+ * That both controls use this is in test/component/DeathSaves.spec.tsx.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { syncGateReason } from '../../src/features/encounters/combat/DeathSaves';
 
 const REASON = 'Paused while reconnecting to live updates.';
-const DEATH_SAVES_FILE = resolve(__dirname, '../../src/features/encounters/combat/DeathSaves.tsx');
 
 test.describe('syncGateReason (issue #1933)', () => {
   const base = { canEditPermission: true, busy: false, syncBlocked: true, syncBlockedReason: REASON };
@@ -43,21 +41,5 @@ test.describe('syncGateReason (issue #1933)', () => {
 
   test('permission outranks the outage even when both are true', () => {
     expect(syncGateReason({ ...base, canEditPermission: false, syncBlocked: true })).toBeUndefined();
-  });
-});
-
-test.describe('DeathSaves adoption sites (issue #1933)', () => {
-  /**
-   * The resolver above is only worth anything if both adoption sites actually route through
-   * it. A unit test on the pure function cannot see a component that goes back to passing
-   * `syncBlockedReason` straight into `GatedControl` — which is exactly how this shipped the
-   * first time — so pin the source too.
-   */
-  test('neither GatedControl takes the raw syncBlockedReason', () => {
-    const code = readFileSync(DEATH_SAVES_FILE, 'utf8');
-
-    expect(code).toMatch(/<GatedControl key=\{i\} reason=\{gateReason\}>/);
-    expect(code).toMatch(/<GatedControl reason=\{rollGateReason\}>/);
-    expect(code).not.toMatch(/<GatedControl[^>]*reason=\{syncBlockedReason\}/);
   });
 });
