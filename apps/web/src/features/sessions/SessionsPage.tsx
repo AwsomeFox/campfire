@@ -334,11 +334,36 @@ function CampaignSessionsPage() {
     if (findingEditTarget && !loading && !loadingMoreSessions && !error) void loadMoreSessions();
   }, [error, findingEditTarget, loadMoreSessions, loading, loadingMoreSessions]);
 
+  // The fight's session is not in the full list, for example because it is in the trash:
+  // offer the draft in a new recap instead of dropping it or giving it to another session.
+  const editTargetMissing =
+    recapAction === 'edit-recap' &&
+    selectedId !== null &&
+    !selected &&
+    !hasMoreSessions &&
+    !loading &&
+    !error &&
+    fightDraft !== null;
+  const [fightSessionMissing, setFightSessionMissing] = useState(false);
+  useEffect(() => {
+    if (!editTargetMissing) return;
+    setFightSessionMissing(true);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('action', 'new-recap');
+        next.delete('session');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [editTargetMissing, setSearchParams]);
+
   // Auto-open the latest recap when sessions exist but none is selected (or the
   // URL points at a session that's gone) — otherwise the detail pane sat on a
   // misleading "No sessions yet" empty state even with sessions in the list.
   useEffect(() => {
-    if (isDesktop && tab === 'log' && recapAction !== 'new-recap' && sessions.length > 0 && !selected && !findingEditTarget) {
+    if (isDesktop && tab === 'log' && recapAction !== 'new-recap' && sessions.length > 0 && !selected && !findingEditTarget && !editTargetMissing) {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -349,7 +374,7 @@ function CampaignSessionsPage() {
         { replace: true },
       );
     }
-  }, [findingEditTarget, isDesktop, tab, recapAction, sessions, selected, setSearchParams]);
+  }, [editTargetMissing, findingEditTarget, isDesktop, tab, recapAction, sessions, selected, setSearchParams]);
 
   function selectSession(id: number) {
     const picked = sessions.find((s) => s.id === id);
@@ -709,6 +734,7 @@ function CampaignSessionsPage() {
               session={selected}
               campaignId={cid}
               startEditing={recapAction === 'edit-recap'}
+              isDesktop={isDesktop}
               fightDraft={recapAction === 'edit-recap' ? fightDraft : null}
               onFightDraftSettled={settleFightDraft}
               onEditActionHandled={clearRecapAction}
@@ -732,6 +758,7 @@ function CampaignSessionsPage() {
               campaignId={cid}
               nextNumber={nextNumber()}
               fightDraft={recapAction === 'new-recap' ? fightDraft : null}
+              fightSessionMissing={recapAction === 'new-recap' && fightSessionMissing}
               onFightDraftSettled={settleFightDraft}
               fromScheduleId={fromScheduleId}
               onCreated={(created) => {
@@ -780,6 +807,7 @@ function SessionDetail({
   session,
   campaignId,
   startEditing,
+  isDesktop,
   fightDraft,
   onFightDraftSettled,
   onEditActionHandled,
@@ -792,6 +820,7 @@ function SessionDetail({
   campaignId: number;
   /** Open the existing recap editor when arriving from a post-encounter deep link. */
   startEditing: boolean;
+  isDesktop: boolean;
   /** Recap draft handed over by an encounter's aftermath panel (issue #473). */
   fightDraft: string | null;
   onFightDraftSettled: () => void;
@@ -1028,6 +1057,17 @@ function SessionDetail({
     onSettled: onFightDraftSettled,
   });
 
+  // On a phone, focusing the recap field scrolls the offers above it out of view:
+  // focus it only once the DM has no offer left to decide on.
+  const phoneFocusDoneRef = useRef(isDesktop);
+  const phoneFocusReady =
+    !isDesktop && startEditing && editing && detailReady && protectedRecap.restoreSettled && !fightDraftOffer;
+  useEffect(() => {
+    if (!phoneFocusReady || phoneFocusDoneRef.current) return;
+    phoneFocusDoneRef.current = true;
+    document.getElementById(fieldIds.recap.controlId)?.focus();
+  }, [fieldIds.recap.controlId, phoneFocusReady]);
+
   async function reloadLatest() {
     setError(null);
     setConflict(false);
@@ -1202,7 +1242,7 @@ function SessionDetail({
                 id={fieldIds.recap.controlId}
                 name="recap"
                 className="min-w-0"
-                autoFocus={startEditing}
+                autoFocus={startEditing && isDesktop}
                 style={{ minHeight: 200 }}
                 value={recapDraft}
                 onChange={(e) => {
@@ -1920,6 +1960,7 @@ function AddRecapForm({
   campaignId,
   nextNumber,
   fightDraft,
+  fightSessionMissing,
   onFightDraftSettled,
   fromScheduleId,
   onCreated,
@@ -1928,6 +1969,8 @@ function AddRecapForm({
   campaignId: number;
   nextNumber: number;
   fightDraft: string | null;
+  /** The fight's own session was not found, so its draft came here instead. */
+  fightSessionMissing: boolean;
   onFightDraftSettled: () => void;
   fromScheduleId?: number | null;
   onCreated: (session: Session) => void;
@@ -2111,6 +2154,9 @@ function AddRecapForm({
 
   return (
     <Card className="new-recap-form min-w-0 space-y-3">
+      {fightSessionMissing && (
+        <p className="m-0 text-sm text-slate-200" role="status">{t('sessions.fightDraft.sessionMissing')}</p>
+      )}
       {protectedNewRecap.restorePrompt}
       {fightDraftOffer}
       {protectedNewRecap.leavePrompt}

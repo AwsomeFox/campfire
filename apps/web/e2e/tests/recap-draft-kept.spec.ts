@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { stateFor } from './seed';
 import { openCockpitTab } from '../lib/encounterCockpit';
 
@@ -48,13 +48,47 @@ async function savedRecap(api: APIRequestContext, sessionId: number): Promise<st
 async function writeRecapFromFight(page: Page, campaignId: number, encounterId: number): Promise<void> {
   await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
   await openCockpitTab(page, 'table');
-  await page.getByRole('link', { name: /^Write recap/ }).click();
+  // By target, not by text: some tests run in Arabic.
+  await page.locator('a[href*="-recap&fromEncounter="]').click();
+}
+
+/** Visible where the page stands now: fully inside the viewport and not under the bottom bar. */
+async function expectOnScreen(target: Locator): Promise<void> {
+  await expect(target).toBeInViewport({ ratio: 1 });
+  const uncovered = await target.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  });
+  expect(uncovered).toBe(true);
 }
 
 const newBody = (page: Page) => page.locator('#new-recap-body');
 const editBody = (page: Page, sessionId: number) => page.locator(`#session-${sessionId}-recap`);
 const restoreOffer = (page: Page) => page.getByRole('region', { name: 'Draft restore' });
 const fightOffer = (page: Page) => page.getByRole('region', { name: 'Recap draft from the fight' });
+
+const PHONE = { width: 375, height: 812 };
+const PHONE_LANGUAGES = [
+  {
+    locale: 'en',
+    offerTitle: 'Recap draft from the fight',
+    add: 'Add to recap',
+    sessionMissing: 'The session linked to this fight was not found.',
+  },
+  {
+    locale: 'ar',
+    offerTitle: 'مسودة الملخص من القتال',
+    add: 'إضافة إلى الملخص',
+    sessionMissing: 'لم يتم العثور على الجلسة المرتبطة بهذا القتال.',
+  },
+] as const;
+
+async function openAsPhone(page: Page, locale: string): Promise<void> {
+  await page.setViewportSize(PHONE);
+  await page.addInitScript((value) => {
+    window.localStorage.setItem('cf.lang', JSON.stringify({ version: 1, mode: 'language', locale: value }));
+  }, locale);
+}
 
 /** Reload with unsaved text: the browser asks first, and the DM chooses to reload anyway. */
 async function reloadAnyway(page: Page): Promise<void> {
@@ -109,20 +143,78 @@ test.describe('a recap draft is kept until it is saved', () => {
     expect(await savedRecap(request, session)).toContain(FOE);
   });
 
-  test('the fight draft never replaces a written recap; the DM can add it below', async ({ page, request }) => {
-    const session = await addSession(request, campaignId, 1, 'What the DM already wrote.');
-    const fight = await endedFight(request, campaignId, session);
-    await page.setViewportSize({ width: 375, height: 812 });
-    await writeRecapFromFight(page, campaignId, fight);
-    await expect(editBody(page, session)).toHaveValue('What the DM already wrote.');
+  for (const { locale, offerTitle, add, sessionMissing } of PHONE_LANGUAGES) {
+    test(`on a phone the fight draft is offered in view next to a written recap (${locale})`, async ({ page, request }) => {
+      const session = await addSession(request, campaignId, 1, 'What the DM already wrote.');
+      const fight = await endedFight(request, campaignId, session);
+      await openAsPhone(page, locale);
+      await writeRecapFromFight(page, campaignId, fight);
+      await expect(editBody(page, session)).toHaveValue('What the DM already wrote.');
 
-    const add = fightOffer(page).getByRole('button', { name: 'Add to recap' });
-    await add.focus();
-    await page.keyboard.press('Enter');
-    await expect(editBody(page, session)).toHaveValue(new RegExp(`^What the DM already wrote\\.\\n\\n[\\s\\S]*${FOE}`));
-    await expect(editBody(page, session)).toBeFocused();
-    await expect(fightOffer(page)).toHaveCount(0);
-    expect(await savedRecap(request, session)).toBe('What the DM already wrote.');
+      // Before anything here focuses or scrolls: the DM must see the offer at once.
+      const offer = page.getByRole('region', { name: offerTitle });
+      const addButton = offer.getByRole('button', { name: add });
+      await expectOnScreen(offer);
+      await expectOnScreen(addButton);
+
+      await addButton.focus();
+      await page.keyboard.press('Enter');
+      await expect(editBody(page, session)).toHaveValue(new RegExp(`^What the DM already wrote\\.\\n\\n[\\s\\S]*${FOE}`));
+      await expect(editBody(page, session)).toBeFocused();
+      await expect(offer).toHaveCount(0);
+      expect(await savedRecap(request, session)).toBe('What the DM already wrote.');
+    });
+
+    test(`on a phone unsaved text is offered in view, then the fight draft (${locale})`, async ({ page, request }) => {
+      const session = await addSession(request, campaignId, 1, 'Saved text.');
+      const fight = await endedFight(request, campaignId, session);
+      await openAsPhone(page, locale);
+      await page.goto(`/c/${campaignId}/sessions?session=${session}&action=edit-recap`);
+      // With nothing to decide, the recap field takes focus as before.
+      await expect(editBody(page, session)).toBeFocused();
+      await expect(editBody(page, session)).toHaveValue('Saved text.');
+      await editBody(page, session).fill('Saved text. And an hour of typing.');
+      page.once('dialog', (dialog) => void dialog.accept());
+      await writeRecapFromFight(page, campaignId, fight);
+      await expect(editBody(page, session)).toHaveValue('Saved text.');
+
+      const restore = restoreOffer(page).getByRole('button', { name: 'Restore draft' });
+      await expectOnScreen(restoreOffer(page));
+      await expectOnScreen(restore);
+      await restore.click();
+      await expect(editBody(page, session)).toHaveValue('Saved text. And an hour of typing.');
+      await expectOnScreen(page.getByRole('region', { name: offerTitle }));
+    });
+
+    test(`on a phone the draft of a fight whose session is in the trash opens a new recap (${locale})`, async ({ page, request }) => {
+      const trashed = await addSession(request, campaignId, 1, 'In the trash.');
+      await addSession(request, campaignId, 2, 'A later night.');
+      const fight = await endedFight(request, campaignId, trashed);
+      expect((await request.delete(`/api/v1/sessions/${trashed}`)).ok()).toBe(true);
+      await openAsPhone(page, locale);
+      await writeRecapFromFight(page, campaignId, fight);
+      await expect(newBody(page)).toHaveValue(new RegExp(FOE));
+      await expectOnScreen(page.getByText(sessionMissing));
+    });
+  }
+
+  test('the draft of a fight whose session is in the trash is saved as a new session', async ({ page, request }) => {
+    const trashed = await addSession(request, campaignId, 1, 'In the trash.');
+    const other = await addSession(request, campaignId, 2, 'A later night.');
+    const fight = await endedFight(request, campaignId, trashed);
+    expect((await request.delete(`/api/v1/sessions/${trashed}`)).ok()).toBe(true);
+    await writeRecapFromFight(page, campaignId, fight);
+    await expect(newBody(page)).toHaveValue(new RegExp(FOE));
+    await expectOnScreen(page.getByText('The session linked to this fight was not found.'));
+
+    await page.getByRole('button', { name: 'Publish recap' }).click();
+    await expect(newBody(page)).toHaveCount(0);
+    const { items } = await call<{ items: { id: number }[] }>(request, 'get', `/campaigns/${campaignId}/sessions?limit=10&offset=0`);
+    const created = items.map((item) => item.id).filter((id) => id !== other);
+    expect(created).toHaveLength(1);
+    expect(created).not.toContain(trashed);
+    expect(await savedRecap(request, created[0])).toContain(FOE);
+    expect(await savedRecap(request, other)).toBe('A later night.');
   });
 
   test('the fight draft does not move to another session', async ({ page, request }) => {
@@ -150,6 +242,7 @@ test.describe('a recap draft is kept until it is saved', () => {
   test('typed text in an open recap survives a reload', async ({ page, request }) => {
     const session = await addSession(request, campaignId, 1, 'Saved text.');
     await page.goto(`/c/${campaignId}/sessions?session=${session}&action=edit-recap`);
+    await expect(editBody(page, session)).toHaveValue('Saved text.');
     await editBody(page, session).fill('Saved text. And an hour of typing.');
     await reloadAnyway(page);
     await restoreOffer(page).getByRole('button', { name: 'Restore draft' }).click();
@@ -159,6 +252,7 @@ test.describe('a recap draft is kept until it is saved', () => {
   test('typed text can be brought back after loading a newer server copy', async ({ page, request }) => {
     const session = await addSession(request, campaignId, 1, 'Saved text.');
     await page.goto(`/c/${campaignId}/sessions?session=${session}&action=edit-recap`);
+    await expect(editBody(page, session)).toHaveValue('Saved text.');
     await editBody(page, session).fill('My own ending.');
     // For example an approved AI proposal for the same session.
     await call(request, 'patch', `/sessions/${session}`, { recap: 'Text from an approved proposal.' });
