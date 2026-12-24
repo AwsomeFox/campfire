@@ -121,6 +121,9 @@ const STATUS_VARIANT: Record<'idle' | 'narrating' | 'paused' | 'human' | 'collab
   collaborative: 'dm',
 };
 
+/** A click follows its tap well within this time, or not at all. */
+const TAP_WITHOUT_CLICK_MS = 300;
+
 export default function AiTablePage() {
   const { t } = useTranslation();
   const params = useParams<{ campaignId: string }>();
@@ -634,7 +637,10 @@ export default function AiTablePage() {
     if (up && el && el.scrollTop > 0 && followRef.current.follows) setFollow({ follows: false, mark: el.scrollTop });
   }, [setFollow]);
 
+  const tapTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(tapTimerRef.current), [campaignId]);
   const jumpToLatest = useCallback(() => {
+    window.clearTimeout(tapTimerRef.current);
     const el = transcriptRef.current;
     if (!el) return;
     jumpWinsRef.current = movedByHandRef.current;
@@ -1252,11 +1258,11 @@ export default function AiTablePage() {
               type="button"
               onClick={jumpToLatest}
               // While a swipe still rolls, some browsers use up the tap to stop it and send no click.
-              onTouchEnd={(event) => {
-                const { clientX, clientY } = event.changedTouches[0];
-                if (!event.currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
-                event.preventDefault(); // no click as well: the button is gone by then
-                jumpToLatest();
+              // Others do send one, a moment later, so the button must still be there to take it.
+              onPointerUp={({ pointerType, currentTarget, clientX, clientY }) => {
+                if (pointerType !== 'touch' || !currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
+                window.clearTimeout(tapTimerRef.current);
+                tapTimerRef.current = window.setTimeout(jumpToLatest, TAP_WITHOUT_CLICK_MS);
               }}
               data-testid="transcript-jump-latest"
             >
