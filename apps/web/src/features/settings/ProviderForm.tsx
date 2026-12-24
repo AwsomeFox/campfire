@@ -464,11 +464,26 @@ export function ProviderForm({
             role="status"
             aria-label="Connection test result"
             className="text-sm"
-            style={{ color: testResult.ok ? 'var(--color-accent, #4ade80)' : '#f87171' }}
+            style={{
+              color: !testResult.ok ? '#f87171' : testResult.actions === 'failed' ? '#fbbf24' : 'var(--color-accent, #4ade80)',
+            }}
           >
             <p style={{ margin: 0, fontWeight: 600 }}>
-              {testResult.ok ? 'Connection OK' : `Connection failed: ${testResult.error ?? 'unknown error'}`}
+              {!testResult.ok
+                ? `Connection failed: ${testResult.error ?? 'unknown error'}`
+                : testResult.actions === 'failed'
+                  ? t('settings.providerForm.actionsFailed')
+                  : 'Connection OK'}
             </p>
+            {testResult.ok && testResult.actions === 'failed' && (
+              <p style={{ margin: '2px 0 0' }}>
+                {t('settings.providerForm.actionsFailedHelp')}
+                {testResult.error && <> {t('settings.providerForm.actionsFailedReason', { reason: testResult.error })}</>}
+              </p>
+            )}
+            {testResult.ok && testResult.actions === 'not_tested' && (
+              <p style={{ margin: '2px 0 0' }}>{t('settings.providerForm.actionsNotTested')}</p>
+            )}
             <dl style={{ margin: '4px 0 0', display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '2px 8px' }}>
               <dt>Target</dt>
               <dd style={{ margin: 0 }}>

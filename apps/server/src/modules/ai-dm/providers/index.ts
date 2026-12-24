@@ -23,6 +23,8 @@ export type {
   AiStreamEvent,
 } from './ai-provider';
 
+export { AiProviderTurnState } from './turn-state';
+
 export { AiProviderError, classifyHttpStatus, getHttpStatusText, parseRetryAfterMs } from './errors';
 export type { AiErrorKind, AiProviderErrorOptions } from './errors';
 

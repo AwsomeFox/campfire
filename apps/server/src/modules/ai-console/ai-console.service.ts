@@ -28,8 +28,10 @@ type AiCapsUpdateInput = z.infer<typeof AiCapsUpdate>;
 
 /** Per-provider health probe bound (issue #1061). Hanging providers must not block admin. */
 export const AI_CONSOLE_PROBE_TIMEOUT_MS = 15_000;
+/** The probe's own limit: a little earlier, so that a slow provider which did answer can say so. */
+const PROBE_OWN_TIMEOUT_MS = AI_CONSOLE_PROBE_TIMEOUT_MS - 1_000;
 
-type ProbeResult = Pick<AiProviderHealthEntry, 'ok' | 'providerType' | 'model' | 'error'>;
+type ProbeResult = Pick<AiProviderHealthEntry, 'ok' | 'providerType' | 'model' | 'actions' | 'error'>;
 
 /**
  * Race a connection probe against a hard deadline. On timeout, return
@@ -366,7 +368,7 @@ export class AiConsoleService {
 
     const serverView = await this.providers.getServerView();
     if (serverView) {
-      const r = await raceProbe(this.providers.testConnection(null), {
+      const r = await raceProbe(this.providers.testConnection(null, undefined, PROBE_OWN_TIMEOUT_MS), {
         providerType: serverView.providerType,
         model: serverView.model,
       });
@@ -377,6 +379,7 @@ export class AiConsoleService {
         ok: r.ok,
         providerType: r.providerType,
         model: r.model,
+        actions: r.actions,
         error: r.error,
       });
     }
@@ -401,7 +404,7 @@ export class AiConsoleService {
 
     for (const o of overrides) {
       if (o.campaignId == null) continue;
-      const r = await raceProbe(this.providers.testConnection(o.campaignId), {
+      const r = await raceProbe(this.providers.testConnection(o.campaignId, undefined, PROBE_OWN_TIMEOUT_MS), {
         providerType: o.providerType,
         model: o.model,
       });
@@ -412,6 +415,7 @@ export class AiConsoleService {
         ok: r.ok,
         providerType: r.providerType,
         model: r.model,
+        actions: r.actions,
         error: r.error,
       });
     }
