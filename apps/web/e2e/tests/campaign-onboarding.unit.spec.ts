@@ -33,6 +33,7 @@ test.describe('campaign one-shot onboarding derivation (#507)', () => {
     });
 
     expect(plan.homebrew).toBe(true);
+    expect(plan.steps.find((step) => step.id === 'rules')?.href).toBe('/c/42/settings#rule-system');
     expect(plan.nextStep?.id).toBe('invite');
     expect(plan.doneCount).toBe(0);
     expect(plan.totalCount).toBe(6);
