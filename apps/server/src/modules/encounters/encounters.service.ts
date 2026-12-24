@@ -36,6 +36,7 @@ import { auditActor, roleAtLeast } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { NotificationsService, type NotificationEvent } from '../notifications/notifications.service';
 import { ActionResolverService } from './action-resolver.service';
+import { hiddenIdentityCombatantIds, withHiddenIdentity } from './hidden-identity';
 import {
   actionEconomySlotMax,
   advanceEncounterTurn,
@@ -1647,8 +1648,10 @@ export class EncountersService {
     if (viewerRole !== undefined && !isVisibleTo({ hidden: row.hidden }, viewerRole)) {
       throw new NotFoundException(`Encounter ${encounterId} not found`);
     }
+    const isDmFacing = viewerRole === undefined || viewerRole === 'dm';
+    // A non-DM's page is cut after masking: earlier lines decide which names are secret.
     const whereClause =
-      afterId != null
+      afterId != null && isDmFacing
         ? and(eq(encounterEvents.encounterId, encounterId), gt(encounterEvents.id, afterId))
         : eq(encounterEvents.encounterId, encounterId);
     const rows = await this.db
@@ -1657,7 +1660,7 @@ export class EncountersService {
       .where(whereClause)
       .orderBy(encounterEvents.id);
     const allEvents = rows.map(eventToDomain);
-    if (viewerRole === undefined || viewerRole === 'dm' || allEvents.length === 0) {
+    if (isDmFacing || allEvents.length === 0) {
       return allEvents;
     }
     // DM-only roll detail carries a creature's armor class (issue #2228).
@@ -1668,20 +1671,15 @@ export class EncountersService {
     });
 
     const combatantRows = await this.listCombatantRows(encounterId);
-    const linkedNpcIds = [...new Set(combatantRows.flatMap((c) => [c.npcId, c.npcIdentitySourceId].filter((n): n is number => n !== null)))];
-    const hiddenNpcIds = new Set<number>();
-    if (linkedNpcIds.length > 0) {
-      const hiddenRows = await this.db
-        .select({ id: npcs.id })
-        .from(npcs)
-        .where(and(inArray(npcs.id, linkedNpcIds), eq(npcs.hidden, true)));
-      for (const r of hiddenRows) hiddenNpcIds.add(r.id);
-    }
+    const hiddenNpcRows = await this.db
+      .select({ id: npcs.id, name: npcs.name })
+      .from(npcs)
+      .where(and(eq(npcs.campaignId, row.campaignId), eq(npcs.hidden, true)));
     return redactEncounterEventsForViewer(
       events,
       combatantRows.map((c) => ({ id: c.id, name: c.name, npcId: c.npcId, npcIdentitySourceId: c.npcIdentitySourceId })),
-      hiddenNpcIds,
-    );
+      new Map(hiddenNpcRows.map((npc) => [npc.id, npc.name])),
+    ).filter((e) => afterId == null || e.id > afterId);
   }
 
   /**
@@ -2006,29 +2004,13 @@ export class EncountersService {
       // The disposition snapshot preserves encounter-time enemy allegiance for
       // server-side difficulty/XP calculation. It is DM-only: campaign-authored
       // values may reveal a hidden NPC's allegiance to players.
-      const monsterHpDisplay = (row.monsterHpDisplay ?? 'band') as MonsterHpDisplay;
-      list = list.map((c) => ({ ...redactMonsterHp(c, monsterHpDisplay, viewerUserId), npcDispositionSnapshot: null }));
       // Hidden-NPC identity (issue #374): HP is banded by redactMonsterHp, but a combatant
       // linked to a HIDDEN NPC still leaked that NPC's identity to non-DMs via `npcId` + the
       // borrowed name. Hidden NPCs are dropped wholesale from every other non-DM surface, so
       // here we sever the identity link (null npcId) and mask the name — the token still shows
       // in initiative (its position matters to play) but not who it is.
-      const linkedNpcIds = [...new Set(combatantRows.flatMap((c) => [c.npcId, c.npcIdentitySourceId].filter((n): n is number => n !== null)))];
-      if (linkedNpcIds.length > 0) {
-        const hiddenRows = await this.db
-          .select({ id: npcs.id })
-          .from(npcs)
-          .where(and(inArray(npcs.id, linkedNpcIds), eq(npcs.hidden, true)));
-        const hiddenIds = new Set(hiddenRows.map((r) => r.id));
-        if (hiddenIds.size > 0) {
-          list = list.map((c) => {
-            const source = combatantRows.find((row) => row.id === c.id);
-            return source && [source.npcId, source.npcIdentitySourceId].some((id) => id !== null && hiddenIds.has(id))
-              ? { ...c, npcId: null, name: UNKNOWN_COMBATANT_LABEL }
-              : c;
-          });
-        }
-      }
+      const hiddenIds = hiddenIdentityCombatantIds(this.db, combatantRows);
+      list = list.map((c) => this.combatantForRole(c, viewerRole, row, viewerUserId, hiddenIds));
       // Fog of war (issue #40 / #463): withhold the position of any token in an
       // unrevealed region. Encounter JSON still degrades invalid fog to `null` for
       // the fog field itself, but token coordinates must fail closed the same way
@@ -2115,6 +2097,42 @@ export class EncountersService {
       });
     }
     return conflicts;
+  }
+
+  /** One combatant as a non-DM's encounter view names it. */
+  private maskHiddenIdentity(c: Combatant, hiddenIds = this.hiddenIdentityIdsOf(c)): Combatant {
+    return hiddenIds.has(c.id) ? withHiddenIdentity(c) : c;
+  }
+
+  private hiddenIdentityIdsOf(c: Combatant): ReadonlySet<number> {
+    // The row also knows the NPC behind an unlinked duplicate; a removed combatant has none left.
+    const [row = c] = this.db
+      .select({ id: combatants.id, npcId: combatants.npcId, npcIdentitySourceId: combatants.npcIdentitySourceId })
+      .from(combatants)
+      .where(eq(combatants.id, c.id))
+      .limit(1)
+      .all();
+    return hiddenIdentityCombatantIds(this.db, [row]);
+  }
+
+  /**
+   * One combatant as this caller's encounter view shows it, apart from fog. The view and every
+   * reply that carries a combatant go through here: a player may be handed control of a
+   * creature whose NPC is still hidden, so a write reply can leak as much as a read.
+   */
+  private combatantForRole(
+    c: Combatant,
+    role: Role,
+    encounter: { monsterHpDisplay: string },
+    viewerUserId?: string | number,
+    hiddenIds?: ReadonlySet<number>,
+  ): Combatant {
+    if (role === 'dm') return c;
+    const masked = this.maskHiddenIdentity(c, hiddenIds);
+    return {
+      ...redactMonsterHp(masked, (encounter.monsterHpDisplay ?? 'band') as MonsterHpDisplay, viewerUserId),
+      npcDispositionSnapshot: null,
+    };
   }
 
   async getCombatantRowOrThrow(encounterId: number, combatantId: number) {
@@ -5073,10 +5091,7 @@ export class EncountersService {
       if (!parsed) return null;
       if (prior.responseRole === role) {
         return {
-          combatant:
-            role === 'dm'
-              ? parsed.combatant
-              : redactMonsterHp(parsed.combatant, encounter.monsterHpDisplay as MonsterHpDisplay, user.id),
+          combatant: this.combatantForRole(parsed.combatant, role, encounter, user.id),
           roll: parsed.roll,
         };
       }
@@ -5656,8 +5671,7 @@ export class EncountersService {
       patch.statblock === undefined
     ) {
       this.assertMutable(encounterRow);
-      const domain = combatantToDomain(existing);
-      return isDm ? domain : redactMonsterHp(domain, encounterRow.monsterHpDisplay as MonsterHpDisplay, user.id);
+      return this.combatantForRole(combatantToDomain(existing), role, encounterRow, user.id);
     }
 
     // Combatant write + linked-character HP/conditions mirror run in ONE synchronous
@@ -5754,9 +5768,7 @@ export class EncountersService {
         parsed = null;
       }
       if (parsed && prior.responseRole === role) {
-        return role === 'dm'
-          ? parsed
-          : redactMonsterHp(parsed, encounterRow.monsterHpDisplay as MonsterHpDisplay, user.id);
+        return this.combatantForRole(parsed, role, encounterRow, user.id);
       }
       // A stored body may be missing or unparseable while the combatant still exists
       // (race/winner wrote a null response). Fall back to a current, role-filtered
@@ -6224,10 +6236,7 @@ export class EncountersService {
         // no instant at which the effect exists without its key (double-apply on retry) or
         // the key exists without its effect (a retry blocked from ever applying).
         if (opClaim) {
-          const committed = combatantToDomain(row);
-          const responseCombatant = isDm
-            ? committed
-            : redactMonsterHp(committed, freshEncounter.monsterHpDisplay as MonsterHpDisplay, user.id);
+          const responseCombatant = this.combatantForRole(combatantToDomain(row), role, freshEncounter, user.id);
           recordEncounterOp(tx, opClaim, nowIso(), {
             body: options?.operationResponse ? options.operationResponse(responseCombatant) : responseCombatant,
             role,
@@ -6552,8 +6561,7 @@ export class EncountersService {
       }
     }
 
-    const domain = combatantToDomain(row);
-    return isDm ? domain : redactMonsterHp(domain, encounterRow.monsterHpDisplay as MonsterHpDisplay, user.id);
+    return this.combatantForRole(combatantToDomain(row), role, encounterRow, user.id);
   }
 
   /**
@@ -7495,11 +7503,7 @@ export class EncountersService {
     if (!isVisibleTo({ hidden: freshEncounterForReplay.hidden }, role)) {
       throw new NotFoundException(`Encounter ${encounterId} not found`);
     }
-    const roleRedacted = redactMonsterHp(
-      combatant,
-      freshEncounterForReplay.monsterHpDisplay as MonsterHpDisplay,
-      viewerUserId,
-    );
+    const roleRedacted = this.combatantForRole(combatant, role, freshEncounterForReplay, viewerUserId);
     const freshSiblingProtects =
       freshEncounterForReplay.mapAttachmentId != null &&
       !fogConcealsPixels(parseFog(freshEncounterForReplay.fog)) &&
@@ -7787,9 +7791,7 @@ export class EncountersService {
         committed = combatantToDomain(updatedRow);
         freshEncounterRow = fresh;
 
-        const responseCombatant = role === 'dm'
-          ? committed
-          : redactMonsterHp(committed, fresh.monsterHpDisplay as MonsterHpDisplay, user.id);
+        const responseCombatant = this.combatantForRole(committed, role, fresh, user.id);
         recordEncounterOp(tx, opClaim, nowIso(), { body: { combatant: responseCombatant, roll }, role });
       });
 
@@ -7812,11 +7814,9 @@ export class EncountersService {
         this.rolls.emitDiceRolled?.(roll);
       }
       return {
-        combatant:
-          role === 'dm'
-            ? committed
-            : redactMonsterHp(committed, freshEncounterRow.monsterHpDisplay as MonsterHpDisplay, user.id),
-        roll,
+        combatant: this.combatantForRole(committed, role, freshEncounterRow, user.id),
+        // The recorded roll keeps the NPC link so later reads can mask it; this reply must not.
+        roll: roll && (await this.rolls.redactRollForRole(roll, role)),
       };
     } catch (err) {
       // The original same-key request can commit after our early replay lookup but before
@@ -8330,7 +8330,7 @@ export class EncountersService {
             this.notifications.notifyUser(targetUserId, campaignId, user, {
               type: 'encounter_turn',
               title: 'Your turn!',
-              body: `It's ${first.name}'s turn in '${encounterRow.name}'.`,
+              body: `It's ${this.maskHiddenIdentity(first).name}'s turn in '${encounterRow.name}'.`,
               entityType: 'encounter',
               entityId: encounterId,
             }).catch(() => {});
@@ -8418,7 +8418,7 @@ export class EncountersService {
       };
       const prior = this.db.transaction((tx) => findExactPriorEncounterOp(tx, claim, Date.now()));
       if (prior && prior.responseRole === currentRole) {
-        if (prior.response) return prior.response as EncounterWithCombatants;
+        // Never the stored body: the DM may have hidden something since it was written.
         return this.getWithCombatantsOrThrow(encounterId, currentRole, user.id);
       }
     }
@@ -8957,10 +8957,13 @@ export class EncountersService {
       getNotifyUserId()
         .then((targetUserId) => {
           if (targetUserId !== null && targetUserId !== '') {
+            // Never the hidden name, not even to a DM: a player-scoped token of theirs reads
+            // the same stored text. The fight itself shows a DM who it is.
+            const { name } = this.maskHiddenIdentity(combatantToDomain(newCurrentRow));
             this.notifications.notifyUser(targetUserId, encounterRow.campaignId, user, {
               type: 'encounter_turn',
               title: 'Your turn!',
-              body: `It's ${newCurrentRow.name}'s turn in '${encounterRow.name}'.`,
+              body: `It's ${name}'s turn in '${encounterRow.name}'.`,
               entityType: 'encounter',
               entityId: encounterId,
             }).catch(() => {});
@@ -9426,10 +9429,11 @@ export class EncountersService {
     const sorted = this.sortCombatantsWithAdapter(rows.map(combatantToDomain), 'running', adapter);
     const currentIdx = sorted.findIndex((c) => c.id === row.currentCombatantId);
     if (currentIdx < 0) return base;
-    const current = sorted[currentIdx];
-    const nextCombatant = sorted[(currentIdx + 1) % sorted.length];
-
     const isDm = role === 'dm';
+    const visible = (c: Combatant): Combatant => (isDm ? c : this.maskHiddenIdentity(c));
+    const current = visible(sorted[currentIdx]);
+    const nextCombatant = visible(sorted[(currentIdx + 1) % sorted.length]);
+
     const currentActor = await this.toTurnActor(current);
     const nextActor = await this.toTurnActor(nextCombatant);
     const isYourTurn = currentActor.ownerUserId !== null && currentActor.ownerUserId === user.id;
@@ -9883,10 +9887,7 @@ export class EncountersService {
     if (logs.length > 0 || shouldNudge) {
       this.emitEncounterEvent('encounter.updated', encounterRow.campaignId, encounterId, encounterRow.hidden);
     }
-    const domain = combatantToDomain(row);
-    const response = isDm
-      ? domain
-      : redactMonsterHp(domain, encounterRow.monsterHpDisplay as MonsterHpDisplay, user.id);
+    const response = this.combatantForRole(combatantToDomain(row), role, encounterRow, user.id);
     return enrichCombatantsWithLegendaryPools([response], statblocks)[0];
   }
 
@@ -10913,12 +10914,12 @@ export class EncountersService {
     // this method) allows.
     const redactForRole = (c: Combatant, encounterFogJson: string | null, siblingProtects: boolean): Combatant => {
       if (role === 'dm') return c;
-      const hpRedacted = redactMonsterHp(c, user.id);
+      const roleRedacted = this.combatantForRole(c, role, encounter, user.id);
       const fog = parseFog(encounterFogJson);
       const invalidFog = encounterFogJson !== null && fog === null;
-      if (invalidFog || siblingProtects) return redactTokenInFog(hpRedacted, { enabled: true, revealed: [] });
-      if (fog?.enabled) return redactTokenInFog(hpRedacted, fog);
-      return hpRedacted;
+      if (invalidFog || siblingProtects) return redactTokenInFog(roleRedacted, { enabled: true, revealed: [] });
+      if (fog?.enabled) return redactTokenInFog(roleRedacted, fog);
+      return roleRedacted;
     };
 
     // Issue #580 — per-intent idempotency, same mechanism `updateCombatant`/`rollDeathSave`
@@ -10971,12 +10972,9 @@ export class EncountersService {
     // way through to `getWithCombatantsOrThrow` — the latter would require the COMBATANT to
     // still exist, which is not the question this finding is about and would undo the
     // replay-survives-combatant-removal/encounter-trash guarantees above for a non-DM
-    // caller. The only per-role projection this endpoint's own `redactForRole` ever applies
-    // is fog-based token concealment (its scope comment says so explicitly) — HP banding and
-    // hidden-NPC-identity masking are never in a Combatant this method returns in the first
-    // place (statblock writes are DM-only; character writes carry no HP field on the
-    // combatant row) — so re-deriving just that one projection against CURRENT fog/sibling
-    // state is sufficient, not a narrowing of what the previous fix already covered.
+    // caller. `redactReplayCombatant` re-applies the whole per-role projection: a player
+    // may control a creature with a statblock, so HP, a hidden NPC's identity, and fog all
+    // count here, not fog alone.
     const resolveReplay = async (prior: EncounterOpPrior): Promise<Combatant> => {
       const snapshot = await this.getWithCombatantsOrThrow(encounterId, role, user.id, true);
       const found = snapshot.combatants.find((c) => c.id === combatantId);

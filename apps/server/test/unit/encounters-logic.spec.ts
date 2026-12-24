@@ -1147,6 +1147,7 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
   const traitor = { id: 10, name: 'The Traitor', npcId: 99 };
   const aria = { id: 11, name: 'Aria', npcId: null };
   const combatants = [traitor, aria];
+  const hiddenNpcs = new Map([[99, 'The Traitor']]);
 
   it('masks actor/target by combatant id when the linked NPC is currently hidden', () => {
     const events = [
@@ -1157,7 +1158,7 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
       ev({ id: 5, type: 'death', target: 'The Traitor', targetId: 10, detail: 'dropped to 0 HP' }),
       ev({ id: 6, type: 'roll', target: 'The Traitor', targetId: 10, detail: 'death save d20 1 — marked a death save' }),
     ];
-    const redacted = redactEncounterEventsForViewer(events, combatants, new Set([99]));
+    const redacted = redactEncounterEventsForViewer(events, combatants, hiddenNpcs);
     for (const e of redacted) {
       expect(JSON.stringify(e)).not.toMatch(/Traitor/);
       if (e.targetId === 10) expect(e.target).toBe(UNKNOWN_COMBATANT_LABEL);
@@ -1174,7 +1175,7 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
     const [redacted] = redactEncounterEventsForViewer(
       [ev({ id: 1, type: 'damage', target: duplicate.name, targetId: duplicate.id, detail: `${duplicate.name} took 8 damage` })],
       [duplicate],
-      new Set([99]),
+      hiddenNpcs,
     );
     expect(JSON.stringify(redacted)).not.toMatch(/Traitor/);
     expect(redacted.target).toBe(UNKNOWN_COMBATANT_LABEL);
@@ -1192,7 +1193,7 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
         detail: "Combat started — The Traitor's turn (round 1)",
       }),
     ];
-    const [redacted] = redactEncounterEventsForViewer(events, combatants, new Set([99]));
+    const [redacted] = redactEncounterEventsForViewer(events, combatants, hiddenNpcs);
     expect(redacted.detail).not.toMatch(/Traitor/);
     expect(redacted.detail).toContain(UNKNOWN_COMBATANT_LABEL);
     expect(redacted.actor).toBe(UNKNOWN_COMBATANT_LABEL);
@@ -1202,17 +1203,17 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
     const events = [
       ev({ id: 1, type: 'damage', target: 'The Traitor', targetId: 10, detail: 'took 8 damage' }),
     ];
-    const whileHidden = redactEncounterEventsForViewer(events, combatants, new Set([99]));
+    const whileHidden = redactEncounterEventsForViewer(events, combatants, hiddenNpcs);
     expect(whileHidden[0].target).toBe(UNKNOWN_COMBATANT_LABEL);
 
-    const afterReveal = redactEncounterEventsForViewer(events, combatants, new Set());
+    const afterReveal = redactEncounterEventsForViewer(events, combatants, new Map());
     expect(afterReveal[0].target).toBe('The Traitor');
     expect(afterReveal[0].targetId).toBe(10);
   });
 
   it('best-effort masks legacy rows that only have denormalized names (no combatant ids)', () => {
     const events = [ev({ id: 1, type: 'damage', target: 'The Traitor', detail: 'took 4 damage' })];
-    const [redacted] = redactEncounterEventsForViewer(events, combatants, new Set([99]));
+    const [redacted] = redactEncounterEventsForViewer(events, combatants, hiddenNpcs);
     expect(redacted.target).toBe(UNKNOWN_COMBATANT_LABEL);
     expect(redacted.detail).toBe('took 4 damage');
   });
@@ -1229,9 +1230,81 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
         metadata: { playerText: 'The Traitor was hit', dmText: 'The Traitor AC 14 vs 18' },
       }),
     ];
-    const [redacted] = redactEncounterEventsForViewer(events, combatants, new Set([99]));
+    const [redacted] = redactEncounterEventsForViewer(events, combatants, hiddenNpcs);
     expect(redacted.metadata?.dmText).toBeUndefined();
     expect(redacted.metadata?.playerText).toContain(UNKNOWN_COMBATANT_LABEL);
+  });
+
+  it('scrubs a hidden target that a visible actor’s line names only in prose', () => {
+    const [redacted] = redactEncounterEventsForViewer(
+      [ev({ id: 1, type: 'note', actor: 'Aria', actorId: 11, phase: 'declare', detail: 'used Bolt', metadata: { playerText: 'Aria uses Bolt. The Traitor: hits — 5 damage' } })],
+      combatants,
+      hiddenNpcs,
+    );
+    expect(redacted.metadata.playerText).toBe(`Aria uses Bolt. ${UNKNOWN_COMBATANT_LABEL}: hits — 5 damage`);
+    expect(redacted.actor).toBe('Aria');
+  });
+
+  it('scrubs every name the log recorded for a renamed creature, and the NPC’s own name, longest first', () => {
+    const redacted = redactEncounterEventsForViewer(
+      [
+        ev({ id: 1, type: 'roll', actor: 'Vex the Betrayer', actorId: 10, detail: 'bite', metadata: { actionName: 'Vex the Betrayer’s bite' } }),
+        ev({ id: 2, type: 'note', actor: 'Aria', actorId: 11, metadata: { playerText: 'Vex the Betrayer and The Traitor' } }),
+      ],
+      [{ id: 10, name: 'Vex', npcId: 99 }, aria],
+      hiddenNpcs,
+    );
+    expect(redacted[0].metadata.actionName).toBe(`${UNKNOWN_COMBATANT_LABEL}’s bite`);
+    expect(redacted[1].metadata.playerText).toBe(`${UNKNOWN_COMBATANT_LABEL} and ${UNKNOWN_COMBATANT_LABEL}`);
+  });
+
+  it('masks a removed creature the log recorded under a hidden NPC’s name, whole words only', () => {
+    const events = [
+      ev({ id: 1, type: 'damage', target: 'Al 2', targetId: 20, detail: 'took 4 damage' }),
+      ev({ id: 2, type: 'damage', target: 'Cloaked figure', targetId: 20, detail: 'took 1 damage' }),
+      ev({ id: 3, type: 'damage', target: 'Al', detail: 'took 2 damage' }),
+      ev({ id: 4, type: 'damage', target: 'Alric', targetId: 21, detail: 'took 3 damage' }),
+    ];
+    const redacted = redactEncounterEventsForViewer(events, [aria], new Map([[7, 'Al']]));
+    expect(redacted.map((e) => e.target)).toEqual([UNKNOWN_COMBATANT_LABEL, UNKNOWN_COMBATANT_LABEL, UNKNOWN_COMBATANT_LABEL, 'Alric']);
+  });
+
+  /** What a player reads when `text` is logged while the first creature is hidden and the rest are not. */
+  function scrubbed(text: string, hiddenName: string, ...visibleNames: string[]): string | undefined {
+    const [redacted] = redactEncounterEventsForViewer(
+      [ev({ id: 1, type: 'note', actor: 'Aria', actorId: 11, metadata: { playerText: text } })],
+      [aria, { id: 10, name: hiddenName, npcId: 99 }, ...visibleNames.map((name, i) => ({ id: 20 + i, name, npcId: null }))],
+      new Map([[99, hiddenName]]),
+    );
+    return redacted.metadata.playerText;
+  }
+
+  it('scrubs whole names only, and leaves a visible creature’s longer name intact', () => {
+    const X = UNKNOWN_COMBATANT_LABEL;
+    expect(scrubbed("Alric hits Al: 5 damage. Al's shield (Al)", 'Al', 'Alric')).toBe(`Alric hits ${X}: 5 damage. ${X}'s shield (${X})`);
+    expect(scrubbed('Strahd Zombie: hits | Strahd: misses | Zombie Strahd: hits', 'Strahd', 'Strahd Zombie', 'Zombie Strahd')).toBe(
+      `Strahd Zombie: hits | ${X}: misses | Zombie Strahd: hits`,
+    );
+    // A visible namesake cannot be told apart in prose, so the name stays masked.
+    expect(scrubbed('Strahd: hits', 'Strahd', 'Strahd')).toBe(`${X}: hits`);
+  });
+
+  it('still scrubs a name with outer punctuation or spaces, or in a script without spaces', () => {
+    const X = UNKNOWN_COMBATANT_LABEL;
+    expect(scrubbed('Vex (elder)s bite, Vex (elder)', 'Vex (elder)')).toBe(`${X}s bite, ${X}`);
+    expect(scrubbed('Vex took 3', 'Vex ')).toBe(`${X}took 3`);
+    expect(scrubbed('影の呪い', '影')).toBe(`${X}の呪い`);
+  });
+
+  it('scrubs a name with a Korean particle or a possessive s attached', () => {
+    const X = UNKNOWN_COMBATANT_LABEL;
+    expect(scrubbed('벡사라의 저주', '벡사라')).toBe(`${X}의 저주`);
+    expect(scrubbed('Morwens Fluch, Morwenstern', 'Morwen')).toBe(`${X}s Fluch, Morwenstern`);
+  });
+
+  it('keeps a member’s account name that only contains a hidden NPC’s name', () => {
+    const events = [ev({ id: 1, type: 'token_batch', actor: 'Mira-Max', detail: '2 token placements' })];
+    expect(redactEncounterEventsForViewer(events, [aria], new Map([[7, 'Max']]))[0].actor).toBe('Mira-Max');
   });
 });
 
