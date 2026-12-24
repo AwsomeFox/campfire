@@ -306,6 +306,37 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     expect(await bonuses(at, own, 'Reflex')).toEqual([4, 4]);
   });
 
+  describe('player characters', () => {
+    /** A character of this campaign in a new fight, next to a caster. */
+    const hero = async (ruleSystem: string, sheet: object): Promise<{ encounterId: number; casterId: number; heroId: number }> => {
+      const { campaignId } = await fight(ruleSystem);
+      await rest('dm', 'post', `/campaigns/${campaignId}/characters`, { name: 'Hero', hpCurrent: 40, hpMax: 40, level: 5, ...sheet });
+      const encounterId = await id(rest('dm', 'post', `/campaigns/${campaignId}/encounters`, { name: 'With hero', hidden: false }));
+      const { combatants } = (await rest('dm', 'get', `/encounters/${encounterId}`)) as { combatants: Combatant[] };
+      return { encounterId, casterId: await add(encounterId, { name: 'Caster' }), heroId: combatants[0].id };
+    };
+    const sheet = { stats: { STR: 8, DEX: 18, CON: 14, INT: 10, WIS: 7, CHA: 12 }, saveProficiencies: ['DEX', 'WIS'] };
+
+    // Trained in Pathfinder 2e is level + 2; 5e adds +3 at level 5.
+    it.each([
+      ['pf2e', { DEX: 11, CON: 2, WIS: 5 }],
+      ['open5e-srd', { DEX: 7, CON: 2, WIS: 1 }],
+    ])('%s: Reflex, Fortitude and Will use the ability and its proficiency', async (system, expected) => {
+      const at = await hero(system, sheet);
+      for (const [name, ability] of [['Reflex', 'DEX'], ['reflex', 'DEX'], ['Fortitude', 'CON'], ['Will', 'WIS'], ['Dexterity', 'DEX']] as const) {
+        const total = expected[ability];
+        expect([name, await bonuses(at, at.heroId, name)]).toEqual([name, [total, total]]);
+        expect(await bonuses(at, at.heroId, ability)).toEqual([total, total]);
+      }
+      expect(await bonuses(at, at.heroId, 'Death')).toEqual([0, 0]);
+    });
+
+    it('Open Legend: Will is an attribute of its own', async () => {
+      const at = await hero('open-legend-srd', { stats: { WILL: 3, WIS: 18 } });
+      expect(await bonuses(at, at.heroId, 'Will')).toEqual([3, 3]);
+    });
+  });
+
   it('Open Legend: uses its own attributes and ignores d20 ability scores', async () => {
     const at = await fight('open-legend-srd');
     const imported = await add(at.encounterId, { ruleEntryId: await entry('Legend', { attributes: { agility: 5, will: 3 } }) });
