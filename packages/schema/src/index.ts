@@ -9475,6 +9475,12 @@ export const AiDmToolConfirmation = z.object({
    * actions that are rolled before they wait. It names hidden creatures, so never show it to players.
    */
   summary: z.string().optional(),
+  /**
+   * An approval of this change was cut short, for example because the server stopped, so it may
+   * already have happened (#2292). It never runs again: the DM checks the game and dismisses it
+   * with `reject`.
+   */
+  mayHaveHappened: z.boolean().optional(),
 });
 export type AiDmToolConfirmation = z.infer<typeof AiDmToolConfirmation>;
 
@@ -13913,7 +13919,6 @@ export const CampaignEvent = z.discriminatedUnion('type', [
     campaignId: Id,
     voteExpired: z.boolean(),
     approvalsRevoked: z.number().int(),
-    confirmationsDiscarded: z.number().int(),
     at: IsoDate,
   }),
   z.object({ type: z.literal('transcript.reset'), campaignId: Id, at: IsoDate }),

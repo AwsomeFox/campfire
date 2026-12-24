@@ -62,8 +62,12 @@ export function ToolConfirmationsPanel({
       setBusyId(confirmationId);
       setError(null);
       try {
-        await api.post(`${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`, { action, confirmationId });
-        announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
+        const { result } = await api.post<{ result?: { isError: boolean } }>(
+          `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
+          { action, confirmationId },
+        );
+        if (result?.isError) setError(t('table.confirmations.notDone'));
+        else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
         setError(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
       } finally {
@@ -77,7 +81,9 @@ export function ToolConfirmationsPanel({
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
-  if (!isDm || !pending || pending.length === 0) return null;
+  if (!isDm || !pending) return null;
+  // The last change left the list because it failed: that still has to be said.
+  if (pending.length === 0) return error ? <ErrorNote message={error} /> : null;
 
   return (
     <section
@@ -95,7 +101,9 @@ export function ToolConfirmationsPanel({
           {pending.length}
         </span>
       </div>
-      <p className="text-xs text-muted m-0">{t('table.confirmations.blocked')}</p>
+      {pending.some((c) => !c.mayHaveHappened) && (
+        <p className="text-xs text-muted m-0">{t('table.confirmations.blocked')}</p>
+      )}
 
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
         {[...pending]
@@ -136,12 +144,15 @@ function ConfirmationRow({
     [confirmation.tool, confirmation.args, lookup],
   );
   const rowId = useId();
+  // Cut off while it was being applied (#2292): the server never runs it again, so there is nothing to approve.
+  const uncertain = confirmation.mayHaveHappened === true;
 
   return (
     <li className="flex flex-col gap-1" data-testid="ai-tool-confirmation-row" data-tool={confirmation.tool}>
       <p className="text-sm m-0" id={`${rowId}-headline`}>
         {summary.headline}
       </p>
+      {uncertain && <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p>}
       {/* Provenance the DM needs to judge staleness: which turn proposed it, and when. A queued
           call from three turns ago may be about a fight that has since ended. */}
       <p className="text-xs text-muted m-0">
@@ -158,16 +169,18 @@ function ConfirmationRow({
         </pre>
       </details>
       <div className="flex gap-1.5">
-        <Btn
-          density="compact"
-          busy={busy}
-          disabled={disabled && !busy}
-          aria-describedby={`${rowId}-headline`}
-          onClick={() => onResolve(confirmation.id, 'approve')}
-          data-testid="ai-tool-confirmation-approve"
-        >
-          {t('table.confirmations.approve')}
-        </Btn>
+        {!uncertain && (
+          <Btn
+            density="compact"
+            busy={busy}
+            disabled={disabled && !busy}
+            aria-describedby={`${rowId}-headline`}
+            onClick={() => onResolve(confirmation.id, 'approve')}
+            data-testid="ai-tool-confirmation-approve"
+          >
+            {t('table.confirmations.approve')}
+          </Btn>
+        )}
         <Btn
           ghost
           danger
@@ -177,7 +190,7 @@ function ConfirmationRow({
           onClick={() => onResolve(confirmation.id, 'reject')}
           data-testid="ai-tool-confirmation-reject"
         >
-          {t('table.confirmations.reject')}
+          {t(uncertain ? 'table.confirmations.dismiss' : 'table.confirmations.reject')}
         </Btn>
       </div>
     </li>

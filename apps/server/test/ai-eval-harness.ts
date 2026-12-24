@@ -53,6 +53,8 @@ export interface AiEvalHarnessOptions {
    * spec tells which provider actually served a turn.
    */
   fallback?: { model?: string; responses?: MockResponse[] };
+  /** Boot on this existing data folder, to restart the application (#2292). */
+  dataDir?: string;
 }
 
 export interface AiEvalHarness {
@@ -161,6 +163,7 @@ export async function createAiEvalHarness(options: AiEvalHarnessOptions = {}): P
     : undefined;
 
   const ctx = await createTestApp({
+    dataDir: options.dataDir,
     overrides: [
       { token: AI_DM_PROVIDER, useValue: bridged },
       // Driver runtime (#312): resolve the SAME deterministic mock as the streaming

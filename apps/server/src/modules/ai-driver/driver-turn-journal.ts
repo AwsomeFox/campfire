@@ -364,10 +364,14 @@ export function undoChainIdFrom(resultText: string): string | undefined {
 }
 
 /**
- * Read a stored journal. A restart discards every queued approval (#1042), so a step that was
- * waiting for one never ran. Anything unreadable becomes "steps not known", never "no steps".
+ * Read a stored journal. A step that waits for a DM keeps waiting while its approval is still in the
+ * list (#2292); without one it never ran. Anything unreadable becomes "steps not known", never "no
+ * steps".
  */
-export function parseDriverTurnJournal(raw: string | null | undefined): DriverTurnJournal {
+export function parseDriverTurnJournal(
+  raw: string | null | undefined,
+  waitingIds: ReadonlySet<string> = new Set(),
+): DriverTurnJournal {
   if (!raw) return unknownDriverTurnJournal();
   const unreadable: DriverTurnJournal = { ...newDriverTurnJournal(), complete: false };
   try {
@@ -383,10 +387,9 @@ export function parseDriverTurnJournal(raw: string | null | undefined): DriverTu
       if (steps.length !== all.length) complete = false;
       return steps.map((s) => ({
         ...s,
-        // Approval ids start again after a restart, so an old one must not match a new approval.
-        confirmationId: undefined,
+        confirmationId: typeof s.confirmationId === 'string' ? s.confirmationId : undefined,
         chainId: typeof s.chainId === 'string' ? s.chainId : undefined,
-        outcome: s.outcome === 'pending' ? 'failed' : s.outcome,
+        outcome: s.outcome === 'pending' && !waitingIds.has(String(s.confirmationId)) ? 'failed' : s.outcome,
       }));
     };
     const steps = read(value.steps);

@@ -4,7 +4,6 @@ import {
   AiDriverService,
   recordDriverUndoableCommit,
 } from '../../src/modules/ai-driver/ai-driver.service';
-import { pendingConfirmationKey } from '../../src/modules/ai-driver/driver-tool-policy';
 import { ActionResolverService } from '../../src/modules/encounters/action-resolver.service';
 import type { RequestUser } from '../../src/common/user.types';
 
@@ -271,7 +270,7 @@ describe('ai-driver undo lever — armed on a DM-APPROVED action (collaborative 
       driver as unknown as { ensureSession: (id: number) => import('../../src/modules/ai-driver/ai-driver.service').AiDmSessionState }
     ).ensureSession(campaignId);
     session.pendingToolConfirmations = {
-      [pendingConfirmationKey('apply_action', toolCallId)]: {
+      [confirmationId]: {
         id: confirmationId,
         tool: 'apply_action',
         toolCallId,

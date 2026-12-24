@@ -92,8 +92,12 @@ describe('driver turn journal (#2232)', () => {
   it('reads stored journals safely', () => {
     const stored = { id: 'j', complete: true, steps: [step('end_encounter', {}, 'pending'), step('a', {}, 'unknown')] };
     const waiting = { ...stored, steps: [{ ...stored.steps[0], confirmationId: 'confirm-1' }] };
-    expect(parseDriverTurnJournal(JSON.stringify(waiting)).steps[0].confirmationId).toBeUndefined();
-    // A restart throws queued approvals away, so the waiting step never ran.
+    // A step still waits only while its approval is in the restored list (#2292).
+    expect(parseDriverTurnJournal(JSON.stringify(waiting), new Set(['confirm-1'])).steps[0]).toMatchObject({
+      outcome: 'pending',
+      confirmationId: 'confirm-1',
+    });
+    expect(parseDriverTurnJournal(JSON.stringify(waiting)).steps[0].outcome).toBe('failed');
     expect(parseDriverTurnJournal(JSON.stringify(stored)).steps.map((s) => s.outcome)).toEqual(['failed', 'unknown']);
     for (const bad of [null, '', '{', '[]', '{"id":"j"}']) {
       expect(parseDriverTurnJournal(bad)).toMatchObject({ complete: false, steps: [] });
