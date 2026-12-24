@@ -5093,8 +5093,8 @@ export class McpToolsService {
         'logs a combat-log resource_changed event and an audit row). ' +
         'Battle-map token position tokenX/tokenY (0–100 percent overlay, clamped) moves the combatant\'s token on the ' +
         'encounter map. DM may modify any combatant; a player may only touch hp/temp-hp/death-saves/conditions/token ' +
-        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. A statblock is replaced whole, not merged: ' +
-        'any field you leave out is reset, so send back the actions and abilityScores to keep along with your change. ' +
+        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. A statblock edit changes only the fields you send, ' +
+        'so to change armor class send just { ac }; statblock null undoes all edits and goes back to the compendium version. ' +
         'When sending statblock, pass expectedStatblock (the statblock ' +
         'get_encounter last showed for THIS combatant, issue #1992) to opt into a content-based optimistic-concurrency ' +
         'check: it 409s only when the currently STORED statblock no longer matches what you started from, so an ' +
@@ -5104,7 +5104,7 @@ export class McpToolsService {
         encounterId: Id.describe('Encounter id'),
         combatantId: Id.describe('Combatant id — from get_encounter'),
         expectedUpdatedAt: ExpectedUpdatedAt,
-        expectedStatblock: CombatantStatblock.optional().describe(
+        expectedStatblock: CombatantStatblock.nullable().optional().describe(
           'Content-based CAS guard for the statblock field only (issue #1992): the statblock get_encounter last ' +
             'showed for THIS combatant. Rejected with 409 only when the currently stored statblock no longer ' +
             'deep-equals this value — an unrelated hp/condition/position write to the same combatant does not ' +
@@ -5135,7 +5135,7 @@ export class McpToolsService {
           {
             ...validated,
             expectedUpdatedAt: expectedUpdatedAt as string | undefined,
-            expectedStatblock: expectedStatblock as CombatantStatblock | undefined,
+            expectedStatblock: expectedStatblock as CombatantStatblock | null | undefined,
           },
           user,
           role,
