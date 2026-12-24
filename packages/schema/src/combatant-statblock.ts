@@ -103,8 +103,8 @@ const statblockFields = CombatantStatblock.shape;
  */
 export const CombatantStatblockPatch = z
   .object({
-    ac: statblockFields.ac.removeDefault(),
-    hp: statblockFields.hp.removeDefault(),
+    ac: statblockFields.ac.removeDefault().describe('Armor class; null clears it, leave it out to keep it'),
+    hp: statblockFields.hp.removeDefault().describe('Maximum hit points; null clears it, leave it out to keep it'),
     abilityScores: statblockFields.abilityScores.removeDefault(),
     actions: statblockFields.actions.removeDefault(),
     resources: statblockFields.resources.removeDefault(),
