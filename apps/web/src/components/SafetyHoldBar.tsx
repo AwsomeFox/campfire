@@ -24,6 +24,9 @@ const STALLED_AFTER_MS = 5_000;
  * The state lives in the mutation cache, so the buttons, the dialog and the keyboard shortcut
  * share it. That matters when the server is slow: the person can close the dialog, the pause
  * still goes through, and the bar below reports a problem that comes after the dialog is gone.
+ *
+ * `sending` ends when the request counts as stalled: from then on a new press sends a new one.
+ * The server treats a repeat as harmless.
  */
 function useRaiseSafetyHold(campaignId: number) {
   const { t } = useTranslation();
@@ -36,7 +39,11 @@ function useRaiseSafetyHold(campaignId: number) {
     networkMode: 'always',
     mutationFn: (anonymous: boolean) =>
       api.post<TableSafetyHold>(`${API}/campaigns/${campaignId}/safety/hold`, { anonymous }),
-    onSuccess: (hold) => queryClient.setQueryData(queryKeys.tableSafety(campaignId), hold),
+    // A late answer can be older than what the page knows: a DM may have resumed play since.
+    onSuccess: (hold) => queryClient.setQueryData<TableSafetyHold>(
+      queryKeys.tableSafety(campaignId),
+      (known) => (known && known.updatedAt >= hold.updatedAt ? known : hold),
+    ),
     onSettled: () => { invalidateTableSafety(queryClient, campaignId); },
   });
 
@@ -44,26 +51,29 @@ function useRaiseSafetyHold(campaignId: number) {
     filters: { mutationKey },
     select: ({ state }) => ({ status: state.status, submittedAt: state.submittedAt }),
   }).at(-1);
-  const busy = last?.status === 'pending';
-  const stalled = useStalled(busy ? last.submittedAt : null);
+  const pending = last?.status === 'pending';
+  const stalled = useStalled(pending ? last.submittedAt : null);
 
   const raise = useCallback((anonymous: boolean) => {
-    if (queryClient.isMutating({ mutationKey }) === 0) mutate(anonymous);
+    // Read from the cache, not from this render, so that a quick double press sends one.
+    const sending = queryClient.getMutationCache().findAll({ mutationKey, status: 'pending' })
+      .some(({ state }) => Date.now() - state.submittedAt < STALLED_AFTER_MS);
+    if (!sending) mutate(anonymous);
   }, [mutate, mutationKey, queryClient]);
 
-  const clearFailed = useCallback(() => {
+  /** Stop reporting every try so far. One still under way goes on, but no longer matters here. */
+  const forget = useCallback(() => {
     const cache = queryClient.getMutationCache();
-    for (const failed of cache.findAll({ mutationKey, status: 'error' })) cache.remove(failed);
+    for (const attempt of cache.findAll({ mutationKey })) cache.remove(attempt);
   }, [mutationKey, queryClient]);
 
   // The messages are intentionally about what to do next, not about the HTTP status. Someone
   // reading this has already decided the table needs to stop; a stack of jargon does not
   // help them, "say it out loud" does.
-  const problem = last?.status === 'error'
-    ? t('safety.activateFailed')
-    : stalled ? t('safety.activateStalled') : null;
+  const failed = last?.status === 'error';
+  const problem = failed ? t('safety.activateFailed') : stalled ? t('safety.activateStalled') : null;
 
-  return { raise, clearFailed, busy, problem };
+  return { raise, forget, pending, sending: pending && !stalled, failed, problem };
 }
 
 function useStalled(since: number | null): boolean {
@@ -74,6 +84,17 @@ function useStalled(since: number | null): boolean {
     return () => clearTimeout(timer);
   }, [since]);
   return since !== null && stalledSince === since;
+}
+
+/** Not a live region: `SafetyHoldBar` announces the message, or it would be read twice. */
+function PauseProblem({ message, onClose }: { message: string; onClose?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="cf-inset cf-density-default cf-safety-problem" data-testid="safety-problem">
+      <span>{message}</span>
+      {onClose && <Btn ghost density="compact" onClick={onClose}>{t('safety.close')}</Btn>}
+    </div>
+  );
 }
 
 /**
@@ -137,7 +158,7 @@ export function PauseTableButton({
 
 function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose: () => void }) {
   const { t } = useTranslation();
-  const { raise, busy, problem } = useRaiseSafetyHold(campaignId);
+  const { raise, pending, sending, problem } = useRaiseSafetyHold(campaignId);
   const [anonymous, setAnonymous] = useState(true);
   const titleId = useId();
   const bodyId = useId();
@@ -152,7 +173,7 @@ function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose
       descId={bodyId}
       // Always closable: a request can wait for minutes, and closing does not cancel it.
       onBackdropClick={onClose}
-      ariaBusy={busy}
+      ariaBusy={sending}
       initialFocusRef={pauseRef}
       dialogTestId="safety-confirm"
       afterBody={
@@ -161,25 +182,25 @@ function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose
             <input
               type="checkbox"
               checked={!anonymous}
-              disabled={busy}
+              disabled={sending}
               onChange={(e) => setAnonymous(!e.target.checked)}
               data-testid="safety-attribute"
             />
             {t('safety.attribute')}
           </label>
-          {problem && <ErrorNote message={problem} />}
+          {problem && <PauseProblem message={problem} />}
         </>
       }
       actions={
         <>
-          <Btn ghost onClick={onClose}>{t(busy ? 'safety.close' : 'safety.cancel')}</Btn>
-          {/* Not `busy`, which disables the button: that drops the keyboard focus, and after a
+          <Btn ghost onClick={onClose}>{t(pending ? 'safety.close' : 'safety.cancel')}</Btn>
+          {/* Not Btn's `busy`, which disables the button: that drops the keyboard focus, and after a
               failure the next Enter has to press this button again. */}
           <Btn
             danger
             ref={pauseRef}
-            aria-disabled={busy || undefined}
-            className={busy ? 'cf-gated-disabled' : ''}
+            aria-disabled={sending || undefined}
+            className={sending ? 'cf-gated-disabled' : ''}
             // Enter still held down from opening the dialog must not confirm it.
             onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}
             onClick={() => raise(anonymous)}
@@ -204,7 +225,8 @@ function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose
  * names the person who paused only if they chose to be named.
  *
  * It also owns the keyboard shortcut, because it is the one part that is always mounted. The
- * shortcut pauses at once: a three-key chord is not pressed by accident.
+ * shortcut pauses at once, also while typing, so a slipped key can pause the table. That is a
+ * choice: stopping fast matters more, and a DM can resume.
  *
  * Resuming is the slow direction on purpose: the DM opens a dialog and picks how play goes on.
  */
@@ -213,7 +235,7 @@ export function SafetyHoldBar({ campaignId }: { campaignId: number }) {
   const announce = useAnnounce();
   const { isDm, writable } = useCampaignAccess();
   const { data: hold } = useTableSafety(campaignId);
-  const { raise, clearFailed, problem } = useRaiseSafetyHold(campaignId);
+  const { raise, forget, failed, problem } = useRaiseSafetyHold(campaignId);
   const [releasing, setReleasing] = useState(false);
 
   const active = hold?.active === true;
@@ -239,16 +261,29 @@ export function SafetyHoldBar({ campaignId }: { campaignId: number }) {
     announce(active ? message : t('safety.resumed'), { assertive: active });
   }, [active, announce, message, t]);
 
+  // The same goes for a problem. The announcer is also heard while a dialog is open.
+  useEffect(() => {
+    if (problem && !active) announce(problem, { assertive: true });
+  }, [active, announce, problem]);
+
   useEffect(() => {
     if (!active) setReleasing(false);
-    // Paused after all, by a retry or by someone else. Do not show the old failure on resuming.
-    else clearFailed();
-  }, [active, clearFailed]);
+  }, [active]);
+
+  // The table has been paused, by the last try or by someone else, so that try is settled
+  // whatever its answer turns out to be. The count also catches a pause that was over before
+  // this page heard of it, for example while it was offline.
+  const count = hold?.activationCount;
+  const seenCount = useRef(count);
+  useEffect(() => {
+    if (active || (seenCount.current !== undefined && count !== seenCount.current)) forget();
+    seenCount.current = count;
+  }, [active, count, forget]);
 
   if (!active) {
     return problem ? (
       <div className="cf-safety-bar cf-print-chrome" data-testid="safety-bar">
-        <ErrorNote message={problem} />
+        <PauseProblem message={problem} onClose={failed ? forget : undefined} />
       </div>
     ) : null;
   }

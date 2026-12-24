@@ -3333,6 +3333,10 @@ a:hover .cf-name-reveal {
   font-size: 13.5px;
 }
 .cf-safety-banner p { margin: 0; flex: 1 1 200px; }
+.cf-safety-problem {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  color: var(--color-neutral-400); font-size: 0.875rem;
+}
 .cf-safety-release-fields { display: flex; flex-direction: column; gap: var(--space-2); }
 /* The shared-display curtain, because a TV that keeps showing the fight through a
    safety stop is this feature failing loudly.

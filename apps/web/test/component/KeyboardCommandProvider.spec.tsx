@@ -94,3 +94,10 @@ test('pressing the keys while the help dialog is open does not pause the table',
   press(document.body, safety);
   expect(run).not.toHaveBeenCalled();
 });
+
+test('holding the keys down runs a command once', () => {
+  const run = setup('safetyHold');
+  expect(press(document.body, safety)).toBe(true);
+  expect(press(document.body, safety, { repeat: true })).toBe(true);
+  expect(run).toHaveBeenCalledTimes(1);
+});

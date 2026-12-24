@@ -166,7 +166,8 @@ export function KeyboardCommandProvider({
       if (!matched) return;
       if (!worksWhileTyping(matched, event) && (overlay || isShortcutContextBlocked(event))) return;
       event.preventDefault();
-      actionFor(matched)?.execute();
+      // Keys held down count as one press.
+      if (!event.repeat) actionFor(matched)?.execute();
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);

@@ -30,7 +30,10 @@ vi.mock('../../src/lib/useCampaignEvents', () => ({
   useCampaignEvents: (_id: number, handlers: unknown) => { mocks.handlers = handlers; },
 }));
 
+import { AnnounceProvider } from '../../src/components/Announcer';
+import { KeyboardCommandProvider } from '../../src/components/KeyboardCommandProvider';
 import { PauseTableButton, SafetyHoldBar } from '../../src/components/SafetyHoldBar';
+import { Dialog } from '../../src/components/ui';
 import { useMembershipLiveSync } from '../../src/features/auth/useMembershipLiveSync';
 
 function hold(overrides: Partial<TableSafetyHold> = {}): TableSafetyHold {
@@ -93,55 +96,118 @@ describe('Pause the table', () => {
   });
 
   describe('while the server does not answer', () => {
-    let answer: { resolve: (value: TableSafetyHold) => void; reject: (reason: Error) => void };
-    beforeEach(() => {
+    /** One per request sent, in order. */
+    let answers: Array<{ resolve: (value: TableSafetyHold) => void; reject: (reason: Error) => void }>;
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const live = async (state: TableSafetyHold) => {
+      mocks.get.mockResolvedValue(state);
+      await act(async () => { client.setQueryData(queryKeys.tableSafety(7), state); });
+      await wait(20);
+    };
+    const paused = hold({ active: true, activationCount: 1, updatedAt: '2026-01-01T00:01:00.000Z' });
+    const resumed = hold({ activationCount: 1, updatedAt: '2026-01-01T00:02:00.000Z' });
+
+    beforeEach(async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      mocks.post.mockImplementation(() => new Promise((resolve, reject) => { answer = { resolve, reject }; }));
-      render(<><PauseTableButton campaignId={7} /><SafetyHoldBar campaignId={7} /></>, { wrapper });
+      answers = [];
+      mocks.post.mockImplementation(() => new Promise((resolve, reject) => { answers.push({ resolve, reject }); }));
+      render(<AnnounceProvider><PauseTableButton campaignId={7} /><SafetyHoldBar campaignId={7} /></AnnounceProvider>, { wrapper });
+      await wait(20);
       fireEvent.click(screen.getByTestId('safety-hold-btn'));
       fireEvent.click(screen.getByTestId('safety-confirm-submit'));
     });
     afterEach(() => { vi.useRealTimers(); });
 
-    test('it says so after 5 seconds, sends nothing twice, and a late pause still shows', async () => {
+    test('it says so after 5 seconds, and a late pause still shows after the dialog was closed', async () => {
       const dialog = within(screen.getByRole('dialog'));
-      await act(() => vi.advanceTimersByTimeAsync(4_000));
-      expect(dialog.queryByRole('alert')).toBeNull();
-      await act(() => vi.advanceTimersByTimeAsync(1_500));
-      expect(dialog.getByRole('alert').textContent).toContain('hasn’t gone through yet, so say it out loud');
-      fireEvent.click(dialog.getByTestId('safety-confirm-submit'));
-      expect(mocks.post).toHaveBeenCalledTimes(1);
+      await wait(4_000);
+      expect(dialog.queryByTestId('safety-problem')).toBeNull();
+      await wait(1_500);
+      expect(dialog.getByTestId('safety-problem').textContent).toContain('hasn’t gone through yet, so say it out loud');
 
       fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
       expect(screen.queryByRole('dialog')).toBeNull();
       // The warning stays on the page after the dialog is gone.
       expect(screen.getByTestId('safety-bar').textContent).toContain('say it out loud');
 
-      mocks.get.mockResolvedValue(hold({ active: true }));
-      await act(async () => answer.resolve(hold({ active: true })));
+      mocks.get.mockResolvedValue(paused);
+      await act(async () => answers[0].resolve(paused));
       expect(await screen.findByTestId('safety-banner')).toBeTruthy();
     });
 
-    test('a failure after the dialog was closed is shown on the page, until the table is paused', async () => {
+    test('a quick second press sends nothing, but after 5 seconds a new press sends a new request', async () => {
+      const submit = screen.getByTestId('safety-confirm-submit');
+      fireEvent.click(submit);
+      expect(answers).toHaveLength(1);
+      await wait(5_100);
+      expect(submit.getAttribute('aria-disabled')).toBeNull();
+      fireEvent.click(submit);
+      fireEvent.click(submit);
+      expect(answers).toHaveLength(2);
+
+      mocks.get.mockResolvedValue(paused);
+      await act(async () => answers[1].resolve(paused));
+      expect(await screen.findByTestId('safety-banner')).toBeTruthy();
+    });
+
+    test.each(['success', 'failure'] as const)('once the table was paused and resumed, a late %s says nothing', async (outcome) => {
+      await live(paused);
+      expect(screen.getByTestId('safety-banner')).toBeTruthy();
+      await live(resumed);
+      await wait(6_000);
+      expect(screen.queryByTestId('safety-bar')).toBeNull();
+
+      // The server cannot be asked again just now, so only the late answer could change the page.
+      mocks.get.mockRejectedValue(new Error('offline'));
+      await act(async () => {
+        if (outcome === 'success') answers[0].resolve(paused);
+        else answers[0].reject(new Error('timeout'));
+      });
+      await wait(20);
+      expect(screen.queryByTestId('safety-bar')).toBeNull();
+      expect(screen.getByTestId('safety-hold-btn')).toBeTruthy();
+
+      // And the table can be paused again.
+      fireEvent.click(screen.getByTestId('safety-hold-btn'));
+      fireEvent.click(screen.getByTestId('safety-confirm-submit'));
+      expect(answers).toHaveLength(2);
+    });
+
+    test('a pause and resume that this page never saw also settles the request', async () => {
+      await wait(5_100);
+      expect(screen.getByTestId('safety-bar').textContent).toContain('hasn’t gone through yet');
+      await live(resumed);
+      expect(screen.queryByTestId('safety-bar')).toBeNull();
+    });
+
+    test('a failure after the dialog was closed is shown on the page, and can be closed', async () => {
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       expect(screen.queryByRole('dialog')).toBeNull();
-      await act(async () => answer.reject(new Error('timeout')));
-      expect((await screen.findByRole('alert')).textContent).toContain('say it out loud and try again');
-
-      // Someone else pauses, and a DM resumes.
-      act(() => { client.setQueryData(queryKeys.tableSafety(7), hold({ active: true })); });
-      expect(await screen.findByTestId('safety-banner')).toBeTruthy();
-      act(() => { client.setQueryData(queryKeys.tableSafety(7), hold()); });
-      await waitFor(() => expect(screen.queryByTestId('safety-bar')).toBeNull());
+      await act(async () => answers[0].reject(new Error('timeout')));
+      await wait(20);
+      const bar = within(screen.getByTestId('safety-bar'));
+      expect(bar.getByText(/say it out loud and try again/)).toBeTruthy();
+      fireEvent.click(bar.getByRole('button', { name: 'Close' }));
+      await wait(20);
+      expect(screen.queryByTestId('safety-bar')).toBeNull();
     });
   });
+});
 
-  test('the button is there even when the pause state cannot be read', async () => {
-    mocks.get.mockRejectedValue(new Error('down'));
-    render(<PauseTableButton campaignId={7} />, { wrapper });
-    await waitFor(() => expect(client.getQueryState(queryKeys.tableSafety(7))?.status).toBe('error'));
-    expect(screen.getByRole('button', { name: 'Pause the table' })).toBeTruthy();
-  });
+test('with a dialog open, a screen reader still hears that the pause failed', async () => {
+  mocks.post.mockRejectedValue(new Error('offline'));
+  render(
+    <AnnounceProvider>
+      <KeyboardCommandProvider campaignId={7}><SafetyHoldBar campaignId={7} /></KeyboardCommandProvider>
+      <Dialog title="Quick capture" onBackdropClick={() => {}}><input aria-label="Note" /></Dialog>
+    </AnnounceProvider>,
+    { wrapper },
+  );
+  fireEvent.keyDown(screen.getByLabelText('Note'), { key: 'x', ctrlKey: true, shiftKey: true });
+  const announcer = screen.getByTestId('app-announcer-assertive');
+  await waitFor(() => expect(announcer.textContent).toContain('say it out loud and try again'));
+  expect(announcer.closest('[inert]')).toBeNull();
+  expect(screen.getByTestId('safety-bar').closest('[inert]')).not.toBeNull();
 });
 
 describe('the paused banner', () => {

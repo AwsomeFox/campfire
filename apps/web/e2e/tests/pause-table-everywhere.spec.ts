@@ -123,13 +123,65 @@ test('holding Enter opens the dialog but does not confirm it, and a failed pause
     expect(requests).toBe(0);
 
     await page.keyboard.press('Enter');
-    await expect(dialog.getByRole('alert')).toContainText('say it out loud and try again');
+    await expect(dialog.getByTestId('safety-problem')).toContainText('say it out loud and try again');
     expect(requests).toBe(1);
     await expect(pause).toBeFocused();
 
     await page.unroute(pauseRequest);
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('safety-banner')).toBeFocused();
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('a lost answer: after a DM resumes, nothing false is shown and the table can be paused again', async ({ browser }) => {
+  const page = await open(browser, 'player', PHONE, '/quests');
+  try {
+    let requests = 0;
+    let loseAnswer = () => {};
+    const waiting = new Promise<void>((resolve) => { loseAnswer = resolve; });
+    await page.route(pauseRequest, async (route) => {
+      requests += 1;
+      if (requests > 1) return route.continue();
+      await route.fetch();
+      await waiting;
+      return route.abort();
+    });
+    await pressPause(page);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('safety-banner')).toBeVisible();
+    await dm.post(`/api/v1/campaigns/${campaignId}/safety/release`, { data: { recovery: 'resume' } });
+    await expect(page.getByTestId('safety-bar')).toHaveCount(0);
+    // Past the 5 seconds after which an unanswered request is reported.
+    await page.waitForTimeout(5_500);
+    await expect(page.getByTestId('safety-bar')).toHaveCount(0);
+    loseAnswer();
+
+    await page.keyboard.press(SHORTCUT);
+    await expect(page.getByTestId('safety-banner')).toBeVisible();
+    expect(requests).toBe(2);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('a pause that fails while a dialog is open is still announced, and its message can be closed', async ({ browser }) => {
+  const page = await open(browser, 'player', PHONE, '/quests');
+  try {
+    await page.route(pauseRequest, (route) => route.abort());
+    const dialog = page.getByRole('dialog', { name: 'Quick capture' });
+    await expect(async () => {
+      await page.keyboard.press(SHORTCUT.replace('KeyX', 'KeyN'));
+      await expect(dialog).toBeVisible({ timeout: 500 });
+    }).toPass();
+    await page.keyboard.press(SHORTCUT);
+    const announcer = page.getByTestId('app-announcer-assertive');
+    await expect(announcer).toContainText('say it out loud and try again');
+    expect(await announcer.evaluate((el) => el.closest('[inert]'))).toBeNull();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('safety-bar').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('safety-bar')).toHaveCount(0);
   } finally {
     await page.context().close();
   }
@@ -144,7 +196,7 @@ test('a pause that hangs can be closed, says so, and still pauses when it gets t
     await pressPause(page);
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Pause the table?' });
-    await expect(dialog.getByRole('alert')).toContainText('hasn’t gone through yet', { timeout: 8_000 });
+    await expect(dialog.getByTestId('safety-problem')).toContainText('hasn’t gone through yet', { timeout: 8_000 });
     await expect(dialog.getByRole('button', { name: 'Close' })).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
