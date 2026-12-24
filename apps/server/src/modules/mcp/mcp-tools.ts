@@ -2061,8 +2061,8 @@ export class McpToolsService {
         'plus optional location/quest/session links, battle map/grid, and token placement in ONE transaction — never ' +
         'a partial encounter or duplicate combatants. IDEMPOTENT: a retry with the same `idempotencyKey` returns the ' +
         'SAME encounter (safe to retry a lost response). Pass the `roster` (plan[]) from preview_encounter. Created ' +
-        'hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (they ' +
-        'are hidden until the DM reveals them); the co-DM should preview and let the DM confirm. Source/inputs/roster/' +
+        'hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (' +
+        'hidden at first); the co-DM should preview and let the DM confirm. Source/inputs/roster/' +
         'manual edits are stamped into the audit trail.',
       {
         campaignId: CampaignIdArg,

@@ -299,16 +299,16 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
 
     it('neither counts a waiting approval as a failure nor asks for it twice', async () => {
       const { campaignId } = await table('Approval');
-      const { encounterId } = await fight(campaignId);
-      const end = call('end', 'end_encounter', { encounterId });
-      h.script(BAD, BAD, { text: '', toolCalls: [end] }, BAD, BAD, { text: '' });
-      const first = await h.sendMessage(campaignId, { input: 'We flee.' });
+      const { encounterId, targetId } = await fight(campaignId);
+      const remove = call('remove', 'remove_combatant', { encounterId, combatantId: targetId });
+      h.script(BAD, BAD, { text: '', toolCalls: [remove] }, BAD, BAD, { text: '' });
+      const first = await h.sendMessage(campaignId, { input: 'I flee.' });
       expect(first.body.stopReason).toBe('complete');
 
       const pending = async (): Promise<Array<{ id: string }>> =>
         (await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm)).body;
       h.resetMock();
-      h.script({ text: '', toolCalls: [{ ...end, id: 'end-again' }] }, { text: '' });
+      h.script({ text: '', toolCalls: [{ ...remove, id: 'remove-again' }] }, { text: '' });
       await h.lever(campaignId, 'nudge', {}, player);
       expect(sent(0)).toContain('waiting for the DM to approve it');
       expect(await pending()).toHaveLength(1);
@@ -319,7 +319,7 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
         .set(dm)
         .send({ action: 'reject', confirmationId: id });
       h.resetMock();
-      h.script({ text: '', toolCalls: [{ ...end, id: 'end-third' }] }, { text: 'The fight goes on.' });
+      h.script({ text: '', toolCalls: [{ ...remove, id: 'remove-third' }] }, { text: 'The fight goes on.' });
       await h.lever(campaignId, 'nudge', {}, player);
       expect(sent(0)).toContain('turned down by the DM');
       expect(await pending()).toHaveLength(0);

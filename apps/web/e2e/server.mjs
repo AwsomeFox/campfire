@@ -56,6 +56,8 @@ const child = spawn(process.execPath, [serverEntry], {
     // Issue #445 fixture: proves the admin can clear an encrypted key and see the
     // matching operator environment credential become ready without exposing it.
     OPENAI_API_KEY: 'e2e-openai-environment-key-never-render',
+    // A spec can play the AI provider on a loopback port of its own (driver-whole-fight.spec.ts).
+    AI_PROVIDER_BASEURL_ALLOW_CIDRS: '127.0.0.1/32',
   },
 });
 

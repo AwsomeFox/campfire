@@ -131,6 +131,42 @@ describe('driver-tool-policy (#474)', () => {
     }
   });
 
+  describe('starting and ending a fight (#2311)', () => {
+    const PROFILES = ['prep', 'live', 'aftermath', 'downtime'] as const;
+    const decide = (name: string, profile: (typeof PROFILES)[number], fight?: 'alone' | 'ask_dm', collaborative = false) =>
+      resolveDriverToolPolicy({ profile, tool: writeTool(name), onLivePlayAllowList: true, collaborative, fight });
+
+    it.each(PROFILES)('lets the AI start a fight alone only when the fight allows it (%s)', (profile) => {
+      expect(decide('begin_encounter', profile, 'alone')).toMatchObject({ policy: 'auto', offer: true });
+      expect(decide('begin_encounter', profile, 'ask_dm')).toMatchObject({ policy: 'confirm', offer: true });
+      expect(decide('begin_encounter', profile).policy).toBe('confirm');
+    });
+
+    it('lets it end one alone during a fight, and at no other time', () => {
+      expect(decide('end_encounter', 'live', 'alone').policy).toBe('auto');
+      expect(decide('end_encounter', 'live', 'ask_dm').policy).toBe('confirm');
+      expect(decide('end_encounter', 'live').policy).toBe('confirm');
+      for (const profile of ['prep', 'aftermath', 'downtime'] as const) {
+        expect(decide('end_encounter', profile, 'alone').policy).toBe('deny');
+      }
+    });
+
+    it.each(PROFILES)('asks a DM about every fight when a DM approves every change (%s)', (profile) => {
+      expect(decide('begin_encounter', profile, 'alone', true).policy).toBe('confirm');
+      expect(decide('end_encounter', profile, 'alone', true).policy).toBe(profile === 'live' ? 'confirm' : 'deny');
+    });
+
+    it.each(PROFILES)('changes nothing for any other tool (%s)', (profile) => {
+      for (const name of DRIVER_LIVE_PLAY_TOOL_NAMES.filter((n) => n !== 'begin_encounter' && n !== 'end_encounter')) {
+        expect({ name, ...decide(name, profile, 'alone') }).toEqual({ name, ...decide(name, profile) });
+      }
+    });
+
+    it('gives the AI words it can pass on when the fight waits', () => {
+      expect(decide('begin_encounter', 'prep', 'ask_dm').reason).toContain('You may tell the players: "The DM has to approve the next step."');
+    });
+  });
+
   it('auto-allows combatant undo so recovery is not blocked behind a second confirmation', () => {
     const decision = resolveDriverToolPolicy({
       profile: 'live',

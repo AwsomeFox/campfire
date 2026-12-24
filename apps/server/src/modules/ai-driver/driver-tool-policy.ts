@@ -39,6 +39,12 @@ export interface DriverToolPolicyContext {
    * approves. Every change waits for a DM unless it is in {@link DRIVER_CO_DM_SAFE_TOOLS}.
    */
   collaborative?: boolean;
+  /**
+   * For a call that starts or ends a fight ({@link DRIVER_FIGHT_TOOLS}, #2311): `alone` when players
+   * can already see the fight or the AI created it, `ask_dm` when a person prepared it and it is
+   * hidden. Left out when the fight is not known; the call then follows the table below.
+   */
+  fight?: 'alone' | 'ask_dm';
 }
 
 /** Result of evaluating a tool call against policy (#474). */
@@ -117,7 +123,10 @@ export const DRIVER_INVENTORY_SESSION_GRANT_CAP = 1_000;
  * post-combat window, not the campaign's permanent steady state.
  */
 export const DRIVER_AFTERMATH_WINDOW_MS = 30 * 60 * 1000;
-/** Max confirm-policy tool calls queued or attempted per driver turn (#474). */
+/**
+ * Max confirm-policy tool calls queued or attempted per driver turn (#474). Fights the AI starts or
+ * ends without a DM count as well, so it cannot do that in a loop (#2311).
+ */
 export const DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN = 3;
 /** Policy violations (deny / rate-limit / guard reject) before an emergency pause (#474). */
 export const DRIVER_POLICY_VIOLATIONS_BEFORE_EMERGENCY_PAUSE = 5;
@@ -146,6 +155,9 @@ export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
 
 /** Changes of turn: a result rolled while one of these waits may be meant for the turn after it (#2275). */
 export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'next_turn', 'end_turn', 'undo_turn']);
+
+/** Starting and ending a fight: the AI may do this without a DM, depending on the fight (#2311). */
+export const DRIVER_FIGHT_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'end_encounter']);
 
 /**
  * Whether a change can give a creature its action, a limited use or a spell slot back (#2275).
@@ -294,7 +306,8 @@ export function isDriverForbiddenToolName(name: string): boolean {
 /**
  * Campaign-scoped tool policy for the autonomous driver seat (#474).
  * Default-deny for mutating direct writes; proposal-capable canon tools always propose;
- * destructive / irreversible live-play tools require DM confirmation in the active profile.
+ * destructive / irreversible live-play tools require DM confirmation in the active profile, except
+ * that the AI may start or end some fights alone (#2311).
  */
 export function resolveDriverToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDecision {
   const decision = resolveSoloToolPolicy(ctx);
@@ -316,6 +329,13 @@ function resolveSoloToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDe
   }
 
   const override = PROFILE_TOOL_OVERRIDES[profile][tool.name];
+  // #2311: the table asks a DM about every fight. The AI may start or end one alone if players can
+  // see it or the AI created it, but only in a profile that offers the tool at all.
+  if (override === 'confirm' && ctx.fight && DRIVER_FIGHT_TOOLS.has(tool.name)) {
+    return ctx.fight === 'alone'
+      ? { policy: 'auto', profile, offer: true, undoable }
+      : { policy: 'confirm', profile, offer: true, reason: HIDDEN_FIGHT_REASON, undoable };
+  }
   if (override) {
     return {
       policy: override,
@@ -346,6 +366,10 @@ function resolveSoloToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDe
     undoable: false,
   };
 }
+
+const HIDDEN_FIGHT_REASON =
+  'Players cannot see this fight, and it is not yours to show, so a DM decides. It has NOT happened yet. ' +
+  'You may tell the players: "The DM has to approve the next step." Do not name the fight, describe it or say who is in it.';
 
 function policyReason(policy: DriverToolPolicyClass, tool: string, profile: DriverSessionProfile): string | undefined {
   if (policy === 'confirm') return `${tool} requires DM confirmation during ${profile} play.`;
@@ -413,7 +437,7 @@ export function checkDriverPolicyRateLimits(
       ok: false,
       code: 'confirm_tool_rate_limit',
       message:
-        `The driver may queue at most ${confirmCap} confirmation-required tool(s) per turn.` +
+        `The driver may start or end fights and ask for a DM's confirmation at most ${confirmCap} times per turn.` +
         (opts?.collaborative ? ' This call was not queued and will not happen. Finish your turn without it.' : ''),
       emergencyPause: false,
     };

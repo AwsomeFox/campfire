@@ -12,7 +12,7 @@ import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateU
 import { z as zod } from 'zod';
 import type { ActiveEffect as ActiveEffectType, AoeTemplate as AoeTemplateType, CampaignLibraryMonster, Combatant, CombatantRemoveResult, CombatantReorderRequest, CombatantTurnStatePatch as CombatantTurnStatePatchInput, CheckRollResponse, CreatureCheckCatalogInput, DiceRoll, Encounter, EncounterAftermath, EncounterBacklink, EncounterCreatureInspection, EncounterDifficulty, EncounterDigest, EncounterEndTurn as EncounterEndTurnInput, EncounterNextTurn as EncounterNextTurnInput, EncounterEvent, EncounterEventMetadata, EncounterEventPerformedBy, EncounterEventPhase, EncounterEventType, EncounterGenerate, EncounterLinkMeta, EncounterPreview, EncounterRollInitiativeResult, EncounterRosterSlot, EncounterStatus, EncounterSuggestion, EncounterTurnPhase, EncounterWithCombatants, FogRect, GridType, HexOrientation, HomebrewMechanicsProfile, HpSyncConflict, MapObject as MapObjectType, MapPing, MonsterHpDisplay, Role, RollCheckDefinition, RollResult, RuleSystemAdapter, SpellSlotLevel, StarfinderStatblockData, TargetDefenses, TokenSize, TurnActor, TurnSpellEntry, TurnSuggestedAction, TurnWorkspace } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { attachments, campaignMembers, campaigns, characters, combatants, combatantRemovalUndos, encounterEvents, encounters, inventoryItems, locations, npcs, quests, questObjectives, ruleEntries, rulePacks, sessions, encounterTokenBatches, campaignTokenFormations } from '../../db/schema';
+import { attachments, auditLog, campaignMembers, campaigns, characters, combatants, combatantRemovalUndos, encounterEvents, encounters, inventoryItems, locations, npcs, quests, questObjectives, ruleEntries, rulePacks, sessions, encounterTokenBatches, campaignTokenFormations } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { nextUpdatedAt } from '../../common/stale-write';
 import { notDeleted } from '../../common/soft-delete';
@@ -182,6 +182,9 @@ type RollRequestInput = z.infer<typeof RollRequest>;
 type ActionRollRequestInput = z.infer<typeof ActionRollRequest>;
 type ManualRollRequestInput = z.infer<typeof ManualRollRequest>;
 type SyncDb = DrizzleDb | Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
+
+/** What the activity log says about a fight the AI ended without a DM; also read back (#2311). */
+const ENDED_BY_AI_ALONE = 'Ended by the AI without a DM';
 
 /**
  * better-sqlite3 throws a synchronous Error with `.code` set to one of the
@@ -8172,6 +8175,59 @@ export class EncountersService {
     return committed;
   }
 
+  /**
+   * Whether the AI game master may start or end this fight without asking a DM (#2311): players can
+   * already see it, or the AI created it. Who created a fight is read from the activity log, which
+   * survives a restart; without that entry the answer is no. The AI's own fight also needs a DM once
+   * a person has hidden it or put their own map on it, because starting a fight shows both.
+   */
+  aiMayRunFight(row: typeof encounters.$inferSelect, seat: RequestUser, db: SyncDb = this.db): boolean {
+    if (!row.hidden) return true;
+    const seatActor = auditActor(seat);
+    const log = db
+      .select({ actor: auditLog.actor, action: auditLog.action, detail: auditLog.detail })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.campaignId, row.campaignId),
+          eq(auditLog.entityType, 'encounter'),
+          eq(auditLog.entityId, row.id),
+          inArray(auditLog.action, ['encounter.create', 'encounter.generate.commit', 'encounter.update']),
+        ),
+      )
+      .all();
+    if (!log.some((entry) => entry.action !== 'encounter.update' && entry.actor === seatActor)) return false;
+    if (log.some((entry) => entry.action === 'encounter.update' && entry.actor !== seatActor && entry.detail.includes('"hidden":true'))) {
+      return false;
+    }
+    if (row.mapAttachmentId === null) return true;
+    const map = db
+      .select({ uploaderUserId: attachments.uploaderUserId })
+      .from(attachments)
+      .where(eq(attachments.id, row.mapAttachmentId))
+      .get();
+    return map?.uploaderUserId === seat.id;
+  }
+
+  /** Stop a step the AI takes alone if the fight has become one that needs a DM since it was checked (#2311). */
+  private assertAiMayRunFight(row: typeof encounters.$inferSelect, user: RequestUser, tx: SyncDb): void {
+    if (user.runsFightAlone && !this.aiMayRunFight(row, user, tx)) {
+      throw new ForbiddenException('This fight was just changed and now needs a DM, so nothing happened.');
+    }
+  }
+
+  /** Whether the AI ended this fight without a DM (#2311), the last time it ended. */
+  wasEndedByAiAlone(encounterId: number): boolean {
+    const last = this.db
+      .select({ detail: auditLog.detail })
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'encounter.end'), eq(auditLog.entityType, 'encounter'), eq(auditLog.entityId, encounterId)))
+      .orderBy(desc(auditLog.id))
+      .limit(1)
+      .get();
+    return last?.detail === ENDED_BY_AI_ALONE;
+  }
+
   async start(encounterId: number, user: RequestUser, role: Role): Promise<EncounterWithCombatants> {
     const encounterRow = await this.getRowOrThrow(encounterId);
     this.assertNoSafetyHold(encounterRow.campaignId); // #599
@@ -8267,11 +8323,14 @@ export class EncountersService {
         }
       }
 
-      const currentEnc = tx.select({ updatedAt: encounters.updatedAt, turnVersion: encounters.turnVersion }).from(encounters).where(eq(encounters.id, encounterId)).get();
+      const currentEnc = tx.select().from(encounters).where(eq(encounters.id, encounterId)).get();
+      if (currentEnc) this.assertAiMayRunFight(currentEnc, user, tx);
       startedTurnVersion = (currentEnc?.turnVersion ?? encounterRow.turnVersion) + 1;
       tx.update(encounters)
         .set({
           status: 'running',
+          // #2311: a fight the AI starts alone is shown to players by the same write.
+          ...(user.runsFightAlone ? { hidden: false } : {}),
           round: 1,
           turnVersion: sql`${encounters.turnVersion} + 1`,
           turnIndex,
@@ -8296,6 +8355,17 @@ export class EncountersService {
           detail: `${e.conditionName} ended`,
         });
       }
+      this.audit.logInTx(tx, {
+        actor: auditActor(user),
+        actorRole: role,
+        action: 'encounter.start',
+        entityType: 'encounter',
+        entityId: encounterId,
+        campaignId,
+        detail: user.runsFightAlone
+          ? `Started by the AI without a DM${currentEnc?.hidden ? ' and shown to players' : ''}`
+          : '',
+      });
     });
 
     // Seed the combat log with the opening turn (issue #61). Detail stays name-free
@@ -8320,15 +8390,6 @@ export class EncountersService {
       });
     }
 
-    await this.audit.log({
-      actor: auditActor(user),
-      actorRole: role,
-      action: 'encounter.start',
-      entityType: 'encounter',
-      entityId: encounterId,
-      campaignId,
-    });
-
     const snapshot = await this.getWithCombatantsOrThrow(encounterId, role, user.id);
     this.emitEncounterEvent('encounter.updated', campaignId, encounterId, snapshot.hidden);
     this.emitEncounterEvent('encounter.turn_changed', campaignId, encounterId, snapshot.hidden, {
@@ -8339,13 +8400,16 @@ export class EncountersService {
       combatantKind: first?.kind ?? null,
     });
 
-    this.notifications.notifyCampaign(campaignId, user, {
-      type: 'encounter_started',
-      title: 'Encounter started',
-      body: `Encounter '${encounterRow.name}' has begun.`,
-      entityType: 'encounter',
-      entityId: encounterId,
-    }).catch(() => {});
+    // Only for a fight players can see (#2311).
+    if (!snapshot.hidden) {
+      this.notifications.notifyCampaign(campaignId, user, {
+        type: 'encounter_started',
+        title: 'Encounter started',
+        body: `Encounter '${encounterRow.name}' has begun.`,
+        entityType: 'encounter',
+        entityId: encounterId,
+      }).catch(() => {});
+    }
 
     if (first) {
       const getNotifyUserId = async (): Promise<string | number | null> => {
@@ -10055,6 +10119,7 @@ export class EncountersService {
           message: 'The encounter was already ended by another request.',
         });
       }
+      this.assertAiMayRunFight(freshEncounter, user, tx);
       rows = tx.select().from(combatants).where(eq(combatants.encounterId, encounterId)).all();
       priorById.clear();
       const rawCharacterIds = rows.flatMap((r) => (r.kind === 'character' && r.characterId !== null ? [r.characterId] : []));
@@ -10202,6 +10267,15 @@ export class EncountersService {
       if (camp?.activeEncounterId === encounterId) {
         tx.update(campaigns).set({ activeEncounterId: null, updatedAt: ts }).where(eq(campaigns.id, encounterRow.campaignId)).run();
       }
+      this.audit.logInTx(tx, {
+        actor: auditActor(user),
+        actorRole: role,
+        action: 'encounter.end',
+        entityType: 'encounter',
+        entityId: encounterId,
+        campaignId: encounterRow.campaignId,
+        detail: user.runsFightAlone ? ENDED_BY_AI_ALONE : '',
+      });
       });
     } catch (err) {
       if (err instanceof ConflictException && endConflicts.length > 0) {
@@ -10218,26 +10292,19 @@ export class EncountersService {
       throw err;
     }
 
-    await this.audit.log({
-      actor: auditActor(user),
-      actorRole: role,
-      action: 'encounter.end',
-      entityType: 'encounter',
-      entityId: encounterId,
-      campaignId: encounterRow.campaignId,
-    });
-
     this.emitEncounterEvent('encounter.updated', encounterRow.campaignId, encounterId, encounterRow.hidden);
 
-    this.notifications.notifyCampaign(encounterRow.campaignId, user, {
-      type: 'encounter_ended',
-      title: 'Encounter ended',
-      body: `Encounter '${encounterRow.name}' has concluded.`,
-      entityType: 'encounter',
-      entityId: encounterId,
-    }).catch(() => {});
-
-    return this.getWithCombatantsOrThrow(encounterId, role, user.id);
+    const ended = await this.getWithCombatantsOrThrow(encounterId, role, user.id);
+    if (!ended.hidden) {
+      this.notifications.notifyCampaign(encounterRow.campaignId, user, {
+        type: 'encounter_ended',
+        title: 'Encounter ended',
+        body: `Encounter '${encounterRow.name}' has concluded.`,
+        entityType: 'encounter',
+        entityId: encounterId,
+      }).catch(() => {});
+    }
+    return ended;
   }
 
   /**

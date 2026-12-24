@@ -28,6 +28,12 @@ export interface RequestUser {
    * alone, so the dice log does not tell players a result nobody has approved yet.
    */
   dmOnlyRolls?: boolean;
+  /**
+   * Set ONLY on the AI-DM driver seat, for a call that starts or ends a fight without a DM (#2311).
+   * EncountersService then checks once more, while it writes, that the AI may do this to the fight,
+   * and starting a fight also shows it to players.
+   */
+  runsFightAlone?: boolean;
 }
 
 /**

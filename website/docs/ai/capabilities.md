@@ -88,7 +88,21 @@ running encounter under **Encounters**; Co-DM has no live transcript at all.
 A Driver can **originate a fight**, not just run one you built: it calls
 `create_encounter`, adds the combatants, and begins the encounter in a single
 flow, so "roll a wandering monster and start it" works without you stopping to
-build the tracker by hand.
+build the tracker by hand. When the fight is over, the AI ends it. A table
+without a DM can therefore play a whole fight.
+
+What the AI may do with a fight depends on the fight and on whether you approve
+its changes ([collaborative handoff](#collaborative-handoff-the-ai-narrates-you-rule)):
+
+| The fight | You approve nothing | You approve every change |
+| --- | --- | --- |
+| The AI created it | The AI starts it, which also shows it to players, and ends it | Starting and ending wait for you, and it stays hidden until you reveal it |
+| Players can already see it, whoever prepared it | The AI starts and ends it | Starting and ending wait for you |
+| You prepared it and it is hidden | Starting and ending wait for you. The AI does not tell players which fight it is | Starting and ending wait for you |
+
+Campfire looks in the campaign's activity log to see who created a fight, so this
+also works after a server restart. If the log no longer says so, or if you hid the AI's
+fight again or put your own map on it, the AI asks you.
 
 This is a **direct** capability rather than a proposal, and that is deliberate. A
 proposal is a draft that does not exist until you approve it — the AI's very next
@@ -100,19 +114,24 @@ locations remain proposal-only.
 Two limits bound it, and both are enforced by the server rather than by asking
 the model nicely:
 
-- **Every encounter the AI creates is DM-only prep.** It cannot choose to make
-  one visible, and it cannot reveal an existing one — `hidden` is not writable by
-  the seat at all. Its roster and difficulty stay withheld from players until
-  **you** reveal it from the encounter list. This matters because the Driver
-  takes its instructions from player chat: without the limit, "what are we about
-  to fight?" would be a way to make the AI publish your prep.
+- **Every encounter the AI creates begins as DM-only prep.** Its roster and
+  difficulty stay withheld from players until the AI starts it as described above, or
+  until **you** reveal it from the encounter list. Starting and showing are one step, and
+  the AI cannot set `hidden` when it calls `create_encounter` or `update_encounter`. This
+  matters because the Driver takes its instructions from player chat: without the limit,
+  "what are we about to fight?" would be a way to make the AI publish what is prepared.
+  Creatures that are hidden inside a fight stay hidden after the start, and players see
+  no more of the monsters than in any other fight.
 - **It may only reshape what it made.** The AI can rename or re-link an encounter
   it created during this session. Encounters *you* prepared are yours — it is
   told to ask rather than edit them, and the server refuses the write if it
   tries.
 
 AI-created encounters appear in your encounter list immediately, badged
-**Hidden**, and every call is recorded in the campaign audit log.
+**Hidden** until they start, and every call is recorded in the campaign audit log. The log
+also says when the AI started or ended a fight without a DM. You can pause the AI or take
+over at any time. In one turn the AI can start or end fights, or ask for your confirmation,
+at most three times in total.
 
 ### Configured in the web UI
 
@@ -335,9 +354,11 @@ unread, and the incident record tells a DM exactly how much that was.
 
 ### Approving what the AI asks to do
 
-Some actions the AI proposes do not run straight away — they wait for the DM. `begin_encounter`
-always does, and so do the irreversible ones (ending a fight, removing a combatant, awarding XP,
-levelling a character, moving treasury or inventory).
+Some actions the AI proposes do not run straight away — they wait for the DM: removing a
+combatant, awarding XP, levelling a character, moving treasury or inventory. For half an hour
+after a fight that you ended, or whose end you approved, the AI may award XP and loot by itself;
+after a fight that it ended alone, it may not. Starting or ending a fight waits only in the cases
+[listed above](#encounter-authoring-and-its-two-limits).
 
 **Waiting actions appear at the top of the live session chat on the running encounter as soon as they are queued.** Each one is
 shown as a decision rather than a function call — "Deal 7 damage to Thorne", not

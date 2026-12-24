@@ -596,7 +596,8 @@ export class AiDriverController {
     summary: 'Approve or reject a queued confirm-policy tool call',
     description:
       'DM only. `action:approve` executes the stored tool args under the seat principal; `action:reject` discards it. ' +
-      'Irreversible live-play tools (end_encounter, remove_combatant, award_xp, level_up_character, …) are queued during live play.',
+      'Irreversible live-play tools (remove_combatant, award_xp, level_up_character, …) are queued during live play. ' +
+      'Starting or ending a fight is queued only while a DM approves every change, or when a person prepared the fight and it is hidden.',
   })
   @ApiResponse({ status: 201, description: 'The resolved confirmation (and tool result when approved).' })
   async toolConfirmation(

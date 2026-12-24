@@ -93,6 +93,8 @@ import {
   resetDriverTurnPolicyCounters,
   resolveDriverSessionProfile,
   resolveDriverToolPolicy,
+  DRIVER_FIGHT_TOOLS,
+  type DriverToolPolicyContext,
   type AiDmPendingToolConfirmation,
 } from './driver-tool-policy';
 import { SupportPreferencesService } from '../session-zero/support-preferences.service';
@@ -1302,6 +1304,8 @@ export function resolverSpeaksCampaignSystem(
 export function buildGroundingPreamble(
   ruleSystem?: string | null,
   customMechanicsProfile?: HomebrewMechanicsProfile | null,
+  /** Whether a DM approves every change; then the AI starts and ends no fight alone (#2311). */
+  collaborative = false,
 ): string {
   return [
   'You are the AI Dungeon Master running a live tabletop scene. Narrate vividly but stay grounded:',
@@ -1314,7 +1318,15 @@ export function buildGroundingPreamble(
   // and the table ends up with prose but no combat tracker.
   '- You MAY author encounters: call create_encounter to originate a fight (a wandering monster, an ambush),',
   '  then add_combatant per creature and begin_encounter to run it. Encounters you create are DM-only prep',
-  '  until the human DM reveals them, and you cannot change that — never tell players an encounter is hidden',
+  ...(collaborative
+    ? ['  until the human DM reveals them, and you cannot change that — never tell players an encounter is hidden']
+    : [
+        // #2311 — alone at the table, the AI runs its own fights from start to end.
+        '  until begin_encounter starts them and shows them to the players in the same step; you cannot show one',
+        '  in any other way. When the fight is over, call end_encounter. You may also start and end a fight that',
+        '  players can already see. A hidden fight that a person prepared waits for the DM: say that the DM has to',
+        '  approve the next step, and nothing about the fight. Before the start never tell players an encounter is hidden',
+      ]),
   '  or describe a roster you have only prepped. You may rename or re-link an encounter YOU created this',
   '  session; encounters the human DM prepared are theirs — ask them rather than editing.',
   // #1053 — THE ATTACK PATH.
@@ -1555,8 +1567,11 @@ const DRIVER_LIVE_PLAY_TOOLS: ReadonlySet<string> = new Set([
   //         roster and difficulty to the table. The seat is driven by UNTRUSTED player input
   //         (#317), so "what are we about to fight?" is exactly the prompt that would induce
   //         it. The guard forces every driver-created encounter to DM-only prep and refuses
-  //         `hidden` on update outright — reveal is a human act, mirroring the seat being
-  //         denied attach_generated_map while allowed to generate map candidates.
+  //         `hidden` on update outright, so no player can talk the seat into showing what it
+  //         prepares. The one exception (#2311): when nobody approves the seat's changes,
+  //         begin_encounter starts a fight the seat created itself and shows it in the same
+  //         write — by then the fight is no longer a secret, and a table without a DM would
+  //         otherwise be stuck. A hidden fight that a person prepared still waits for a DM.
   //       - RESHAPING SOMEONE ELSE'S PREP IS OVERWRITING, NOT AUTHORING. The seat may rename
   //         and re-link ONLY encounters it created this session, the same containment shape
   //         update_encounter already uses for mapAttachmentId (session-generated ids only).
@@ -1700,7 +1715,9 @@ export const DRIVER_GUARDED_LIVE_PLAY_TOOLS: ReadonlySet<string> = new Set([
  *    roll_creature_check);
  *  - begin_encounter/end_encounter/remove_combatant are fully bounded by the PER-PROFILE policy
  *    classes already (PROFILE_TOOL_OVERRIDES denies or confirms them outright in every profile
- *    that matters — there is no argument shape to further restrict);
+ *    that matters — there is no argument shape to further restrict). Whether the seat may start or
+ *    end a fight without a DM depends on the fight itself, which the policy looks at too (#2311,
+ *    {@link EncountersService.aiMayRunFight});
  *  - it commits reversible, narrowly-scoped mechanical state that the profile/undo machinery
  *    already governs, with no economy or disclosure blast radius of its own (commit_encounter,
  *    next_turn, set_escalation_die, add_combatant, update_combatant, resolve_action,
@@ -1838,8 +1855,8 @@ const DRIVER_UPDATE_ENCOUNTER_VTT_FIELDS = new Set([
  *
  * `hidden` is deliberately absent from BOTH sets and can never be written by the seat, on its
  * own creations or anyone's: revealing an encounter discloses its roster and difficulty to the
- * table (#262/#754), and the seat takes instructions from untrusted player input (#317). A
- * reveal must have a human behind it.
+ * table (#262/#754), and the seat takes instructions from untrusted player input (#317). A fight
+ * is shown by a person, or by starting it if the seat created it and works alone (#2311).
  */
 const DRIVER_UPDATE_ENCOUNTER_AUTHORING_FIELDS = new Set(['name', 'locationId', 'questId', 'sessionId']);
 
@@ -2062,9 +2079,9 @@ export function guardDriverLivePlayArgs(
   // Issue #1022: encounter CREATION is additive and therefore safe to allow directly — except
   // for one field. `hidden` decides whether the table can see the roster and difficulty
   // (#262/#754), so the seat is not permitted to choose it: a driver-created encounter is
-  // always DM-only prep, and the human DM reveals it. Rather than refuse a `hidden:false`
-  // call (which would just teach the model to retry), the field is DROPPED and creation
-  // proceeds — `resolveCreateHidden(undefined)` in EncountersService then applies the
+  // always DM-only prep until it starts (#2311) or the human DM reveals it. Rather than refuse a
+  // `hidden:false` call (which would just teach the model to retry), the field is DROPPED and
+  // creation proceeds — `resolveCreateHidden(undefined)` in EncountersService then applies the
   // private-by-default rule, so the outcome is identical to the model having omitted it.
   if (toolName === 'create_encounter') {
     const rule = DRIVER_LIVE_PLAY_TOOL_ARG_RULES.create_encounter!;
@@ -2088,7 +2105,8 @@ export function guardDriverLivePlayArgs(
   if (toolName === 'update_encounter') {
     const rule = DRIVER_LIVE_PLAY_TOOL_ARG_RULES.update_encounter!;
     // `hidden`, `mapAlignment`, and `monsterHpDisplay` are refused rather than dropped. `hidden`
-    // controls encounter visibility (#262/#754) and must be a human act. `mapAlignment` is a
+    // controls encounter visibility (#262/#754); besides a person, only starting the seat's own
+    // fight may change it (#2311), never a player's request. `mapAlignment` is a
     // map-replacement reset directive (#870) and may not be set by the autonomous seat through
     // update_encounter (#1792). `monsterHpDisplay` (#1925) is the same class of table-secrecy
     // dial as `hidden` — it decides how much monster HP the table's players are told.
@@ -4106,11 +4124,6 @@ export class AiDriverService {
       this.encounters.listForCampaign(campaignId, 'ended', 'dm'),
     ]);
     const now = Date.now();
-    const profile = resolveDriverSessionProfile({
-      hasRunningEncounter: running.length > 0,
-      hasPreparingEncounter: preparing.length > 0,
-      hasRecentlyEndedEncounter: ended.some((encounter) => isWithinAftermathWindow(encounter.endedAt, now)),
-    });
     let latestEndedEncounter: { encounterId: number; endedAt: string } | null = null;
     for (const encounter of ended) {
       if (!encounter.endedAt) continue;
@@ -4118,19 +4131,49 @@ export class AiDriverService {
         latestEndedEncounter = { encounterId: encounter.id, endedAt: encounter.endedAt };
       }
     }
+    let hasRecentlyEndedEncounter = ended.some((encounter) => isWithinAftermathWindow(encounter.endedAt, now));
+    // #2311: XP and loot run without a DM after a fight only because a person ended it or approved
+    // its end. The AI must not open that window for itself, so after a fight it ended alone they wait.
+    if (hasRecentlyEndedEncounter && latestEndedEncounter && this.encounters.wasEndedByAiAlone(latestEndedEncounter.encounterId)) {
+      hasRecentlyEndedEncounter = false;
+      latestEndedEncounter = null;
+    }
+    const profile = resolveDriverSessionProfile({
+      hasRunningEncounter: running.length > 0,
+      hasPreparingEncounter: preparing.length > 0,
+      hasRecentlyEndedEncounter,
+    });
     return { profile, latestEndedEncounter };
+  }
+
+  /**
+   * What the policy has to know about the fight a call starts or ends (#2311). Undefined for every
+   * other call, for a fight of another campaign and for one that does not exist.
+   */
+  private async fightForPolicy(
+    campaignId: number,
+    tool: string,
+    args: Record<string, unknown>,
+    seat: RequestUser,
+  ): Promise<DriverToolPolicyContext['fight']> {
+    if (!DRIVER_FIGHT_TOOLS.has(tool)) return undefined;
+    const row = await this.encounters.getRowOrThrow(Number(args.encounterId)).catch(() => null);
+    if (!row || row.campaignId !== campaignId) return undefined;
+    return this.encounters.aiMayRunFight(row, seat) ? 'alone' : 'ask_dm';
   }
 
   private policyForTool(
     profile: DriverSessionProfile,
     tool: Pick<DriverTool, 'name' | 'mutating' | 'proposalCapable'>,
     collaborative = false,
+    fight?: DriverToolPolicyContext['fight'],
   ) {
     return resolveDriverToolPolicy({
       profile,
       tool,
       onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOLS.has(tool.name),
       collaborative,
+      fight,
     });
   }
 
@@ -4517,13 +4560,15 @@ export class AiDriverService {
     // registry per call from classifyDriverRead + the on-file approvals.
     const seatToolset = this.mcpTools.buildToolset(seatPrincipal);
     const contextToolset = this.mcpTools.buildToolset(contextPrincipal);
-    const { profile: sessionProfile, latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
+    const { profile, latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
+    let sessionProfile = profile;
     syncAftermathGrantWindow(session, latestEndedEncounter);
     // Tool-scoping (#317 + #557 + #474): only OFFER tools this seat may call in the current
     // session profile — destructive/admin tools, bulk DM-only aggregate reads, and profile-
     // denied live-play tools are withheld from the schema. Execution still enforces the same
     // policy server-side so a hallucinated or injection-induced forbidden call never runs.
-    const toolSchemas: AiToolSchema[] = seatToolset.tools
+    // A function, because starting or ending a fight changes the profile within the turn (#2311).
+    const offeredTools = (): AiToolSchema[] => seatToolset.tools
       .filter((t) => {
         if (!isDriverToolAllowed(t) || (!t.mutating && classifyDriverRead(t.name) === 'blocked')) return false;
         // #1043 — a lifecycle turn is NARRATION ONLY, and that is enforced by the schema, not by
@@ -4548,6 +4593,7 @@ export class AiDriverService {
             : t.description,
         parameters: t.inputSchema,
       }));
+    let toolSchemas = offeredTools();
 
     // #577 — one ledger per turn. Seeded by the system-prompt context reads below, extended by
     // every executed tool call, and consulted (never written) by the grounding verdict.
@@ -5340,7 +5386,7 @@ export class AiDriverService {
         // #2232: the emergency pause counts refusals within one step. Spread over several steps
         // they end the turn below instead, which leaves the table able to go on without a DM.
         session.policyViolationsThisTurn = 0;
-        const { toolErrored, progressed, policyRefused, authorityStop } = await this.executeToolCalls(
+        const { toolErrored, progressed, policyRefused, authorityStop, profile: profileNow } = await this.executeToolCalls(
           campaignId,
           session,
           sessionProfile,
@@ -5360,6 +5406,11 @@ export class AiDriverService {
         if (authorityStop) {
           stopReason = generationAuthorityStopReason(authorityStop);
           break;
+        }
+        // #2311 — the AI started or ended a fight, so other rules and tools apply from here on.
+        if (profileNow !== sessionProfile) {
+          sessionProfile = profileNow;
+          toolSchemas = offeredTools();
         }
         // #2232 — the model has the error and may correct itself on the next step, within the same
         // step and budget limits. Only a run of steps in which nothing worked ends the turn.
@@ -6125,6 +6176,8 @@ export class AiDriverService {
     progressed: boolean;
     policyRefused: boolean;
     authorityStop: Exclude<GenerationAuthority, 'ok'> | null;
+    /** The session profile after these calls: starting or ending a fight changes it (#2311). */
+    profile: DriverSessionProfile;
   }> {
     let toolErrored = false;
     let policyRefused = false;
@@ -6133,7 +6186,7 @@ export class AiDriverService {
     for (const call of toolCalls) {
       const authority = await this.checkGenerationAuthority(campaignId, session, generationSignal);
       if (authority !== 'ok') {
-        return { toolErrored: false, progressed, policyRefused, authorityStop: authority };
+        return { toolErrored: false, progressed, policyRefused, authorityStop: authority, profile: sessionProfile };
       }
 
       const rateLimit = checkDriverPolicyRateLimits(session, { collaborative: session.collaborative });
@@ -6158,7 +6211,10 @@ export class AiDriverService {
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
       // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
-      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, session.collaborative) : null;
+      const fight = await this.fightForPolicy(campaignId, call.name, call.arguments ?? {}, seatPrincipal);
+      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, session.collaborative, fight) : null;
+      const runsFightAlone = DRIVER_FIGHT_TOOLS.has(call.name) && policyDecision?.policy === 'auto';
+      seatPrincipal.runsFightAlone = runsFightAlone;
 
       // (0) Tool-scoping (#317/#378/#474): default-deny at EXECUTION so a hallucinated or
       // injection-induced forbidden call never reaches a service.
@@ -6533,6 +6589,12 @@ export class AiDriverService {
       if (preview && !failure) notePreview(recovery, args, raw.text);
 
       if (!res.isError) this.noteDriverResult(session, call.name, args, res.text);
+      if (!res.isError && runsFightAlone) {
+        noteDriverConfirmToolAttempt(session);
+        // The rest of this turn follows the rules for the new situation: once a fight runs, for
+        // example, removing a combatant waits for a DM.
+        sessionProfile = (await this.resolveSessionProfile(campaignId)).profile;
+      }
 
       // (4) #557 — consume the approval after its DM-scoped use, except the #1314 creature
       // discovery→roll flow which retains it only for the one subsequent scoped roll.
@@ -6643,7 +6705,7 @@ export class AiDriverService {
       if (res.isError) toolErrored = true;
       else progressed = true;
     }
-    return { toolErrored, progressed, policyRefused, authorityStop: null };
+    return { toolErrored, progressed, policyRefused, authorityStop: null, profile: sessionProfile };
   }
 
   /**
@@ -8088,7 +8150,7 @@ export class AiDriverService {
     const campaign = await this.campaigns.getOrThrow(campaignId);
     const sessionForPrompt = session ?? this.ensureSession(campaignId);
     const parts: string[] = [
-      buildGroundingPreamble(campaign.ruleSystem, campaign.customMechanicsProfile),
+      buildGroundingPreamble(campaign.ruleSystem, campaign.customMechanicsProfile, sessionForPrompt.collaborative),
       GROUNDING_CITATION_CONTRACT,
       UNTRUSTED_INPUT_PREAMBLE,
     ];
