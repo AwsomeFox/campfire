@@ -29,6 +29,7 @@ import { formatTime } from '../../lib/format';
 import { Btn, TextArea, TextInput } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { NoteAction } from './NoteAction';
 
 /** Which lever ids the server may offer (mirrors AiDriverService.leversFor). */
 type Lever = 'retry' | 'continue_without_ai' | 'nudge' | 'flag' | 'vote' | 'rules_lookup' | 'request_takeover' | 'pause';
@@ -44,7 +45,23 @@ const DM_ONLY_LEVERS = new Set<Lever>(['pause']);
  */
 const AMBIENT_LEVERS = new Set<Lever>(['flag', 'vote', 'rules_lookup', 'request_takeover']);
 
+/** Recovery that has to stay in sight while the table is stopped; the rest are tools. */
+const URGENT_LEVERS = new Set<Lever>(['retry', 'continue_without_ai']);
+
+/** Levers the AI table keeps in its own bar, so its tools do not repeat them. */
+const TABLE_BAR_LEVERS = new Set<Lever>(['request_takeover', 'pause']);
+
+type WaitingSection = 'stopped' | 'takeover' | 'vote';
+
 interface StuckLadderProps {
+  /**
+   * Which part to render. The AI table shows each thing that needs an answer in a panel of its
+   * own (`stopped` is a stopped turn or a human in the seat) and keeps the rest behind its More
+   * button (`tools`); the encounter dock shows everything in one place (`all`).
+   */
+  section?: 'all' | 'tools' | WaitingSection;
+  /** Called after an action succeeds, so the surface that opened the tools can close them. */
+  onDone?: () => void;
   campaignId: number;
   session: AiDmSession;
   isDm: boolean;
@@ -56,9 +73,9 @@ interface StuckLadderProps {
   onRulesAnswer: (query: string, answer: string) => void;
 }
 
-type Dialog = 'nudge' | 'flag' | 'vote' | 'rules' | 'grant' | 'handback' | null;
+type Dialog = 'nudge' | 'flag' | 'vote' | 'rules' | null;
 
-export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRulesAnswer }: StuckLadderProps) {
+export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm, canAct, myUserId, onRulesAnswer }: StuckLadderProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -93,6 +110,7 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
       await fn();
       invalidateAiDm(queryClient, campaignId);
       onOk?.();
+      onDone?.();
     } catch (err) {
       setError(translateApiError(err, t));
     } finally {
@@ -118,10 +136,12 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
     run('vote-open', () => post('vote', { action: 'open', kind }), () => setDialog(null));
   const doCastVote = (choice: boolean) => run(`cast-${choice}`, () => post('vote', { action: 'cast', choice }));
   const doRequestTakeover = () => run('request_takeover', () => post('request-takeover', {}));
-  const doGrant = (note: string) =>
-    run('grant', () => post('grant-takeover', note.trim() ? { note: note.trim() } : {}), () => setDialog(null));
-  const doHandback = (note: string) =>
-    run('handback', () => post('handback', note.trim() ? { note: note.trim() } : {}), () => setDialog(null));
+  /** Granting the seat or handing it back; its own dialog reports a failure. */
+  const passSeat = (path: 'grant-takeover' | 'handback') => async (note: string) => {
+    await post(path, note ? { note } : {});
+    invalidateAiDm(queryClient, campaignId);
+    onDone?.();
+  };
   const doPause = () => run('pause', () => post('pause', { paused: true }));
   const doRulesLookup = (query: string) =>
     run('rules', async () => {
@@ -133,15 +153,34 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
     }, () => setDialog(null));
 
   // Nothing to show for a healthy seat with no vote/request when the viewer can't act.
-  const showToolbar = canAct && !stuck && !humanControl && session.state === 'running';
-  if (!stuck && !humanControl && !vote && !showToolbar && !(isDm && session.takeoverRequestedBy)) {
-    return null;
-  }
+  const healthy = canAct && !stuck && !humanControl && session.state === 'running';
+  const shows = (part: WaitingSection) => section === 'all' || section === part;
+  const toolbarLevers = section === 'tools'
+    ? levers.filter((l) => !TABLE_BAR_LEVERS.has(l) && (stuck ? !URGENT_LEVERS.has(l) : AMBIENT_LEVERS.has(l)))
+    : levers.filter((l) => AMBIENT_LEVERS.has(l));
+  const showToolbar = section === 'all'
+    ? healthy
+    : section === 'tools' && (healthy || (canAct && stuck)) && toolbarLevers.length > 0;
+  const showStopped = shows('stopped') && (stuck || humanControl);
+  const showVote = shows('vote') && vote !== null;
+  const showTakeover = shows('takeover') && isDm && !humanControl && !!session.takeoverRequestedBy;
+  if (!showStopped && !showVote && !showTakeover && !showToolbar) return null;
+
+  const stoppedActions = canAct ? (
+    <LeverBar
+      levers={section === 'stopped' ? levers.filter((l) => URGENT_LEVERS.has(l)) : levers}
+      isDm={isDm}
+      busy={busy}
+      onLever={(l) => onLever(l)}
+    />
+  ) : (
+    <p className="text-xs text-secondary">{t('ladder.viewerStuckHint')}</p>
+  );
 
   return (
     <div className="flex flex-col gap-2">
       {/* ---- Human-control banner (full-width, seat frozen) ---- */}
-      {humanControl && (
+      {showStopped && humanControl && (
         <div
           className="cf-inset p-4 flex flex-col gap-2"
           style={{ borderColor: 'var(--color-accent)', background: 'color-mix(in srgb, var(--color-accent) 8%, transparent)' }}
@@ -153,34 +192,29 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
               {t('ladder.humanControlTitle', { name: nameFor(session.actingDm?.memberId) })}
             </p>
           </div>
+          {canAct && (
+            <div className="cf-ai-table__need">
+              <NoteAction
+                key={session.actingDm?.grantedAt}
+                label={t('ladder.handback')}
+                placeholder={t('ladder.handbackNotePlaceholder')}
+                submitLabel={t('ladder.handbackConfirm')}
+                disabled={busy !== null}
+                onSubmit={passSeat('handback')}
+              />
+            </div>
+          )}
           <p className="text-xs text-[var(--color-neutral-400)]">{t('ladder.humanControlHint')}</p>
           {session.actingDm?.note && (
             <p className="text-xs text-[var(--color-neutral-400)] italic">
               {t('ladder.grantNoteLabel')} {session.actingDm.note}
             </p>
           )}
-          {canAct && (
-            <div>
-              <Btn onClick={() => openDialog('handback')} disabled={busy !== null}>
-                {t('ladder.handback')}
-              </Btn>
-            </div>
-          )}
-          {dialog === 'handback' && (
-            <NoteDialog
-              placeholder={t('ladder.handbackNotePlaceholder')}
-              submitLabel={t('ladder.handbackConfirm')}
-              busy={busy === 'handback'}
-              onCancel={() => setDialog(null)}
-              onSubmit={doHandback}
-              required={false}
-            />
-          )}
         </div>
       )}
 
       {/* ---- Stuck banner ---- */}
-      {stuck && session.stuck && (
+      {showStopped && stuck && session.stuck && (
         <div
           className="cf-inset p-4 flex flex-col gap-3"
           style={{ borderColor: 'var(--color-amber, #f59e0b)', background: 'color-mix(in srgb, var(--color-amber, #f59e0b) 8%, transparent)' }}
@@ -192,6 +226,15 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
               <p className="text-sm font-semibold text-[var(--color-text)]">
                 {t(`ladder.reason.${session.stuck.reason}`, { defaultValue: t('ladder.stuckTitle') })}
               </p>
+              {/* On the AI table the way out comes before the explanation, which may be cut off. */}
+              {section === 'stopped' && (
+                <div className="cf-ai-table__need my-2">
+                  {stoppedActions}
+                  {canAct && session.stuck.reason !== 'budget_exhausted' && (
+                    <p className="cf-ai-table__carry-on text-xs m-0">{t('ladder.stuckCarryOn')}</p>
+                  )}
+                </div>
+              )}
               {/* Server's player-readable detail — verbatim. */}
               <p className="text-sm text-[var(--color-neutral-200)] mt-0.5">{session.stuck.detail}</p>
               <p className="text-[11px] text-secondary mt-1">
@@ -199,21 +242,12 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
               </p>
             </div>
           </div>
-          {canAct ? (
-            <LeverBar
-              levers={levers}
-              isDm={isDm}
-              busy={busy}
-              onLever={(l) => onLever(l)}
-            />
-          ) : (
-            <p className="text-xs text-secondary">{t('ladder.viewerStuckHint')}</p>
-          )}
+          {section === 'all' && stoppedActions}
         </div>
       )}
 
       {/* ---- Open table vote ---- */}
-      {vote && (
+      {showVote && vote && (
         <VoteCard
           vote={vote}
           myUserId={myUserId}
@@ -224,24 +258,19 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
       )}
 
       {/* ---- DM: pending human-takeover request → grant affordance ---- */}
-      {isDm && !humanControl && session.takeoverRequestedBy && (
+      {showTakeover && (
         <div className="cf-inset p-3 flex flex-wrap items-center gap-2">
           <span className="text-sm"><GameIcon slug="hand" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{t('ladder.takeoverRequested', { name: nameFor(session.takeoverRequestedBy) })}</span>
-          <div className="ml-auto">
-            <Btn onClick={() => openDialog('grant')} disabled={busy !== null}>
-              {t('ladder.grantTakeover')}
-            </Btn>
-          </div>
-          {dialog === 'grant' && (
-            <NoteDialog
+          <div className="ms-auto cf-ai-table__need">
+            <NoteAction
+              key={session.takeoverRequestedBy}
+              label={t('ladder.grantTakeover')}
               placeholder={t('ladder.grantNotePlaceholder')}
               submitLabel={t('ladder.grantConfirm')}
-              busy={busy === 'grant'}
-              onCancel={() => setDialog(null)}
-              onSubmit={doGrant}
-              required={false}
+              disabled={busy !== null}
+              onSubmit={passSeat('grant-takeover')}
             />
-          )}
+          </div>
         </div>
       )}
 
@@ -252,7 +281,7 @@ export function StuckLadder({ campaignId, session, isDm, canAct, myUserId, onRul
             {t('ladder.tableTools')}
           </span>
           <LeverBar
-            levers={levers.filter((l) => AMBIENT_LEVERS.has(l))}
+            levers={toolbarLevers}
             isDm={isDm}
             busy={busy}
             onLever={(l) => onLever(l)}
@@ -385,6 +414,16 @@ function VoteCard({
           {t(`ladder.voteTitle.${vote.kind}`)}
         </p>
       </div>
+      {canAct && (
+        <div className="flex gap-2 cf-ai-table__need">
+          <Btn onClick={() => onCast(true)} disabled={busy !== null}>
+            {t('ladder.voteCastYes')}
+          </Btn>
+          <Btn ghost onClick={() => onCast(false)} disabled={busy !== null}>
+            {t('ladder.voteCastNo')}
+          </Btn>
+        </div>
+      )}
       <div
         className="rounded-full overflow-hidden"
         style={{ height: 6, background: 'var(--color-neutral-800)' }}
@@ -402,16 +441,6 @@ function VoteCard({
         <p className="text-[11px] text-[var(--color-neutral-400)]">
           {t('ladder.voteYourBallot', { choice: myBallot ? t('ladder.voteYes') : t('ladder.voteNo') })}
         </p>
-      )}
-      {canAct && (
-        <div className="flex gap-2">
-          <Btn onClick={() => onCast(true)} disabled={busy !== null}>
-            {t('ladder.voteCastYes')}
-          </Btn>
-          <Btn ghost onClick={() => onCast(false)} disabled={busy !== null}>
-            {t('ladder.voteCastNo')}
-          </Btn>
-        </div>
       )}
     </div>
   );
