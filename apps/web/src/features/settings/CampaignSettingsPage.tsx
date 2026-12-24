@@ -525,7 +525,8 @@ function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; o
         {campaign.publicRecapSharingEnabled ? (
           <button className="btn" disabled={busy} aria-busy={busy || undefined} onClick={() => setConfirming('disable')}>Disable and revoke all</button>
         ) : (
-          <button className="btn btn-primary" disabled={busy || campaign.status !== 'active'} aria-busy={busy || undefined} onClick={() => void setPolicy(true)}>
+          // Not disabled while busy: that would drop keyboard focus to the page.
+          <button className="btn btn-primary" disabled={campaign.status !== 'active'} aria-busy={busy || undefined} onClick={() => { if (!busy) void setPolicy(true); }}>
             Enable public sharing
           </button>
         )}
@@ -571,6 +572,9 @@ function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChan
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Archiving suspends the invites, so "re-enabled" would no longer be true.
+  useEffect(() => setMessage(null), [campaign.status]);
 
   async function setPolicy(enabled: boolean) {
     setBusy(true);
@@ -636,9 +640,10 @@ function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChan
         ) : (
           <button
             className="btn btn-primary"
-            disabled={busy || !canEnable}
+            // Not disabled while busy: that would drop keyboard focus to the page.
+            disabled={!canEnable}
             aria-busy={busy || undefined}
-            onClick={() => void setPolicy(true)}
+            onClick={() => { if (!busy) void setPolicy(true); }}
           >
             Re-enable invites
           </button>

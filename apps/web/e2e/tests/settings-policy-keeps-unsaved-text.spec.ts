@@ -74,11 +74,31 @@ test.describe('public recap sharing and public invites keep unsaved settings tex
       expect((await saved())[policy.field]).toBe(false);
       await expect(card.getByText(policy.offTag, { exact: true })).toBeVisible();
 
-      await card.getByRole('button', { name: policy.onButton }).click();
+      await card.getByRole('button', { name: policy.onButton }).press('Enter');
       await expect(card.getByText('enabled', { exact: true })).toBeVisible();
+      await expect(card.getByRole('button', { name: policy.offButton })).toBeFocused();
       await expectDraftsKept();
       await expect(card.getByRole('status')).toHaveText(policy.onMessage);
       expect((await saved())[policy.field]).toBe(true);
     });
   }
+
+  test('archiving the campaign clears the message that invites work again', async ({ page }) => {
+    await page.goto(`/c/${campaignId}/settings`);
+    const card = page.getByTestId('public-invites-settings');
+    await card.getByRole('button', { name: 'Suspend invites' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Suspend invites' }).click();
+    await card.getByRole('button', { name: 'Re-enable invites' }).click();
+    await expect(card.getByRole('status')).toHaveText('Public invites re-enabled. Existing unrevoked links work again.');
+
+    const sections = page.getByRole('navigation', { name: 'Settings sections' });
+    await sections.getByRole('link', { name: 'Lifecycle', exact: true }).click();
+    await page.locator('#status').getByRole('combobox').selectOption('paused');
+    await page.locator('#status').getByRole('button', { name: 'Apply Paused' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Archive as Paused' }).click();
+    await expect.poll(async () => ((await (await page.request.get(`/api/v1/campaigns/${campaignId}`)).json()) as { status: string }).status).toBe('paused');
+    await sections.getByRole('link', { name: 'Campaign', exact: true }).click();
+    await expect(card.getByText('suspended', { exact: true })).toBeVisible();
+    await expect(card.getByRole('status')).toHaveCount(0);
+  });
 });
