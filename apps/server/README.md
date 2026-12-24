@@ -617,10 +617,12 @@ see `modules/mcp/mcp-rest-parity.ts` for the issue #683 parity matrix.
    `ruleSystem`, so an agent can tell which loop it is in before it starts.
 
 **Labels** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) come
-from `modules/mcp/mcp-tool-labels.ts`. Registering with `tool` or `writeTool` decides
-read or write; the first word of the name decides the rest, with a short list of
-exceptions. `test/mcp-tool-labels.e2e-spec.ts` fails when a write tool starts with an
-unlisted word, and when a read-only tool writes to the database. A lookup must not
+from `modules/mcp/mcp-tool-labels.ts` and mean what the MCP specification says.
+Registering with `tool` or `writeTool` decides read or write. A write tool counts as
+destructive and not safe to repeat unless it is in the list `ONLY_ADDS` or
+`SAFE_TO_REPEAT`. `test/mcp-tool-labels.e2e-spec.ts` fails when a read-only tool writes to
+the database, and when a second identical call to a tool that is safe to repeat changes
+something; a tool added to `SAFE_TO_REPEAT` needs a call in that test. A lookup must not
 create rows. The labels are hints and never replace an access check.
 
 **Argument validation & errors:**

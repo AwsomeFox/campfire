@@ -885,8 +885,7 @@ export class McpToolsService {
         return fail(err);
       }
     };
-    const proposalCapable = Object.prototype.hasOwnProperty.call(shape, 'propose');
-    const annotations = mcpToolLabels(name, { mutating, proposalCapable });
+    const annotations = mcpToolLabels(name, mutating);
     register(name, { description, inputSchema: strictShape, annotations }, (args) => run(args, false));
 
     // Driver runtime (#312): record this tool onto the collector (when one was passed
@@ -905,7 +904,7 @@ export class McpToolsService {
         inputSchema: (name === 'declare_aoe_template'
           ? flattenNullableNumericFks(AoeTemplateMcpListingSchema)
           : flattenNullableNumericFks(zodToJsonSchema(strictShape, { $refStrategy: 'none' }))) as Record<string, unknown>,
-        proposalCapable,
+        proposalCapable: Object.prototype.hasOwnProperty.call(shape, 'propose'),
         mutating,
         argsError: (args) => {
           const parsed = strictShape.safeParse(args);

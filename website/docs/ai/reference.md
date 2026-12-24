@@ -20,11 +20,13 @@ one.
   MCP **resources** — call `resources/list` to discover concrete URIs.
 - **Prompts:** 2 authoring prompts (recap-writer, session-prep) — call
   `prompts/list` to discover them.
-- **Labels:** every tool says whether it only reads, changes something, or can delete,
-  end or revoke something (`readOnlyHint`, `destructiveHint`), whether repeating a call is
-  harmless (`idempotentHint`), and whether it reaches an AI provider or another website
-  (`openWorldHint`). An AI app can use them to look things up without asking and to warn
-  before a deletion. They are hints: what a token may do is still checked on every call.
+- **Labels:** every tool carries the four standard MCP labels. `readOnlyHint` means it only
+  reads. `destructiveHint` is false for a tool that reads or only adds something new, and
+  true for one that can also delete, end, reset, replace or overwrite, so it includes
+  ordinary edits. `idempotentHint` means repeating the same call is harmless, and
+  `openWorldHint` that the tool can reach an AI provider or another website. An AI app can use them
+  to look things up without asking and to ask before a change. They are hints: what a token
+  may do is still checked on every call.
 - **Errors** come back as structured JSON: `{ "error": { "status", "code", "message" } }`.
 - **Discovery:** use the `list_*` tools to find ids before `get_*`/mutating tools.
 
