@@ -95,6 +95,7 @@ export class AdminModerationController {
       'the DM-side resolve does, so an escalated false report does not leave content suppressed forever.',
   })
   @ApiResponse({ status: 201, description: 'The resolved report.', type: ModerationReportDto })
+  @ApiResponse({ status: 409, description: 'Already settled (`REPORT_ALREADY_SETTLED`); the first outcome stands.' })
   async resolve(
     @Param('reportId', ParseIntPipe) reportId: number,
     @Body() body: ModerationActionRequestDto,

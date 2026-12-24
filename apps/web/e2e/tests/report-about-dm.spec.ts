@@ -9,9 +9,18 @@ import { seed, stateFor } from './seed';
 test.use({ viewport: { width: 375, height: 812 }, storageState: stateFor('admin') });
 
 test('a report about a DM reaches the server admin and can be settled on a phone', async ({ page, browser }) => {
-  const { campaignId, baseURL } = seed();
+  const { baseURL } = seed();
   const words = `Unkind words ${Date.now()}`;
   const dm = await request.newContext({ baseURL: baseURL || undefined, storageState: stateFor('dm') });
+  const playerContext = await browser.newContext({ baseURL: baseURL || undefined, storageState: stateFor('player') });
+  const me = await playerContext.request.get('/api/v1/me');
+  const playerId = ((await me.json()) as { user: { id: number } }).user.id;
+  // A long word in the campaign's name must not make the admin's page wider than the phone.
+  const created = await dm.post('/api/v1/campaigns', { data: { name: `Unterweltenwanderungen ${'Drache'.repeat(10)}` } });
+  expect(created.ok()).toBe(true);
+  const campaignId = ((await created.json()) as { id: number }).id;
+  const joined = await dm.post(`/api/v1/campaigns/${campaignId}/members`, { data: { userId: playerId, role: 'player' } });
+  expect(joined.ok()).toBe(true);
   const session = await dm.post(`/api/v1/campaigns/${campaignId}/sessions`, { data: { title: words } });
   expect(session.ok()).toBe(true);
   const sessionId = ((await session.json()) as { id: number }).id;
@@ -20,7 +29,6 @@ test('a report about a DM reaches the server admin and can be settled on a phone
   });
   expect(comment.ok()).toBe(true);
 
-  const playerContext = await browser.newContext({ baseURL: baseURL || undefined, storageState: stateFor('player') });
   try {
     const player = await playerContext.newPage();
     await player.goto(`/c/${campaignId}/sessions?session=${sessionId}`);
@@ -37,6 +45,8 @@ test('a report about a DM reaches the server admin and can be settled on a phone
     const open = card.getByRole('button', { name: 'Open report' });
     await expect(open).toBeVisible();
     await expect(page.getByText(words)).toHaveCount(0);
+    // The pointer still rests where the notification was; scan the page without a hover state.
+    await page.mouse.move(0, 0);
     assertAxeClean(await createAxeBuilder(page).analyze());
 
     await open.focus();
@@ -48,7 +58,10 @@ test('a report about a DM reaches the server admin and can be settled on a phone
     await expect(card.getByText(words)).toBeVisible();
     await expect(card.getByRole('button', { name: 'Close report' })).toBeFocused();
     assertAxeClean(await createAxeBuilder(page).analyze());
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
 
     await card.getByRole('button', { name: 'Settle report' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Resolve', exact: true }).click();
@@ -56,7 +69,7 @@ test('a report about a DM reaches the server admin and can be settled on a phone
     await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeFocused();
   } finally {
     await playerContext.close();
-    await dm.delete(`/api/v1/sessions/${sessionId}`);
+    await dm.delete(`/api/v1/campaigns/${campaignId}`);
     await dm.dispose();
   }
 });

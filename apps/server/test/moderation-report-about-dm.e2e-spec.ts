@@ -250,6 +250,125 @@ describe('a report about a DM reaches a server admin and nobody it should not (e
     expect(await alertsOf(operator)).toHaveLength(before + 1);
   });
 
+  it('lets a second DM follow the report they made themselves, and only that one', async () => {
+    const campaign = await campaignWithComment(dm, 'Reported by a DM', [
+      [coDm, 'dm'],
+      [player, 'player'],
+    ]);
+    const mine = await report(coDm, campaign);
+    const fromPlayer = await report(player, campaign);
+    const base = `/api/v1/campaigns/${campaign.id}/moderation/reports`;
+
+    for (const query of ['', '?status=escalated']) {
+      const queue = await coDm.agent.get(`${base}${query}`);
+      expect(queue.body.total).toBe(1);
+      expect(queue.body.items).toMatchObject([{ id: mine.id, status: 'escalated' }]);
+    }
+    expect((await coDm.agent.get(`${base}/${mine.id}`)).body).toMatchObject({ id: mine.id, status: 'escalated' });
+
+    const settled = await operator.agent
+      .post(`/api/v1/admin/moderation/reports/${mine.id}/resolve`)
+      .send({ action: 'resolve', resolution: 'upheld' });
+    expect(settled.status).toBe(201);
+    const after = await coDm.agent.get(base);
+    expect(after.body.items).toMatchObject([{ id: mine.id, status: 'resolved', resolution: 'upheld' }]);
+
+    // Following it is all: what was copied stays with the admins, and so does the other report.
+    for (const url of [`${mine.id}/evidence`, `${mine.id}/export`, `${fromPlayer.id}`, `${fromPlayer.id}/evidence`]) {
+      expect([url, (await coDm.agent.get(`${base}/${url}`)).status]).toEqual([url, 403]);
+    }
+    const act = await coDm.agent.post(`${base}/${mine.id}/actions`).send({ action: 'resolve', resolution: 'rejected' });
+    expect(act.status).toBe(403);
+    expect(placesThatMention(await whatADmCanRead(dm, campaign.id))).toEqual([]);
+    expect((await dm.agent.get(`${base}/${mine.id}`)).status).toBe(404);
+  });
+
+  /** A player's report about another player's note, which the campaign's DM has withheld. */
+  async function withheldNoteReport(name: string) {
+    const campaign = await campaignWithComment(coDm, name, [
+      [player, 'player'],
+      [dm, 'player'],
+    ]);
+    const note = await dm.agent
+      .post(`/api/v1/campaigns/${campaign.id}/notes`)
+      .send({ body: 'rude note', visibility: 'party_shared' });
+    const base = `/api/v1/campaigns/${campaign.id}/moderation/reports`;
+    const filed = await player.agent.post(base).send({ targetType: 'note', targetId: note.body.id, reason: 'harassment' });
+    const actions = `${base}/${filed.body.id}/actions`;
+    expect((await coDm.agent.post(actions).send({ action: 'quarantine' })).status).toBe(201);
+    return { id: filed.body.id as number, noteId: note.body.id as number, actions };
+  }
+
+  it('does nothing and tells nobody when an escalation is repeated', async () => {
+    const { id, actions } = await withheldNoteReport('Escalated twice');
+    const before = (await alertsOf(operator)).length;
+    const [first, second] = await Promise.all([
+      player.agent.post(actions).send({ action: 'escalate', note: 'please look' }),
+      player.agent.post(actions).send({ action: 'escalate', note: 'please look' }),
+    ]);
+    const again = await player.agent.post(actions).send({ action: 'escalate', note: 'something else' });
+    expect([first.status, second.status, again.status]).toEqual([201, 201, 201]);
+    expect(again.body).toMatchObject({ status: 'escalated', escalationReason: 'please look', updatedAt: first.body.updatedAt });
+    expect(await alertsOf(operator)).toHaveLength(before + 1);
+    const db = openDb();
+    try {
+      const rows = db.prepare("SELECT id FROM audit_log WHERE action = 'moderation.escalate' AND entity_id = ?").all(id);
+      expect(rows).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('refuses to settle a report that another admin has settled, and keeps the first outcome', async () => {
+    const { id, noteId, actions } = await withheldNoteReport('Settled twice');
+    expect((await player.agent.post(actions).send({ action: 'escalate' })).status).toBe(201);
+    const url = `/api/v1/admin/moderation/reports/${id}/resolve`;
+    const first = await operator.agent.post(url).send({ action: 'resolve', resolution: 'upheld', note: 'first' });
+    expect(first.status).toBe(201);
+    const second = await adminDm.agent.post(url).send({ action: 'resolve', resolution: 'rejected', note: 'second' });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('REPORT_ALREADY_SETTLED');
+
+    const db = openDb();
+    try {
+      expect(db.prepare('SELECT resolution, resolution_note AS note, quarantined FROM moderation_reports WHERE id = ?').get(id)).toEqual({
+        resolution: 'upheld',
+        note: 'first',
+        quarantined: 1,
+      });
+      // "Rejected" shows withheld content again, so a refused one must not.
+      const note = db.prepare('SELECT quarantined_at AS at FROM notes WHERE id = ?').get(noteId) as { at: string | null };
+      expect(note.at).not.toBeNull();
+    } finally {
+      db.close();
+    }
+
+    // The person who reported can still ask again, and then it can be settled again.
+    expect((await player.agent.post(actions).send({ action: 'escalate' })).status).toBe(201);
+    const reopened = await adminDm.agent.post(url).send({ action: 'resolve', resolution: 'rejected' });
+    expect(reopened.body).toMatchObject({ status: 'resolved', resolution: 'rejected', quarantined: false });
+  });
+
+  it('keeps the notification when the reported DM moves the campaign to the trash', async () => {
+    const campaign = await campaignWithComment(dm, 'Off to the trash', [[player, 'player']]);
+    await report(player, campaign);
+    const unread = async () => (await operator.agent.get('/api/v1/notifications/unread-count')).body.count as number;
+    const before = { listed: (await alertsOf(operator)).length, unread: await unread() };
+    expect((await dm.agent.delete(`/api/v1/campaigns/${campaign.id}`)).status).toBe(200);
+    expect({ listed: (await alertsOf(operator)).length, unread: await unread() }).toEqual(before);
+
+    const db = openDb();
+    try {
+      const row = db
+        .prepare("SELECT id FROM notifications WHERE type = 'report_escalated' AND campaign_id = ? AND user_id = ?")
+        .get(campaign.id, operator.id) as { id: number };
+      expect((await operator.agent.post(`/api/v1/notifications/${row.id}/read`)).status).toBe(201);
+      expect(await unread()).toBe(before.unread - 1);
+    } finally {
+      db.close();
+    }
+  });
+
   describe('when the reported DM is a server admin too', () => {
     let campaign: { id: number; commentId: number };
     let theirReportId: number;

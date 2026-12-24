@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModerationIncidentExport, ModerationReport, ModerationReportPage, ModerationResolution } from '@campfire/schema';
-import { api, API, translateApiError } from '../../lib/api';
+import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { Btn, Card, Dialog, EmptyState, ErrorNote, Skeleton } from '../../components/ui';
 import { Field } from '../../components/Field';
@@ -65,6 +65,11 @@ function WaitingReports() {
       // The button that had focus is gone with its report.
       requestAnimationFrame(() => headingRef.current?.focus());
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'REPORT_ALREADY_SETTLED') {
+        setOpened(null);
+        await load();
+        requestAnimationFrame(() => headingRef.current?.focus());
+      }
       setError(translateApiError(err, t, { fallbackKey: 'moderation.actionFailed' }));
     } finally {
       setBusy(false);
@@ -95,7 +100,7 @@ function WaitingReports() {
             return (
               <li key={report.id}>
                 <Card className="space-y-3">
-                  <h2 id={titleId} className="text-sm font-bold text-white">
+                  <h2 id={titleId} className="break-words text-sm font-bold text-white">
                     {t(reasonKey(report.reason))} · {report.campaignName || t('moderation.adminCampaignFallback', { id: report.campaignId })}
                   </h2>
                   <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-xs">

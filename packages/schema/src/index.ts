@@ -3728,9 +3728,13 @@ export const MEMBERSHIP_NOTIFICATION_TYPES = [
  * (mirroring MEMBERSHIP_NOTIFICATION_TYPES's own reasoning) so a query added later doesn't
  * silently reintroduce the hidden-forever failure mode at one call site while the others stay
  * fixed.
+ *
+ * `report_escalated` tells server admins that a report waits for them. It is often about a DM
+ * of that campaign, who must not be able to take the notification away by trashing it.
  */
 export const CAMPAIGN_LIFECYCLE_NOTIFICATION_TYPES = [
   'campaign_trashed',
+  'report_escalated',
 ] as const satisfies readonly NotificationType[];
 
 export const Notification = z.object({

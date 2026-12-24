@@ -21,6 +21,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModerationReport, ModerationReportReason, ModerationTargetType } from '@campfire/schema';
 import { api, API, translateApiError } from '../../lib/api';
+import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { Btn, Dialog, ErrorNote } from '../../components/ui';
 import { Field } from '../../components/Field';
 import { useAnnounce } from '../../components/Announcer';
@@ -39,6 +40,7 @@ export function ReportDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const { isDm } = useCampaignAccess();
   const announce = useAnnounce();
   const prefix = `report-${useId().replace(/:/g, '')}`;
   const titleId = `${prefix}-title`;
@@ -85,7 +87,8 @@ export function ReportDialog({
         actions={<Btn onClick={onClose}>{t('moderation.reportClose')}</Btn>}
       >
         <p className="text-sm text-secondary" role="status">
-          {t(sentBodyKey(sent))}
+          {/* The same page has a different name in a DM's menu. */}
+          {t(sentBodyKey(sent), { page: t(isDm ? 'nav.moderation' : 'nav.myReports') })}
         </p>
       </Dialog>
     );

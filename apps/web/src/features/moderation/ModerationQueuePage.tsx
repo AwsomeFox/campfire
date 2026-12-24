@@ -3,7 +3,8 @@
  *
  * TWO AUDIENCES, ONE PAGE, DIFFERENT DATA
  * ---------------------------------------
- * A DM sees the campaign's incident queue and the action verbs. Any other member
+ * A DM sees the campaign's incident queue and the action verbs, plus the outcome of
+ * reports they filed that went to the server admins. Any other member
  * sees only the reports THEY filed, with no verbs beyond escalating their own.
  * That split is enforced server-side (the list endpoint filters by reporter for a
  * non-DM); the page renders whatever it is given rather than deciding for itself,
@@ -279,7 +280,7 @@ function ReportRow({
         <td className="py-2 pr-4 text-xs text-secondary">{shortDate(report.createdAt)}</td>
         <td className="py-2">
           <div className="flex flex-wrap gap-2 text-xs">
-            {isDm && report.status !== 'escalated' && (
+            {isDm && !report.escalatedAt && (
               <button type="button" className="text-secondary hover:text-[var(--color-neutral-300)]" onClick={() => void toggleEvidence()}>
                 {evidence ? t('moderation.hideEvidence') : t('moderation.viewEvidence')}
               </button>

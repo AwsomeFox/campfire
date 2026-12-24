@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ModerationIncidentExport, ModerationReport } from '@campfire/schema';
 import '../../src/i18n';
+import { ApiError } from '../../src/lib/api';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../src/lib/api', async (importOriginal) => {
@@ -82,9 +83,27 @@ test('shows what was said only after a written reason, then settles the report',
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
 });
 
+test('says so and shows the current list when another admin has settled the report', async () => {
+  render(<MemoryRouter><AdminReportsPage /></MemoryRouter>);
+  press(await screen.findByRole('button', { name: 'Open report' }));
+  fireEvent.change(within(screen.getByRole('dialog')).getByRole('textbox'), { target: { value: 'a player asked for help' } });
+  post.mockResolvedValueOnce(incident);
+  press(within(screen.getByRole('dialog')).getByRole('button', { name: 'Open report' }));
+  press(await screen.findByRole('button', { name: 'Settle report' }));
+
+  get.mockResolvedValue({ items: [], total: 0, hasMore: false, nextCursor: null, limit: 25 });
+  post.mockRejectedValueOnce(new ApiError(409, 'server text', [], 'REPORT_ALREADY_SETTLED'));
+  press(within(screen.getByRole('dialog')).getByRole('button', { name: 'Resolve' }));
+
+  expect(await screen.findByText('No reports are waiting')).toBeTruthy();
+  expect(await screen.findByText(/already been settled/)).toBeTruthy();
+  expect(screen.queryByText('The unkind words')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+});
+
 test.each([
   ['open', true, /your DM's moderation queue/],
-  ['escalated', true, /went to the server administrators/],
+  ['escalated', true, /went to the server administrators.*follow it under My reports\./],
   ['escalated', false, /right now there is none/],
 ] as const)('tells the reporter who will see a report that is %s (admin available: %s)', async (status, available, text) => {
   post.mockResolvedValueOnce({ ...waiting, status, adminReviewAvailable: available });

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -187,6 +188,8 @@ export class ModerationService implements OnApplicationBootstrap {
   /**
    * On start, tell admins about waiting reports they have no notification for: those from
    * before this notification existed, and those that came in before somebody became an admin.
+   * A campaign in the trash counts too. A purged one cannot: it takes its notifications along,
+   * so its reports are only in the admins' list.
    */
   private async notifyAdminsOfMissedReports(): Promise<void> {
     if (!this.notifications) return;
@@ -794,7 +797,7 @@ export class ModerationService implements OnApplicationBootstrap {
    *
    * A non-DM member sees only the reports THEY filed (status tracking for their own
    * complaint) and never anyone else's. A DM sees the campaign queue MINUS escalated
-   * reports, which have left DM jurisdiction.
+   * reports, which have left DM jurisdiction, except those they filed themselves.
    */
   async listReports(
     campaignId: number,
@@ -839,7 +842,8 @@ export class ModerationService implements OnApplicationBootstrap {
       // not personally the subject, because co-DMs at one table are exactly the
       // people least able to review each other impartially. Server-admin only.
       // `escalatedAt` rather than the status, so settling a report does not hand it back.
-      conds.push(isNull(moderationReports.escalatedAt));
+      // A DM who filed the report still follows it, like any other reporter.
+      conds.push(or(isNull(moderationReports.escalatedAt), eq(moderationReports.reporterUserId, user.id))!);
       // Belt and braces alongside the per-report conflict check in
       // requireReportForModeration: a DM never even LISTS a report about themselves.
       conds.push(ne(moderationReports.subjectUserId, user.id));
@@ -854,7 +858,8 @@ export class ModerationService implements OnApplicationBootstrap {
   async getReport(campaignId: number, reportId: number, user: RequestUser, role: Role): Promise<ModerationReport> {
     const row = await this.loadReportRow(campaignId, reportId);
     if (role === 'dm') {
-      this.assertDmMayHandle(row, user);
+      const filedIt = row.reporterUserId === user.id && row.subjectUserId !== user.id;
+      if (!filedIt) this.assertDmMayHandle(row, user);
     } else if (row.reporterUserId !== user.id) {
       throw new NotFoundException(`Moderation report ${reportId} not found`);
     }
@@ -1074,8 +1079,18 @@ export class ModerationService implements OnApplicationBootstrap {
     const [updated] = await this.db
       .update(moderationReports)
       .set(patch)
-      .where(eq(moderationReports.id, reportId))
+      .where(
+        and(
+          eq(moderationReports.id, reportId),
+          input.action === 'escalate' ? ne(moderationReports.status, 'escalated') : undefined,
+        ),
+      )
       .returning();
+    if (!updated) {
+      // Already waiting for the admins: nothing changed, so there is nothing to log or announce.
+      const current = await this.loadReportRow(campaignId, reportId);
+      return this.toReportDomain(current, await this.evidenceIntegrityOf(current.evidenceId));
+    }
 
     await this.audit.log({
       actor: auditActor(user),
@@ -1212,21 +1227,30 @@ export class ModerationService implements OnApplicationBootstrap {
     const report = await this.loadReportForAdmin(reportId, user);
 
     const nowTs = nowIso();
-    if (input.resolution === 'rejected' && report.quarantined) {
-      this.setTargetQuarantine(report, false, user);
-    }
-    const [updated] = await this.db
-      .update(moderationReports)
-      .set({
-        status: 'resolved',
-        resolvedAt: nowTs,
-        resolution: input.resolution,
-        resolutionNote: input.note ?? '',
-        quarantined: input.resolution === 'rejected' ? false : report.quarantined,
-        updatedAt: nowTs,
-      })
-      .where(eq(moderationReports.id, reportId))
-      .returning();
+    const updated = this.db.transaction((tx) => {
+      const [row] = tx
+        .update(moderationReports)
+        .set({
+          status: 'resolved',
+          resolvedAt: nowTs,
+          resolution: input.resolution,
+          resolutionNote: input.note ?? '',
+          quarantined: input.resolution === 'rejected' ? false : report.quarantined,
+          updatedAt: nowTs,
+        })
+        .where(and(eq(moderationReports.id, reportId), ne(moderationReports.status, 'resolved')))
+        .returning()
+        .all();
+      // All admins are told at once, so two may have it open. The first outcome stands.
+      if (!row) {
+        throw new ConflictException({
+          code: 'REPORT_ALREADY_SETTLED',
+          message: 'This report has already been settled, so this outcome was not saved.',
+        });
+      }
+      if (input.resolution === 'rejected' && report.quarantined) this.setTargetQuarantine(report, false, user);
+      return row;
+    });
 
     for (const campaignId of [report.campaignId, null]) {
       await this.audit.log({
