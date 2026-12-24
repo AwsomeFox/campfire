@@ -470,7 +470,9 @@ export function flattenNullableNumericFks(node: unknown): unknown {
 
 /** JSON Schema keywords whose value is data, not a schema. */
 const JSON_SCHEMA_DATA_KEYS = new Set(['default', 'const', 'enum', 'examples']);
-const NULLABLE_NOTE = 'null means no value';
+const NULL_NOTE = 'null means none';
+/** For a tool that edits something: there null and leaving the field out are different. */
+const NULL_NOTE_ON_UPDATE = 'null clears it; leave it out to keep it';
 
 /**
  * #2211: publish every nullable field in `tools/list` with ONE plain `type`.
@@ -488,9 +490,13 @@ const NULLABLE_NOTE = 'null means no value';
  * A union whose variants all have the same type (every variant an object) also gets that
  * type at the top, and keeps its variants. A union of different types is left alone: no
  * single type would be true, and Ajv refuses `nullable` without a `type`.
+ *
+ * `nullNote` is added to this node's description if that does not mention null yet. Nested
+ * nodes always get the plain note, because lists and most nested objects are replaced whole,
+ * so leaving a field out there does not keep it.
  */
-export function publishNullableAsSingleType(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(publishNullableAsSingleType);
+export function publishNullableAsSingleType(node: unknown, nullNote = NULL_NOTE): unknown {
+  if (Array.isArray(node)) return node.map((item) => publishNullableAsSingleType(item));
   if (!node || typeof node !== 'object') return node;
   let next: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
@@ -519,9 +525,22 @@ export function publishNullableAsSingleType(node: unknown): unknown {
   if (next.default === null) delete next.default;
   const description = typeof next.description === 'string' ? next.description : '';
   if (!/\bnull\b/i.test(description)) {
-    next.description = description ? `${description} (${NULLABLE_NOTE})` : NULLABLE_NOTE;
+    next.description = description ? `${description} (${nullNote})` : nullNote;
   }
   return next;
+}
+
+/** A tool's input schema as published in `tools/list`; the tool's name says whether it edits. */
+export function publishToolInputSchema(toolName: string, inputSchema: Record<string, unknown>): Record<string, unknown> {
+  const nullNote = /^(update|upsert|set)_/.test(toolName) ? NULL_NOTE_ON_UPDATE : NULL_NOTE;
+  const { properties, ...rest } = inputSchema;
+  const published = publishNullableAsSingleType(rest) as Record<string, unknown>;
+  if (properties) {
+    published.properties = Object.fromEntries(
+      Object.entries(properties).map(([key, field]) => [key, publishNullableAsSingleType(field, nullNote)]),
+    );
+  }
+  return published;
 }
 
 /**
@@ -725,7 +744,7 @@ export class McpToolsService {
 
   /**
    * Post-process the `tools/list` response so MCP clients can read the type of every
-   * nullable field — see publishNullableAsSingleType() (#2211). The MCP SDK owns the
+   * nullable field — see publishToolInputSchema() (#2211). The MCP SDK owns the
    * JSON-Schema generation, so wrap its already-registered ListTools handler and rewrite
    * each tool's inputSchema on the way out. The SDK only serializes object schemas for
    * tools/list; `declare_aoe_template` deliberately uses a discriminated union so
@@ -738,7 +757,7 @@ export class McpToolsService {
     const low = (server as unknown as { server?: { _requestHandlers?: Map<string, unknown> } }).server;
     const handlers = low?._requestHandlers;
     const original = handlers?.get('tools/list') as
-      | ((request: unknown, extra: unknown) => Promise<{ tools?: { name?: string; inputSchema?: unknown }[] }>)
+      | ((request: unknown, extra: unknown) => Promise<{ tools?: { name: string; inputSchema?: Record<string, unknown> }[] }>)
       | undefined;
     if (!handlers || !original) return;
     handlers.set('tools/list', async (request: unknown, extra: unknown) => {
@@ -746,7 +765,8 @@ export class McpToolsService {
       if (result && Array.isArray(result.tools)) {
         for (const tool of result.tools) {
           if (!tool?.inputSchema) continue;
-          tool.inputSchema = publishNullableAsSingleType(
+          tool.inputSchema = publishToolInputSchema(
+            tool.name,
             tool.name === 'declare_aoe_template' ? AoeTemplateMcpListingSchema : tool.inputSchema,
           );
         }
@@ -3298,7 +3318,12 @@ export class McpToolsService {
         sessionId: Id.describe('Session id'),
         shareId: Id.describe('Share id — from list_session_shares'),
         label: z.string().max(120).optional(),
-        expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+        expiresAt: z
+          .string()
+          .datetime({ offset: true })
+          .nullable()
+          .optional()
+          .describe('New expiry; leave it out to keep the current one. null makes the public link never expire'),
       },
       async ({ sessionId, shareId, label, expiresAt }) => {
         const row = await this.sessions.getRowOrThrow(sessionId as number);
@@ -5145,7 +5170,7 @@ export class McpToolsService {
           'Content-based CAS guard for the statblock field only (issue #1992): the statblock get_encounter last ' +
             'showed for THIS combatant. Rejected with 409 only when the currently stored statblock no longer ' +
             'deep-equals this value — an unrelated hp/condition/position write to the same combatant does not ' +
-            'trip it.',
+            'trip it. Send null only if get_encounter showed null; leave it out to skip the check.',
         ),
         ...CombatantUpdate.shape,
         deathSaveRoll: z.number().optional().describe('Removed: use roll_death_save instead'),

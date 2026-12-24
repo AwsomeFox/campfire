@@ -256,6 +256,20 @@ describe('mcp endpoint (e2e, real sessions + PATs)', () => {
       expect(schema.description).toMatch(/\bnull\b/i);
       expect(schema.default).not.toBeNull();
     }
+    // On a tool that edits, null clears and leaving out keeps, so the short note is not enough.
+    const textOf = (path: string) => fields.get(path)?.description;
+    expect(textOf('update_quest.giverNpcId')).toBe('null clears it; leave it out to keep it');
+    expect(textOf('upsert_location.parentId')).toBe('null clears it; leave it out to keep it');
+    expect(textOf('set_turn_state.readied')).toBe('null clears it; leave it out to keep it');
+    expect(textOf('create_quest.giverNpcId')).toBe('null means none');
+    expect(textOf('update_encounter.aoe[].color')).toBe('null means none');
+    // Where null means something special, the field says so itself.
+    expect(textOf('update_session_share.expiresAt')).toMatch(/leave it out to keep .*null makes the public link never expire/);
+    expect(textOf('create_invite.maxUses')).toMatch(/null or left out means no limit/);
+    expect(textOf('update_combatant.actorId')).toMatch(/null names nobody/);
+    for (const path of ['update_combatant.statblock.ac', 'update_combatant.statblock.hp', 'declare_aoe_template.color']) {
+      expect(textOf(path)).toMatch(/null clears it.*leave it out to keep it/);
+    }
 
     // The fields named in the two reports, with their limits kept.
     expect(fields.get('create_quest.giverNpcId')).toMatchObject({ type: 'integer', exclusiveMinimum: 0, nullable: true });

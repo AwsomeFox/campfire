@@ -1,4 +1,4 @@
-import { flattenNullableNumericFks, publishNullableAsSingleType } from '../../src/modules/mcp/mcp-tools';
+import { flattenNullableNumericFks, publishNullableAsSingleType, publishToolInputSchema } from '../../src/modules/mcp/mcp-tools';
 
 // Issue #371: nullable numeric FK fields offered to the in-app AI carry a top-level
 // numeric `type`, not an untyped `anyOf` union.
@@ -66,7 +66,7 @@ describe('publishNullableAsSingleType (#2211)', () => {
       type: 'integer',
       minimum: 0,
       nullable: true,
-      description: 'null means no value',
+      description: 'null means none',
     });
   });
 
@@ -76,7 +76,7 @@ describe('publishNullableAsSingleType (#2211)', () => {
       { type: 'string', maxLength: 500 },
       { type: 'object', properties: { x: { type: 'number' } } },
     ]) {
-      const expected = { ...variant, nullable: true, description: 'null means no value' };
+      const expected = { ...variant, nullable: true, description: 'null means none' };
       expect(publishNullableAsSingleType({ anyOf: [variant, { type: 'null' }] })).toEqual(expected);
       expect(publishNullableAsSingleType({ anyOf: [{ type: 'null' }, variant] })).toEqual(expected);
     }
@@ -86,7 +86,7 @@ describe('publishNullableAsSingleType (#2211)', () => {
     const node = { type: ['integer', 'null'], default: 10, description: 'Armor class; null clears it' };
     expect(publishNullableAsSingleType(node)).toEqual({ ...node, type: 'integer', nullable: true });
     expect(publishNullableAsSingleType({ type: ['string', 'null'], description: 'Label' })).toMatchObject({
-      description: 'Label (null means no value)',
+      description: 'Label (null means none)',
     });
   });
 
@@ -110,5 +110,33 @@ describe('publishNullableAsSingleType (#2211)', () => {
     ]) {
       expect(publishNullableAsSingleType(node)).toEqual(node);
     }
+  });
+
+  it('says on update tools that null clears and leaving out keeps, but not inside lists or objects', () => {
+    const field = { type: ['integer', 'null'] };
+    const inputSchema = {
+      type: 'object',
+      properties: {
+        parentId: field,
+        ac: { ...field, description: 'null goes back to the default' },
+        group: { type: 'object', properties: { dc: field } },
+        rows: { type: 'array', items: { type: 'object', properties: { dc: field } } },
+      },
+      additionalProperties: false,
+    };
+    const published = (note: string) => ({ type: 'integer', nullable: true, description: note });
+    const expected = (note: string) => ({
+      ...inputSchema,
+      properties: {
+        parentId: published(note),
+        ac: published('null goes back to the default'),
+        group: { type: 'object', properties: { dc: published('null means none') } },
+        rows: { type: 'array', items: { type: 'object', properties: { dc: published('null means none') } } },
+      },
+    });
+    for (const name of ['update_quest', 'upsert_npc', 'set_turn_state']) {
+      expect(publishToolInputSchema(name, inputSchema)).toEqual(expected('null clears it; leave it out to keep it'));
+    }
+    expect(publishToolInputSchema('create_quest', inputSchema)).toEqual(expected('null means none'));
   });
 });
