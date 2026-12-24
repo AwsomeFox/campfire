@@ -2435,6 +2435,8 @@ const SCREEN_CSS = `
   .cf-screen .cf-intermission p { font-size: 15px; }
   /* The controls lie on the status band here, not on the black bar above the stage. */
   .cf-screen .cf-screen-controls .btn { background: var(--color-surface); }
+  /* The stage has no fixed aspect ratio here, so these buttons would do nothing. */
+  .cf-screen .cf-aspect-toggle { display: none; }
   /* A browser without fullscreen (iPhone) keeps the controls and their notice on screen for
      good, so they get a place of their own above the stage instead of covering the map. */
   .cf-screen .cf-screen-control-stack:has(.cf-screen-fullscreen-notice) {

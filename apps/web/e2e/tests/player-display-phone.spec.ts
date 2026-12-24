@@ -113,6 +113,18 @@ for (const { held, size, least } of [
   });
 }
 
+test.describe('the DM on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, storageState: stateFor('dm') });
+
+  test('gets the scene buttons, but not the 16:9 / 4:3 buttons, which do nothing there', async ({ page }) => {
+    await page.goto(`/c/${campaignId}/screen`);
+    await expect(page.getByTestId('cf-scene-btn-map')).toBeVisible();
+    await expect(page.getByTestId('cf-aspect-btn-4-3')).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByTestId('cf-aspect-btn-4-3')).toBeVisible();
+  });
+});
+
 test.describe('large screen', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
