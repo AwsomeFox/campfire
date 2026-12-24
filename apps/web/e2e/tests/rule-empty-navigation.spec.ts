@@ -14,7 +14,7 @@ async function openRuleSystemStep(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'New campaign' })).toBeVisible();
   await page.getByLabel('Name').fill('Rules navigation test');
   await page.getByRole('button', { name: /Next: rule system/ }).click();
-  await expect(page.getByText('No rule systems are installed on this server yet.')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /None \/ homebrew/ })).toBeVisible();
 }
 
 test.describe('empty rule-system navigation', () => {
@@ -23,7 +23,7 @@ test.describe('empty rule-system navigation', () => {
     const page = await context.newPage();
     await openRuleSystemStep(page);
 
-    const rulesLink = page.getByRole('link', { name: 'Server admin → Rule systems' });
+    const rulesLink = page.getByRole('link', { name: 'Have a rules file? Add it here' });
     await expect(rulesLink).toHaveAttribute('href', '/admin/rules?returnTo=%2F%3FnewCampaign%3D1');
     await rulesLink.click();
 
@@ -36,9 +36,10 @@ test.describe('empty rule-system navigation', () => {
     await expect(page).toHaveURL(/\?newCampaign=1$/);
     await expect(page.getByRole('heading', { level: 1, name: 'New campaign' })).toBeVisible();
 
-    await page.getByLabel('Name').fill('Rules navigation success cleanup');
+    // What was typed before the detour is still there (issue #2322).
+    await expect(page.getByLabel('Name')).toHaveValue('Rules navigation test');
     await page.getByRole('button', { name: /Next: rule system/ }).click();
-    await page.getByRole('button', { name: 'Create campaign' }).click();
+    await page.getByRole('button', { name: 'Create without the rules' }).click();
     await expect(page).toHaveURL(/\/c\/\d+$/);
     expect(new URL(page.url()).search).toBe('');
 
@@ -50,8 +51,8 @@ test.describe('empty rule-system navigation', () => {
     const page = await context.newPage();
     await openRuleSystemStep(page);
 
-    await expect(page.getByText('Ask a server admin to install a rule system', { exact: false })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Server admin → Rule systems' })).toHaveCount(0);
+    await expect(page.getByText('Only a server admin can install rules', { exact: false })).toBeVisible();
+    await expect(page.locator('a[href^="/admin/rules"]')).toHaveCount(0);
 
     await context.close();
   });

@@ -1,5 +1,27 @@
 {
   "home": {
-    "title": "Your campaigns"
+    "title": "Your campaigns",
+    "wizard": {
+      "rulesIntro": "Pick the game you play.",
+      "rulesLoading": "Loading the games on this server…",
+      "gamesLabel": "Games",
+      "notInstalled": "Rules not installed yet",
+      "about5e": "The free official rules. The download also brings free monsters and spells from other publishers.",
+      "ownBook": "Campfire cannot download rules for Pathfinder 1e, Starfinder 1e, 13th Age or old-school games. For those, bring your own book and choose None / homebrew.",
+      "ownBookFile": "Have a rules file? Add it here",
+      "askAdmin": "Is your game missing? Only a server admin can install rules, so ask the person who runs this server. You can create the campaign now and pick the game later in Settings.",
+      "installTitle": "Get the rules for {{game}}",
+      "installBody": "Campfire downloads them once for everybody on this server. This can take a few minutes. You can also create the campaign without them and pick the game later in Settings.",
+      "install": "Install the rules",
+      "installing": "Installing…",
+      "installStarting": "Starting the download…",
+      "installProgress": "{{done}} of {{total}} parts downloaded",
+      "installed": "The rules for {{game}} are installed.",
+      "installFailed": "The rules could not be installed. Check that the server can reach the internet, then try again.",
+      "installFailedDetail": "The server said: {{message}}",
+      "create": "Create campaign",
+      "createWithout": "Create without the rules",
+      "creating": "Creating…"
+    }
   }
 }
