@@ -36,7 +36,7 @@ describe('Copy into my library', () => {
   test('sends only the entry id and shows what was not copied', async () => {
     postMock.mockResolvedValue({
       id: 9, name: 'Giant Fly', statblock: {},
-      notCopied: [{ field: 'speed', reason: 'unsupported' }, { field: 'hitPoints', reason: 'missing' }, { field: 'action: Rant', reason: 'shortened' }, { field: 'armorClass', reason: 'unstorable', value: '-8' }],
+      notCopied: [{ field: 'speed', reason: 'unsupported' }, { field: 'hitPoints', reason: 'missing' }, { field: 'action: Rant', reason: 'shortened' }, { field: 'armorClass', reason: 'unstorable', value: '-8' }, { field: 'action: Shortsword', reason: 'rollByHand' }],
     });
     open('monster');
     fireEvent.click(await screen.findByRole('button', { name: 'Copy into my library' }));
@@ -46,6 +46,7 @@ describe('Copy into my library', () => {
     expect(status.textContent).toContain('left blank: Hit Points');
     expect(status.textContent).toContain("can't hold the value, so left blank: Armor Class (-8)");
     expect(status.textContent).toContain('Only partly copied: Rant');
+    expect(status.textContent).toContain("Roll the damage by hand from the action's text: Shortsword");
     expect(status.textContent).toContain('look them up here: Speed');
   });
 

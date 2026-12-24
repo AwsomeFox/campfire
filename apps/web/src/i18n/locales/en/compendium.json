@@ -158,6 +158,7 @@
       "missing": "Not in the source, so left blank: {{fields}}",
       "unstorable": "In the source, but a library monster can't hold the value, so left blank: {{fields}}",
       "shortened": "Only partly copied: {{fields}}",
+      "rollByHand": "No one-click roll, because some of the damage couldn't be read. Roll the damage by hand from the action's text: {{fields}}",
       "unsupported": "Library monsters can't store these, so look them up here: {{fields}}",
       "wrongSystem": "Can't be copied to the library: {{pack}} is not part of this campaign's rule system.",
       "noSystem": "To copy this monster, first choose a rule system in the campaign's settings.",

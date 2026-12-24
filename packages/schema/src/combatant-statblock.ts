@@ -7,7 +7,7 @@
  * resolver (#414) so DMs can run attacks/saves without leaving the tracker.
  */
 import { z } from 'zod';
-import { ActionSpec, isResolvableSpec } from './action-resolver';
+import { ActionCost, ActionSpec, isResolvableSpec } from './action-resolver';
 import { CharacterAction } from './character-action';
 
 // ---------------------------------------------------------------------------
@@ -157,9 +157,10 @@ export const StatblockCopyGap = z.object({
   /**
    * `unsupported`: library monsters have nowhere to store it. `missing`: the source has no
    * value, so it is blank. `unstorable`: the source has one that a statblock cannot hold (see
-   * `value`), so it is blank. `shortened`: only part of it was kept.
+   * `value`), so it is blank. `shortened`: only part of it was kept. `rollByHand`: an action whose
+   * damage is not known in full, so it has no one-click roll and the DM rolls from its text.
    */
-  reason: z.enum(['unsupported', 'missing', 'unstorable', 'shortened']),
+  reason: z.enum(['unsupported', 'missing', 'unstorable', 'shortened', 'rollByHand']),
   /** The source's own value, for `unstorable`. */
   value: z.string().optional(),
 });
@@ -545,6 +546,29 @@ function readsDamageList(raw: unknown[]): boolean {
   });
 }
 
+/** Whether Open5e names a type of damage for this attack without the dice for it. */
+function namesDamageWithoutDice(attacks: unknown): boolean {
+  return (Array.isArray(attacks) ? attacks : []).some((raw) => {
+    const attack = asRecord(raw) ?? {};
+    return ['', 'extra_'].some((part) => hasContent(attack[`${part}damage_type`]) && !(attack[`${part}damage_die_count`] && attack[`${part}damage_die_type`]));
+  });
+}
+
+/** What the source says a successful save does to the damage; null when it says nothing. */
+function damageOnSuccess(records: Array<Record<string, unknown> | null>): 'half' | 'none' | 'unclear' | null {
+  for (const record of records) {
+    for (const [key, value] of Object.entries(record ?? {})) {
+      if (!/success|half/i.test(key) || value === null || value === undefined || value === '') continue;
+      if (value === true && /half/i.test(key)) return 'half';
+      const words = plainText(value) ?? JSON.stringify(value);
+      const none = /^(none|no|nothing|false|negate[sd]?)\b/i.test(words);
+      const half = /\bhalf\b/i.test(words);
+      return none === half ? 'unclear' : half ? 'half' : 'none';
+    }
+  }
+  return null;
+}
+
 /**
  * One compendium action as a library action, keeping its full rules text. A field that has no
  * place of its own is written into the notes; one that cannot be written as text is in `unread`.
@@ -553,7 +577,7 @@ function copyStatblockAction(
   raw: unknown,
   source: string,
   ruleSystem: string,
-): { action: CharacterAction; shortened: boolean; unread: string[] } {
+): { action: CharacterAction; shortened: boolean; rollByHand: boolean; unread: string[] } {
   // Some systems (Starforged) list features and tactics as plain sentences.
   const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
   const original = asRecord(raw) ?? { name: text, desc: text };
@@ -562,6 +586,12 @@ function copyStatblockAction(
   // Limits the action has no working field for go in front of its text, so they stay visible.
   const limits: string[] = [];
   const extras: string[] = [];
+  const unread: string[] = [];
+  const keep = (field: string, value: unknown) => {
+    const plain = plainText(value);
+    if (plain === null) unread.push(field);
+    else extras.push(`${field}: ${plain}`);
+  };
 
   if (typeof item.name === 'string') read.add('name');
   const descKey = ['desc', 'description', 'text'].find((k) => typeof item[k] === 'string' && hasContent(item[k]));
@@ -577,6 +607,24 @@ function copyStatblockAction(
   }
   const attackBonus = attackBonusFrom(item);
   for (const key of attackKeys) if (attackBonus !== null && numberOrNull(item[key]) === attackBonus) read.add(key);
+
+  // Older layouts split one roll over several fields. Join them only when the result is one plain roll.
+  if (!Array.isArray(item.damage)) {
+    const [dice, bonus, type] = [
+      ['damage', 'damage_dice', 'damageDice'],
+      ['damage_bonus', 'damageBonus'],
+      ['damage_type', 'damageType'],
+    ].map((keys) => keys.find((k) => hasContent(item[k])));
+    const flat = bonus ? numberOrNull(item[bonus]) : 0;
+    const roll = [
+      `${dice ? plainText(item[dice]) : ''}${flat ? `${flat < 0 ? '-' : '+'}${Math.abs(flat)}` : ''}`,
+      type ? plainText(item[type]) : '',
+    ].filter(Boolean).join(' ');
+    if (dice && flat !== null && PLAIN_DAMAGE.test(roll)) {
+      item.damage = roll;
+      for (const key of [dice, bonus, type]) if (key) read.add(key);
+    }
+  }
 
   // Damage: a structured list, or text. Text that is not one plain roll is kept as printed.
   let damageText = '';
@@ -600,6 +648,10 @@ function copyStatblockAction(
     for (const key of saveKeys) {
       read.add(key);
       if (!saveAbility) delete item[key];
+      for (const [part, value] of Object.entries(asRecord(original[key]) ?? {})) {
+        const used = part === 'dc' || (part === 'ability' && typeof value === 'string');
+        if (!used && hasContent(value)) keep(`Saving throw ${fieldLabel(part).toLowerCase()}`, value);
+      }
     }
   }
 
@@ -630,8 +682,24 @@ function copyStatblockAction(
     damageText = formatDamageList(item.damage) || damageText;
   }
   if (typeof item.name === 'string' && item.name.trim().length > action.name.length) shortened = true;
-  // A one-click attack would leave out damage that was not understood, so the DM rolls it instead.
-  if (damageText || (hasContent(item.damage) && !read.has('damage'))) action = { ...action, spec: undefined };
+  // A one-click roll must not leave damage out, so the DM rolls when some of it is not known.
+  const { spec } = action;
+  const saveObjects = [original.savingThrow, original.saving_throw, original.dc].map(asRecord);
+  const success = spec?.outcomes.success;
+  const onSuccess = success?.halfDamage ? damageOnSuccess([...saveObjects, original]) : null;
+  const statesDamage = ([key, value]: [string, unknown]) => /damage/i.test(key) && !/success|half/i.test(key) && hasContent(value);
+  const rollByHand =
+    spec !== undefined &&
+    (damageText !== '' ||
+      Object.entries(original).some((field) => statesDamage(field) && !read.has(field[0])) ||
+      saveObjects.some((o) => Object.entries(o ?? {}).some(statesDamage)) ||
+      onSuccess === 'unclear' ||
+      (spec.mode === 'attack' &&
+        (namesDamageWithoutDice(original.attacks) || (!spec.outcomes.hit?.damage?.length && /\d+d\d+[^.]*\bdamage\b/i.test(desc)))));
+  if (rollByHand) action = { ...action, spec: undefined };
+  else if (spec && success && onSuccess === 'none') {
+    action = { ...action, spec: { ...spec, outcomes: { ...spec.outcomes, success: { ...success, halfDamage: false } } } };
+  }
   if (damageText) {
     if (CharacterAction.shape.damage.safeParse(damageText).success) action.damage = damageText;
     else extras.push(`Damage: ${damageText}`);
@@ -649,24 +717,24 @@ function copyStatblockAction(
   if (usageText && !(action.spec?.uses.max || action.spec?.uses.recharge)) limits.push(usageText);
   const cost = numberOrNull(item.legendaryActionCost ?? item.legendary_action_cost);
   if (cost !== null) read.add('legendaryActionCost').add('legendary_action_cost');
-  if (cost !== null && cost > 1) limits.push(`Costs ${cost} legendary actions`);
+  if (cost !== null && cost > 1) {
+    limits.push(`Costs ${cost} legendary actions`);
+    const paid = ActionCost.safeParse({ slot: action.spec?.cost.slot, count: cost });
+    if (action.spec && source === 'legendary' && paid.success) action = { ...action, spec: { ...action.spec, cost: paid.data } };
+  }
   if (save && action.spec?.mode !== 'save' && !new RegExp(`\\bDC\\s*${save.dc}\\b`, 'i').test(desc)) {
     limits.push(['DC', save.dc, saveAbility, 'save'].filter(Boolean).join(' '));
   }
   // Open5e's nested attacks repeat what the rules text says (reach, range, dice).
   if (desc) read.add('attacks');
 
-  const unread: string[] = [];
   for (const [key, value] of Object.entries(original)) {
-    if (read.has(key) || !hasContent(value)) continue;
-    const plain = plainText(value);
-    if (plain === null) unread.push(fieldLabel(key));
-    else extras.push(`${fieldLabel(key)}: ${plain}`);
+    if (!read.has(key) && hasContent(value)) keep(fieldLabel(key), value);
   }
 
   const notes = [[limits.length ? `(${limits.join('; ')})` : '', desc].filter(Boolean).join(' '), ...extras].filter(Boolean).join('\n');
   if (notes.length > STATBLOCK_ACTION_NOTES_MAX) shortened = true;
-  return { action: { ...action, notes: notes.slice(0, STATBLOCK_ACTION_NOTES_MAX) }, shortened, unread };
+  return { action: { ...action, notes: notes.slice(0, STATBLOCK_ACTION_NOTES_MAX) }, shortened, rollByHand, unread };
 }
 
 /**
@@ -739,11 +807,12 @@ export function statblockFromRuleEntry(
     const items = Array.isArray(raw) ? raw : [typeof raw === 'string' ? { name: 'Attacks', desc: raw } : raw];
     for (const item of items) {
       if (!hasContent(item)) continue;
-      const { action, shortened, unread } = copyStatblockAction(item, source, ruleSystem);
+      const { action, shortened, rollByHand, unread } = copyStatblockAction(item, source, ruleSystem);
       if (actions.length >= 50) gap(`action: ${action.name}`, 'unsupported');
       else {
         actions.push(action);
         if (shortened) gap(`action: ${action.name}`, 'shortened');
+        if (rollByHand) gap(`action: ${action.name}`, 'rollByHand');
         for (const field of unread) gap(`action: ${action.name} (${field})`, 'unsupported');
       }
     }

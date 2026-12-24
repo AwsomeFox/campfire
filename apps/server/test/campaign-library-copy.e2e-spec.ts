@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
+import open5e51 from './fixtures/open5e-srd-5.1-creatures.json';
 import open5e from './fixtures/open5e-srd-5.2-creatures.json';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { auditLog, campaignLibraryMonsters, campaigns, combatants, ruleEntries, rulePacks } from '../src/db/schema';
@@ -45,7 +46,7 @@ describe('copying a compendium monster into the campaign library (e2e)', () => {
     const [pack] = await db.insert(rulePacks).values({ slug: 'open5e-srd', name: 'Open5e', license: 'CC-BY-4.0', sourceUrl: 'https://open5e.com', installedAt: ts }).returning();
     packId = pack.id;
     await db.update(campaigns).set({ ruleSystem: 'open5e-srd' }).where(eq(campaigns.id, campaignId));
-    for (const row of open5e.results as Array<Record<string, unknown>>) {
+    for (const row of [...open5e.results, ...open5e51.results] as Array<Record<string, unknown>>) {
       const entry = mapCreature(row);
       ids[entry.name] = await addEntry({ ...entry, attribution: `${entry.name} credit line` });
     }
@@ -226,6 +227,21 @@ describe('copying a compendium monster into the campaign library (e2e)', () => {
     expect(await pools()).toEqual({ [copied]: { max: 3, used: 0 }, [original]: { max: 3, used: 0 } });
     expect((await dm.post(`/api/v1/encounters/${eid}/combatants/undo-remove`).send({ undoToken })).status).toBeLessThan(300);
     expect(await pools()).toMatchObject({ [copied]: { max: 3, used: 3 }, [original]: { max: 3, used: 3 } });
+  });
+
+  it('takes the full cost of a legendary action from the counter', async () => {
+    const lib = await copy(dm, { name: 'Copied Lich', sourceRuleEntryId: ids.Lich });
+    const eid = (await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Crypt' })).body.id;
+    const add = async (body: object) => (await dm.post(`/api/v1/encounters/${eid}/combatants`).send({ kind: 'monster', ...body })).body.id as number;
+    const lich = await add({ name: 'Copied Lich', libraryMonsterId: lib.body.id });
+    const hero = await dm.post(`/api/v1/campaigns/${campaignId}/characters`).send({ name: 'Hero', stats: { CON: 10 }, ac: 12, hpCurrent: 20, hpMax: 20 });
+    const target = await add({ kind: 'character', characterId: hero.body.id });
+    await db.update(combatants).set({ initiative: 10 }).where(eq(combatants.encounterId, eid));
+    await dm.post(`/api/v1/encounters/${eid}/start`).send({});
+    const used = await dm.post(`/api/v1/encounters/${eid}/actions/resolve`).send({ actorCombatantId: lich, actionName: 'Disrupt Life', targetIds: [target], commit: true });
+    expect(used.body).toMatchObject({ applied: true });
+    const list = (await dm.get(`/api/v1/encounters/${eid}`)).body.combatants as Array<{ id: number; legendaryActions: unknown }>;
+    expect(list.find((c) => c.id === lich)?.legendaryActions).toEqual({ max: 3, used: 3 });
   });
 
   it('is for the DM of a writable campaign only', async () => {

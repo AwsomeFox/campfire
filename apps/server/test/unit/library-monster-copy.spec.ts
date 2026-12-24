@@ -7,6 +7,7 @@ import {
   statblockFromRuleEntry,
 } from '@campfire/schema';
 import open5e from '../fixtures/open5e-srd-5.2-creatures.json';
+import open5e51 from '../fixtures/open5e-srd-5.1-creatures.json';
 import starforged from '../fixtures/datasworn-starforged-sample.json';
 import { mapCreature } from '../../src/modules/rules/open5e-importer';
 import { mapDataswornSection } from '../../src/modules/rules/datasworn-importer';
@@ -16,7 +17,7 @@ const quiet = { warn: () => undefined, info: () => undefined };
 const dnd = ruleSystemAdapter('open5e-srd');
 
 function importedCreature(name: string): Data {
-  const row = (open5e.results as Data[]).find((r) => r.name === name);
+  const row = ([...open5e.results, ...open5e51.results] as Data[]).find((r) => r.name === name);
   if (!row) throw new Error(`fixture has no ${name}`);
   return JSON.parse(mapCreature(row).dataJson!) as Data;
 }
@@ -129,7 +130,7 @@ describe('copying a compendium monster into the campaign library (issue #2229)',
     expect(claw).toMatchObject({ toHit: '+9', damage: '2d4 plus grab' });
     expect(claw.spec).toBeUndefined();
     expect(volley).toMatchObject({ toHit: '', damage: '1d8', notes: 'Attack: +9/+4' });
-    expect(notCopied.filter((g) => g.field.startsWith('action'))).toEqual([]);
+    expect(notCopied.filter((g) => g.field.startsWith('action'))).toEqual([{ field: 'action: Claw', reason: 'rollByHand' }]);
   });
 
   it('never drops an action field silently, whatever it is called', () => {
@@ -153,9 +154,96 @@ describe('copying a compendium monster into the campaign library (issue #2229)',
     expect(statblock.actions[2].spec).toBeUndefined();
     expect(notCopied.filter((g) => g.field.startsWith('action'))).toEqual([
       { field: 'action: Jaws (On critical)', reason: 'unsupported' },
+      { field: 'action: Pact', reason: 'rollByHand' },
       { field: 'action: Pact (Usage)', reason: 'unsupported' },
       { field: 'action: Pact (Damage)', reason: 'unsupported' },
     ]);
+  });
+
+  // Open5e names the Assassin's poison damage but gives no dice for it, and gives none at all for the Acolyte.
+  it.each([
+    ['Assassin', 'Shortsword', '+7', '17 (5d6) Poison damage'],
+    ['Acolyte', 'Club', '+2', '2 (1d4) bludgeoning damage'],
+  ])('offers no one-click attack when the real %s data leaves out damage, and says so', (creature, attack, toHit, words) => {
+    const { statblock, notCopied } = statblockFromRuleEntry(importedCreature(creature), dnd, 'open5e-srd');
+    const copied = statblock.actions.find((a) => a.name === attack)!;
+    expect(copied).toMatchObject({ toHit, notes: expect.stringContaining(words) });
+    expect(copied.spec).toBeUndefined();
+    expect(reasons(notCopied, 'rollByHand')).toContain(`action: ${attack}`);
+  });
+
+  it('keeps the one-click roll of an attack that deals no damage or states all of it', () => {
+    const type = { name: 'Piercing', key: 'piercing' };
+    const { statblock, notCopied } = statblockFromRuleEntry(
+      {
+        actions: [
+          { name: 'Web', desc: 'Hit: The target is restrained for 1d4 hours.', attackBonus: 5, attacks: [{ damage_type: null, extra_damage_type: null }] },
+          { name: 'Bite', desc: 'Hit: 5 (1d6 + 2) piercing damage.', attackBonus: 5, damage: [{ expression: '1d6+2', type: 'Piercing' }], attacks: [{ damage_type: type, damage_die_count: 1, damage_die_type: 'D6' }] },
+        ],
+      },
+      dnd,
+      'open5e-srd',
+    );
+    expect(statblock.actions.map((a) => a.spec?.mode)).toEqual(['attack', 'attack']);
+    expect(reasons(notCopied, 'rollByHand')).toEqual([]);
+  });
+
+  it('joins separate damage fields into one roll, or leaves the roll to the DM', () => {
+    const { statblock, notCopied } = statblockFromRuleEntry(
+      {
+        actions: [
+          { name: 'Bite', attack_bonus: 8, damage_dice: '2d6', damage_bonus: 5, damage_type: 'Piercing' },
+          { name: 'Claw', attack_bonus: 8, damage: '2d6+5', damage_type: 'slashing' },
+          { name: 'Flame', attackBonus: 8, damage: '2d6+5', extraDamage: '1d6 fire' },
+          { name: 'Storm', attackBonus: 8, damage_dice: '2d6+1d8', damage_bonus: 5 },
+        ],
+      },
+      dnd,
+      'open5e-srd',
+    );
+    const [bite, claw, flame, storm] = statblock.actions;
+    expect(bite.spec?.outcomes.hit?.damage).toEqual([expect.objectContaining({ formula: '2d6', flat: 5, type: 'piercing' })]);
+    expect(claw.spec?.outcomes.hit?.damage).toEqual([expect.objectContaining({ formula: '2d6', flat: 5, type: 'slashing' })]);
+    expect([bite.notes, claw.notes]).toEqual(['', '']);
+    expect(flame).toMatchObject({ toHit: '+8', damage: '2d6+5', notes: 'Extra damage: 1d6 fire' });
+    expect(storm).toMatchObject({ toHit: '+8', notes: 'Damage dice: 2d6+1d8\nDamage bonus: 5' });
+    expect([flame.spec, storm.spec]).toEqual([undefined, undefined]);
+    expect(reasons(notCopied, 'rollByHand')).toEqual(['action: Flame', 'action: Storm']);
+  });
+
+  it('keeps every detail of a saving throw, and never halves damage the source says a success avoids', () => {
+    const poison = (name: string, savingThrow: object) => ({ name, desc: 'Poison.', damage: '2d8 poison', savingThrow: { dc: 12, ability: 'con', ...savingThrow } });
+    const { statblock, notCopied } = statblockFromRuleEntry(
+      {
+        actions: [
+          poison('Spit', { onSuccess: 'none', effect: 'Poisoned 1 hour' }),
+          poison('Cloud', { onSuccess: 'half damage', area: { size: 20 } }),
+          poison('Gas', {}),
+          poison('Spores', { onSuccess: 'quarter damage' }),
+        ],
+      },
+      dnd,
+      'open5e-srd',
+    );
+    const [spit, cloud, gas, spores] = statblock.actions;
+    expect(spit.notes).toBe('Poison.\nSaving throw on success: none\nSaving throw effect: Poisoned 1 hour');
+    expect(spit.spec?.outcomes.failure?.damage).toHaveLength(1);
+    expect(spit.spec?.outcomes.success?.halfDamage ?? false).toBe(false);
+    expect(cloud.spec?.outcomes.success?.halfDamage).toBe(true);
+    expect(gas.spec?.outcomes.success?.halfDamage).toBe(true);
+    // A result the roll cannot show is left to the DM.
+    expect(spores.spec).toBeUndefined();
+    expect(notCopied.filter((g) => g.field.startsWith('action'))).toEqual([
+      { field: 'action: Cloud (Saving throw area)', reason: 'unsupported' },
+      { field: 'action: Spores', reason: 'rollByHand' },
+    ]);
+  });
+
+  it('charges the full cost of a legendary action, as on the real Lich', () => {
+    const { statblock } = statblockFromRuleEntry(importedCreature('Lich'), dnd, 'open5e-srd');
+    const disrupt = statblock.actions.find((a) => a.name === 'Disrupt Life')!;
+    expect(disrupt.spec?.cost).toEqual({ slot: 'legendary', count: 3 });
+    expect(disrupt.notes).toMatch(/^\(Costs 3 legendary actions\) /);
   });
 
   it('keeps a recharge that Open5e publishes as plain RECHARGE, and marks bonus actions', () => {

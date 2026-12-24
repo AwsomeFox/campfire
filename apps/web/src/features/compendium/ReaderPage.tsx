@@ -336,12 +336,14 @@ function CopyGaps({ gaps }: { gaps: StatblockCopyGap[] }) {
   const missing = fields('missing');
   const unstorable = fields('unstorable');
   const shortened = fields('shortened');
+  const rollByHand = fields('rollByHand');
   const unsupported = fields('unsupported');
   return (
     <>
       {missing && <span>{t('compendium.libraryCopy.missing', { fields: missing })}</span>}
       {unstorable && <span>{t('compendium.libraryCopy.unstorable', { fields: unstorable })}</span>}
       {shortened && <span>{t('compendium.libraryCopy.shortened', { fields: shortened })}</span>}
+      {rollByHand && <span>{t('compendium.libraryCopy.rollByHand', { fields: rollByHand })}</span>}
       {unsupported && <span className="text-muted">{t('compendium.libraryCopy.unsupported', { fields: unsupported })}</span>}
     </>
   );
