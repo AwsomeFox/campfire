@@ -119,7 +119,7 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(textarea.value).toBe('We met [Captain Varos](/.cf/npc/5) at the gate');
   });
 
-  test('ArrowDown/Enter can select the second (not first) candidate, surviving the keyup every real keypress also fires (issue #2218 review)', () => {
+  test('ArrowDown/Enter can select the second (not first) candidate, surviving the keyup every real keypress also fires', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
@@ -136,7 +136,7 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(textarea.value).toContain('(/.cf/npc/6)'); // Captain Zell, the second match
   });
 
-  test('Escape dismisses the picker without altering the text, and its own keyup does not reopen it (issue #2218 review)', () => {
+  test('Escape dismisses the picker without altering the text, and its own keyup does not reopen it', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
@@ -173,7 +173,7 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(textarea.value).toBe('Visit [Ludenvic Keep](/.cf/location/12)');
   });
 
-  test('Enter while an IME is composing confirms the composition instead of committing a mention (issue #2218 review)', () => {
+  test('Enter while an IME is composing confirms the composition instead of committing a mention', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
@@ -193,7 +193,7 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(textarea.value).toContain('/.cf/npc/');
   });
 
-  test('Enter reporting keyCode 229 (older composition signal) is also treated as a composition confirm (issue #2218 review)', () => {
+  test('Enter reporting keyCode 229 (older composition signal) is also treated as a composition confirm', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
@@ -205,7 +205,7 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(textarea.value).toBe('@Cap');
   });
 
-  test('typing a NEW "@" trigger refreshes the mention target list exactly once, not on every keystroke of the query (issue #2218 review)', () => {
+  test('typing a NEW "@" trigger refreshes the mention target list exactly once, not on every keystroke of the query', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
@@ -220,7 +220,7 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     expect(refreshSpy).toHaveBeenCalledTimes(2);
   });
 
-  test('Tab while an IME is composing confirms the composition instead of committing a mention (issue #2218 review)', () => {
+  test('Tab while an IME is composing confirms the composition instead of committing a mention', () => {
     render(<Harness />);
     const textarea = getTextarea();
 
@@ -289,5 +289,75 @@ describe('MarkdownEditor @-mention autocomplete (issue #2218)', () => {
     typeInto(textarea, '@Nonexistent');
 
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  test.each(['Enter', 'Tab'])('a bare "@" lists names but leaves %s alone until a letter or an arrow key', (key) => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, 'see you @');
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(1);
+    expect(screen.queryByRole('option', { selected: true })).toBeNull();
+    // fireEvent returns false when the page prevented the key's normal job.
+    expect(fireEvent.keyDown(textarea, { key })).toBe(true);
+    expect(textarea.value).toBe('see you @');
+
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(fireEvent.keyDown(textarea, { key })).toBe(false);
+    expect(textarea.value).toBe('see you [Captain Varos](/.cf/npc/5)');
+  });
+
+  test('"@" followed by a space is not a mention', () => {
+    render(<Harness />);
+    typeInto(getTextarea(), 'meet @ ludenvic');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  test.each(['shiftKey', 'ctrlKey', 'altKey', 'metaKey'])('Tab and Enter with %s are never captured', (modifier) => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, '@Cap');
+    expect(fireEvent.keyDown(textarea, { key: 'Tab', [modifier]: true })).toBe(true);
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', [modifier]: true })).toBe(true);
+    expect(textarea.value).toBe('@Cap');
+  });
+
+  test('Escape keeps the list closed while the same mention is typed on, and a new "@" opens it again', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    typeInto(textarea, 'Meet @Cap');
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+    typeInto(textarea, 'Meet @Captain');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(fireEvent.keyDown(textarea, { key: 'Enter' })).toBe(true);
+
+    typeInto(textarea, 'Meet @Captain and @Cap');
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  test('the list filters while the keyboard composes, without taking any key from it', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+
+    fireEvent.compositionStart(textarea);
+    typeInto(textarea, '@Lud');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Ludenvic Keep')]);
+    for (const key of ['Enter', 'Tab', 'ArrowDown', 'Escape']) {
+      expect(fireEvent.keyDown(textarea, { key, isComposing: true })).toBe(true);
+    }
+    expect(textarea.value).toBe('@Lud');
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  test('a 200,000 character text of "@" or of spaces does not slow typing down', () => {
+    render(<Harness />);
+    const textarea = getTextarea();
+    for (const text of ['@'.repeat(200_000), `@${' '.repeat(200_000)}`, `@${'a '.repeat(100_000)}`]) {
+      const start = performance.now();
+      typeInto(textarea, text);
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
   });
 });

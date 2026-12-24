@@ -23,9 +23,11 @@ import { buildMentionCandidates, findMentionMatches } from '../lib/mentionMatchi
  * CURRENT name when that name differs from what the author typed (rename
  * tolerance). A token whose target was deleted, hidden from this viewer, or is
  * no longer navigable degrades to plain text — the authored label stays visible
- * and no broken link is emitted. The `data-mention` attribute is set so the SPA
- * click handler below still recognizes these anchors and the existing styling
- * still applies.
+ * and no broken link is emitted. The same goes for an address that names nothing
+ * (id 0, which clone/import write for an entity that was not copied) and for a page
+ * outside any campaign, such as a public recap share (issue #2218). The
+ * `data-mention` attribute is set so the SPA click handler below still recognizes
+ * these anchors and the existing styling still applies.
  */
 function useTypedMentionLinks(
   ref: React.RefObject<HTMLDivElement | null>,
@@ -35,7 +37,7 @@ function useTypedMentionLinks(
 ) {
   useEffect(() => {
     const root = ref.current;
-    if (!root || campaignId === undefined) return;
+    if (!root) return;
     // Index visible mention targets by `${type}:${id}` so a typed token resolves
     // to the SAME role-filtered record the picker offered (hidden entities never
     // appear here, so their tokens correctly degrade to plain text for that user).
@@ -45,11 +47,10 @@ function useTypedMentionLinks(
     const anchors = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href^="/.cf/"]'));
     for (const a of anchors) {
       const link = parseCfLink(a.getAttribute('href'));
-      if (!link) continue;
-      const href = cfLinkHref(campaignId, link);
-      const key = `${link.type}:${link.id}`;
+      const href = link && campaignId !== undefined ? cfLinkHref(campaignId, link) : null;
+      const key = `${link?.type}:${link?.id}`;
       const target = byKey.get(key);
-      if (!href || !target) {
+      if (!link || !href || !target) {
         // Degrade to plain text — preserve the authored label, drop the anchor.
         const text = document.createTextNode(a.textContent ?? '');
         a.replaceWith(text);

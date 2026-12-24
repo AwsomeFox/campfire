@@ -690,14 +690,14 @@ export class SearchService {
         inArray(sessions.id, sessionIds),
         notDeleted(sessions.deletedAt),
       ));
-      rows.forEach((s) => {
+      for (const s of rows) {
         const title = s.title.trim() || `Session ${s.number}`;
         addHit({ type: 'session', id: s.id, title, fields: [
           { field: 'title', text: title },
           { field: 'recap', text: s.recap },
           { field: 'dmSecret', text: role === 'dm' ? s.dmSecret : '' },
         ] });
-      });
+      }
     }
 
     const noteIds = ids('note');
@@ -1006,26 +1006,10 @@ export class SearchService {
    * from the same role-filtered lists as search — so a player's mention list can
    * never include a hidden NPC or unexplored location. Sessions are titled
    * `Session N` when they have no explicit title.
-   */
-  /**
-   * `@`-mention targets: every named entity the caller's role may see, shaped
-   * exactly like every other role-filtered list (a non-DM's response simply
-   * excludes a hidden npc/quest/faction/timeline event, an unexplored
-   * location, or a story arc/beat entirely — never flagged, since there is
-   * nothing to flag it WITH once it's excluded). `hidden` marks a DM-visible
-   * target the same request would have dropped for a non-DM.
    *
-   * Two different consumers read this with two different rules (issue #2218
-   * review): `Markdown.tsx` uses the full, role-appropriate list to resolve or
-   * auto-link a mention already present in content the caller can already
-   * see (e.g. the DM's own quest prep naming a story arc) — that is a
-   * rendering concern, unaffected by `hidden`. The `@`-mention PICKER
-   * (MarkdownEditor.tsx), by contrast, must never offer a `hidden` target as
-   * a selectable suggestion, even to the DM, because what it inserts goes
-   * into party-visible recap text shown to everyone — so it additionally
-   * filters `hidden` targets out of its own candidate list and uses them only
-   * for its "not offered here" hint. A non-DM's response carries no `hidden`
-   * target at all, so neither concern can ever reach a non-DM.
+   * `hidden` marks a target only a DM can see. The page uses the full list to
+   * resolve links in text the caller already sees; the `@` picker must not offer
+   * the marked ones, because a recap is read by everyone (issue #2218).
    */
   async mentions(campaignId: number, user: RequestUser, role: Role): Promise<MentionTarget[]> {
     const isDm = role === 'dm';
@@ -1036,6 +1020,7 @@ export class SearchService {
       this.locations.listForCampaign(campaignId, role),
       this.characters.listForCampaign(campaignId, user, role),
       this.sessions.listForCampaign(campaignId, role),
+      // Role-filtered: a hidden timeline event is dropped for non-DM.
       this.timeline.listEvents(campaignId, role),
       // Story arcs/beats are DM-only prep — only a DM gets them as link targets.
       isDm ? this.storylines.listArcsWithBeats(campaignId) : Promise.resolve([]),

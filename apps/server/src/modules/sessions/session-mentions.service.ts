@@ -7,41 +7,59 @@ import { notDeleted } from '../../common/soft-delete';
 import { redactSecrets } from '../../common/redact';
 
 /**
- * @-mention tokens (issues #2218, #739) — a markdown link whose href is the
- * identity-persisted `/.cf/<type>/<id>` form: `[label](/.cf/npc/42)`.
+ * Mentions in session text (issues #2218, #739): a Markdown link to
+ * `/.cf/<type>/<id>`, such as `[Captain Varos](/.cf/npc/42)`.
  *
- * Secrecy design (issue #2218 review, second round): a session recap is
- * party-visible text, and what the author writes is exactly what every reader
- * sees — same as every other markdown field on main. There is no write-time
- * normalization and no read-time name resolution here; the label is never
- * rewritten, so search, proposal review/diff, revision history, stale-proposal
- * hashes, and an author's own hand-typed link text all behave exactly as on
- * main. The secrecy work happens ONE level up, at the source: the `@`-mention
- * PICKER (search.service.ts's `mentions()`) only ever offers entities a player
- * can already see, so there is never a hidden name available to insert in the
- * first place. A DM who hand-types or pastes a `/.cf/` link to something
- * hidden still leaks it — exactly as on main, and explicitly out of scope
- * (that's true of every other markdown field already).
+ * A recap is party-visible text. It is stored, and returned to every reader,
+ * exactly as written. Keeping hidden names out of it is the picker's job: see
+ * SearchService.mentions() and MarkdownEditor.tsx.
  *
- * This file is now just the two things that genuinely need `/.cf/` token
- * parsing, both intentionally free of DB access and bounded, linear-time
- * string work:
- *  - {@link findReferencingSessions}: the "Referenced in sessions" backlink —
- *    matches by href (type+id) only, never by label content.
- *  - {@link remapOrDropMentionLinks}: clone/import's id remap — rewrites a
- *    token's id through the destination campaign's fresh-id map, or (when the
- *    referenced entity wasn't copied — e.g. it was trashed before export)
- *    drops the link and keeps just the label as plain words, so a stale id
- *    can never silently resolve to an unrelated entity on a different server
- *    where ids restart at 1 (issue #2218 review).
+ * Markdown labels are deliberately not parsed here. Only the address part of a
+ * link is matched, so odd labels, titles and brackets need no special cases.
  */
 
-/** A link token's label: any run of non-bracket characters, or a backslash-escaped one. Linear — no nested/ambiguous quantifiers, so no catastrophic backtracking on hostile input (issue #2218 review). */
-const MENTION_TOKEN_RE = /\[((?:[^[\]\\]|\\.)*)\]\(\/\.cf\/([a-z]+)\/(\d+)\)/g;
+/** Old id -> new id, per mention type. */
+export type MentionIdMaps = Partial<Record<string, ReadonlyMap<number, number>>>;
 
-/** Reverses the picker's escaping of `\`, `[`, `]` in a label, for plain-text display. */
-function unescapeMentionLabel(label: string): string {
-  return label.replace(/\\([\\[\]])/g, '$1');
+/**
+ * The address of a mention in link position: right after `](` or, for a
+ * reference definition, `]:`, optionally inside `<...>`. A longer path or an
+ * ordinary web address does not match. Every match attempt starts at a literal
+ * `](` or `]:` and stops at the next `]`, so the cost is linear in the text length.
+ */
+const MENTION_ADDRESS_RE = /(\][(:]\s*<?\/\.cf\/([a-z]+)\/)(\d+)(?=[)\s>]|$)/g;
+
+/**
+ * Clone/import: point each mention at the copied entity. An id without a copy
+ * (its entity was in the trash, say) becomes 0, which no entity ever has, so it
+ * cannot land on an unrelated entity; the page then shows the plain label.
+ * Nothing but the id changes.
+ */
+export function remapMentionIds(text: string, idMaps: MentionIdMaps): string {
+  return text.replace(
+    MENTION_ADDRESS_RE,
+    (_match, address: string, type: string, id: string) => `${address}${idMaps[type]?.get(Number(id)) ?? 0}`,
+  );
+}
+
+function mentions(text: string, type: MentionTargetType, id: number): boolean {
+  for (const match of text.matchAll(MENTION_ADDRESS_RE)) {
+    if (match[2] === type && Number(match[3]) === id) return true;
+  }
+  return false;
+}
+
+/**
+ * Plain-text excerpts: replace each link the picker writes with its label. Other
+ * link forms are left as written. The first alternative steps over escaped
+ * characters, so an escaped `\[` never starts a link; as a label also cannot
+ * contain an unescaped bracket, no two attempts scan the same text (linear cost).
+ */
+export function stripMentionLinksToPlainLabel(text: string): string {
+  return text.replace(
+    /\\.|\[((?:[^[\]\\]|\\.)*)\]\(\/\.cf\/[a-z]+\/\d+\)/g,
+    (match, label: string | undefined) => (label === undefined ? match : label.replace(/\\([\\[\]])/g, '$1')),
+  );
 }
 
 @Injectable()
@@ -49,15 +67,9 @@ export class SessionMentionsService {
   constructor(@Inject(DB) private readonly db: DrizzleDb) {}
 
   /**
-   * "Referenced in sessions" backlinks (issue #2218). Matches purely on the
-   * href substring `/.cf/<type>/<id>` — never on label content, so it is
-   * unaffected by whatever the author actually typed as the label. A plain
-   * `RegExp#test` against a bounded `type`/`id` pair is linear in the text
-   * length with no backtracking risk (issue #2218 review item 4) — `type` is
-   * always one of the fixed `MentionTargetType` enum values, never
-   * caller-controlled text. dmSecret is redacted BEFORE the text is scanned,
-   * using the same `redactSecrets` gate every other session read applies, so
-   * a session mentioned only in dmSecret shows for a DM only.
+   * "Referenced in sessions": the sessions whose text mentions this entity, newest
+   * first. dmSecret is redacted BEFORE the text is scanned, so a mention that is
+   * only in the DM's secret text is reported to a DM only.
    */
   async findReferencingSessions(
     campaignId: number,
@@ -77,47 +89,8 @@ export class SessionMentionsService {
       .where(and(eq(sessions.campaignId, campaignId), notDeleted(sessions.deletedAt)))
       .orderBy(desc(sessions.number));
 
-    const redacted = redactSecrets(rows, role);
-    // Negative lookahead on a trailing digit stops id=2 from matching inside a
-    // stored id=25 token (both start with "/.cf/<type>/2").
-    const needle = new RegExp(`/\\.cf/${type}/${id}(?!\\d)`);
-    return redacted
-      .filter((r) => needle.test(r.recap) || needle.test(r.dmSecret))
+    return redactSecrets(rows, role)
+      .filter((r) => mentions(r.recap, type, id) || mentions(r.dmSecret, type, id))
       .map((r) => ({ id: r.id, number: r.number, title: r.title }));
   }
-
-  /**
-   * Clone/import id remap (issue #2218 review item 5): rewrites a token's id
-   * through the destination campaign's fresh-id map for its type. A token
-   * whose id has no entry (the referenced entity was deleted before export, or
-   * its type wasn't copied) is NOT left with the stale id — on a fresh server
-   * ids restart at 1, so an unmapped id could coincidentally name a real,
-   * unrelated entity. Instead the link is dropped and the label kept as plain
-   * words, so it can never retarget. The label itself (the real name, as
-   * typed) is always preserved either way.
-   */
-  remapOrDropMentionLinks(text: string, idMaps: Partial<Record<string, Map<number, number>>>): string {
-    if (!text.includes('](/.cf/')) return text;
-    return text.replace(MENTION_TOKEN_RE, (whole, label: string, type: string, idStr: string) => {
-      const newId = idMaps[type]?.get(Number(idStr));
-      if (newId != null) return `[${label}](/.cf/${type}/${newId})`;
-      return unescapeMentionLabel(label);
-    });
-  }
-}
-
-/**
- * Strips every `[label](/.cf/<type>/<id>)` token down to just its (unescaped)
- * label, for a plain-text surface that never renders markdown — a session-list
- * excerpt, a `recap_posted` notification body, or the anonymous public share
- * page (issue #2218 review item 6). No DB access and no secrecy check: the
- * label is exactly what the author already wrote in party-visible text, so
- * this is purely a markdown-to-plain-text step, the same as stripping any
- * other markdown syntax (bold, links, etc.) for a plain-text surface. Callers
- * that cut text to a fixed length (SQL `substr`, an excerpt helper) MUST strip
- * BEFORE truncating, so the cut lands on prose rather than on raw link syntax.
- */
-export function stripMentionLinksToPlainLabel(text: string): string {
-  if (!text.includes('](/.cf/')) return text;
-  return text.replace(MENTION_TOKEN_RE, (_whole, label: string) => unescapeMentionLabel(label));
 }

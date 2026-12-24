@@ -5,7 +5,6 @@ import { NpcsModule } from '../npcs/npcs.module';
 import { LocationsModule } from '../locations/locations.module';
 import { CharactersModule } from '../characters/characters.module';
 import { SessionsModule } from '../sessions/sessions.module';
-import { SessionMentionsModule } from '../sessions/session-mentions.module';
 import { MembershipModule } from '../membership/membership.module';
 import { EncountersModule } from '../encounters/encounters.module';
 import { InventoryModule } from '../inventory/inventory.module';
@@ -28,7 +27,6 @@ import { CampaignsController } from './campaigns.controller';
     LocationsModule,
     CharactersModule,
     SessionsModule,
-    SessionMentionsModule,
     MembershipModule,
     EncountersModule,
     InventoryModule,

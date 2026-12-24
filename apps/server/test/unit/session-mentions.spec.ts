@@ -1,20 +1,17 @@
 /**
- * Unit coverage for issue #2218's second-round redesign: a session recap is
- * party-visible text, stored and shown exactly as written — no write-time
- * normalization, no read-time name resolution. The secrecy work happens one
- * level up, at the `@`-mention PICKER (covered in search.e2e-spec.ts and
- * MarkdownEditorMention.spec.tsx), which only ever offers an entity a player
- * can already see. This file covers the two things that still need `/.cf/`
- * token parsing: the backlink matcher (by href only, never by label) and the
- * clone/import id remap (which drops a link rather than letting a stale id
- * silently resolve to an unrelated entity on a different server).
+ * Mentions in session text (issue #2218): excerpts, backlinks, and the id remap that
+ * clone and import share. Recaps are stored as written; only link ADDRESSES are matched.
  */
 import { openDatabase } from '../../src/db/db.module';
 import { campaigns, sessions } from '../../src/db/schema';
-import { SessionMentionsService, stripMentionLinksToPlainLabel } from '../../src/modules/sessions/session-mentions.service';
+import {
+  SessionMentionsService,
+  remapMentionIds,
+  stripMentionLinksToPlainLabel,
+} from '../../src/modules/sessions/session-mentions.service';
 import { makeTempDataDir } from '../integration/fixtures';
 
-describe('stripMentionLinksToPlainLabel (issue #2218 review item 6)', () => {
+describe('stripMentionLinksToPlainLabel ', () => {
   test('strips a typed link down to just its label', () => {
     expect(stripMentionLinksToPlainLabel('We met [Captain Varos](/.cf/npc/5) at the gate.')).toBe(
       'We met Captain Varos at the gate.',
@@ -47,11 +44,8 @@ describe('stripMentionLinksToPlainLabel (issue #2218 review item 6)', () => {
     expect(stripMentionLinksToPlainLabel(dangling)).toBe(dangling);
   });
 
-  test('a 100,000-character run of brackets completes quickly (issue #2218 review — no quadratic scan)', () => {
-    const hostile = '['.repeat(100_000);
-    const start = Date.now();
-    stripMentionLinksToPlainLabel(hostile);
-    expect(Date.now() - start).toBeLessThan(500);
+  test('leaves an escaped bracket alone: it is literal text, not a link', () => {
+    expect(stripMentionLinksToPlainLabel('Write \\[Vex](/.cf/npc/1) so.')).toBe('Write \\[Vex](/.cf/npc/1) so.');
   });
 });
 
@@ -134,11 +128,24 @@ describe('SessionMentionsService.findReferencingSessions (issue #2218 backlinks)
     expect(await service.findReferencingSessions(campaignId, 'dm', 'npc', 999)).toEqual([]);
   });
 
-  test('a 100,000-character hostile recap does not stall the matcher (issue #2218 review item 4 — linear time)', async () => {
-    seedSession({ number: 6, recap: '['.repeat(100_000) });
-    const start = Date.now();
-    await service.findReferencingSessions(campaignId, 'dm', 'npc', 1);
-    expect(Date.now() - start).toBeLessThan(500);
+  test.each([
+    ['an ordinary web address', '[Bob](https://e.com/.cf/npc/7)'],
+    ['a longer path', '[Bob](/.cf/npc/7/more)'],
+    ['a bare address in prose', 'See /.cf/npc/7 for more.'],
+    ['an autolinked web address', 'https://e.com/.cf/npc/7'],
+  ])('does not count %s', async (_name, recap) => {
+    seedSession({ number: 8, recap });
+    expect(await service.findReferencingSessions(campaignId, 'dm', 'npc', 7)).toEqual([]);
+  });
+
+  test.each([
+    ['a title', '[Bob](/.cf/npc/7 "the brave")'],
+    ['angle brackets', '[Bob](</.cf/npc/7>)'],
+    ['nested brackets', '[Bob [the Red] Smith](/.cf/npc/7)'],
+    ['a reference definition', '[Bob][b]\n\n[b]: /.cf/npc/7'],
+  ])('counts a link with %s', async (_name, recap) => {
+    seedSession({ number: 9, recap });
+    expect(await service.findReferencingSessions(campaignId, 'dm', 'npc', 7)).toHaveLength(1);
   });
 
   test('renaming the entity does not change the backlink — it matches by id, not by the (possibly now-stale) label', async () => {
@@ -148,51 +155,77 @@ describe('SessionMentionsService.findReferencingSessions (issue #2218 backlinks)
   });
 });
 
-describe('SessionMentionsService.remapOrDropMentionLinks (issue #2218 review item 5 — clone/import)', () => {
-  const service = new SessionMentionsService({} as any);
+describe('remapMentionIds (clone and import)', () => {
+  const idMaps = { npc: new Map([[2, 102]]), quest: new Map([[2, 202]]) };
 
-  test('rewrites each token id through its matching map, preserving the label exactly', () => {
-    const text = '[Captain Varos](/.cf/npc/1) and [The Hidden Conspiracy](/.cf/quest/2)';
-    const remapped = service.remapOrDropMentionLinks(text, {
-      npc: new Map([[1, 101]]),
-      quest: new Map([[2, 202]]),
-    });
-    expect(remapped).toBe('[Captain Varos](/.cf/npc/101) and [The Hidden Conspiracy](/.cf/quest/202)');
+  test('gives each link the new id of its own type and changes nothing else', () => {
+    expect(remapMentionIds('[Captain Varos](/.cf/npc/2) and [The $& Plot](/.cf/quest/2).', idMaps)).toBe(
+      '[Captain Varos](/.cf/npc/102) and [The $& Plot](/.cf/quest/202).',
+    );
   });
 
-  test('a token whose id has no entry in its map drops the link and keeps only the (unescaped) label as plain words', () => {
-    const remapped = service.remapOrDropMentionLinks('Slain: [Gone Ghost](/.cf/npc/1).', { npc: new Map() });
-    expect(remapped).toBe('Slain: Gone Ghost.');
+  test('an id or type without a copy becomes 0, never a number that another entity could have', () => {
+    expect(remapMentionIds('[Ghost](/.cf/npc/1) and [Twist](/.cf/arc/2).', idMaps)).toBe(
+      '[Ghost](/.cf/npc/0) and [Twist](/.cf/arc/0).',
+    );
   });
 
-  test('a token whose type has no map at all also drops the link rather than keeping a now-meaningless id', () => {
-    // This is the review's core finding: an id with no map entry must NEVER be left
-    // as-is, because a fresh server's ids restart at 1 and could collide with a
-    // real, unrelated entity.
-    const remapped = service.remapOrDropMentionLinks('[King Is The Traitor](/.cf/arc/5) happened.', {});
-    expect(remapped).toBe('King Is The Traitor happened.');
+  test.each([
+    '[Bob](/.cf/npc/# "the brave")',
+    '[Bob [the Red] Smith](/.cf/npc/#)',
+    '[Bob](</.cf/npc/#>)',
+    '[Bob](</.cf/npc/#> "the brave")',
+    '[Bob]( /.cf/npc/# )',
+    '[Bob][b]\n\n[b]: /.cf/npc/#',
+    '![Bob](/.cf/npc/#)',
+    '`[Bob](/.cf/npc/#)`',
+    '\\[Bob](/.cf/npc/#)',
+  ])('%s: only the id changes', (form) => {
+    expect(remapMentionIds(form.replace('#', '2'), idMaps)).toBe(form.replace('#', '102'));
+    expect(remapMentionIds(form.replace('#', '1'), idMaps)).toBe(form.replace('#', '0'));
   });
 
-  test('never silently retargets: an unmapped id is dropped even when that exact number IS present as a key for a different id', () => {
-    const remapped = service.remapOrDropMentionLinks('[Old Villain](/.cf/npc/1) did it.', {
-      npc: new Map([[2, 1]]), // id 2 -> 1, but the token's id (1) has no entry of its own
-    });
-    expect(remapped).toBe('Old Villain did it.');
-  });
-
-  test('a label escaped on insert is unescaped when dropped to plain words', () => {
-    const remapped = service.remapOrDropMentionLinks('[Zarkov \\[the Blade\\]](/.cf/npc/1) left.', {});
-    expect(remapped).toBe('Zarkov [the Blade] left.');
-  });
-
-  test('is a no-op on text with no token', () => {
-    expect(service.remapOrDropMentionLinks('Plain prose.', {})).toBe('Plain prose.');
-  });
-
-  test('a 100,000-character hostile string completes quickly', () => {
-    const start = Date.now();
-    service.remapOrDropMentionLinks('['.repeat(100_000), {});
-    expect(Date.now() - start).toBeLessThan(500);
-  });
+  test.each(['Plain prose.', '[Bob](https://e.com/.cf/npc/2)', '[Bob](/.cf/npc/2/more)', 'See /.cf/npc/2.'])(
+    'leaves %s alone',
+    (text) => expect(remapMentionIds(text, idMaps)).toBe(text),
+  );
 });
 
+describe('hostile text costs linear time', () => {
+  const SIZE = 200_000;
+  const fill = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length)).slice(0, SIZE);
+  const units = [
+    '\\[', '[', ']', '](', '](/.cf/', '](/.cf/npc/1', '[a](/.cf/npc/1', '@', '\\', '[\\]', ']( ', ']:', ' ', '1', 'a', '<',
+  ];
+  const texts = units.flatMap((unit) => [
+    fill(unit),
+    `${fill(unit)}](/.cf/`,
+    `[${fill(unit)}](/.cf/npc/1`,
+    `](/.cf/${fill(unit)}`,
+    `](/.cf/npc/${fill(unit)}`,
+    `](${fill(unit)}`,
+  ]);
+
+  test.each([
+    ['stripMentionLinksToPlainLabel', stripMentionLinksToPlainLabel],
+    ['remapMentionIds', (text: string) => remapMentionIds(text, {})],
+  ])('%s', (_name, run) => {
+    for (const text of texts) {
+      const start = performance.now();
+      run(text);
+      const ms = performance.now() - start;
+      if (ms > 250) throw new Error(`${ms.toFixed(0)} ms for ${JSON.stringify(text.slice(0, 20))}…`);
+    }
+  });
+
+  test('findReferencingSessions', async () => {
+    const db = openDatabase(makeTempDataDir()).orm;
+    const ts = new Date().toISOString();
+    const [camp] = db.insert(campaigns).values({ name: 'Hostile', createdAt: ts, updatedAt: ts }).returning().all();
+    const rows = texts.map((recap, i) => ({ campaignId: camp.id, number: i + 1, recap, createdAt: ts, updatedAt: ts }));
+    for (const row of rows) db.insert(sessions).values(row).run();
+    const start = performance.now();
+    await new SessionMentionsService(db).findReferencingSessions(camp.id, 'dm', 'npc', 5);
+    expect(performance.now() - start).toBeLessThan(texts.length * 50);
+  });
+});

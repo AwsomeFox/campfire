@@ -22,15 +22,7 @@ import {
 import { CampaignSeriesController, OrganizedPlayController } from './organized-play.controller';
 
 @Module({
-  imports: [
-    AuditModule,
-    NotificationsModule,
-    RoleAccessModule,
-    ProposalRecordsModule,
-    RevisionsModule,
-    EventsModule,
-    EncountersModule,
-  ],
+  imports: [AuditModule, NotificationsModule, RoleAccessModule, ProposalRecordsModule, RevisionsModule, EventsModule, EncountersModule],
   controllers: [
     CampaignSessionsController,
     SessionsController,

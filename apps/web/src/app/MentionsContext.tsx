@@ -4,24 +4,15 @@
  * search box / pickers can offer them. Best-effort: a failed fetch just means
  * no auto-linking (never a page error).
  *
- * `targets` is every entity the caller's role may see — a non-DM's response
- * already excludes a hidden npc/quest/faction/timeline event, an unexplored
- * location, or a story arc/beat entirely. A DM's response additionally marks
- * such a target `hidden: true`. Two different consumers read this with two
- * different rules (issue #2218 review): `Markdown.tsx` uses the full list,
- * `hidden` and all, to resolve/auto-link a mention in content the caller can
- * already see. The `@`-mention PICKER (MarkdownEditor.tsx) must additionally
- * exclude every `hidden` target from what it offers as a selectable
- * suggestion, even for the DM, since a recap is party-visible text — see
- * that component's own filtering of `targets` for the details.
+ * `targets` is every entity the caller's role may see. For a DM, those that
+ * players cannot see are marked `hidden: true`; the `@` picker (MarkdownEditor.tsx)
+ * leaves them out, while Markdown.tsx still resolves links to them.
  *
- * `refresh()`: the initial fetch happens once, when the campaign layout
- * mounts — a DM who creates or renames an entity AFTER that, then opens the
- * `@`-mention picker in the same visit, would otherwise keep offering the
- * stale list until a full reload. The mention picker calls this the moment a
- * `@` trigger starts, so it always offers the current roster without polling.
+ * `refresh()` fetches again; the picker calls it when an `@` is typed, so an
+ * entity created or renamed during this visit is offered without a reload. If
+ * that fails, the list already loaded for this campaign stays.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { MentionTarget } from '@campfire/schema';
 import { api, API } from '../lib/api';
 
@@ -33,35 +24,28 @@ type MentionsValue = {
 
 const MentionsContext = createContext<MentionsValue>({ campaignId: undefined, targets: [], refresh: () => {} });
 
+const NOTHING_LOADED = { campaignId: undefined, targets: [] as MentionTarget[] };
+
 export function MentionsProvider({ campaignId, children }: { campaignId: number | undefined; children: ReactNode }) {
-  const [targets, setTargets] = useState<MentionTarget[]>([]);
-  // Bumped by refresh() to re-run the fetch effect without duplicating its body.
-  const [nonce, setNonce] = useState(0);
-  // Fetches started before the latest one must never win a race and overwrite
-  // its fresher result with stale data.
-  const latestRequestId = useRef(0);
+  const [loaded, setLoaded] = useState<{ campaignId: number | undefined; targets: MentionTarget[] }>(NOTHING_LOADED);
+  const targets = loaded.campaignId === campaignId ? loaded.targets : NOTHING_LOADED.targets;
+  const [refreshCount, setRefreshCount] = useState(0);
 
   useEffect(() => {
-    if (campaignId === undefined) {
-      setTargets([]);
-      return;
-    }
-    const requestId = ++latestRequestId.current;
+    if (campaignId === undefined) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const rows = await api.get<MentionTarget[]>(`${API}/campaigns/${campaignId}/mentions`);
-        if (!cancelled && requestId === latestRequestId.current) setTargets(rows);
-      } catch {
-        if (!cancelled && requestId === latestRequestId.current) setTargets([]);
-      }
-    })();
+    api
+      .get<MentionTarget[]>(`${API}/campaigns/${campaignId}/mentions`)
+      .then((rows) => {
+        if (!cancelled) setLoaded({ campaignId, targets: rows });
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [campaignId, nonce]);
+  }, [campaignId, refreshCount]);
 
-  const refresh = useCallback(() => setNonce((n) => n + 1), []);
+  const refresh = useCallback(() => setRefreshCount((n) => n + 1), []);
   const value = useMemo(() => ({ campaignId, targets, refresh }), [campaignId, targets, refresh]);
   return <MentionsContext.Provider value={value}>{children}</MentionsContext.Provider>;
 }

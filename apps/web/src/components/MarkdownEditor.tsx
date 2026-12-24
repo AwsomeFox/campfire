@@ -1,10 +1,13 @@
-import { useId, useMemo, useState, useRef, useEffect, type ChangeEvent, type CompositionEvent, type KeyboardEvent, forwardRef } from 'react';
+import { useId, useMemo, useState, useRef, useEffect, useLayoutEffect, type ChangeEvent, type KeyboardEvent, forwardRef } from 'react';
 import type { MentionTarget } from '@campfire/schema';
 import { TextArea, Btn, Card } from './ui';
 import { Markdown } from './Markdown';
+import { useAnnounce } from './Announcer';
 import { useMentions } from '../app/MentionsContext';
 import { cfLinkToken } from '../lib/entityLinks';
 import { normalizeMentionName } from '../lib/mentionMatching';
+import { isImeComposing } from '../lib/compositionSafeSubmit';
+import { textareaLine } from '../lib/textareaCaret';
 
 import { applyMarkdownFormat } from './markdownFormatter';
 
@@ -13,44 +16,41 @@ export interface MarkdownEditorProps extends React.TextareaHTMLAttributes<HTMLTe
 }
 
 /**
- * `@`-mention autocomplete (issue #2218). The trigger fires only when `@` is at
- * the very start of the text or preceded by a non-word character — an ordinary
- * email address such as "foo@bar.com" has `@` preceded by a letter, so it never
- * triggers. The query itself may contain spaces (so "@Captain Varos" keeps
- * matching while typed) but never a newline, so a mention never spans
- * paragraphs. Built defensively (try/catch) because `\p{...}` Unicode property
- * escapes are unsupported on some older embedded engines (mirrors the same
- * guard in lib/mentionMatching.ts, issue #627) — those engines fall back to an
- * ASCII-only boundary check rather than crashing the module on load.
+ * `@`-mention autocomplete (issue #2218). `@` starts a mention only at the start of the
+ * text or after a non-word character, so "foo@bar.com" never does. The query may contain
+ * spaces ("@Captain Varos") but not start with one, and never spans lines. The try/catch
+ * is for older embedded engines without `\p{...}` (see lib/mentionMatching.ts, issue #627).
  */
 function buildMentionTriggerRegex(): RegExp {
   try {
-    return new RegExp('(^|[^\\p{L}\\p{M}\\p{N}\\p{Pc}])@([^\\n@]{0,100})$', 'u');
+    return new RegExp('(^|[^\\p{L}\\p{M}\\p{N}\\p{Pc}])@((?!\\s)[^\\n@]{0,100})$', 'u');
   } catch {
-    return /(^|[^A-Za-z0-9_])@([^\n@]{0,100})$/;
+    return /(^|[^A-Za-z0-9_])@((?!\s)[^\n@]{0,100})$/;
   }
 }
 const MENTION_TRIGGER = buildMentionTriggerRegex();
 const MAX_MENTION_SUGGESTIONS = 8;
-/** See the onKeyUp handler's comment — only these keys re-probe the mention trigger. */
-const MENTION_PROBE_KEYUP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+const MAX_MENTION_LIST_HEIGHT = 224;
+const HIDDEN_HINT = 'Hidden from players, so not offered here';
 
-type MentionTrigger = { start: number; query: string };
+/** `@query` as typed: `start` is the index of the `@`, `end` is where the query (and the caret) ends. */
+type MentionTrigger = { start: number; end: number; query: string };
 
-/** Finds an in-progress `@mention` ending at the caret, or null if there isn't one. */
-function detectMentionTrigger(textBeforeCaret: string): MentionTrigger | null {
-  const m = MENTION_TRIGGER.exec(textBeforeCaret);
-  if (!m) return null;
-  const matchStart = textBeforeCaret.length - m[0].length;
-  return { start: matchStart + m[1].length, query: m[2] };
+/** The mention being typed at the caret, or null when there is none or text is selected. */
+function findMention(el: HTMLTextAreaElement): MentionTrigger | null {
+  const end = el.selectionStart;
+  if (end !== el.selectionEnd) return null;
+  const m = MENTION_TRIGGER.exec(el.value.slice(0, end));
+  return m && { start: end - m[2].length - 1, end, query: m[2] };
 }
 
-/**
- * Prefix matches rank above substring matches; both are Unicode-folded (issue
- * #627 helper). `targets` here must already be the picker-eligible subset —
- * see the `hidden`-filtering comment where this is called — this function
- * itself has no visibility rule of its own.
- */
+/** Whether the caret is still exactly where the list was last updated. */
+function caretIsAt(mention: MentionTrigger | null, el: HTMLTextAreaElement): boolean {
+  const now = findMention(el);
+  return now !== null && now.start === mention?.start && now.query === mention.query;
+}
+
+/** Prefix matches rank above substring matches; both are Unicode-folded (issue #627). */
 function filterMentionTargets(targets: readonly MentionTarget[], query: string): MentionTarget[] {
   const needle = normalizeMentionName(query);
   const scored: { target: MentionTarget; rank: number }[] = [];
@@ -70,35 +70,19 @@ function filterMentionTargets(targets: readonly MentionTarget[], query: string):
     .map((s) => s.target);
 }
 
-/**
- * True when the query matches a `hidden`-flagged target's bare name — used to
- * show the picker's "not offered here" line (issue #2218 review item 2).
- * `targets` is the FULL list from context, not yet filtered to the picker's
- * eligible subset; for a non-DM, no target is ever `hidden`, so this is
- * always false (no hint, matching that "a non-DM gets no hint at all").
- */
+/** True when the query matches something only the DM can see (players never receive those targets). */
 function matchesHiddenName(targets: readonly MentionTarget[], query: string): boolean {
   const needle = normalizeMentionName(query);
   if (!needle) return false;
   return targets.some((t) => t.hidden && normalizeMentionName(t.name).includes(needle));
 }
 
-/**
- * Escapes `\`, `[`, `]` in a label before it's inserted as a typed link (issue
- * #2218 review item 3) — an entity name containing those characters would
- * otherwise produce a malformed `[label](href)` token (e.g. a stray `]` ends
- * the label early), corrupting the markdown for every reader, not just this
- * one mention.
- */
+/** Keeps a name that contains `\`, `[` or `]` from breaking the link it is inserted into. */
 function escapeMentionLabel(label: string): string {
   return label.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
 }
 
-/**
- * Two targets with the same name (and type) are indistinguishable in a plain
- * suggestion list (issue #2218 review). Returns the ids that need a
- * disambiguating suffix — only ever more than one entry when a name repeats.
- */
+/** Ids of targets that share their name and type with another one; the list shows these with their id. */
 function duplicateNameIds(candidates: readonly MentionTarget[]): ReadonlySet<number> {
   const seen = new Map<string, number[]>();
   for (const t of candidates) {
@@ -114,7 +98,7 @@ function duplicateNameIds(candidates: readonly MentionTarget[]): ReadonlySet<num
 
 export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProps>(
   function MarkdownEditor(
-    { showToolbar = false, className = '', value = '', onChange, onKeyDown, onKeyUp, onClick, onBlur, ...props },
+    { showToolbar = false, className = '', value = '', onChange, onKeyDown, onBlur, ...props },
     ref,
   ) {
     const [tab, setTab] = useState<'write' | 'preview'>('write');
@@ -122,76 +106,37 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
     const textareaRef = (ref as React.RefObject<HTMLTextAreaElement>) || localRef;
     const { targets: mentionTargets, refresh: refreshMentionTargets } = useMentions();
     const [mention, setMention] = useState<MentionTrigger | null>(null);
-    const [activeMentionIndex, setActiveMentionIndex] = useState(0);
-    const composingRef = useRef(false);
+    // -1: nothing is highlighted, so Enter and Tab keep their normal job. A bare "@" starts there.
+    const [activeMentionIndex, setActiveMentionIndex] = useState(-1);
+    // The `@` whose list was closed with Escape; it stays closed until the caret leaves that mention.
+    const dismissedStart = useRef<number | null>(null);
+    const popupRef = useRef<HTMLDivElement>(null);
     const listboxId = useId();
-    // The PICKER's own candidates exclude every `hidden` target, even for the DM
-    // (issue #2218 review) — `mentionTargets` also feeds Markdown.tsx's rendering,
-    // which needs the full, unfiltered list, so the restriction happens here, at
-    // the one place that decides what is SELECTABLE, not at the data source.
-    const pickerEligibleTargets = useMemo(() => mentionTargets.filter((t) => !t.hidden), [mentionTargets]);
+    const announce = useAnnounce();
+    // A recap is read by everyone, so even a DM is not offered hidden targets. They stay in
+    // `mentionTargets`, which Markdown.tsx also uses to resolve links the DM already sees.
     const mentionCandidates = useMemo(
-      () => (mention ? filterMentionTargets(pickerEligibleTargets, mention.query) : []),
-      [mention, pickerEligibleTargets],
+      () => (mention ? filterMentionTargets(mentionTargets.filter((t) => !t.hidden), mention.query) : []),
+      [mention, mentionTargets],
     );
     const duplicateIds = useMemo(() => duplicateNameIds(mentionCandidates), [mentionCandidates]);
-    // A DM's query that matches only hidden things shows one plain, non-selectable
-    // line instead of the real suggestions (issue #2218 review item 2) — never
-    // true for a non-DM, since no target in their own `mentionTargets` is ever
-    // `hidden` (the server excludes it entirely rather than flagging it).
-    const hiddenHintVisible = mention !== null && mentionCandidates.length === 0 && matchesHiddenName(mentionTargets, mention.query);
-    const mentionOpen = mention !== null && (mentionCandidates.length > 0 || hiddenHintVisible);
-    const activeIndex = Math.min(activeMentionIndex, Math.max(mentionCandidates.length - 1, 0));
-    // Issue #2218 review: the mention list is fetched once per campaign visit, so an
-    // entity created or renamed afterward would stay missing/stale until a reload.
-    // Tracks the trigger's own start index so a refresh fires once per NEW `@`, not
-    // on every keystroke of the query that follows it.
-    const lastRefreshedTriggerStart = useRef<number | null>(null);
+    const listOpen = mentionCandidates.length > 0;
+    const hiddenHintVisible = mention !== null && !listOpen && matchesHiddenName(mentionTargets, mention.query);
+    const activeIndex = Math.min(activeMentionIndex, mentionCandidates.length - 1);
 
-    const updateMentionState = (text: string, caret: number) => {
-      if (composingRef.current) return;
-      const trigger = detectMentionTrigger(text.slice(0, caret));
-      setMention(trigger);
-      setActiveMentionIndex(0);
-      if (trigger && trigger.start !== lastRefreshedTriggerStart.current) {
-        lastRefreshedTriggerStart.current = trigger.start;
-        refreshMentionTargets();
-      } else if (!trigger) {
-        lastRefreshedTriggerStart.current = null;
-      }
-    };
-
-    const handleMentionProbe = () => {
-      const el = textareaRef.current;
-      if (!el) return;
-      updateMentionState(el.value, el.selectionStart ?? el.value.length);
-    };
-
-    /** Replaces the in-progress `@query` with a rename-tolerant typed link (issue #739's `/.cf/<type>/<id>` token). */
+    /** Replaces the typed `@query` with a rename-tolerant link (issue #739's `/.cf/<type>/<id>` address). */
     const commitMention = (target: MentionTarget) => {
       const el = textareaRef.current;
-      if (!el || !mention) return;
-      const text = typeof value === 'string' ? value : String(value);
-      const caret = el.selectionStart ?? text.length;
-      const before = text.slice(0, mention.start);
-      const after = text.slice(caret);
-      const needsSpace = after.length > 0 && !/^\s/.test(after);
-      // Issue #2218 review item 3: escape the label so a name containing `[`/`]`/`\`
-      // can't itself produce a malformed link token.
-      const inserted = `[${escapeMentionLabel(target.name)}](${cfLinkToken(target.type, target.id)})${needsSpace ? ' ' : ''}`;
-      const newValue = before + inserted + after;
-      const newCaret = before.length + inserted.length;
-
-      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
-      nativeInputValueSetter?.call(el, newValue);
-      const event = new Event('input', { bubbles: true });
-      el.dispatchEvent(event);
-
       setMention(null);
-      requestAnimationFrame(() => {
-        el.focus();
-        el.setSelectionRange(newCaret, newCaret);
-      });
+      if (!el || !mention || !caretIsAt(mention, el)) return;
+      const needsSpace = /\S/.test(el.value.charAt(mention.end));
+      const link = `[${escapeMentionLabel(target.name)}](${cfLinkToken(target.type, target.id)})${needsSpace ? ' ' : ''}`;
+      el.focus();
+      el.setSelectionRange(mention.start, mention.end);
+      // execCommand is the only way to insert text that Ctrl+Z can undo.
+      if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, link)) return;
+      el.setRangeText(link, mention.start, mention.end, 'end');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
     };
 
     const applyFormat = (prefix: string, suffix: string) => {
@@ -218,37 +163,26 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
     };
 
     const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (mentionOpen) {
-        // An IME composing a name sends its OWN confirming Enter OR Tab through as a
-        // real keydown (some platforms report key:'Process' instead, but Chromium on
-        // macOS reports the real key with isComposing:true — keyCode 229 is the older
-        // cross-browser signal some engines still set). Either key must confirm the
-        // composition, not commit/navigate the picker (issue #2218 review item 7).
-        const composing = composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229;
-        if (composing && (e.key === 'Enter' || e.key === 'Tab')) return;
-        // The hidden-entities hint line is not selectable — with no real candidates,
-        // every one of these keys does its ordinary thing instead (Tab tabs away,
-        // Enter inserts a newline, arrows do nothing special).
-        if (mentionCandidates.length > 0) {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setActiveMentionIndex((i) => (i + 1) % mentionCandidates.length);
-            return;
-          }
-          if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setActiveMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
-            return;
-          }
-          if (e.key === 'Enter' || e.key === 'Tab') {
-            e.preventDefault();
-            commitMention(mentionCandidates[activeIndex]);
-            return;
-          }
-        }
-        if (e.key === 'Escape') {
-          e.preventDefault();
+      const plainKey = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !isImeComposing(e);
+      if ((listOpen || hiddenHintVisible) && plainKey) {
+        if (!caretIsAt(mention, e.currentTarget)) {
           setMention(null);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          dismissedStart.current = mention?.start ?? null;
+          setMention(null);
+          return;
+        } else if (listOpen && e.key === 'ArrowDown') {
+          e.preventDefault();
+          setActiveMentionIndex((activeIndex + 1) % mentionCandidates.length);
+          return;
+        } else if (listOpen && e.key === 'ArrowUp') {
+          e.preventDefault();
+          setActiveMentionIndex(activeIndex > 0 ? activeIndex - 1 : mentionCandidates.length - 1);
+          return;
+        } else if (activeIndex >= 0 && (e.key === 'Enter' || e.key === 'Tab')) {
+          e.preventDefault();
+          commitMention(mentionCandidates[activeIndex]);
           return;
         }
       }
@@ -269,29 +203,62 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
 
     const handleChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
       if (onChange) onChange(e);
-      if (!composingRef.current) updateMentionState(e.target.value, e.target.selectionStart ?? e.target.value.length);
+      const found = findMention(e.target);
+      if (found?.start !== dismissedStart.current) dismissedStart.current = null;
+      const next = dismissedStart.current === null ? found : null;
+      setMention(next);
+      setActiveMentionIndex(next?.query ? 0 : -1);
+      // Once per new "@", so something created or renamed during this visit is offered too.
+      if (next && next.start !== mention?.start) refreshMentionTargets();
     };
 
-    const handleCompositionStart = () => {
-      composingRef.current = true;
-    };
+    // Follow the caret however it is moved. React's own onSelect misses moves made without a key
+    // or a click, because Chromium now sends `selectionchange` to the textarea itself.
+    useLayoutEffect(() => {
+      const followCaret = () => {
+        const el = textareaRef.current;
+        if (!el) return;
+        if (mention && !caretIsAt(mention, el)) setMention(null);
+        if (dismissedStart.current !== null && findMention(el)?.start !== dismissedStart.current) dismissedStart.current = null;
+      };
+      document.addEventListener('selectionchange', followCaret);
+      return () => document.removeEventListener('selectionchange', followCaret);
+    }, [mention, textareaRef]);
 
-    const handleCompositionEnd = (e: CompositionEvent<HTMLTextAreaElement>) => {
-      composingRef.current = false;
-      const el = e.target as HTMLTextAreaElement;
-      updateMentionState(el.value, el.selectionStart ?? el.value.length);
-    };
-
-    // Issue #2218 review: ArrowDown/ArrowUp moved the highlight past the visible
-    // part of the list without scrolling it into view. `instant` behavior keeps
-    // fast repeated presses from queuing a pile of smooth-scroll animations.
     useEffect(() => {
-      if (!mentionOpen || mentionCandidates.length === 0) return;
-      const option = document.getElementById(`${listboxId}-${activeIndex}`);
-      if (option && typeof option.scrollIntoView === 'function') {
-        option.scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior });
-      }
-    }, [mentionOpen, mentionCandidates.length, activeIndex, listboxId]);
+      if (hiddenHintVisible) announce(HIDDEN_HINT);
+    }, [hiddenHintVisible, announce]);
+
+    // Put the popup right under the line being typed, or above it when there is more room there.
+    // It stays inside the visible screen, between the phone's top bar and bottom menu.
+    useLayoutEffect(() => {
+      const el = textareaRef.current;
+      const popup = popupRef.current;
+      if (!el || !popup || !mention) return;
+      const gap = 4;
+      const viewport = window.visualViewport;
+      const viewTop = viewport?.offsetTop ?? 0;
+      const topBar = document.querySelector('header.cf-print-chrome')?.getBoundingClientRect();
+      const bottomMenu = document.querySelector('.cf-tabbar')?.getBoundingClientRect();
+      const top = Math.max(viewTop, topBar?.bottom ?? 0) + gap;
+      const bottom = Math.min(viewTop + (viewport?.height ?? window.innerHeight), bottomMenu?.height ? bottomMenu.top : Infinity) - gap;
+
+      const boxTop = el.getBoundingClientRect().top;
+      const line = textareaLine(el, mention.end);
+      const above = Math.min(boxTop + line.top - gap, bottom);
+      const below = Math.max(boxTop + line.bottom + gap, top);
+      popup.style.maxHeight = `${MAX_MENTION_LIST_HEIGHT}px`;
+      const showBelow = bottom - below >= popup.offsetHeight || bottom - below >= above - top;
+      const room = showBelow ? bottom - below : above - top;
+      popup.style.maxHeight = `${Math.max(0, Math.min(MAX_MENTION_LIST_HEIGHT, room))}px`;
+      popup.style.top = `${el.offsetTop + (showBelow ? below : above) - boxTop}px`;
+      popup.style.transform = showBelow ? '' : 'translateY(-100%)';
+    }, [mention, mentionCandidates, hiddenHintVisible, textareaRef]);
+
+    useEffect(() => {
+      if (activeIndex < 0) return;
+      document.getElementById(`${listboxId}-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+    }, [activeIndex, listboxId]);
 
     return (
       <div className={`cf-markdown-editor flex flex-col space-y-2 ${className}`}>
@@ -334,94 +301,67 @@ export const MarkdownEditor = forwardRef<HTMLTextAreaElement, MarkdownEditorProp
         </div>
 
         <div className="relative min-w-0">
-          {/*
-            Issue #2218 review: ARIA's combobox role is not allowed on a <textarea>
-            (axe's aria-allowed-role finding) — the wrapper, not the textarea itself,
-            carries role="combobox" + aria-expanded + aria-haspopup, the standard
-            "textbox with a popup listbox" pattern. The textarea keeps only the
-            relationship/state attributes (aria-autocomplete, aria-controls,
-            aria-activedescendant), which ARE allowed on it directly.
-          */}
+          {/* A <textarea> may not have the combobox role itself, so the wrapper has it while the list is open. */}
           <div
             style={{ display: tab === 'write' ? 'block' : 'none' }}
-            {...(mentionOpen ? { role: 'combobox', 'aria-expanded': true, 'aria-haspopup': 'listbox' as const, 'aria-owns': listboxId } : {})}
+            {...(listOpen
+              ? {
+                  role: 'combobox',
+                  'aria-label': 'Mention an entity',
+                  'aria-expanded': true,
+                  'aria-controls': listboxId,
+                }
+              : {})}
           >
             <TextArea
               ref={textareaRef}
               value={value}
               onChange={handleChange}
               onKeyDown={handleKeyDown}
-              onKeyUp={(e) => {
-                // Issue #2218 review: probing on EVERY keyup re-detected the trigger from
-                // scratch and reset the active index to 0, undoing ArrowUp/ArrowDown's own
-                // keydown handling, and reopened the popup right after Escape closed it
-                // (preventDefault on keydown doesn't suppress the keyup that still follows).
-                // Only the caret-only movement keys — which fire no onChange and so need
-                // their own re-detection — probe here; mention-nav keys are handled
-                // entirely in handleKeyDown and must not be re-evaluated on keyup.
-                if (MENTION_PROBE_KEYUP_KEYS.has(e.key)) handleMentionProbe();
-                if (onKeyUp) onKeyUp(e);
-              }}
-              onClick={(e) => {
-                handleMentionProbe();
-                if (onClick) onClick(e);
-              }}
-              onCompositionStart={handleCompositionStart}
-              onCompositionEnd={handleCompositionEnd}
               onBlur={(e) => {
                 setMention(null);
                 if (onBlur) onBlur(e);
               }}
               className="w-full"
-              {...(mentionOpen
+              {...(listOpen
                 ? {
                     'aria-controls': listboxId,
                     'aria-autocomplete': 'list' as const,
-                    'aria-activedescendant': mentionCandidates.length > 0 ? `${listboxId}-${activeIndex}` : undefined,
+                    'aria-activedescendant': activeIndex >= 0 ? `${listboxId}-${activeIndex}` : undefined,
                   }
                 : {})}
               {...props}
             />
-            {mentionOpen && (
-              <ul
+            {(listOpen || hiddenHintVisible) && (
+              <div
+                ref={popupRef}
                 id={listboxId}
-                role="listbox"
-                aria-label="Mention suggestions"
-                className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-md border border-[var(--color-neutral-700)] bg-[var(--color-neutral-800)] shadow-lg"
+                {...(listOpen ? { role: 'listbox', 'aria-label': 'Mention suggestions' } : {})}
+                className="absolute left-0 right-0 z-20 overflow-auto rounded-md border border-[var(--color-neutral-700)] bg-[var(--color-neutral-800)] shadow-lg"
               >
                 {mentionCandidates.map((t, i) => (
-                  <li
+                  <div
                     key={`${t.type}:${t.id}`}
                     id={`${listboxId}-${i}`}
                     role="option"
                     aria-selected={i === activeIndex}
-                    className={`cf-target-44 px-3 py-2 text-sm cursor-pointer flex items-center justify-between gap-2 ${
+                    className={`cf-target-44 px-3 py-2 text-sm cursor-pointer flex items-center justify-between gap-2 hover:bg-[var(--color-neutral-700)] hover:text-white ${
                       i === activeIndex ? 'bg-[var(--color-neutral-700)] text-white' : 'text-slate-300'
                     }`}
                     onMouseDown={(e) => {
                       e.preventDefault();
                       commitMention(t);
                     }}
-                    onMouseEnter={() => setActiveMentionIndex(i)}
                   >
                     <span className="truncate">
                       {t.name}
-                      {/* Issue #2218 review: two targets sharing a name are otherwise
-                          indistinguishable in this list — the id tells them apart. */}
-                      {duplicateIds.has(t.id) && <span className="text-[var(--color-neutral-400)]"> #{t.id}</span>}
+                      {duplicateIds.has(t.id) && ` #${t.id}`}
                     </span>
-                    <span className="text-xs text-[var(--color-neutral-300)] uppercase shrink-0">{t.type}</span>
-                  </li>
+                    <span className="text-xs uppercase shrink-0">{t.type}</span>
+                  </div>
                 ))}
-                {hiddenHintVisible && (
-                  <li
-                    aria-disabled="true"
-                    className="px-3 py-2 text-sm text-[var(--color-neutral-400)] italic cursor-default select-none"
-                  >
-                    Hidden from players, so not offered here
-                  </li>
-                )}
-              </ul>
+                {hiddenHintVisible && <p className="m-0 px-3 py-2 text-sm text-slate-300 italic">{HIDDEN_HINT}</p>}
+              </div>
             )}
           </div>
           {tab === 'preview' && (

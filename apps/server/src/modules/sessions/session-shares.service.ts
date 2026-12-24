@@ -18,7 +18,6 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
-import { stripMentionLinksToPlainLabel } from './session-mentions.service';
 
 const UNIFORM_NOT_FOUND = 'Share link not found or revoked';
 const DUMMY_SHARE_TOKEN = `cf_share_${'0'.repeat(48)}`;
@@ -311,7 +310,6 @@ export class SessionSharesService {
     const [row] = await this.db
       .select({
         shareId: sessionShares.id,
-        campaignId: sessionShares.campaignId,
         campaignName: campaigns.name,
         sessionNumber: sessions.number,
         title: sessions.title,
@@ -343,11 +341,7 @@ export class SessionSharesService {
       })
       .where(eq(sessionShares.id, row.shareId));
 
-    const { shareId: _shareId, campaignId: _campaignId, ...recap } = row;
-    // Issue #2218 review item 6: an anonymous reader can't follow an in-app
-    // `/.cf/...` link anyway, so show plain words instead of a dead link — the
-    // recap text itself (the label, the real content) is shown exactly as
-    // written, same as every other surface.
-    return { ...recap, recap: stripMentionLinksToPlainLabel(recap.recap) };
+    const { shareId: _shareId, ...recap } = row;
+    return recap;
   }
 }

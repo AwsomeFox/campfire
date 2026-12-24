@@ -11,7 +11,6 @@ import { NpcsService } from '../../src/modules/npcs/npcs.service';
 import { LocationsService } from '../../src/modules/locations/locations.service';
 import { CharactersService } from '../../src/modules/characters/characters.service';
 import { SessionsService } from '../../src/modules/sessions/sessions.service';
-import { SessionMentionsService } from '../../src/modules/sessions/session-mentions.service';
 import { SchedulingService } from '../../src/modules/sessions/scheduling.service';
 import { EncountersService } from '../../src/modules/encounters/encounters.service';
 import { InventoryService } from '../../src/modules/inventory/inventory.service';
@@ -67,11 +66,6 @@ describe('CampaignsService unit coverage tests', () => {
       listForCampaign: jest.fn().mockResolvedValue([]),
       recomputeSessionStatsInTx: jest.fn(),
     } as unknown as SessionsService;
-    // Real instance, not a double — clone()/importCampaign() call
-    // `remapOrDropMentionLinks` (pure/sync, no DB) directly inside their
-    // transaction to rewrite a cloned/imported session's @-mention tokens
-    // through the fresh id maps (issue #2218 review item 5).
-    const dummySessionMentions = new SessionMentionsService(db);
     const dummyScheduling = {
       nextSession: jest.fn().mockResolvedValue(null),
       currentAndNextForCampaign: jest.fn().mockResolvedValue({ current: null, next: null }),
@@ -166,7 +160,6 @@ describe('CampaignsService unit coverage tests', () => {
       dummyAiDm,
       dummyNotifications,
       dummyGovernance as unknown as CampaignGovernanceService,
-      dummySessionMentions,
     );
   });
 

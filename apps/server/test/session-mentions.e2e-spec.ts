@@ -1,21 +1,7 @@
 /**
- * e2e coverage for issue #2218's two surfaces, through the real REST
- * controllers end to end:
- *
- *  1. "Referenced in sessions" backlinks — GET /npcs/:id, /factions/:id,
- *     /locations/:id, /quests/:id, /characters/:id carry `referencedInSessions`,
- *     matched by href (type+id) only, filtered by what the viewer may see.
- *  2. Secrecy design (second-round redesign): a session recap is party-visible
- *     text, stored and returned EXACTLY as written — same as every other
- *     markdown field, same as main. There is no server-side name redaction to
- *     test here; the secrecy work is upstream, in the `@`-mention picker
- *     itself (search.e2e-spec.ts's "mentions" tests), which never offers a
- *     hidden entity as a candidate in the first place. What this file covers
- *     instead: the recap really does round-trip unchanged (create, update,
- *     proposal round trip, revision restore); typed links become plain labels
- *     before truncation on a plain-text surface (list excerpt, notification,
- *     public share page); and clone/import never let a stale mention id
- *     silently resolve to an unrelated entity on a different server.
+ * Issue #2218 through the real REST controllers: "Referenced in sessions" backlinks
+ * filtered by role; recaps that round-trip unchanged; plain labels in excerpts and
+ * notifications; and clone/import, where a mention must never end up on an unrelated entity.
  */
 import request from 'supertest';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
@@ -199,7 +185,7 @@ describe('session recap: stored and returned exactly as written (issue #2218 rev
     expect(after.body.recap).toBe(recap);
   });
 
-  it('the session list excerpt and a recap_posted notification show the plain label, never raw [label](/.cf/...) markup (issue #2218 review item 6)', async () => {
+  it('the session list excerpt and a recap_posted notification show the plain label, never raw [label](/.cf/...) markup', async () => {
     const server = ctx.app.getHttpServer();
     const recap = recapText();
     const created = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 4, title: 'Excerpted', recap });
@@ -210,10 +196,55 @@ describe('session recap: stored and returned exactly as written (issue #2218 rev
     expect(row.recapExcerpt).not.toContain('/.cf/');
     expect(row.recapExcerpt).not.toContain('[Captain Varos]');
   });
+
+  it('a recap that opens with many mentions has an excerpt of plain names, with no cut-off link (list and page)', async () => {
+    const server = ctx.app.getHttpServer();
+    const recap = Array.from({ length: 40 }, () => `[Captain Varos](/.cf/npc/${npcId})`).join(', ');
+    const created = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 5, title: 'Roll call', recap });
+    const expected = `${Array.from({ length: 40 }, () => 'Captain Varos').join(', ').slice(0, 199)}…`;
+
+    for (const query of ['', '?limit=50']) {
+      const list = await request(server).get(`/api/v1/campaigns/${campaignId}/sessions${query}`).set(dm);
+      const items = Array.isArray(list.body) ? list.body : list.body.items;
+      expect(items.find((s: { id: number }) => s.id === created.body.id).recapExcerpt).toBe(expected);
+    }
+  });
+
+  it('the public share page gets the recap exactly as written, like every other reader', async () => {
+    const server = ctx.app.getHttpServer();
+    const recap = `${recapText()} \`[x](/.cf/npc/1)\` \\[y](/.cf/npc/1)`;
+    const created = await request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 6, title: 'Shared', recap });
+    const share = await request(server).post(`/api/v1/sessions/${created.body.id}/shares`).set(dm).send({ label: 'Link', expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    expect(share.status).toBe(201);
+    const shared = await request(server).get(`/api/v1/shared/recaps/${share.body.token}`);
+    expect(shared.body.recap).toBe(recap);
+  });
+
+  it('a 99,000 character recap of escaped brackets does not hold up posting, sharing or importing', async () => {
+    const server = ctx.app.getHttpServer();
+    const recap = `${'\\['.repeat(49_500)}](/.cf/`;
+    const timed = async (name: string, run: () => request.Test) => {
+      const start = performance.now();
+      const res = await run();
+      const ms = performance.now() - start;
+      expect(res.status).toBeLessThan(300);
+      if (ms > 1000) throw new Error(`${name} took ${ms.toFixed(0)} ms`);
+      return res;
+    };
+    const created = await timed('post', () =>
+      request(server).post(`/api/v1/campaigns/${campaignId}/sessions`).set(dm).send({ number: 7, title: 'Hostile', recap }));
+    const share = await request(server).post(`/api/v1/sessions/${created.body.id}/shares`).set(dm).send({ label: 'Link', expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    await timed('share', () => request(server).get(`/api/v1/shared/recaps/${share.body.token}`));
+    await timed('import', () =>
+      request(server).post('/api/v1/campaigns/import').set(dm).send({
+        campaign: { name: 'Hostile import' },
+        sessions: [{ id: 1, number: 1, title: '', recap: recap.repeat(2) }],
+      }));
+  });
 });
 
-describe('clone/import: a dangling @-mention id is never left to silently resolve to an unrelated entity (issue #2218 review item 5)', () => {
-  it('on clone/same-server import, an id with no map entry drops the link and keeps the label as plain words', async () => {
+describe('clone/import: a mention never ends up on an unrelated entity', () => {
+  it('on clone, a mention of an entity that was not copied gets id 0', async () => {
     const ctx = await createTestApp();
     try {
       const server = ctx.app.getHttpServer();
@@ -234,14 +265,13 @@ describe('clone/import: a dangling @-mention id is never left to silently resolv
       const cloneSessions = await request(server).get(`/api/v1/campaigns/${cloned.body.id}/sessions`).set(dm);
       const cloneSession = cloneSessions.body[0];
       const cloneRecap = await request(server).get(`/api/v1/sessions/${cloneSession.id}`).set(dm);
-      expect(cloneRecap.body.recap).toBe('Gone Ghost betrayed the party.');
-      expect(cloneRecap.body.recap).not.toContain('/.cf/');
+      expect(cloneRecap.body.recap).toBe('[Gone Ghost](/.cf/npc/0) betrayed the party.');
     } finally {
       await closeTestApp(ctx);
     }
   });
 
-  it('a cloned session revision SNAPSHOT also has its mention ids remapped, so restoring it in the clone does not retarget or dangle (issue #2218 review item 5)', async () => {
+  it('a cloned session revision SNAPSHOT also has its mention ids remapped, so restoring it in the clone does not retarget or dangle', async () => {
     const ctx = await createTestApp();
     try {
       const server = ctx.app.getHttpServer();
@@ -279,6 +309,14 @@ describe('clone/import: a dangling @-mention id is never left to silently resolv
     }
   });
 
+  // The picker's own form, then forms written by hand, code, and escaped brackets.
+  const recapWith = (ghost: number, alice: number, bruno: number) =>
+    [
+      `[Gone Ghost](/.cf/npc/${ghost}) betrayed [Alice](/.cf/npc/${alice}) for [Bruno](/.cf/npc/${bruno}).`,
+      `[Ghost](/.cf/npc/${ghost} "the late") and [Alice [the Red]](/.cf/npc/${alice}) and [Bruno](</.cf/npc/${bruno}>)`,
+      `\`[Ghost](/.cf/npc/${ghost})\` \\[Ghost](/.cf/npc/${ghost}) ![Alice](/.cf/npc/${alice})`,
+    ].join('\n\n');
+
   it('on import to a FRESH server, a dangling mention id never collides with a real, unrelated entity that happens to get the same fresh id', async () => {
     const source = await createTestApp();
     const dest = await createTestApp();
@@ -299,7 +337,7 @@ describe('clone/import: a dangling @-mention id is never left to silently resolv
         .send({
           number: 1,
           title: 'The Betrayal',
-          recap: `[Gone Ghost](/.cf/npc/${ghost.body.id}) betrayed [Alice](/.cf/npc/${alice.body.id}) for [Bruno](/.cf/npc/${bruno.body.id}).`,
+          recap: recapWith(ghost.body.id, alice.body.id, bruno.body.id),
         });
       await request(srcServer).delete(`/api/v1/npcs/${ghost.body.id}`).set(dm);
 
@@ -321,13 +359,9 @@ describe('clone/import: a dangling @-mention id is never left to silently resolv
       const importedSessions = await request(destServer).get(`/api/v1/campaigns/${imported.body.id}/sessions`).set(dm);
       const importedSession = importedSessions.body[0];
       const recap = await request(destServer).get(`/api/v1/sessions/${importedSession.id}`).set(dm);
-      // The dangling Gone Ghost mention drops to plain words — it does NOT become a
-      // link to id 1, which would silently point at Alice. Alice's and Bruno's OWN
-      // mentions, which DO exist in the import, are correctly remapped to their new
-      // ids (Alice's new link points at her real new id, 1 — not a collision, since
-      // it is a fresh, correct remap, not Gone Ghost's leftover one).
-      expect(recap.body.recap).toBe(`Gone Ghost betrayed [Alice](/.cf/npc/${aliceNew.id}) for [Bruno](/.cf/npc/${brunoNew.id}).`);
-      expect(recap.body.recap).not.toMatch(/\[Gone Ghost\]/);
+      // Only ids change: Alice and Bruno get their new ones, Gone Ghost gets 0 rather
+      // than keeping 1, which is Alice here.
+      expect(recap.body.recap).toBe(recapWith(0, aliceNew.id, brunoNew.id));
     } finally {
       await closeTestApp(source);
       await closeTestApp(dest);
