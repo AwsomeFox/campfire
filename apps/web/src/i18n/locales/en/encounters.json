@@ -330,6 +330,21 @@
       "rollInitiative": "Roll initiative",
       "rollRemaining": "Roll remaining ({{count}})",
       "start": "Start",
+      "runningHidden": "Running, hidden from players",
+      "showToPlayers": "Show to players",
+      "shownToPlayers": "Players can see this fight now.",
+      "startedInView": "Players can see this fight. Another DM showed it just before it started.",
+      "startShownDialog": {
+        "title": "Players can see this fight now",
+        "body": "Another DM has shown it to them, so it will start in their view."
+      },
+      "startHiddenDialog": {
+        "title": "Players can't see this fight",
+        "body": "It is hidden from players. Show it to them when it starts, or keep it hidden and show it later from the top of this page.",
+        "cancel": "Cancel",
+        "keepHidden": "Start, keep it hidden",
+        "show": "Start and show to players"
+      },
       "nextTurn": "Next turn →",
       "end": "End",
       "reopen": "Reopen",
@@ -562,6 +577,7 @@
       "receivedAnnounce": "You received {{name}}!"
     },
     "vtt": {
+      "promptBelow": "Something is waiting below",
       "panelLabel": "Encounter panel",
       "showPanel": "Show encounter panel",
       "hidePanel": "Hide encounter panel",
