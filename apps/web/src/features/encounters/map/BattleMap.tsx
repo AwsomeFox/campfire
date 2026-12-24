@@ -804,6 +804,8 @@ export const BattleMap = memo(function BattleMap({
   // an interruption and must roll the gesture back without persisting it.
   const successfulPointerUpRef = useRef<number | null>(null);
   const targetGestureRef = useRef<{ tokenId: number; moved: boolean } | null>(null);
+  /** Set while a press on a token is moving the focus to it. */
+  const focusFromPointerRef = useRef(false);
   const { w: surfaceW, h: surfaceH } = useElementSize(surfaceRef);
 
   const clearGesturePreview = useCallback((kind: ActiveMapGesture['kind']) => {
@@ -1467,7 +1469,9 @@ export const BattleMap = memo(function BattleMap({
   function onTokenPointerDown(e: ReactPointerEvent<HTMLDivElement>, c: Combatant) {
     if (!e.isPrimary || activeGestureRef.current || tool !== 'move' || viewportPan || !mapImageUrl || !canMoveToken(c)) return;
     // On a phone the page scrolls too. Focus must not move it, and the map, under the finger.
+    focusFromPointerRef.current = true;
     e.currentTarget.focus({ preventScroll: true });
+    focusFromPointerRef.current = false;
     setSelectedTokenId(c.id);
     // Modifier toggles exactly once on pointer-down. A plain drag of a selected
     // member retains the existing group; a plain press of another token selects it.
@@ -3589,7 +3593,9 @@ export const BattleMap = memo(function BattleMap({
                       onFocus={(e) => {
                         if (movable) setSelectedTokenId(c.id);
                         // For the keyboard only: under a finger the token is on screen already.
-                        if (e.currentTarget.matches(':focus-visible')) {
+                        // `:focus-visible` alone is not enough. It stays true for a scripted focus
+                        // that moves on from the fight title, which is focused when the page opens.
+                        if (!focusFromPointerRef.current && e.currentTarget.matches(':focus-visible')) {
                           e.currentTarget.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
                         }
                       }}

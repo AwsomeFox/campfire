@@ -4091,7 +4091,7 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
     top: 0;
     z-index: 15;
   }
-  /* The pause button (issue #2249) has to stay at hand. Below 768px the app's top bar has it;
+  /* The pause button has to stay at hand. Below 768px the app's top bar has it;
      from there up it is in this header, which scrolls away. */
   @media (min-width: 768px) {
     .cf-vtt:has(.cf-pause-table) :is(.cf-vtt-header-info, .cf-vtt-actions) { padding-inline-end: 200px; }

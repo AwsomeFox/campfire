@@ -77,7 +77,7 @@ async function withCampaign(
 
 async function openPhone(
   browser: Browser,
-  who: 'dm' | 'player',
+  who: 'dm' | 'player' | 'viewer',
   size: { width: number; height: number },
   run: (page: Page) => Promise<void>,
   language?: 'ar',
@@ -366,6 +366,7 @@ test.describe('the page stays still under a person', () => {
         const touch = await finger(page);
         await touch.down(await gripOf(token));
         await expect(token).toBeFocused();
+        await page.waitForTimeout(800); // longer than a smooth scroll
         expect(await pageScroll(page)).toBe(before);
         await touch.up();
       });
@@ -397,29 +398,32 @@ test.describe('the page stays still under a person', () => {
   });
 
   test('from 768px wide the pause button stays at hand', async ({ browser }) => {
-    await withCampaign(async ({ campaignId, prepare, start }) => {
+    test.setTimeout(90_000);
+    await withCampaign(async ({ dm, campaignId, prepare, start }) => {
+      const viewer = await request.newContext({ baseURL: seed().baseURL, storageState: stateFor('viewer') });
+      const { user } = await json<{ user: { id: number } }>(viewer.get('/api/v1/me'), 'viewer');
+      await viewer.dispose();
+      await json(dm.post(`/api/v1/campaigns/${campaignId}/members`, { data: { userId: user.id, role: 'viewer' } }), 'member');
       const fight = await prepare({ map: true });
       await start(fight);
-      for (const who of ['dm', 'player'] as const) {
-        for (const size of [PHONES[2], { width: 768, height: 1024 }]) {
+      for (const who of ['dm', 'player', 'viewer'] as const) {
+        for (const size of [PHONES[2], { width: 768, height: 1024 }, { width: 899, height: 700 }]) {
           await openPhone(browser, who, size, async (page) => {
             await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
             await expect(page.locator('.cf-vtt-tab').first()).toBeVisible();
-            const pause = page.locator('.cf-vtt .cf-pause-table');
-            // The button itself comes with issue #2249. Until then, one of its size stands in.
-            if ((await pause.count()) === 0) {
-              await page.locator('.cf-vtt-header-info').evaluate((el) => {
-                const button = document.createElement('button');
-                button.className = 'cf-pause-table';
-                button.textContent = 'Pause the table';
-                button.style.cssText = 'width: 150px; height: 36px';
-                el.append(button);
+            const pause = page.locator('.cf-vtt').getByRole('button', { name: 'Pause the table' });
+            const question = page.getByTestId('safety-confirm');
+            for (const part of [0, 0.5, 1]) {
+              await test.step(`${who}, ${size.width}x${size.height}, scrolled ${part}`, async () => {
+                await page.locator('.cf-vtt').evaluate((el, to) => el.scrollTo(0, to * el.scrollHeight), part);
+                if (part > 0) expect(await pageScroll(page)).toBeGreaterThan(0);
+                await expect(pause).toBeInViewport({ ratio: 1 });
+                const box = (await pause.boundingBox())!;
+                await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+                await expect(question).toBeVisible();
+                await question.getByRole('button', { name: 'Cancel' }).click();
+                await expect(question).toHaveCount(0);
               });
-            }
-            for (const end of [0, 1e6]) {
-              await page.locator('.cf-vtt').evaluate((el, to) => el.scrollTo(0, to), end);
-              await expect(pause).toBeInViewport({ ratio: 1 });
-              await pause.click({ trial: true });
             }
             expect(await unreachableControls(page.locator('.cf-vtt'))).toEqual([]);
           });
