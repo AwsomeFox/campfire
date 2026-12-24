@@ -23,6 +23,11 @@ export interface RequestUser {
    * when no explicit `attribution` argument is passed.
    */
   proposalAttribution?: { proposer: string; proposerUserId?: string; proposerToken?: string | null };
+  /**
+   * Set ONLY on the AI-DM driver seat while a DM approves its changes: its rolls then go to the DMs
+   * alone, so the dice log does not tell players a result nobody has approved yet.
+   */
+  dmOnlyRolls?: boolean;
 }
 
 /**

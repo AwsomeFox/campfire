@@ -62,7 +62,7 @@ export type { CustomMechanicsProfile, OsrMechanicsProfile };
 import type { RestModel, RestOptionDef } from './rest';
 export { type RestOptionDef, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_STARFINDER_REST_OPTIONS, restOptionsForAdapter } from './rest';
 import { CharacterAction } from './character-action';
-import { CombatantStatblock, CombatantStatblockPatch } from './combatant-statblock';
+import { CombatantStatblock, CombatantStatblockPatch, hasOnlyDefaultAbilityScores } from './combatant-statblock';
 import { EquippedActionSource, type WeaponDamageModifierInput } from './equipped-item-action';
 import { NarrationLanguage } from './narration-language';
 import { normalizeProficiencyRank, PROFICIENCY_RANKS, type ProficiencyRank } from './proficiency';
@@ -5146,6 +5146,11 @@ export interface RuleSystemAdapter {
    */
   readonly hasNeutralD20Checks?: boolean;
   /**
+   * OPTIONAL — true when statblocks print a save as the number to roll ("DEX 14" means 14 or
+   * more), not as a bonus. Default false.
+   */
+  readonly hasTargetNumberSaves?: boolean;
+  /**
    * OPTIONAL — the ability/attribute this system's initiative derives from ('DEX', 'AGILITY'),
    * for adapters that use the neutral roll catalog.
    *
@@ -6577,7 +6582,7 @@ function creatureCheckModifierMap(value: unknown): Record<string, number> {
   return out;
 }
 
-function creatureSaveModifierMap(data: Record<string, unknown>): Record<string, number> {
+function printedCreatureSaves(data: Record<string, unknown>): Record<string, number> {
   const saves: Record<string, number> = {};
   const canonicalKeys = new Set<string>();
   for (const [key, modifier] of Object.entries(creatureCheckModifierMap(data.saves ?? data.savingThrows ?? data.saving_throws))) {
@@ -6610,6 +6615,91 @@ function creatureAbilityLabel(key: string): string {
     intelligence: 'INT', int: 'INT', wisdom: 'WIS', wis: 'WIS', charisma: 'CHA', cha: 'CHA',
   };
   return aliases[normalized] ?? key.trim().toUpperCase();
+}
+
+/** The d20 systems with three saves print them by name; each one belongs to an ability. */
+const SAVE_NAME_ABILITIES: Record<string, string> = {
+  FORTITUDE: 'CON', FORT: 'CON', FOR: 'CON', REFLEX: 'DEX', REF: 'DEX', WILL: 'WIS', WIL: 'WIS',
+};
+
+function creatureAbilityKeys(adapter: RuleSystemAdapter): Set<string> {
+  return new Set((adapter.characterSheet?.abilityFields ?? []).map((field) => field.key.toUpperCase()));
+}
+
+/** The ability a save belongs to; a name this system has no ability for comes back unchanged. */
+function creatureSaveAbility(known: ReadonlySet<string>, name: string): string {
+  const label = creatureAbilityLabel(name);
+  return known.has(label) ? label : (SAVE_NAME_ABILITIES[label] ?? label);
+}
+
+/** The creature's own ability scores, unless they are only filled-in 10s and its entry has real ones. */
+function ownCreatureAbilityScores(creature: CreatureCheckCatalogInput, mapped: MonsterStatblockData): Record<string, number> | undefined {
+  const own = creature.abilityScores;
+  if (!own || !hasOnlyDefaultAbilityScores(own)) return own;
+  return Object.keys(creatureCheckModifierMap(mapped.abilityScores)).length > 0 ? undefined : own;
+}
+
+function statedAbilityModifier(
+  adapter: RuleSystemAdapter,
+  scores: Record<string, unknown> | undefined,
+  representation: AbilityRepresentation | undefined,
+  ability: string,
+): number | null {
+  for (const [key, value] of Object.entries(creatureCheckModifierMap(scores))) {
+    if (creatureAbilityLabel(key) === ability) return resolveAbilityModifier(adapter, value, representation);
+  }
+  return null;
+}
+
+/**
+ * The save bonuses a creature's entry prints. When the creature's own ability differs from the
+ * entry's, the bonus moves by the difference between the two modifiers, so proficiency stays in it.
+ * Empty in the systems that print target numbers, which are not bonuses.
+ */
+function creatureSaveModifierMap(
+  adapter: RuleSystemAdapter,
+  creature: CreatureCheckCatalogInput,
+  mapped: MonsterStatblockData,
+): Record<string, number> {
+  if (adapter.hasTargetNumberSaves) return {};
+  const known = creatureAbilityKeys(adapter);
+  const own = ownCreatureAbilityScores(creature, mapped);
+  return Object.fromEntries(
+    Object.entries(printedCreatureSaves(creature.data)).map(([key, printed]) => {
+      const ability = creatureSaveAbility(known, key);
+      const now = known.has(ability) ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, ability) : null;
+      const original = statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, ability);
+      return [key, now === null || original === null ? printed : printed + now - original];
+    }),
+  );
+}
+
+/**
+ * What a creature adds when an action makes it roll a save or an ability check. A save bonus
+ * printed in its statblock counts before the bare ability modifier; a check uses only the ability.
+ * An ability the statblock does not state adds 0.
+ */
+export function creatureSaveModifier(
+  adapter: RuleSystemAdapter,
+  creature: CreatureCheckCatalogInput,
+  ability: string,
+  mode: 'save' | 'check',
+): number {
+  const known = creatureAbilityKeys(adapter);
+  const wanted = creatureSaveAbility(known, ability);
+  const mapped = adapter.mapStatblock(creature.data);
+  // Only this system's abilities: a printed save under any other name says nothing about its bonus.
+  if (mode === 'save' && known.has(wanted)) {
+    for (const [key, modifier] of Object.entries(creatureSaveModifierMap(adapter, creature, mapped))) {
+      if (creatureSaveAbility(known, key) === wanted) return modifier;
+    }
+  }
+  // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
+  const own = known.has(wanted) ? ownCreatureAbilityScores(creature, mapped) : undefined;
+  const modifier = own
+    ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted)
+    : statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted);
+  return modifier ?? 0;
 }
 
 function creatureCheckLabel(key: string): string {
@@ -6675,7 +6765,8 @@ export function creatureCheckCatalogForAdapter(
 
   const mapped = adapter.mapStatblock(creature.data);
   const supportsDegrees = typeof adapter.degreeOfSuccess === 'function';
-  const abilityRepresentation = creature.abilityRepresentation ?? mapped.abilityRepresentation;
+  const own = ownCreatureAbilityScores(creature, mapped);
+  const abilityRepresentation = (own === creature.abilityScores && creature.abilityRepresentation) || mapped.abilityRepresentation;
   // Advantage is a 5e mechanic; do not present it for PF2e merely because both use a d20.
   const supportsAdvantage = adapter.id === DND5E_ADAPTER_ID;
   const out: RollCheckDefinition[] = [];
@@ -6688,7 +6779,7 @@ export function creatureCheckCatalogForAdapter(
     }
   };
 
-  for (const [rawKey, rawValue] of Object.entries(creature.abilityScores ?? mapped.abilityScores ?? {})) {
+  for (const [rawKey, rawValue] of Object.entries(own ?? mapped.abilityScores ?? {})) {
     if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue;
     const ability = creatureAbilityLabel(rawKey);
     // `mapStatblock` may fold a native initiative/Perception bonus into this map for the
@@ -6711,7 +6802,7 @@ export function creatureCheckCatalogForAdapter(
     });
   }
 
-  const saves = creatureSaveModifierMap(creature.data);
+  const saves = creatureSaveModifierMap(adapter, creature, mapped);
   for (const [rawKey, modifier] of Object.entries(saves)) {
     const label = creatureCheckLabel(rawKey);
     add({
@@ -12361,7 +12452,8 @@ export const CombatantCreate = z.object({
   count: z.number().int().min(1).max(50).optional(),
   // Inline homebrew statblock (issue #425). When omitted on a manual add, the server
   // seeds sensible defaults so the monster can act; its armor class stays unknown (issue #2228).
-  statblock: CombatantStatblock.optional(),
+  // Ability scores left out stay absent here, so the server can take them from the linked entry.
+  statblock: CombatantStatblock.extend({ abilityScores: CombatantStatblockPatch.shape.abilityScores }).optional(),
   // Add from a saved campaign-library monster (snapshot copied server-side).
   libraryMonsterId: Id.optional(),
 });

@@ -13,6 +13,7 @@ import type { Character, RuleSystemAdapter } from '@campfire/schema';
 // and the encounter card all read. Re-exported here under the historical names so existing
 // import sites keep working while the math lives in exactly one place.
 import {
+  DICE_ALLOWED_SIDES,
   DND5E_ABILITY_KEYS,
   DND5E_SKILLS,
   abilityKeysForAdapter,
@@ -173,7 +174,7 @@ export interface DamageComponent {
  * Splitting happens at " + " / " + " boundaries between dice/type groups, so a
  * modifier sign inside a die term ("1d8+3") is preserved while component separators
  * ("1d8+3 slashing + 1d6 fire") split cleanly. Each die term must use a standard
- * polyhedral face {2,4,6,8,10,12,20,100}; otherwise the component is treated as
+ * face (`DICE_ALLOWED_SIDES`); otherwise the component is treated as
  * non-rollable flat text (no silent truncation).
  */
 export function parseDamage(damage: string): DamageComponent[] {
@@ -271,8 +272,6 @@ export function critDamageExpr(damage: string): string | null {
   });
 }
 
-const ALLOWED_DIE_SIDES = new Set([2, 4, 6, 8, 10, 12, 20, 100]);
-
 /**
  * Validate that a dice expression matches the server's grammar (DiceExprPattern) AND
  * uses only standard polyhedral faces. Anything failing this is rendered as
@@ -293,7 +292,7 @@ export function isValidDiceExpr(expr: string): boolean {
   const dieTerms = cleaned.match(/\d{0,2}d\d{1,3}/gi) || [];
   for (const dt of dieTerms) {
     const sides = parseInt(dt.split('d')[1], 10);
-    if (!ALLOWED_DIE_SIDES.has(sides)) return false;
+    if (!DICE_ALLOWED_SIDES.has(sides)) return false;
   }
   return true;
 }

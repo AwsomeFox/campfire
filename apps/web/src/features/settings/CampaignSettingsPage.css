@@ -31,6 +31,10 @@
   border-radius: var(--radius-md);
 }
 
+.settings-category[hidden] {
+  display: none;
+}
+
 .settings-category__header {
   padding-inline: 0.125rem;
 }
@@ -130,6 +134,18 @@
 
   .settings-compact-nav {
     display: none;
+  }
+}
+
+/* Opening a section or a card scrolls to it. Leave room for the page title and the section
+   list above it; a section's first card also has the section's heading above it. */
+@media (max-width: 63.99rem) {
+  .settings-category {
+    scroll-margin-block-start: calc(var(--app-jump-offset) + 8rem);
+  }
+
+  .settings-category .settings-anchor {
+    scroll-margin-block-start: calc(var(--app-jump-offset) + 12rem);
   }
 }
 

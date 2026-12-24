@@ -54,6 +54,10 @@ test.describe('campaign one-shot onboarding (#507)', () => {
       await expect(page.getByTestId('campaign-onboarding-card')).toBeVisible();
       await expect(page.getByTestId('campaign-onboarding-step-party')).toBeVisible();
       await expect(polite).toContainText(/guide resumed/i);
+
+      await card.getByRole('link', { name: 'Review rules' }).click();
+      await expect(page).toHaveURL(new RegExp(`/c/${campaign.id}/settings#rule-system$`));
+      await expect(page.locator('#rule-system')).toBeFocused();
     } finally {
       await context.close();
     }

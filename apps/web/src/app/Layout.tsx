@@ -615,7 +615,7 @@ function LayoutContent() {
 
   /** Switch-campaign leave: confirm dirty forms, then go to hub with source path. */
   function onSwitchCampaignClick(event: { preventDefault(): void }): void {
-    if (!confirmDiscardUnsavedWork()) {
+    if (!confirmDiscardUnsavedWork(t('common.leaveUnsaved.campaign'))) {
       event.preventDefault();
     }
   }
@@ -1136,7 +1136,7 @@ function LayoutContent() {
               <>
                 {' '}
                 <Link
-                  to={`/c/${campaignId}/settings`}
+                  to={`/c/${campaignId}/settings#status`}
                   className="font-semibold underline underline-offset-2"
                   style={{ color: 'var(--color-accent)' }}
                 >

@@ -25,7 +25,7 @@ const singleSpaced = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /**
  * Every part of a damage list, or null unless the whole text is dice, numbers and known types:
  * a condition, a choice or an unknown word means that adding the parts up could be wrong. Dice the
- * roller refuses ("1d3") are not readable either.
+ * roller refuses ("1d7") are not readable either.
  *
  * Dice after " + " are a part of their own, so "1d8+3 + 1d6 fire" is 1d8+3 untyped and 1d6 fire.
  * They continue the part before only in "1d8+1d6", or after 20 dice of the same size, which is how

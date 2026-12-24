@@ -106,6 +106,10 @@ test.describe('character action roll notation (issue #718)', () => {
       expect(damageExpr('1d4-1 poison')).toBe('1d4-1');
     });
 
+    test('a small weapon rolls a three-sided die ("1d3+2")', () => {
+      expect(damageExpr('1d3+2 piercing')).toBe('1d3+2');
+    });
+
     test('invalid die faces are not silently rolled ("1d7")', () => {
       // 7 is not a standard polyhedral face; the server would reject it. Rather than
       // roll something the server rejects, treat the component as non-rollable.
