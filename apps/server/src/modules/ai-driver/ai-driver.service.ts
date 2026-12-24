@@ -7393,7 +7393,8 @@ export class AiDriverService {
         : null;
       step.outcome = failure ? (failure.outcomeUnknown ? 'unknown' : 'failed') : 'applied';
       step.result = failure ? null : summarizeForJournal(redactSecretsFromToolResult(res.text));
-      step.chainId = failure ? undefined : undoChainIdFrom(res.text);
+      // An undo has no chain id in its result; the step already holds the one it took back.
+      if (!failure) step.chainId ??= undoChainIdFrom(res.text);
       this.persistControlState(session);
     }
     // A failed approved call also consumed its confirmation without consuming its action chain.

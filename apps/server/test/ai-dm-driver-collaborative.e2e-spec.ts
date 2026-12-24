@@ -393,6 +393,31 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
       expect([...seen].sort()).toEqual(DRIVER_LIVE_PLAY_TOOL_NAMES.filter((n) => !elsewhere.includes(n)).sort());
     }, 120_000);
 
+    it('tells the AI the ids of an approved encounter and map, so it can use them for the next message', async () => {
+      const campaignId = await armed('Approved Ids');
+      await setCollab(campaignId, true);
+      const script = (name: string, args: Record<string, unknown>) => ({ text: '', toolCalls: [{ id: name, name, arguments: args }] });
+      h.script(script('create_encounter', { campaignId, name: 'Ambush' }), script('generate_map', { campaignId, kind: 'cave', size: 'small' }), {
+        text: 'Waiting.',
+      });
+      await h.sendMessage(campaignId, { input: 'Prepare an ambush with a map.' });
+      for (const { id } of await pending(campaignId)) expect((await approve(campaignId, id)).result.isError).toBe(false);
+
+      h.mock.clearReceived();
+      h.script({ text: 'Both are ready.' });
+      await h.sendMessage(campaignId, { input: 'Is it ready?' });
+      // Only what the model was sent may be used here.
+      const notes = h.mock.received[0].messages.map((m) => m.content ?? '').find((c) => c.includes('Approved by the DM')) ?? '';
+      expect(notes).not.toContain('stopped early');
+      const idIn = (tool: string, key: string): number =>
+        Number(new RegExp(`- ${tool}: done[^]*?\\W${key}\\W+(\\d+)`).exec(notes)?.[1]);
+      const encounterId = idIn('create_encounter', 'id');
+      const mapAttachmentId = idIn('generate_map', 'attachmentId');
+      expect(await ask(campaignId, 'update_encounter', { encounterId, mapAttachmentId })).toMatchObject({ pendingConfirmation: true });
+      expect((await approve(campaignId, (await pending(campaignId))[0].id)).result.isError).toBe(false);
+      expect((await api('get', `encounters/${encounterId}`)).body).toMatchObject({ name: 'Ambush', mapAttachmentId });
+    });
+
     it('files a session recap as a proposal instead of saving it', async () => {
       const campaignId = await armed('Recap');
       await setCollab(campaignId, true);

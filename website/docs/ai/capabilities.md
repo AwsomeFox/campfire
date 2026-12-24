@@ -238,7 +238,8 @@ but **every change to the game waits for you**:
 | | Notes and private messages to players |
 | | Taking something back |
 
-Edits to your world (quests, NPCs, places, session recaps) become proposals, as before.
+Edits to your world (quests, NPCs, places) become proposals, as before. In this mode session recaps
+become proposals too, instead of being saved at once.
 
 A plain roll produces a *number*; nothing changes until something applies it, so it does not
 wait. The AI's own rolls go to the DMs only in this mode, so the dice log does not give away a
