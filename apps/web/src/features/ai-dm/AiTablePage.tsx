@@ -708,7 +708,9 @@ export default function AiTablePage() {
   // #1558's `ToolConfirmationsPanel`, mounted above the transcript on this same page — so a DM
   // who sees this status also sees, and resolves, the queue the mode fills.
   const collaborative = session?.state === 'collaborative';
-  const awaiting = session?.state === 'awaiting_players';
+  // #2232 — an AI problem never locks the box: the server accepts a new message, which also clears
+  // the stuck state. Only the help text changes. (With no budget left, a message cannot help.)
+  const awaiting = session?.state === 'awaiting_players' && session.stuck?.reason !== 'budget_exhausted';
   // #1043 — an ENDED session locks the composer too.
   //
   // This was deliberately left unlocked at first, on the reasoning that `locked` is the
@@ -724,18 +726,16 @@ export default function AiTablePage() {
   // still clears it in one click. The seat is not what is unavailable; the session is over, and
   // now the composer says so instead of letting you find out by being refused.
   const ended = phase === 'ended';
-  const locked = streaming || paused || humanControl || awaiting || ended;
+  const locked = streaming || paused || humanControl || ended;
   const lockReason = streaming
     ? t('table.composerLockedStreaming')
     : paused
       ? t('table.composerLockedPaused')
       : humanControl
         ? t('table.composerLockedHuman')
-        : awaiting
-          ? t('table.composerLockedAwaiting')
-          : ended
-            ? t('table.composerLockedEnded')
-            : null;
+        : ended
+          ? t('table.composerLockedEnded')
+          : null;
 
   // #1077: SR live regions. The visible transcript mutates token-by-token, so a
   // mirror only gains finished additions (turn.end / player / system). Status
@@ -1362,7 +1362,7 @@ export default function AiTablePage() {
                   void onSubmit(e as unknown as FormEvent);
                 }
               }}
-              help={locked && lockReason ? lockReason : t('table.composerHelp')}
+              help={locked && lockReason ? lockReason : t(awaiting ? 'table.composerHelpAwaiting' : 'table.composerHelp')}
               placeholder={locked && lockReason ? lockReason : placeholder}
               disabled={locked || submitting}
               rows={2}
