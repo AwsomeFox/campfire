@@ -38,6 +38,7 @@ import {
   expandStatblockActions,
   hpModelForAdapter,
   isResolvableSpec,
+  missingAbilityScore,
   normalizeStats,
   pickOutcomeBranch,
   resolverImplementsSystemMath,
@@ -454,7 +455,7 @@ export class ActionResolverService {
       // A sheet stores abilities, also as its save proficiencies; an action may name the save (Reflex).
       const named = ability.trim().toUpperCase();
       const key = named in stats ? named : saveAbilityForAdapter(adapter, ability);
-      const score = stats[key] ?? 10;
+      const score = stats[key] ?? missingAbilityScore(adapter);
       const mod = adapter.abilityModifier(score);
       if (mode === 'check') return mod;
       const profs = fromJsonText<string[]>(character.saveProficiencies, []).map((a) => a.toUpperCase());

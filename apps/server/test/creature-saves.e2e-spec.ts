@@ -358,6 +358,62 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       const at = await hero('open-legend-srd', { stats: { WILL: 3, WIS: 18 } });
       expect(await bonuses(at, at.heroId, 'Will')).toEqual([3, 3]);
     });
+
+    // Two systems use the number on the sheet itself as the bonus, so a score of 10 would be +10 there.
+    describe.each([
+      ['open-legend-srd', 'AGILITY', 'MIGHT', 'LOGIC'],
+      ['ironsworn-starforged', 'EDGE', 'IRON', 'WITS'],
+      ['open5e-srd', 'DEX', 'STR', 'INT'],
+    ])('%s: an ability that is not on the sheet adds nothing', (system, known, zero, missing) => {
+      const classic = system === 'open5e-srd';
+      const stats = { [known]: classic ? 16 : 3, [zero]: 0 };
+      const expected = [[known, 3], [zero, classic ? -5 : 0], [missing, 0]] as const;
+
+      it('saves and checks', async () => {
+        const at = await hero(system, { stats });
+        for (const mode of ['save', 'check']) {
+          for (const [ability, bonus] of expected) expect([mode, ability, await bonuses(at, at.heroId, ability, mode)]).toEqual([mode, ability, [bonus, bonus]]);
+          expect(await bonuses(at, at.heroId, 'Athletics', mode)).toEqual([0, 0]);
+        }
+      });
+
+      it('the attack bonus and the DC of its own actions, shown and used', async () => {
+        const at = await hero(system, { stats });
+        const targetId = await add(at.encounterId, { statblock: { ac: 12 } });
+        const base = { cost: { slot: '' }, targets: { count: 1, allow: 'any' }, outcomes: {} };
+        for (const [ability, bonus] of expected) {
+          for (const [, resolve] of surfaces) {
+            const use = async (spec: object): Promise<ActionResolveResult['resolution']> =>
+              (await resolve('dm', at.encounterId, { actorCombatantId: at.heroId, spec: { ...base, ...spec }, targetIds: [targetId] })).resolution;
+            const attack = await use({ mode: 'attack', attack: { ability, proficient: false } });
+            expect(attack.dmSummary).toContain(`${ability} ${bonus < 0 ? '' : '+'}${bonus}`);
+            if (system !== 'open-legend-srd') expect(attack.targets[0].attackTotal).toBe(FACE + bonus);
+            const save = await use({ mode: 'save', save: { ability: known, dc: { kind: 'ability', ability, base: 8, proficient: false } } });
+            expect(save.targets[0].saveDc).toBe(8 + bonus);
+          }
+        }
+      });
+    });
+
+    // The score is shown next to the bonus it gives: 10 is +0 in D&D, 0 is +0 in the other two.
+    describe.each([['open-legend-srd', 0], ['ironsworn-starforged', 0], ['open5e-srd', 10]])('%s: a missing CON adds nothing', (system, score) => {
+      const resting = async (): Promise<{ campaignId: number; characterId: number }> => {
+        const at = await hero(system, { stats: {}, hpCurrent: 5, resources: { hitDice: { max: 2, used: 0 } } });
+        const { campaignId, combatants } = (await rest('dm', 'get', `/encounters/${at.encounterId}`)) as { campaignId: number; combatants: Combatant[] };
+        return { campaignId, characterId: combatants.find((c) => c.id === at.heroId)!.characterId! };
+      };
+
+      it('to the saving_throw tool', async () => {
+        const { characterId } = await resting();
+        expect(await mcp('dm', 'saving_throw', { characterId, ability: 'CON', dc: 15 })).toMatchObject({ score, abilityMod: 0, bonus: 0, total: FACE, success: false });
+      });
+
+      it('to a hit die spent on a short rest', async () => {
+        const { campaignId, characterId } = await resting();
+        await mcp('dm', 'short_rest', { campaignId, characterIds: [characterId], hitDice: [{ characterId, dice: 1, hitDie: 10 }] });
+        expect(await rest('dm', 'get', `/characters/${characterId}`)).toMatchObject({ hpCurrent: 5 + FACE });
+      });
+    });
   });
 
   it('Open Legend: uses its own attributes and ignores d20 ability scores', async () => {
