@@ -20,9 +20,9 @@
   "apps/web/src/i18n/locales/ar/personalNavigation.json": 0,
   "apps/web/src/i18n/locales/ar/preferences.json": 80,
   "apps/web/src/i18n/locales/ar/quests.json": 88,
-  "apps/web/src/i18n/locales/ar/safety.json": 25,
+  "apps/web/src/i18n/locales/ar/safety.json": 0,
   "apps/web/src/i18n/locales/ar/secrecy.json": 16,
-  "apps/web/src/i18n/locales/ar/sessionZero.json": 29,
+  "apps/web/src/i18n/locales/ar/sessionZero.json": 28,
   "apps/web/src/i18n/locales/ar/sessions.json": 29,
   "apps/web/src/i18n/locales/ar/settings.json": 14,
   "apps/web/src/i18n/locales/ar/table.json": 125

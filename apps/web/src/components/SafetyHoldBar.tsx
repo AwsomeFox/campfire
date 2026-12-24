@@ -1,132 +1,316 @@
-import { useCallback, useId, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { SafetyHoldRecovery } from '@campfire/schema';
+import type { SafetyHoldRecovery, TableSafetyHold } from '@campfire/schema';
 import { api, API } from '../lib/api';
-import { invalidateTableSafety, useTableSafety } from '../lib/query';
+import { invalidateTableSafety, queryKeys, useTableSafety } from '../lib/query';
+import { UI_ICON_SIZE } from '../lib/uiIcons';
 import { useCampaignAccess } from '../app/CampaignAccessContext';
+import { useAnnounce } from './Announcer';
+import { GameIcon } from './GameIcon';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from './KeyboardCommandProvider';
-import { Btn, ErrorNote, TextArea, TextInput } from './ui';
-import { useDialog } from './useDialog';
+import { Btn, Dialog, ErrorNote, TextArea, TextInput } from './ui';
 
 const RECOVERIES: readonly SafetyHoldRecovery[] = ['resume', 'rewind', 'veil', 'scene_change', 'end'];
 
+const SAFETY_BANNER_ID = 'cf-safety-banner';
+
+/** After this long without an answer, tell the person to stop the game out loud. */
+const STALLED_AFTER_MS = 5_000;
+
 /**
- * The participant-facing table safety control (issue #599).
+ * Raise the campaign's hold, and say how the last try is going.
  *
- * Mounted once in the campaign Layout, on the AI Table route only (see `onPlaySurface`).
- * #599 asked for it on EVERY campaign route on the reasoning that a safety tool you have to
- * navigate to is one you do not have when you need it. The cost of that reading was a
- * permanent red band above the quest list, the compendium, the character sheet and the
- * encounter cockpit — surfaces where nobody is at a table to stop — so it is now on the one
- * route where a table is actually being run through this app.
+ * The state lives in the mutation cache, so the buttons, the dialog and the keyboard shortcut
+ * share it. That matters when the server is slow: the person can close the dialog, the pause
+ * still goes through, and the bar below reports a problem that comes after the dialog is gone.
  *
- * FOUR THINGS THIS DELIBERATELY DOES NOT DO
- *
- *  1. It does not ask for a reason. There is no text field on the activation path at all.
- *  2. It does not confirm. A misfire costs the table thirty seconds and is trivially released;
- *     a confirm dialog costs a hesitation at the exact moment hesitation is the problem. The
- *     button fires on the first press.
- *  3. It does not check your role. Viewers see it and viewers can press it.
- *  4. It does not tell you who raised a hold unless they chose to say. The banner reads the
- *     same for every member of the table.
- *
- * The one deliberate friction is on the OTHER side: releasing opens a dialog and makes the
- * facilitator choose a recovery. That asymmetry — instant to stop, considered to restart — is
- * the whole shape of the feature.
+ * `sending` ends when the request counts as stalled: from then on a new press sends a new one.
+ * The server treats a repeat as harmless.
  */
-export function SafetyHoldBar({ campaignId }: { campaignId: number }) {
+function useRaiseSafetyHold(campaignId: number) {
   const { t } = useTranslation();
-  const { isDm } = useCampaignAccess();
   const queryClient = useQueryClient();
-  const { data: hold } = useTableSafety(campaignId);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [anonymous, setAnonymous] = useState(true);
-  const [releasing, setReleasing] = useState(false);
-  const shortcut = useKeyboardCommandHint('safetyHold');
+  const mutationKey = useMemo(() => ['raise-safety-hold', campaignId], [campaignId]);
 
-  const active = hold?.active === true;
-
-  const activate = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.post(`${API}/campaigns/${campaignId}/safety/hold`, { anonymous });
-    } catch {
-      // The message is intentionally about what to do next, not about the HTTP status. Someone
-      // reading this has already decided the table needs to stop; a stack of jargon does not
-      // help them, "say it out loud" does.
-      setError(t('safety.activateFailed'));
-    } finally {
-      setBusy(false);
-      invalidateTableSafety(queryClient, campaignId);
-    }
-  }, [anonymous, campaignId, queryClient, t]);
-
-  // Not context-gated. `useKeyboardGuardedAction` takes a null action to disable a command;
-  // passing a live one unconditionally is the point — there is no application state in which
-  // a participant may not stop the table.
-  useKeyboardGuardedAction('safetyHold', {
-    canExecute: () => !busy && !active,
-    execute: () => { void activate(); },
+  const { mutate } = useMutation({
+    mutationKey,
+    // Offline, fail now and say so. The default waits silently for the connection to return.
+    networkMode: 'always',
+    mutationFn: (anonymous: boolean) =>
+      api.post<TableSafetyHold>(`${API}/campaigns/${campaignId}/safety/hold`, { anonymous }),
+    // A late answer can be older than what the page knows: a DM may have resumed play since.
+    onSuccess: (hold) => queryClient.setQueryData<TableSafetyHold>(
+      queryKeys.tableSafety(campaignId),
+      (known) => (known && known.updatedAt >= hold.updatedAt ? known : hold),
+    ),
+    onSettled: () => { invalidateTableSafety(queryClient, campaignId); },
   });
 
-  if (!hold) return null;
+  const last = useMutationState({
+    filters: { mutationKey },
+    select: ({ state }) => ({ status: state.status, submittedAt: state.submittedAt }),
+  }).at(-1);
+  const pending = last?.status === 'pending';
+  const stalled = useStalled(pending ? last.submittedAt : null);
+
+  const raise = useCallback((anonymous: boolean) => {
+    // Read from the cache, not from this render, so that a quick double press sends one.
+    const sending = queryClient.getMutationCache().findAll({ mutationKey, status: 'pending' })
+      .some(({ state }) => Date.now() - state.submittedAt < STALLED_AFTER_MS);
+    if (!sending) mutate(anonymous);
+  }, [mutate, mutationKey, queryClient]);
+
+  /** Stop reporting every try so far. One still under way goes on, but no longer matters here. */
+  const forget = useCallback(() => {
+    const cache = queryClient.getMutationCache();
+    for (const attempt of cache.findAll({ mutationKey })) cache.remove(attempt);
+  }, [mutationKey, queryClient]);
+
+  // The messages are intentionally about what to do next, not about the HTTP status. Someone
+  // reading this has already decided the table needs to stop; a stack of jargon does not
+  // help them, "say it out loud" does.
+  const failed = last?.status === 'error';
+  const problem = failed ? t('safety.activateFailed') : stalled ? t('safety.activateStalled') : null;
+
+  return { raise, forget, pending, sending: pending && !stalled, failed, problem };
+}
+
+function useStalled(since: number | null): boolean {
+  const [stalledSince, setStalledSince] = useState<number | null>(null);
+  useEffect(() => {
+    if (since === null) return;
+    const timer = setTimeout(() => setStalledSince(since), Math.max(0, since + STALLED_AFTER_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [since]);
+  return since !== null && stalledSince === since;
+}
+
+/** Not a live region: `SafetyHoldBar` announces the message, or it would be read twice. */
+function PauseProblem({ message, onClose }: { message: string; onClose?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="cf-inset cf-density-default cf-safety-problem" data-testid="safety-problem">
+      <span>{message}</span>
+      {onClose && <Btn ghost density="compact" onClick={onClose}>{t('safety.close')}</Btn>}
+    </div>
+  );
+}
+
+/**
+ * "Pause the table" — how any member stops play, from any campaign page (issue #599).
+ *
+ * Layout puts it in the desktop sidebar and the phone top bar. The encounter cockpit covers
+ * the sidebar, so it carries a copy in its own header. None of those spots takes a row away
+ * from the page, which is why the control had once been cut back to the AI Table.
+ *
+ *  - It never asks for a reason, and it does not check your role: viewers can press it.
+ *  - It asks once before pausing. On a phone the button is only an icon next to Search and
+ *    Notifications, and only a DM can undo a pause. "Pause the table" has the focus, so it is
+ *    two taps, or Enter twice.
+ *  - Nobody is told who pressed it unless that person ticks the box.
+ *  - It does not wait for the hold to load. If that read fails, the button is still there.
+ */
+export function PauseTableButton({
+  campaignId,
+  iconOnly = false,
+  className = '',
+}: {
+  campaignId: number;
+  iconOnly?: boolean;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const { data: hold } = useTableSafety(campaignId);
+  const shortcut = useKeyboardCommandHint('safetyHold');
+  const [confirming, setConfirming] = useState(false);
+  const active = hold?.active === true;
+
+  // Paused, by this person or by someone else while they were deciding. This button is about
+  // to disappear and could not take the focus back from the dialog, so the banner gets it.
+  useEffect(() => {
+    if (!active || !confirming) return;
+    setConfirming(false);
+    requestAnimationFrame(() => document.getElementById(SAFETY_BANNER_ID)?.focus());
+  }, [active, confirming]);
+
+  if (active) return null;
 
   return (
     <>
-      <div
-        className={`cf-safety-bar${active ? ' cf-safety-bar-active' : ''}`}
-        data-testid="safety-bar"
+      <button
+        type="button"
+        className={`cf-pause-table ${iconOnly ? 'cf-pause-table-icon' : ''} ${className}`.trim()}
+        onClick={() => setConfirming(true)}
+        aria-haspopup="dialog"
+        aria-label={iconOnly ? t('safety.hold') : undefined}
+        aria-keyshortcuts={shortcut.ariaKeyshortcuts}
+        title={`${t('safety.holdTitle')}${shortcut.titleSuffix}`}
+        data-testid="safety-hold-btn"
       >
-        {active ? (
-          <div className="cf-safety-banner" role="status" data-testid="safety-banner">
-            <strong>{t('safety.paused')}</strong>{' '}
-            <span>
-              {hold.activatedByName
-                ? t('safety.pausedByNamed', { name: hold.activatedByName })
-                : t('safety.pausedByAnyone')}
-            </span>
-            {isDm && (
-              <Btn density="compact" onClick={() => setReleasing(true)} data-testid="safety-release-open">
-                {t('safety.resolve')}
-              </Btn>
-            )}
-          </div>
-        ) : (
-          <div className="cf-safety-idle">
-            <Btn
-              danger
-              density="compact"
-              busy={busy}
-              onClick={() => void activate()}
-              aria-keyshortcuts={shortcut.ariaKeyshortcuts}
-              title={`${t('safety.holdTitle')}${shortcut.titleSuffix}`}
-              data-testid="safety-hold-btn"
-            >
-              {t('safety.hold')}
-            </Btn>
-            <label className="cf-safety-anon">
-              <input
-                type="checkbox"
-                checked={!anonymous}
-                onChange={(e) => setAnonymous(!e.target.checked)}
-                data-testid="safety-attribute"
-              />
-              {t('safety.attribute')}
-            </label>
-          </div>
+        <GameIcon slug="hand" size={UI_ICON_SIZE.sm} />
+        {!iconOnly && t('safety.hold')}
+      </button>
+      {confirming && <PauseTableDialog campaignId={campaignId} onClose={() => setConfirming(false)} />}
+    </>
+  );
+}
+
+function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose: () => void }) {
+  const { t } = useTranslation();
+  const { raise, pending, sending, problem } = useRaiseSafetyHold(campaignId);
+  const [anonymous, setAnonymous] = useState(true);
+  const titleId = useId();
+  const bodyId = useId();
+  const pauseRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <Dialog
+      title={t('safety.confirmTitle')}
+      titleId={titleId}
+      titleAs="h2"
+      bodyId={bodyId}
+      descId={bodyId}
+      // Always closable: a request can wait for minutes, and closing does not cancel it.
+      onBackdropClick={onClose}
+      ariaBusy={sending}
+      initialFocusRef={pauseRef}
+      dialogTestId="safety-confirm"
+      afterBody={
+        <>
+          <label className="cf-safety-anon">
+            <input
+              type="checkbox"
+              checked={!anonymous}
+              disabled={sending}
+              onChange={(e) => setAnonymous(!e.target.checked)}
+              data-testid="safety-attribute"
+            />
+            {t('safety.attribute')}
+          </label>
+          {problem && <PauseProblem message={problem} />}
+        </>
+      }
+      actions={
+        <>
+          <Btn ghost onClick={onClose}>{t(pending ? 'safety.close' : 'safety.cancel')}</Btn>
+          {/* Not Btn's `busy`, which disables the button: that drops the keyboard focus, and after a
+              failure the next Enter has to press this button again. */}
+          <Btn
+            danger
+            ref={pauseRef}
+            aria-disabled={sending || undefined}
+            className={sending ? 'cf-gated-disabled' : ''}
+            // Enter still held down from opening the dialog must not confirm it.
+            onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}
+            onClick={() => raise(anonymous)}
+            data-testid="safety-confirm-submit"
+          >
+            {t('safety.hold')}
+          </Btn>
+        </>
+      }
+    >
+      {t('safety.confirmBody')}
+    </Dialog>
+  );
+}
+
+/**
+ * The "table is paused" banner (issue #599). Layout mounts it once, for every campaign page,
+ * inside its sticky top strip, so it stays on screen while a page scrolls. It takes no room
+ * while the table is running.
+ *
+ * It reads the same for everyone except for the last sentence, which says who can resume. It
+ * names the person who paused only if they chose to be named.
+ *
+ * It also owns the keyboard shortcut, because it is the one part that is always mounted. The
+ * shortcut pauses at once, also while typing, so a slipped key can pause the table. That is a
+ * choice: stopping fast matters more, and a DM can resume.
+ *
+ * Resuming is the slow direction on purpose: the DM opens a dialog and picks how play goes on.
+ */
+export function SafetyHoldBar({ campaignId }: { campaignId: number }) {
+  const { t } = useTranslation();
+  const announce = useAnnounce();
+  const { isDm, writable } = useCampaignAccess();
+  const { data: hold } = useTableSafety(campaignId);
+  const { raise, forget, failed, problem } = useRaiseSafetyHold(campaignId);
+  const [releasing, setReleasing] = useState(false);
+
+  const active = hold?.active === true;
+
+  useKeyboardGuardedAction('safetyHold', {
+    // Always taken, so the browser never acts on the keys instead.
+    canExecute: () => true,
+    execute: () => { if (!active) raise(true); },
+  });
+
+  const who = hold?.activatedByName
+    ? t('safety.pausedByNamed', { name: hold.activatedByName })
+    : t('safety.pausedByAnyone');
+  // The server refuses to lift a hold on an archived campaign, so do not offer it there.
+  const next = !isDm ? t('safety.resumeHintMember') : writable ? t('safety.resumeHintDm') : t('safety.resumeHintArchived');
+  const message = `${t('safety.paused')} ${who} ${next}`;
+
+  // Announce both changes. The banner itself is not a live region, or it would be read twice.
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (active === wasActive.current) return;
+    wasActive.current = active;
+    announce(active ? message : t('safety.resumed'), { assertive: active });
+  }, [active, announce, message, t]);
+
+  // The same goes for a problem. The announcer is also heard while a dialog is open.
+  useEffect(() => {
+    if (problem && !active) announce(problem, { assertive: true });
+  }, [active, announce, problem]);
+
+  useEffect(() => {
+    if (!active) setReleasing(false);
+  }, [active]);
+
+  // The table has been paused, by the last try or by someone else, so that try is settled
+  // whatever its answer turns out to be. The count also catches a pause that was over before
+  // this page heard of it, for example while it was offline.
+  const count = hold?.activationCount;
+  const seenCount = useRef(count);
+  useEffect(() => {
+    if (active || (seenCount.current !== undefined && count !== seenCount.current)) forget();
+    seenCount.current = count;
+  }, [active, count, forget]);
+
+  if (!active) {
+    return problem ? (
+      <div className="cf-safety-bar cf-print-chrome" data-testid="safety-bar">
+        <PauseProblem message={problem} onClose={failed ? forget : undefined} />
+      </div>
+    ) : null;
+  }
+
+  return (
+    <div className="cf-safety-bar cf-print-chrome" data-testid="safety-bar">
+      <div
+        id={SAFETY_BANNER_ID}
+        className="cf-safety-banner"
+        role="region"
+        aria-label={t('safety.paused')}
+        tabIndex={-1}
+        data-testid="safety-banner"
+      >
+        <p>
+          <strong>{t('safety.paused')}</strong> {who} {next}
+        </p>
+        {isDm && writable && (
+          <Btn density="compact" onClick={() => setReleasing(true)} data-testid="safety-release-open">
+            {t('safety.resolve')}
+          </Btn>
         )}
-        {error && <ErrorNote message={error} />}
       </div>
       {releasing && isDm && (
-        <SafetyReleaseDialog
-          campaignId={campaignId}
-          onClose={() => setReleasing(false)}
-        />
+        <SafetyReleaseDialog campaignId={campaignId} onClose={() => setReleasing(false)} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -145,7 +329,6 @@ function SafetyReleaseDialog({ campaignId, onClose }: { campaignId: number; onCl
   const [error, setError] = useState<string | null>(null);
   const titleId = useId();
   const firstRef = useRef<HTMLSelectElement>(null);
-  const dialogRef = useDialog<HTMLDivElement>({ onClose, disabled: saving, initialFocusRef: firstRef, inertBackground: true });
 
   const submit = useCallback(async () => {
     setSaving(true);
@@ -165,59 +348,71 @@ function SafetyReleaseDialog({ campaignId, onClose }: { campaignId: number; onCl
     }
   }, [campaignId, note, onClose, queryClient, recovery, t, veil]);
 
+  // `Dialog` renders into <body>. The banner sits in Layout's sticky strip, whose stacking
+  // order would otherwise put this dialog behind the phone tab bar.
   return (
-    <div className="dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
-      <div ref={dialogRef} className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <h2 id={titleId}>{t('safety.resolveTitle')}</h2>
-        <p className="text-muted">{t('safety.resolveHint')}</p>
-        <label htmlFor={`${titleId}-recovery`}>{t('safety.recovery')}</label>
-        <select
-          id={`${titleId}-recovery`}
-          ref={firstRef}
-          className="cf-input"
-          value={recovery}
-          onChange={(e) => setRecovery(e.target.value as SafetyHoldRecovery)}
-          data-testid="safety-recovery"
-        >
-          {RECOVERIES.map((r) => (
-            <option key={r} value={r}>{t(`safety.recoveryOption.${r}`)}</option>
-          ))}
-        </select>
-        {recovery === 'veil' && (
-          <>
-            <label htmlFor={`${titleId}-veil`}>{t('safety.veilLabel')}</label>
-            <TextInput
-              id={`${titleId}-veil`}
-              value={veil}
-              maxLength={500}
-              onChange={(e) => setVeil(e.target.value)}
-              placeholder={t('safety.veilPlaceholder')}
-              data-testid="safety-veil"
-            />
-          </>
-        )}
-        <label htmlFor={`${titleId}-note`}>{t('safety.noteLabel')}</label>
-        <TextArea
-          id={`${titleId}-note`}
-          value={note}
-          maxLength={500}
-          rows={3}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={t('safety.notePlaceholder')}
-        />
-        {/* Only `resume` restarts the AI seat; the others leave it paused on purpose. Saying so
-            here stops a facilitator picking "scene change" and then waiting for a narration
-            that is never coming. */}
-        {recovery !== 'resume' && <p className="text-muted">{t('safety.stillPaused')}</p>}
-        {error && <ErrorNote message={error} />}
-        <div className="dialog-actions">
+    <Dialog
+      title={t('safety.resolveTitle')}
+      titleId={titleId}
+      titleAs="h2"
+      onBackdropClick={saving ? undefined : onClose}
+      ariaBusy={saving}
+      initialFocusRef={firstRef}
+      actions={
+        <>
           <Btn ghost onClick={onClose} disabled={saving}>{t('safety.cancel')}</Btn>
           <Btn busy={saving} onClick={() => void submit()} data-testid="safety-release-submit">
             {t('safety.resolveSubmit')}
           </Btn>
+        </>
+      }
+      afterBody={
+        <div className="cf-safety-release-fields">
+          <label htmlFor={`${titleId}-recovery`}>{t('safety.recovery')}</label>
+          <select
+            id={`${titleId}-recovery`}
+            ref={firstRef}
+            className="cf-input"
+            value={recovery}
+            onChange={(e) => setRecovery(e.target.value as SafetyHoldRecovery)}
+            data-testid="safety-recovery"
+          >
+            {RECOVERIES.map((r) => (
+              <option key={r} value={r}>{t(`safety.recoveryOption.${r}`)}</option>
+            ))}
+          </select>
+          {recovery === 'veil' && (
+            <>
+              <label htmlFor={`${titleId}-veil`}>{t('safety.veilLabel')}</label>
+              <TextInput
+                id={`${titleId}-veil`}
+                value={veil}
+                maxLength={500}
+                onChange={(e) => setVeil(e.target.value)}
+                placeholder={t('safety.veilPlaceholder')}
+                data-testid="safety-veil"
+              />
+            </>
+          )}
+          <label htmlFor={`${titleId}-note`}>{t('safety.noteLabel')}</label>
+          <TextArea
+            id={`${titleId}-note`}
+            value={note}
+            maxLength={500}
+            rows={3}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={t('safety.notePlaceholder')}
+          />
+          {/* Only `resume` restarts the AI seat; the others leave it paused on purpose. Saying so
+              here stops a facilitator picking "scene change" and then waiting for a narration
+              that is never coming. */}
+          {recovery !== 'resume' && <p className="text-muted">{t('safety.stillPaused')}</p>}
+          {error && <ErrorNote message={error} />}
         </div>
-      </div>
-    </div>
+      }
+    >
+      {t('safety.resolveHint')}
+    </Dialog>
   );
 }
 

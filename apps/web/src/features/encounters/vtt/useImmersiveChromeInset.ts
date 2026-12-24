@@ -7,11 +7,8 @@
  * opaque background, so without this it painted straight over them: a delivered check
  * prompt could not be clicked while combat was on screen.
  *
- * The participant safety hold (`SafetyHoldBar`, issue #599) is measured too, and was the
- * other original motivation, but it no longer mounts on this route — it is scoped to the
- * AI Table (see `onPlaySurface`). The selector stays because this hook runs on any
- * immersive surface and costs one miss when absent, not because the cockpit still has a
- * hold to clear.
+ * The "table is paused" banner (`SafetyHoldBar`, issue #599) is measured too. It exists
+ * only while the table is paused, so it appears and disappears during a fight.
  *
  * Rather than re-mounting those components inside the cockpit (two live queries, two
  * `role="status"` regions, and a safety control that disappears if the page below it
@@ -63,7 +60,7 @@ const CHROME_BUDGET_RATIO = 0.5;
 
 /**
  * Campaign-wide chrome the cockpit must not cover. Both are optional: the safety bar
- * is absent outside a campaign, and the prompts element unmounts whenever the viewer
+ * is absent unless the table is paused, and the prompts element unmounts whenever the viewer
  * has no pending request.
  */
 const CHROME_SELECTORS = ['[data-testid="safety-bar"]', '[data-testid="check-request-prompts"]'];
@@ -188,13 +185,14 @@ export function useImmersiveChromeInset(): void {
 
     // Two different changes have to re-publish, and they need different observers.
     //
-    // SIZE: the safety bar grows when a hold is raised (an idle row becomes a banner).
+    // SIZE: Layout's top strip, a sibling above `<main>`, grows when the table is paused and
+    // the safety banner appears inside it.
     // PRESENCE: the check-request prompts element mounts and unmounts with the viewer's
     // queue. A ResizeObserver on `<main>` does not see that — Layout gives it `flex-1`,
     // so its height is set by the flex column, not by its content, and never moves when a
     // child appears. So presence is watched with a childList MutationObserver on the two
-    // parents Layout mounts this chrome into: the prompts inside `<main>`, the safety bar
-    // as its sibling just above.
+    // parents Layout mounts this chrome into: the prompts inside `<main>`, the status
+    // banners as its siblings just above.
     const observer = new ResizeObserver(schedule);
     const syncObservedTargets = () => {
       observer.disconnect();
