@@ -101,9 +101,11 @@ describe('changing part of a condition (issue #2286)', () => {
   ])('over %s', (_name, asDm, asPlayer) => {
     it('keeps the duration, save, note, source and name when only the stacks change', async () => {
       const id = await addBleeding();
-      const res = await asDm(id, { updateConditionInstance: { id: 'bleeding', stacks: 3 } });
-      expect(res.status).toBe(200);
+      expect((await asDm(id, { updateConditionInstance: { id: 'bleeding', name: 'Bleeding', stacks: 3 } })).status).toBe(200);
       expect(await condition(id)).toEqual({ ...bleeding, sourceCombatantId: heroId, stacks: 3 });
+      // The name may be left out as well.
+      expect((await asDm(id, { updateConditionInstance: { id: 'bleeding', stacks: 4 } })).status).toBe(200);
+      expect(await condition(id)).toEqual({ ...bleeding, sourceCombatantId: heroId, stacks: 4 });
       expect((await combatant(id)).conditions).toEqual(['Bleeding']);
     });
 
@@ -127,7 +129,7 @@ describe('changing part of a condition (issue #2286)', () => {
 
     it('reports an id that is not there, and saves nothing from that request', async () => {
       const id = await addBleeding();
-      const stale = await asDm(id, { hpDelta: -4, addConditions: ['Prone'], updateConditionInstance: { id: 'ended', stacks: 3 } });
+      const stale = await asDm(id, { hpDelta: -4, addConditions: ['Prone'], updateConditionInstance: { id: 'ended', name: 'Ended', stacks: 3 } });
       expect(stale.status).toBe(404);
       expect(stale.body.message).toMatch(/ended not found.*Nothing in this request was saved/);
       expect(await combatant(id)).toMatchObject({ hpCurrent: 20, conditions: ['Bleeding'] });
@@ -206,7 +208,7 @@ describe('changing part of a condition (issue #2286)', () => {
 
   it('a condition whose stacks were raised still ends by itself', async () => {
     const id = await addBleeding({ roundsRemaining: 1 });
-    expect((await rest(() => dm)(id, { updateConditionInstance: { id: 'bleeding', stacks: 3 } })).status).toBe(200);
+    expect((await rest(() => dm)(id, { updateConditionInstance: { id: 'bleeding', name: 'Bleeding', stacks: 3 } })).status).toBe(200);
     // The goblin goes first, so its turn is the first one to end.
     for (const { id: other } of (await dm.get(`/api/v1/encounters/${encounterId}`)).body.combatants as Combatant[]) {
       await rest(() => dm)(other, { initiative: other === id ? 30 : 1 });
