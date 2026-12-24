@@ -224,6 +224,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
 
     expect((await api('patch', `campaigns/${t.campaignId}`, { status: 'paused' })).status).toBe(200);
     expect((await t.answer(second.id)).status).toBe(403);
+    expect((await api('patch', `campaigns/${t.campaignId}`, { status: 'active' })).status).toBe(200);
     expect(await t.waiting()).toEqual([second]);
     expect(await t.hp()).toBe(87);
   });
