@@ -64,6 +64,7 @@ function typeIcon(type: Notification['type']): string {
     case 'inbox_submitted':
       return 'envelope';
     case 'proposal_resolved':
+    case 'report_escalated':
       return 'scales';
     case 'ai_dm_alert':
       return 'robot-golem';
@@ -106,6 +107,7 @@ const NOTIFICATION_TYPES: { type: NotificationType; label: string }[] = [
   { type: 'inbox_submitted', label: 'Inbox Submitted' },
   { type: 'ai_dm_alert', label: 'AI DM Alert' },
   { type: 'safety_hold', label: 'Table Safety Hold' },
+  { type: 'report_escalated', label: 'Report Waiting' },
 ];
 
 export default function NotificationsPage() {

@@ -84,7 +84,9 @@ import {
   DRIVER_UNDOABLE_TOOLS,
   isDriverForbiddenToolName,
   isWithinAftermathWindow,
+  DRIVER_TURN_CHANGE_TOOLS,
   MAX_PENDING_TOOL_CONFIRMATIONS,
+  mayRestoreActions,
   noteDriverConfirmToolAttempt,
   noteDriverPolicyViolation,
   pendingConfirmationKey,
@@ -6291,10 +6293,18 @@ export class AiDriverService {
       }
 
       // (1c) Confirm-policy tools (#474): queue for DM review instead of executing directly.
-      if (tool?.mutating && policyDecision?.policy === 'confirm') {
+      // A preview rolls and changes nothing, so it runs at once (#2275).
+      if (tool?.mutating && policyDecision?.policy === 'confirm' && !preview) {
         // Co-DM mode (#1051): almost every change ends up here, so a call that cannot be carried out
         // is given back to the AI now instead of failing after a DM has approved it.
-        const refusal = session.collaborative ? this.unqueueable(session, tool, args) : null;
+        let refusal = session.collaborative ? this.unqueueable(session, tool, args) : null;
+        // #2275: an action is rolled before it waits, so the DM approves its result.
+        let rolled: RolledAction | null = null;
+        if (!refusal && (call.name === 'resolve_action' || call.name === 'apply_action')) {
+          const outcome = await this.rollForApproval(session, tool, args, seatPrincipal);
+          if (typeof outcome === 'string') refusal = outcome;
+          else rolled = outcome;
+        }
         if (refusal) {
           appendUntrustedToolResult(messages, call, refusal);
           const refusedIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, true);
@@ -6318,35 +6328,11 @@ export class AiDriverService {
         // identifies is a confirmation-spoofing vector (approve a label, not the call). Rebuild
         // this tool's queued args from scratch: only `encounterId`/`chainId` survive from the
         // model's own call, and the display fields come exclusively from the persisted
-        // resolution that same chainId will make `apply()` read. That lookup also marks the
-        // persisted chain as awaiting this human decision, so its preview TTL cannot race the
-        // delayed confirmation; it is never a source of authorization.
-        let queuedArgs = args;
-        let retainedActionChain: { encounterId: number; chainId: string } | undefined;
-        // Outside co-DM mode a repeated provider call id counts as the same request. Dedupe before
-        // retaining: the ignored call must not pin a chain with nobody able to release it.
+        // resolution that same chainId will make `apply()` read.
+        const queuedArgs =
+          rolled && call.name === 'apply_action' ? { encounterId: args.encounterId, chainId: args.chainId, ...rolled.labels } : args;
+        // Outside co-DM mode a repeated provider call id counts as the same request.
         const confirmationAlreadyQueued = this.hasPendingToolConfirmation(session, call);
-        if (call.name === 'apply_action') {
-          const argEncounterId = typeof args.encounterId === 'number' ? args.encounterId : Number(args.encounterId);
-          const argChainId = typeof args.chainId === 'string' ? args.chainId : undefined;
-          const described =
-            !confirmationAlreadyQueued && argChainId && Number.isFinite(argEncounterId)
-              ? (this.actionResolver?.retainPendingChainForConfirmation(argEncounterId, argChainId, seatPrincipal, 'dm') ?? null)
-              : null;
-          queuedArgs = {
-            encounterId: args.encounterId,
-            chainId: args.chainId,
-            ...(described ? { actionName: described.actionName, actorCombatantId: described.actorCombatantId } : {}),
-          };
-          if (
-            !confirmationAlreadyQueued
-            && argChainId
-            && Number.isFinite(argEncounterId)
-            && (described?.promoted || this.hasRetainedActionChain(session, argEncounterId, argChainId))
-          ) {
-            retainedActionChain = { encounterId: argEncounterId, chainId: argChainId };
-          }
-        }
         const pending = this.queueToolConfirmation(
           session,
           call,
@@ -6355,11 +6341,13 @@ export class AiDriverService {
           policyDecision.policy,
           actor,
           triggeredBy.id,
-          retainedActionChain,
+          rolled?.waiting,
         );
         // A reused call id keeps the approval already waiting under it and drops this call.
         if (changes && !confirmationAlreadyQueued) {
-          this.recordStep(session, recovery.journal, call.name, stepKey, args, 'pending').confirmationId = pending.id;
+          const step = this.recordStep(session, recovery.journal, call.name, stepKey, args, 'pending');
+          step.confirmationId = pending.id;
+          step.result = pending.summary ?? null;
           this.persistControlState(session);
         }
         progressed = true;
@@ -6369,10 +6357,14 @@ export class AiDriverService {
           tool: call.name,
           profile: sessionProfile,
           undoable: policyDecision.undoable || DRIVER_UNDOABLE_TOOLS.has(call.name),
+          ...(pending.summary ? { result: pending.summary } : {}),
           message:
             (policyDecision.reason ?? `${call.name} requires DM confirmation before it executes.`) +
             (session.collaborative
               ? ' It has NOT happened yet. Do not say that it did, and do not send it again.'
+              : '') +
+            (pending.summary
+              ? ' The dice are rolled, and exactly this result waits for the DM. Plan with it, but keep it from the players: no hit, miss, number or condition.'
               : ''),
         });
         appendUntrustedToolResult(messages, call, pendingText);
@@ -6826,7 +6818,7 @@ export class AiDriverService {
    */
   private announceEvictedConfirmation(session: AiDmSessionState, evicted: AiDmPendingToolConfirmation): void {
     const campaignId = session.campaignId;
-    this.releaseRetainedActionChain(session, evicted);
+    this.releaseRetainedActionChain(evicted);
     // #2232: it never ran, so a retry may ask for it again.
     const step = this.stepForConfirmation(campaignId, evicted.id);
     if (step) step.outcome = 'failed';
@@ -6859,7 +6851,7 @@ export class AiDriverService {
     policy: DriverToolPolicyClass,
     actor: string,
     triggeredBy: string,
-    retainedActionChain?: { encounterId: number; chainId: string },
+    waiting?: RolledAction['waiting'],
   ): AiDmPendingToolConfirmation {
     session.pendingToolConfirmations = session.pendingToolConfirmations ?? {};
     const id = `confirm-${++this.confirmationSeq}`;
@@ -6880,7 +6872,7 @@ export class AiDriverService {
       actor,
       triggeredBy,
       turnNumber: session.turnCount,
-      ...(retainedActionChain ? { retainedActionChain } : {}),
+      ...waiting,
       ...(session.aftermathGrantWindow
         ? {
             aftermathGrantWindow: {
@@ -6891,9 +6883,6 @@ export class AiDriverService {
         : {}),
     };
     session.pendingToolConfirmations[key] = pending;
-    // Insert the incoming owner BEFORE cap eviction. If it continues a chain owned by the
-    // oldest confirmation, `releaseRetainedActionChain()` now sees the replacement ownership
-    // in the final map and cannot briefly make a still-queued chain TTL-eligible.
     const keysByAge = Object.keys(session.pendingToolConfirmations).sort((a, b) =>
       session.pendingToolConfirmations![a].requestedAt.localeCompare(session.pendingToolConfirmations![b].requestedAt),
     );
@@ -6914,6 +6903,54 @@ export class AiDriverService {
     // which it can only do from a persisted record.
     this.persistControlState(session);
     return pending;
+  }
+
+  /**
+   * Roll an action, or find the roll the AI refers to, so that a DM can approve the result (#2275).
+   * The stored result is kept until the DM has answered; approving applies it and rolls nothing.
+   * Returns an error for the AI when there is no result that could be applied.
+   */
+  private async rollForApproval(
+    session: AiDmSessionState,
+    tool: DriverTool,
+    args: Record<string, unknown>,
+    seatPrincipal: RequestUser,
+  ): Promise<RolledAction | string> {
+    const encounterId = Number(args.encounterId);
+    let chainId = String(args.chainId);
+    if (tool.name === 'resolve_action') {
+      const raw = await tool.invoke({ ...args, commit: false });
+      if (raw.isError) {
+        return describeDriverActionError(raw.text, { dmScoped: true, mutating: false, argNames: toolArgNames(tool, args) }).text;
+      }
+      chainId = (JSON.parse(raw.text) as { chainId: string }).chainId;
+    }
+    const waiting = Object.values(session.pendingToolConfirmations ?? {});
+    const results = waiting.flatMap((entry) => entry.storedResult ?? []);
+    if (results.some((result) => result.chainId === chainId)) {
+      return notQueuedError('This result already waits for the DM. For another attack, call resolve_action.');
+    }
+    const review = this.actionResolver?.reviewPendingResolution(encounterId, chainId, {
+      results,
+      undoneChainIds: waiting.filter((entry) => entry.tool === 'undo_action').map((entry) => String(entry.args.chainId)),
+      turnChanges: waiting.filter((entry) => DRIVER_TURN_CHANGE_TOOLS.has(entry.tool) && Number(entry.args.encounterId) === encounterId).length,
+      mayRestore: waiting.some((entry) => mayRestoreActions(entry.tool, entry.args)),
+    });
+    if (review?.problem) return notQueuedError(review.problem);
+    // Marks the stored result as waiting for a person, so that it does not expire meanwhile.
+    const kept = this.actionResolver?.retainPendingChainForConfirmation(encounterId, chainId, seatPrincipal, 'dm');
+    if (!kept) {
+      return notQueuedError(
+        'There is no stored result with this chainId: it was applied already, or it has expired. If the action should still happen, call resolve_action again.',
+      );
+    }
+    return {
+      labels: { actionName: kept.actionName, actorCombatantId: kept.actorCombatantId },
+      waiting: {
+        ...(kept.promoted ? { retainedActionChain: { encounterId, chainId } } : {}),
+        ...(review ? { summary: review.summary, storedResult: { encounterId, chainId, fits: review.fits } } : {}),
+      },
+    };
   }
 
   /** Why a change cannot wait for approval, as a tool result for the AI; null when it can. */
@@ -7236,18 +7273,10 @@ export class AiDriverService {
     return Object.values(session.pendingToolConfirmations ?? {});
   }
 
-  /** Whether another pending confirmation still owns this temporary chain retention. */
-  private hasRetainedActionChain(session: AiDmSessionState, encounterId: number, chainId: string): boolean {
-    return Object.values(session.pendingToolConfirmations ?? {}).some(
-      (confirmation) => confirmation.retainedActionChain?.encounterId === encounterId && confirmation.retainedActionChain.chainId === chainId,
-    );
-  }
-
-  /** Release only the last confirmation's ownership of a temporary chain retention. */
-  private releaseRetainedActionChain(session: AiDmSessionState, confirmation: AiDmPendingToolConfirmation): void {
+  /** Let the stored result of an answered confirmation expire again. No other one can refer to it (#2275). */
+  private releaseRetainedActionChain(confirmation: AiDmPendingToolConfirmation): void {
     const retained = confirmation.retainedActionChain;
-    if (!retained || this.hasRetainedActionChain(session, retained.encounterId, retained.chainId)) return;
-    this.actionResolver?.releasePendingChainForConfirmation(retained.encounterId, retained.chainId);
+    if (retained) this.actionResolver?.releasePendingChainForConfirmation(retained.encounterId, retained.chainId);
   }
 
   private distinctRetainedActionChains(confirmations: AiDmPendingToolConfirmation[]): Array<{ encounterId: number; chainId: string }> {
@@ -7275,9 +7304,15 @@ export class AiDriverService {
     }
     const session = this.ensureSession(campaignId);
     const pendingMap = session.pendingToolConfirmations ?? {};
-    const pending = Object.values(pendingMap).find((entry) => entry.id === confirmationId) ?? null;
-    if (!pending) {
+    const [pendingKey, pending] = Object.entries(pendingMap).find(([, entry]) => entry.id === confirmationId) ?? [];
+    if (!pendingKey || !pending) {
       throw new BadRequestException(`No pending tool confirmation ${confirmationId}.`);
+    }
+    // #2275: what waits is a stored result. Say so when it no longer fits, and leave the decision open.
+    const result = pending.storedResult;
+    if (action === 'approve' && result) {
+      const reason = this.actionResolver?.whyResultNoLongerFits(result);
+      if (reason) await this.refuseApproval(campaignId, granter, pending, reason);
     }
     session.pendingToolConfirmations = Object.fromEntries(
       Object.entries(pendingMap).filter(([, entry]) => entry !== pending),
@@ -7293,7 +7328,7 @@ export class AiDriverService {
     this.persistControlState(session);
 
     if (action === 'reject') {
-      this.releaseRetainedActionChain(session, pending);
+      this.releaseRetainedActionChain(pending);
       await this.audit.log({
         actor: auditActor(granter),
         actorRole: role,
@@ -7316,7 +7351,9 @@ export class AiDriverService {
 
     const seatPrincipal = this.seatPrincipal(campaignId);
     const seatToolset = this.mcpTools.buildToolset(seatPrincipal);
-    const baseArgs = executableConfirmationArgs(pending.tool, pending.args);
+    // #2275: approving an action applies its stored result. It is never resolved, and so rolled, again.
+    const runTool = pending.tool === 'resolve_action' ? 'apply_action' : pending.tool;
+    const baseArgs = executableConfirmationArgs(runTool, result ? { ...result } : pending.args);
 
     // #1781 / #1495 — re-run execution guard and aftermath window check immediately before dispatch
     const { latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
@@ -7329,7 +7366,7 @@ export class AiDriverService {
         latestEndedEncounter.encounterId !== pending.aftermathGrantWindow.encounterId ||
         latestEndedEncounter.endedAt !== pending.aftermathGrantWindow.endedAt
       ) {
-        this.releaseRetainedActionChain(session, pending);
+        this.releaseRetainedActionChain(pending);
         await this.audit.log({
           actor: pending.actor,
           actorRole: 'dm',
@@ -7360,9 +7397,9 @@ export class AiDriverService {
     }
 
     // The one-map-per-turn limit was spent when the call was queued.
-    const recheck = guardDriverLivePlayArgs(pending.tool, baseArgs, { ...session, generateMapCallsThisTurn: 0 });
+    const recheck = guardDriverLivePlayArgs(runTool, baseArgs, { ...session, generateMapCallsThisTurn: 0 });
     if (!recheck.ok) {
-      this.releaseRetainedActionChain(session, pending);
+      this.releaseRetainedActionChain(pending);
       await this.audit.log({
         actor: pending.actor,
         actorRole: 'dm',
@@ -7386,20 +7423,27 @@ export class AiDriverService {
     }
 
     const executionArgs = recheck.args;
-    const res = await seatToolset.call(pending.tool, executionArgs);
+    const res = await seatToolset.call(runTool, executionArgs);
+    const failure = res.isError
+      ? describeDriverActionError(res.text, { dmScoped: true, mutating: true, argNames: new Set() })
+      : null;
+    if (failure && !failure.outcomeUnknown && result) {
+      // Nothing was changed and the stored result is still there, so the DM can still decide.
+      session.pendingToolConfirmations = { ...session.pendingToolConfirmations, [pendingKey]: pending };
+      if (step) step.outcome = 'pending';
+      this.persistControlState(session);
+      await this.refuseApproval(campaignId, granter, pending, toolErrorMessage(res.text));
+    }
     if (step) {
-      const failure = res.isError
-        ? describeDriverActionError(res.text, { dmScoped: true, mutating: true, argNames: new Set() })
-        : null;
       step.outcome = failure ? (failure.outcomeUnknown ? 'unknown' : 'failed') : 'applied';
-      step.result = failure ? null : summarizeForJournal(redactSecretsFromToolResult(res.text));
+      step.result = failure ? null : (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(res.text)));
       // An undo has no chain id in its result; the step already holds the one it took back.
       if (!failure) step.chainId ??= undoChainIdFrom(res.text);
       this.persistControlState(session);
     }
     // A failed approved call also consumed its confirmation without consuming its action chain.
     // Let the ordinary preview sweep reclaim it instead of leaving an immortal pending row.
-    if (res.isError) this.releaseRetainedActionChain(session, pending);
+    if (res.isError) this.releaseRetainedActionChain(pending);
 
     if (!res.isError && DRIVER_LOOT_COMBAT_LOG_TOOLS.has(pending.tool)) {
       noteDriverEconomyGrant(session, pending.tool, executionArgs);
@@ -7421,7 +7465,7 @@ export class AiDriverService {
     // The same follow-up as for a call that ran by itself: above all, an approved action arms the
     // DM's undo lever (#1501).
     if (!res.isError) {
-      this.noteDriverResult(session, pending.tool, executionArgs, res.text);
+      this.noteDriverResult(session, runTool, executionArgs, res.text);
       this.persistControlState(session);
     }
 
@@ -7453,6 +7497,24 @@ export class AiDriverService {
       tool: pending.tool,
     });
     return { confirmation: pending, result: { isError: res.isError, text: res.text } };
+  }
+
+  /** Tell the DM why an approval changed nothing. The entry keeps waiting (#2275). */
+  private async refuseApproval(
+    campaignId: number,
+    granter: RequestUser,
+    pending: AiDmPendingToolConfirmation,
+    reason: string,
+  ): Promise<never> {
+    await this.audit.log({
+      actor: auditActor(granter),
+      actorRole: 'dm',
+      action: 'ai-dm.driver.confirmation.not_applied',
+      entityType: 'ai-dm',
+      campaignId,
+      detail: `not applied ${pending.tool} confirmation=${pending.id}: ${excerpt(reason, 300)}`,
+    });
+    throw new ConflictException(`Nothing was changed: ${reason.replace(/\.?$/, '.')} Put that right and approve again, or reject it.`);
   }
 
   /**
@@ -8112,6 +8174,10 @@ export class AiDriverService {
           '- Call the tools exactly as you normally would. They come back `pending_dm_confirmation`',
           '  instead of running. That is expected, not an error: do not retry, work around it, or',
           '  reach for a different tool to get the same effect.',
+          '- resolve_action rolls at once and tells you the real result. With commit:true exactly that',
+          '  result waits for the DM. If you looked at it first without commit, send its chainId to',
+          '  apply_action instead of rolling again. Plan the rest of your turn with the result, but the',
+          '  players must not learn it before the DM has approved it.',
           '- When a call is pending, narrate the action as ATTEMPTED or IMMINENT, never as',
           '  resolved. "She swings for the gap in its armour" — not "she hits for nine damage".',
           '  Do not state a number, a condition, or an outcome the DM has not confirmed.',
@@ -8441,6 +8507,28 @@ export function classifyStuck(ctx: {
   if (narration === '') return 'no_narration';
   if (ctx.prevNarration && narration === ctx.prevNarration.trim()) return 'loop';
   return null;
+}
+
+/** An action whose result is stored and waits for a DM (#2275). */
+interface RolledAction {
+  /** Read from the stored result, never from the AI's call. */
+  labels: { actionName: string; actorCombatantId: number };
+  waiting: Pick<AiDmPendingToolConfirmation, 'retainedActionChain' | 'summary' | 'storedResult'>;
+}
+
+function notQueuedError(reason: string): string {
+  return JSON.stringify({ error: { status: 409, code: 'not_queued', message: `${reason} This call was not added for the DM.` } });
+}
+
+/** The message of a failed tool call, for a DM. */
+function toolErrorMessage(text: string): string {
+  try {
+    const message = (JSON.parse(text) as { error?: { message?: unknown } }).error?.message;
+    if (typeof message === 'string' && message) return message;
+  } catch {
+    // Not an error envelope.
+  }
+  return text;
 }
 
 /**

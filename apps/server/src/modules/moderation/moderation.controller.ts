@@ -77,8 +77,8 @@ export class ModerationController {
     description:
       'A DM sees this campaign\'s queue; any other member sees only the reports they filed themselves. ' +
       'METADATA ONLY — no evidence content is served by this route. Escalated reports are excluded from the DM ' +
-      'queue entirely (they have left DM jurisdiction for server-admin review), as are reports whose subject is ' +
-      'the requesting DM. Newest-first; continue with `cursor` from a previous `nextCursor`.',
+      'queue (they have left DM jurisdiction for server-admin review) unless the requesting DM filed them, as are ' +
+      'reports whose subject is the requesting DM. Newest-first; continue with `cursor` from a previous `nextCursor`.',
   })
   @ApiQuery({ name: 'status', required: false, enum: ModerationReportStatus.options, description: 'Filter to one lifecycle state.' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Max reports per page (default 25, max 100).' })
@@ -103,8 +103,8 @@ export class ModerationController {
   @ApiOperation({
     summary: 'Get one moderation report',
     description:
-      'Metadata only. A DM may read any non-escalated report in the campaign except one about themselves; any other ' +
-      'member may read only their own. Reading the reported CONTENT requires the separate, audited evidence route.',
+      'Metadata only. A DM may read any non-escalated report in the campaign except one about themselves, and any ' +
+      'report they filed themselves; any other member may read only their own. Reading the reported CONTENT requires the separate, audited evidence route.',
   })
   @ApiResponse({ status: 200, description: 'Report metadata.', type: ModerationReportDto })
   async getReport(
@@ -183,7 +183,7 @@ export class ModerationController {
     description:
       'The DM queue verbs: acknowledge, quarantine, unquarantine, mute, unmute, remove, escalate, resolve (issue #601). ' +
       'dm role required for all of them EXCEPT `escalate`, which the report\'s own reporter may also invoke — that is ' +
-      'the appeal valve for "the DM is the problem". Quarantine genuinely withholds the content from normal reads; ' +
+      'the appeal valve for "the DM is the problem"; repeating it changes nothing. Quarantine genuinely withholds the content from normal reads; ' +
       'resolving as `rejected` (the false-report outcome) lifts any quarantine this report caused. Every action is ' +
       'recorded in the campaign audit log as `moderation.<action>`.',
   })

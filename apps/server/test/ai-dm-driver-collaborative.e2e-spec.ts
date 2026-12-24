@@ -160,14 +160,14 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
     // ...but the MODE is still on underneath, so a recovery turn still defers its mechanics.
     h.script({
       text: 'The goblin reels.',
-      toolCalls: [{ id: 'c1', name: 'apply_action', arguments: { encounterId: 1, chainId: 'chain-1' } }],
+      toolCalls: [{ id: 'c1', name: 'update_character_hp', arguments: { characterId: 1, delta: -7 } }],
       usage: { promptTokens: 6, completionTokens: 4, totalTokens: 10 },
     });
     h.script({ text: 'Recovered.', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });
     const retried = await h.lever(campaignId, 'nudge', {}, player);
     expect(retried.status).toBe(201);
     const applied = (retried.body.toolCalls as Array<{ name: string; pendingConfirmation?: boolean }>)
-      .find((c) => c.name === 'apply_action');
+      .find((c) => c.name === 'update_character_hp');
     expect(applied?.pendingConfirmation).toBe(true);
   });
 
