@@ -44,7 +44,7 @@ describe('dice — parseDiceExpr', () => {
     expect(() => parseDiceExpr('1d7')).toThrow(/sides must be one of/);
   });
 
-  it.each([2, 4, 6, 8, 10, 12, 20, 100])('accepts standard die d%i', (sides) => {
+  it.each([2, 3, 4, 6, 8, 10, 12, 20, 100])('accepts standard die d%i', (sides) => {
     expect(parseDiceExpr(`1d${sides}`).sides).toBe(sides);
   });
 

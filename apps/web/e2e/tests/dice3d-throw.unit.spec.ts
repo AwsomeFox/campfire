@@ -41,7 +41,7 @@ const WALL_X = 3.3;
 const WALL_Z = 1.5;
 
 /** Every side count the server's dice grammar accepts. */
-const SERVER_SIDES = [2, 4, 6, 8, 10, 12, 20, 100];
+const SERVER_SIDES = [2, 3, 4, 6, 8, 10, 12, 20, 100];
 
 /** Deterministic stand-ins for the roller's randomized throws. */
 function throwN(i: number) {
