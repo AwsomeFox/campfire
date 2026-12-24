@@ -64,9 +64,8 @@ const WRITE_SCOPE_CHIP: Record<WriteScope, string> = {
   none: 'cf-chip-private',
 };
 
-function mcpConnectCommand(origin: string, token?: string): string {
-  const authHeader = token ? `Bearer ${token}` : '<TOKEN>';
-  return `claude mcp add --transport http campfire ${origin}/mcp --header "Authorization: ${authHeader}"`;
+function mcpConnectCommand(mcpUrl: string, token = '<TOKEN>'): string {
+  return `claude mcp add --transport http campfire ${mcpUrl} --header "Authorization: Bearer ${token}"`;
 }
 
 /**
@@ -75,13 +74,12 @@ function mcpConnectCommand(origin: string, token?: string): string {
  * one-time secret baked in (only ever rendered inside the just-created reveal).
  */
 function ConnectAiBlock({ token }: { token?: string }) {
-  const origin = window.location.origin;
   // The MCP JSON-RPC endpoint lives at /mcp inside Nest (root-excluded from the
   // /api/v1 prefix). Behind a reverse-proxy subpath the operator reaches it at
   // `${PUBLIC_BASE}/mcp`, so the connect command they hand an agent points at
   // the externally-visible URL (issue #798).
-  const mcpUrl = `${origin}${joinPublicBase('/mcp')}`;
-  const command = mcpConnectCommand(origin, token);
+  const mcpUrl = `${window.location.origin}${joinPublicBase('/mcp')}`;
+  const command = mcpConnectCommand(mcpUrl, token);
   const mcpId = useId();
   const commandId = useId();
   return (

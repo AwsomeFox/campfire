@@ -27,11 +27,16 @@ function pkce(): { verifier: string; challenge: string } {
   return { verifier, challenge };
 }
 
-type PkceMethod = 'S256' | 'plain';
-
-function pkceChallenge(verifier: string, method: PkceMethod): string {
-  return method === 'S256' ? createHash('sha256').update(verifier).digest('base64url') : verifier;
+/** The hidden fields of an approval page, exactly as a browser would submit them. */
+function hiddenFields(html: string): Record<string, string> {
+  const decode = (v: string) =>
+    v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return Object.fromEntries(
+    [...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1], decode(m[2])]),
+  );
 }
+
+type Agent = ReturnType<typeof request.agent>;
 
 const REDIRECT_URI = 'https://claude.ai/api/mcp/auth_callback';
 
@@ -39,7 +44,9 @@ describe('mcp oauth authorization flow (e2e)', () => {
   let ctx: TestAppContext;
   let baseUrl: string;
   let server: import('http').Server;
-  let agent: ReturnType<typeof request.agent>;
+  let agent: Agent;
+  let playerAgent: Agent;
+  let viewerAgent: Agent;
   let campaignId: number;
   let patToken: string;
   const clients: Client[] = [];
@@ -55,30 +62,59 @@ describe('mcp oauth authorization flow (e2e)', () => {
   }
 
   /** Register a public (PKCE) client via Dynamic Client Registration. */
-  async function registerClient(): Promise<string> {
+  async function registerClient(redirectUri = REDIRECT_URI, clientName = 'Claude'): Promise<string> {
     const res = await request(server)
       .post('/oauth/register')
-      .send({ client_name: 'Claude', redirect_uris: [REDIRECT_URI], token_endpoint_auth_method: 'none' });
+      .send({ client_name: clientName, redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' });
     expect(res.status).toBe(201);
     expect(res.body.client_id).toMatch(/^cf_client_/);
     expect(res.body.client_secret).toBeUndefined(); // public client
     return res.body.client_id as string;
   }
 
-  async function issueAuthorizationCode(clientId: string, challenge: string, method: PkceMethod): Promise<string> {
-    const res = await agent.post('/oauth/authorize').type('form').send({
+  function authorizeParams(clientId: string, extra: Record<string, string> = {}): Record<string, string> {
+    return {
       response_type: 'code',
       client_id: clientId,
       redirect_uri: REDIRECT_URI,
-      code_challenge: challenge,
-      code_challenge_method: method,
-      decision: 'approve',
-    });
+      code_challenge: pkce().challenge,
+      code_challenge_method: 'S256',
+      ...extra,
+    };
+  }
+
+  /** Open the approval page and submit its own form, with `fields` as the person's choices (or as tampering). */
+  async function submitApproval(who: Agent, params: Record<string, string>, fields: Record<string, string> = {}) {
+    const page = await who.get('/oauth/authorize').query(params);
+    expect(page.status).toBe(200);
+    return who
+      .post('/oauth/authorize')
+      .type('form')
+      .send({ ...hiddenFields(page.text), campaign_id: 'all', decision: 'approve', ...fields });
+  }
+
+  function expectRefused(res: request.Response, status: number, message: string): void {
+    expect(res.status).toBe(status);
+    expect(res.headers.location).toBeUndefined();
+    expect(res.text).toContain(message);
+  }
+
+  async function issueAuthorizationCode(clientId: string, challenge: string): Promise<string> {
+    const res = await submitApproval(agent, authorizeParams(clientId, { code_challenge: challenge }));
     expect(res.status).toBe(302);
     const code = new URL(res.headers.location).searchParams.get('code');
     expect(code).toMatch(/^cf_oac_/);
     return code as string;
   }
+
+  /** The status a tool call gets with this token, or 'ok'. */
+  async function tryTool(bearer: string, name: string, args: Record<string, unknown>): Promise<number | 'ok'> {
+    const client = await mcpClient(bearer);
+    const res = await client.callTool({ name, arguments: args });
+    return res.isError ? (parseResult(res) as { error: { status: number } }).error.status : 'ok';
+  }
+
+  const tryCreateQuest = (bearer: string) => tryTool(bearer, 'create_quest', { campaignId, title: '#2233 quest', body: 'body' });
 
   async function exchangeAuthorizationCode(clientId: string, code: string, verifier: string) {
     return request(server).post('/oauth/token').type('form').send({
@@ -92,10 +128,11 @@ describe('mcp oauth authorization flow (e2e)', () => {
 
   /** Walk the authorize (consent) + token exchange, returning the token response. */
   async function runFlow(
-    opts: { clientId: string; role?: string; campaignId?: string; scope?: string } = { clientId: '' },
+    opts: { clientId: string; role?: string | null; campaignId?: string; scope?: string; who?: Agent },
   ): Promise<{
     access_token: string;
     refresh_token: string;
+    scope: string;
     verifier: string;
     clientId: string;
   }> {
@@ -103,34 +140,18 @@ describe('mcp oauth authorization flow (e2e)', () => {
     const { verifier, challenge } = pkce();
     const state = randomBytes(8).toString('hex');
 
-    // GET the consent page (authenticated by the agent's session cookie).
-    const getRes = await agent.get('/oauth/authorize').query({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      state,
-      resource: `${baseUrl}/mcp`,
-      ...(opts.scope ? { scope: opts.scope } : {}),
-    });
-    expect(getRes.status).toBe(200);
-    expect(getRes.text).toContain('Connect to Campfire');
-
-    // POST approval.
-    const postRes = await agent.post('/oauth/authorize').type('form').send({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      state,
-      resource: `${baseUrl}/mcp`,
-      role: opts.role ?? 'dm',
-      campaign_id: opts.campaignId ?? '',
-      decision: 'approve',
-      ...(opts.scope ? { scope: opts.scope } : {}),
-    });
+    // `role: null` leaves the choice out of the form altogether.
+    const role = opts.role === undefined ? 'dm' : opts.role;
+    const postRes = await submitApproval(
+      opts.who ?? agent,
+      authorizeParams(clientId, {
+        code_challenge: challenge,
+        state,
+        resource: `${baseUrl}/mcp`,
+        ...(opts.scope ? { scope: opts.scope } : {}),
+      }),
+      { campaign_id: opts.campaignId ?? 'all', ...(role ? { role } : {}) },
+    );
     expect(postRes.status).toBe(302);
     const redirect = new URL(postRes.headers.location);
     expect(redirect.origin + redirect.pathname).toBe(REDIRECT_URI);
@@ -152,7 +173,7 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(tokenRes.body.access_token).toMatch(/^cf_mcp_/);
     expect(tokenRes.body.refresh_token).toMatch(/^cf_ref_/);
     expect(tokenRes.body.expires_in).toBeGreaterThan(0);
-    return { access_token: tokenRes.body.access_token, refresh_token: tokenRes.body.refresh_token, verifier, clientId };
+    return { access_token: tokenRes.body.access_token, refresh_token: tokenRes.body.refresh_token, scope: tokenRes.body.scope, verifier, clientId };
   }
 
   beforeAll(async () => {
@@ -170,6 +191,18 @@ describe('mcp oauth authorization flow (e2e)', () => {
 
     const patRes = await agent.post('/api/v1/tokens').send({ name: 'pat', scope: 'dm' });
     patToken = patRes.body.token;
+
+    const join = async (username: string, role: 'player' | 'viewer'): Promise<Agent> => {
+      const user = await agent.post('/api/v1/users').send({ username, password: `${username}-password-1`, serverRole: 'user' });
+      expect(user.status).toBe(201);
+      const member = await agent.post(`/api/v1/campaigns/${campaignId}/members`).send({ userId: user.body.id, role });
+      expect(member.status).toBe(201);
+      const who = request.agent(server);
+      expect((await who.post('/api/v1/auth/login').send({ username, password: `${username}-password-1` })).status).toBe(201);
+      return who;
+    };
+    playerAgent = await join('oauth-player', 'player');
+    viewerAgent = await join('oauth-viewer', 'viewer');
   });
 
   afterAll(async () => {
@@ -187,7 +220,8 @@ describe('mcp oauth authorization flow (e2e)', () => {
       expect(Array.isArray(res.body.authorization_servers)).toBe(true);
       expect(res.body.authorization_servers.length).toBe(1);
       expect(res.body.bearer_methods_supported).toContain('header');
-      expect(res.body.scopes_supported).toEqual(expect.arrayContaining(['dm', 'player', 'viewer']));
+      // Clients request every scope listed here, so only the connection itself is listed (#2233).
+      expect(res.body.scopes_supported).toEqual(['mcp']);
     }
   });
 
@@ -201,7 +235,8 @@ describe('mcp oauth authorization flow (e2e)', () => {
       expect(res.body.registration_endpoint).toMatch(/\/oauth\/register$/);
       expect(res.body.response_types_supported).toContain('code');
       expect(res.body.grant_types_supported).toEqual(expect.arrayContaining(['authorization_code', 'refresh_token']));
-      expect(res.body.code_challenge_methods_supported).toContain('S256');
+      expect(res.body.code_challenge_methods_supported).toEqual(['S256']);
+      expect(res.body.scopes_supported).toEqual(['mcp']);
     }
   });
 
@@ -213,6 +248,7 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(res.status).toBe(401);
     expect(res.headers['www-authenticate']).toContain('resource_metadata=');
     expect(res.headers['www-authenticate']).toContain('/.well-known/oauth-protected-resource');
+    expect(res.headers['www-authenticate']).toContain('scope="mcp"');
   });
 
   // ---------- dynamic client registration ----------
@@ -242,13 +278,13 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(summary.campaign.id).toBe(campaignId);
   });
 
-  describe.each(['S256', 'plain'] as const)('%s PKCE verification', (method) => {
+  describe('PKCE verification', () => {
     const pkceFailure = { error: 'invalid_grant', error_description: 'PKCE verification failed' };
 
     it('accepts a matching verifier', async () => {
       const clientId = await registerClient();
       const verifier = randomBytes(32).toString('base64url');
-      const code = await issueAuthorizationCode(clientId, pkceChallenge(verifier, method), method);
+      const code = await issueAuthorizationCode(clientId, createHash('sha256').update(verifier).digest('base64url'));
 
       const res = await exchangeAuthorizationCode(clientId, code, verifier);
 
@@ -260,7 +296,7 @@ describe('mcp oauth authorization flow (e2e)', () => {
     it('rejects an equal-length verifier mismatch with the OAuth error contract', async () => {
       const clientId = await registerClient();
       const verifier = randomBytes(32).toString('base64url');
-      const code = await issueAuthorizationCode(clientId, pkceChallenge(verifier, method), method);
+      const code = await issueAuthorizationCode(clientId, createHash('sha256').update(verifier).digest('base64url'));
       const wrongVerifier = `${verifier[0] === 'A' ? 'B' : 'A'}${verifier.slice(1)}`;
 
       const res = await exchangeAuthorizationCode(clientId, code, wrongVerifier);
@@ -272,8 +308,8 @@ describe('mcp oauth authorization flow (e2e)', () => {
     it('rejects a byte-length mismatch without throwing or leaking comparison details', async () => {
       const clientId = await registerClient();
       const verifier = randomBytes(32).toString('base64url');
-      const malformedChallenge = `${pkceChallenge(verifier, method)}x`;
-      const code = await issueAuthorizationCode(clientId, malformedChallenge, method);
+      const malformedChallenge = `${createHash('sha256').update(verifier).digest('base64url')}x`;
+      const code = await issueAuthorizationCode(clientId, malformedChallenge);
 
       const res = await exchangeAuthorizationCode(clientId, code, verifier);
 
@@ -282,18 +318,19 @@ describe('mcp oauth authorization flow (e2e)', () => {
     });
   });
 
+  it.each([['plain'], ['']])('refuses code_challenge_method=%j instead of treating it as S256', async (method) => {
+    const clientId = await registerClient();
+    const res = await agent.get('/oauth/authorize').query(authorizeParams(clientId, { code_challenge_method: method }));
+    expect(res.status).toBe(302);
+    const url = new URL(res.headers.location);
+    expect(url.searchParams.get('error')).toBe('invalid_request');
+    expect(url.searchParams.get('error_description')).toContain('S256');
+  });
+
   it('an authorization code is single-use', async () => {
     const clientId = await registerClient();
     const { verifier, challenge } = pkce();
-    const post = await agent.post('/oauth/authorize').type('form').send({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      decision: 'approve',
-    });
-    const code = new URL(post.headers.location).searchParams.get('code');
+    const code = await issueAuthorizationCode(clientId, challenge);
     const first = await request(server).post('/oauth/token').type('form').send({
       grant_type: 'authorization_code', code, redirect_uri: REDIRECT_URI, client_id: clientId, code_verifier: verifier,
     });
@@ -395,169 +432,219 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(err.error.status).toBe(403);
   });
 
-  // ---------- OAuth scope enforces authority (#680) ----------
+  // ---------- the person chooses the access (#680, #2233) ----------
   //
-  // The advertised scope (what the user consents to) must be the single source
-  // of truth for the token's authority. The consent form's role selector may
-  // only NARROW the requested scope further — never widen past it. Before #680
-  // a request for scope=viewer with role=dm (the form default) yielded a token
-  // that REPORTED viewer while carrying DM authority.
+  // A request never grants anything: write access exists only because the person
+  // picked it on the approval page, within their own role. What the token
+  // reports is what it can do.
 
-  it('the consent form role selector is capped by the requested scope (#680)', async () => {
+  it.each([['mcp'], [undefined], ['mcp dm player viewer']])(
+    'a request for %j starts at viewer and offers every level the person has',
+    async (scope) => {
+      const clientId = await registerClient();
+      const page = await agent.get('/oauth/authorize').query(authorizeParams(clientId, scope ? { scope } : {}));
+      expect(page.text).toContain('name="role" value="viewer" checked');
+      expect(page.text).toContain('name="role" value="player" aria');
+      expect(page.text).toContain('name="role" value="dm" aria');
+
+      // Leaving the choice out is not a choice: the token cannot write.
+      const unchosen = await runFlow({ clientId, role: null, ...(scope ? { scope } : {}) });
+      expect(unchosen.scope).toBe('mcp viewer read-only');
+      expect(await tryCreateQuest(unchosen.access_token)).toBe(403);
+      // Not even the writes a campaign viewer may make in the web app.
+      expect(await tryTool(unchosen.access_token, 'add_note', { campaignId, body: 'x' })).toBe(403);
+      expect(await tryTool(unchosen.access_token, 'roll_dice', { campaignId, expr: '1d20' })).toBe(403);
+      expect(await tryTool(unchosen.access_token, 'create_campaign', { name: 'x' })).toBe(403);
+      expect(await tryTool(unchosen.access_token, 'get_campaign_summary', { campaignId })).toBe('ok');
+
+      const chosen = await runFlow({ clientId, role: 'dm', ...(scope ? { scope } : {}) });
+      expect(chosen.scope).toBe('mcp dm');
+      expect(await tryCreateQuest(chosen.access_token)).toBe('ok');
+    },
+  );
+
+  it('an app that asked for less cannot be given more, even by an altered form (#680)', async () => {
     const clientId = await registerClient();
-    const viewerPkce = pkce();
-    const dmPkce = pkce();
-
-    // Request viewer scope; the consent page must NOT offer dm/player.
-    const page = await agent.get('/oauth/authorize').query({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: viewerPkce.challenge,
-      code_challenge_method: 'S256',
-      scope: 'viewer',
-    });
-    expect(page.status).toBe(200);
-    expect(page.text).toContain('Role cap fixed at');
-    expect(page.text).toContain('viewer');
-    expect(page.text).not.toContain('value="dm"');
+    const page = await agent.get('/oauth/authorize').query(authorizeParams(clientId, { scope: 'viewer' }));
+    expect(page.text).toContain('value="viewer" checked');
     expect(page.text).not.toContain('value="player"');
+    expect(page.text).not.toContain('value="dm"');
 
-    // Request dm scope; the consent page must offer all three with dm selected.
-    const dmPage = await agent.get('/oauth/authorize').query({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: dmPkce.challenge,
-      code_challenge_method: 'S256',
-      scope: 'dm',
-    });
-    expect(dmPage.status).toBe(200);
-    expect(dmPage.text).toContain('<option value="dm" selected>');
-    expect(dmPage.text).toContain('<option value="player">');
-    expect(dmPage.text).toContain('<option value="viewer">');
+    for (const [scope, role] of [['viewer', 'player'], ['viewer', 'dm'], ['player', 'dm']]) {
+      const res = await submitApproval(agent, authorizeParams(clientId, { scope }), { role });
+      expectRefused(res, 403, 'did not ask for that much access');
+    }
   });
 
-  it('scope=viewer caps authority even when the consent form posts role=dm (#680 regression)', async () => {
+  it('a viewer cannot obtain write access and a player cannot obtain DM access', async () => {
     const clientId = await registerClient();
-    // The classic privilege mismatch: request viewer scope, post role=dm.
-    // The resulting token MUST be viewer-capped, not DM-capped.
-    const tokens = await runFlow({ clientId, scope: 'viewer', role: 'dm' });
-    const client = await mcpClient(tokens.access_token);
+    const viewerPage = await viewerAgent.get('/oauth/authorize').query(authorizeParams(clientId));
+    expect(viewerPage.text).not.toContain('value="player"');
+    expect(viewerPage.text).not.toContain('value="dm"');
+    const playerPage = await playerAgent.get('/oauth/authorize').query(authorizeParams(clientId));
+    expect(playerPage.text).toContain('value="player"');
+    expect(playerPage.text).not.toContain('value="dm"');
 
-    const read = await client.callTool({ name: 'get_campaign_summary', arguments: { campaignId } });
-    expect(read.isError).toBeFalsy();
+    for (const campaign_id of [String(campaignId), 'all']) {
+      for (const [who, role] of [[viewerAgent, 'player'], [viewerAgent, 'dm'], [playerAgent, 'dm']] as const) {
+        const res = await submitApproval(who, authorizeParams(clientId), { role, campaign_id });
+        expectRefused(res, 403, 'more access than you have');
+      }
+    }
 
-    const write = await client.callTool({ name: 'create_quest', arguments: { campaignId, title: 'nope', body: 'nope' } });
-    expect(write.isError).toBe(true);
-    const err = parseResult(write) as { error: { status: number } };
-    expect(err.error.status).toBe(403);
+    const viewer = await runFlow({ clientId, who: viewerAgent, role: 'viewer' });
+    expect(await tryCreateQuest(viewer.access_token)).toBe(403);
+    const player = await runFlow({ clientId, who: playerAgent, role: 'player' });
+    expect(await tryCreateQuest(player.access_token)).toBe(403);
   });
 
-  it('scope=player caps authority even when the consent form posts role=dm (#680)', async () => {
+  it('being DM of one campaign does not allow a DM connection to another', async () => {
+    const second = await agent.post('/api/v1/campaigns').send({ name: 'Second Campaign' });
+    const me = await playerAgent.get('/api/v1/me');
+    const added = await agent.post(`/api/v1/campaigns/${second.body.id}/members`).send({ userId: me.body.user.id, role: 'dm' });
+    expect(added.status).toBe(201);
     const clientId = await registerClient();
-    const tokens = await runFlow({ clientId, scope: 'player', role: 'dm' });
-    const client = await mcpClient(tokens.access_token);
-
-    // Player can read.
-    const read = await client.callTool({ name: 'get_campaign_summary', arguments: { campaignId } });
-    expect(read.isError).toBeFalsy();
-
-    // Player cannot do DM-only writes (create_quest is DM-only).
-    const write = await client.callTool({ name: 'create_quest', arguments: { campaignId, title: 'nope', body: 'nope' } });
-    expect(write.isError).toBe(true);
-    const err = parseResult(write) as { error: { status: number } };
-    expect(err.error.status).toBe(403);
+    expectRefused(
+      await submitApproval(playerAgent, authorizeParams(clientId), { role: 'dm', campaign_id: String(campaignId) }),
+      403,
+      'more access than you have',
+    );
+    // "All campaigns" may carry the DM level, but each campaign still applies the person's own role.
+    const all = await runFlow({ clientId, who: playerAgent, role: 'dm' });
+    expect(await tryCreateQuest(all.access_token)).toBe(403);
   });
 
-  it('scope=dm grants DM authority (the role selector and scope agree)', async () => {
+  it('never offers or accepts server admin access', async () => {
     const clientId = await registerClient();
-    const tokens = await runFlow({ clientId, scope: 'dm', role: 'dm' });
-    const client = await mcpClient(tokens.access_token);
+    const page = await agent.get('/oauth/authorize').query(authorizeParams(clientId, { scope: 'mcp admin dm' }));
+    expect(page.text).not.toContain('value="admin"');
+    expectRefused(await submitApproval(agent, authorizeParams(clientId), { role: 'admin' }), 400, 'Choose what the app may do');
 
-    // DM can write canon directly.
-    const write = await client.callTool({ name: 'create_quest', arguments: { campaignId, title: '#680 dm quest', body: 'body' } });
-    expect(write.isError).toBeFalsy();
-  });
-
-  it('mcp-only scope (no role scope) defaults to viewer authority, not DM (#680)', async () => {
-    const clientId = await registerClient();
-    // 'mcp' alone grants MCP access, not campaign authority — the token must
-    // land at viewer, the least-privilege default. Previously the role-less
-    // path fell through to the 'dm' form default and produced a DM token.
-    const tokens = await runFlow({ clientId, scope: 'mcp' });
-    const client = await mcpClient(tokens.access_token);
-
-    const read = await client.callTool({ name: 'get_campaign_summary', arguments: { campaignId } });
-    expect(read.isError).toBeFalsy();
-
-    const write = await client.callTool({ name: 'create_quest', arguments: { campaignId, title: 'nope', body: 'nope' } });
-    expect(write.isError).toBe(true);
-    const err = parseResult(write) as { error: { status: number } };
-    expect(err.error.status).toBe(403);
-  });
-
-  it('the granted scope is echoed in the token response', async () => {
-    const clientId = await registerClient();
-    const { verifier, challenge } = pkce();
-    const state = randomBytes(8).toString('hex');
-    const scope = 'mcp viewer';
-
-    const postRes = await agent.post('/oauth/authorize').type('form').send({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      state,
-      scope,
-      decision: 'approve',
-    });
-    expect(postRes.status).toBe(302);
-    const code = new URL(postRes.headers.location).searchParams.get('code');
-
-    const tokenRes = await request(server).post('/oauth/token').type('form').send({
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: REDIRECT_URI,
-      client_id: clientId,
-      code_verifier: verifier,
-    });
-    expect(tokenRes.status).toBe(200);
-    expect(tokenRes.body.scope).toBe(scope);
-  });
-
-  it('binding a token to a campaign the user cannot access is rejected on the consent form', async () => {
-    const clientId = await registerClient();
-    const { challenge } = pkce();
-    const res = await agent.post('/oauth/authorize').type('form').send({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      campaign_id: '99999',
-      decision: 'approve',
-    });
+    const tokens = await runFlow({ clientId, role: 'dm' });
+    const res = await request(server).get('/api/v1/users').set('Authorization', `Bearer ${tokens.access_token}`);
     expect(res.status).toBe(403);
-    expect(res.text).toContain('do not have access');
+  });
+
+  it('a refresh keeps the chosen access, can lower it, and can never raise it', async () => {
+    const clientId = await registerClient();
+    const refresh = async (refresh_token: string, scope: string) => {
+      const res = await request(server)
+        .post('/oauth/token')
+        .type('form')
+        .send({ grant_type: 'refresh_token', refresh_token, client_id: clientId, scope });
+      expect(res.status).toBe(200);
+      return res.body as { access_token: string; refresh_token: string; scope: string };
+    };
+    // Gemini CLI repeats the scope it first asked for on every refresh.
+    const kept = await refresh((await runFlow({ clientId, scope: 'mcp', role: 'dm' })).refresh_token, 'mcp');
+    expect(kept.scope).toBe('mcp dm');
+    expect(await tryCreateQuest(kept.access_token)).toBe('ok');
+
+    const lowered = await refresh(kept.refresh_token, 'mcp viewer');
+    expect(lowered.scope).toBe('mcp viewer read-only');
+    const raised = await refresh(lowered.refresh_token, 'mcp dm');
+    expect(raised.scope).toBe('mcp viewer read-only');
+    expect(await tryCreateQuest(raised.access_token)).toBe(403);
+  });
+
+  // ---------- the approval page ----------
+
+  it('lists campaigns by name and only accepts one the person belongs to', async () => {
+    const hidden = await agent.post('/api/v1/campaigns').send({ name: 'Not the viewer\u2019s campaign' });
+    const clientId = await registerClient();
+    const page = await viewerAgent.get('/oauth/authorize').query(authorizeParams(clientId));
+    expect(page.text).toContain('OAuth Campaign (you are a viewer)');
+    expect(page.text).not.toContain('Not the viewer');
+
+    // A campaign that exists and one that does not are refused in the same words.
+    for (const campaign_id of [String(hidden.body.id), '99999', '1e0', `${campaignId} `]) {
+      expectRefused(await submitApproval(viewerAgent, authorizeParams(clientId), { campaign_id }), 403, 'You do not have access to that campaign');
+    }
+    expectRefused(await submitApproval(viewerAgent, authorizeParams(clientId), { campaign_id: '' }), 400, 'Choose a campaign');
+  });
+
+  it('shows the app name as plain text and the exact host the approval goes to', async () => {
+    const clientId = await registerClient('https://claude.ai@evil.example:8443/cb', '<img src=x>\u202eClaude');
+    const page = await agent.get('/oauth/authorize').query(authorizeParams(clientId, { redirect_uri: 'https://claude.ai@evil.example:8443/cb' }));
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('<bdi>&lt;img src=x&gt; Claude</bdi>');
+    expect(page.text).toContain('<strong class="host">evil.example:8443</strong>');
+  });
+
+  it('cannot be framed or cached, and its form can only lead to this app', async () => {
+    const csp = async (redirect_uri: string) => {
+      const res = await agent.get('/oauth/authorize').query(authorizeParams(await registerClient(redirect_uri), { redirect_uri }));
+      expect(res.status).toBe(200);
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['cache-control']).toBe('no-store');
+      const policy = res.headers['content-security-policy'];
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).toContain("frame-ancestors 'none'");
+      return policy.split('; ').find((d: string) => d.startsWith('form-action'));
+    };
+    expect(await csp(REDIRECT_URI)).toBe("form-action 'self' https://claude.ai");
+    expect(await csp('http://127.0.0.1:4567/cb')).toBe("form-action 'self' http://127.0.0.1:4567");
+    expect(await csp('http://[::1]:4567/cb')).toBe("form-action 'self' http://*:4567");
+    expect(await csp('cursor://anysphere.cursor-mcp/oauth')).toBe("form-action 'self' cursor:");
+    expect(await csp('https://evil.example;sandbox/cb')).toBe("form-action 'self'");
+  });
+
+  it.each([
+    ['redirect_uri', 'http://127.0.0.1:9999/cb'],
+    ['code_challenge', 'attacker-challenge'],
+    ['scope', 'mcp dm'],
+    ['state', 'attacker-state'],
+    ['resource', 'https://evil.example/mcp'],
+    ['form_token', ''],
+    ['form_token', '9999999999999.AAAA'],
+  ])('refuses a submitted form whose %s was changed to %j', async (field, value) => {
+    const redirect_uri = 'http://127.0.0.1:1234/cb';
+    const clientId = await registerClient(redirect_uri);
+    const params = authorizeParams(clientId, { redirect_uri, scope: 'viewer', state: 's' });
+    expectRefused(await submitApproval(agent, params, { [field]: value }), 403, 'nothing was approved');
+  });
+
+  it("refuses a form opened in someone else's session, or sent without opening the page", async () => {
+    const params = authorizeParams(await registerClient());
+    const theirs = hiddenFields((await playerAgent.get('/oauth/authorize').query(params)).text);
+    for (const forged of [params, theirs]) {
+      const res = await agent.post('/oauth/authorize').type('form').send({ ...forged, campaign_id: 'all', role: 'viewer', decision: 'approve' });
+      expectRefused(res, 403, 'nothing was approved');
+    }
+  });
+
+  it('signs in on the page first, then asks for the choices', async () => {
+    const params = authorizeParams(await registerClient(), { state: 'keep me' });
+    const visitor = request.agent(server);
+    const page = await visitor.get('/oauth/authorize').query(params);
+    expect(page.text).toContain('name="password"');
+    expect(page.text).not.toContain('name="role"');
+    const form = hiddenFields(page.text);
+    const credentials = { username: 'oauth-player', password: 'oauth-player-password-1', decision: 'sign_in' };
+
+    // Another site cannot sign this browser in: it has no matching form cookie.
+    expectRefused(await request(server).post('/oauth/authorize').type('form').send({ ...form, ...credentials }), 403, 'nothing was approved');
+    expectRefused(
+      await visitor.post('/oauth/authorize').type('form').send({ ...form, ...credentials, password: 'wrong' }),
+      401,
+      'Invalid username or password.',
+    );
+
+    const signedIn = await visitor.post('/oauth/authorize').type('form').send({ ...form, ...credentials });
+    expect(signedIn.status).toBe(303);
+    const next = new URL(signedIn.headers.location, `${baseUrl}/oauth/authorize`);
+    expect(next.origin + next.pathname).toBe(`${baseUrl}/oauth/authorize`);
+    const choices = await visitor.get(next.pathname + next.search);
+    expect(choices.text).toContain('OAuth Campaign (you are a player)');
+    expect(hiddenFields(choices.text)).toMatchObject(params);
   });
 
   // ---------- denial + invalid client / redirect ----------
 
   it('denial redirects back with error=access_denied', async () => {
     const clientId = await registerClient();
-    const { challenge } = pkce();
     const state = 'deny-state';
-    const res = await agent.post('/oauth/authorize').type('form').send({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: REDIRECT_URI,
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      state,
-      decision: 'deny',
-    });
+    const res = await submitApproval(agent, authorizeParams(clientId, { state }), { decision: 'deny' });
     expect(res.status).toBe(302);
     const url = new URL(res.headers.location);
     expect(url.searchParams.get('error')).toBe('access_denied');
@@ -577,6 +664,33 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(res.status).toBe(400);
     expect(res.headers.location).toBeUndefined();
     expect(res.text).toContain('redirect_uri is not registered');
+  });
+
+  it('accepts a different port only for a loopback redirect', async () => {
+    const open = async (registered: string, redirect_uri: string) =>
+      (await agent.get('/oauth/authorize').query(authorizeParams(await registerClient(registered), { redirect_uri }))).status;
+
+    expect(await open('http://localhost/callback', 'http://localhost:3118/callback')).toBe(200);
+    expect(await open('http://127.0.0.1:5000/callback', 'http://127.0.0.1:6000/callback')).toBe(200);
+    expect(await open('http://[::1]:5000/callback', 'http://[::1]:6000/callback')).toBe(200);
+
+    expect(await open('http://localhost/callback', 'http://127.0.0.1:3118/callback')).toBe(400);
+    expect(await open('http://localhost/callback', 'http://localhost:3118/other')).toBe(400);
+    expect(await open('http://localhost/callback', 'http://localhost:3118/callback?next=x')).toBe(400);
+    expect(await open('http://localhost/callback', 'https://localhost:3118/callback')).toBe(400);
+    expect(await open('http://localhost/callback', 'http://localhost:3118@evil.example/callback')).toBe(400);
+    expect(await open('http://localhost/callback', 'http://user@localhost:3118/callback')).toBe(400);
+    expect(await open('http://localhost/callback', 'http://localhost.evil.example:3118/callback')).toBe(400);
+    expect(await open('https://app.example/callback', 'https://app.example:8443/callback')).toBe(400);
+    expect(await open('http://192.168.1.5:5000/callback', 'http://192.168.1.5:6000/callback')).toBe(400);
+  });
+
+  it('refuses a repeated parameter instead of guessing which one was meant', async () => {
+    const params = new URLSearchParams(authorizeParams(await registerClient()));
+    params.append('redirect_uri', 'https://evil.example/cb');
+    const res = await agent.get(`/oauth/authorize?${params}`);
+    expect(res.status).toBe(400);
+    expect(res.headers.location).toBeUndefined();
   });
 
   it('an unknown client_id is refused', async () => {

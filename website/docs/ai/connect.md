@@ -57,10 +57,12 @@ you're linked.
 3. Sign in — with your Campfire username/password, or, if you're already logged
    into Campfire in that browser, just approve. If your server uses SSO (OIDC),
    log into Campfire the usual way first, then approve.
-4. On the consent screen you can optionally lower the **role cap** (DM → Player →
-   Viewer) or **restrict the connection to a single campaign** — the same safety
-   controls as an API token. The default grant can never exceed your own role in
-   each campaign.
+4. Check the page before you approve. It shows the name the app gave itself, which
+   Campfire can't verify, and the exact address your approval will be sent to.
+5. Choose **which campaign** the app may use and **what it may do**. The choice starts
+   at **View only**; pick **Player** or **DM** if the app should make changes. Changes
+   from a connected app apply straight away, and it can never do more than you can
+   in each campaign.
 
 The connection uses short-lived access tokens that refresh transparently, so it
 keeps working without re-copying anything. Revoke it any time from your OAuth

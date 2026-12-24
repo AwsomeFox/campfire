@@ -7,6 +7,7 @@ import { WriteModeExempt } from '../../common/decorators/proposable.decorator';
 import { patchRequestContext } from '../../common/request-context';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
+import { MCP_SCOPE } from '../oauth/oauth.service';
 import { McpToolsService } from './mcp-tools';
 
 /**
@@ -46,7 +47,12 @@ export class McpController {
       const base = `${proto}://${req.get('host')}`;
       // RFC 9728 §5.1 — point unauthenticated MCP clients at the protected-resource
       // metadata so Claude's connector UI can discover the OAuth authorization server.
-      res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`);
+      // `scope` names the access to ask for, as the MCP authorization spec
+      // recommends; without it clients request everything we advertise (#2233).
+      res.setHeader(
+        'WWW-Authenticate',
+        `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource", scope="${MCP_SCOPE}"`,
+      );
       res.status(401).json({
         jsonrpc: '2.0',
         error: {

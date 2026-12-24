@@ -76,6 +76,11 @@ export function minRole(a: Role, b: Role): Role {
   return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
 }
 
+/** Higher of the two roles by ROLE_RANK. */
+export function maxRole(a: Role, b: Role): Role {
+  return ROLE_RANK[a] >= ROLE_RANK[b] ? a : b;
+}
+
 /** direct (broadest write authority) > propose > none (read-only). */
 export const WRITE_SCOPE_RANK: Record<WriteScope, number> = {
   none: 0,
