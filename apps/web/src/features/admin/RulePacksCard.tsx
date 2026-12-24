@@ -470,7 +470,7 @@ function InstallPanel({
 
       <p className="text-[11px] text-secondary">
         {hasExistingPack
-          ? `Adds any selected sections not already in "${existingPack?.name ?? meta.label}" — sections you already have are left untouched.`
+          ? `Adds any selected sections not already in "${existingPack?.name ?? meta.label}" and refreshes the ones you have, including their licenses and credits.`
           : `Installs "${meta.label}" as a new server-wide pack.`}{' '}
         Large sections (spells, monsters) can take <strong>a couple of minutes</strong> — the button locks while the
         import runs, so it&apos;s safe to wait rather than re-click.

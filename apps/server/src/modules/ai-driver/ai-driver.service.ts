@@ -8256,7 +8256,9 @@ function renderRulesAnswer(query: string, pack: RulePack | null, results: RuleEn
     const rights = top.rightsStatus === 'open_licensed' && top.license ? top.license : undefined;
     lines.push(`*Source: Campaign homebrew${credit ? ` · ${credit}` : ''}${rights ? ` · ${rights}` : ''}*`);
   } else {
-    lines.push(`*Source: ${pack.name}${pack.license ? ` · ${pack.license}` : ''}*`);
+    // A pack can mix books under different licences, so credit the entry's own (issue #2230).
+    const license = top.license || pack.license;
+    lines.push(`*Source: ${pack.name}${license ? ` · ${license}` : ''}*`);
   }
   // The web router only registers the campaign-scoped reader route (/c/:campaignId/
   // compendium/:entryId) — there is no global /compendium/:id — so the link needs the
