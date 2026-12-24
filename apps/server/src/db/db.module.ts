@@ -3262,6 +3262,7 @@ function migrateCombatantsTableClearLegacyManualOrder2095(sqlite: Database.Datab
  *
  * A creature placed from a library copy keeps no link to it. It is only treated as one while
  * its name and whole statblock still match that library monster; otherwise it is left alone.
+ * json_patch drops null fields first: placing a copy saved before 0.16 added an unset "hp".
  * Saved library-monster templates get the same cleanup, since using one creates a library copy.
  */
 function migrateClearDefaultedStatblockAc2228(sqlite: Database.Database): void {
@@ -3283,8 +3284,8 @@ function migrateClearDefaultedStatblockAc2228(sqlite: Database.Database): void {
           SELECT 1 FROM encounters e JOIN campaign_library_monsters m ON m.campaign_id = e.campaign_id
           WHERE e.id = combatants.encounter_id
             AND m.source_rule_entry_id IS NOT NULL
-            AND m.statblock_json = combatants.statblock_json
-            AND substr(combatants.name, 1, length(m.name)) = m.name
+            AND CASE WHEN substr(combatants.name, 1, length(m.name)) = m.name AND json_valid(m.statblock_json)
+              THEN json_patch('{}', m.statblock_json) = json_patch('{}', combatants.statblock_json) ELSE 0 END
         )
     `);
   }

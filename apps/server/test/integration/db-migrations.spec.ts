@@ -3153,11 +3153,18 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
     const placed = (name: string, statblock: string, inEncounter = encounter) =>
       run("INSERT INTO combatants (encounter_id, kind, name, statblock_json) VALUES (?, 'monster', ?, ?)", inEncounter, name, statblock);
     const placedCopy = placed('L 2', ten);
+    // Re-saved on placement, which added a field the older library text did not have.
+    const placedOldCopy = placed('L', JSON.stringify({ ac: 10, hp: null, notes: 'keep me' }));
+    run(
+      "INSERT INTO campaign_library_monsters (campaign_id, name, statblock_json, source_rule_entry_id, created_at, updated_at) VALUES (?, 'L', 'not json', ?, ?, ?)",
+      campaign, entry, ts, ts,
+    );
     const otherCampaign = run('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)', 'Other', ts, ts);
     const otherEncounter = run('INSERT INTO encounters (campaign_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', otherCampaign, 'Fight', ts, ts);
     kept.push(
       placed('Renamed', ten),
       placed('L', JSON.stringify({ ac: 10, notes: 'changed' })),
+      placed('L', JSON.stringify({ ac: 10, hp: 7, notes: 'keep me' })),
       placed('L', ten, otherEncounter),
     );
     const template = (type: string, snapshot: string) =>
@@ -3190,6 +3197,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       expect(JSON.parse(read(second, 'campaign_library_monsters', copied)!)).toEqual({ notes: 'keep me' });
       expect(read(second, 'campaign_library_monsters', handMade)).toBe(ten);
       expect(JSON.parse(read(second, 'combatants', placedCopy)!)).toEqual({ notes: 'keep me' });
+      expect(JSON.parse(read(second, 'combatants', placedOldCopy)!)).toEqual({ hp: null, notes: 'keep me' });
       const migrated = JSON.parse(readTemplate(second, staleTemplate)) as Record<string, unknown>;
       expect(migrated).toEqual({ name: 'L', statblock_json: JSON.stringify({ notes: 'keep me' }), source_rule_entry_id: entry });
       expect(keptTemplates.map((id) => readTemplate(second, id))).toEqual(keptTemplatesBefore);
