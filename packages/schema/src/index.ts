@@ -62,7 +62,7 @@ export type { CustomMechanicsProfile, OsrMechanicsProfile };
 import type { RestModel, RestOptionDef } from './rest';
 export { type RestOptionDef, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_STARFINDER_REST_OPTIONS, restOptionsForAdapter } from './rest';
 import { CharacterAction } from './character-action';
-import { CombatantStatblock } from './combatant-statblock';
+import { CombatantStatblock, CombatantStatblockPatch } from './combatant-statblock';
 import { EquippedActionSource, type WeaponDamageModifierInput } from './equipped-item-action';
 import { NarrationLanguage } from './narration-language';
 import { normalizeProficiencyRank, PROFICIENCY_RANKS, type ProficiencyRank } from './proficiency';
@@ -839,6 +839,11 @@ export const Character = z.object({
   ddbId: z.string().max(40).nullable().default(null),
   notes: z.string().max(20_000).default(''), // public character bio/story — a field ON the sheet, NOT a row in the `notes` system (issue #1784)
   dmSecret: z.string().max(20_000).default(''), // DM only — stripped for non-DM (a secret curse, hidden true identity…)
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this character (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Character = z.infer<typeof Character>;
@@ -855,7 +860,7 @@ export type Character = z.infer<typeof Character>;
 // `CharacterUpdate.shape` — some MCP clients don't resolve `$ref`, which is exactly what
 // upsert_character's own test asserts never happens (`test/mcp.e2e-spec.ts`, "no tool schema
 // may contain a $ref at all").
-export const CharacterCreate = Character.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, conditionInstances: true })
+export const CharacterCreate = Character.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, conditionInstances: true, referencedInSessions: true })
   .partial()
   .required({ name: true });
 export const CharacterUpdate = CharacterCreate.partial();
@@ -1174,6 +1179,13 @@ export const Quest = z.object({
       }),
     )
     .optional(),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this quest (issue
+  // #2218) — present on GET reads only. See SessionBacklink below; inlined
+  // here (not referenced by name) to avoid a forward reference to a type
+  // declared later in this file — same convention as linkedEncounters above.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Quest = z.infer<typeof Quest>;
@@ -1181,7 +1193,7 @@ export type Quest = z.infer<typeof Quest>;
 // `resolveCreateHidden` then applies issue #754 (omit → DM-only). A `.default(false)`
 // here would materialize false before the service and bypass private-by-default
 // on MCP/proposal/DTO parse paths.
-export const QuestCreate = Quest.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true })
+export const QuestCreate = Quest.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true })
   .partial()
   .required({ title: true })
   .extend({ hidden: z.boolean().optional() });
@@ -1347,11 +1359,16 @@ export const Npc = z.object({
   // wholesale from every non-DM read until the DM reveals it (hidden=false).
   // CREATE omits default to DM-only (issue #754).
   hidden: z.boolean().default(false),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this NPC (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Npc = z.infer<typeof Npc>;
 // Create: optional `hidden` without Zod default — see QuestCreate (#754).
-export const NpcCreate = Npc.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true })
+export const NpcCreate = Npc.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true })
   .partial()
   .required({ name: true })
   .extend({ hidden: z.boolean().optional() });
@@ -1387,11 +1404,16 @@ export const Faction = z.object({
   // Emblem/banner portrait image (issue #1324). Nullable URL to an attachment
   // `/api/v1/attachments/:id/file`; absent/empty falls back to faction initials.
   portraitUrl: z.string().max(500).nullable().default(null),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this faction (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Faction = z.infer<typeof Faction>;
 // Create: optional `hidden` without Zod default — see QuestCreate (#754).
-export const FactionCreate = Faction.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true })
+export const FactionCreate = Faction.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true })
   .partial()
   .required({ name: true })
   .extend({ hidden: z.boolean().optional() });
@@ -1435,10 +1457,15 @@ export const Location = z.object({
   // Landmark/portrait image (issue #1324). Nullable URL to an attachment; absent
   // falls back to the status-colored map pin placeholder.
   portraitUrl: z.string().max(500).nullable().default(null),
+  // Sessions whose recap (or DM-only dmSecret) @-mentions this location (issue
+  // #2218) — present on GET reads only. See Quest.referencedInSessions.
+  referencedInSessions: z
+    .array(z.object({ id: Id, number: z.number().int().positive(), title: z.string() }))
+    .optional(),
   ...timestamps,
 });
 export type Location = z.infer<typeof Location>;
-export const LocationCreate = Location.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true }).partial().required({ name: true });
+export const LocationCreate = Location.omit({ id: true, campaignId: true, createdAt: true, updatedAt: true, referencedInSessions: true }).partial().required({ name: true });
 export const LocationUpdate = LocationCreate.partial();
 
 // ---------- session ----------
@@ -6533,6 +6560,8 @@ export function resolveStatStrip(
  */
 export interface CreatureCheckCatalogInput {
   readonly data: Record<string, unknown>;
+  /** The combatant's own ability values, when it has them; `data` then only supplies saves and skills. */
+  readonly abilityScores?: Record<string, number>;
   /** Inline encounter statblocks store raw scores even in campaigns whose imported creatures use modifiers. */
   readonly abilityRepresentation?: AbilityRepresentation;
 }
@@ -6658,7 +6687,7 @@ export function creatureCheckCatalogForAdapter(
     }
   };
 
-  for (const [rawKey, rawValue] of Object.entries(mapped.abilityScores ?? {})) {
+  for (const [rawKey, rawValue] of Object.entries(creature.abilityScores ?? mapped.abilityScores ?? {})) {
     if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue;
     const ability = creatureAbilityLabel(rawKey);
     // `mapStatblock` may fold a native initiative/Perception bonus into this map for the
@@ -7690,6 +7719,20 @@ export const EncounterBacklink = z.object({
   status: z.enum(['preparing', 'running', 'ended']),
 });
 export type EncounterBacklink = z.infer<typeof EncounterBacklink>;
+
+// ---------- session backlinks (issue #2218) ----------
+// "Referenced in sessions": the reverse of a session recap's @-mention — a
+// quest/npc/faction/location/character page lists the sessions whose recap (or,
+// for a DM viewer, dmSecret) authored a typed `/.cf/<type>/<id>` mention token
+// pointing at it. Matched by that identity-persisted token, never by name, so a
+// rename never drops or retargets a backlink (same contract as EncounterBacklink
+// above and the typed-mention renderer, issue #739).
+export const SessionBacklink = z.object({
+  id: Id,
+  number: z.number().int().positive(),
+  title: z.string(),
+});
+export type SessionBacklink = z.infer<typeof SessionBacklink>;
 
 // ---------- campaign summary (dashboard aggregate / AI primer) ----------
 // Compact per-encounter digest for the campaign summary (issue #126) — enough for an
@@ -12415,8 +12458,14 @@ export const CombatantUpdate = z.object({
   // Token footprint size category (issue #40) — dm only, enforced server-side (an
   // identity-like attribute, alongside name/hpMax/initMod above).
   tokenSize: TokenSize.optional(),
-  // Inline homebrew statblock edits (issue #425) — dm only, enforced server-side.
-  statblock: CombatantStatblock.optional(),
+  // Statblock edits (issue #425) — dm only, enforced server-side. Fields left out are kept, and
+  // null goes back to the linked compendium entry (issue #2241).
+  statblock: CombatantStatblockPatch.nullable()
+    .optional()
+    .describe(
+      'DM only. Send only the fields to change; the rest is kept. In abilityScores, name only the abilities to change. ' +
+        'Any list you send, such as actions, replaces the whole list. null goes back to the compendium version.',
+    ),
   // Reveal/hide this monster/npc's statblock to non-DM viewers (issue #1926) — dm
   // only, enforced server-side (rejected outright for a non-DM patch, alongside
   // name/hpMax/initMod/tokenSize/initiative above). Toggling logs a combat-log
@@ -14797,7 +14846,10 @@ export type SearchResponse = z.infer<typeof SearchResponse>;
 // that the Markdown renderer may auto-link by name). Notes/inventory items/
 // comments are excluded — a comment has no name to match, and notes/items are
 // not narrative link targets. Timeline events and (DM-only) story arcs/beats are
-// named narrative entities and ARE linkable (issue #265).
+// named narrative entities and ARE linkable by hand-typed `/.cf/<type>/<id>` text
+// (issue #265) — but never offered as a PICKER suggestion (issue #2218 review):
+// a recap is party-visible text shown exactly as written, so the picker must
+// never be able to insert a mention of something a player can't already see.
 export const MentionTargetType = z.enum(['quest', 'npc', 'location', 'character', 'session', 'faction', 'timeline', 'arc', 'beat']);
 export type MentionTargetType = z.infer<typeof MentionTargetType>;
 
@@ -14805,6 +14857,15 @@ export const MentionTarget = z.object({
   type: MentionTargetType,
   id: Id,
   name: z.string(), // quest/session title, or entity name — what to match & display
+  // True when hidden/unexplored/DM-only-by-nature (arc, beat) — present only for
+  // a DM caller (a non-DM's list excludes such a target entirely, rather than
+  // flagging it, so a non-DM response never carries this field at all). This is
+  // a rendering concern (Markdown.tsx resolves/auto-links a typed or plain-text
+  // mention the DM is already looking at, e.g. in their own quest prep), NOT a
+  // picker concern — the `@`-mention picker itself must additionally exclude
+  // every `hidden` target from what it offers as a selectable suggestion, even
+  // for the DM, since a recap is party-visible text (issue #2218 review).
+  hidden: z.boolean().optional(),
 });
 export type MentionTarget = z.infer<typeof MentionTarget>;
 

@@ -44,6 +44,7 @@ import {
   ruleSystemAdapter,
   signedModifier,
   STARFINDER_ADAPTER_ID,
+  statblockFromRuleEntry,
   // #1571 — the SAME overspend rule `CharactersService.patchSpellSlots` enforces (#1039),
   // routed through here rather than re-implemented, so the standalone spend path and the
   // apply_action path cannot drift apart on what "overspend" means.
@@ -98,8 +99,10 @@ import {
   concentrationCheckForDamage,
   enqueueConcentrationCheck,
   movementSlotMax,
+  UNKNOWN_COMBATANT_LABEL,
   type CombatantHpState,
 } from './encounters.logic';
+import { hiddenIdentityCombatantIds } from './hidden-identity';
 
 type ResolvedActionEconomyCost = {
   slot: string;
@@ -431,9 +434,24 @@ export class ActionResolverService {
     if (inline) return combatantActionsFromStatblock(inline);
     const data = this.statblockData(actor);
     if (!data) return [];
+    return expandStatblockActions(data, this.adapterForCampaign(campaignId), this.ruleSystemOf(campaignId));
+  }
+
+  /**
+   * A combatant's linked compendium entry as a statblock, or null without one (issue #2241): what
+   * an edit to an unedited compendium monster starts from. The actions are the ones combat already
+   * lists, so their order, names and spent uses stay the same after the edit.
+   */
+  compendiumStatblock(row: typeof combatants.$inferSelect, campaignId: number): CombatantStatblock | null {
+    const data = this.statblockData(row);
+    if (!data) return null;
     const adapter = this.adapterForCampaign(campaignId);
-    const c = this.db.select({ ruleSystem: campaigns.ruleSystem }).from(campaigns).where(eq(campaigns.id, campaignId)).get();
-    return expandStatblockActions(data, adapter, c?.ruleSystem ?? '');
+    const ruleSystem = this.ruleSystemOf(campaignId);
+    return { ...statblockFromRuleEntry(data, adapter, ruleSystem).statblock, actions: expandStatblockActions(data, adapter, ruleSystem) };
+  }
+
+  private ruleSystemOf(campaignId: number): string {
+    return this.db.select({ ruleSystem: campaigns.ruleSystem }).from(campaigns).where(eq(campaigns.id, campaignId)).get()?.ruleSystem ?? '';
   }
 
   /**
@@ -917,11 +935,19 @@ export class ActionResolverService {
     const { stats: actorStats, level } = this.actorStats(actor);
     const prof = this.proficiencyBonus(adapter, level);
 
+    // A non-DM reads a hidden creature's name as their encounter view shows it. The stored
+    // resolution keeps the real one, for the DM's log.
+    const nameFor = (row: typeof combatants.$inferSelect): string =>
+      !isDm && hiddenIdentityCombatantIds(this.db, [row]).size > 0 ? UNKNOWN_COMBATANT_LABEL : row.name;
+
     const resolvedTargets: ResolvedTarget[] = [];
+    const visibleTargetNames: string[] = [];
     for (const tid of targetIds) {
       const target = this.combatantRowOrThrow(encounterId, tid);
       this.assertTargetAllowed(spec.targets.allow, actor, target, name);
-      resolvedTargets.push(this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, req.rollMode));
+      const visibleName = nameFor(target);
+      visibleTargetNames.push(visibleName);
+      resolvedTargets.push(this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, visibleName, req.rollMode));
     }
 
     const resolution = this.buildResolution(spec, name, actor, resolvedTargets);
@@ -988,7 +1014,15 @@ export class ActionResolverService {
     // (issue #2228). apply() uses the persisted resolution, so nothing needs them sent back.
     const visibleResolution = isDm
       ? resolution
-      : { ...resolution, dmSummary: '', targets: resolution.targets.map((t) => ({ ...t, vsValue: null, dmText: '' })) };
+      : {
+          ...this.buildResolution(
+            spec,
+            name,
+            { ...actor, name: nameFor(actor) },
+            resolvedTargets.map((t, i) => ({ ...t, name: visibleTargetNames[i], vsValue: null, dmText: '' })),
+          ),
+          dmSummary: '',
+        };
     return ActionResolveResult.parse({ resolution: visibleResolution, applied, canApply, policy, undoToken, chainId, systemMathSupported, mathProfile });
   }
 
@@ -1003,6 +1037,8 @@ export class ActionResolverService {
     prof: number,
     roll: ActionRollFn,
     target: typeof combatants.$inferSelect,
+    /** The target's name as the caller may read it, for a refusal. */
+    visibleName: string,
     rollMode?: 'normal' | 'advantage' | 'disadvantage' | 'crit',
   ): ResolvedTarget {
     const base = {
@@ -1039,7 +1075,7 @@ export class ActionResolverService {
       const ac = this.targetDefenseValue(target, adapter as unknown as RuleSystemAdapter);
       if (ac === null) {
         throw new BadRequestException(
-          `Target "${target.name}" has no known AC. ` +
+          `Target "${visibleName}" has no known AC. ` +
             (target.characterId !== null
               ? 'Set the armor class on their character sheet, then attack again.'
               : 'The DM can set the armor class under "Edit statblock" on its row in the encounter, then attack again. If it has no statblock there, decide the hit by hand.'),

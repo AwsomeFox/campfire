@@ -9,6 +9,7 @@ import { ProposalRecordsModule } from '../proposals/proposal-records.module';
 import { RevisionsModule } from '../revisions/revisions.module';
 // Issue #415: catalog check rolls persist to the shared dice log via RollsService.
 import { RollsModule } from '../rolls/rolls.module';
+import { SessionMentionsModule } from '../sessions/session-mentions.module';
 import { CharactersService } from './characters.service';
 import {
   CampaignCharactersController,
@@ -18,7 +19,7 @@ import {
 } from './characters.controller';
 
 @Module({
-  imports: [AuditModule, EventsModule, RoleAccessModule, ProposalRecordsModule, RevisionsModule, RollsModule],
+  imports: [AuditModule, EventsModule, RoleAccessModule, ProposalRecordsModule, RevisionsModule, RollsModule, SessionMentionsModule],
   controllers: [
     CampaignCharactersController,
     CharactersController,
