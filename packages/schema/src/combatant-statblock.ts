@@ -120,18 +120,43 @@ export type CombatantStatblockPatch = z.infer<typeof CombatantStatblockPatch>;
  * Apply an edit to a statblock. A field that is sent replaces that field; the rest is kept.
  * In a partial edit, abilityScores also keeps the abilities that were not named. A statblock sent
  * with every field is taken as it is, so an editor can still remove an ability by leaving it out.
+ *
+ * `entryScores` are the compendium entry's scores, for a base whose own scores are only filled-in
+ * 10s ({@link hasOnlyDefaultAbilityScores}). They replace those 10s. An editor that sends the whole
+ * list back repeats the 10s nobody changed, so there a 10 still means "not given".
  */
-export function applyCombatantStatblockPatch(base: CombatantStatblock, patch: CombatantStatblockPatch): CombatantStatblock {
-  const next = { ...base, ...patch };
+export function applyCombatantStatblockPatch(
+  base: CombatantStatblock,
+  patch: CombatantStatblockPatch,
+  entryScores: Record<string, number> = {},
+): CombatantStatblock {
+  const repair = Object.keys(entryScores).length > 0;
+  const scores = canonicalAbilityKeys(repair ? entryScores : base.abilityScores);
+  const next = { ...base, ...(repair ? { abilityScores: scores } : {}), ...patch };
   const complete = Object.keys(statblockFields).every((field) => field === 'provenance' || field in patch);
-  if (patch.abilityScores && !complete) {
-    next.abilityScores = { ...canonicalAbilityKeys(base.abilityScores), ...canonicalAbilityKeys(patch.abilityScores) };
+  if (patch.abilityScores) {
+    const sent = canonicalAbilityKeys(patch.abilityScores);
+    if (repair && (complete || Object.keys(base.abilityScores).every((key) => key in sent))) {
+      for (const key of Object.keys(sent)) if (sent[key] === base.abilityScores[key]) sent[key] = scores[key] ?? sent[key];
+      next.abilityScores = sent;
+    }
+    if (!complete) next.abilityScores = { ...scores, ...sent };
   }
   return CombatantStatblock.parse(next);
 }
 
 function canonicalAbilityKeys(scores: Record<string, number>): Record<string, number> {
   return Object.fromEntries(Object.entries(scores).map(([key, value]) => [ABILITY_ALIASES[key.toLowerCase()] ?? key.toUpperCase(), value]));
+}
+
+/**
+ * Six 10s are also what a statblock sent without ability scores was saved with, so on a creature
+ * whose compendium entry states scores they count as "not given". Six 10s that somebody typed in
+ * look the same and are read the same way.
+ */
+export function hasOnlyDefaultAbilityScores(scores: Record<string, number>): boolean {
+  const defaults = statblockFields.abilityScores.parse(undefined);
+  return Object.keys(scores).length === Object.keys(defaults).length && Object.keys(defaults).every((key) => scores[key] === defaults[key]);
 }
 
 /** Sensible defaults for a brand-new manual monster (issue #425). */

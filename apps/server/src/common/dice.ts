@@ -24,7 +24,7 @@ import {
  *
  * Beyond the regex shape, we further constrain to tabletop-sane bounds:
  *  - count (N): 1..20, defaults to 1 when omitted
- *  - sides (M): one of the standard polyhedral die faces {2,4,6,8,10,12,20,100}
+ *  - sides (M): one of the standard die faces {2,3,4,6,8,10,12,20,100}
  *  - modifier (K): |K| <= 999
  * Anything outside these bounds is a 400, even if it matched the regex.
  *
