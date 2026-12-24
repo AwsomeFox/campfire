@@ -78,7 +78,12 @@ export function ApprovalSwitch({ approval }: { approval: ReturnType<typeof useAp
   return (
     <div className="cf-inset p-3 flex flex-col gap-1.5" data-testid="ai-approval-switch">
       <div className="flex items-center justify-between gap-3">
-        <p id={`${id}-title`} className="text-sm font-semibold m-0 min-w-0">{t('table.approval.title')}</p>
+        <div className="min-w-0">
+          <p id={`${id}-title`} className="text-sm font-semibold m-0">{t('table.approval.title')}</p>
+          <p role="status" className="text-xs text-secondary m-0">
+            {busy ? t('common.saving') : on === undefined && !unreadable ? t('common.loading') : ''}
+          </p>
+        </div>
         {on !== undefined && (
           <Btn
             role="switch"
@@ -96,9 +101,6 @@ export function ApprovalSwitch({ approval }: { approval: ReturnType<typeof useAp
           </Btn>
         )}
       </div>
-      <p role="status" className="text-xs text-secondary m-0">
-        {busy ? t('common.saving') : on === undefined && !unreadable ? t('common.loading') : ''}
-      </p>
       {unreadable && (
         <div className="flex items-center gap-2 flex-wrap">
           <p role="alert" className="text-xs text-rose-400 m-0 flex-1">

@@ -17,6 +17,8 @@ let ai: Server;
 let wanted: { characterId: number; delta: number };
 
 test.beforeAll(async () => {
+  // Every reply differs: an AI that repeats itself is stopped.
+  let replies = 0;
   ai = createServer((req, res) => {
     let text = '';
     req.on('data', (chunk) => { text += chunk; });
@@ -24,7 +26,7 @@ test.beforeAll(async () => {
       const body = JSON.parse(text || '{}') as { model?: string; input?: { type?: string }[] };
       const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
       const events = body.input?.at(-1)?.type === 'function_call_output'
-        ? [{ type: 'response.output_text.delta', item_id: 'msg_1', output_index: 0, delta: 'Stones rain down.' }]
+        ? [{ type: 'response.output_text.delta', item_id: 'msg_1', output_index: 0, delta: `Stone ${replies += 1} rolls past.` }]
         : [{
           type: 'response.output_item.done',
           output_index: 0,
@@ -45,6 +47,7 @@ test.afterAll(async () => {
 
 test('switched on, a change waits for the DM; switched off, it happens at once', async ({ page, baseURL }) => {
   test.slow();
+  page.setDefaultTimeout(15_000);
   const api = page.request;
   const ok = async (method: 'get' | 'post' | 'put' | 'patch', path: string, data?: unknown, from = api) => {
     const res = await from[method](`/api/v1${path}`, { data });
