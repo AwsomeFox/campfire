@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { ActionCost, ActionSpec, isResolvableSpec } from './action-resolver';
 import { CharacterAction } from './character-action';
-import { readDamageList } from './damage-list';
+import { damagePartAmount, readDamageAmount, readDamageList } from './damage-list';
 
 // ---------------------------------------------------------------------------
 // Inline help (issue #425) — surfaced in the statblock editor + Use flow.
@@ -256,7 +256,8 @@ function numberOrNull(v: unknown): number | null {
   return null;
 }
 
-function formatDamageList(raw: unknown): string {
+/** A structured damage list as text: as printed, or `forRoll`, so that the damage button reads each entry as one part. */
+function formatDamageList(raw: unknown, forRoll = false): string {
   if (!Array.isArray(raw)) return '';
   const parts: string[] = [];
   for (const item of raw) {
@@ -269,7 +270,9 @@ function formatDamageList(raw: unknown): string {
           ? o.damage_dice
           : '';
     const type = typeof o.type === 'string' ? o.type : '';
-    const bit = type ? `${expr} ${type}`.trim() : expr.trim();
+    // "1d8+3 + 1d6" is all of this type here, but would read as two parts with the type behind it.
+    const split = forRoll && type && (readDamageList(expr)?.length ?? 0) > 1 ? readDamageAmount(expr) : null;
+    const bit = `${split ? damagePartAmount(split) : expr} ${type}`.trim();
     if (bit) parts.push(bit);
   }
   return parts.join(' + ');
@@ -291,8 +294,8 @@ function damagePartsFrom(raw: unknown): Array<{ formula: string; flat: number; t
     if (!expr.trim()) continue;
     // #1053: `flat` stays OUT of the dice formula, penalties included, so the resolver can apply
     // the campaign system's critical rule to the right half.
-    const parts = readDamageList(expr);
-    if (parts?.length === 1 && !parts[0].type) out.push({ ...parts[0], type });
+    const amount = readDamageAmount(expr);
+    if (amount) out.push({ ...amount, type });
     else out.push({ formula: expr.trim(), flat: 0, type });
   }
   return out;
@@ -419,7 +422,7 @@ export function expandRawStatblockAction(raw: unknown, source: string, ruleSyste
           : source.slice(0, 40);
 
   const attackBonus = attackBonusFrom(item);
-  const damageText = formatDamageList(item.damage);
+  const damageText = formatDamageList(item.damage, true);
   const damageParts = damagePartsFrom(item.damage);
   const save = savingThrowFrom(item, desc);
   const recharge = rechargeFromUsage(item.usage);

@@ -29,7 +29,8 @@ const singleSpaced = (text: string): string => text.replace(/\s+/g, ' ').trim();
  *
  * Dice after " + " are a part of their own, so "1d8+3 + 1d6 fire" is 1d8+3 untyped and 1d6 fire.
  * They continue the part before only in "1d8+1d6", or after 20 dice of the same size, which is how
- * more dice than the roller takes at once are written ("20d6 + 6d6").
+ * more dice than the roller takes at once are written ("20d6 + 6d6"). A fixed number stays with its
+ * dice, but a second one after " + " is a part of its own: "1d8+3 + 2 fire" has 2 fire.
  */
 export function readDamageList(text: string): DamageListPart[] | null {
   const parts: DamageListPart[] = [];
@@ -38,18 +39,21 @@ export function readDamageList(text: string): DamageListPart[] | null {
     let part: DamageListPart = { formula: '', flat: 0, type: '' };
     let terms = 0;
     let lastDice = '';
+    let fixed = false;
     for (let m = rest.match(TERM); m; m = rest.match(TERM)) {
       const [all, sign, term] = m;
       const isDice = /d/i.test(term);
       if ((terms > 0 && !sign) || (isDice ? !isRollableDamageExpression(term) : term.length > 3)) return null;
       const continues = sign === '-' || (lastDice && (!all.startsWith(' + ') || lastDice === `${DICE_MAX_COUNT}${term.replace(/^\d*/, '')}`));
-      if (isDice && terms > 0 && !continues) {
+      if (isDice ? terms > 0 && !continues : fixed && part.formula && all.startsWith(' + ')) {
         if (!part.formula && terms > 1) return null;
         parts.push(part);
         part = { formula: '', flat: 0, type: '' };
         terms = 0;
+        fixed = false;
       }
       lastDice = isDice ? term : '';
+      fixed ||= !isDice;
       if (isDice) part.formula += (sign === '-' ? '-' : part.formula && '+') + term;
       else part.flat += Number(sign + term);
       terms += 1;
@@ -68,6 +72,14 @@ export function readDamageList(text: string): DamageListPart[] | null {
     if (!next) return null;
     rest = rest.slice(next[0].length);
   }
+}
+
+/** The whole text as one amount, for a list that keeps the type of all of it elsewhere. Null if it can't be read. */
+export function readDamageAmount(text: string): DamageListPart | null {
+  const parts = readDamageList(text);
+  if (!parts || parts.some((part) => part.type)) return null;
+  const formula = parts.map((part) => part.formula).filter(Boolean).join('+').replaceAll('+-', '-');
+  return { formula, flat: parts.reduce((sum, part) => sum + part.flat, 0), type: '' };
 }
 
 /**

@@ -18,6 +18,12 @@ describe('reading a printed damage list', () => {
     ['1d6 + 2 + 2d8 Necrotic', [['1d6+2', ''], ['2d8', 'Necrotic']]],
     ['5 + 1d6 fire', [['5', ''], ['1d6', 'fire']]],
     ['20d6 + 8d8 fire', [['20d6', ''], ['8d8', 'fire']]],
+    // Nor does a weapon that already has its bonus take the type of a second one.
+    ['1d8+3 + 2 fire', [['1d8+3', ''], ['2', 'fire']]],
+    ['2d6 + 4 + 5 radiant', [['2d6+4', ''], ['5', 'radiant']]],
+    ['1d8-1 + 2 fire + 1d4 cold', [['1d8-1', ''], ['2', 'fire'], ['1d4', 'cold']]],
+    ['1d8 + 3 fire', [['1d8+3', 'fire']]],
+    ['1d8 + 3 - 1 fire', [['1d8+2', 'fire']]],
     // One amount: written tight, or split only because the roller takes 20 dice at once.
     ['1d8+1d6 piercing', [['1d8+1d6', 'piercing']]],
     ['20d6 + 20d6 + 5d6 + 4 fire', [['20d6+20d6+5d6+4', 'fire']]],
@@ -98,5 +104,18 @@ describe('reading a printed damage list', () => {
     expect(action.spec?.outcomes.hit?.damage).toEqual(parts);
     expect(quickDamageParts(action.damage).map((part) => ({ ...part, type: part.type.toLowerCase() }))).toEqual(parts);
     expect(inferActionSpecFromText('+5', action.damage)?.outcomes.hit?.damage).toEqual(parts);
+  });
+
+  it.each([
+    ['1d8+3 + 1d6', '1d8+1d6+3 fire', { formula: '1d8+1d6', flat: 3 }],
+    ['1d8 + 1d6', '1d8+1d6 fire', { formula: '1d8+1d6', flat: 0 }],
+    ['1d8+3 + 2', '1d8+5 fire', { formula: '1d8', flat: 5 }],
+    ['1d8 - 1d4 + 1d6', '1d8-1d4+1d6 fire', { formula: '1d8-1d4+1d6', flat: 0 }],
+    ['20d6 + 6d6', '20d6 + 6d6 fire', { formula: '20d6+6d6', flat: 0 }],
+  ])('keeps the one type of a homebrew "%s" on all of it, on the button too', (expression, text, amount) => {
+    const action = expandRawStatblockAction({ name: 'Bite', attackBonus: 5, damage: [{ expression, type: 'fire' }] }, 'action', '');
+    expect(action.damage).toBe(text);
+    expect(action.spec?.outcomes.hit?.damage).toEqual([{ ...amount, type: 'fire' }]);
+    expect(quickDamageParts(action.damage)).toEqual([{ ...amount, type: 'fire' }]);
   });
 });
