@@ -377,7 +377,7 @@ export function replyFailure(error: unknown, provider: string): AiProviderError 
   httpLogger.warn(
     `requestId=${getRequestId() ?? 'none'} AI provider (${provider}) reported an error in its reply (${kind}${opts.reason ? `, reason=${opts.reason}` : ''}). Raw error: ${rawBody}`,
   );
-  return new AiProviderError(kind, message, { provider, rawBody, duringReply: true, ...opts });
+  return new AiProviderError(kind, message, { provider, rawBody, ...opts });
 }
 
 /**

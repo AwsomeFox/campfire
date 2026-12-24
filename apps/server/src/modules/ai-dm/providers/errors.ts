@@ -51,8 +51,6 @@ export interface AiProviderErrorOptions {
   rawBody?: string;
   /** A small, closed, SAFE reason bucket (issue #2215) — see {@link AiFailureReason}. */
   reason?: AiFailureReason;
-  /** The provider had answered 200 and reported the failure inside its reply (#2231). */
-  duringReply?: boolean;
 }
 
 export class AiProviderError extends Error {
@@ -63,7 +61,6 @@ export class AiProviderError extends Error {
   readonly retryAfterMs?: number;
   readonly rawBody?: string;
   readonly reason?: AiFailureReason;
-  readonly duringReply?: boolean;
 
   constructor(kind: AiErrorKind, message: string, opts: AiProviderErrorOptions = {}) {
     super(message, opts.cause !== undefined ? { cause: opts.cause } : undefined);
@@ -75,7 +72,6 @@ export class AiProviderError extends Error {
     this.retryAfterMs = opts.retryAfterMs;
     this.rawBody = opts.rawBody;
     this.reason = opts.reason;
-    this.duringReply = opts.duringReply;
   }
 }
 

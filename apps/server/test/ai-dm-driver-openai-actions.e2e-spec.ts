@@ -54,12 +54,14 @@ describe('ai-dm driver — one action per call over the OpenAI adapter (#2231)',
     resolver.resolve = async () => new OpenAiProvider({ apiKey: 'k', model: 'm', fetchImpl });
     const res = await h.sendMessage(campaignId, { input: 'The trap springs.' });
     const after = await request(h.server).get(`/api/v1/characters/${hero.body.id}`).set(dm);
-    const followUp = calls[1] ? (sentBody(calls[1].init).input as Item[]) : [];
+    const input = (n: number) => sentBody(calls[n].init).input as Item[];
     return {
       res,
       hp: after.body.hpCurrent as number,
       requests: calls.length,
-      sentBack: followUp.filter((i) => i.type === 'function_call' || i.type === 'function_call_output').map((i) => i.call_id),
+      input,
+      /** The calls and results in request `n`, by call id. */
+      sentBack: (n = 1) => input(n).filter((i) => i.type.startsWith('function_call')).map((i) => i.call_id),
     };
   }
 
@@ -67,25 +69,25 @@ describe('ai-dm driver — one action per call over the OpenAI adapter (#2231)',
     const r = await turn((hit) => [[...live(hit('a', -5), 0), completed([hit('b', -5)])], answer]);
     expect(r.res.body.stopReason).toBe('complete');
     expect(r.hp).toBe(25);
-    expect(r.sentBack).toEqual(['call_a', 'call_a']);
+    expect(r.sentBack()).toEqual(['call_a', 'call_a']);
   });
 
   it('does so when the final frame also drops a blank message, which shifts the positions', async () => {
     const r = await turn((hit) => [[...live(blank, 0), ...live(hit('a', -5), 1), completed([hit('b', -5)])], answer]);
     expect(r.hp).toBe(25);
-    expect(r.sentBack).toEqual(['call_a', 'call_a']);
+    expect(r.sentBack()).toEqual(['call_a', 'call_a']);
   });
 
   it('runs a call once when a closing event renames it', async () => {
     const r = await turn((hit) => [[live(hit('a', -5), 0)[0], { type: 'response.function_call_arguments.done', item_id: 'fc_a', arguments: hit('a', -5).arguments }, live(hit('b', -5), 0)[1], completed([])], answer]);
     expect(r.hp).toBe(25);
-    expect(r.sentBack).toEqual(['call_a', 'call_a']);
+    expect(r.sentBack()).toEqual(['call_a', 'call_a']);
   });
 
   it('fills in the details from the final frame when the ids match', async () => {
     const r = await turn((hit) => [[live(hit('a', -5), 0)[0], completed([hit('a', -5)])], answer]);
     expect(r.hp).toBe(25);
-    expect(r.sentBack).toEqual(['call_a', 'call_a']);
+    expect(r.sentBack()).toEqual(['call_a', 'call_a']);
   });
 
   it.each([
@@ -94,19 +96,46 @@ describe('ai-dm driver — one action per call over the OpenAI adapter (#2231)',
   ])('runs two parallel calls once each when the final frame has %s', async (_, [first, second]) => {
     const r = await turn((hit) => [[...live(hit('a', -5), 0), ...live(hit('b', -3), 1), completed([hit(first, -5), hit(second, -3)])], answer]);
     expect(r.hp).toBe(22);
-    expect(r.sentBack).toEqual(['call_a', 'call_b', 'call_a', 'call_b']);
+    expect(r.sentBack()).toEqual(['call_a', 'call_b', 'call_a', 'call_b']);
   });
 
   it('runs calls that only the final frame mentions', async () => {
     const r = await turn((hit) => [[completed([hit('a', -5), hit('b', -3)])], answer]);
     expect(r.hp).toBe(22);
-    expect(r.sentBack).toEqual(['call_a', 'call_b', 'call_a', 'call_b']);
+    expect(r.sentBack()).toEqual(['call_a', 'call_b', 'call_a', 'call_b']);
   });
 
   const failed = (code: string) => ({ type: 'response.failed', response: { status: 'failed', error: { code, message: 'internal-detail' }, output: [] } });
+  const overloaded = { type: 'error', error: { type: 'overloaded_error', message: 'internal-detail' } };
 
-  it('ends with the reason, and asks nobody again, when the reply after an action reports a failure', async () => {
-    const r = await turn((hit) => [[...live(hit('a', -5), 0), completed([])], [failed('server_error')]]);
+  it('recovers when the reply after an action is overloaded, without repeating anything', async () => {
+    // The failed reply had already asked for a second hit. That call must not run.
+    const r = await turn((hit) => [
+      [...live(hit('a', -5), 0), completed([])],
+      [...live(hit('lost', -7), 0), overloaded],
+      answer,
+    ]);
+    expect(r.res.body).toMatchObject({ stopReason: 'complete', narration: 'The blow lands.' });
+    expect(r.hp).toBe(25);
+    expect(r.requests).toBe(3);
+    expect(r.sentBack(2)).toEqual(['call_a', 'call_a']);
+    expect(r.input(2)).toEqual(r.input(1));
+    expect(h.fallbackMock!.received).toHaveLength(0);
+  });
+
+  it('hands the action and its result to the backup when the provider stays overloaded', async () => {
+    h.scriptFallback({ text: 'The backup speaks.' });
+    const r = await turn((hit) => [[...live(hit('a', -5), 0), completed([])], [...live(hit('lost', -7), 0), overloaded]]);
+    expect(r.res.body).toMatchObject({ stopReason: 'complete', narration: 'The backup speaks.' });
+    expect(r.hp).toBe(25);
+    expect(r.requests).toBe(3);
+    const [sent] = h.fallbackMock!.received;
+    expect(sent.messages.flatMap((m) => m.toolCalls ?? []).map((c) => c.id)).toEqual(['call_a']);
+    expect(sent.messages.filter((m) => m.role === 'tool').map((m) => m.toolCallId)).toEqual(['call_a']);
+  });
+
+  it('does not ask again when the key is refused, and says why without the provider’s own words', async () => {
+    const r = await turn((hit) => [[...live(hit('a', -5), 0), completed([])], [failed('invalid_api_key')]]);
     expect(r.res.body.stopReason).toBe('provider_error');
     expect(JSON.stringify(r.res.body)).not.toContain('internal-detail');
     expect(r.hp).toBe(25);
@@ -114,13 +143,7 @@ describe('ai-dm driver — one action per call over the OpenAI adapter (#2231)',
     expect(h.fallbackMock!.received).toHaveLength(0);
   });
 
-  it('does not run an action whose own reply failed, and the retry runs it once', async () => {
-    const r = await turn((hit) => [[...live(hit('a', -5), 0), failed('server_error')], [...live(hit('b', -5), 0), completed([])], answer]);
-    expect(r.res.body.stopReason).toBe('complete');
-    expect(r.hp).toBe(25);
-  });
-
-  it('says the account is out of credits, and lets the backup answer, when nothing has run yet', async () => {
+  it('goes straight to the backup when the account is out of credits', async () => {
     h.scriptFallback({ text: 'The backup speaks.' });
     const r = await turn(() => [[failed('insufficient_quota')]]);
     expect(r.requests).toBe(1);

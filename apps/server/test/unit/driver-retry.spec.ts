@@ -286,19 +286,3 @@ describe('attempt budget and backoff (#1052)', () => {
     expect(DRIVER_STEP_RETRY.baseDelayMs).toBeLessThanOrEqual(500);
   });
 });
-
-describe('a failure reported inside a reply after an action has run (#2231)', () => {
-  const duringReply = new AiProviderError('server', 'mid-reply', { duringReply: true });
-
-  it('is neither retried nor handed to the backup', () => {
-    expect(decideStepRetry(ctx({ error: duringReply, maxAttempts: 3, actionsRan: true }), DRIVER_STEP_RETRY, noJitter)).toEqual({
-      retry: false,
-      reason: 'action_already_ran',
-    });
-  });
-
-  it('is retried while nothing has run, and other failures keep their usual retry', () => {
-    expect(decideStepRetry(ctx({ error: duringReply }), DRIVER_STEP_RETRY, noJitter)).toMatchObject({ retry: true });
-    expect(decideStepRetry(ctx({ actionsRan: true }), DRIVER_STEP_RETRY, noJitter)).toMatchObject({ retry: true });
-  });
-});

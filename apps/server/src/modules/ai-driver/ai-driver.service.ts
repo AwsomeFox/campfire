@@ -5047,7 +5047,6 @@ export class AiDriverService {
             // What the TABLE saw, not what the model generated — a retry that would
             // contradict prose already on the wire is refused outright.
             broadcastChars: spend.broadcastChars ?? 0,
-            actionsRan: messages.some((m) => m.role === 'tool'),
             budgetRemaining: spend.metered?.budgetRemaining ?? spend.budgetRemaining,
           });
           if (!decision.retry) {

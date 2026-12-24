@@ -46,7 +46,7 @@ describe('a failure reported inside the stream', () => {
     ['gemini', data({ error: { code: 503, status: 'UNAVAILABLE', message: SECRET } }), { kind: 'server', retryable: true }],
   ])('%s: %s', async (kind, frame, expected) => {
     const err = await failure(kind, [frame]);
-    expect(err).toMatchObject({ name: 'AiProviderError', duringReply: true, ...expected });
+    expect(err).toMatchObject({ name: 'AiProviderError', ...expected });
     expect(err.message).toMatch(/^AI provider reported an error in its reply/);
     expect(err.message).not.toContain('internal-detail');
     expect(err.message).not.toContain('credit balance');

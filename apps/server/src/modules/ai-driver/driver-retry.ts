@@ -152,8 +152,6 @@ export type RetryRefusalReason =
   | 'attempts_exhausted'
   /** Prose already reached the table; a silent re-narration would contradict it. */
   | 'already_broadcast'
-  /** An action already ran, and the provider then reported a failure inside its reply (#2231). */
-  | 'action_already_ran'
   /** No budget left to pay for another attempt. */
   | 'budget_exhausted'
   /**
@@ -177,8 +175,6 @@ export interface StepAttemptContext {
    * SAW that decides whether a silent retry would contradict something.
    */
   broadcastChars: number;
-  /** Whether an earlier step of this turn ran an action. */
-  actionsRan?: boolean;
   /** Campaign token budget left after settling the failed attempt. */
   budgetRemaining: number;
 }
@@ -223,10 +219,6 @@ export function decideStepRetry(
 
   // 3. Never silently re-narrate over something the table already read.
   if (ctx.broadcastChars > 0) return { retry: false, reason: 'already_broadcast' };
-
-  // A failure reported inside a reply ends the turn once an action has run, on every provider:
-  // nobody is asked again about a scene that has already changed (#2231).
-  if (ctx.error.duringReply && ctx.actionsRan) return { retry: false, reason: 'action_already_ran' };
 
   // 4. A retry costs tokens; a table with an exhausted budget does not get to spend more
   //    of it on the server's initiative.
