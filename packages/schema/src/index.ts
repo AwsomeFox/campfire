@@ -1630,6 +1630,12 @@ export type CastSessionExit = z.infer<typeof CastSessionExit>;
 export const CastSessionMutationResult = z.object({ revoked: z.number().int().nonnegative() });
 export type CastSessionMutationResult = z.infer<typeof CastSessionMutationResult>;
 
+/** The scenes a DM can show on the Player Display, in the order of the scene picker. */
+export const PlayerDisplayScene = z.enum(['map', 'initiative', 'party', 'quests', 'intermission', 'blackout']);
+export type PlayerDisplayScene = z.infer<typeof PlayerDisplayScene>;
+export const PlayerDisplaySceneSet = z.object({ scene: PlayerDisplayScene });
+export type PlayerDisplaySceneSet = z.infer<typeof PlayerDisplaySceneSet>;
+
 /**
  * Payload served by the UNauthenticated `GET /cast/:token/safety` endpoint (issue #1908).
  *
@@ -7913,6 +7919,13 @@ export const CampaignSummary = z.object({
   openInboxCount: z.number().int().nonnegative(),
 });
 export type CampaignSummary = z.infer<typeof CampaignSummary>;
+
+/**
+ * What a cast link gets from `GET /cast/:token/summary`: the viewer's summary, plus the scene the
+ * DM picked last (issue #2315). Null when no scene was picked since the server started.
+ */
+export const CastSummary = CampaignSummary.extend({ displayScene: PlayerDisplayScene.nullable() });
+export type CastSummary = z.infer<typeof CastSummary>;
 
 // ---------- auth, users, settings, membership ----------
 export const ServerRole = z.enum(['admin', 'user']);

@@ -135,3 +135,47 @@ test.describe('large screen', () => {
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(800);
   });
 });
+
+// Last in this file: from here on the server knows a scene for this campaign.
+test.describe('the scene the DM picks (issue #2315)', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('reaches a cast link on another device, and one in the browser of the DM', async ({ browser, page: phone }) => {
+    test.setTimeout(60_000); // Two picks, and a cast link asks every 5 seconds.
+    // Only this one is signed in; the phone and the TV have a browser storage of their own.
+    const dmBrowser = await browser.newContext({ storageState: stateFor('dm'), viewport: { width: 1280, height: 800 } });
+    const tvBrowser = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const dmPage = await dmBrowser.newPage();
+      await dmPage.goto(`/c/${campaignId}/screen`);
+      const pick = (scene: string) => dmPage.getByTestId(`cf-scene-btn-${scene}`).click();
+      const dmCast = await dmBrowser.newPage();
+      await dmCast.goto(castUrl);
+      await phone.goto(castUrl);
+      for (const display of [phone, dmCast]) await expect(display.locator('.cf-init-list > li')).toHaveCount(FIGHTERS);
+
+      await pick('map');
+      const map = (display: typeof phone) => display.getByTestId('battle-map-surface');
+      await expect(map(phone)).toBeVisible({ timeout: 12_000 });
+      await expect.poll(async () => (await map(phone).boundingBox())?.height ?? 0).toBeGreaterThan(400);
+      await expect(map(phone).locator('img').first()).toHaveJSProperty('complete', true);
+      await expect(map(dmCast)).toBeVisible();
+
+      await phone.reload();
+      await expect(map(phone)).toBeVisible();
+      const tv = await tvBrowser.newPage();
+      await tv.goto(castUrl);
+      await expect(map(tv)).toBeVisible();
+
+      await pick('blackout');
+      for (const display of [phone, tv, dmCast]) {
+        await expect(display.locator('.cf-blackout')).toBeVisible({ timeout: 12_000 });
+      }
+      // The cast window in the same browser must not send an older scene back to the DM's own tab.
+      await expect(dmPage.getByTestId('cf-scene-btn-blackout')).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      await dmBrowser.close();
+      await tvBrowser.close();
+    }
+  });
+});

@@ -460,6 +460,57 @@ describe('Player Display cast sessions (e2e)', () => {
     expect((await request(server).get(safetyPath)).status).toBe(404);
   });
 
+  it('gives a cast link the scene the DM picked last, and nothing else new (#2315)', async () => {
+    const server = ctx.app.getHttpServer();
+    const mint = async (id: number) =>
+      (await request(server).post(`/api/v1/campaigns/${id}/cast-sessions`).set(dm).send({ expiresAt: futureExpiry() })).body as {
+        token: string;
+        session: { id: number };
+      };
+    const pick = (headers: Record<string, string>, body: object) =>
+      request(server).post(`/api/v1/campaigns/${campaignId}/cast-sessions/scene`).set(headers).send(body);
+    const summary = (token: string) => request(server).get(`/api/v1/cast/${token}/summary`);
+    const [tv, phone] = [await mint(campaignId), await mint(campaignId)];
+    const other = (await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Other table' })).body.id as number;
+    const otherTv = await mint(other);
+
+    expect((await summary(tv.token)).body.displayScene).toBeNull();
+
+    expect((await pick(dm, { scene: 'map' })).status).toBe(200);
+    for (const { token } of [tv, phone]) expect((await summary(token)).body.displayScene).toBe('map');
+    expect((await summary(otherTv.token)).body.displayScene).toBeNull();
+
+    // Apart from the scene it is exactly the summary a signed-in display gets, for every scene.
+    const signedIn = (await request(server).get(`/api/v1/campaigns/${campaignId}/player-display/summary`).set(player)).body;
+    expect(signedIn).not.toHaveProperty('displayScene');
+    for (const scene of ['initiative', 'party', 'quests', 'intermission', 'blackout', 'map']) {
+      expect((await pick(dm, { scene })).status).toBe(200);
+      expect((await summary(tv.token)).body).toEqual({ ...signedIn, displayScene: scene });
+    }
+
+    // Only a DM may pick, only a known scene, and a refused pick changes nothing.
+    expect((await pick(player, { scene: 'blackout' })).status).toBe(403);
+    expect((await pick({ 'x-dev-role': 'viewer', 'x-dev-user': 'cast-viewer' }, { scene: 'blackout' })).status).toBe(403);
+    expect((await pick({ Authorization: `Bearer ${tv.token}` }, { scene: 'blackout' })).status).toBe(403);
+    expect((await pick(dm, { scene: 'dm-notes' })).status).toBe(400);
+    expect((await pick(dm, {})).status).toBe(400);
+    expect((await summary(tv.token)).body.displayScene).toBe('map');
+
+    // A second DM picks for the same table.
+    expect((await pick({ 'x-dev-role': 'dm', 'x-dev-user': 'cast-co-dm' }, { scene: 'party' })).status).toBe(200);
+    expect((await summary(tv.token)).body.displayScene).toBe('party');
+
+    // A withdrawn or expired link learns no scene.
+    await request(server).delete(`/api/v1/campaigns/${campaignId}/cast-sessions/${tv.session.id}`).set(dm);
+    ctx.app.get<DrizzleDb>(DB).update(castSessions).set({ expiresAt: new Date(Date.now() - 1000).toISOString() })
+      .where(eq(castSessions.id, phone.session.id)).run();
+    for (const { token } of [tv, phone]) {
+      const gone = await summary(token);
+      expect(gone.status).toBe(404);
+      expect(gone.body).not.toHaveProperty('displayScene');
+    }
+  });
+
   it('refuses cast credentials that would outlive the 30-day ceiling', async () => {
     const server = ctx.app.getHttpServer();
     const tooFar = new Date(Date.now() + 400 * 24 * 60 * 60 * 1000).toISOString();

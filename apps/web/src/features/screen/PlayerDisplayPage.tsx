@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 import type {
   CampaignSummary,
   CastSafetyState,
+  CastSummary,
   Encounter,
   EncounterWithCombatants,
   HpBand,
@@ -284,7 +285,7 @@ export default function PlayerDisplayPage() {
     if (!isCastMode || !castToken) return authenticatedDisplayFetchers(cid);
     return {
       getSummary: (_campaignId, signal) =>
-        castRequest<CampaignSummary>(castToken, `${API}/cast/${castToken}/summary`, { signal }),
+        castRequest<CastSummary>(castToken, `${API}/cast/${castToken}/summary`, { signal }),
       getRunningEncounters: (_campaignId, signal) =>
         castRequest<Encounter[]>(castToken, `${API}/cast/${castToken}/encounters?status=running`, { signal }),
       getEncounter: (encounterId, signal) =>
@@ -559,6 +560,16 @@ export default function PlayerDisplayPage() {
   useEffect(() => {
     if (Number.isFinite(cid)) setScene(readStoredScene(cid) ?? DEFAULT_SCENE);
   }, [cid]);
+
+  // A cast link has no event stream, so its summary carries the scene the DM picked last (issue
+  // #2315). This runs only when that value CHANGES: a cast window in the DM's own browser already
+  // followed the storage event below, and a summary that was still on its way must not undo that.
+  // For the same reason the value is not stored: that would send it back to the DM's own tab.
+  // A layout effect, so that a reload never paints another scene first.
+  const castScene = isCastMode ? summary?.displayScene ?? null : null;
+  useLayoutEffect(() => {
+    if (castScene) setScene(castScene);
+  }, [castScene]);
 
   // Cross-tab producer control: a private DM cockpit tab writes the scene to
   // localStorage; a separate public display tab (mirrored TV / OBS source on the
