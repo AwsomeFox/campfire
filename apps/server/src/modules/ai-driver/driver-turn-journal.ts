@@ -92,6 +92,7 @@ const ANSWER_ONCE_TOOLS = new Set([
   'roll_dice',
   'roll_action_dice',
   'roll_check',
+  'roll_creature_check',
   'saving_throw',
   'next_turn',
   'end_turn',
@@ -151,6 +152,11 @@ export function driverStepKey(tool: string, args: Record<string, unknown>): stri
   return createHash('sha256').update(`${tool}:${JSON.stringify(canonical(meaningful))}`).digest('hex');
 }
 
+/** Whether the step really changed something, unlike a roll. */
+export function isAppliedChange(step: DriverTurnStep): boolean {
+  return step.outcome === 'applied' && !ANSWER_ONCE_TOOLS.has(step.tool);
+}
+
 /** A preview rolls and shows an outcome but changes nothing, so it is neither recorded nor blocked. */
 export function isDriverPreview(tool: string, args: Record<string, unknown>): boolean {
   return tool === 'resolve_action' && args.commit !== true;
@@ -184,7 +190,8 @@ export function driverCallKey(recovery: DriverTurnRecovery, tool: string, args: 
  *
  * Not every reversal is an undo (-5 HP can be answered with +5). While re-deciding a disputed
  * outcome, the first equal call is therefore refused with an explanation, and the next one runs if
- * the AI has made another change since the step. A plain retry never gets this exception.
+ * the AI has made another change since the step, or has asked the DM for one. A plain retry never
+ * gets this exception.
  */
 export function findRepeatedStep(recovery: DriverTurnRecovery, tool: string, key: string): DriverTurnStep | null {
   const { steps } = recovery.journal;
@@ -202,7 +209,7 @@ export function findRepeatedStep(recovery: DriverTurnRecovery, tool: string, key
   if (recovery.redecide && last.outcome === 'applied') {
     const changedSince = steps
       .slice(steps.indexOf(last) + 1)
-      .some((s) => s.outcome === 'applied' && !recovery.carried.has(s) && !ANSWER_ONCE_TOOLS.has(s.tool));
+      .some((s) => !recovery.carried.has(s) && (isAppliedChange(s) || s.outcome === 'pending' || s.outcome === 'proposed'));
     if (changedSince && recovery.refused.delete(key)) {
       last.outcome = 'reversed';
       return null;

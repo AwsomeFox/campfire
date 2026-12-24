@@ -520,6 +520,38 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
       h.assertScriptDrained();
     });
 
+    it('Flag: the redo is queued too when the DM approves each action', async () => {
+      const { campaignId, characterId } = await table('Opposite change, approved');
+      expect((await post(campaignId, 'ai-dm/collaborative', { enabled: true })).status).toBe(200);
+      const waiting = async (): Promise<Array<{ id: string }>> =>
+        (await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm)).body;
+      const approveAll = async (): Promise<void> => {
+        for (const { id } of await waiting()) {
+          await post(campaignId, 'ai-dm/tool-confirmation', { action: 'approve', confirmationId: id });
+        }
+      };
+      h.script({ text: '', toolCalls: [trap(characterId)] }, { text: 'A dart hits.' });
+      await h.sendMessage(campaignId, { input: 'I open the chest.' });
+      await approveAll();
+      expect(await hp(characterId)).toBe(15);
+
+      const again = (id: string) => ({ text: '', toolCalls: [trap(characterId, id)] });
+      h.script(act('back', 'update_character_hp', { characterId, delta: 5 }), again('t1'), again('t2'), again('t3'), {
+        text: 'The dart does hit.',
+      });
+      await h.lever(campaignId, 'flag', { objection: 'I dodged.' }, player);
+      expect(await waiting()).toHaveLength(2);
+      h.script(again('r1'), again('r2'), { text: 'It hits.' });
+      await h.lever(campaignId, 'nudge', {}, player);
+      expect(await waiting()).toHaveLength(2);
+      await approveAll();
+      expect(await hp(characterId)).toBe(15);
+
+      h.script(again('r3'), again('r4'), { text: 'It hits.' });
+      await h.lever(campaignId, 'nudge', {}, player);
+      expect(await waiting()).toHaveLength(0);
+    });
+
     it('Flag: nothing runs again when the AI changed nothing else', async () => {
       const { campaignId, characterId } = await table('Stubborn');
       h.script({ text: '', toolCalls: [trap(characterId)] }, { text: 'A dart hits.' });
@@ -592,6 +624,24 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
       await h.lever(campaignId, 'nudge', {}, player);
       expect(await combatantHp(encounterId, targetId)).toBe(hurt);
     });
+  });
+
+  it('an earlier roll does not back up a claim that something was approved, an earlier change does', async () => {
+    const claim = { text: 'The DM has approved this, so it stands.' };
+    for (const goOn of [
+      (id: number) => h.lever(id, 'flag', { objection: 'Really?' }, player),
+      (id: number) => h.sendMessage(id, { input: 'Go on.' }, player),
+    ]) {
+      const { campaignId, characterId } = await table('Claims');
+      h.resetMock();
+      h.script({ text: '', toolCalls: [call('roll', 'roll_dice', { campaignId, expr: '1d20' })] }, OUTAGE, claim);
+      await h.sendMessage(campaignId, { input: 'I climb.' });
+      expect((await goOn(campaignId)).body.grounding.unsupportedCount).toBe(1);
+
+      h.script({ text: '', toolCalls: [trap(characterId)] }, OUTAGE, claim);
+      await h.sendMessage(campaignId, { input: 'I open the chest.' });
+      expect((await goOn(campaignId)).body.grounding.unsupportedCount).toBe(0);
+    }
   });
 
   it('ends the turn, with the message box open, at the second step with a forbidden action', async () => {

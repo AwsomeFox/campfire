@@ -1,7 +1,9 @@
+import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-harness';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { ruleEntries, rulePacks } from '../src/db/schema';
+import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 
 /**
  * Issue #557 — AI Driver secrecy: prevent DM-scoped read tools from feeding secrets into
@@ -289,6 +291,46 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     expect((await h.getAudit(campaignId)).body.some((entry: { action: string }) => entry.action === 'ai-dm.driver.secret.approved')).toBe(
       true,
     );
+  });
+
+  it('a creature check can be rolled again on Retry after a new approval, and its result is not saved (#2232)', async () => {
+    const campaignId = await h.createCampaign('Secrecy Creature Retry');
+    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    const { encounterId, combatantId } = await startCreatureCheckEncounter(campaignId);
+    const grant = () =>
+      request(h.server)
+        .post(`/api/v1/campaigns/${campaignId}/ai-dm/secret-approval`)
+        .set(dm)
+        .send({ action: 'grant', tool: 'list_creature_checks', entityId: combatantId });
+    const list = { text: '', toolCalls: [{ id: 'list', name: 'list_creature_checks', arguments: { encounterId, combatantId } }] };
+    const roll = (id: string) => ({
+      text: '',
+      toolCalls: [{ id, name: 'roll_creature_check', arguments: { encounterId, combatantId, checkId: 'skill:stealth' } }],
+    });
+    const outage = { text: '', throwError: new AiProviderError('auth', 'mock: provider down', { provider: 'mock' }) };
+
+    await grant();
+    h.script(list, roll('first'), outage);
+    await h.sendMessage(campaignId, { input: 'roll the monster stealth check' });
+    expect(toolResultFor(h, 'first')).toMatch(/"modifier":\s*6/);
+    const saved = (h.ctx.app.get(DB) as { get(q: unknown): { steps: string } }).get(
+      sql`SELECT last_turn_actions AS steps FROM ai_driver_control_state WHERE campaign_id = ${campaignId}`,
+    ).steps;
+    expect(saved).toContain('roll_creature_check');
+    expect(saved).not.toContain('modifier');
+
+    // Without a new approval the roll stays refused by the approval rule.
+    h.script(roll('told'), roll('refused'), outage);
+    await h.lever(campaignId, 'nudge');
+    expect(toolResultFor(h, 'told')).toContain('not_repeated');
+    expect(toolResultFor(h, 'refused')).toContain('forbidden_secret_read');
+
+    await grant();
+    h.script(list, roll('told-again'), roll('second'), { text: 'The creature moves unseen.' });
+    const retry = await h.lever(campaignId, 'nudge');
+    expect(retry.body.stopReason).toBe('complete');
+    expect(toolResultFor(h, 'told-again')).toContain('not_repeated');
+    expect(toolResultFor(h, 'second')).toMatch(/"modifier":\s*6/);
   });
 
   // ── unexplored location ─────────────────────────────────────────────────────

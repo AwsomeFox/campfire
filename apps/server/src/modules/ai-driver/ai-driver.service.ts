@@ -128,6 +128,7 @@ import {
   driverCallKey,
   findRepeatedStep,
   finishDriverTurn,
+  isAppliedChange,
   isDriverPreview,
   markUndoneSteps,
   nextDriverTurnJournal,
@@ -5450,10 +5451,11 @@ export class AiDriverService {
       narration: finalNarration,
       parsed: turnGrounding,
       ledger,
-      // #2232 — changes made by an earlier attempt are real, so narrating them is truthful.
+      // #2232 — changes made by an earlier attempt are real, so narrating them is truthful. An old
+      // dice roll proves nothing and must not switch the check off.
       executed: [
         ...[...earlierSteps, ...recovery.carried]
-          .filter((step) => step.outcome === 'applied')
+          .filter(isAppliedChange)
           .map((step) => ({ name: step.tool, isError: false, proposed: false })),
         ...executed,
       ],
