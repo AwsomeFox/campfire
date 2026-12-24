@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql, 
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
+import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
   // Issue #1921 — limited-use/recharge action pools: the recharge-condition parser used by
   // the turn tick, the same pure math the resolver uses so this service can never decide a
   // pool recharges differently than an apply/reject message described it.
@@ -111,7 +111,7 @@ type CombatantInternalUpdateInput = CombatantUpdateInput & {
    * this value. An hp/condition/position write to this same combatant does not change the
    * stored statblock, so it cannot trip this guard — only a genuine concurrent `statblock`
    * write can. Ignored unless `statblock` is also present in the same patch. */
-  expectedStatblock?: CombatantStatblock;
+  expectedStatblock?: CombatantStatblock | null;
 };
 type CombatantTransactionHook = (
   tx: SyncDb,
@@ -2147,25 +2147,27 @@ export class EncountersService {
 
   /**
    * Returns the mechanics source for a monster/NPC combatant without widening the stored
-   * combatant contract. Inline statblocks are the live DM-authored snapshot; otherwise the
-   * linked, campaign-scoped compendium entry is authoritative. Missing/corrupt data is an
+   * combatant contract. An inline statblock supplies the abilities; everything else comes from
+   * the linked, campaign-scoped compendium entry. Missing/corrupt data is an
    * empty catalog, never guessed 5e math.
    */
   private async creatureCheckData(
     row: typeof combatants.$inferSelect,
     campaignId: number,
   ): Promise<CreatureCheckCatalogInput | null> {
-    if (row.statblockJson) {
-      const inline = CombatantStatblock.safeParse(fromJsonText(row.statblockJson, null));
-      if (inline.success) return { data: { abilityScores: inline.data.abilityScores }, abilityRepresentation: 'score' };
-    }
-    if (row.ruleEntryId == null) return null;
-    const [entry] = await this.db
-      .select({ dataJson: ruleEntries.dataJson })
-      .from(ruleEntries)
-      .where(and(eq(ruleEntries.id, row.ruleEntryId), or(isNull(ruleEntries.campaignId), eq(ruleEntries.campaignId, campaignId))))
-      .limit(1);
-    return entry?.dataJson ? { data: fromJsonText<Record<string, unknown>>(entry.dataJson, {}) } : null;
+    const inline = parseCombatantStatblock(row.statblockJson);
+    const [entry] =
+      row.ruleEntryId == null
+        ? []
+        : await this.db
+            .select({ dataJson: ruleEntries.dataJson })
+            .from(ruleEntries)
+            .where(and(eq(ruleEntries.id, row.ruleEntryId), or(isNull(ruleEntries.campaignId), eq(ruleEntries.campaignId, campaignId))))
+            .limit(1);
+    const data = entry?.dataJson ? fromJsonText<Record<string, unknown>>(entry.dataJson, {}) : null;
+    // A statblock has no saves or skills of its own, so those still come from the entry (issue #2241).
+    if (inline) return { data: data ?? {}, abilityScores: inline.abilityScores, abilityRepresentation: 'score' };
+    return data ? { data } : null;
   }
 
   /** DM-only adapter-backed catalog for a creature combatant (issue #1314). */
@@ -5586,9 +5588,6 @@ export class EncountersService {
     if (patch.tokenY !== undefined) staticUpdate.tokenY = patch.tokenY === null ? null : clampPercent(patch.tokenY);
     // Token footprint size (issue #40) — DM-only (identity-like), same gate as name/hpMax above.
     if (patch.tokenSize !== undefined && isDm) staticUpdate.tokenSize = patch.tokenSize;
-    if (patch.statblock !== undefined && isDm) {
-      staticUpdate.statblockJson = toJsonText(CombatantStatblock.parse(patch.statblock));
-    }
     // Statblock reveal toggle (issue #1926) — DM-only (see the ForbiddenException above).
     if (patch.statblockRevealed !== undefined && isDm) staticUpdate.statblockRevealed = patch.statblockRevealed;
     // DM force-toggle of a limited-use/recharge action's spend state (issue #1921) — DM-only
@@ -5977,6 +5976,20 @@ export class EncountersService {
           const derived = deriveConditionNames(instances);
           afterConditions = new Set(derived);
           Object.assign(writeSet, conditionWriteSetFromInstances(instances));
+        }
+        if (patch.statblock !== undefined && isDm) {
+          // Issue #2241: merged here, against the fresh row, so fields the caller left out keep
+          // their current value: the combatant's own, else its compendium entry's.
+          const compendium = () => this.actionResolver?.compendiumStatblock(fresh, freshEncounter.campaignId) ?? null;
+          if (patch.statblock === null) {
+            if (!compendium()) {
+              throw new BadRequestException('This combatant has no compendium entry to go back to. Send the statblock fields to change instead.');
+            }
+            writeSet.statblockJson = null;
+          } else {
+            const base = parseCombatantStatblock(fresh.statblockJson) ?? compendium() ?? CombatantStatblock.parse({});
+            writeSet.statblockJson = toJsonText(applyCombatantStatblockPatch(base, patch.statblock));
+          }
         }
         if (patch.eac !== undefined && isDm) writeSet.eac = patch.eac;
         if (patch.kac !== undefined && isDm) writeSet.kac = patch.kac;

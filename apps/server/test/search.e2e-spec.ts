@@ -478,10 +478,10 @@ describe('campaign search + mentions (e2e, issue #64)', () => {
     expect(['name', 'title']).toContain(results[0].matchedField);
   });
 
-  it('mentions lists visible targets for a player and hides hidden ones', async () => {
+  it('mentions lists visible targets for a player and excludes hidden ones entirely — no `hidden` flag, since there is nothing left to flag', async () => {
     const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/mentions`).set(player);
     expect(res.status).toBe(200);
-    const targets: Array<{ type: string; id: number; name: string }> = res.body;
+    const targets: Array<{ type: string; id: number; name: string; hidden?: boolean }> = res.body;
     expect(targets.some((t) => t.type === 'npc' && t.id === visibleNpcId)).toBe(true);
     expect(targets.some((t) => t.type === 'npc' && t.id === hiddenNpcId)).toBe(false);
     expect(targets.some((t) => t.type === 'quest' && t.id === hiddenQuestId)).toBe(false);
@@ -497,16 +497,28 @@ describe('campaign search + mentions (e2e, issue #64)', () => {
     // Inventory items and comments are not mention link targets.
     expect(targets.some((t) => t.type === 'item')).toBe(false);
     expect(targets.some((t) => t.type === 'comment')).toBe(false);
+    // A non-DM's response carries no `hidden: true` target at all (issue #2218 review).
+    expect(targets.every((t) => !t.hidden)).toBe(true);
   });
 
-  it('mentions expose DM-only story arcs/beats to a DM', async () => {
+  it('mentions flags `hidden` for the DM — a rendering hint for Markdown.tsx, never a selectable picker candidate (issue #2218 review)', async () => {
     const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/mentions`).set(dm);
     expect(res.status).toBe(200);
-    const targets: Array<{ type: string; id: number; name: string }> = res.body;
-    expect(targets.some((t) => t.type === 'timeline' && t.id === visibleEventId)).toBe(true);
-    expect(targets.some((t) => t.type === 'timeline' && t.id === hiddenEventId)).toBe(true);
-    expect(targets.some((t) => t.type === 'arc' && t.id === arcId)).toBe(true);
-    expect(targets.some((t) => t.type === 'beat' && t.id === beatId)).toBe(true);
+    const targets: Array<{ type: string; id: number; name: string; hidden?: boolean }> = res.body;
+    const byTypeId = (type: string, id: number) => targets.find((t) => t.type === type && t.id === id);
+
+    // The DM sees every entity, hidden ones included — unlike the picker's own
+    // candidate list (apps/web/src/components/MarkdownEditor.tsx filters these
+    // out client-side), this full list is also what Markdown.tsx needs to
+    // resolve/auto-link a mention in content the DM is already looking at.
+    expect(byTypeId('npc', hiddenNpcId)?.hidden).toBe(true);
+    expect(byTypeId('npc', visibleNpcId)?.hidden).toBeFalsy();
+    expect(byTypeId('quest', hiddenQuestId)?.hidden).toBe(true);
+    expect(byTypeId('timeline', hiddenEventId)?.hidden).toBe(true);
+    expect(byTypeId('timeline', visibleEventId)?.hidden).toBeFalsy();
+    // Arcs/beats are DM-only prep in their entirety — always flagged.
+    expect(byTypeId('arc', arcId)?.hidden).toBe(true);
+    expect(byTypeId('beat', beatId)?.hidden).toBe(true);
   });
 });
 
@@ -581,6 +593,52 @@ describe('campaign search session recap indexing (e2e, issue #442)', () => {
       .get(`/api/v1/campaigns/${campaignId}/search?q=${encodeURIComponent(replacementCodeword)}`)
       .set(dm);
     expect(res.body.results.some((r: Result) => r.type === 'session' && r.id === longRecapSessionId)).toBe(false);
+  });
+});
+
+describe('campaign search finds a session by the name of a typed @-mention (issue #2218 review — critical regression)', () => {
+  let ctx: TestAppContext;
+  let campaignId: number;
+  let sessionId: number;
+  let npcId: number;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    const server = ctx.app.getHttpServer();
+    campaignId = (await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Mention Search Camp' })).body.id;
+    const npc = await request(server)
+      .post(`/api/v1/campaigns/${campaignId}/npcs`)
+      .set(dm)
+      .send({ name: 'Quillon Ashgrove', hidden: false });
+    npcId = npc.body.id;
+    const session = await request(server)
+      .post(`/api/v1/campaigns/${campaignId}/sessions`)
+      .set(dm)
+      .send({ number: 1, title: 'The Pier', recap: `We met [Quillon Ashgrove](/.cf/npc/${npcId}) at the pier.` });
+    sessionId = session.body.id;
+  });
+
+  afterAll(async () => {
+    await closeTestApp(ctx);
+  });
+
+  it('finds the session by the mentioned name, for both the DM and a player — the result shows the plain name', async () => {
+    for (const role of [dm, player]) {
+      const res = await request(ctx.app.getHttpServer())
+        .get(`/api/v1/campaigns/${campaignId}/search?q=Quillon`)
+        .set(role);
+      expect(res.status).toBe(200);
+      const hit = (res.body.results as Result[]).find((r) => r.type === 'session' && r.id === sessionId);
+      expect(hit).toBeTruthy();
+      expect(hit!.matchedField).toBe('recap');
+      expect(hit!.snippet).toBe('We met Quillon Ashgrove at the pier.');
+    }
+  });
+
+  it('does not match a word that only stands in the address of a mention', async () => {
+    const res = await request(ctx.app.getHttpServer()).get(`/api/v1/campaigns/${campaignId}/search?q=npc`).set(dm);
+    expect(res.status).toBe(200);
+    expect((res.body.results as Result[]).filter((r) => r.type === 'session')).toEqual([]);
   });
 });
 

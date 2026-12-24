@@ -37,6 +37,7 @@ import { CommentsService } from '../comments/comments.service';
 import { StorylinesService } from '../storylines/storylines.service';
 import { EncountersService } from '../encounters/encounters.service';
 import { SchedulingService } from '../sessions/scheduling.service';
+import { stripMentionLinksToPlainLabel } from '../sessions/session-mentions.service';
 
 /** Max results returned from one search (keeps a broad query bounded). */
 const DEFAULT_LIMIT = 50;
@@ -387,8 +388,8 @@ export class SearchService {
       push('session', s.id, title, [
         { field: 'title', text: title },
         // Full recap body via SessionsService.searchForCampaign (issue #442).
-        { field: 'recap', text: s.recap },
-        { field: 'dmSecret', text: s.dmSecret },
+        { field: 'recap', text: stripMentionLinksToPlainLabel(s.recap) },
+        { field: 'dmSecret', text: stripMentionLinksToPlainLabel(s.dmSecret) },
       ]);
     }
     for (const encounter of encounterRows) {
@@ -694,8 +695,8 @@ export class SearchService {
         const title = s.title.trim() || `Session ${s.number}`;
         addHit({ type: 'session', id: s.id, title, fields: [
           { field: 'title', text: title },
-          { field: 'recap', text: s.recap },
-          { field: 'dmSecret', text: role === 'dm' ? s.dmSecret : '' },
+          { field: 'recap', text: stripMentionLinksToPlainLabel(s.recap) },
+          { field: 'dmSecret', text: role === 'dm' ? stripMentionLinksToPlainLabel(s.dmSecret) : '' },
         ] });
       }
     }
@@ -1006,6 +1007,10 @@ export class SearchService {
    * from the same role-filtered lists as search — so a player's mention list can
    * never include a hidden NPC or unexplored location. Sessions are titled
    * `Session N` when they have no explicit title.
+   *
+   * `hidden` marks a target only a DM can see. The page uses the full list to
+   * resolve links in text the caller already sees; the `@` picker must not offer
+   * the marked ones, because a recap is read by everyone (issue #2218).
    */
   async mentions(campaignId: number, user: RequestUser, role: Role): Promise<MentionTarget[]> {
     const isDm = role === 'dm';
@@ -1022,16 +1027,21 @@ export class SearchService {
       isDm ? this.storylines.listArcsWithBeats(campaignId) : Promise.resolve([]),
     ]);
     return [
-      ...quests.map((q) => ({ type: 'quest' as const, id: q.id, name: q.title })),
-      ...npcs.map((n) => ({ type: 'npc' as const, id: n.id, name: n.name })),
-      ...factions.map((f) => ({ type: 'faction' as const, id: f.id, name: f.name })),
-      ...locations.map((l) => ({ type: 'location' as const, id: l.id, name: l.name })),
+      ...quests.map((q) => ({ type: 'quest' as const, id: q.id, name: q.title, hidden: q.hidden || undefined })),
+      ...npcs.map((n) => ({ type: 'npc' as const, id: n.id, name: n.name, hidden: n.hidden || undefined })),
+      ...factions.map((f) => ({ type: 'faction' as const, id: f.id, name: f.name, hidden: f.hidden || undefined })),
+      ...locations.map((l) => ({
+        type: 'location' as const,
+        id: l.id,
+        name: l.name,
+        hidden: l.status === 'unexplored' || undefined,
+      })),
       ...characters.map((c) => ({ type: 'character' as const, id: c.id, name: c.name })),
       ...sessions.map((s) => ({ type: 'session' as const, id: s.id, name: s.title || `Session ${s.number}` })),
-      ...timelineEvents.map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title })),
+      ...timelineEvents.map((e) => ({ type: 'timeline' as const, id: e.id, name: e.title, hidden: e.hidden || undefined })),
       ...arcs.flatMap((arc) => [
-        { type: 'arc' as const, id: arc.id, name: arc.title },
-        ...arc.beats.map((beat) => ({ type: 'beat' as const, id: beat.id, name: beat.title })),
+        { type: 'arc' as const, id: arc.id, name: arc.title, hidden: true as const },
+        ...arc.beats.map((beat) => ({ type: 'beat' as const, id: beat.id, name: beat.title, hidden: true as const })),
       ]),
     ];
   }

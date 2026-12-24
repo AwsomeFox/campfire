@@ -66,6 +66,9 @@ describe('McpToolsService coverage unit tests', () => {
     const throttlerStorage = overrides.throttlerStorage ?? {};
     const safetyCharterValidator = overrides.safetyCharterValidator ?? {};
     const sampleEncounter = overrides.sampleEncounter ?? {};
+    // Issue #2218: "Referenced in sessions" backlinks — appended last, same
+    // positional-constructor-test reason as sessionZeroConsent/sampleEncounter above.
+    const sessionMentions = overrides.sessionMentions ?? { findReferencingSessions: jest.fn().mockResolvedValue([]) };
 
     return new McpToolsService(
       access as any,
@@ -112,6 +115,7 @@ describe('McpToolsService coverage unit tests', () => {
       throttlerStorage as any,
       safetyCharterValidator as any,
       sampleEncounter as any,
+      sessionMentions as any,
     );
   }
 

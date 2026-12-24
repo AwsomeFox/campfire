@@ -96,6 +96,44 @@ export const CombatantStatblock = z.object({
 });
 export type CombatantStatblock = z.infer<typeof CombatantStatblock>;
 
+const statblockFields = CombatantStatblock.shape;
+/**
+ * An edit to a statblock (issue #2241): only the fields the caller sends. The defaults are
+ * removed so that a field left out stays absent instead of looking like a deliberate value.
+ */
+export const CombatantStatblockPatch = z
+  .object({
+    ac: statblockFields.ac.removeDefault(),
+    hp: statblockFields.hp.removeDefault(),
+    abilityScores: statblockFields.abilityScores.removeDefault(),
+    actions: statblockFields.actions.removeDefault(),
+    resources: statblockFields.resources.removeDefault(),
+    spellSlots: statblockFields.spellSlots.removeDefault(),
+    traits: statblockFields.traits.removeDefault(),
+    notes: statblockFields.notes.removeDefault(),
+    provenance: statblockFields.provenance,
+  } satisfies Record<keyof typeof statblockFields, z.ZodTypeAny>)
+  .partial();
+export type CombatantStatblockPatch = z.infer<typeof CombatantStatblockPatch>;
+
+/**
+ * Apply an edit to a statblock. A field that is sent replaces that field; the rest is kept.
+ * In a partial edit, abilityScores also keeps the abilities that were not named. A statblock sent
+ * with every field is taken as it is, so an editor can still remove an ability by leaving it out.
+ */
+export function applyCombatantStatblockPatch(base: CombatantStatblock, patch: CombatantStatblockPatch): CombatantStatblock {
+  const next = { ...base, ...patch };
+  const complete = Object.keys(statblockFields).every((field) => field === 'provenance' || field in patch);
+  if (patch.abilityScores && !complete) {
+    next.abilityScores = { ...canonicalAbilityKeys(base.abilityScores), ...canonicalAbilityKeys(patch.abilityScores) };
+  }
+  return CombatantStatblock.parse(next);
+}
+
+function canonicalAbilityKeys(scores: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(scores).map(([key, value]) => [ABILITY_ALIASES[key.toLowerCase()] ?? key.toUpperCase(), value]));
+}
+
 /** Sensible defaults for a brand-new manual monster (issue #425). */
 export function defaultCombatantStatblock(): CombatantStatblock {
   return CombatantStatblock.parse({
@@ -289,11 +327,9 @@ function usesMaxFromUsage(raw: unknown): number {
   // Floor and clamp into `ActionUses.max`'s domain (integer, 0–99). Statblock JSON is
   // external data — a compendium row, a DDB import, a homebrew paste — so `uses: 100`,
   // `uses: 2.5`, or a five-digit `N/Day` label are all reachable, and every one of them
-  // makes `ActionSpec.parse` throw. That throw escapes `expandRawStatblockAction`, which
-  // `expandStatblockActions` calls in an unguarded loop, so ONE malformed usage object
-  // takes out the whole creature's action list and `listUsableActions` 500s. Degrading to
-  // a clamped pool matches how every other unparseable statblock field here behaves:
-  // produce nothing rather than throw.
+  // makes `ActionSpec.parse` throw. That throw escapes `expandRawStatblockAction`, and its
+  // callers can then keep the action only as text, or not at all. Degrading to a clamped
+  // pool keeps the attack usable.
   const clamp = (n: number) => Math.max(0, Math.min(99, Math.floor(n)));
   const type = typeof u.type === 'string' ? u.type.toLowerCase() : '';
   if (type === 'perday') {
@@ -468,6 +504,15 @@ function statblockActionSections(mapped: MappedStatblock, data: Record<string, u
   ];
 }
 
+/** An action with a value past the action limits stays listed as text, so it can't take the others down with it. */
+function expandOrKeepAsText(raw: unknown, source: string, ruleSystem: string): CharacterAction {
+  try {
+    return expandRawStatblockAction(raw, source, ruleSystem);
+  } catch {
+    return copyStatblockAction(raw, source, ruleSystem).action;
+  }
+}
+
 /** Expand all action sections from a monster `dataJson` via the campaign adapter. */
 export function expandStatblockActions(
   data: Record<string, unknown>,
@@ -478,7 +523,7 @@ export function expandStatblockActions(
   for (const [source, raw] of statblockActionSections(adapter.mapStatblock(data), data)) {
     if (!Array.isArray(raw)) continue;
     for (const item of raw) {
-      out.push(expandRawStatblockAction(item, source, ruleSystem));
+      out.push(expandOrKeepAsText(item, source, ruleSystem));
       if (out.length >= 50) break;
     }
   }

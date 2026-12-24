@@ -141,6 +141,7 @@ import { Markdown } from '../../components/Markdown';
 import { PrintControl } from '../../components/PrintControl';
 import { RollContextMenu, type RollMode } from '../../components/RollContextMenu';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
+import { SessionBacklinksCard } from '../../components/SessionBacklinksCard';
 import { NotesRail } from '../../components/NotesRail';
 import { ImageUpload, attachmentFileUrl } from '../../components/ImageUpload';
 import { AiPortraitButton } from '../ai-portrait/AiPortraitWizard';
@@ -778,6 +779,7 @@ export default function CharacterPage() {
       </div>
 
       <div className="cf-print-hide">
+        <SessionBacklinksCard campaignId={cid} sessions={character.referencedInSessions ?? []} />
         <EntityDiscussion campaignId={cid} entityType="character" entityId={character.id} />
         {isOwner && <NotesRail campaignId={cid} entityType="character" entityId={character.id} />}
       </div>
