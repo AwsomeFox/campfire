@@ -17,6 +17,7 @@ import {
   EncounterTemplateRoster, defaultCombatantStatblock, TokenSize,
   LibraryEntityType,
   StatblockProvenance,
+  rulePackFitsCampaign,
   ruleSystemAdapter,
   statblockFromRuleEntry,
   type CustomMechanicsProfile,
@@ -696,12 +697,21 @@ export class CampaignLibraryService {
     if (!source) throw new BadRequestException('Provide a statblock, or sourceRuleEntryId to copy a compendium monster.');
 
     const [campaign] = await this.db
-      .select({ ruleSystem: campaigns.ruleSystem, customMechanicsProfile: campaigns.customMechanicsProfile })
+      .select({ ruleSystem: campaigns.ruleSystem, enabledPackSlugs: campaigns.enabledPackSlugs, customMechanicsProfile: campaigns.customMechanicsProfile })
       .from(campaigns)
       .where(eq(campaigns.id, campaignId))
       .limit(1);
-    const adapter = ruleSystemAdapter(campaign?.ruleSystem, fromJsonText<CustomMechanicsProfile | null>(campaign?.customMechanicsProfile ?? null, null));
     const { entry, pack } = source;
+    // The campaign's own homebrew is always written for its rules; a pack may not be.
+    const fits =
+      entry.campaignId === campaignId ||
+      (pack && rulePackFitsCampaign(pack, { ruleSystem: campaign?.ruleSystem, enabledPackSlugs: fromJsonText<string[]>(campaign?.enabledPackSlugs, []) }));
+    if (!fits) {
+      throw new BadRequestException(
+        `Only monsters from this campaign's rule system, or an enabled extension of it, can be copied. "${pack?.name ?? 'This pack'}" is neither, so its numbers would come out wrong.`,
+      );
+    }
+    const adapter = ruleSystemAdapter(campaign?.ruleSystem, fromJsonText<CustomMechanicsProfile | null>(campaign?.customMechanicsProfile ?? null, null));
     const { statblock, notCopied } = statblockFromRuleEntry(
       fromJsonText<Record<string, unknown>>(entry.dataJson, {}),
       adapter,
@@ -715,7 +725,8 @@ export class CampaignLibraryService {
       license: entry.license || pack?.license || '',
       attribution: entry.attribution,
       author: entry.author,
-      sourceUrl: entry.sourceUrl || pack?.sourceUrl || '',
+      // An uploaded pack can carry a link with no http(s); the credit goes without it.
+      sourceUrl: [entry.sourceUrl, pack?.sourceUrl].find((url) => url && StatblockProvenance.shape.sourceUrl.safeParse(url).success) ?? '',
     };
     const created = await this.insertMonster(campaignId, { ...input, statblock }, user, role);
     return { ...created, notCopied };

@@ -590,15 +590,28 @@ function parseActiveEffects(text: string | null): ActiveEffectType[] {
   return parsed.success ? parsed.data : [];
 }
 
-/** Attach legendary-action pools from linked statblocks (issue #618). */
+/**
+ * Whether a combatant has a legendary-action pool: from its own statblock (a library copy,
+ * issue #2229) or its compendium entry. Same rule the action resolver spends against.
+ */
+function combatantHasLegendaryActions(
+  c: Pick<Combatant, 'statblock' | 'ruleEntryId'>,
+  statblocks: Map<number, ReturnType<RuleSystemAdapter['mapStatblock']>>,
+): boolean {
+  if (c.statblock?.actions.some((a) => a.kind.toLowerCase() === LEGENDARY_ACTION_SLOT || a.spec?.cost.slot === LEGENDARY_ACTION_SLOT)) return true;
+  return c.ruleEntryId !== null && statblockSectionHasEntries(statblocks.get(c.ruleEntryId)?.legendaryActions);
+}
+
+/**
+ * Attach legendary-action pools (issue #618). Pass combatants already redacted for the viewer:
+ * a pool that comes from an unrevealed statblock then stays hidden with it.
+ */
 function enrichCombatantsWithLegendaryPools(
   combatants: Combatant[],
   statblocks: Map<number, ReturnType<RuleSystemAdapter['mapStatblock']>>,
 ): Combatant[] {
   return combatants.map((c) => {
-    if (c.ruleEntryId === null) return c;
-    const mapped = statblocks.get(c.ruleEntryId);
-    if (!mapped || !statblockSectionHasEntries(mapped.legendaryActions)) return c;
+    if (!combatantHasLegendaryActions(c, statblocks)) return c;
     const used = c.turnState.used[LEGENDARY_ACTION_SLOT] ?? 0;
     return {
       ...c,
@@ -6841,10 +6854,9 @@ export class EncountersService {
       tx.delete(combatants).where(eq(combatants.id, combatantId)).run();
       if (wrappedToNextRound) {
         for (const row of roster) {
-          if (row.id === combatantId || row.ruleEntryId === null) continue;
-          const mapped = statblocks.get(row.ruleEntryId);
-          if (!mapped || !statblockSectionHasEntries(mapped.legendaryActions)) continue;
+          if (row.id === combatantId) continue;
           const domain = combatantToDomain(row);
+          if (!combatantHasLegendaryActions(domain, statblocks)) continue;
           const reset = resetLegendaryUsage(domain.turnState);
           if (reset !== domain.turnState) {
             roundLegendarySnapshots.push({ id: row.id, turnState: row.turnState });
@@ -8663,9 +8675,7 @@ export class EncountersService {
         if (roundWrapped) {
           for (const row of rows) {
             const domain = combatantToDomain(row);
-            if (domain.ruleEntryId === null) continue;
-            const mapped = statblocks.get(domain.ruleEntryId);
-            if (!mapped || !statblockSectionHasEntries(mapped.legendaryActions)) continue;
+            if (!combatantHasLegendaryActions(domain, statblocks)) continue;
             const reset = resetLegendaryUsage(domain.turnState);
             if (reset !== domain.turnState) {
               tx.update(combatants).set({ turnState: toJsonText(reset) }).where(eq(combatants.id, row.id)).run();
@@ -8733,7 +8743,9 @@ export class EncountersService {
             effectExpired: [],
             actionUsesRecharged,
           };
-          const reset = resetTurnStateForStart(starting.turnState);
+          // `starting` was read before the refresh above, so apply it here too; otherwise the
+          // first combatant of the new round would keep its spent legendary actions.
+          const reset = resetTurnStateForStart(roundWrapped ? resetLegendaryUsage(starting.turnState) : starting.turnState);
           const startSet: Partial<typeof combatants.$inferInsert> = { turnState: toJsonText(reset) };
           if (
             condTick.expired.length > 0 ||
@@ -9077,9 +9089,7 @@ export class EncountersService {
       if (roundWrapped) {
         for (const row of rows) {
           const domain = combatantToDomain(row);
-          if (domain.ruleEntryId === null) continue;
-          const mapped = statblocks.get(domain.ruleEntryId);
-          if (!mapped || !statblockSectionHasEntries(mapped.legendaryActions)) continue;
+          if (!combatantHasLegendaryActions(domain, statblocks)) continue;
           const reset = resetLegendaryUsage(domain.turnState);
           if (reset !== domain.turnState) {
             tx.update(combatants).set({ turnState: toJsonText(reset) }).where(eq(combatants.id, row.id)).run();
@@ -9652,16 +9662,9 @@ export class EncountersService {
     let shouldNudge = false;
     let row!: typeof combatants.$inferSelect;
     const adapter = await this.adapterForCampaign(encounterRow.campaignId);
-    let legendaryMax = 0;
-    if (existing.ruleEntryId !== null) {
-      const [entry] = await this.db
-        .select({ dataJson: ruleEntries.dataJson })
-        .from(ruleEntries)
-        .where(and(eq(ruleEntries.id, existing.ruleEntryId), or(isNull(ruleEntries.campaignId), eq(ruleEntries.campaignId, encounterRow.campaignId))))
-        .limit(1);
-      const mapped = adapter.mapStatblock(fromJsonText<Record<string, unknown>>(entry?.dataJson ?? null, {}));
-      if (statblockSectionHasEntries(mapped.legendaryActions)) legendaryMax = LEGENDARY_ACTIONS_PER_ROUND;
-    }
+    const existingDomain = combatantToDomain(existing);
+    const statblocks = await this.statblockMapForCombatants(encounterRow.campaignId, [existingDomain]);
+    const legendaryMax = combatantHasLegendaryActions(existingDomain, statblocks) ? LEGENDARY_ACTIONS_PER_ROUND : 0;
 
     this.db.transaction((tx) => {
       const [fresh] = tx.select().from(combatants).where(eq(combatants.id, combatantId)).limit(1).all();
@@ -9865,11 +9868,7 @@ export class EncountersService {
     const response = isDm
       ? domain
       : redactMonsterHp(domain, encounterRow.monsterHpDisplay as MonsterHpDisplay, user.id);
-    if (legendaryMax > 0) {
-      const used = response.turnState.used[LEGENDARY_ACTION_SLOT] ?? 0;
-      return { ...response, legendaryActions: { max: legendaryMax, used } };
-    }
-    return response;
+    return enrichCombatantsWithLegendaryPools([response], statblocks)[0];
   }
 
   /**

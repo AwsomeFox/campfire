@@ -62,7 +62,7 @@ export const OPEN5E_DEFAULT_BASE_URL = 'https://api.open5e.com/v2';
 // keep their nested weapon/armor stats; creatures now carry rolls). One combined value, since
 // what matters is only that it DIFFERS from any previously shipped revision — an install
 // holding either predecessor re-imports and picks up both changes.
-export const OPEN5E_PACK_VERSION = 'open5e-v2-creature-rolls-gear-2';
+export const OPEN5E_PACK_VERSION = 'open5e-v2-creature-rolls-gear-3';
 export const MAX_ENTRIES_PER_SECTION = 2000;
 // Live sections are large: creatures ~3.5k, magicitems ~2.3k, spells ~2k entries
 // (verified against api.open5e.com 2026-07). Open5e's DRF pagination honours large
@@ -352,7 +352,8 @@ function usageFrom(action: Record<string, unknown>): Record<string, unknown> | n
   const raw = asRecord(action.usage_limits ?? action.usage);
   const type = asString(raw?.type).toUpperCase();
   const param = numberOrNull(raw?.param ?? raw?.uses);
-  if (type === 'RECHARGE_ON_ROLL' && param !== null) {
+  // SRD 5.2 rows such as the Medusa's gaze say plain `RECHARGE` for the same thing (issue #2229).
+  if ((type === 'RECHARGE_ON_ROLL' || type === 'RECHARGE') && param !== null) {
     return { ...raw, type: 'recharge', min: param, max: 6, label: `Recharge ${param}\u20136` };
   }
   if (type === 'PER_DAY' && param !== null) {

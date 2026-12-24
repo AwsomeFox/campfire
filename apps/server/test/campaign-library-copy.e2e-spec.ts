@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 import open5e from './fixtures/open5e-srd-5.2-creatures.json';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { auditLog, campaignLibraryMonsters, campaigns, ruleEntries, rulePacks } from '../src/db/schema';
+import { auditLog, campaignLibraryMonsters, campaigns, combatants, ruleEntries, rulePacks } from '../src/db/schema';
 import { mapCreature } from '../src/modules/rules/open5e-importer';
 
 /** "Copy into my library" (issue #2229), over REST and MCP, on real imported Open5e data. */
@@ -44,6 +44,7 @@ describe('copying a compendium monster into the campaign library (e2e)', () => {
 
     const [pack] = await db.insert(rulePacks).values({ slug: 'open5e-srd', name: 'Open5e', license: 'CC-BY-4.0', sourceUrl: 'https://open5e.com', installedAt: ts }).returning();
     packId = pack.id;
+    await db.update(campaigns).set({ ruleSystem: 'open5e-srd' }).where(eq(campaigns.id, campaignId));
     for (const row of open5e.results as Array<Record<string, unknown>>) {
       const entry = mapCreature(row);
       ids[entry.name] = await addEntry({ ...entry, attribution: `${entry.name} credit line` });
@@ -124,6 +125,103 @@ describe('copying a compendium monster into the campaign library (e2e)', () => {
     const absent = await copy(dm, { name: 'X', sourceRuleEntryId: 999999 });
     expect([hidden.status, absent.status]).toEqual([400, 400]);
     expect(hidden.body.message.replace(String(ids.Secret), '#')).toBe(absent.body.message.replace('999999', '#'));
+  });
+
+  it('leaves an unusable source link out of the credit instead of refusing the copy', async () => {
+    const badEntryLink = await addEntry({ name: 'Bad Link', type: 'monster', dataJson: '{"armorClass":12}', sourceUrl: 'www.example.com/bad' });
+    const fromPack = await copy(dm, { name: 'Bad Link', sourceRuleEntryId: badEntryLink });
+    expect(fromPack.status).toBe(201);
+    expect(fromPack.body.statblock.provenance.sourceUrl).toBe('https://open5e.com');
+
+    await db.update(rulePacks).set({ sourceUrl: 'www.example.com/monsters' }).where(eq(rulePacks.id, packId));
+    try {
+      const none = await copy(dm, { name: 'Bad Link', sourceRuleEntryId: badEntryLink });
+      expect(none.status).toBe(201);
+      expect(none.body.statblock.provenance).toMatchObject({ license: 'CC-BY-4.0', sourceUrl: '' });
+    } finally {
+      await db.update(rulePacks).set({ sourceUrl: 'https://open5e.com' }).where(eq(rulePacks.id, packId));
+    }
+    // A link the caller writes is still checked.
+    expect((await copy(dm, { name: 'X', statblock: { provenance: { sourceUrl: 'www.example.com' } } })).status).toBe(400);
+  });
+
+  it("refuses a monster from another game's pack over REST and MCP, and allows an enabled extension", async () => {
+    const before = await library();
+    const sourceRuleEntryId = ids['Adult Black Dragon'];
+    const set = (values: Partial<typeof campaigns.$inferInsert>) => db.update(campaigns).set(values).where(eq(campaigns.id, campaignId));
+    await set({ ruleSystem: 'pf2e-srd', enabledPackSlugs: '["open5e-srd"]' });
+    try {
+      const rest = await copy(dm, { name: 'Dragon', sourceRuleEntryId });
+      expect(rest.status).toBe(400);
+      expect(rest.body.message).toContain("this campaign's rule system");
+      const mcp = (await client.callTool({ name: 'create_campaign_library_monster', arguments: { campaignId, name: 'Dragon', sourceRuleEntryId } })) as { isError?: boolean; content: Array<{ text: string }> };
+      expect(mcp.isError).toBe(true);
+      expect(JSON.parse(mcp.content[0].text).error.message).toBe(rest.body.message);
+      expect(await library()).toEqual(before);
+
+      await db.update(rulePacks).set({ kind: 'extension', extendsPackSlug: 'pf2e-srd' }).where(eq(rulePacks.id, packId));
+      expect((await copy(dm, { name: 'Extension', sourceRuleEntryId: ids['Giant Fly'] })).status).toBe(201);
+      await set({ enabledPackSlugs: '[]' });
+      expect((await copy(dm, { name: 'Not enabled', sourceRuleEntryId: ids['Giant Fly'] })).status).toBe(400);
+    } finally {
+      await db.update(rulePacks).set({ kind: 'base', extendsPackSlug: null }).where(eq(rulePacks.id, packId));
+      await set({ ruleSystem: 'open5e-srd', enabledPackSlugs: '[]' });
+    }
+  });
+
+  it('runs a copied dragon\'s legendary actions like the compendium one, across a round wrap', async () => {
+    const lib = await copy(dm, { name: 'Copied Dragon', sourceRuleEntryId: ids['Adult Black Dragon'] });
+    const eid = (await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Two dragons', hidden: false })).body.id;
+    const add = async (body: object) => (await dm.post(`/api/v1/encounters/${eid}/combatants`).send({ kind: 'monster', ...body })).body.id as number;
+    const copied = await add({ name: 'Copied Dragon', libraryMonsterId: lib.body.id });
+    const original = await add({ name: 'Original Dragon', ruleEntryId: ids['Adult Black Dragon'] });
+    const plain = await add({ name: 'Plain', hpMax: 5 });
+    // The copy acts first, so each wrap also starts its turn.
+    for (const [id, initiative] of [[copied, 20], [original, 15], [plain, 5]]) await db.update(combatants).set({ initiative }).where(eq(combatants.id, id));
+    expect((await dm.post(`/api/v1/encounters/${eid}/start`).send({})).status).toBeLessThan(300);
+
+    const pools = async (agent = dm) => {
+      const list = (await agent.get(`/api/v1/encounters/${eid}`)).body.combatants as Array<{ id: number; legendaryActions: unknown; statblock: unknown }>;
+      return Object.fromEntries(list.map((c) => [c.id, c.legendaryActions]));
+    };
+    const spend = (id: number, body: object = { useSlot: 'legendary' }) => dm.post(`/api/v1/encounters/${eid}/combatants/${id}/turn-state`).send(body);
+    const nextRound = async () => {
+      const { round } = (await dm.get(`/api/v1/encounters/${eid}`)).body;
+      for (let i = 0; i < 4; i++) if ((await dm.post(`/api/v1/encounters/${eid}/next-turn`).send({})).body.round > round) return;
+      throw new Error('the round never wrapped');
+    };
+
+    expect(await pools()).toMatchObject({ [copied]: { max: 3, used: 0 }, [original]: { max: 3, used: 0 }, [plain]: null });
+    for (const id of [copied, original]) {
+      for (let used = 1; used <= 3; used++) expect((await spend(id)).body.legendaryActions).toEqual({ max: 3, used });
+      const fourth = await spend(id);
+      expect([fourth.status, fourth.body.message]).toEqual([400, 'Only 0 of 3 "legendary" remain this turn.']);
+      expect((await spend(id, { releaseSlot: 'legendary' })).body.legendaryActions).toEqual({ max: 3, used: 2 });
+    }
+    await nextRound();
+    expect(await pools()).toMatchObject({ [copied]: { max: 3, used: 0 }, [original]: { max: 3, used: 0 } });
+    expect((await spend(copied)).status).toBeLessThan(300);
+
+    // The copy's pool is part of its statblock: players see it only once the DM reveals that.
+    expect((await pools(player))[copied]).toBeNull();
+    await dm.patch(`/api/v1/encounters/${eid}/combatants/${copied}`).send({ statblockRevealed: true });
+    expect((await pools(player))[copied]).toEqual({ max: 3, used: 1 });
+
+    // Going back over the round boundary refreshes both, as it always has for the original.
+    await spend(original);
+    await dm.post(`/api/v1/encounters/${eid}/undo-turn`).send({});
+    const afterUndo = await pools();
+    expect(afterUndo).toMatchObject({ [copied]: { max: 3, used: 0 }, [original]: { max: 3, used: 0 } });
+
+    // Removing the last actor of a round wraps it too, and undoing that restores what was spent.
+    await db.update(combatants).set({ turnState: '{"used":{"legendary":3}}' }).where(eq(combatants.encounterId, eid));
+    const { round, currentCombatantId } = (await dm.get(`/api/v1/encounters/${eid}`)).body;
+    expect(currentCombatantId).toBe(plain);
+    const { undoToken } = (await dm.delete(`/api/v1/encounters/${eid}/combatants/${plain}`).send({})).body;
+    expect((await dm.get(`/api/v1/encounters/${eid}`)).body.round).toBe(round + 1);
+    expect(await pools()).toEqual({ [copied]: { max: 3, used: 0 }, [original]: { max: 3, used: 0 } });
+    expect((await dm.post(`/api/v1/encounters/${eid}/combatants/undo-remove`).send({ undoToken })).status).toBeLessThan(300);
+    expect(await pools()).toMatchObject({ [copied]: { max: 3, used: 3 }, [original]: { max: 3, used: 3 } });
   });
 
   it('is for the DM of a writable campaign only', async () => {

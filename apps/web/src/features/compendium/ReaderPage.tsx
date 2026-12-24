@@ -12,7 +12,7 @@ import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
-import type { CampaignLibraryMonsterCreated, Character, RuleEntry, RulePack, StatblockCopyGap } from '@campfire/schema';
+import { rulePackFitsCampaign, type CampaignLibraryMonsterCreated, type Character, type RuleEntry, type RulePack, type StatblockCopyGap } from '@campfire/schema';
 import { Card, ErrorNote, Skeleton, Btn } from '../../components/ui';
 import { Markdown } from '../../components/Markdown';
 import { StatBlock, entryRendersMonsterStatblock } from '../../components/StatBlock';
@@ -228,9 +228,13 @@ export default function ReaderPage() {
             )}
             {entry.type === 'monster' && !entry.campaignId && isDm && canDmWrite && (
               <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}>
-                <Btn density="xs" ghost className="text-xs" disabled={acting} onClick={copyToLibrary}>
-                  Copy into my library
-                </Btn>
+                {campaign && pack && !rulePackFitsCampaign(pack, campaign) ? (
+                  <span className="text-muted text-xs">{t('compendium.libraryCopy.wrongSystem', { pack: pack.name })}</span>
+                ) : (
+                  <Btn density="xs" ghost className="text-xs" disabled={acting} onClick={copyToLibrary}>
+                    Copy into my library
+                  </Btn>
+                )}
               </span>
             )}
             {entry.campaignId && <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={() => { const parsed = (() => { try { return JSON.parse(entry.dataJson ?? '{}') as Record<string, unknown>; } catch { return {}; } })(); setEditBody(entry.body); setEditName(entry.name); setEditSummary(entry.summary); setEditSlug(entry.slug); setEditType(entry.type); setEditRights(entry.rightsStatus); setEditLicense(entry.license); setEditAttribution(entry.attribution); setEditAuthor(entry.author); setEditSourceUrl(entry.sourceUrl); setEditDataJson(entry.dataJson ?? '{}'); setEditStructured(Object.fromEntries(Object.entries(parsed).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))); setEditing(true); }}>{isDm && canDmWrite ? 'Edit' : 'Propose edit'}</Btn>{isDm && canDmWrite && <><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={duplicateHomebrew}>Duplicate</Btn><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={archiveHomebrew}>Archive</Btn><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={showRevisions}>Revisions</Btn></>}</span>}
@@ -324,14 +328,19 @@ function CopyGaps({ gaps }: { gaps: StatblockCopyGap[] }) {
   const fields = (reason: StatblockCopyGap['reason']) =>
     gaps
       .filter((gap) => gap.reason === reason)
-      .map((gap) => (gap.field.startsWith('action: ') ? gap.field.slice('action: '.length) : factLabel(gap.field, (key, defaultValue) => t(key, { defaultValue }))))
+      .map((gap) => {
+        const label = gap.field.startsWith('action: ') ? gap.field.slice('action: '.length) : factLabel(gap.field, (key, defaultValue) => t(key, { defaultValue }));
+        return gap.value ? `${label} (${gap.value})` : label;
+      })
       .join(', ');
   const missing = fields('missing');
+  const unstorable = fields('unstorable');
   const shortened = fields('shortened');
   const unsupported = fields('unsupported');
   return (
     <>
       {missing && <span>{t('compendium.libraryCopy.missing', { fields: missing })}</span>}
+      {unstorable && <span>{t('compendium.libraryCopy.unstorable', { fields: unstorable })}</span>}
       {shortened && <span>{t('compendium.libraryCopy.shortened', { fields: shortened })}</span>}
       {unsupported && <span className="text-muted">{t('compendium.libraryCopy.unsupported', { fields: unsupported })}</span>}
     </>

@@ -7413,6 +7413,20 @@ export function ddbImportSupported(ruleSystem?: string | null): boolean {
 }
 
 /**
+ * Whether a pack's monsters may be read with the campaign's adapter: only the campaign's own
+ * rule system, or an enabled extension of it. Other enabled packs are for reference, because
+ * reading their numbers with the wrong adapter gives wrong numbers (issue #2229).
+ */
+export function rulePackFitsCampaign(
+  pack: { slug: string; extendsPackSlug?: string | null },
+  campaign: { ruleSystem?: string | null; enabledPackSlugs?: readonly string[] },
+): boolean {
+  if (!campaign.ruleSystem) return false;
+  if (pack.slug === campaign.ruleSystem) return true;
+  return pack.extendsPackSlug === campaign.ruleSystem && (campaign.enabledPackSlugs ?? []).includes(pack.slug);
+}
+
+/**
  * Whether encounter-difficulty estimation should run for a campaign whose `ruleSystem`
  * is the given slug (issue #429).
  *

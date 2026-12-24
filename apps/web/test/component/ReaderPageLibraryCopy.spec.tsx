@@ -20,8 +20,8 @@ const entry = (type: string) => ({
   source: '', license: '', attribution: '', author: '', sourceUrl: '', iconSlug: '', rightsStatus: 'open_licensed', createdAt: '', updatedAt: '',
 });
 
-function open(type: string) {
-  getMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/rules/packs') ? [] : entry(type)));
+function open(type: string, packs: object[] = []) {
+  getMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/rules/packs') ? packs : entry(type)));
   render(
     <MemoryRouter initialEntries={['/c/7/compendium/42']}>
       <Routes><Route path="/c/:campaignId/compendium/:entryId" element={<ReaderPage />} /></Routes>
@@ -36,7 +36,7 @@ describe('Copy into my library', () => {
   test('sends only the entry id and shows what was not copied', async () => {
     postMock.mockResolvedValue({
       id: 9, name: 'Giant Fly', statblock: {},
-      notCopied: [{ field: 'speed', reason: 'unsupported' }, { field: 'hitPoints', reason: 'missing' }, { field: 'action: Rant', reason: 'shortened' }],
+      notCopied: [{ field: 'speed', reason: 'unsupported' }, { field: 'hitPoints', reason: 'missing' }, { field: 'action: Rant', reason: 'shortened' }, { field: 'armorClass', reason: 'unstorable', value: '-8' }],
     });
     open('monster');
     fireEvent.click(await screen.findByRole('button', { name: 'Copy into my library' }));
@@ -44,8 +44,20 @@ describe('Copy into my library', () => {
     expect(postMock).toHaveBeenCalledWith('/api/v1/campaigns/7/library/monsters', { name: 'Giant Fly', sourceRuleEntryId: 42 });
     expect(status.textContent).toContain('Giant Fly is now in your campaign library.');
     expect(status.textContent).toContain('left blank: Hit Points');
+    expect(status.textContent).toContain("can't hold the value, so left blank: Armor Class (-8)");
     expect(status.textContent).toContain('Only partly copied: Rant');
     expect(status.textContent).toContain('look them up here: Speed');
+  });
+
+  test("explains itself instead of copying from another game's pack", async () => {
+    open('monster', [{ id: 1, slug: 'pf2e-srd', name: 'Pathfinder 2e', extendsPackSlug: null }]);
+    expect(await screen.findByText(/Pathfinder 2e is not part of this campaign's rule system/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy into my library' })).toBeNull();
+  });
+
+  test("is offered for the campaign's own pack", async () => {
+    open('monster', [{ id: 1, slug: 'open5e-srd', name: 'Open5e SRD', extendsPackSlug: null }]);
+    expect(await screen.findByRole('button', { name: 'Copy into my library' })).toBeTruthy();
   });
 
   test.each(['spell', 'item'])('is not offered on a %s', async (type) => {

@@ -153,10 +153,13 @@ export const StatblockCopyGap = z.object({
   /** What was affected, e.g. "speed" or "action: Fire Breath". */
   field: z.string(),
   /**
-   * `unsupported`: library monsters have nowhere to store it. `missing`: the source had no
-   * usable value, so it is blank. `shortened`: only part of it was kept.
+   * `unsupported`: library monsters have nowhere to store it. `missing`: the source has no
+   * value, so it is blank. `unstorable`: the source has one that a statblock cannot hold (see
+   * `value`), so it is blank. `shortened`: only part of it was kept.
    */
-  reason: z.enum(['unsupported', 'missing', 'shortened']),
+  reason: z.enum(['unsupported', 'missing', 'unstorable', 'shortened']),
+  /** The source's own value, for `unstorable`. */
+  value: z.string().optional(),
 });
 export type StatblockCopyGap = z.infer<typeof StatblockCopyGap>;
 
@@ -266,7 +269,8 @@ function rechargeFromUsage(raw: unknown): string {
   if (!u) return '';
   const type = typeof u.type === 'string' ? u.type.toLowerCase() : '';
   if (type === 'recharge') {
-    const min = numberOrNull(u.min);
+    // Open5e's own `RECHARGE` type says `param` where the importer's shape says `min`.
+    const min = numberOrNull(u.min ?? u.param);
     const max = numberOrNull(u.max) ?? 6;
     if (min !== null) return `recharge-${min}-${max}`;
   }
@@ -449,6 +453,7 @@ export function expandRawStatblockAction(raw: unknown, source: string, ruleSyste
 
 interface MappedStatblock {
   armorClass?: unknown;
+  hitPoints?: unknown;
   abilityScores?: Record<string, unknown>;
   abilityRepresentation?: 'score' | 'modifier' | 'native';
   actions?: unknown;
@@ -508,10 +513,109 @@ function hasContent(v: unknown): boolean {
   return true;
 }
 
-/** One compendium action as a library action, keeping its full rules text. */
-function copyStatblockAction(raw: unknown, source: string, ruleSystem: string): { action: CharacterAction; shortened: boolean } {
+/** Printed as one plain roll: "1d6", "1d6+7 B", "2d8 fire damage". Anything else stays text. */
+const PLAIN_DAMAGE =
+  /^(\d+d\d+(?:\s*[+-]\s*\d+)?)(?:\s+(B|P|S|bludgeoning|piercing|slashing|acid|cold|electricity|fire|force|lightning|necrotic|poison|psychic|radiant|sonic|thunder)(?:\s+damage)?)?$/i;
+const DAMAGE_LETTERS: Record<string, string> = { b: 'bludgeoning', p: 'piercing', s: 'slashing' };
+
+/** Action fields that carry no rules: importer bookkeeping, and the caller's own opt-out flag. */
+const ACTION_BOOKKEEPING = ['id', 'key', 'slug', 'order_in_statblock', 'crossreferences', 'noSaveInference'];
+const ORDINARY_ACTION_TYPES = new Set(['', 'ACTION', 'REACTION', 'LEGENDARY_ACTION']);
+
+/** "attack_type" / "attackType" → "Attack type". */
+function fieldLabel(key: string): string {
+  const words = key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A value that can be written out as text; null for nested data. */
+function plainText(v: unknown): string | null {
+  if (Array.isArray(v)) return v.every((x) => plainText(x) !== null && !Array.isArray(x)) ? v.filter(hasContent).join(', ') : null;
+  return typeof v === 'object' && v !== null ? null : String(v ?? '').trim();
+}
+
+/** Whether every part of a structured damage list is one {@link damagePartsFrom} reads in full. */
+function readsDamageList(raw: unknown[]): boolean {
+  return raw.filter(hasContent).every((part) => {
+    const o = asRecord(part);
+    if (!o || !hasContent(o.expression ?? o.damage_dice)) return false;
+    return Object.entries(o).every(([k, v]) => !hasContent(v) || (['expression', 'damage_dice', 'type'].includes(k) && typeof v === 'string'));
+  });
+}
+
+/**
+ * One compendium action as a library action, keeping its full rules text. A field that has no
+ * place of its own is written into the notes; one that cannot be written as text is in `unread`.
+ */
+function copyStatblockAction(
+  raw: unknown,
+  source: string,
+  ruleSystem: string,
+): { action: CharacterAction; shortened: boolean; unread: string[] } {
   // Some systems (Starforged) list features and tactics as plain sentences.
-  const item = typeof raw === 'string' ? { name: raw, desc: raw } : (asRecord(raw) ?? {});
+  const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+  const original = asRecord(raw) ?? { name: text, desc: text };
+  const item = { ...original };
+  const read = new Set(ACTION_BOOKKEEPING);
+  // Limits the action has no working field for go in front of its text, so they stay visible.
+  const limits: string[] = [];
+  const extras: string[] = [];
+
+  if (typeof item.name === 'string') read.add('name');
+  const descKey = ['desc', 'description', 'text'].find((k) => typeof item[k] === 'string' && hasContent(item[k]));
+  const desc = descKey ? (item[descKey] as string) : '';
+  for (const key of ['desc', 'description', 'text']) if (item[key] === desc) read.add(key);
+  item.desc = desc;
+
+  // Attack bonus: the structured fields, or a plain "+11". A bare `bonus` counts only beside damage.
+  const attackKeys = ['attackBonus', 'attack_bonus', 'to_hit_mod', 'attack', 'toHit', 'to_hit', ...(hasContent(item.damage) ? ['bonus'] : [])];
+  if (attackBonusFrom(item) === null) {
+    const plain = attackKeys.map((k) => plainText(item[k])).find((v) => v && /^[+-]?\d{1,3}$/.test(v));
+    if (plain) item.attackBonus = Number(plain);
+  }
+  const attackBonus = attackBonusFrom(item);
+  for (const key of attackKeys) if (attackBonus !== null && numberOrNull(item[key]) === attackBonus) read.add(key);
+
+  // Damage: a structured list, or text. Text that is not one plain roll is kept as printed.
+  let damageText = '';
+  if (Array.isArray(item.damage)) {
+    if (readsDamageList(item.damage)) read.add('damage');
+  } else if (hasContent(item.damage) && plainText(item.damage) !== null) {
+    read.add('damage');
+    const printed = plainText(item.damage)!;
+    const roll = printed.match(PLAIN_DAMAGE);
+    if (roll) item.damage = [{ expression: roll[1], type: DAMAGE_LETTERS[roll[2]?.toLowerCase()] ?? roll[2] ?? '' }];
+    else damageText = printed;
+  }
+
+  // Saving throw. Without an ability the shared reader assumes Dexterity, so keep such a DC as text.
+  const saveKeys = ['savingThrow', 'saving_throw', 'save_dc', 'dc', 'save_ability', 'saving_throw_ability'];
+  const save = savingThrowFrom({ ...item, noSaveInference: false }, '');
+  const saveAbility = [asRecord(item.savingThrow ?? item.saving_throw)?.ability, item.save_ability, item.saving_throw_ability].find(
+    (v): v is string => typeof v === 'string' && v.trim() !== '',
+  );
+  if (save) {
+    for (const key of saveKeys) {
+      read.add(key);
+      if (!saveAbility) delete item[key];
+    }
+  }
+
+  const usage = hasContent(item.usage) ? item.usage : item.usage_limits;
+  item.usage = usage;
+  const recharge = rechargeFromUsage(usage).match(/^recharge-(\d+)-(\d+)$/);
+  const label = asRecord(usage)?.label;
+  const usageText =
+    typeof usage === 'string'
+      ? usage.trim()
+      : typeof label === 'string' && label.trim()
+        ? label.trim()
+        : recharge
+          ? `Recharge ${recharge[1] === recharge[2] ? recharge[1] : `${recharge[1]}\u2013${recharge[2]}`}`
+          : '';
+  if (hasContent(original.usage)) read.add('usage_limits');
+  if (usageText) read.add('usage').add('usage_limits');
+
   let shortened = false;
   let action: CharacterAction;
   try {
@@ -520,19 +624,47 @@ function copyStatblockAction(raw: unknown, source: string, ruleSystem: string): 
     // Dice or damage text beyond the action's limits: keep the name and the rules text.
     action = expandRawStatblockAction({ name: item.name, noSaveInference: true }, source, ruleSystem);
     shortened = true;
+    if (attackBonus !== null) extras.push(`Attack bonus: ${attackBonus}`);
+    damageText = formatDamageList(item.damage) || damageText;
   }
   if (typeof item.name === 'string' && item.name.trim().length > action.name.length) shortened = true;
+  // A one-click attack would leave out damage that was not understood, so the DM rolls it instead.
+  if (damageText || (hasContent(item.damage) && !read.has('damage'))) action = { ...action, spec: undefined };
+  if (damageText) {
+    if (CharacterAction.shape.damage.safeParse(damageText).success) action.damage = damageText;
+    else extras.push(`Damage: ${damageText}`);
+  }
 
-  const desc = [item.desc, item.description, item.text].find((v): v is string => typeof v === 'string') ?? '';
-  // Limits the action has no working field for go in front of its text, so they stay visible.
-  const limits: string[] = [];
-  const usage = asRecord(item.usage)?.label;
-  if (typeof usage === 'string' && usage.trim() && !(action.spec?.uses.max || action.spec?.uses.recharge)) limits.push(usage.trim());
+  const actionType = plainText(original.action_type ?? original.actionType);
+  if (actionType !== null && (ORDINARY_ACTION_TYPES.has(actionType) || actionType === 'BONUS_ACTION')) {
+    read.add('action_type').add('actionType');
+    if (actionType === 'BONUS_ACTION') limits.push('Bonus action');
+  } else if (hasContent(original.action_type)) read.add('actionType');
+  if (typeof original.limited_to_form === 'string' && original.limited_to_form.trim()) {
+    read.add('limited_to_form');
+    limits.push(original.limited_to_form.trim());
+  }
+  if (usageText && !(action.spec?.uses.max || action.spec?.uses.recharge)) limits.push(usageText);
   const cost = numberOrNull(item.legendaryActionCost ?? item.legendary_action_cost);
+  if (cost !== null) read.add('legendaryActionCost').add('legendary_action_cost');
   if (cost !== null && cost > 1) limits.push(`Costs ${cost} legendary actions`);
-  const notes = [limits.length ? `(${limits.join('; ')})` : '', desc].filter(Boolean).join(' ');
+  if (save && action.spec?.mode !== 'save' && !new RegExp(`\\bDC\\s*${save.dc}\\b`, 'i').test(desc)) {
+    limits.push(['DC', save.dc, saveAbility, 'save'].filter(Boolean).join(' '));
+  }
+  // Open5e's nested attacks repeat what the rules text says (reach, range, dice).
+  if (desc) read.add('attacks');
+
+  const unread: string[] = [];
+  for (const [key, value] of Object.entries(original)) {
+    if (read.has(key) || !hasContent(value)) continue;
+    const plain = plainText(value);
+    if (plain === null) unread.push(fieldLabel(key));
+    else extras.push(`${fieldLabel(key)}: ${plain}`);
+  }
+
+  const notes = [[limits.length ? `(${limits.join('; ')})` : '', desc].filter(Boolean).join(' '), ...extras].filter(Boolean).join('\n');
   if (notes.length > STATBLOCK_ACTION_NOTES_MAX) shortened = true;
-  return { action: { ...action, notes: notes.slice(0, STATBLOCK_ACTION_NOTES_MAX) }, shortened };
+  return { action: { ...action, notes: notes.slice(0, STATBLOCK_ACTION_NOTES_MAX) }, shortened, unread };
 }
 
 /**
@@ -550,8 +682,15 @@ export function statblockFromRuleEntry(
   ruleSystem = '',
 ): { statblock: CombatantStatblock; notCopied: StatblockCopyGap[] } {
   const notCopied: StatblockCopyGap[] = [];
-  const gap = (field: string, reason: StatblockCopyGap['reason']) => {
-    if (!notCopied.some((g) => g.field === field && g.reason === reason)) notCopied.push({ field, reason });
+  const gap = (field: string, reason: StatblockCopyGap['reason'], value?: string) => {
+    if (!notCopied.some((g) => g.field === field && g.reason === reason)) notCopied.push({ field, reason, ...(value ? { value } : {}) });
+  };
+  // A blank number is either absent from the source, or there in a form a statblock cannot hold.
+  // Some adapters turn an unusable value into nothing, so also look at the source keys they read.
+  const blank = (field: string, value: unknown, ...sourceKeys: string[]) => {
+    const present = [value, ...sourceKeys.filter((k) => read.has(k)).map((k) => data[k])].find(hasContent);
+    if (present === undefined) gap(field, 'missing');
+    else gap(field, 'unstorable', (plainText(present) ?? JSON.stringify(present)).slice(0, 80));
   };
 
   // Record which source fields the adapter looks at, so the rest can be reported.
@@ -566,23 +705,28 @@ export function statblockFromRuleEntry(
 
   const acValue = numberOrNull(mapped.armorClass);
   const ac = CombatantStatblock.shape.ac.safeParse(acValue);
-  if (acValue === null || !ac.success) gap('armorClass', 'missing');
+  if (acValue === null || !ac.success) blank('armorClass', mapped.armorClass, 'armorClass', 'armor_class', 'ac');
 
   const hp = CombatantStatblock.shape.hp.safeParse(adapter.monsterHitPoints(tracked));
-  if (!hp.success || hp.data === null) gap('hitPoints', 'missing');
+  if (!hp.success || hp.data === null) blank('hitPoints', mapped.hitPoints, 'hitPoints', 'hit_points', 'hp');
 
   const abilityScores: Record<string, number> = {};
+  let unreadable = false;
   const knownAbilities = adapter.characterSheet && new Set(adapter.characterSheet.abilityFields.map((f) => f.key));
   for (const [key, raw] of Object.entries(mapped.abilityScores ?? {})) {
     const value = numberOrNull(raw);
-    if (value === null) continue;
+    if (value === null) {
+      if (hasContent(raw)) blank(key, raw);
+      unreadable ||= hasContent(raw);
+      continue;
+    }
     const ability = ABILITY_ALIASES[key.toLowerCase()] ?? key.toUpperCase();
     // Adapters also fold initiative inputs (PF2e Perception) into this map.
     if (knownAbilities && !knownAbilities.has(ability)) gap(key, 'unsupported');
     // Library statblocks hold scores, so a published modifier becomes the score that yields it.
     else abilityScores[ability] = Math.trunc(mapped.abilityRepresentation === 'modifier' ? 10 + 2 * value : value);
   }
-  if (Object.keys(abilityScores).length === 0) gap('abilityScores', 'missing');
+  if (Object.keys(abilityScores).length === 0 && !unreadable) gap('abilityScores', 'missing');
 
   const actions: CharacterAction[] = [];
   const seen = new Set<unknown>();
@@ -593,11 +737,12 @@ export function statblockFromRuleEntry(
     const items = Array.isArray(raw) ? raw : [typeof raw === 'string' ? { name: 'Attacks', desc: raw } : raw];
     for (const item of items) {
       if (!hasContent(item)) continue;
-      const { action, shortened } = copyStatblockAction(item, source, ruleSystem);
+      const { action, shortened, unread } = copyStatblockAction(item, source, ruleSystem);
       if (actions.length >= 50) gap(`action: ${action.name}`, 'unsupported');
       else {
         actions.push(action);
         if (shortened) gap(`action: ${action.name}`, 'shortened');
+        for (const field of unread) gap(`action: ${action.name} (${field})`, 'unsupported');
       }
     }
   }

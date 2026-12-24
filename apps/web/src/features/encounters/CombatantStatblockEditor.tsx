@@ -59,7 +59,7 @@ export function CombatantStatblockEditor({
   const [abilityDrafts, setAbilityDrafts] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const field of abilityFields) {
-      initial[field.key] = String(statblock.abilityScores[field.key] ?? 10);
+      initial[field.key] = String(statblock.abilityScores[field.key] ?? '');
     }
     return initial;
   });
@@ -70,7 +70,7 @@ export function CombatantStatblockEditor({
     setAbilityDrafts(() => {
       const next: Record<string, string> = {};
       for (const field of abilityFields) {
-        next[field.key] = String(statblock.abilityScores[field.key] ?? 10);
+        next[field.key] = String(statblock.abilityScores[field.key] ?? '');
       }
       return next;
     });
@@ -166,10 +166,16 @@ export function CombatantStatblockEditor({
                 type="number"
                 className="input !min-h-8"
                 disabled={disabled}
-                value={abilityDrafts[field.key] ?? String(statblock.abilityScores[field.key] ?? 10)}
+                value={abilityDrafts[field.key] ?? String(statblock.abilityScores[field.key] ?? '')}
                 onChange={(e) => {
                   const raw = e.target.value;
                   setAbilityDrafts((prev) => ({ ...prev, [field.key]: raw }));
+                  if (raw.trim() === '') {
+                    // Cleared means "not stated" (issue #2229), so the score is removed, not set to 10.
+                    const { [field.key]: _cleared, ...abilityScores } = statblock.abilityScores;
+                    patch({ abilityScores });
+                    return;
+                  }
                   const parsed = parseLocalizedInteger(raw);
                   if (parsed.ok) {
                     patch({
@@ -180,7 +186,7 @@ export function CombatantStatblockEditor({
                 onBlur={() => {
                   const parsed = parseLocalizedInteger(abilityDrafts[field.key] ?? '');
                   if (!parsed.ok) {
-                    setAbilityDrafts((prev) => ({ ...prev, [field.key]: String(statblock.abilityScores[field.key] ?? 10) }));
+                    setAbilityDrafts((prev) => ({ ...prev, [field.key]: String(statblock.abilityScores[field.key] ?? '') }));
                   }
                 }}
               />

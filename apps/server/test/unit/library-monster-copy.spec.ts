@@ -105,11 +105,86 @@ describe('copying a compendium monster into the campaign library (issue #2229)',
       dnd,
       'open5e-srd',
     );
-    expect(reasons(long.notCopied, 'missing')).toEqual(['armorClass']);
+    expect(long.notCopied).toContainEqual({ field: 'armorClass', reason: 'unstorable', value: 'see text' });
     expect(reasons(long.notCopied, 'shortened')).toEqual(['action: Rant', 'action: Odd Dice']);
     expect(long.statblock.ac).toBeNull();
-    expect(long.statblock.actions[1]).toMatchObject({ name: 'Odd Dice', notes: 'Still readable.' });
+    expect(long.statblock.actions[1]).toMatchObject({ name: 'Odd Dice', notes: expect.stringMatching(/^Still readable\.\nAttack bonus: 4\nDamage: 1d6 \+ 1d6/) });
     expect(long.statblock.actions[2].notes).toBe('(Costs 2 legendary actions) Whoosh.');
+  });
+
+  // Shapes from the review of #2236. The Goblin is what the old-school importer stores.
+  it('reads attack details printed as plain text', () => {
+    const goblin = statblockFromRuleEntry({ armorClass: 14, attacks: [{ name: 'Weapon', damage: '1d6' }] }, ruleSystemAdapter('basic-fantasy'), 'basic-fantasy');
+    expect(goblin.statblock.actions).toEqual([expect.objectContaining({ name: 'Weapon', damage: '1d6', notes: '' })]);
+
+    const { statblock, notCopied } = statblockFromRuleEntry(
+      { kac: 15, actions: [{ name: 'Slam', attack: '+11', damage: '1d6+7 B' }, { name: 'Claw', attack: '+9', damage: '2d4 plus grab' }, { name: 'Volley', attack: '+9/+4', damage: '1d8' }] },
+      ruleSystemAdapter('starfinder'),
+      'starfinder',
+    );
+    const [slam, claw, volley] = statblock.actions;
+    expect(slam).toMatchObject({ toHit: '+11', damage: '1d6+7 bludgeoning', notes: '' });
+    expect(slam.spec?.outcomes.hit?.damage).toEqual([expect.objectContaining({ formula: '1d6', flat: 7, type: 'bludgeoning' })]);
+    // Not one plain roll: shown as printed, and never rolled as an attack that leaves it out.
+    expect(claw).toMatchObject({ toHit: '+9', damage: '2d4 plus grab' });
+    expect(claw.spec).toBeUndefined();
+    expect(volley).toMatchObject({ toHit: '', damage: '1d8', notes: 'Attack: +9/+4' });
+    expect(notCopied.filter((g) => g.field.startsWith('action'))).toEqual([]);
+  });
+
+  it('never drops an action field silently, whatever it is called', () => {
+    const { statblock, notCopied } = statblockFromRuleEntry(
+      {
+        actions: [
+          { name: 'Jaws', bonus: 38, damage: '4d10+18 piercing', traits: ['reach 15 feet', 'magical'], onCritical: { effect: 'bleed' } },
+          { name: 'Curse', description: 'A hex.', bonus: 2, save_dc: 15, rangeText: '30 feet', empty: null },
+          { name: 'Pact', desc: 'x', attackBonus: 3, usage: { type: 'MOONRISE', param: 3 }, damage: [{ expression: '1d6', type: 'fire' }, { dice: '2d6' }] },
+        ],
+      },
+      Pf2eAdapter,
+      'pf2e',
+    );
+    expect(statblock.actions[0]).toMatchObject({ toHit: '+38', damage: '4d10+18 piercing', notes: 'Traits: reach 15 feet, magical' });
+    // A save with no stated ability is not turned into a Dexterity save.
+    expect(statblock.actions[1]).toMatchObject({ toHit: '', notes: '(DC 15 save) A hex.\nBonus: 2\nRange text: 30 feet' });
+    expect(statblock.actions[1].spec).toBeUndefined();
+    // Half its damage is unreadable, so it is not offered as a one-click attack.
+    expect(statblock.actions[2]).toMatchObject({ toHit: '+3', damage: '1d6 fire' });
+    expect(statblock.actions[2].spec).toBeUndefined();
+    expect(notCopied.filter((g) => g.field.startsWith('action'))).toEqual([
+      { field: 'action: Jaws (On critical)', reason: 'unsupported' },
+      { field: 'action: Pact (Usage)', reason: 'unsupported' },
+      { field: 'action: Pact (Damage)', reason: 'unsupported' },
+    ]);
+  });
+
+  it('keeps a recharge that Open5e publishes as plain RECHARGE, and marks bonus actions', () => {
+    // The SRD 5.2 Medusa's usage shape; 13 live SRD 5.2 actions use it.
+    const row = { name: 'Medusa', armor_class: 15, hit_points: 127, actions: [{ name: 'Petrifying Gaze', desc: 'Constitution Saving Throw: DC 13.', action_type: 'BONUS_ACTION', usage_limits: { type: 'RECHARGE', param: 5 } }] };
+    const data = JSON.parse(mapCreature(row).dataJson!) as { actions: Array<Record<string, unknown>> };
+    expect(data.actions[0].usage).toMatchObject({ type: 'recharge', min: 5, max: 6, label: 'Recharge 5–6' });
+    // A pack installed before this fix stored the raw limit, with no label.
+    const older = { ...data, actions: [{ ...data.actions[0], usage: { type: 'RECHARGE', param: 5 } }] };
+    for (const source of [data, older]) {
+      const { statblock, notCopied } = statblockFromRuleEntry(source, dnd, 'open5e-srd');
+      expect(statblock.actions[0].notes).toMatch(/^\(Bonus action; Recharge 5–6\) Constitution/);
+      expect(notCopied.filter((g) => g.field.startsWith('action'))).toEqual([]);
+    }
+    const rolled = statblockFromRuleEntry({ actions: [{ name: 'Breath', attackBonus: 5, usage: { type: 'RECHARGE', param: 6 } }] }, dnd, 'open5e-srd');
+    expect(rolled.statblock.actions[0].spec?.uses.recharge).toBe('recharge-6-6');
+  });
+
+  it('gives the real value when the source has a number a statblock cannot hold', () => {
+    const { statblock, notCopied } = statblockFromRuleEntry({ armorClass: -8, hitPoints: '9 HD', abilityScores: { strength: '18/00', dexterity: 12 } }, ruleSystemAdapter('osric'), 'osric');
+    expect(statblock).toMatchObject({ ac: null, hp: null, abilityScores: { DEX: 12 } });
+    expect(notCopied).toEqual([
+      { field: 'armorClass', reason: 'unstorable', value: '-8' },
+      { field: 'hitPoints', reason: 'unstorable', value: '9 HD' },
+      { field: 'strength', reason: 'unstorable', value: '18/00' },
+    ]);
+    // The old-school adapter returns nothing for text, but the source still had a value.
+    const text = statblockFromRuleEntry({ armorClass: '5 [14]', hitPoints: 4 }, ruleSystemAdapter('osric'), 'osric');
+    expect(text.notCopied).toContainEqual({ field: 'armorClass', reason: 'unstorable', value: '5 [14]' });
   });
 
   it('still reads library rows saved before credits existed', () => {

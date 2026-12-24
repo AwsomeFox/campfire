@@ -156,8 +156,10 @@
       "done": "{{name}} is now in your campaign library.",
       "open": "Go to library monsters",
       "missing": "Not in the source, so left blank: {{fields}}",
+      "unstorable": "In the source, but a library monster can't hold the value, so left blank: {{fields}}",
       "shortened": "Only partly copied: {{fields}}",
       "unsupported": "Library monsters can't store these, so look them up here: {{fields}}",
+      "wrongSystem": "Can't be copied to the library: {{pack}} is not part of this campaign's rule system.",
       "source": "Original source"
     }
   }
