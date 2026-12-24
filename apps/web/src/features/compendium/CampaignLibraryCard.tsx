@@ -81,7 +81,7 @@ export function CampaignLibraryCard({
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ fontWeight: 600, fontSize: 14 }}>{monster.name}</span>
           <span className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
-            Library Monster · AC {monster.statblock.ac ?? 10}
+            Library Monster · AC {monster.statblock.ac ?? '—'}
             {monster.sourceRuleEntryId ? ` · Derived from SRD #${monster.sourceRuleEntryId}` : ''}
           </span>
         </span>

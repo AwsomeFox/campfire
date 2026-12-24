@@ -3252,6 +3252,74 @@ function migrateCombatantsTableClearLegacyManualOrder2095(sqlite: Database.Datab
   sqlite.exec('UPDATE combatants SET manual_order = NULL WHERE manual_order IS NOT NULL');
 }
 
+/**
+ * Issue #2228: until now a statblock saved without an armor class was stored with `ac: 10`,
+ * and attacks ignored it. Attacks now read it, so on a creature that came from a compendium
+ * entry an old 10 would silently replace the real value. The stored data cannot say whether
+ * that 10 was typed or filled in, so it is cleared to "not set": a combatant keeps using its
+ * compendium value exactly as before, and a library copy asks the DM for one. Creatures with
+ * no compendium origin keep the 10 they have always displayed.
+ *
+ * A creature placed from a library copy keeps no link to it. It is only treated as one while
+ * its name and whole statblock still match that library monster; otherwise it is left alone.
+ * json_patch drops null fields first: placing a copy saved before 0.16 added an unset "hp".
+ * Saved library-monster templates get the same cleanup, since using one creates a library copy.
+ */
+function migrateClearDefaultedStatblockAc2228(sqlite: Database.Database): void {
+  const has = (table: string, ...names: string[]) => {
+    const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    return names.every((name) => columns.some((c) => c.name === name));
+  };
+  // First, while the library rows still hold the text the placed creatures are compared with.
+  if (
+    has('combatants', 'encounter_id', 'name', 'rule_entry_id', 'statblock_json') &&
+    has('encounters', 'campaign_id') &&
+    has('campaign_library_monsters', 'campaign_id', 'name', 'source_rule_entry_id', 'statblock_json')
+  ) {
+    sqlite.exec(`
+      UPDATE combatants SET statblock_json = json_remove(statblock_json, '$.ac')
+      WHERE rule_entry_id IS NULL
+        AND CASE WHEN json_valid(statblock_json) THEN json_extract(statblock_json, '$.ac') = 10 ELSE 0 END
+        AND EXISTS (
+          SELECT 1 FROM encounters e JOIN campaign_library_monsters m ON m.campaign_id = e.campaign_id
+          WHERE e.id = combatants.encounter_id
+            AND m.source_rule_entry_id IS NOT NULL
+            AND CASE WHEN substr(combatants.name, 1, length(m.name)) = m.name AND json_valid(m.statblock_json)
+              THEN json_patch('{}', m.statblock_json) = json_patch('{}', combatants.statblock_json) ELSE 0 END
+        )
+    `);
+  }
+  for (const [table, link] of [
+    ['combatants', 'rule_entry_id'],
+    ['campaign_library_monsters', 'source_rule_entry_id'],
+  ]) {
+    if (!has(table, 'statblock_json', link)) continue;
+    sqlite.exec(`
+      UPDATE ${table} SET statblock_json = json_remove(statblock_json, '$.ac')
+      WHERE ${link} IS NOT NULL
+        AND CASE WHEN json_valid(statblock_json) THEN json_extract(statblock_json, '$.ac') = 10 ELSE 0 END
+    `);
+  }
+  if (!has('campaign_library_templates', 'entity_type', 'snapshot_json')) return;
+  const templates = sqlite
+    .prepare("SELECT id, snapshot_json AS snapshot FROM campaign_library_templates WHERE entity_type = 'campaign_library_monster'")
+    .all() as Array<{ id: number; snapshot: string }>;
+  const update = sqlite.prepare('UPDATE campaign_library_templates SET snapshot_json = ? WHERE id = ?');
+  for (const { id, snapshot } of templates) {
+    let cleaned: string;
+    try {
+      const parsed = JSON.parse(snapshot) as { statblock_json: string; source_rule_entry_id: number | null };
+      const statblock = JSON.parse(parsed.statblock_json) as { ac?: number | null };
+      if (parsed.source_rule_entry_id == null || statblock.ac !== 10) continue;
+      delete statblock.ac;
+      cleaned = JSON.stringify({ ...parsed, statblock_json: JSON.stringify(statblock) });
+    } catch {
+      continue; // Unreadable snapshot: nothing to clean, and it must not stop the upgrade.
+    }
+    update.run(cleaned, id);
+  }
+}
+
 /** Issue #425: campaign-scoped homebrew monster library for clone/edit/reuse. */
 function migrateCampaignLibraryMonstersTable(sqlite: Database.Database): void {
   const hasCampaignsTable = sqlite
@@ -5791,6 +5859,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   // real database under 0188, so renumbering is safe by the same argument used above for
   // 0174/0177/0186/0187.
   { name: '0190_characters_defenses_2156', run: migrateCharactersTableForDefenses2156 },
+  { name: '0191_clear_defaulted_statblock_ac_2228', run: migrateClearDefaultedStatblockAc2228 },
 ];
 
 /**
