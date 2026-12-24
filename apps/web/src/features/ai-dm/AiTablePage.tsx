@@ -1248,7 +1248,18 @@ export default function AiTablePage() {
         </div>
         {!followLatest && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">
-            <Btn type="button" onClick={jumpToLatest} data-testid="transcript-jump-latest">
+            <Btn
+              type="button"
+              onClick={jumpToLatest}
+              // While a swipe still rolls, some browsers use up the tap to stop it and send no click.
+              onTouchEnd={(event) => {
+                const { clientX, clientY } = event.changedTouches[0];
+                if (!event.currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
+                event.preventDefault(); // no click as well: the button is gone by then
+                jumpToLatest();
+              }}
+              data-testid="transcript-jump-latest"
+            >
               {unreadBelow > 0
                 ? t('table.jumpToLatestUnread', { count: unreadBelow })
                 : t('table.jumpToLatest')}

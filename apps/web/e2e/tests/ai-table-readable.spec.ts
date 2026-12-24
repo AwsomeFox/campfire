@@ -1002,6 +1002,31 @@ test.describe('AI table under a finger', () => {
     });
   }
 
+  test('Jump to latest works when the browser uses up the tap to stop a rolling swipe', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    await openTable(page, campaignId);
+    const jump = page.getByTestId('transcript-jump-latest');
+    await story(page).evaluate((el) => { el.scrollTop = 0; });
+    await expect(jump).toBeVisible();
+    // Chromium on Linux then sends the touch but no click. Other systems send both, so leave it out here.
+    await page.evaluate(() => window.addEventListener('click', (event) => event.stopImmediatePropagation(), { capture: true }));
+    const box = (await jump.boundingBox())!;
+    const on = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+    // A finger that slides off the button has changed its mind.
+    await touch('touchStart', on);
+    await touch('touchMove', { x: on.x, y: on.y - 150 });
+    await touch('touchEnd');
+    await expect(jump).toBeVisible();
+    await touch('touchStart', on);
+    await touch('touchEnd');
+    await expect(jump).toHaveCount(0);
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+  });
+
   test('dragging back in the text the AI is writing keeps the place, and Jump to latest returns', async ({ page }) => {
     const { campaignId } = seed();
     await mockAiTable(page, campaignId, 'long');
