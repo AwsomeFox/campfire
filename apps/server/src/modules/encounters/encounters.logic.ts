@@ -115,14 +115,34 @@ export type EncounterEventRedactionCombatant = {
   npcIdentitySourceId?: number | null;
 };
 
+// A letter or digit next to a name means it is part of another word. Scripts written without
+// spaces have no such boundary, and Korean attaches particles to names, so a name counts there
+// wherever it stands.
+const WORD_CHAR = '(?![\\p{scx=Hang}\\p{scx=Han}\\p{scx=Hira}\\p{scx=Kana}\\p{scx=Thai}\\p{scx=Laoo}\\p{scx=Khmr}\\p{scx=Mymr}])[\\p{L}\\p{M}\\p{N}]';
+
+/** Matches any of the names as whole words ("Morwens" counts as "Morwen"), the longest first; null when there are none. */
+function wholeNames(names: Iterable<string>): RegExp | null {
+  const parts = [...new Set(names)]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const notInsideWord = `(?!(?<=${WORD_CHAR})(?=${WORD_CHAR}))`;
+  return parts.length === 0 ? null : new RegExp(`${notInsideWord}(?:${parts.join('|')})(?:${notInsideWord}|(?=s(?!${WORD_CHAR})))`, 'gu');
+}
+
 /**
  * Role-aware combat-log projection (issue #869).
  *
  * Policy: historical events reveal names after the entity is revealed — redaction
  * uses the CURRENT hidden-NPC set, not the secrecy at write time. Stable
  * `actorId`/`targetId` drive the mask when present; denormalized actor/target
- * strings and any name-bearing `detail` prose are scrubbed as a backstop for
- * legacy rows (and for turn lines written before detail was name-free).
+ * strings and any name-bearing prose (`detail`, the action name, the player text) are
+ * scrubbed too: an action line names its targets in prose only, and the DM may have
+ * renamed the creature since, so every name the log recorded for it counts.
+ *
+ * A removed combatant, or a legacy row without ids, has nothing left to link it to an
+ * NPC. It is masked when the log recorded it under a hidden NPC's name. Without an id the name
+ * must match exactly, because some lines record a member's account name as the actor.
  *
  * Combatant ids themselves stay on the event so clients can correlate with the
  * initiative roster (which already shows the masked token under the same id).
@@ -130,52 +150,63 @@ export type EncounterEventRedactionCombatant = {
 export function redactEncounterEventsForViewer(
   events: EncounterEvent[],
   combatants: EncounterEventRedactionCombatant[],
-  hiddenNpcIds: ReadonlySet<number>,
+  /** Hidden NPCs of the campaign, id to name. */
+  hiddenNpcs: ReadonlyMap<number, string>,
 ): EncounterEvent[] {
-  if (events.length === 0 || hiddenNpcIds.size === 0) return events;
+  if (events.length === 0 || hiddenNpcs.size === 0) return events;
 
   const hiddenCombatantIds = new Set<number>();
   const hiddenNames = new Set<string>();
   for (const c of combatants) {
-    if ([c.npcId, c.npcIdentitySourceId].some((id) => id != null && hiddenNpcIds.has(id))) {
+    const linkedNames = [c.npcId, c.npcIdentitySourceId].flatMap((id) => (id != null ? (hiddenNpcs.get(id) ?? []) : []));
+    if (linkedNames.length > 0) {
       hiddenCombatantIds.add(c.id);
-      if (c.name) hiddenNames.add(c.name);
+      for (const name of [c.name, ...linkedNames]) hiddenNames.add(name);
     }
   }
+  const liveIds = new Set(combatants.map((c) => c.id));
+  const npcNames = new Set(hiddenNpcs.values());
+  const npcNamePattern = wholeNames(npcNames);
+  const recorded = events.flatMap((ev) => [
+    { id: ev.actorId, name: ev.actor },
+    { id: ev.targetId, name: ev.target },
+  ]);
+  for (const { id, name } of recorded) {
+    if (!name) continue;
+    if (id == null) {
+      if (npcNames.has(name)) hiddenNames.add(name);
+    } else if (!liveIds.has(id) && npcNamePattern && name.search(npcNamePattern) >= 0) hiddenCombatantIds.add(id);
+  }
+  for (const { id, name } of recorded) {
+    if (id != null && name && hiddenCombatantIds.has(id)) hiddenNames.add(name);
+  }
   if (hiddenCombatantIds.size === 0 && hiddenNames.size === 0) return events;
+  // A visible creature whose name contains a hidden one ("Strahd Zombie") keeps its full name.
+  const hiddenPattern = wholeNames(hiddenNames);
+  const visibleNames = [...combatants, ...recorded].flatMap(({ id, name }) =>
+    id != null && name && liveIds.has(id) && !hiddenCombatantIds.has(id) && hiddenPattern && name.search(hiddenPattern) >= 0 ? [name] : [],
+  );
+  const proseNames = wholeNames([...hiddenNames, ...visibleNames]);
+  const scrub = (text: string): string =>
+    proseNames ? text.replace(proseNames, (name) => (hiddenNames.has(name) ? UNKNOWN_COMBATANT_LABEL : name)) : text;
+  // The id decides for a combatant still in the fight: a visible namesake keeps its name.
+  const isHidden = (id: number | null, name: string | null): boolean =>
+    id != null && (hiddenCombatantIds.has(id) || liveIds.has(id)) ? hiddenCombatantIds.has(id) : name != null && hiddenNames.has(name);
 
   return events.map((ev) => {
-    const actorHidden =
-      (ev.actorId != null && hiddenCombatantIds.has(ev.actorId)) ||
-      (ev.actor != null && hiddenNames.has(ev.actor));
-    const targetHidden =
-      (ev.targetId != null && hiddenCombatantIds.has(ev.targetId)) ||
-      (ev.target != null && hiddenNames.has(ev.target));
+    const actorHidden = isHidden(ev.actorId, ev.actor);
+    const targetHidden = isHidden(ev.targetId, ev.target);
 
-    let detail = ev.detail;
-    if (hiddenNames.size > 0 && detail) {
-      for (const name of hiddenNames) {
-        if (name && detail.includes(name)) {
-          detail = detail.split(name).join(UNKNOWN_COMBATANT_LABEL);
-        }
-      }
-    }
-
+    const detail = scrub(ev.detail);
     let metadata = ev.metadata;
-    if (metadata && (actorHidden || targetHidden)) {
+    if (metadata) {
       const next = { ...metadata };
-      if (next.dmText) next.dmText = undefined;
-      if (next.playerText && hiddenNames.size > 0) {
-        for (const name of hiddenNames) {
-          if (name && next.playerText.includes(name)) {
-            next.playerText = next.playerText.split(name).join(UNKNOWN_COMBATANT_LABEL);
-          }
-        }
-      }
+      if (next.dmText && (actorHidden || targetHidden)) next.dmText = undefined;
+      if (next.playerText) next.playerText = scrub(next.playerText);
+      if (next.actionName) next.actionName = scrub(next.actionName);
       metadata = next;
     }
 
-    if (!actorHidden && !targetHidden && detail === ev.detail && metadata === ev.metadata) return ev;
     return {
       ...ev,
       actor: actorHidden ? UNKNOWN_COMBATANT_LABEL : ev.actor,
