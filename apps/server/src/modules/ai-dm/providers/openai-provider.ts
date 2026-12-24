@@ -391,6 +391,9 @@ function toResponsesTool(t: AiToolSchema): ResponsesTool {
     name: t.name,
     description: t.description,
     parameters: toolInputSchema(t.parameters),
+    // Left out, this API tries to turn the schema into strict mode, which makes every optional
+    // field required, so the model has to fill in details it should leave alone (#2231).
+    strict: false,
   };
 }
 
@@ -822,6 +825,7 @@ interface ResponsesTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
+  strict: false;
 }
 
 /** One output item. Typed only as far as this adapter reads it; replayed whole (#2231). */

@@ -40,7 +40,13 @@ describe('OpenAiProvider — Responses API — request mapping', () => {
     const body = sentBody(calls[0].init);
     expect(body.tool_choice).toBeUndefined(); // 'auto' is default, not set
     expect(body.tools).toEqual([
-      { type: 'function', name: 'roll_dice', description: 'Roll dice', parameters: { type: 'object', properties: { sides: { type: 'number' } } } },
+      {
+        type: 'function',
+        name: 'roll_dice',
+        description: 'Roll dice',
+        parameters: { type: 'object', properties: { sides: { type: 'number' } } },
+        strict: false, // otherwise OpenAI may turn optional fields into required ones (#2231)
+      },
     ]);
   });
 
