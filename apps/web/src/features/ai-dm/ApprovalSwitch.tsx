@@ -30,6 +30,9 @@ export function useApprovalSwitch(campaignId: number | undefined) {
   const current = attempt?.campaignId === campaignId ? attempt : null;
   const on = session?.collaborative;
   const busy = current !== null && current.problem === null;
+  // Once the server reports the setting that was asked for, the failure no longer matters. It is
+  // forgotten, not hidden, or it would come back when another DM changes the setting later.
+  if (current?.problem && current.enabled === on) setAttempt(null);
 
   async function change(enabled: boolean) {
     if (campaignId === undefined || busy) return;
@@ -64,8 +67,7 @@ export function useApprovalSwitch(campaignId: number | undefined) {
     unreadable: isError,
     reload: () => void refetch(),
     change,
-    // Once the server reports the setting that was asked for, the failure no longer matters.
-    problem: current && current.enabled !== on ? current.problem : null,
+    problem: current?.problem ?? null,
   };
 }
 

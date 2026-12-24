@@ -111,6 +111,12 @@ test.each([
   act(() => invalidateAiDm(client, 7));
   await isOn(true);
   expect(screen.queryByTestId('problem')).toBeNull();
+
+  // Another DM switches it back later: the old problem must not return.
+  server = { collaborative: false };
+  act(() => invalidateAiDm(client, 7));
+  await isOn(false);
+  expect(screen.queryByTestId('problem')).toBeNull();
 });
 
 test('a problem in one campaign is not shown in another', async () => {

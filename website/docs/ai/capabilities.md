@@ -264,8 +264,9 @@ gap in its armour", never "she hits for nine damage". Otherwise the table would 
 that never happened.
 
 The mode is sticky in the way that matters: pausing the seat, taking it over and handing it
-back, or getting stuck and recovering all leave it on, and it survives a server restart. Nothing
-except turning it off gives the AI back the authority to change the board on its own.
+back, getting stuck and recovering, or choosing another AI mode and coming back all leave it on, and
+it survives a server restart. Nothing except turning it off gives the AI back the authority to change
+the board on its own.
 
 **Turning it off does not answer what is already waiting.** Those changes are neither made nor
 cancelled; approve or reject them as before. The AI's next changes happen at once again, apart from

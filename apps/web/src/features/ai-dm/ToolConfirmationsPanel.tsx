@@ -62,8 +62,12 @@ export function ToolConfirmationsPanel({
       setBusyId(confirmationId);
       setError(null);
       try {
-        await api.post(`${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`, { action, confirmationId });
-        announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
+        const { result } = await api.post<{ result?: { isError: boolean } }>(
+          `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
+          { action, confirmationId },
+        );
+        if (result?.isError) setError(t('table.confirmations.notDone'));
+        else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
         setError(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
       } finally {
@@ -77,7 +81,9 @@ export function ToolConfirmationsPanel({
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
-  if (!isDm || !pending || pending.length === 0) return null;
+  if (!isDm || !pending) return null;
+  // The last change left the list because it failed: that still has to be said.
+  if (pending.length === 0) return error ? <ErrorNote message={error} /> : null;
 
   return (
     <section

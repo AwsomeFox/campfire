@@ -44,6 +44,7 @@
       "approved": "Action approved.",
       "rejected": "Action rejected.",
       "failed": "Couldn't resolve that. Try again.",
+      "notDone": "That change failed. Check the game before you ask the AI for it again.",
       "meta": "{{tool}} \u00b7 proposed on turn {{turn}}",
       "showArgs": "Show arguments",
       "showArgsMore": "Show arguments ({{count}} more not summarised)",
