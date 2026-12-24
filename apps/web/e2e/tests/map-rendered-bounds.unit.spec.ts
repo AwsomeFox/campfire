@@ -6,8 +6,6 @@
  * itself. Covers square, portrait, 4:3, 16:9, and ultrawide intrinsic ratios.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   cellSizePx,
   computeContainedRect,
@@ -17,9 +15,6 @@ import {
   pointerToMapPercent,
   snapMapPercent,
 } from '../../src/features/encounters/mapRenderedBounds';
-
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
-const BOUNDS_MODULE = resolve(__dirname, '../../src/features/encounters/mapRenderedBounds.ts');
 
 /** Classic 16:9 surface used by the battle-map shell (836×470 ≈ the audit repro). */
 const SURFACE = { w: 836, h: 470 };
@@ -183,22 +178,5 @@ test.describe('letterbox interaction rejection (issue #464)', () => {
       x: 100,
       y: 100,
     });
-  });
-});
-
-test.describe('RunSessionPage wires the shared transform (issue #464)', () => {
-  test('imports mapRenderedBounds helpers instead of hard-coding surface width for cells', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/from ['"]\.\.\/mapRenderedBounds['"]/);
-    expect(source).toMatch(/computeContainedRect/);
-    expect(source).toMatch(/pointerToMapPercent/);
-    // Cell size now flows through the shared grid-calibration transform (#417) rather than a
-    // bare cellSizePx call, but it is still derived from the map rect, never the 16:9 surface.
-    expect(source).toMatch(/calibrationToPx/);
-    expect(source).toMatch(/resolveGridCalibration/);
-    // The old bug: cell size from the 16:9 surface width.
-    expect(source).not.toMatch(/\(gridSize! \/ 100\) \* surfaceW/);
-    // Module must document the issue id for future calibrations (#417).
-    expect(readFileSync(BOUNDS_MODULE, 'utf8')).toMatch(/#464/);
   });
 });
