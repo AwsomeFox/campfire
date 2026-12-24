@@ -20,8 +20,22 @@
     "tokensUnknown": "usage unknown",
     "noBudget": "No budget",
 
-    "pause": "Pause",
-    "resume": "Resume",
+    "pause": "Pause AI",
+    "resume": "Resume AI",
+    "resumeHeld": "The whole table is paused. The AI can resume once that pause is over.",
+    "waiting": {
+      "also": "Also waiting:",
+      "stopped": "AI stopped",
+      "human": "Human control",
+      "approvals": "Approvals",
+      "takeover": "Takeover request",
+      "vote": "Vote"
+    },
+    "takeOver": "Ask to take over",
+    "more": "More",
+    "moreLabel": "More table controls",
+    "barLabel": "Table controls",
+    "sceneQueued": "Scene to set with your next message: {{scene}}",
     "confirmations": {
       "title": "Waiting on you",
       "blocked": "The AI proposed these actions and is waiting for your decision. Nothing has been applied yet.",
@@ -215,7 +229,6 @@
       "correct": "Correct this",
       "correctSubmit": "Save correction",
       "correctPlaceholder": "What is actually true? The AI is told this from the next turn on.",
-      "cancel": "Cancel",
       "showAll": "Show all {{count}}",
       "showFewer": "Show fewer",
       "kind": {

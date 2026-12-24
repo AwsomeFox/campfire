@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { AdminMetrics } from '@campfire/schema';
 import { APP_COMMIT, APP_VERSION } from '../../common/build-metadata';
 import { DB, type DrizzleDb } from '../../db/db.module';
+import { hideReportsAboutViewer } from '../audit/audit.service';
 import { StorageDiagnosticsService } from '../health/storage-diagnostics.service';
 import {
   apiTokens,
@@ -44,7 +45,7 @@ const RECENT_ACTIVITY_LIMIT = 15;
 export class ObservabilityService {
   constructor(@Inject(DB) private readonly db: DrizzleDb, private readonly diagnostics: StorageDiagnosticsService) {}
 
-  async getMetrics(): Promise<z.infer<typeof AdminMetrics>> {
+  async getMetrics(viewerUserId: string): Promise<z.infer<typeof AdminMetrics>> {
     const nowMs = Date.now();
     const uptimeSeconds = process.uptime();
 
@@ -82,7 +83,7 @@ export class ObservabilityService {
 
     const diagnostic = this.diagnostics.cachedSnapshot();
     const database = this.databaseSize(diagnostic.storage);
-    const recentActivity = await this.recentActivity();
+    const recentActivity = await this.recentActivity(viewerUserId);
 
     return {
       version: APP_VERSION,
@@ -145,10 +146,11 @@ export class ObservabilityService {
     return { pageCount, pageSize, sizeBytes: pageCount * pageSize, dbFileBytes: storage.dbFileBytes, walBytes: storage.walBytes, shmBytes: storage.shmBytes };
   }
 
-  private async recentActivity(): Promise<z.infer<typeof AdminMetrics>['recentActivity']> {
+  private async recentActivity(viewerUserId: string): Promise<z.infer<typeof AdminMetrics>['recentActivity']> {
     const rows = await this.db
       .select()
       .from(auditLog)
+      .where(hideReportsAboutViewer(viewerUserId))
       .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
       .limit(RECENT_ACTIVITY_LIMIT);
     return rows.map((r) => ({

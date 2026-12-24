@@ -93,7 +93,7 @@ export function ToolConfirmationsPanel({
     >
       {/* `role="status"` so a confirmation arriving while the DM is reading elsewhere on the page
           is announced, rather than silently appearing — the stall being silent is the bug. */}
-      <div role="status" className="flex items-center gap-2">
+      <div role="status" className="flex items-center gap-2 cf-ai-table__waiting-title">
         <h2 id={headingId} className="text-sm font-semibold m-0">
           {t('table.confirmations.title')}
         </h2>
@@ -102,7 +102,7 @@ export function ToolConfirmationsPanel({
         </span>
       </div>
       {pending.some((c) => !c.mayHaveHappened) && (
-        <p className="text-xs text-muted m-0">{t('table.confirmations.blocked')}</p>
+        <p className="text-xs text-muted m-0 cf-ai-table__waiting-hint">{t('table.confirmations.blocked')}</p>
       )}
 
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
@@ -153,22 +153,9 @@ function ConfirmationRow({
         {summary.headline}
       </p>
       {uncertain && <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p>}
-      {/* Provenance the DM needs to judge staleness: which turn proposed it, and when. A queued
-          call from three turns ago may be about a fight that has since ended. */}
-      <p className="text-xs text-muted m-0">
-        {t('table.confirmations.meta', { tool: confirmation.tool, turn: confirmation.turnNumber })}
-      </p>
-      <details className="text-xs">
-        <summary className="cursor-pointer">
-          {summary.omittedKeys.length > 0
-            ? t('table.confirmations.showArgsMore', { count: summary.omittedKeys.length })
-            : t('table.confirmations.showArgs')}
-        </summary>
-        <pre className="overflow-x-auto text-[11px] m-0 mt-1">
-          {JSON.stringify(confirmation.args ?? {}, null, 2)}
-        </pre>
-      </details>
-      <div className="flex gap-1.5">
+      {/* Straight after what they decide: wherever this is cut off, nobody sees one without the
+          other. */}
+      <div className="flex gap-1.5 cf-ai-table__need">
         {!uncertain && (
           <Btn
             density="compact"
@@ -193,6 +180,21 @@ function ConfirmationRow({
           {t(uncertain ? 'table.confirmations.dismiss' : 'table.confirmations.reject')}
         </Btn>
       </div>
+      {/* Provenance the DM needs to judge staleness: which turn proposed it, and when. A queued
+          call from three turns ago may be about a fight that has since ended. */}
+      <p className="text-xs text-muted m-0">
+        {t('table.confirmations.meta', { tool: confirmation.tool, turn: confirmation.turnNumber })}
+      </p>
+      <details className="text-xs">
+        <summary className="cursor-pointer">
+          {summary.omittedKeys.length > 0
+            ? t('table.confirmations.showArgsMore', { count: summary.omittedKeys.length })
+            : t('table.confirmations.showArgs')}
+        </summary>
+        <pre className="overflow-x-auto text-[11px] m-0 mt-1">
+          {JSON.stringify(confirmation.args ?? {}, null, 2)}
+        </pre>
+      </details>
     </li>
   );
 }

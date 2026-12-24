@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { CREDS } from '../global-setup';
 import { seed } from './seed';
 
@@ -117,6 +117,14 @@ function aiDmKeys(page: Page): Promise<string[]> {
 const rememberToggle = (page: Page) =>
   page.getByRole('checkbox', { name: 'Remember this transcript on this device' });
 
+/** The grant lives behind the table's More button; do `act` with it on screen, then close it. */
+async function withRememberToggle(page: Page, act: (toggle: Locator) => Promise<void>) {
+  await page.getByTestId('ai-table-more').click();
+  await act(rememberToggle(page));
+  await page.getByTestId('ai-table-tools').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('ai-table-tools')).toBeHidden();
+}
+
 async function openTable(page: Page, campaignId: number) {
   await page.goto(`/c/${campaignId}/table`);
   await expect(page.getByRole('log', { name: 'Table transcript' })).toBeVisible();
@@ -163,7 +171,7 @@ test.describe('AI transcript privacy (#573)', () => {
     // The private option is the DEFAULT, not a setting the player has to discover. A
     // transcript records what everyone at the table said; keeping it in a shared browser
     // has to be something a player asks for.
-    await expect(rememberToggle(page)).toHaveAttribute('aria-checked', 'false');
+    await withRememberToggle(page, (toggle) => expect(toggle).toHaveAttribute('aria-checked', 'false'));
 
     await page.getByTestId('ai-table-composer').getByRole('textbox', { name: 'Your action' }).fill('I listen at the door.');
     await page.getByRole('button', { name: 'Send' }).click();
@@ -172,13 +180,15 @@ test.describe('AI transcript privacy (#573)', () => {
     // On screen, but not on disk.
     expect(await aiDmKeys(page)).toEqual([]);
 
-    await rememberToggle(page).click();
-    await expect(rememberToggle(page)).toHaveAttribute('aria-checked', 'true');
+    await withRememberToggle(page, async (toggle) => {
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    });
     // Turning it on persists what is already on screen rather than waiting for the next line.
     await expect.poll(async () => (await aiDmKeys(page)).some((k) => k.includes('transcript'))).toBe(true);
 
     // And withdrawing it erases the stored copy, not just future writes.
-    await rememberToggle(page).click();
+    await withRememberToggle(page, (toggle) => toggle.click());
     await expect.poll(async () => (await aiDmKeys(page)).some((k) => k.includes('transcript'))).toBe(false);
   });
 
@@ -189,7 +199,7 @@ test.describe('AI transcript privacy (#573)', () => {
     // --- user A opts in and leaves a line in local storage ---------------------
     await signIn(page, 'player');
     await openTable(page, campaignId);
-    await rememberToggle(page).click();
+    await withRememberToggle(page, (toggle) => toggle.click());
     await page.getByTestId('ai-table-composer').getByRole('textbox', { name: 'Your action' }).fill('A private thing user A typed.');
     await page.getByRole('button', { name: 'Send' }).click();
     await expect(page.getByRole('log', { name: 'Table transcript' })).toContainText('A private thing user A typed.');
@@ -212,7 +222,7 @@ test.describe('AI transcript privacy (#573)', () => {
     await openTable(page, campaignId);
     await expect(page.getByRole('log', { name: 'Table transcript' })).not.toContainText('A private thing user A typed.');
     // B starts from the private default too — A's grant must not carry over as consent.
-    await expect(rememberToggle(page)).toHaveAttribute('aria-checked', 'false');
+    await withRememberToggle(page, (toggle) => expect(toggle).toHaveAttribute('aria-checked', 'false'));
   });
 
   test('a transcript stored under another user’s key is never read', async ({ page }) => {
@@ -255,7 +265,7 @@ test.describe('AI transcript privacy (#573)', () => {
     await mockDriverTable(page, campaignId);
     await signIn(page, 'player');
     await openTable(page, campaignId);
-    await rememberToggle(page).click();
+    await withRememberToggle(page, (toggle) => toggle.click());
     await page.getByTestId('ai-table-composer').getByRole('textbox', { name: 'Your action' }).fill('Still a member here.');
     await page.getByRole('button', { name: 'Send' }).click();
     await expect.poll(async () => (await aiDmKeys(page)).some((k) => k.includes('transcript'))).toBe(true);

@@ -16,8 +16,22 @@
     "tokensUsedInline_other": "{{formatted}} tokens",
     "tokensUnknown": "usage unknown",
     "noBudget": "No budget",
-    "pause": "Pause",
-    "resume": "Resume",
+    "pause": "إيقاف الذكاء",
+    "resume": "استئناف الذكاء",
+    "resumeHeld": "الطاولة كلها متوقفة مؤقتًا. يمكن للذكاء الاصطناعي أن يستأنف بعد انتهاء هذا التوقف.",
+    "waiting": {
+      "also": "بانتظارك أيضًا:",
+      "stopped": "توقف الذكاء الاصطناعي",
+      "human": "تحكم بشري",
+      "approvals": "الموافقات",
+      "takeover": "طلب تولّي الإدارة",
+      "vote": "تصويت"
+    },
+    "takeOver": "اطلب التولّي",
+    "more": "المزيد",
+    "moreLabel": "المزيد من أدوات الطاولة",
+    "barLabel": "أدوات الطاولة",
+    "sceneQueued": "المشهد الذي سيُضبط مع رسالتك التالية: {{scene}}",
     "confirmations": {
       "title": "Waiting on you",
       "blocked": "The AI proposed these actions and is waiting for your decision. Nothing has been applied yet.",
@@ -204,7 +218,6 @@
       "correct": "Correct this",
       "correctSubmit": "Save correction",
       "correctPlaceholder": "What is actually true? The AI is told this from the next turn on.",
-      "cancel": "Cancel",
       "showAll": "Show all {{count}}",
       "showFewer": "Show fewer",
       "kind": {

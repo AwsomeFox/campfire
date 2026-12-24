@@ -529,6 +529,8 @@ test.describe('two fingers on the map zoom it, also when they land on a token', 
       /** The fingers now on the glass, by number. One that is no longer named is lifted. */
       hold: (fingers: Record<number, Point>) => Promise<void>;
       zoom: () => Promise<number>;
+      /** A creature loses a hit point, and the page has the picture that goes with that. */
+      fightGoesOn: () => Promise<void>;
       expectNothingMoved: () => Promise<void>;
     }) => Promise<void>,
   ) {
@@ -571,6 +573,12 @@ test.describe('two fingers on the map zoom it, also when they land on a token', 
             held = fingers;
           },
           zoom: async () => Number((await page.getByTestId('map-viewport-zoom-label').innerText()).replace('%', '')),
+          fightGoesOn: async () => {
+            await json(dm.patch(`${api}/combatants/${fight.combatants[3].id}`, { data: { hpDelta: -1 } }), 'hit point');
+            const { updatedAt } = await json<{ updatedAt: string }>(dm.get(api), 'fight');
+            await expect.poll(() => page.getByAltText('Battle map', { exact: true }).evaluate((img: HTMLImageElement) =>
+              (img.complete && img.naturalWidth > 0 ? decodeURIComponent(img.src) : ''))).toContain(updatedAt);
+          },
           expectNothingMoved: async () => {
             await page.waitForTimeout(800); // longer than a save, which must not happen
             expect(await places()).toEqual(before);
@@ -664,6 +672,75 @@ test.describe('two fingers on the map zoom it, also when they land on a token', 
       await hold({ 1: { x: one.x, y: surface.y - 40 }, 2: by(one, 0, 40) });
       await expect.poll(zoom).toBeGreaterThan(inside);
       await hold({});
+      await expectNothingMoved();
+    });
+  });
+
+  test('still do when something in the fight changes while the first one holds a token', async ({ browser }) => {
+    await pinching(browser, PHONES[1], async ({ page, at, hold, zoom, fightGoesOn, expectNothingMoved }) => {
+      const one = await at(0);
+      await hold({ 1: one });
+      await hold({ 1: by(one, 8) });
+      await hold({ 1: by(one, 20) });
+      await fightGoesOn();
+      await hold({ 1: by(one, 20), 2: by(one, 20, -45) });
+      await hold({ 1: by(one, 35, 10), 2: by(one, 10, -45) });
+      await hold({ 1: by(one, 60, 20), 2: by(one, -5, -45) });
+      await expect.poll(zoom).toBeGreaterThan(130);
+      await page.waitForTimeout(200);
+      const reached = await zoom();
+      // And while both are down.
+      await fightGoesOn();
+      expect(await zoom()).toBe(reached);
+      await hold({ 1: by(one, 75, 25), 2: by(one, -20, -45) });
+      await expect.poll(zoom).toBeGreaterThan(reached);
+      await hold({});
+      await expectNothingMoved();
+    });
+  });
+
+  test('leave no finger behind in Pan mode when the first one lets go outside the map', async ({ browser }) => {
+    test.setTimeout(60_000);
+    await pinching(browser, PHONES[1], async ({ page, hold, zoom, fightGoesOn, expectNothingMoved }) => {
+      const pan = page.getByTestId('map-viewport-pan');
+      const view = () => page.getByTestId('battle-map-viewport').evaluate((el) => (el as HTMLElement).style.transform);
+      const pings: string[] = [];
+      page.on('request', (sent) => { if (/\/encounters\/\d+\/ping$/.test(sent.url())) pings.push(sent.method()); });
+
+      await pan.click();
+      const surface = (await page.getByTestId('battle-map-surface').boundingBox())!;
+      const one = { x: surface.x + surface.width / 2, y: surface.y + 60 };
+      const two = by(one, 0, 80);
+      await hold({ 1: one });
+      await hold({ 1: one, 2: two });
+      await hold({ 1: by(one, 0, -50), 2: two });
+      await hold({ 1: by(one, 0, -80), 2: two });
+      await hold({ 2: two });
+      await hold({});
+      await page.waitForTimeout(200);
+      const reached = await zoom();
+      expect(reached).toBeGreaterThan(130);
+      expect(reached).toBeLessThan(300); // room to zoom further, which would show
+      await fightGoesOn();
+      expect(await zoom()).toBe(reached);
+
+      // One finger moves the map and does not zoom it.
+      const middle = { x: surface.x + surface.width / 2, y: surface.y + surface.height / 2 };
+      const before = await view();
+      await hold({ 1: middle });
+      await hold({ 1: by(middle, 15, 10) });
+      await hold({ 1: by(middle, 30, 20) });
+      await hold({});
+      await page.waitForTimeout(200);
+      expect(await view()).not.toBe(before);
+      expect(await zoom()).toBe(reached);
+
+      // And one tap is one ping.
+      await pan.click();
+      await page.getByTestId('map-tool-ping').click();
+      await hold({ 1: middle });
+      await hold({});
+      await expect.poll(() => pings).toEqual(['POST']);
       await expectNothingMoved();
     });
   });

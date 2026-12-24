@@ -1125,15 +1125,22 @@ describe('Issue #601: moderation evidence + incident workflow (e2e)', () => {
       const campaignAudit = await admin.get(
         `/api/v1/campaigns/${campaignId}/audit?limit=500&action=moderation.breakglass`,
       );
-      // The admin is not a member, so read it as the DM instead (the row is campaign
-      // history, which is DM-readable; only the CONTENT is walled off).
-      const asDm = await dmUser.get(`/api/v1/campaigns/${campaignId}/audit?limit=500&action=moderation.breakglass`);
+      // The admin is not a member, so read it as a DM of the campaign instead (the row is
+      // campaign history, which is DM-readable; only the CONTENT is walled off).
+      const coDm = await newUser('mod-co-dm', 'co-dm-password-1');
+      const added = await dmUser.post(`/api/v1/campaigns/${campaignId}/members`).send({ userId: coDm.id, role: 'dm' });
+      expect(added.status).toBe(201);
+      const asDm = await coDm.agent.get(`/api/v1/campaigns/${campaignId}/audit?limit=500&action=moderation.breakglass`);
       expect(asDm.status).toBe(200);
       expect(asDm.body.length).toBeGreaterThan(0);
       expect(asDm.body[0].detail).toContain('Safeguarding review');
       // And the campaign audit still carries no evidence content.
       expect(JSON.stringify(asDm.body)).not.toContain('DM SAID SOMETHING AWFUL romeo');
       expect([200, 403]).toContain(campaignAudit.status);
+      // The accused DM is the one reader it is kept from: it would tell them about the report.
+      const asAccused = await dmUser.get(`/api/v1/campaigns/${campaignId}/audit?limit=500&action=moderation.breakglass`);
+      expect(asAccused.status).toBe(200);
+      expect(asAccused.body).toEqual([]);
     });
 
     it('a non-admin cannot reach any break-glass route', async () => {

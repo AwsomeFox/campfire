@@ -76,7 +76,8 @@ const ALLOWED_PUSH_HOSTS = new Set([
   'updates.push.services.mozilla.com',
   'web.push.apple.com',
 ]);
-const MEMBERSHIP_EXEMPT_TYPES = new Set<NotificationType>(MEMBERSHIP_NOTIFICATION_TYPES);
+/** `report_escalated` goes to server admins, who are usually not members of the campaign. */
+const MEMBERSHIP_EXEMPT_TYPES = new Set<NotificationType>([...MEMBERSHIP_NOTIFICATION_TYPES, 'report_escalated']);
 
 /**
  * A subscription endpoint becomes an authenticated server-side outbound request.
@@ -109,6 +110,8 @@ function pushPath(delivery: BrowserPushDelivery): string {
   if (delivery.type === 'removed_from_campaign' || delivery.type === 'campaign_trashed') {
     return publicPath('/');
   }
+  // Its recipient may not be able to open the campaign at all.
+  if (delivery.type === 'report_escalated') return publicPath('/admin/reports');
   // A stable, authorization-safe destination. The notification center retains
   // the full server-approved item and its entity deep link without duplicating
   // the web router's type-to-route mapping in the server.

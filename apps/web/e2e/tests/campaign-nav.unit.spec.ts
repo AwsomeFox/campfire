@@ -40,6 +40,16 @@ test.describe('campaign nav IA (#643)', () => {
     ]);
   });
 
+  test('links the AI table for every role, and only while the AI runs the game', () => {
+    for (const isDm of [true, false]) {
+      const opts = { isDm, canCast: isDm, inboxCount: 0, pendingProposals: 0, trashCount: 0 };
+      const keys = (aiRunsGame: boolean) =>
+        flattenNavGroups(navGroupsForMoreSheet(buildCampaignNavGroups(t, 42, { ...opts, aiRunsGame }))).map((i) => i.key);
+      expect(keys(true)).toContain('ai-table');
+      expect(keys(false)).not.toContain('ai-table');
+    }
+  });
+
   test('player Manage group exposes my proposals and your data', () => {
     const groups = buildCampaignNavGroups(t, 7, {
       isDm: false, canCast: false,
