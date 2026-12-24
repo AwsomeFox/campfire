@@ -233,8 +233,8 @@ export class AiDmService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AiDmService.name);
 
   /**
-   * Optional hook invoked when configure leaves Driver mode (#1071) or disables a Driver seat
-   * (#2292, `keepSession`). Wired by AiDriverService at construction so the seat path can tear
+   * Optional hook invoked when configure leaves Driver mode (#1071), or switches a Driver seat off
+   * or on (#2292, `keepSession`). Wired by AiDriverService at construction so the seat path can tear
    * down the live driver session without creating an AiDm→AiDriver DI cycle.
    */
   private driverSessionTeardown?: DriverSessionTeardown;
@@ -460,7 +460,7 @@ export class AiDmService implements OnApplicationBootstrap {
     }
   }
 
-  /** Register the driver-session teardown used when the seat stops driving (#1071 / #2292). */
+  /** Register the driver-session teardown used when the seat stops or starts driving (#1071 / #2292). */
   registerDriverSessionTeardown(fn: DriverSessionTeardown): void {
     this.driverSessionTeardown = fn;
   }
@@ -1136,9 +1136,11 @@ export class AiDmService implements OnApplicationBootstrap {
     // Leaving Driver must drop the live in-memory session (status/state/actingDm/vote/stuck).
     // Otherwise a driver→off→driver cycle can strand the seat behind a human_control handback
     // the DM has no reason to perform (#1071).
-    // A Driver seat that is only disabled keeps its session, with its pause and its co-DM mode.
-    const disabled = current.enabled && nextEnabled === false;
-    if (current.mode === 'driver' && (resultingMode !== 'driver' || disabled)) {
+    // A Driver seat that is only disabled keeps its session, with its pause and its co-DM mode. One
+    // that is switched on does too, but nothing from before it was off may still wait (#2292).
+    const drove = current.enabled && current.mode === 'driver';
+    const drives = (nextEnabled ?? current.enabled) && resultingMode === 'driver';
+    if (drove !== drives || (current.mode === 'driver' && resultingMode !== 'driver')) {
       this.driverSessionTeardown?.(campaignId, user, resultingMode === 'driver');
     }
 

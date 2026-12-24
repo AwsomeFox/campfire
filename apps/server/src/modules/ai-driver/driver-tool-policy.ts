@@ -88,10 +88,10 @@ export const AiDmPendingToolConfirmation = AiDmToolConfirmation.extend({
    */
   aftermathGrantWindow: z.object({ encounterId: z.number().int(), endedAt: z.string() }).optional(),
   /**
-   * Internal: a DM approved this and it is running now. Saved before the change is made, so an entry
+   * Internal: this DM approved it and it is running now. Saved before the change is made, so an entry
    * that still says so after a restart may or may not have happened (#2292).
    */
-  applying: z.literal(true).optional(),
+  applying: z.object({ approvedBy: z.string() }).optional(),
 });
 export type AiDmPendingToolConfirmation = z.infer<typeof AiDmPendingToolConfirmation>;
 

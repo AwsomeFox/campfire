@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { describe, expect, it, jest, afterEach } from '@jest/globals';
 import Database from 'better-sqlite3';
 import { openDatabase, dbFilePath, type DrizzleDb } from '../../src/db/db.module';
-import { campaigns } from '../../src/db/schema';
+import { aiDmSeats, campaigns } from '../../src/db/schema';
 import {
   AiDriverService,
   GREETING_PROMPT,
@@ -119,6 +119,7 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
     const h = boot();
     const ts = '2026-07-26T00:00:00.000Z';
     open!.orm.insert(campaigns).values({ name: 'Restart Table', createdAt: ts, updatedAt: ts }).run();
+    open!.orm.insert(aiDmSeats).values({ campaignId, mode: 'driver', enabled: true, createdAt: ts, updatedAt: ts }).run();
     return h;
   }
 

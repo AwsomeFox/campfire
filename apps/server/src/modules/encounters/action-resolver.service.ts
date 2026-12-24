@@ -1485,7 +1485,7 @@ export class ActionResolverService {
    *    subject to the SAME per-encounter cap (an unbounded declaration queue reopens the exact
    *    growth vector this whole fix exists to close), but evicting one is AUDITED and never
    *    silent (`encounter.action.declaration_evicted`), mirroring the established, already-loud
-   *    pattern `AiDriverService.announceEvictedConfirmation` (#1558) uses for the AI driver's own
+   *    pattern `AiDriverService.closeConfirmation` (#1558) uses for the AI driver's own
    *    confirmation queue eviction.
    *
    * A CONSUMED resolution does not rely on either of these — `applyInternal` deletes its row
