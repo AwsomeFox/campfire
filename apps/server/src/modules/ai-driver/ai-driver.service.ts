@@ -6150,6 +6150,9 @@ export class AiDriverService {
         continue;
       }
 
+      // Read per call, like the policy below, because a DM can switch the mode in mid-turn.
+      seatPrincipal.dmOnlyRolls = session.collaborative;
+
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
       // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
@@ -6289,6 +6292,25 @@ export class AiDriverService {
 
       // (1c) Confirm-policy tools (#474): queue for DM review instead of executing directly.
       if (tool?.mutating && policyDecision?.policy === 'confirm') {
+        // Co-DM mode (#1051): almost every change ends up here, so a call that cannot be carried out
+        // is given back to the AI now instead of failing after a DM has approved it.
+        const refusal = session.collaborative ? this.unqueueable(session, tool, args) : null;
+        if (refusal) {
+          appendUntrustedToolResult(messages, call, refusal);
+          const refusedIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, true);
+          this.emitToolEvent(campaignId, call.name, true, false, refusedIdentity);
+          executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(refusedIdentity) });
+          await this.audit.log({
+            actor,
+            actorRole: 'dm',
+            action: 'ai-dm.driver.confirmation.not_queued',
+            entityType: 'ai-dm',
+            campaignId,
+            detail: `not queued ${call.name}: ${excerpt(refusal, 300)} (triggered by ${triggeredBy.id})`,
+          });
+          toolErrored = true;
+          continue;
+        }
         noteDriverConfirmToolAttempt(session);
         // Issue #1451 review (Codex P1, second pass): `apply_action`'s queued confirmation must
         // describe what will ACTUALLY execute, never anything the calling model supplied — a
@@ -6301,9 +6323,8 @@ export class AiDriverService {
         // delayed confirmation; it is never a source of authorization.
         let queuedArgs = args;
         let retainedActionChain: { encounterId: number; chainId: string } | undefined;
-        // Confirmation IDs are provider-supplied and Gemini restarts them at call_0 on each
-        // response. Dedupe before retaining: if this key already owns a decision, the incoming
-        // call is ignored and must not pin an unrelated new chain with nobody able to release it.
+        // Outside co-DM mode a repeated provider call id counts as the same request. Dedupe before
+        // retaining: the ignored call must not pin a chain with nobody able to release it.
         const confirmationAlreadyQueued = this.hasPendingToolConfirmation(session, call);
         if (call.name === 'apply_action') {
           const argEncounterId = typeof args.encounterId === 'number' ? args.encounterId : Number(args.encounterId);
@@ -6348,7 +6369,11 @@ export class AiDriverService {
           tool: call.name,
           profile: sessionProfile,
           undoable: policyDecision.undoable || DRIVER_UNDOABLE_TOOLS.has(call.name),
-          message: policyDecision.reason ?? `${call.name} requires DM confirmation before it executes.`,
+          message:
+            (policyDecision.reason ?? `${call.name} requires DM confirmation before it executes.`) +
+            (session.collaborative
+              ? ' It has NOT happened yet. Do not say that it did, and do not send it again.'
+              : ''),
         });
         appendUntrustedToolResult(messages, call, pendingText);
         const pendingIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, false);
@@ -6477,9 +6502,10 @@ export class AiDriverService {
       // proposal-capable tool onto the proposal path, ignoring any model-supplied `propose` value.
       // The old `args.propose === undefined` guard let a prompt-injected model emit `propose:false`
       // to overwrite campaign canon with no DM review; coercing unconditionally closes that.
-      // add_session_recap is an exception: direct seat-authored recaps are allowed in Driver mode (#1498).
+      // add_session_recap is an exception: direct seat-authored recaps are allowed in Driver mode (#1498),
+      // but not in co-DM mode, where a person approves every change (#1051).
       const canPropose = tool?.proposalCapable ?? false;
-      if (canPropose && call.name !== 'add_session_recap') args.propose = true;
+      if (canPropose && (call.name !== 'add_session_recap' || session.collaborative)) args.propose = true;
       const proposed = canPropose && args.propose === true;
 
       // #1501 §3 note: the seat does NOT auto-inject `expectedUpdatedAt` on its direct writes.
@@ -6514,64 +6540,7 @@ export class AiDriverService {
       }
       if (preview && !failure) notePreview(recovery, args, raw.text);
 
-      if (call.name === 'generate_map' && !res.isError) {
-        try {
-          const parsed = JSON.parse(res.text) as { attachmentId?: unknown };
-          if (typeof parsed.attachmentId === 'number') recordDriverGeneratedMap(session, parsed.attachmentId);
-        } catch {
-          // Non-JSON tool payload — skip tracking.
-        }
-      }
-
-      // #1022 — record the id of an encounter the seat actually created, which is what unlocks
-      // the authoring fields of update_encounter for that id (guardDriverLivePlayArgs). Taken
-      // from the RESULT, never from the model's arguments: ownership is something the server
-      // observed, not something the model may assert.
-      if (call.name === 'create_encounter' && !res.isError) {
-        try {
-          const parsed = JSON.parse(res.text) as { id?: unknown };
-          if (typeof parsed.id === 'number') recordDriverAuthoredEncounter(session, parsed.id);
-        } catch {
-          // Non-JSON tool payload — skip tracking; the seat simply cannot reshape this one.
-        }
-      }
-
-      // #1501 — capture the seat's last reversible action commit so a DM can undo it. Both
-      // resolve_action (when commit:true applied atomically) and apply_action return an
-      // `undoToken` whose `chainId` is the key `undo()` re-reads its snapshot from. A
-      // resolve that only previewed (commit:false) returns undoToken:null and is skipped.
-      if (!res.isError && (call.name === 'resolve_action' || call.name === 'apply_action')) {
-        try {
-          const parsed = JSON.parse(res.text) as {
-            undoToken?: { chainId?: unknown; actionName?: unknown; actorCombatantId?: unknown } | null;
-          };
-          const token = parsed.undoToken;
-          const chainId = typeof token?.chainId === 'string' ? token.chainId : null;
-          const encounterId = typeof args.encounterId === 'number' ? args.encounterId : Number(args.encounterId);
-          const actorCombatantId = typeof token?.actorCombatantId === 'number' ? token.actorCombatantId : 0;
-          if (chainId && Number.isFinite(encounterId)) {
-            recordDriverUndoableCommit(
-              session,
-              encounterId,
-              actorCombatantId,
-              chainId,
-              typeof token?.actionName === 'string' ? token.actionName : '',
-            );
-          }
-        } catch {
-          // Non-JSON tool payload — nothing to capture.
-        }
-      }
-
-      // #1501 — when the seat reverses its own action (undo_action), the armed last-undoable
-      // lever is now stale: that chain is undone and the seat is self-correcting. Clear it so the
-      // DM control never offers a reversal that cannot succeed. The safe direction to be wrong in
-      // is "nothing to undo" — a still-valid newer commit simply re-arms the lever on the seat's
-      // next resolve/apply.
-      if (!res.isError && call.name === 'undo_action') {
-        session.lastUndoableCommit = null;
-        this.persistControlState(session);
-      }
+      if (!res.isError) this.noteDriverResult(session, call.name, args, res.text);
 
       // (4) #557 — consume the approval after its DM-scoped use, except the #1314 creature
       // discovery→roll flow which retains it only for the one subsequent scoped roll.
@@ -6683,6 +6652,57 @@ export class AiDriverService {
       else progressed = true;
     }
     return { toolErrored, progressed, policyRefused, authorityStop: null };
+  }
+
+  /**
+   * Remember what a successful call produced, whether it ran by itself or after a DM's approval.
+   * Ids come from the RESULT, never from the model's arguments: ownership is something the server
+   * observed, not something the model may assert.
+   */
+  private noteDriverResult(
+    session: AiDmSessionState,
+    tool: string,
+    args: Record<string, unknown>,
+    resultText: string,
+  ): void {
+    // The seat reversed its own action, so that chain is no longer undoable (#1501). The safe
+    // direction to be wrong in is "nothing to undo": the next action arms the lever again.
+    if (tool === 'undo_action') {
+      session.lastUndoableCommit = null;
+      this.persistControlState(session);
+      return;
+    }
+    if (!['generate_map', 'create_encounter', 'resolve_action', 'apply_action'].includes(tool)) return;
+    let result: {
+      attachmentId?: unknown;
+      id?: unknown;
+      undoToken?: { chainId?: unknown; actionName?: unknown; actorCombatantId?: unknown } | null;
+    };
+    try {
+      result = JSON.parse(resultText) as typeof result;
+    } catch {
+      return; // Not JSON: nothing to remember.
+    }
+    if (tool === 'generate_map') {
+      // Only maps the seat generated may be linked by update_encounter (#488).
+      if (typeof result.attachmentId === 'number') recordDriverGeneratedMap(session, result.attachmentId);
+    } else if (tool === 'create_encounter') {
+      // Unlocks the authoring fields of update_encounter for this encounter (#1022).
+      if (typeof result.id === 'number') recordDriverAuthoredEncounter(session, result.id);
+    } else {
+      // #1501 — the last reversible action, so a DM can undo it. A preview has no undo token.
+      const token = result.undoToken;
+      const encounterId = Number(args.encounterId);
+      if (typeof token?.chainId === 'string' && token.chainId && Number.isFinite(encounterId)) {
+        recordDriverUndoableCommit(
+          session,
+          encounterId,
+          typeof token.actorCombatantId === 'number' ? token.actorCombatantId : 0,
+          token.chainId,
+          typeof token.actionName === 'string' ? token.actionName : '',
+        );
+      }
+    }
   }
 
   /** The journal of the message that would be replayed now (#2232). */
@@ -6842,12 +6862,15 @@ export class AiDriverService {
     retainedActionChain?: { encounterId: number; chainId: string },
   ): AiDmPendingToolConfirmation {
     session.pendingToolConfirmations = session.pendingToolConfirmations ?? {};
-    const key = pendingConfirmationKey(call.name, call.id);
+    const id = `confirm-${++this.confirmationSeq}`;
+    // Co-DM mode: some providers restart their call ids in every reply, so two different changes
+    // can share one. Each gets its own entry; dropping the second would lose it silently.
+    const key = session.collaborative ? id : pendingConfirmationKey(call.name, call.id);
     const existing = session.pendingToolConfirmations[key];
     if (existing) return existing;
 
     const pending: AiDmPendingToolConfirmation = {
-      id: `confirm-${++this.confirmationSeq}`,
+      id,
       tool: call.name,
       args: { ...args },
       toolCallId: call.id,
@@ -6893,8 +6916,34 @@ export class AiDriverService {
     return pending;
   }
 
+  /** Why a change cannot wait for approval, as a tool result for the AI; null when it can. */
+  private unqueueable(session: AiDmSessionState, tool: DriverTool, args: Record<string, unknown>): string | null {
+    const executable = executableConfirmationArgs(tool.name, args);
+    const argsError = tool.argsError(executable);
+    if (argsError) {
+      return describeDriverActionError(argsError, {
+        dmScoped: true,
+        mutating: true,
+        argNames: toolArgNames(tool, executable),
+      }).text;
+    }
+    // Nothing that already waits is pushed out: later changes often build on earlier ones.
+    if (Object.keys(session.pendingToolConfirmations ?? {}).length >= MAX_PENDING_TOOL_CONFIRMATIONS) {
+      return JSON.stringify({
+        error: {
+          status: 409,
+          code: 'approval_queue_full',
+          message:
+            `${MAX_PENDING_TOOL_CONFIRMATIONS} changes are already waiting for a DM, so this one was not added and ` +
+            'will not happen. Make no more changes. Tell the table that the DM has to answer the waiting ones first.',
+        },
+      });
+    }
+    return null;
+  }
+
   private hasPendingToolConfirmation(session: AiDmSessionState, call: AiToolCall): boolean {
-    return !!session.pendingToolConfirmations?.[pendingConfirmationKey(call.name, call.id)];
+    return !session.collaborative && !!session.pendingToolConfirmations?.[pendingConfirmationKey(call.name, call.id)];
   }
 
   private async triggerEmergencyPause(
@@ -7230,9 +7279,9 @@ export class AiDriverService {
     if (!pending) {
       throw new BadRequestException(`No pending tool confirmation ${confirmationId}.`);
     }
-    const key = pendingConfirmationKey(pending.tool, pending.toolCallId);
-    delete pendingMap[key];
-    session.pendingToolConfirmations = pendingMap;
+    session.pendingToolConfirmations = Object.fromEntries(
+      Object.entries(pendingMap).filter(([, entry]) => entry !== pending),
+    );
     // #2232: the journal follows the decision. An approval counts as "may have happened" until
     // its result is known, for the same crash described below.
     const step = this.stepForConfirmation(campaignId, confirmationId);
@@ -7267,19 +7316,14 @@ export class AiDriverService {
 
     const seatPrincipal = this.seatPrincipal(campaignId);
     const seatToolset = this.mcpTools.buildToolset(seatPrincipal);
-    // `apply_action` confirmations carry trusted labels for the DM's review UI, but those
-    // labels are not part of the executable MCP schema. Keep this boundary explicit instead
-    // of relying on the action resolver to ignore surplus caller-facing fields.
-    const baseArgs =
-      pending.tool === 'apply_action'
-        ? { encounterId: pending.args.encounterId, chainId: pending.args.chainId }
-        : pending.args;
+    const baseArgs = executableConfirmationArgs(pending.tool, pending.args);
 
     // #1781 / #1495 — re-run execution guard and aftermath window check immediately before dispatch
     const { latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
     syncAftermathGrantWindow(session, latestEndedEncounter);
 
-    if (pending.aftermathGrantWindow) {
+    // In co-DM mode the approval itself is the authority, so an answer half an hour later still counts.
+    if (pending.aftermathGrantWindow && !session.collaborative) {
       if (
         !latestEndedEncounter ||
         latestEndedEncounter.encounterId !== pending.aftermathGrantWindow.encounterId ||
@@ -7315,7 +7359,8 @@ export class AiDriverService {
       }
     }
 
-    const recheck = guardDriverLivePlayArgs(pending.tool, baseArgs, session);
+    // The one-map-per-turn limit was spent when the call was queued.
+    const recheck = guardDriverLivePlayArgs(pending.tool, baseArgs, { ...session, generateMapCallsThisTurn: 0 });
     if (!recheck.ok) {
       this.releaseRetainedActionChain(session, pending);
       await this.audit.log({
@@ -7372,40 +7417,11 @@ export class AiDriverService {
       }
     }
 
-    // #1501 — a DM-APPROVED mechanical commit arms the undo lever too. Collaborative handoff
-    // (#1051) promotes resolve_action/apply_action from `auto` to `confirm`, so on those tables
-    // EVERY mechanical commit reaches this approval path rather than executeToolCalls — without
-    // capturing the undoToken here, the DM "undo the AI's last action" control would never arm
-    // on the very tables it matters most for. Mirrors the capture in executeToolCalls: chainId is
-    // the lookup key `undo()` re-reads its snapshot from, taken from the RESULT (the server-issued
-    // token), never from the model's arguments. The lever lives in-memory on the session
-    // (lastUndoableCommit is not serialized by persistControlState) so it arms for the current
-    // session but does not survive a server restart.
-    if (!res.isError && (pending.tool === 'resolve_action' || pending.tool === 'apply_action')) {
-      try {
-        const parsed = JSON.parse(res.text) as {
-          undoToken?: { chainId?: unknown; actionName?: unknown; actorCombatantId?: unknown } | null;
-        };
-        const token = parsed.undoToken;
-        const chainId = typeof token?.chainId === 'string' ? token.chainId : null;
-        const encounterId =
-          typeof executionArgs.encounterId === 'number'
-            ? executionArgs.encounterId
-            : Number(executionArgs.encounterId);
-        const actorCombatantId = typeof token?.actorCombatantId === 'number' ? token.actorCombatantId : 0;
-        if (chainId && Number.isFinite(encounterId)) {
-          recordDriverUndoableCommit(
-            session,
-            encounterId,
-            actorCombatantId,
-            chainId,
-            typeof token?.actionName === 'string' ? token.actionName : '',
-          );
-          this.persistControlState(session);
-        }
-      } catch {
-        // Non-JSON tool payload — nothing to capture.
-      }
+    // The same follow-up as for a call that ran by itself: above all, an approved action arms the
+    // DM's undo lever (#1501).
+    if (!res.isError) {
+      this.noteDriverResult(session, pending.tool, executionArgs, res.text);
+      this.persistControlState(session);
     }
 
     await this.audit.log({
@@ -8088,14 +8104,17 @@ export class AiDriverService {
       parts.push(
         [
           '## Collaborative handoff (ACTIVE)',
-          'A human at this table decides the mechanics. You narrate; they rule.',
-          '- Call the mechanical tools exactly as you normally would. They will come back',
-          '  `pending_dm_confirmation` instead of executing — that is expected, not an error, and',
-          '  you must not retry, work around it, or reach for a different tool to get the same',
-          '  effect.',
+          'You run the game, and a human DM approves every change before it happens.',
+          '- This covers everything a tool changes: damage and conditions, initiative and turns,',
+          '  rests and spell slots, map reveals, objectives and attitudes, whispers and notes, loot',
+          '  and XP, and taking something back.',
+          '- Call the tools exactly as you normally would. They come back `pending_dm_confirmation`',
+          '  instead of running. That is expected, not an error: do not retry, work around it, or',
+          '  reach for a different tool to get the same effect.',
           '- When a call is pending, narrate the action as ATTEMPTED or IMMINENT, never as',
           '  resolved. "She swings for the gap in its armour" — not "she hits for nine damage".',
           '  Do not state a number, a condition, or an outcome the DM has not confirmed.',
+          '- Your own rolls run at once, but only the DM sees them. Do not read them out.',
           '- Never claim a turn advanced, a creature fell, or a fight began until you have seen it',
           '  succeed. If you are unsure whether something landed, say so and hand back to the DM.',
         ].join('\n'),
@@ -8421,6 +8440,14 @@ export function classifyStuck(ctx: {
   if (narration === '') return 'no_narration';
   if (ctx.prevNarration && narration === ctx.prevNarration.trim()) return 'loop';
   return null;
+}
+
+/**
+ * The arguments an approval runs the tool with. `apply_action` confirmations also carry trusted
+ * labels for the DM's review UI, which are not part of the tool's own schema.
+ */
+function executableConfirmationArgs(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  return tool === 'apply_action' ? { encounterId: args.encounterId, chainId: args.chainId } : args;
 }
 
 /** The argument names a tool accepts, so validation errors about them can be shown (#2232). */

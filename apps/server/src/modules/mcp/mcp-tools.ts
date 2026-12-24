@@ -283,6 +283,8 @@ export interface DriverTool {
    * settings tool is ever driveable by the seat just because it wasn't denylisted.
    */
   mutating: boolean;
+  /** The error `invoke` would answer because the arguments do not fit this tool, or null. Runs nothing. */
+  argsError(args: Record<string, unknown>): string | null;
   invoke(args: Record<string, unknown>): Promise<{ text: string; isError: boolean }>;
 }
 
@@ -844,6 +846,10 @@ export class McpToolsService {
           : flattenNullableNumericFks(zodToJsonSchema(strictShape, { $refStrategy: 'none' }))) as Record<string, unknown>,
         proposalCapable: Object.prototype.hasOwnProperty.call(shape, 'propose'),
         mutating,
+        argsError: (args) => {
+          const parsed = strictShape.safeParse(args);
+          return parsed.success ? null : JSON.stringify(buildMcpEnvelope(parsed.error));
+        },
         invoke: async (args) => {
           const res = await run(args, true);
           return { text: res.content.map((c) => c.text).join('\n'), isError: res.isError === true };

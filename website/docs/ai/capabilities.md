@@ -227,21 +227,22 @@ can pause and resume the seat at any time.
 
 Between "the AI runs the table" and "a human takes the seat entirely" there is a middle setting.
 Turn on **collaborative handoff** (DM only) and the AI keeps narrating and keeps playing NPCs,
-but every call that would **commit a mechanical outcome** waits for you:
+but **every change to the game waits for you**:
 
-| Still automatic | Waits for you |
+| Runs at once | Waits for you |
 | --- | --- |
-| Dice rolls, saves, initiative | Applying an action's damage or effects |
-| Reading the world | Changing HP or conditions |
-| Undoing a mistake | Advancing the turn |
-| Proposing canon edits (already a proposal) | Adding, changing or removing combatants |
-| | Starting or committing an encounter |
+| Reading the world | Damage, healing, conditions, rests and spell slots |
+| Dice rolls, checks and saves (only DMs see them) | Initiative, turns, and who is in the fight |
+| Previews of AI-drawn maps | Starting and ending a fight, XP and loot |
+| | Revealing the map, quest objectives, attitudes |
+| | Notes and private messages to players |
+| | Taking something back |
 
-Dice stay automatic on purpose. A roll produces a *number*; nothing changes until something
-applies it, and a single attack is a roll, a save and an apply — confirming each one would make
-the mode unusable while protecting nothing. Undo stays automatic for the same reason in reverse:
-a confirmation in front of the undo button leaves a wrong result on the board until someone
-approves removing it.
+Edits to your world (quests, NPCs, places, session recaps) become proposals, as before.
+
+A plain roll produces a *number*; nothing changes until something applies it, so it does not
+wait. The AI's own rolls go to the DMs only in this mode, so the dice log does not give away a
+result you have not approved.
 
 **The AI is told to narrate a waiting action as attempted, not finished** — "she swings for the
 gap in its armour", never "she hits for nine damage". Otherwise the table would hear an outcome
@@ -338,7 +339,7 @@ an id rather than a name.
 
 **The turn does not stop while one waits.** The AI is told the action is pending and carries on
 narrating, so the scene keeps moving. That is what makes several waiting actions the normal case
-rather than an unusual one — under collaborative handoff a single combat turn can queue four —
+rather than an unusual one — under collaborative handoff everything the AI does in a turn waits —
 and why the panel is a list.
 
 **If you are not on the running encounter, you still get told.** A pending action raises a notification for
@@ -350,7 +351,8 @@ Players are not notified: they cannot act on it, and the queue is DM-only.
     blocked while it waits, so a timer would not release anything — it would only add a third way
     for a decision to disappear. The two ways one *can* disappear are both recorded in the audit
     log rather than happening quietly: a server restart discards them, and the queue drops the
-    oldest once it reaches its cap. Check the campaign audit log if an action you expected to
+    oldest once 20 are waiting. Under collaborative handoff nothing is dropped: a new action is
+    refused while 20 wait, and the AI is told that it will not happen. Check the campaign audit log if an action you expected to
     approve is no longer listed.
 
 ### Session pacing: start and wrap up
