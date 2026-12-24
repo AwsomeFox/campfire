@@ -233,13 +233,8 @@ for (const { role, items } of TOGETHER) {
             await expectReadable(page.getByTestId('ai-tool-confirmations-count'), `${at}: how many approvals`);
           }
           const box = composer(page).getByRole('textbox', { name: 'Your action' });
-          // Three names need a second line on the smallest phone: there the box is a scroll away.
-          if (width < 375 && folded.length > 2) {
-            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-          }
           await expectPressable(box, `${at}: message box`);
           await expectPressable(button(page, 'Send'), `${at}: Send`);
-          await page.evaluate(() => window.scrollTo(0, 0));
           await expect
             .poll(async () => {
               const { seen, windowPx } = await seenHeight(story(page));
