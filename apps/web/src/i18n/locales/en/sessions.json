@@ -59,6 +59,13 @@
       "shareInactiveHome": "Go to Campfire",
       "shareInactiveSignIn": "Sign in"
     },
+    "fightDraft": {
+      "title": "Recap draft from the fight",
+      "offer": "This recap already has text. You can add the draft from the fight below it.",
+      "add": "Add to recap",
+      "decline": "Don't add",
+      "sessionMissing": "The session linked to this fight was not found. It may be in the trash. You can use the draft from the fight in this new recap instead. Publishing it adds a new session."
+    },
     "discussion": {
       "inboxTitle": "Discussions",
       "unreadLabel": "Unread",

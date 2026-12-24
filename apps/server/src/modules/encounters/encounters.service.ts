@@ -1671,16 +1671,21 @@ export class EncountersService {
       const { dmText: _dmText, vsValue: _vsValue, saveTotal, ...metadata } = e.metadata;
       return { ...e, metadata: e.targetId !== null && characterIds.has(e.targetId) ? { ...metadata, saveTotal } : metadata };
     });
+    return (await this.maskHiddenNamesInEvents(events, encounterId, row.campaignId)).filter((e) => afterId == null || e.id > afterId);
+  }
 
+  /** Combat-log lines with the names of creatures linked to a hidden NPC replaced. */
+  private async maskHiddenNamesInEvents(events: EncounterEvent[], encounterId: number, campaignId: number): Promise<EncounterEvent[]> {
+    const combatantRows = await this.listCombatantRows(encounterId);
     const hiddenNpcRows = await this.db
       .select({ id: npcs.id, name: npcs.name })
       .from(npcs)
-      .where(and(eq(npcs.campaignId, row.campaignId), eq(npcs.hidden, true)));
+      .where(and(eq(npcs.campaignId, campaignId), eq(npcs.hidden, true)));
     return redactEncounterEventsForViewer(
       events,
       combatantRows.map((c) => ({ id: c.id, name: c.name, npcId: c.npcId, npcIdentitySourceId: c.npcIdentitySourceId })),
       new Map(hiddenNpcRows.map((npc) => [npc.id, npc.name])),
-    ).filter((e) => afterId == null || e.id > afterId);
+    );
   }
 
   /**
@@ -3375,7 +3380,11 @@ export class EncountersService {
     const events = await this.listEvents(encounterId, role);
     const difficulty = await this.getDifficulty(encounterId, role);
     const outcome = aftermathOutcome(encounter.combatants, encounter.round);
-    const { recapDraft, combatLogHighlights } = buildEncounterAftermathRecapDraft(encounter, events);
+    // Players read the published recap, so its draft names a hidden creature as they saw it.
+    const { recapDraft, combatLogHighlights } = buildEncounterAftermathRecapDraft(
+      { ...encounter, combatants: encounter.combatants.map((c) => this.maskHiddenIdentity(c)) },
+      await this.maskHiddenNamesInEvents(events, encounterId, encounter.campaignId),
+    );
     const characterCount = encounter.combatants.filter((c) => c.kind === 'character').length;
     const xp = suggestedXpFromDifficulty(difficulty, characterCount);
     const campaignId = encounter.campaignId;

@@ -8546,7 +8546,14 @@ export type CampaignInvite = z.infer<typeof CampaignInvite>;
 export const InviteCreate = z.object({
   role: InviteRole.default('player'),
   expiresInDays: z.number().int().min(1).max(365).default(7), // invites always expire — default one week
-  maxUses: z.number().int().min(1).max(1000).nullable().optional(),
+  maxUses: z
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .nullable()
+    .optional()
+    .describe('How many people may join with this link. null or left out means no limit until it expires'),
 });
 export type InviteCreate = z.infer<typeof InviteCreate>;
 
@@ -10955,7 +10962,7 @@ export const AoeTemplateUpdate = z.object({
   y: z.number().min(0).max(100).optional(),
   sizeFt: z.number().positive().max(1000).optional(),
   angleDeg: z.number().min(-360).max(360).optional(),
-  color: z.string().max(24).nullable().optional(),
+  color: z.string().max(24).nullable().optional().describe('Template color; null clears it. On update, leave it out to keep it'),
 }).strict();
 export type AoeTemplateUpdate = z.infer<typeof AoeTemplateUpdate>;
 
@@ -12516,7 +12523,12 @@ export const CombatantUpdate = z.object({
   // reference a combatant in the same encounter (validated server-side); an unknown id
   // is ignored rather than 400ing so a stale client (e.g. one that removed the
   // attacker) can still apply damage without a second round-trip.
-  actorId: Id.nullable().optional(),
+  actorId: Id.nullable()
+    .optional()
+    .describe(
+      'DM only. The combatant who caused the damage or healing, for the combat log. ' +
+        'Leave it out to name whoever has the current turn; null names nobody.',
+    ),
   // Death-save counters, absolute set 0–3 (issue #57). Reaching 3 failures -> dead;
   // 3 successes -> stable. Cleared automatically when the combatant is healed above 0.
   deathSaveSuccesses: z.number().int().min(0).max(3).optional(),
