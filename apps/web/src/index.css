@@ -1608,12 +1608,12 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /*
- * Issue #1488 — character-sheet deep-link scroll-margin clears the mobile topbar
- * (var(--app-header-h)) plus the ~58px sticky sheet tab bar so ?focus= anchors
+ * Issue #1488 — character-sheet deep-link scroll-margin clears Layout's top strip
+ * (var(--app-header-h)) plus the ~60px sticky sheet tab bar so ?focus= anchors
  * land below chrome instead of underneath it.
  */
 .cf-sheet-section {
-  scroll-margin-top: calc(var(--app-header-h, 0px) + 58px);
+  scroll-margin-top: calc(var(--app-header-h, 0px) + 60px);
 }
 
 /* Active / DM — accent-blurple family (primary emphasis) */

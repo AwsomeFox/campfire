@@ -128,7 +128,9 @@ describe('Pause the table', () => {
       await act(async () => answer.reject(new Error('timeout')));
       expect((await screen.findByRole('alert')).textContent).toContain('say it out loud and try again');
 
+      // Someone else pauses, and a DM resumes.
       act(() => { client.setQueryData(queryKeys.tableSafety(7), hold({ active: true })); });
+      expect(await screen.findByTestId('safety-banner')).toBeTruthy();
       act(() => { client.setQueryData(queryKeys.tableSafety(7), hold()); });
       await waitFor(() => expect(screen.queryByTestId('safety-bar')).toBeNull());
     });
