@@ -208,6 +208,32 @@ export function toAuditEntry(
   };
 }
 
+/**
+ * Leaves out the rows that would tell `viewerUserId` about a moderation report on
+ * themselves: the report's own rows, those of the copies taken of their content, and other
+ * admins' looks at the waiting list, whose count would give it away. The rows stay stored,
+ * and every other reader entitled to them still sees them.
+ *
+ * A copy of a notification is the exception: it records who triggered the notification, not
+ * who the report is about (see ModerationService.createReport).
+ */
+export function hideReportsAboutViewer(viewerUserId: string): SQL {
+  return sql`NOT (
+    (COALESCE(${auditLog.entityType}, '') = 'moderation_report' AND EXISTS (
+      SELECT 1 FROM moderation_reports r
+      WHERE r.subject_user_id = ${viewerUserId}
+        AND (
+          r.id = ${auditLog.entityId}
+          OR (${auditLog.entityId} IS NULL AND r.escalated_at IS NOT NULL AND ${auditLog.actor} <> ${viewerUserId})
+        )
+    ))
+    OR (COALESCE(${auditLog.entityType}, '') = 'moderation_evidence' AND EXISTS (
+      SELECT 1 FROM moderation_evidence e
+      WHERE e.id = ${auditLog.entityId} AND e.author_user_id = ${viewerUserId} AND e.target_type <> 'notification'
+    ))
+  )`;
+}
+
 @Injectable()
 export class AuditService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AuditService.name);
@@ -399,11 +425,11 @@ export class AuditService implements OnApplicationBootstrap {
   }
 
   /** Rows for a campaign with id strictly greater than `minId` (post-snapshot appends). */
-  async countForCampaignAbove(campaignId: number, minId: number): Promise<number> {
+  async countForCampaignAbove(campaignId: number, minId: number, viewerUserId?: string): Promise<number> {
     const [row] = await this.db
       .select({ value: count() })
       .from(auditLog)
-      .where(and(eq(auditLog.campaignId, campaignId), gt(auditLog.id, minId)));
+      .where(and(...this.campaignAuditConditions(campaignId, { sinceId: minId, viewerUserId })));
     return Number(row?.value ?? 0);
   }
 
@@ -414,8 +440,16 @@ export class AuditService implements OnApplicationBootstrap {
    * ceiling (newest-first, same order as GET /audit). Rows inserted after the ceiling
    * are excluded from `entries` and counted in `meta.truncated` (with any snapshot
    * rows missed because of retention pruning during the walk).
+   *
+   * `viewerUserId` applies {@link hideReportsAboutViewer} to the rows and to every count, so
+   * the totals cannot reveal that something was left out.
    */
-  async listForCampaignExport(campaignId: number, includePayload = true, includeDetail = true): Promise<{
+  async listForCampaignExport(
+    campaignId: number,
+    includePayload = true,
+    includeDetail = true,
+    viewerUserId?: string,
+  ): Promise<{
     entries: Awaited<ReturnType<AuditService['listForCampaign']>>;
     meta: CampaignAuditExportMeta;
   }> {
@@ -426,7 +460,7 @@ export class AuditService implements OnApplicationBootstrap {
         total: sql<number>`count(*)`,
       })
       .from(auditLog)
-      .where(eq(auditLog.campaignId, campaignId));
+      .where(and(...this.campaignAuditConditions(campaignId, { viewerUserId })));
     const snapshotMaxId = Number(snapshotRow?.maxId ?? 0);
     const total = snapshotMaxId === 0 ? 0 : Number(snapshotRow?.total ?? 0);
 
@@ -435,7 +469,10 @@ export class AuditService implements OnApplicationBootstrap {
     if (snapshotMaxId > 0) {
       let cursorBelow: number | undefined;
       while (true) {
-        const pageConditions = [eq(auditLog.campaignId, campaignId), lte(auditLog.id, snapshotMaxId)];
+        const pageConditions = [
+          ...this.campaignAuditConditions(campaignId, { viewerUserId }),
+          lte(auditLog.id, snapshotMaxId),
+        ];
         if (cursorBelow != null) pageConditions.push(lt(auditLog.id, cursorBelow));
         const page = await this.db
           .select()
@@ -453,7 +490,7 @@ export class AuditService implements OnApplicationBootstrap {
     const exported = entries.length;
     // Count post-snapshot appends directly so concurrent inserts between two
     // total-count queries cannot hide truncation (orchestrator review / #731).
-    const postSnapshotCount = await this.countForCampaignAbove(campaignId, snapshotMaxId);
+    const postSnapshotCount = await this.countForCampaignAbove(campaignId, snapshotMaxId, viewerUserId);
     const truncated = computeCampaignAuditExportTruncated(total, exported, postSnapshotCount);
 
     const oldest = entries.length ? entries[entries.length - 1]! : null;
@@ -479,8 +516,9 @@ export class AuditService implements OnApplicationBootstrap {
   async finalizeCampaignExportMeta(
     campaignId: number,
     meta: CampaignAuditExportMeta,
+    viewerUserId?: string,
   ): Promise<CampaignAuditExportMeta> {
-    const postSnapshotCount = await this.countForCampaignAbove(campaignId, meta.cutoff.snapshotMaxId);
+    const postSnapshotCount = await this.countForCampaignAbove(campaignId, meta.cutoff.snapshotMaxId, viewerUserId);
     return {
       ...meta,
       truncated: computeCampaignAuditExportTruncated(meta.total, meta.exported, postSnapshotCount),
@@ -500,6 +538,8 @@ export class AuditService implements OnApplicationBootstrap {
       entityId?: number;
       actor?: string;
       requestId?: string;
+      /** Who is reading: see {@link hideReportsAboutViewer}. Pass it for every person's read. */
+      viewerUserId?: string;
     } = {},
   ) {
     const conditions = this.campaignAuditConditions(campaignId, filters);
@@ -530,6 +570,8 @@ export class AuditService implements OnApplicationBootstrap {
       entityId?: number;
       actor?: string;
       requestId?: string;
+      /** Who is reading: see {@link hideReportsAboutViewer}. Pass it for every person's read. */
+      viewerUserId?: string;
     } = {},
   ): Promise<AuditListPage> {
     const limit = clampAuditListLimit(opts.limit);
@@ -566,6 +608,8 @@ export class AuditService implements OnApplicationBootstrap {
       entityId?: number;
       actor?: string;
       requestId?: string;
+      /** Who is reading: see {@link hideReportsAboutViewer}. Pass it for every person's read. */
+      viewerUserId?: string;
     },
   ): SQL[] {
     const conditions: SQL[] = [eq(auditLog.campaignId, campaignId)];
@@ -577,6 +621,7 @@ export class AuditService implements OnApplicationBootstrap {
     if (filters.entityId != null) conditions.push(eq(auditLog.entityId, filters.entityId));
     if (filters.actor != null && filters.actor !== '') conditions.push(eq(auditLog.actor, filters.actor));
     if (filters.requestId != null && filters.requestId !== '') conditions.push(eq(auditLog.requestId, filters.requestId));
+    if (filters.viewerUserId != null) conditions.push(hideReportsAboutViewer(filters.viewerUserId));
     return conditions;
   }
 
@@ -585,14 +630,14 @@ export class AuditService implements OnApplicationBootstrap {
    * (campaign_id IS NULL): user create/disable/delete, settings changes,
    * rule-pack installs, admin token mints. Server-admin only (see controller).
    */
-  async listServerAdmin(limit = 100, offset = 0, requestId?: string) {
+  async listServerAdmin(limit = 100, offset = 0, requestId?: string, viewerUserId?: string) {
     if (requestId) {
-      return this.searchByRequestId(requestId, limit, offset);
+      return this.searchByRequestId(requestId, limit, offset, viewerUserId);
     }
     const rows = await this.db
       .select()
       .from(auditLog)
-      .where(isNull(auditLog.campaignId))
+      .where(and(isNull(auditLog.campaignId), viewerUserId != null ? hideReportsAboutViewer(viewerUserId) : undefined))
       .orderBy(desc(auditLog.id))
       .limit(limit)
       .offset(offset);
@@ -600,11 +645,11 @@ export class AuditService implements OnApplicationBootstrap {
   }
 
   /** Server-admin correlation search across every audit row (issue #684). */
-  async searchByRequestId(requestId: string, limit = 100, offset = 0) {
+  async searchByRequestId(requestId: string, limit = 100, offset = 0, viewerUserId?: string) {
     const rows = await this.db
       .select()
       .from(auditLog)
-      .where(eq(auditLog.requestId, requestId))
+      .where(and(eq(auditLog.requestId, requestId), viewerUserId != null ? hideReportsAboutViewer(viewerUserId) : undefined))
       .orderBy(desc(auditLog.id))
       .limit(limit)
       .offset(offset);

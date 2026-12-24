@@ -252,6 +252,10 @@ export const router = createBrowserRouter(
             element: lazyPage(() => import('../features/admin/AdminStoragePage')),
           },
           {
+            path: '/admin/reports',
+            element: lazyPage(() => import('../features/admin/AdminReportsPage')),
+          },
+          {
             path: '/admin/audit',
             element: lazyPage(() => import('../features/admin/AdminAuditPage')),
           },

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { RoleAccessModule } from '../membership/role-access.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { ModerationService } from './moderation.service';
 import { ModerationController } from './moderation.controller';
 import { AdminModerationController } from './admin-moderation.controller';
@@ -15,7 +16,7 @@ import { AdminModerationController } from './admin-moderation.controller';
  * `common/` rather than being reached through CommentsService / NotesService.
  */
 @Module({
-  imports: [AuditModule, RoleAccessModule],
+  imports: [AuditModule, NotificationsModule, RoleAccessModule],
   controllers: [ModerationController, AdminModerationController],
   providers: [ModerationService],
   exports: [ModerationService],
