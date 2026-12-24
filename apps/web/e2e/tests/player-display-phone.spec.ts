@@ -1,0 +1,125 @@
+import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import { PNG_16_9, seed, stateFor } from './seed';
+
+/**
+ * Issue #2294: a cast link opened on a phone. The 16:9 stage left the map almost no height on an
+ * upright phone. Real server, real cast link, a campaign of its own.
+ */
+
+const FIGHTERS = 8;
+
+async function json<T>(call: ReturnType<APIRequestContext['get']>, what: string): Promise<T> {
+  const response = await call;
+  expect(response.ok(), `${what}: ${await response.text()}`).toBe(true);
+  return (await response.json()) as T;
+}
+
+let dm: APIRequestContext;
+let campaignId: number;
+let castUrl: string;
+
+test.beforeAll(async () => {
+  dm = await request.newContext({ baseURL: seed().baseURL, storageState: stateFor('dm') });
+  campaignId = (await json<{ id: number }>(dm.post('/api/v1/campaigns', { data: { name: 'Phone table' } }), 'campaign')).id;
+  const fight = await json<{ id: number }>(
+    dm.post(`/api/v1/campaigns/${campaignId}/encounters`, { data: { name: 'Bridge', hidden: false } }), 'fight',
+  );
+  const api = `/api/v1/encounters/${fight.id}`;
+  for (let i = 1; i <= FIGHTERS; i++) {
+    await json(dm.post(`${api}/combatants`, { data: { kind: 'monster', name: `Goblin ${i}`, hpMax: 12 } }), 'goblin');
+  }
+  const { combatants } = await json<{ combatants: Array<{ id: number; name: string }> }>(dm.get(api), 'roster');
+  for (const c of combatants) {
+    const initiative = 20 - Number(c.name.split(' ')[1]);
+    await json(dm.patch(`${api}/combatants/${c.id}`, { data: { initiative } }), 'initiative');
+  }
+  const file = { name: 'map.png', mimeType: 'image/png', buffer: PNG_16_9 };
+  const map = await json<{ id: number }>(
+    dm.post(`/api/v1/campaigns/${campaignId}/attachments`, { multipart: { kind: 'map', file } }), 'upload',
+  );
+  await json(dm.patch(api, { data: { mapAttachmentId: map.id } }), 'map');
+  await json(dm.post(`${api}/start`), 'start');
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const cast = await json<{ token: string }>(
+    dm.post(`/api/v1/campaigns/${campaignId}/cast-sessions`, { data: { expiresAt } }), 'cast session',
+  );
+  castUrl = `/cast/${campaignId}/${cast.token}`;
+});
+
+test.afterAll(async () => {
+  if (campaignId) await dm.delete(`/api/v1/campaigns/${campaignId}`);
+  await dm.dispose();
+});
+
+for (const { held, size, least } of [
+  { held: 'upright', size: { width: 375, height: 812 }, least: 400 },
+  { held: 'sideways', size: { width: 812, height: 375 }, least: 200 },
+]) {
+  test.describe(`phone held ${held}`, () => {
+    test.use({ viewport: size });
+
+    for (const fullscreen of [true, false]) {
+      test(`the map is large and nothing stays on top of it (${fullscreen ? 'with' : 'without'} fullscreen)`, async ({ page }) => {
+        await page.addInitScript(([key, supported]) => {
+          localStorage.setItem(key as string, 'map');
+          // An iPhone has no fullscreen for pages; the notice about that never goes away.
+          if (!supported) Object.defineProperty(document, 'fullscreenEnabled', { value: false });
+        }, [`cf.screen.scene.${campaignId}`, fullscreen] as const);
+        await page.goto(castUrl);
+        await expect(page.getByTestId('safety-display-overlay')).toHaveCount(0);
+        await expect(page.getByTestId('cf-status-current')).toContainText('Goblin 1');
+        await expect(page.getByTestId('cf-status-next')).toContainText('Goblin 2');
+
+        const surface = page.getByTestId('battle-map-surface');
+        await expect.poll(async () => (await surface.boundingBox())?.height ?? 0).toBeGreaterThan(least);
+        expect((await surface.boundingBox())!.width).toBeGreaterThan(size.width * 0.9);
+
+        // Scroll as far as a finger can, then look what is at the edges of the map and its buttons.
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const covered = () =>
+          page.evaluate(() => {
+            const parts = document.querySelectorAll('[data-testid="battle-map-surface"], [data-testid="map-viewport-toolbar"] button');
+            return Array.from(parts).flatMap((part) => {
+              const box = part.getBoundingClientRect();
+              return [
+                [box.left + 9, box.top + 9], [box.right - 9, box.top + 9],
+                [box.left + 9, box.bottom - 9], [box.right - 9, box.bottom - 9],
+              ].filter(([x, y]) => !part.contains(document.elementFromPoint(x, y))).map(() => part.textContent || 'map');
+            });
+          });
+        await expect.poll(covered).toEqual([]);
+      });
+    }
+
+    test('every row of the turn order can be reached', async ({ page }) => {
+      // The scene the display opens with.
+      await page.goto(castUrl);
+      await expect(page.getByTestId('safety-display-overlay')).toHaveCount(0);
+      const rows = page.locator('.cf-init-list > li');
+      await expect(rows).toHaveCount(FIGHTERS);
+      const cutOff = await rows.evaluateAll((items) => {
+        const page = document.scrollingElement!;
+        return items.filter((item) => {
+          const { bottom } = item.getBoundingClientRect();
+          if (bottom + window.scrollY > page.scrollHeight) return true;
+          for (let box = item.parentElement; box && box !== document.body; box = box.parentElement) {
+            if (getComputedStyle(box).overflowY === 'hidden' && bottom > box.getBoundingClientRect().bottom + 1) return true;
+          }
+          return false;
+        }).map((item) => item.textContent);
+      });
+      expect(cutOff).toEqual([]);
+    });
+  });
+}
+
+test.describe('large screen', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('keeps the 16:9 stage in the middle, without scrolling', async ({ page }) => {
+    await page.goto(castUrl);
+    await expect(page.getByTestId('cf-stage')).toBeVisible();
+    expect(await page.getByTestId('cf-stage').boundingBox()).toEqual({ x: 0, y: 40, width: 1280, height: 720 });
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(800);
+  });
+});

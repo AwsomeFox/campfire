@@ -2400,6 +2400,58 @@ const SCREEN_CSS = `
 /* Blackout */
 .cf-screen .cf-blackout { position: absolute; inset: 0; background: #000; }
 
+/* Phones (issue #2294). A 16:9 stage on an upright phone is only about 210px high, and the
+   status band and the map buttons use all of it. Here the stage fills the screen instead, the
+   scene gets what is left, and the page scrolls when a scene is longer. The stage has no fixed
+   height then, so cqh counts from the screen height: the biggest texts get a plain size. */
+@media (max-width: 640px), (max-height: 450px) {
+  .cf-screen:not(.centered) { height: auto; min-height: 100svh; overflow: visible; }
+  .cf-screen .cf-stage-wrap { position: static; display: block; overflow: visible; }
+  .cf-screen .cf-stage {
+    aspect-ratio: auto;
+    width: 100%;
+    height: auto;
+    min-height: 100svh;
+    container-type: inline-size;
+    overflow: visible;
+    gap: 8px;
+    padding: 12px;
+  }
+  .cf-screen .cf-scene-body,
+  .cf-screen .cf-scene { flex: 1 0 auto; overflow: visible; }
+  .cf-screen .cf-scene-map { min-height: 75svh; }
+  .cf-screen .cf-status-campaign,
+  .cf-screen .cf-init-num,
+  .cf-screen .cf-intermission h2 { font-size: 20px; }
+  .cf-screen .cf-status-combat,
+  .cf-screen .cf-status-idle,
+  .cf-screen .cf-scene-title,
+  .cf-screen .cf-scene-empty-title,
+  .cf-screen .cf-init-name,
+  .cf-screen .cf-hp-num,
+  .cf-screen .cf-party-name,
+  .cf-screen .cf-quest-title,
+  .cf-screen .cf-npc-head,
+  .cf-screen .cf-intermission p { font-size: 15px; }
+  /* The controls lie on the status band here, not on the black bar above the stage. */
+  .cf-screen .cf-screen-controls .btn { background: var(--color-surface); }
+  /* A browser without fullscreen (iPhone) keeps the controls and their notice on screen for
+     good, so they get a place of their own above the stage instead of covering the map. */
+  .cf-screen .cf-screen-control-stack:has(.cf-screen-fullscreen-notice) {
+    position: relative;
+    top: 0;
+    right: 0;
+    width: auto;
+    padding: 12px 12px 0;
+    display: flex;
+    flex-flow: row-reverse wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .cf-screen .cf-screen-control-stack:has(.cf-screen-fullscreen-notice) > .cf-cockpit { flex: 1 0 100%; margin: 0; }
+  .cf-screen .cf-screen-control-stack:has(.cf-screen-fullscreen-notice) > p { flex: 1 1 280px; max-width: none; margin: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cf-screen .cf-screen-control-stack,
   .cf-screen .cf-screen-hp > div {
