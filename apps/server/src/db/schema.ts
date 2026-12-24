@@ -2021,7 +2021,7 @@ export const inventoryQtyIdempotency = sqliteTable('inventory_qty_idempotency', 
   createdAt: text('created_at').notNull(),
 });
 
-// Party treasury — one coin-totals row per campaign, created lazily on first read/write.
+// Party treasury — one coin-totals row per campaign, created by the first change.
 export const partyTreasury = sqliteTable('party_treasury', {
   campaignId: integer('campaign_id').primaryKey(),
   cp: integer('cp').notNull().default(0),
