@@ -37,15 +37,17 @@ Campfire is also its own OAuth 2.1 authorization server, so `/mcp` can be added
 as a Claude **custom connector** without a hand-copied token — see
 [Connect an AI](connect.md#add-campfire-as-a-claude-connector-oauth-no-token-to-copy).
 An unauthenticated `POST /mcp` returns `401` with a
-`WWW-Authenticate: Bearer resource_metadata="…"` challenge, which kicks off
-discovery. The relevant endpoints (all at the server root, outside `/api/v1`):
+`WWW-Authenticate: Bearer resource_metadata="…", scope="mcp"` challenge, which
+kicks off discovery. `mcp` asks for a connection only: the person approving picks
+the access level (`viewer`, `player` or `dm`), and the token response reports what
+was granted, for example `mcp dm`. The relevant endpoints (all at the server root, outside `/api/v1`):
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /.well-known/oauth-protected-resource` | RFC 9728 protected-resource metadata (advertises the authorization server). |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 authorization-server metadata (endpoints, PKCE, grants). |
 | `POST /oauth/register` | RFC 7591 Dynamic Client Registration. |
-| `GET`/`POST /oauth/authorize` | Login + consent; issues an authorization code (PKCE, `code_challenge_method=S256`). |
+| `GET`/`POST /oauth/authorize` | Login + consent; issues an authorization code (PKCE, `code_challenge_method=S256` only). Redirect addresses must match exactly, except that the port may differ for `localhost`, `127.0.0.1` and `[::1]`. |
 | `POST /oauth/token` | `authorization_code` and rotating, single-use `refresh_token` grants. |
 | `POST /oauth/revoke` | RFC 7009 token revocation. |
 

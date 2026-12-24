@@ -27,5 +27,26 @@ export const WRITE_MODE_EXEMPT_KEY = 'campfire:writeModeExempt';
  * included (TokensService.create), so even a read-only ('none') token can only
  * ever spawn an equally-restricted child. Read scope still governs what these
  * routes can see; this only stops the write-mode guard from 403-ing them.
+ *
+ * It covers personal access tokens only. A read-only connected app is refused
+ * every write whatever a route is marked with, except through ReadOnlyAppTransport.
  */
 export const WriteModeExempt = () => SetMetadata(WRITE_MODE_EXEMPT_KEY, true);
+
+export const READ_ONLY_APP_TRANSPORT_KEY = 'campfire:readOnlyAppTransport';
+
+/**
+ * Lets a read-only connected app POST here. Only for the MCP endpoint, where
+ * reads are POSTs too and each write tool makes its own write-mode check.
+ */
+export const ReadOnlyAppTransport = () => SetMetadata(READ_ONLY_APP_TRANSPORT_KEY, true);
+
+export const NO_CONNECTED_APPS_KEY = 'campfire:noConnectedApps';
+
+/**
+ * Closes a route to every app signed in over OAuth, whatever its level and
+ * whatever the method (issue #2233). For the person's own account and
+ * credentials: an app must not read, remove or create them, or leave anything
+ * behind that outlives its own access. Personal access tokens are unaffected.
+ */
+export const NoConnectedApps = () => SetMetadata(NO_CONNECTED_APPS_KEY, true);

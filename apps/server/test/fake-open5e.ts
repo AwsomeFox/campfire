@@ -19,11 +19,57 @@ function page(results: Array<Record<string, unknown>>) {
   return { count: results.length, next: null, previous: null, results };
 }
 
-const DOCUMENT = {
-  name: 'System Reference Document 5.2',
-  key: 'srd-2024',
-  licenses: [{ name: 'Creative Commons Attribution 4.0', key: 'cc-by-40' }],
-};
+/**
+ * One row of `/v2/documents/`, the only place the live API states a book's licences and
+ * authors (verified against api.open5e.com 2026-12-23, issue #2230).
+ */
+function documentRow(row: {
+  key: string;
+  name: string;
+  licenses: Array<{ name: string; key: string }>;
+  publisher: { name: string; key: string };
+  author: string;
+  permalink: string;
+}) {
+  return {
+    ...row,
+    display_name: row.name,
+    gamesystem: { name: '5th Edition 2014', key: '5e-2014' },
+    desc: '',
+    type: 'SOURCE',
+    publication_date: '2023-01-23T00:00:00',
+    distance_unit: 'feet',
+    weight_unit: 'lb',
+  };
+}
+
+/** The `document` sub-object a list row embeds: it names the book but carries NO licences. */
+function embedded({ name, key, type, display_name, publisher, gamesystem, permalink }: ReturnType<typeof documentRow>) {
+  return { name, key, type, display_name, publisher, gamesystem, permalink };
+}
+
+const CC_BY = { name: 'Creative Commons Attribution 4.0', key: 'cc-by-40' };
+const OGL = { name: 'Open Game License v1.0a', key: 'ogl-10a' };
+const WOTC = { name: 'Wizards of the Coast', key: 'wizards-of-the-coast' };
+const SRD_PERMALINK = 'https://dnd.wizards.com/resources/systems-reference-document';
+
+const SRD_52 = documentRow({ key: 'srd-2024', name: 'System Reference Document 5.2', licenses: [CC_BY], publisher: WOTC, author: 'Wizards of the Coast', permalink: SRD_PERMALINK });
+// `srd` is the key SRD 5.1 had before upstream renamed it `srd-2014`. The importer's
+// preference order still names it, so the de-dupe fixtures below keep using it.
+const SRD_51 = documentRow({ key: 'srd', name: 'System Reference Document 5.1', licenses: [OGL], publisher: WOTC, author: 'Mike Mearls, Jeremy Crawford', permalink: SRD_PERMALINK });
+const A5E = documentRow({ key: 'a5e-ag', name: "Adventurer's Guide", licenses: [CC_BY, OGL], publisher: { name: 'EN Publishing', key: 'en-publishing' }, author: 'EN Publishing', permalink: 'https://a5esrd.com/a5esrd' });
+
+/** Serves `/v2/documents/` and counts the requests, so a test can pin "once per install". */
+function serveDocuments(app: express.Express): { requests: number } {
+  const counter = { requests: 0 };
+  app.get('/v2/documents/', (_req, res) => {
+    counter.requests += 1;
+    res.json(page([SRD_52, SRD_51, A5E]));
+  });
+  return counter;
+}
+
+const DOCUMENT = embedded(SRD_52);
 
 const SPELLS = [
   { key: 'srd_fireball', name: 'Fireball', desc: 'A bright streak flashes to a point and blossoms into fire.', level: 3, school: { name: 'Evocation', key: 'evocation' }, casting_time: 'action', range_text: '150 feet', duration: 'instantaneous', concentration: false, ritual: false, document: DOCUMENT },
@@ -225,7 +271,7 @@ const ARMOR = [
   { key: 'srd-2024_breastplate', name: 'Breastplate', category: 'medium', ac_display: '14 + Dex modifier (max 2)', ac_base: 14, ac_add_dexmod: true, ac_cap_dexmod: 2, grants_stealth_disadvantage: false, strength_score_required: null, document: DOCUMENT },
 ];
 
-export async function startFakeOpen5e(): Promise<FakeOpen5e> {
+export async function startFakeOpen5e(): Promise<FakeOpen5e & { documentsRequestCount(): number }> {
   const app = express();
 
   // Spells are served ACROSS TWO PAGES to exercise the importer's pagination loop the
@@ -244,6 +290,7 @@ export async function startFakeOpen5e(): Promise<FakeOpen5e> {
     }
     res.json({ count: SPELLS.length, next: null, previous: null, results: SPELLS.slice(1) });
   });
+  const documents = serveDocuments(app);
   app.get('/v2/creatures/', (_req, res) => res.json(page(CREATURES)));
   app.get('/v2/magicitems/', (_req, res) => res.json(page(MAGIC_ITEMS)));
   app.get('/v2/conditions/', (_req, res) => res.json(page(CONDITIONS)));
@@ -263,6 +310,7 @@ export async function startFakeOpen5e(): Promise<FakeOpen5e> {
   return {
     baseUrl,
     server,
+    documentsRequestCount: () => documents.requests,
     close() {
       return new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
@@ -306,6 +354,7 @@ export async function startFakeOpen5eFlaky(): Promise<FakeOpen5eFlaky> {
     }
     res.json(page(SPELLS));
   });
+  serveDocuments(app);
   app.get('/v2/creatures/', (_req, res) => res.json(page(CREATURES)));
   app.get('/v2/magicitems/', (_req, res) => res.json(page(MAGIC_ITEMS)));
   app.get('/v2/conditions/', (_req, res) => res.json(page(CONDITIONS)));
@@ -340,11 +389,11 @@ export async function startFakeOpen5eFlaky(): Promise<FakeOpen5eFlaky> {
  * SRD 5.1 (`srd`, OGL), once from SRD 5.2 (`srd-2024`, CC-BY-4.0), and once from a
  * third-party book (`a5e-ag`). Keys are shaped `<document>_<name>` exactly like the live
  * API. The importer must collapse each to ONE canonical row (prefer `srd`), carry the
- * real per-document license, and tag the source — not label the A5e content as SRD.
+ * license `/v2/documents/` gives that document, and tag the source — not label the A5e content as SRD.
  */
-const SRD_51_DOC = { name: 'System Reference Document 5.1', key: 'srd', licenses: [{ name: 'Open Game License v1.0a', key: 'ogl-1.0a' }] };
-const SRD_52_DOC = { name: 'System Reference Document 5.2', key: 'srd-2024', licenses: [{ name: 'Creative Commons Attribution 4.0', key: 'cc-by-40' }] };
-const A5E_DOC = { name: 'Advanced 5e Adventurers Guide', key: 'a5e-ag', licenses: [{ name: 'A5E Open Content License', key: 'a5e-ocl' }] };
+const SRD_51_DOC = embedded(SRD_51);
+const SRD_52_DOC = embedded(SRD_52);
+const A5E_DOC = embedded(A5E);
 
 const MULTI_DOC_SPELLS = [
   { key: 'a5e-ag_fireball', name: 'Fireball', desc: 'A5e fireball text.', level: 3, school: { name: 'Evocation', key: 'evocation' }, document: A5E_DOC },
@@ -361,6 +410,7 @@ const MULTI_DOC_CREATURES = [
 export async function startFakeOpen5eMultiDoc(): Promise<FakeOpen5e> {
   const app = express();
   app.get('/v2/spells/', (_req, res) => res.json(page(MULTI_DOC_SPELLS)));
+  serveDocuments(app);
   app.get('/v2/creatures/', (_req, res) => res.json(page(MULTI_DOC_CREATURES)));
   app.get('/v2/magicitems/', (_req, res) => res.json(page([])));
   app.get('/v2/conditions/', (_req, res) => res.json(page([])));
@@ -402,6 +452,7 @@ export async function startFakeOpen5eMixedLicense(): Promise<FakeOpen5e> {
   const oglSpells = SPELLS.map((s) => ({ ...s, document: SRD_51_DOC }));
 
   app.get('/v2/spells/', (_req, res) => res.json(page(oglSpells)));
+  serveDocuments(app);
   app.get('/v2/creatures/', (_req, res) => res.json(page(CREATURES)));
   app.get('/v2/magicitems/', (_req, res) => res.json(page(MAGIC_ITEMS)));
   app.get('/v2/conditions/', (_req, res) => res.json(page(CONDITIONS)));
@@ -458,13 +509,13 @@ export async function startFakeOpen5eWithBadPagination(): Promise<FakeOpen5eWith
       previous: null,
       results: [
         { key: 'srd_fireball', name: 'Fireball', desc: 'A bright streak.', level: 3, school: { name: 'Evocation' }, document: DOCUMENT },
-        // Malformed: `document.licenses` is a string instead of an array, and — more
-        // importantly — the row itself is `null`, which throws inside the mapper
-        // (`row.desc` etc. on null) rather than silently mapping to empty strings.
+        // Malformed: the row itself is `null`, which throws inside the mapper (`row.desc`
+        // etc. on null) rather than silently mapping to empty strings.
         null,
       ],
     });
   });
+  serveDocuments(app);
   app.get('/v2/creatures/', (_req, res) => res.json(page([])));
   app.get('/v2/magicitems/', (_req, res) => res.json(page([])));
   app.get('/v2/conditions/', (_req, res) => res.json(page([])));

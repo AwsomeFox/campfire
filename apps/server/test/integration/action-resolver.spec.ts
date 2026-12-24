@@ -901,8 +901,8 @@ describe('action resolver (real SQLite, service layer)', () => {
     const res = service.resolve(
       encounterId,
       ActionResolveRequest.parse({ actorCombatantId: actor, actionIndex: 0, targetIds: [drake], commit: false }),
-      alice,
-      'player',
+      dmUser,
+      'dm',
     );
     const dmText = res.resolution.targets[0].dmText;
     expect(dmText).toContain('vs ascending AC 24 (descending AC -5)');

@@ -102,10 +102,8 @@ test.describe('AddCombatantPanel library HP wiring — issue #2080', () => {
 
     expect(src).toMatch(/COMBATANT_STATBLOCK_HELP\.hp/);
     expect(src).toMatch(/const \[hpDraft, setHpDraft\] = useState<string>/);
-    // Clearing the field commits `hp: null` — distinct from acDraft's onChange, which
-    // never patches on an unparseable value and instead waits for onBlur to decide
-    // whether to revert. An empty HP field is a valid, real "unknown" state, not junk
-    // input to be discarded back to whatever hp used to be.
+    // Clearing the field commits `hp: null`. An empty HP field is a valid, real "unknown"
+    // state, not junk input to be discarded back to whatever hp used to be.
     expect(src).toMatch(/patch\(\{\s*hp:\s*null\s*\}\)/);
   });
 });

@@ -8,6 +8,9 @@ import {
   OPEN5E_DEFAULT_BASE_URL,
   OPEN5E_SECTION_TO_PATH,
   ALL_OPEN5E_SECTIONS,
+  OPEN5E_DOCUMENTS_PATH,
+  OPEN5E_UNKNOWN_LICENSE,
+  fetchOpen5eDocuments,
   fetchOpen5eSection,
   entryTypeForSection as open5eEntryType,
 } from '../src/modules/rules/open5e-importer';
@@ -210,13 +213,23 @@ const RULE_SOURCE_PROBES: RuleSourceProbe[] = [
     // EVERY section path is probed, not just the fetched one: the `/v2/monsters/` →
     // `/v2/creatures/` and `/v2/races/` → `/v2/species/` moves in the importer header are the
     // canonical drift here, and both showed up as a path that stopped returning JSON.
-    rawChecks: ALL_OPEN5E_SECTIONS.map((section) => ({
-      label: `section "${section}"`,
-      url: `${OPEN5E_DEFAULT_BASE_URL.replace(/\/$/, '')}/${OPEN5E_SECTION_TO_PATH[section]}/?limit=1`,
+    // `documents` is where the licences are (issue #2230), so it is probed like a section.
+    rawChecks: [...ALL_OPEN5E_SECTIONS.map((section) => OPEN5E_SECTION_TO_PATH[section]), OPEN5E_DOCUMENTS_PATH].map((listPath) => ({
+      label: `list "${listPath}"`,
+      url: `${OPEN5E_DEFAULT_BASE_URL.replace(/\/$/, '')}/${listPath}/?limit=1`,
       format: 'json' as const,
       container: 'results',
     })),
-    run: () => fetchOpen5eSection(OPEN5E_DEFAULT_BASE_URL, 'conditions', quietLogger),
+    run: async () => {
+      const documents = await fetchOpen5eDocuments(OPEN5E_DEFAULT_BASE_URL, quietLogger);
+      const result = await fetchOpen5eSection(OPEN5E_DEFAULT_BASE_URL, 'conditions', documents, quietLogger);
+      // The importer labels an unmatched book instead of leaving the license blank, so the
+      // generic "carries a license" check below cannot see a broken document lookup.
+      return {
+        ...result,
+        entries: result.entries.map((e) => ({ ...e, license: e.license === OPEN5E_UNKNOWN_LICENSE ? '' : e.license })),
+      };
+    },
   },
   {
     kind: 'live',
