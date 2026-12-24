@@ -406,11 +406,18 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
 
   it('a stored reply from while the NPC was revealed is masked once the DM hides it again', async () => {
     const path = `/encounters/${secondEncounterId}/combatants/${coDmCreatureId}`;
-    await must(rest('dm', 'patch', path, { controllerUserId: playerUserId, initiative: null }));
+    await must(rest('dm', 'patch', path, { controllerUserId: playerUserId }));
+    const end = { expectedCurrentCombatantId: coDmCreatureId, idempotencyKey: 'hidden-name-end-2' };
+    const endTurn = (): Array<Promise<Reply>> => [
+      rest('player', 'post', `/encounters/${secondEncounterId}/end-turn`, end),
+      mcp('player', 'end_turn', { encounterId: secondEncounterId, ...end }),
+    ];
+    expect(JSON.stringify(await must(endTurn()[0]))).toContain(REAL_NAME);
+    await must(rest('dm', 'patch', path, { initiative: null }));
     const roll = (): Promise<Reply> => rest('player', 'post', `${path}/roll-initiative`, { idempotencyKey: 'hidden-name-roll-4' });
     expect(await must(roll())).toMatchObject({ combatant: { name: REAL_NAME, npcId } });
     await must(rest('dm', 'patch', `/npcs/${npcId}`, { hidden: true }));
-    await expectMasked([roll()]);
+    await expectMasked([roll(), ...endTurn()]);
     await must(rest('dm', 'delete', path));
     await expectMasked([roll()]);
   });

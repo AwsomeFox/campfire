@@ -116,17 +116,18 @@ export type EncounterEventRedactionCombatant = {
 };
 
 // A letter or digit next to a name means it is part of another word. Scripts written without
-// spaces have no such boundary, so a name counts there wherever it stands.
-const WORD_CHAR = '(?![\\p{scx=Han}\\p{scx=Hira}\\p{scx=Kana}\\p{scx=Thai}\\p{scx=Laoo}\\p{scx=Khmr}\\p{scx=Mymr}])[\\p{L}\\p{M}\\p{N}]';
+// spaces have no such boundary, and Korean attaches particles to names, so a name counts there
+// wherever it stands.
+const WORD_CHAR = '(?![\\p{scx=Hang}\\p{scx=Han}\\p{scx=Hira}\\p{scx=Kana}\\p{scx=Thai}\\p{scx=Laoo}\\p{scx=Khmr}\\p{scx=Mymr}])[\\p{L}\\p{M}\\p{N}]';
 
-/** Matches any of the names as whole words, the longest first; null when there are none. */
+/** Matches any of the names as whole words ("Morwens" counts as "Morwen"), the longest first; null when there are none. */
 function wholeNames(names: Iterable<string>): RegExp | null {
   const parts = [...new Set(names)]
     .filter(Boolean)
     .sort((a, b) => b.length - a.length)
     .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const notInsideWord = `(?!(?<=${WORD_CHAR})(?=${WORD_CHAR}))`;
-  return parts.length === 0 ? null : new RegExp(`${notInsideWord}(?:${parts.join('|')})${notInsideWord}`, 'gu');
+  return parts.length === 0 ? null : new RegExp(`${notInsideWord}(?:${parts.join('|')})(?:${notInsideWord}|(?=s(?!${WORD_CHAR})))`, 'gu');
 }
 
 /**
@@ -140,7 +141,8 @@ function wholeNames(names: Iterable<string>): RegExp | null {
  * renamed the creature since, so every name the log recorded for it counts.
  *
  * A removed combatant, or a legacy row without ids, has nothing left to link it to an
- * NPC. It is masked when the log recorded it under a hidden NPC's name.
+ * NPC. It is masked when the log recorded it under a hidden NPC's name. Without an id the name
+ * must match exactly, because some lines record a member's account name as the actor.
  *
  * Combatant ids themselves stay on the event so clients can correlate with the
  * initiative roster (which already shows the masked token under the same id).
@@ -163,15 +165,17 @@ export function redactEncounterEventsForViewer(
     }
   }
   const liveIds = new Set(combatants.map((c) => c.id));
-  const npcNames = wholeNames(hiddenNpcs.values());
+  const npcNames = new Set(hiddenNpcs.values());
+  const npcNamePattern = wholeNames(npcNames);
   const recorded = events.flatMap((ev) => [
     { id: ev.actorId, name: ev.actor },
     { id: ev.targetId, name: ev.target },
   ]);
   for (const { id, name } of recorded) {
-    if (!name || (id != null && liveIds.has(id)) || !(npcNames && name.search(npcNames) >= 0)) continue;
-    if (id != null) hiddenCombatantIds.add(id);
-    else hiddenNames.add(name);
+    if (!name) continue;
+    if (id == null) {
+      if (npcNames.has(name)) hiddenNames.add(name);
+    } else if (!liveIds.has(id) && npcNamePattern && name.search(npcNamePattern) >= 0) hiddenCombatantIds.add(id);
   }
   for (const { id, name } of recorded) {
     if (id != null && name && hiddenCombatantIds.has(id)) hiddenNames.add(name);

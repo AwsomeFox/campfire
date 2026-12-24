@@ -1295,6 +1295,17 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
     expect(scrubbed('Vex took 3', 'Vex ')).toBe(`${X}took 3`);
     expect(scrubbed('影の呪い', '影')).toBe(`${X}の呪い`);
   });
+
+  it('scrubs a name with a Korean particle or a possessive s attached', () => {
+    const X = UNKNOWN_COMBATANT_LABEL;
+    expect(scrubbed('벡사라의 저주', '벡사라')).toBe(`${X}의 저주`);
+    expect(scrubbed('Morwens Fluch, Morwenstern', 'Morwen')).toBe(`${X}s Fluch, Morwenstern`);
+  });
+
+  it('keeps a member’s account name that only contains a hidden NPC’s name', () => {
+    const events = [ev({ id: 1, type: 'token_batch', actor: 'Mira-Max', detail: '2 token placements' })];
+    expect(redactEncounterEventsForViewer(events, [aria], new Map([[7, 'Max']]))[0].actor).toBe('Mira-Max');
+  });
 });
 
 describe('initialEncounterTurnState (issue #1459)', () => {

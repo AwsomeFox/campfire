@@ -8405,7 +8405,7 @@ export class EncountersService {
       };
       const prior = this.db.transaction((tx) => findExactPriorEncounterOp(tx, claim, Date.now()));
       if (prior && prior.responseRole === currentRole) {
-        if (prior.response) return prior.response as EncounterWithCombatants;
+        // Never the stored body: the DM may have hidden something since it was written.
         return this.getWithCombatantsOrThrow(encounterId, currentRole, user.id);
       }
     }
