@@ -37,7 +37,7 @@ const entry = (extra: Record<string, unknown> = {}) => ({
 
 function answerWith(shown: ReturnType<typeof entry>) {
   get.mockImplementation(async (url: string) => {
-    if (url.includes('/rules/entries/')) return shown;
+    if (url.includes('/homebrew/') || url.includes('/rules/entries/')) return shown;
     if (url.includes('/rules/search')) return { items: [shown] };
     return [];
   });
@@ -98,7 +98,7 @@ describe('the stats of an entry that is not a creature', () => {
       ownerType: 'party',
       name: 'Autotarget Rifle',
       ruleEntryId: 42,
-      compendiumState: 'linked_current',
+      compendiumState: 'linked',
       compendiumSnapshot: entry(),
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',

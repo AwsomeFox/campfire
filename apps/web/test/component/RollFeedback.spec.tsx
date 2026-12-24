@@ -35,7 +35,7 @@ function Fight({ onDamage }: { onDamage?: Parameters<typeof useRollApplyDamageBr
 function auth(tableAudio: TableAudioLevel): AuthState {
   return {
     me: Me.parse({
-      user: { id: 7, username: 'me', tableAudio },
+      user: { id: 7, username: 'me', tableAudio, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
       memberships: [],
       instance: { instanceId: 'test-instance', dataGeneration: 1 },
     }),

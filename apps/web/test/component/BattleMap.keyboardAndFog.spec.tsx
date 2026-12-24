@@ -3,7 +3,7 @@
  * token. These replaced checks that read BattleMap's source text (#2327). The map is 1000 by
  * 600 here with a 5 percent grid, so one step to the side is five percent.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Combatant, EncounterWithCombatants, type FogState } from '@campfire/schema';
@@ -108,7 +108,7 @@ describe('a token without a mouse', () => {
     expect(token.dataset.testid).toBe('map-token-501');
     expect(token.tabIndex).toBe(0);
     expect(token.getAttribute('aria-keyshortcuts')).toContain('ArrowUp');
-    fireEvent.focus(token);
+    act(() => token.focus());
     expect(scrolledIntoView).toContain('map-token-501');
   });
 
@@ -175,7 +175,8 @@ describe('an area template without a mouse', () => {
 
   test("somebody else's template is out of reach for a player", () => {
     showMap({ aoe }, { isDm: false, canDmWrite: false, canDeclareAoe: true });
-    expect(screen.getByTestId('map-aoe-fire').tabIndex).toBe(-1);
+    expect(screen.getByTestId('map-aoe-shape-fire')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /circle template/ })).toBeNull();
   });
 });
 
@@ -193,7 +194,7 @@ describe('the map tools without a mouse', () => {
     press(surface(), '2', 'Enter');
     expect(announce).toHaveBeenLastCalledWith(expect.stringMatching(/^Measurement started at map center/));
     press(surface(), 'ArrowRight', 'ArrowRight', 'Enter');
-    expect(announce).toHaveBeenLastCalledWith(expect.stringMatching(/10/));
+    expect(announce).toHaveBeenLastCalledWith(expect.stringMatching(/^2\.5 squares · \d+(\.\d+)? ft$/));
     expect(screen.queryByTestId('map-ruler-line')).toBeTruthy();
     press(surface(), 'Escape');
     expect(screen.queryByTestId('map-ruler-line')).toBeNull();

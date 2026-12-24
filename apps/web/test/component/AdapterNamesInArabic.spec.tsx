@@ -13,7 +13,12 @@ import i18n from '../../src/i18n';
 import arabic from '../../src/i18n/locales/ar/encounters.json';
 import { installBrowserStubs } from './support/browserStubs';
 
-const { get, post, announce } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), announce: vi.fn() }));
+const { get, post, announce, access } = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  announce: vi.fn(),
+  access: { isDm: true, canDmWrite: true, canPlayerWrite: true, canAnyMemberWrite: true, writable: true },
+}));
 vi.mock('../../src/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/lib/api')>();
   return { ...actual, api: { ...actual.api, get, post } };
@@ -27,7 +32,8 @@ vi.mock('../../src/app/CampaignContext', async (importOriginal) => ({
   useCampaign: () => ({ id: 1, name: 'Cinderhaven', ruleSystem: 'dnd5e' }),
 }));
 vi.mock('../../src/app/CampaignAccessContext', () => ({
-  useCampaignAccess: () => ({ isDm: true, canDmWrite: true, canPlayerWrite: true, canAnyMemberWrite: true }),
+  useCampaignAccess: () => access,
+  useCampaignAccessFor: () => access,
 }));
 
 import { BattleMap } from '../../src/features/encounters/map/BattleMap';
@@ -87,7 +93,10 @@ afterAll(async () => {
 beforeEach(() => {
   announce.mockClear();
   post.mockReset().mockResolvedValue({});
-  get.mockReset().mockImplementation(async (url: string) => (url.endsWith('/characters/7') ? hero() : []));
+  get.mockReset().mockImplementation(async (url: string) => {
+    if (url.endsWith('/derivatives')) throw new Error('no smaller images');
+    return url.endsWith('/characters/7') ? hero() : [];
+  });
 });
 afterEach(() => {
   cleanup();

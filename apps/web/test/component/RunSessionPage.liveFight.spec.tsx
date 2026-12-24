@@ -214,7 +214,7 @@ const paths = (mock: typeof http.get) => mock.mock.calls.map(([url]) => String(u
 const bodiesSent = (mock: typeof http.post, path: string) =>
   mock.mock.calls.filter(([url]) => url === `${API}${path}`).map(([, body]) => body as Record<string, unknown>);
 
-let queryClient: QueryClient;
+let queryClient: QueryClient | undefined;
 
 async function openFight(role: Role, options: { colorVisionAssist?: boolean; tableAudio?: TableAudioLevel; fight?: number } = {}) {
   const userId = role === 'dm' ? DM : PLAYER;
@@ -223,7 +223,14 @@ async function openFight(role: Role, options: { colorVisionAssist?: boolean; tab
   http.patch.mockImplementation(answer('patch', userId));
   const auth: AuthState = {
     me: Me.parse({
-      user: { id: userId, username: 'tester', colorVisionAssist: options.colorVisionAssist ?? false, tableAudio: options.tableAudio ?? 'off' },
+      user: {
+        id: userId,
+        username: 'tester',
+        colorVisionAssist: options.colorVisionAssist ?? false,
+        tableAudio: options.tableAudio ?? 'off',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
       memberships: [{ campaignId: 1, role, characterId: null }],
       instance: { instanceId: 'test-instance', dataGeneration: 1 },
     }),
@@ -294,7 +301,7 @@ function turnMovesTo(currentCombatantId: number | null, turnVersion: number, rou
 
 /** Every read is back, and the page has drawn what it said. */
 async function settled() {
-  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await waitFor(() => expect(queryClient!.isFetching()).toBe(0));
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 const currentRow = () => document.querySelector('[data-current-turn="true"]')?.getAttribute('data-testid');
@@ -321,7 +328,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  queryClient.clear();
+  queryClient?.clear();
   vi.clearAllMocks();
 });
 
