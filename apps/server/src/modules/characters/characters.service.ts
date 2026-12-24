@@ -17,6 +17,7 @@ import {
   ruleSystemAdapter,
   hpModelForAdapter,
   ddbImportSupported,
+  isCharacterSheetComplete,
   resolveCharacterCreateStatus,
   // Issue #415: adapter-owned roll catalog — the single authoritative source for check math.
   checkCatalogForAdapter,
@@ -65,6 +66,7 @@ import type {
   DdbImportResult,
   ResourcePatch,
   HomebrewMechanicsProfile,
+  RuleSystemAdapter,
   PageParams,
 } from '@campfire/schema';
 import { rollDice } from '../../common/dice';
@@ -1121,6 +1123,13 @@ export class CharactersService {
       }
     }
     const resources = toJsonText(input.resources ?? {});
+    // Issue #2323: a full sheet sent as a draft is a draft on purpose.
+    const draftHeld =
+      isDraft &&
+      isCharacterSheetComplete(
+        { className: '', stats: {}, ac: null, eac: null, kac: null, ...input, hpMax },
+        adapter,
+      );
 
     const [row] = await this.db
       .insert(characters)
@@ -1134,6 +1143,7 @@ export class CharactersService {
         xp: input.xp ?? 0,
         background: input.background ?? '',
         status,
+        draftHeld,
         stats: toJsonText(normalizeStats(input.stats ?? {})),
         ac: clampAc(input.ac ?? null),
         eac: clampAc(input.eac ?? null),
@@ -1183,6 +1193,32 @@ export class CharactersService {
   }
 
   /**
+   * Keep a draft's status in step with its sheet (issue #2323). The write that fills in the last
+   * thing a fight needs makes the draft active. Someone who chooses 'draft' for a character that
+   * was not one, or for a full sheet, keeps it a draft until the status is changed.
+   *
+   * Adds to `update` and returns whether the draft became active. `before` must be the row as it
+   * is right before the write, so two people filling in one sheet at once still finish it.
+   */
+  private settleDraft(
+    before: typeof characters.$inferSelect,
+    update: Partial<typeof characters.$inferInsert>,
+    chosen: Character['status'] | undefined,
+    adapter: RuleSystemAdapter,
+  ): boolean {
+    const after = { ...before, ...update };
+    const complete = isCharacterSheetComplete(toDomain(after), adapter);
+    if (chosen !== undefined) {
+      update.draftHeld = chosen === 'draft' && (before.status !== 'draft' || before.draftHeld || complete);
+      return false;
+    }
+    if (after.status !== 'draft' || after.deathState === 'dead' || before.draftHeld || !complete) return false;
+    if (isCharacterSheetComplete(toDomain(before), adapter)) return false; // was already a full draft
+    update.status = 'active';
+    return true;
+  }
+
+  /**
    * dm or the owning player may write; other players get 403. Only fields present in
    * `input` are written (a field-level patch, not a full-snapshot replace), and
    * dmSecret/ownerUserId narrow further to dm-only.
@@ -1223,8 +1259,9 @@ export class CharactersService {
     // Age, cap 10) must still be editable for unrelated fields (name/notes). The character can't
     // be pushed HIGHER past the cap, and levelUp's own cap check still applies. An Infinity cap
     // (Open Legend, OSR) never rejects.
+    const adapter = await this.adapterForCampaign(existing.campaignId);
     if (input.level !== undefined && input.level > existing.level) {
-      CharactersService.assertLevelWithinCap(input.level, (await this.adapterForCampaign(existing.campaignId)).maxLevel);
+      CharactersService.assertLevelWithinCap(input.level, adapter.maxLevel);
     }
 
     // Issue #1902 rework (round 9): `nextUpdatedAt`, not `nowIso()` — `updatedAt` is a
@@ -1263,7 +1300,9 @@ export class CharactersService {
     // verbatim, unlike every other HP-writing path in the app.
     if (input.hpCurrent !== undefined || input.hpMax !== undefined) {
       const finalHpMax = input.hpMax !== undefined ? input.hpMax : existing.hpMax;
-      const rawHpCurrent = input.hpCurrent !== undefined ? input.hpCurrent : existing.hpCurrent;
+      // A sheet that never had hit points starts at full (issue #2323): otherwise a character
+      // finished in the sheet editor would join its first fight already down.
+      const rawHpCurrent = input.hpCurrent ?? (existing.hpMax < 1 ? finalHpMax : existing.hpCurrent);
       update.hpCurrent = clampHpCurrent(rawHpCurrent, finalHpMax);
     }
     // Issue #1492: the death/temp-HP subsystem and bounded resources are valid CharacterUpdate
@@ -1309,16 +1348,6 @@ export class CharactersService {
     const succIncrease = input.deathSaveSuccesses !== undefined && clampDeathSaveCount(input.deathSaveSuccesses) > existing.deathSaveSuccesses;
     const failIncrease = input.deathSaveFailures !== undefined && clampDeathSaveCount(input.deathSaveFailures) > existing.deathSaveFailures;
     if (succIncrease || failIncrease) {
-      const [deathCampaign] = this.db
-        .select({ ruleSystem: campaigns.ruleSystem, customMechanicsProfile: campaigns.customMechanicsProfile })
-        .from(campaigns)
-        .where(eq(campaigns.id, existing.campaignId))
-        .limit(1)
-        .all();
-      const adapter = ruleSystemAdapter(
-        deathCampaign?.ruleSystem,
-        fromJsonText<HomebrewMechanicsProfile | null>(deathCampaign?.customMechanicsProfile, null),
-      );
       if (!hpModelForAdapter(adapter).deathSaves) {
         throw new BadRequestException(`Death saves are not supported for the ${adapter.id} ruleset`);
       }
@@ -1418,9 +1447,10 @@ export class CharactersService {
     // `encounters.service.ts`'s post-transaction turnIndex reconciliation write, which had
     // been stamping a bare `nowIso()` and could tie or roll the encounter's own token
     // backward relative to a write its own transaction had already committed.
-    const freshUpdatedAt = this.db.select({ updatedAt: characters.updatedAt }).from(characters).where(eq(characters.id, id)).get()?.updatedAt ?? existing.updatedAt;
-    this.revisions.assertNotStale({ updatedAt: freshUpdatedAt }, opts?.expectedUpdatedAt);
-    update.updatedAt = nextUpdatedAt(freshUpdatedAt);
+    const fresh = this.db.select().from(characters).where(eq(characters.id, id)).get() ?? existing;
+    this.revisions.assertNotStale(fresh, opts?.expectedUpdatedAt);
+    update.updatedAt = nextUpdatedAt(fresh.updatedAt);
+    const becameActive = this.settleDraft(fresh, update, input.status, adapter);
 
     const [row] = await this.db.update(characters).set(update).where(eq(characters.id, id)).returning();
 
@@ -1474,6 +1504,7 @@ export class CharactersService {
       entityType: 'character',
       entityId: id,
       campaignId: existing.campaignId,
+      ...(becameActive ? { detail: 'draft finished, now active' } : {}),
     });
     this.emitCharacterUpdated(existing.campaignId, id, user.id);
     return redactSecret(toDomain(row), role);
@@ -1867,8 +1898,8 @@ export class CharactersService {
     const existing = await this.getRowOrThrow(id);
     this.assertCanWrite(existing, user, role);
     await this.assertProgressionAllowed(existing.campaignId, role);
-    const adapterMaxLevel = (await this.adapterForCampaign(existing.campaignId)).maxLevel;
-    const maxLevel = Math.min(adapterMaxLevel, MAX_LEVEL);
+    const adapter = await this.adapterForCampaign(existing.campaignId);
+    const maxLevel = Math.min(adapter.maxLevel, MAX_LEVEL);
     if (existing.level >= maxLevel) {
       // Name the effective ceiling in the message (e.g. "level 20" for 5e, "level 10" for
       // 13th Age, "level 99" for an uncapped system bumping the shared schema bound).
@@ -1887,8 +1918,9 @@ export class CharactersService {
     // `assertProgressionAllowed`/`adapterForCampaign` calls above — see `update()`'s matching
     // fix and its doc comment for why a stale root here can publish a token colliding with a
     // concurrent writer's. Re-read right before the write.
-    const freshUpdatedAt = this.db.select({ updatedAt: characters.updatedAt }).from(characters).where(eq(characters.id, id)).get()?.updatedAt ?? existing.updatedAt;
-    update.updatedAt = nextUpdatedAt(freshUpdatedAt);
+    const fresh = this.db.select().from(characters).where(eq(characters.id, id)).get() ?? existing;
+    update.updatedAt = nextUpdatedAt(fresh.updatedAt);
+    const becameActive = this.settleDraft(fresh, update, undefined, adapter);
 
     const [row] = await this.db.update(characters).set(update).where(eq(characters.id, id)).returning();
 
@@ -1904,7 +1936,11 @@ export class CharactersService {
       entityType: 'character',
       entityId: id,
       campaignId: existing.campaignId,
-      detail: JSON.stringify({ level: row.level, ...(input.hpMax !== undefined ? { hpMax: input.hpMax } : {}) }),
+      detail: JSON.stringify({
+        level: row.level,
+        ...(input.hpMax !== undefined ? { hpMax: input.hpMax } : {}),
+        ...(becameActive ? { status: 'active' } : {}),
+      }),
     });
     this.emitCharacterUpdated(existing.campaignId, id, user.id);
     return redactSecret(toDomain(row), role);

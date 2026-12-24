@@ -86,7 +86,7 @@ export class SampleEncounterService {
     for (const preset of SAMPLE_PARTY) {
       const template = findStarterTemplate(Dnd5eAdapter, preset.templateId);
       if (!template) continue; // Defensive only — every id above is a literal from character-creation.ts.
-      const draft = characterCreateFromTemplate(template, { name: preset.displayName, level: 1, status: 'active' });
+      const draft = characterCreateFromTemplate(template, { name: preset.displayName, level: 1 });
       // Validate through the same schema the REST/MCP boundary enforces (issue #1932 review:
       // characterCreateFromTemplate's return type is looser than CharacterCreate — e.g.
       // saveProficiencies: string[] vs the AbilityKey union — since its usual callers hand the

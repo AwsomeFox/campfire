@@ -33,6 +33,19 @@
       "entriesOmitted_one": "{{count}} additional entry didn't fit and was not imported — add it on the sheet.",
       "entriesOmitted_other": "{{count}} additional entries didn't fit and were not imported — add them on the sheet.",
       "done": "Done"
+    },
+    "statusHelp": "Only active characters join new fights. A draft becomes active by itself when its sheet is filled in, unless you choose Draft here.",
+    "draft": {
+      "title": "Draft character",
+      "incomplete": "Drafts are left out of new fights. Fill in this list and the character becomes active by itself. If you chose Draft yourself, change the status when you are ready.",
+      "complete": "This sheet has everything a fight needs, but the character is still a draft and is left out of new fights.",
+      "checklist": "What a fight needs",
+      "makeActive": "Make active",
+      "saving": "Saving…"
+    },
+    "create": {
+      "intro": "Pick a {{system}} starter template or start with a blank sheet. A template is ready to play. A blank sheet is a draft and joins new fights once you fill it in.",
+      "blankHelp": "This creates a draft without ability scores, armor class or hit points. Fill them in on the sheet and the character becomes active by itself."
     }
   }
 }

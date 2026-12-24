@@ -90,10 +90,9 @@ describe('character-creation (issue #719)', () => {
   });
 
   describe('characterCreateFromTemplate', () => {
-    it('builds a draft sheet with derived combat numbers', () => {
+    it('builds a sheet with derived combat numbers', () => {
       const template = findStarterTemplate(Dnd5eAdapter, '5e-fighter')!;
       const payload = characterCreateFromTemplate(template, { name: 'Bryn', level: 3 });
-      expect(payload.status).toBe('draft');
       expect(payload.hpMax).toBeGreaterThan(0);
       expect(payload.ac).toBe(18);
       expect(payload.actions.length).toBeGreaterThan(0);
@@ -102,8 +101,8 @@ describe('character-creation (issue #719)', () => {
 
   describe('blankCharacterCreate', () => {
     it('creates an intentionally incomplete draft', () => {
-      const payload = blankCharacterCreate({ name: 'Sketch', level: 1 });
-      expect(payload.status).toBe('draft');
+      const payload = blankCharacterCreate({ name: 'Sketch', className: 'Fighter', level: 1 });
+      expect(resolveCharacterCreateStatus(payload, Dnd5eAdapter)).toBe('draft');
       expect(payload.hpMax).toBe(0);
       expect(payload.ac).toBeNull();
       expect(Object.keys(payload.stats)).toHaveLength(0);
@@ -136,10 +135,21 @@ describe('character-creation (issue #719)', () => {
       expect(characterCompletionChecklist(sheet as never, OpenLegendAdapter).some((i) => i.id === 'class')).toBe(false);
     });
 
-    it('marks template sheets complete when all essentials are set', () => {
+    it('every starter template of every ruleset is ready for a fight (issue #2323)', () => {
+      for (const adapter of listRuleSystemAdapters()) {
+        for (const template of starterTemplatesForAdapter(adapter)) {
+          const sheet = characterCreateFromTemplate(template, { name: 'Bryn', level: 1 });
+          expect([template.id, isCharacterSheetComplete(sheet, adapter)]).toEqual([template.id, true]);
+          expect(resolveCharacterCreateStatus(sheet, adapter)).toBe('active');
+        }
+      }
+    });
+
+    it('needs no action to be ready for a fight', () => {
       const template = findStarterTemplate(Dnd5eAdapter, '5e-fighter')!;
-      const sheet = characterCreateFromTemplate(template, { name: 'Bryn', level: 1 });
+      const sheet = { ...characterCreateFromTemplate(template, { name: 'Bryn', level: 1 }), actions: [] };
       expect(isCharacterSheetComplete(sheet, Dnd5eAdapter)).toBe(true);
+      expect(isCharacterSheetComplete({ ...sheet, ac: null }, Dnd5eAdapter)).toBe(false);
     });
   });
 

@@ -102,23 +102,6 @@ export default function EncounterListPage() {
         name: defaultName,
         hidden: true,
       });
-      const characters = await api
-        .get<Array<{ id: number; name: string; hpMax: number }>>(`${API}/campaigns/${id}/characters`)
-        .catch(() => []);
-      if (characters.length > 0) {
-        await Promise.all(
-          characters.map((c) =>
-            api
-              .post(`${API}/encounters/${created.id}/combatants`, {
-                kind: 'character',
-                characterId: c.id,
-                name: c.name,
-                hpMax: c.hpMax,
-              })
-              .catch(() => null),
-          ),
-        );
-      }
       navigate(`/c/${id}/encounters/${created.id}`);
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.create' }));

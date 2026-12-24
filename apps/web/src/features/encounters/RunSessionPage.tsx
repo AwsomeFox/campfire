@@ -75,6 +75,8 @@ import { CheckRequestPanel, GroupCheckBoard } from './CheckRequests';
 import { EncounterQuickWhisperPanel } from './EncounterQuickWhisperPanel';
 import { ActionUsePanel, legalTargets } from './ActionUseFlow';
 import { StartHiddenQuestion, type StartHiddenAnswer } from './StartHiddenQuestion';
+import { LeftOutCharacters } from './LeftOutCharacters';
+import { addCharactersToFight, charactersLeftOut } from './charactersInFight';
 import { revealCockpitPanel } from './vtt/revealCockpitPanel';
 import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
@@ -4574,6 +4576,7 @@ export default function RunSessionPage() {
   const deleteCopy = deleteConfirmCopy(encounter.status);
   // Only a DM can load a hidden encounter at all; the server answers everyone else with a 404.
   const runningHidden = encounterRunning && encounter.hidden;
+  const leftOutCharacters = canDmWrite ? charactersLeftOut(characters, encounter) : [];
 
   const encounterBanners = (
     <>
@@ -4638,6 +4641,16 @@ export default function RunSessionPage() {
             : t('encounters.reconcile.done')}
         </div>
       )}
+      <LeftOutCharacters
+        key={eid}
+        characters={leftOutCharacters}
+        disabled={headerBusy || riskyBlocked}
+        onAdd={() =>
+          addCharactersToFight(eid, leftOutCharacters)
+            .catch(reportError)
+            .then(() => invalidateEncounter(queryClient, eid))
+        }
+      />
       <EncounterSyncBanner
         encounterSyncBanner={encounterSyncBanner}
         encounterSyncLastSyncTitle={encounterSyncLastSyncTitle}

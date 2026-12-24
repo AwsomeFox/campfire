@@ -1,0 +1,121 @@
+import request from 'supertest';
+import { and, desc, eq } from 'drizzle-orm';
+import type { Character } from '@campfire/schema';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
+import { DB, type DrizzleDb } from '../src/db/db.module';
+import { auditLog } from '../src/db/schema';
+
+type Agent = ReturnType<typeof request.agent>;
+type Send = (id: number | undefined, fields: object) => Promise<Character>;
+
+const stats = { STR: 16, DEX: 14, CON: 14, INT: 10, WIS: 12, CHA: 8 };
+const essentials = { className: 'Fighter', stats, ac: 16, hpMax: 12 };
+
+/** Issue #2323 — a draft with everything a fight needs becomes active, over REST and over MCP. */
+describe('finished characters join fights (issue #2323)', () => {
+  let ctx: TestAppContext;
+  let dm: Agent;
+  let player: Agent;
+  let playerId: number;
+  let playerClient: Client;
+  let campaignId: number;
+
+  beforeAll(async () => {
+    ctx = await createTestAppNoDevAuth();
+    await ctx.app.listen(0);
+    const baseUrl = `http://127.0.0.1:${(ctx.app.getHttpServer().address() as { port: number }).port}`;
+    dm = request.agent(baseUrl);
+    await dm.post('/api/v1/auth/setup').send({ username: 'dm2323', password: 'password123' });
+    playerId = (await dm.post('/api/v1/users').send({ username: 'player2323', password: 'password123', serverRole: 'user' })).body.id;
+    player = request.agent(baseUrl);
+    await player.post('/api/v1/auth/login').send({ username: 'player2323', password: 'password123' });
+    campaignId = (await dm.post('/api/v1/campaigns').send({ name: 'Drafts' })).body.id;
+    await dm.post(`/api/v1/campaigns/${campaignId}/members`).send({ userId: playerId, role: 'player' });
+    const token = (await player.post('/api/v1/tokens').send({ name: 'ai', scope: 'player', writeScope: 'direct' })).body.token as string;
+    playerClient = new Client({ name: 'campfire-2323', version: '0.0.1' });
+    await playerClient.connect(
+      new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }),
+    );
+  });
+  afterAll(async () => {
+    await playerClient.close();
+    await closeTestApp(ctx);
+  });
+
+  const rest: Send = async (id, fields) => {
+    const res = id
+      ? await player.patch(`/api/v1/characters/${id}`).send(fields)
+      : await player.post(`/api/v1/campaigns/${campaignId}/characters`).send(fields);
+    expect([200, 201]).toContain(res.status);
+    return res.body;
+  };
+  const mcp: Send = async (id, fields) => {
+    const res = await playerClient.callTool({ name: 'upsert_character', arguments: { campaignId, ...(id ? { characterId: id } : {}), ...fields } });
+    expect(res.isError).toBeFalsy();
+    return JSON.parse((res.content as Array<{ text: string }>)[0].text);
+  };
+  const lastAudit = (characterId: number) =>
+    ctx.app
+      .get<DrizzleDb>(DB)
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityType, 'character'), eq(auditLog.entityId, characterId)))
+      .orderBy(desc(auditLog.id))
+      .get()!;
+
+  describe.each([
+    ['REST', rest],
+    ['MCP', mcp],
+  ])('over %s', (_name, send) => {
+    it('makes a draft active with the write that fills in the last missing part', async () => {
+      const { id, status } = await send(undefined, { name: 'Aria' });
+      expect(status).toBe('draft');
+      const { hpMax, ...rest } = essentials;
+      expect(await send(id, rest)).toMatchObject({ status: 'draft' });
+      expect(lastAudit(id).detail).toBe('');
+      // It starts at full hit points, not at the blank sheet's 0.
+      expect(await send(id, { hpMax })).toMatchObject({ status: 'active', hpMax: 12, hpCurrent: 12 });
+      expect(lastAudit(id)).toMatchObject({ action: 'character.update', detail: 'draft finished, now active' });
+      expect(lastAudit(id).actor).toContain(String(playerId));
+
+      const fight = await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Fight' });
+      expect(fight.body.combatants.map((c: { characterId: number }) => c.characterId)).toContain(id);
+    });
+
+    it('keeps a character someone set to draft, even when the sheet is emptied and filled again', async () => {
+      const { id } = await send(undefined, { name: 'Bryn' });
+      expect(await send(id, essentials)).toMatchObject({ status: 'active' });
+      expect(await send(id, { status: 'draft' })).toMatchObject({ status: 'draft' });
+      expect(await send(id, { background: 'Sailor' })).toMatchObject({ status: 'draft' });
+      expect(await send(id, { ac: null })).toMatchObject({ status: 'draft' });
+      expect(await send(id, { ac: 16 })).toMatchObject({ status: 'draft' });
+      expect(await send(id, { status: 'active' })).toMatchObject({ status: 'active' });
+    });
+
+    it('leaves a full draft alone when it is edited', async () => {
+      const { id, status } = await send(undefined, { name: 'Cato', status: 'draft', ...essentials });
+      expect(status).toBe('draft');
+      expect(await send(id, { background: 'Sage' })).toMatchObject({ status: 'draft' });
+    });
+  });
+
+  it('counts a level-up that sets the missing hit points', async () => {
+    const { hpMax, ...rest } = essentials;
+    const { id } = await mcp(undefined, { name: 'Dara' });
+    await mcp(id, rest);
+    const res = await player.post(`/api/v1/characters/${id}/level-up`).send({ hpMax });
+    expect(res.body).toMatchObject({ status: 'active', hpCurrent: 12 });
+    expect(JSON.parse(lastAudit(id).detail)).toMatchObject({ status: 'active' });
+  });
+
+  it('lets the DM add a draft without hit points to a fight', async () => {
+    const { id } = await rest(undefined, { name: 'Eda' });
+    const fight = await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Fight' });
+    const added = await dm.post(`/api/v1/encounters/${fight.body.id}/combatants`).send({ kind: 'character', characterId: id });
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ name: 'Eda', characterId: id });
+    expect((await dm.get(`/api/v1/characters/${id}`)).body.status).toBe('draft');
+  });
+});

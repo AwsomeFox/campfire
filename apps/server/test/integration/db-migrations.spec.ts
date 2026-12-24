@@ -3239,4 +3239,28 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       third.sqlite.close();
     }
   });
+
+  it('0193 adds draft_held and leaves every draft a draft (#2323)', () => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    first.sqlite.exec('ALTER TABLE characters DROP COLUMN draft_held');
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0193_characters_draft_held_2323');
+    const ts = '2026-01-01T00:00:00.000Z';
+    const campaign = first.sqlite.prepare('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)').run('C', ts, ts);
+    first.sqlite
+      .prepare("INSERT INTO characters (campaign_id, name, class_name, status, stats, ac, hp_max, created_at, updated_at) VALUES (?, 'Full draft', 'Fighter', 'draft', ?, 15, 12, ?, ?)")
+      .run(campaign.lastInsertRowid, JSON.stringify({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 }), ts, ts);
+    first.sqlite.close();
+
+    const upgraded = openDatabase(dataDir);
+    try {
+      expect(upgraded.sqlite.prepare('SELECT status, draft_held, updated_at FROM characters').get()).toEqual({
+        status: 'draft',
+        draft_held: 0,
+        updated_at: ts,
+      });
+    } finally {
+      upgraded.sqlite.close();
+    }
+  });
 });

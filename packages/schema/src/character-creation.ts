@@ -72,7 +72,13 @@ export interface CharacterChecklistItem {
   label: string;
   description: string;
   done: boolean;
+  /** Nice to have; a character without it can still join a fight. */
+  optional?: boolean;
 }
+
+/** The parts of a sheet that decide whether a character can join a fight. */
+type SheetEssentials = Pick<Character, 'stats' | 'ac' | 'eac' | 'kac' | 'hpMax' | 'className' | 'name'> &
+  Partial<Pick<Character, 'actions'>>;
 
 /** Ability keys the sheet expects for a given adapter family. */
 export function abilityKeysForAdapter(adapter: RuleSystemAdapter): readonly string[] {
@@ -113,16 +119,12 @@ function hasAbilityScores(
   });
 }
 
-/** Whether a sheet has the combat essentials needed to join encounters as an active PC. */
-export function isCharacterSheetComplete(
-  character: Pick<Character, 'stats' | 'ac' | 'eac' | 'kac' | 'hpMax' | 'className' | 'name'>,
-  adapter: RuleSystemAdapter,
-): boolean {
-  if (!character.name?.trim()) return false;
-  if (classRequiredForAdapter(adapter) && !character.className?.trim()) return false;
-  if (character.hpMax < 1) return false;
-  if (!hasDefense(character, adapter)) return false;
-  return hasAbilityScores(character, adapter);
+/**
+ * Whether a sheet has what a fight needs. The server makes a draft active by this rule and the
+ * sheet shows the same checklist to the player (issue #2323).
+ */
+export function isCharacterSheetComplete(character: SheetEssentials, adapter: RuleSystemAdapter): boolean {
+  return characterCompletionChecklist(character, adapter).every((item) => item.done || item.optional);
 }
 
 function checklistDefenseLabel(adapter: RuleSystemAdapter): string {
@@ -136,12 +138,10 @@ function checklistDefenseLabel(adapter: RuleSystemAdapter): string {
 
 /** Completion checklist for draft characters — plain-language, ruleset-aware. */
 export function characterCompletionChecklist(
-  character: Character,
+  character: SheetEssentials,
   adapter: RuleSystemAdapter,
 ): CharacterChecklistItem[] {
   const defenseLabel = checklistDefenseLabel(adapter);
-  const classField = classFieldForAdapter(adapter);
-
   const items: CharacterChecklistItem[] = [
     {
       id: 'name',
@@ -172,12 +172,13 @@ export function characterCompletionChecklist(
       label: 'At least one action',
       description: 'Attacks, spells, or features you can use in play (optional but recommended).',
       done: (character.actions?.length ?? 0) > 0,
+      optional: true,
     },
   ];
-  if (classField.visible && classField.required) {
+  if (classRequiredForAdapter(adapter)) {
     items.splice(1, 0, {
       id: 'class',
-      label: classField.label,
+      label: classFieldForAdapter(adapter).label,
       description: 'What kind of character are they — fighter, wizard, operative, etc.?',
       done: Boolean(character.className?.trim()),
     });
@@ -605,16 +606,15 @@ export function findStarterTemplate(
   return starterTemplatesForAdapter(adapter, level).find((t) => t.id === templateId);
 }
 
-/** Build a CharacterCreate-shaped payload from a starter template. */
+/** Build a CharacterCreate-shaped payload from a starter template. The server decides the status. */
 export function characterCreateFromTemplate(
   template: CharacterStarterTemplate,
-  opts: { name: string; species?: string; level: number; status?: Character['status'] },
+  opts: { name: string; species?: string; level: number },
 ): {
   name: string;
   species: string;
   className: string;
   level: number;
-  status: Character['status'];
   stats: Record<string, number>;
   ac: number | null;
   eac: number | null;
@@ -635,7 +635,6 @@ export function characterCreateFromTemplate(
     species: opts.species?.trim() ?? '',
     className: template.className,
     level: opts.level,
-    status: opts.status ?? 'draft',
     stats: { ...template.stats },
     ac: template.ac,
     eac: template.eac ?? null,
@@ -649,7 +648,7 @@ export function characterCreateFromTemplate(
   };
 }
 
-/** Blank-sheet create payload — intentionally incomplete, always a draft. */
+/** Blank-sheet create payload — intentionally incomplete, so the server makes it a draft. */
 export function blankCharacterCreate(opts: {
   name: string;
   species?: string;
@@ -660,7 +659,6 @@ export function blankCharacterCreate(opts: {
   species: string;
   className: string;
   level: number;
-  status: 'draft';
   stats: Record<string, number>;
   ac: null;
   hpMax: number;
@@ -671,7 +669,6 @@ export function blankCharacterCreate(opts: {
     species: opts.species?.trim() ?? '',
     className: opts.className?.trim() ?? '',
     level: opts.level,
-    status: 'draft',
     stats: {},
     ac: null,
     hpMax: 0,

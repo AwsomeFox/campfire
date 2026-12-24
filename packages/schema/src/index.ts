@@ -740,8 +740,9 @@ export const Character = z.object({
   // Lifecycle state (issue #115, #719). `active` is the only status auto-added as a combatant
   // on encounter create; draft/dead/retired/inactive PCs are kept but skipped. Editable by
   // the owning player or DM through the normal update path (and upsert_character over MCP).
+  // A draft becomes active by itself when the sheet has what a fight needs (issue #2323).
   status: CharacterStatus.default('active').describe(
-    "Lifecycle status: 'active' (default; auto-added to new encounters), 'draft' (incomplete sheet), 'dead', 'retired', or 'inactive'. Non-active PCs stay on the roster but are skipped by encounter auto-add.",
+    "Lifecycle status: 'active' (default; auto-added to new encounters), 'draft' (incomplete sheet), 'dead', 'retired', or 'inactive'. Non-active PCs stay on the roster but are skipped by encounter auto-add. A draft becomes active by itself once name, class, ability scores, armor class and maximum HP are filled in; leave status out to allow that. Setting 'draft' on purpose keeps it a draft until status is changed.",
   ),
   stats: z.record(z.string(), z.number().int()).default({}), // e.g. { STR: 8, DEX: 14 }
   ac: z.number().int().nullable().default(null),

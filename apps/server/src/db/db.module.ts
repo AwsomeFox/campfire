@@ -618,6 +618,17 @@ function migrateCharactersTableForDefenses2156(sqlite: Database.Database): void 
 }
 
 /**
+ * Migration for issue #2323: `characters.draft_held`. Only adds the column; no character
+ * changes status because of the update.
+ */
+function migrateCharactersTableForDraftHeld2323(sqlite: Database.Database): void {
+  const columns = sqlite.prepare('PRAGMA table_info(characters)').all() as Array<{ name: string }>;
+  if (columns.length === 0) return; // fresh DB — BOOTSTRAP_SQL below creates it correctly.
+  if (columns.some((c) => c.name === 'draft_held')) return;
+  sqlite.exec('ALTER TABLE characters ADD COLUMN draft_held INTEGER NOT NULL DEFAULT 0');
+}
+
+/**
  * Migration for issue #1308: `encounters.map_objects` didn't exist on pre-#1308 DBs. Plain
  * nullable ADD COLUMN — same shape as `aoe` (`gridType`'s sibling column, added the same
  * way for the same table) — no table rebuild needed. NULL reads back as `[]` (see
@@ -5871,6 +5882,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0190_characters_defenses_2156', run: migrateCharactersTableForDefenses2156 },
   { name: '0191_clear_defaulted_statblock_ac_2228', run: migrateClearDefaultedStatblockAc2228 },
   { name: '0192_ai_driver_last_turn_actions_2232', run: migrateAiDriverLastTurnActions2232 },
+  { name: '0193_characters_draft_held_2323', run: migrateCharactersTableForDraftHeld2323 },
 ];
 
 /**

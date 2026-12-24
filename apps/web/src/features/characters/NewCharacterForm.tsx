@@ -128,7 +128,6 @@ export function NewCharacterForm({
                 name,
                 species,
                 level: levelNum,
-                status: 'draft',
               })
             : blankCharacterCreate({ name, species, className, level: levelNum });
 
@@ -151,9 +150,7 @@ export function NewCharacterForm({
       <div className="space-y-1">
         <h2 className="font-bold text-white text-sm">New character</h2>
         <p className="text-xs text-slate-400">
-          Pick a {adapter.label} starter template or start a blank sheet. New characters begin as{' '}
-          <strong className="text-slate-300">Drafts</strong> until you finish the checklist and mark them Active — drafts are not
-          auto-added to encounters.
+          {t('characters.create.intro', { system: adapter.label })}
         </p>
       </div>
       {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
@@ -329,8 +326,7 @@ export function NewCharacterForm({
 
         {path === 'blank' && (
           <p className="text-xs text-secondary rounded-md border border-dashed border-slate-700/50 p-2">
-            This creates a <strong className="text-slate-400">draft</strong> with no ability scores, AC, or HP. Open the sheet to
-            complete the checklist, then set status to Active when ready for encounters.
+            {t('characters.create.blankHelp')}
           </p>
         )}
 
