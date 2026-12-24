@@ -749,7 +749,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
              VALUES (1, 'paused', 'human_control', '2026-01-01T00:00:00.000Z')`,
           )
           .run();
-        // All FOUR additive migrations on this table are un-recorded, not just the one under
+        // All the additive migrations on this table are un-recorded, not just the one under
         // test: the legacy CREATE above predates every one of them, and the fresh-vs-upgraded
         // column comparison below only holds if all of them re-run against the legacy shape.
         // Un-recording only one leaves a sibling's column missing and fails the comparison for a
@@ -758,6 +758,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -1350,7 +1351,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
              VALUES (1, 'paused', 'human_control', '2026-01-01T00:00:00.000Z')`,
           )
           .run();
-        // All FOUR additive migrations on this table are un-recorded, not just the one under
+        // All the additive migrations on this table are un-recorded, not just the one under
         // test: the legacy CREATE above predates every one of them, and the fresh-vs-upgraded
         // column comparison below only holds if all of them re-run against the legacy shape.
         // Un-recording only one leaves a sibling's column missing and fails the comparison for a
@@ -1359,6 +1360,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -1436,7 +1438,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
              VALUES (1, 'paused', 'human_control', '2026-01-01T00:00:00.000Z')`,
           )
           .run();
-        // All FOUR additive migrations on this table are un-recorded, not just the one under
+        // All the additive migrations on this table are un-recorded, not just the one under
         // test: the legacy CREATE above predates every one of them, and the fresh-vs-upgraded
         // column comparison below only holds if all of them re-run against the legacy shape.
         // Un-recording only one leaves a sibling's column missing and fails the comparison for a
@@ -1445,6 +1447,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -2693,6 +2696,28 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
     }
   });
 
+  it('0192 adds last_turn_actions to an existing control-state row and leaves it unknown (#2232)', () => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    first.sqlite.exec('ALTER TABLE ai_driver_control_state DROP COLUMN last_turn_actions');
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0192_ai_driver_last_turn_actions_2232');
+    first.sqlite.pragma('foreign_keys = OFF');
+    first.sqlite
+      .prepare(`INSERT INTO ai_driver_control_state (campaign_id, last_input, updated_at) VALUES (1, 'I open the chest.', '2026-01-01T00:00:00.000Z')`)
+      .run();
+    first.sqlite.close();
+
+    const upgraded = openDatabase(dataDir);
+    try {
+      expect(upgraded.sqlite.prepare('SELECT last_input, last_turn_actions FROM ai_driver_control_state').get()).toEqual({
+        last_input: 'I open the chest.',
+        last_turn_actions: null,
+      });
+    } finally {
+      upgraded.sqlite.close();
+    }
+  });
+
   it('ensureSoftDeleteColumns backfills missing deleted_at columns on boot even if __migrations recorded all migrations', () => {
     dataDir = makeTempDataDir();
     const { sqlite } = openDatabase(dataDir);
@@ -3123,6 +3148,95 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       expect(columnNames(second.sqlite, 'dice_rolls')).toContain('kind');
     } finally {
       second.sqlite.close();
+    }
+  });
+
+  it('0191 clears a possibly defaulted armor class of 10 only where a compendium value could be hidden (#2228)', () => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    const ts = new Date().toISOString();
+    const run = (sql: string, ...args: unknown[]) => Number(first.sqlite.prepare(sql).run(...args).lastInsertRowid);
+    const campaign = run('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)', 'AC', ts, ts);
+    const encounter = run('INSERT INTO encounters (campaign_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', campaign, 'Fight', ts, ts);
+    const pack = run('INSERT INTO rule_packs (slug, name, installed_at) VALUES (?, ?, ?)', 'ac', 'AC', ts);
+    const entry = run(
+      "INSERT INTO rule_entries (pack_id, slug, name, type, data_json, created_at, updated_at) VALUES (?, 'mimic', 'Mimic', 'monster', '{}', ?, ?)",
+      pack, ts, ts,
+    );
+    const combatant = (link: number | null, statblock: string | null) =>
+      run("INSERT INTO combatants (encounter_id, kind, name, rule_entry_id, statblock_json) VALUES (?, 'monster', 'C', ?, ?)", encounter, link, statblock);
+    const ten = JSON.stringify({ ac: 10, notes: 'keep me' });
+    const cleared = combatant(entry, ten);
+    const kept = [combatant(null, ten), combatant(entry, JSON.stringify({ ac: 5 })), combatant(entry, 'not json'), combatant(entry, null)];
+    const library = (link: number | null) =>
+      run('INSERT INTO campaign_library_monsters (campaign_id, name, statblock_json, source_rule_entry_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', campaign, 'L', ten, link, ts, ts);
+    const copied = library(entry);
+    const handMade = library(null);
+    const read = (db: typeof first, table: string, id: number) =>
+      (db.sqlite.prepare(`SELECT statblock_json AS s FROM ${table} WHERE id = ?`).get(id) as { s: string | null }).s;
+    // Copies placed from the library carry no link, only the library monster's name and statblock.
+    const placed = (name: string, statblock: string, inEncounter = encounter) =>
+      run("INSERT INTO combatants (encounter_id, kind, name, statblock_json) VALUES (?, 'monster', ?, ?)", inEncounter, name, statblock);
+    const placedCopy = placed('L 2', ten);
+    // Re-saved on placement, which added a field the older library text did not have.
+    const placedOldCopy = placed('L', JSON.stringify({ ac: 10, hp: null, notes: 'keep me' }));
+    run(
+      "INSERT INTO campaign_library_monsters (campaign_id, name, statblock_json, source_rule_entry_id, created_at, updated_at) VALUES (?, 'L', 'not json', ?, ?, ?)",
+      campaign, entry, ts, ts,
+    );
+    const otherCampaign = run('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)', 'Other', ts, ts);
+    const otherEncounter = run('INSERT INTO encounters (campaign_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', otherCampaign, 'Fight', ts, ts);
+    kept.push(
+      placed('Renamed', ten),
+      placed('L', JSON.stringify({ ac: 10, notes: 'changed' })),
+      placed('L', JSON.stringify({ ac: 10, hp: 7, notes: 'keep me' })),
+      placed('L', ten, otherEncounter),
+    );
+    const template = (type: string, snapshot: string) =>
+      run(
+        'INSERT INTO campaign_library_templates (campaign_id, entity_type, name, snapshot_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        campaign, type, 'T', snapshot, ts, ts,
+      );
+    const snapshotOf = (link: number | null, statblock = ten) =>
+      JSON.stringify({ name: 'L', statblock_json: statblock, source_rule_entry_id: link });
+    const readTemplate = (db: typeof first, id: number) =>
+      (db.sqlite.prepare('SELECT snapshot_json AS s FROM campaign_library_templates WHERE id = ?').get(id) as { s: string }).s;
+    const staleTemplate = template('campaign_library_monster', snapshotOf(entry));
+    const keptTemplates = [
+      template('campaign_library_monster', snapshotOf(null)),
+      template('campaign_library_monster', snapshotOf(entry, JSON.stringify({ ac: 12 }))),
+      template('campaign_library_monster', snapshotOf(entry, 'not json')),
+      template('campaign_library_monster', 'not json'),
+      template('quest', snapshotOf(entry)),
+    ];
+    const keptTemplatesBefore = keptTemplates.map((id) => readTemplate(first, id));
+
+    const keptBefore = kept.map((id) => read(first, 'combatants', id));
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_clear_defaulted_statblock_ac_2228');
+    first.sqlite.close();
+
+    const second = openDatabase(dataDir);
+    try {
+      expect(JSON.parse(read(second, 'combatants', cleared)!)).toEqual({ notes: 'keep me' });
+      expect(kept.map((id) => read(second, 'combatants', id))).toEqual(keptBefore);
+      expect(JSON.parse(read(second, 'campaign_library_monsters', copied)!)).toEqual({ notes: 'keep me' });
+      expect(read(second, 'campaign_library_monsters', handMade)).toBe(ten);
+      expect(JSON.parse(read(second, 'combatants', placedCopy)!)).toEqual({ notes: 'keep me' });
+      expect(JSON.parse(read(second, 'combatants', placedOldCopy)!)).toEqual({ hp: null, notes: 'keep me' });
+      const migrated = JSON.parse(readTemplate(second, staleTemplate)) as Record<string, unknown>;
+      expect(migrated).toEqual({ name: 'L', statblock_json: JSON.stringify({ notes: 'keep me' }), source_rule_entry_id: entry });
+      expect(keptTemplates.map((id) => readTemplate(second, id))).toEqual(keptTemplatesBefore);
+      // From here on a 10 on such a creature was stated by someone, so the next boot keeps it.
+      second.sqlite.prepare('UPDATE combatants SET statblock_json = ? WHERE id = ?').run(ten, cleared);
+    } finally {
+      second.sqlite.close();
+    }
+
+    const third = openDatabase(dataDir);
+    try {
+      expect(read(third, 'combatants', cleared)).toBe(ten);
+    } finally {
+      third.sqlite.close();
     }
   });
 });

@@ -2,7 +2,12 @@ import { Injectable, type CanActivate, type ExecutionContext, ForbiddenException
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
-import { PROPOSABLE_KEY, WRITE_MODE_EXEMPT_KEY } from '../decorators/proposable.decorator';
+import {
+  NO_CONNECTED_APPS_KEY,
+  PROPOSABLE_KEY,
+  READ_ONLY_APP_TRANSPORT_KEY,
+  WRITE_MODE_EXEMPT_KEY,
+} from '../decorators/proposable.decorator';
 import type { RequestUser, TokenContext } from '../user.types';
 
 /** HTTP methods that never mutate state — always allowed regardless of writeScope. */
@@ -26,6 +31,10 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * Requests with no tokenContext (session cookies, dev-auth) and 'direct' tokens
  * are unaffected — this guard only ever tightens propose/none tokens, so existing
  * behavior and tests are preserved.
+ *
+ * Apps signed in over OAuth are held to two more rules (issue #2233): none of
+ * them may use a @NoConnectedApps() route, and @WriteModeExempt() does not let a
+ * read-only one write.
  */
 @Injectable()
 export class WriteModeGuard implements CanActivate {
@@ -37,6 +46,13 @@ export class WriteModeGuard implements CanActivate {
     const tokenContext = req.tokenContext;
     if (!tokenContext) return true; // session cookie / dev-auth — not token-gated here.
 
+    const marked = (key: string) => this.reflector.getAllAndOverride<boolean>(key, [context.getHandler(), context.getClass()]);
+
+    // First, because it holds for reads and for connections that may write.
+    if (tokenContext.connectedApp && marked(NO_CONNECTED_APPS_KEY)) {
+      throw new ForbiddenException('Connected apps cannot use this. Sign in to Campfire to do it yourself.');
+    }
+
     const writeScope = tokenContext.writeScope;
     if (writeScope === 'direct') return true; // default / back-compat: unchanged.
 
@@ -47,8 +63,9 @@ export class WriteModeGuard implements CanActivate {
     // Account/self-management routes (e.g. minting or revoking one's own tokens)
     // opt out: they aren't campaign canon and are already escalation-safe (child
     // tokens are capped to the caller on every dimension, writeScope included).
-    const exempt = this.reflector.getAllAndOverride<boolean>(WRITE_MODE_EXEMPT_KEY, [context.getHandler(), context.getClass()]);
-    if (exempt) return true;
+    // For a read-only connected app only the MCP endpoint is exempt.
+    const readOnlyApp = tokenContext.connectedApp && writeScope === 'none';
+    if (marked(readOnlyApp ? READ_ONLY_APP_TRANSPORT_KEY : WRITE_MODE_EXEMPT_KEY)) return true;
 
     if (writeScope === 'none') {
       throw new ForbiddenException('This token is read-only and cannot perform writes');
@@ -57,11 +74,9 @@ export class WriteModeGuard implements CanActivate {
     // writeScope === 'propose': permit only proposal-capable handlers (they route
     // the mutation into the DM's review queue). @Public routes (auth bootstrap
     // etc.) are not campaign writes and are left alone.
-    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [context.getHandler(), context.getClass()]);
-    if (isPublic) return true;
+    if (marked(IS_PUBLIC_KEY)) return true;
 
-    const proposable = this.reflector.getAllAndOverride<boolean>(PROPOSABLE_KEY, [context.getHandler(), context.getClass()]);
-    if (proposable) return true;
+    if (marked(PROPOSABLE_KEY)) return true;
 
     throw new ForbiddenException(
       'This token may only submit proposals; this endpoint has no proposal path and cannot be written to directly',

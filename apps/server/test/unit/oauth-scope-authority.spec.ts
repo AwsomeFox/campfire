@@ -1,10 +1,10 @@
-import { roleScopeFromScope, narrowRoleToScope } from '../../src/modules/oauth/oauth.service';
+import { grantedScope, requestedRoleCeiling, roleScopeFromScope } from '../../src/modules/oauth/oauth.service';
 
 /**
  * Issue #680 — OAuth scopes must enforce authority instead of defaulting
- * independently to DM. The advertised `scope` (the thing the user sees and
- * consents to on the screen) is the single source of truth for the granted
- * role cap; the consent form may only narrow further, never widen.
+ * independently to DM. The `scope` a token carries is the single source of
+ * truth for its role cap. Issue #2233 — what a client REQUESTS is only a
+ * ceiling on what the person may choose; the choice decides the token's scope.
  *
  * These unit tests pin the pure derivation helpers so the contract is
  * documented independently of the HTTP / MCP plumbing covered by the e2e spec.
@@ -55,38 +55,23 @@ describe('OAuth scope -> authority derivation (#680)', () => {
     });
   });
 
-  describe('narrowRoleToScope', () => {
-    it('returns the form role when it is at or below the requested scope', () => {
-      expect(narrowRoleToScope('viewer', 'dm')).toBe('viewer');
-      expect(narrowRoleToScope('player', 'dm')).toBe('player');
-      expect(narrowRoleToScope('dm', 'dm')).toBe('dm');
+  describe('requestedRoleCeiling', () => {
+    it('leaves the level to the person when no role is named', () => {
+      for (const scope of [null, undefined, '', 'mcp', 'openid email']) expect(requestedRoleCeiling(scope)).toBe('dm');
     });
 
-    it('caps the form role to the requested scope — the critical #680 fix', () => {
-      // A request for scope=viewer with role=dm on the consent form MUST yield
-      // a viewer-scoped token, never a DM one. Previously the form's role
-      // selector defaulted to 'dm' and won, so the token REPORTED viewer while
-      // carrying DM authority.
-      expect(narrowRoleToScope('dm', 'viewer')).toBe('viewer');
-      expect(narrowRoleToScope('dm', 'player')).toBe('player');
-      expect(narrowRoleToScope('player', 'viewer')).toBe('viewer');
+    it('is the highest role named, so asking for everything still leaves a choice', () => {
+      expect(requestedRoleCeiling('mcp dm player viewer')).toBe('dm');
+      expect(requestedRoleCeiling('viewer player')).toBe('player');
     });
 
-    it('defaults to viewer when the form omits the role', () => {
-      // The previous default was 'dm' — least privilege replaces it.
-      expect(narrowRoleToScope(undefined, 'dm')).toBe('viewer');
-      expect(narrowRoleToScope(undefined, 'viewer')).toBe('viewer');
-      expect(narrowRoleToScope(undefined, undefined)).toBe('viewer');
+    it('never exceeds a request that named only lower roles', () => {
+      expect(requestedRoleCeiling('viewer')).toBe('viewer');
+      expect(requestedRoleCeiling('mcp player')).toBe('player');
     });
+  });
 
-    it('treats mcp-only requests as viewer-capped (no implicit DM)', () => {
-      expect(narrowRoleToScope('dm', 'mcp')).toBe('viewer');
-      expect(narrowRoleToScope(undefined, 'mcp')).toBe('viewer');
-    });
-
-    it('narrows across mixed mcp + role scopes', () => {
-      expect(narrowRoleToScope('dm', 'mcp player')).toBe('player');
-      expect(narrowRoleToScope('viewer', 'mcp dm')).toBe('viewer');
-    });
+  it('grantedScope reports exactly the role that is enforced', () => {
+    for (const role of ['viewer', 'player', 'dm'] as const) expect(roleScopeFromScope(grantedScope(role))).toBe(role);
   });
 });

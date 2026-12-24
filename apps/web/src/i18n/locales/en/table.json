@@ -64,7 +64,6 @@
     "composerLockedStreaming": "The DM is narrating…",
     "composerLockedPaused": "The AI DM is paused.",
     "composerLockedHuman": "A human has taken the DM seat.",
-    "composerLockedAwaiting": "Waiting on the rest of the table…",
     "composerLockedEnded": "This session has ended. Start a new one to keep playing.",
     "composerUnlocked": "Composer unlocked. You can send an action.",
     "narrationReady": "The table is ready.",
@@ -73,6 +72,7 @@
     "sceneFieldPlaceholder": "Set the scene (optional)",
     "composerLabel": "Your action",
     "composerHelp": "Describe what your character does. Ctrl or ⌘+Enter to send.",
+    "composerHelpAwaiting": "The AI stopped before it finished. Send a message to carry on, or choose Retry.",
     "quickActions": {
       "groupLabel": "Quick requests",
       "simplify": "Simplify",

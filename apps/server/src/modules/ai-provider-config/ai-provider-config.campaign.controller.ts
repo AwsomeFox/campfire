@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put
 import { ApiBody, ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { NoConnectedApps } from '../../common/decorators/proposable.decorator';
 import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { AiProviderConfigService } from './ai-provider-config.service';
@@ -21,6 +22,7 @@ import {
  * the server admin's model allowlist (enforced in the service).
  */
 @ApiTags('ai-provider')
+@NoConnectedApps()
 @Controller('campaigns/:id/ai-provider')
 export class AiProviderCampaignConfigController {
   constructor(

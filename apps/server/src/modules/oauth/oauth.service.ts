@@ -1,9 +1,9 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, UnauthorizedException, type OnApplicationBootstrap } from '@nestjs/common';
-import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt, or } from 'drizzle-orm';
 import { Role } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { auditLog, oauthClients, oauthAuthCodes, oauthAccessTokens, users } from '../../db/schema';
+import { auditLog, campaignMembers, campaigns, oauthClients, oauthAuthCodes, oauthAccessTokens, users } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import {
   generateAuthorizationCode,
@@ -14,7 +14,7 @@ import {
   hashOpaqueToken,
   pkceS256Challenge,
 } from '../../common/crypto';
-import { minRole, type RequestUser, type TokenContext } from '../../common/user.types';
+import { maxRole, minRole, type RequestUser, type TokenContext } from '../../common/user.types';
 
 /** Authorization code lifetime — short, per OAuth 2.1 (single-use, redeemed seconds later). */
 const AUTH_CODE_TTL_MS = 10 * 60 * 1000;
@@ -25,56 +25,92 @@ const REFRESH_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 /** Retained refresh replay sentinels only need to live through their expiry. */
 const OAUTH_PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
-export const OAUTH_SCOPES_SUPPORTED = ['mcp', 'dm', 'player', 'viewer'] as const;
+/**
+ * The one scope Campfire advertises and names in the /mcp 401 (issue #2233).
+ * It asks for a connection, not for a level of access: the person picks the
+ * level on the approval page. Clients request every advertised scope, so
+ * advertising the role scopes too made them ask for all levels at once.
+ * 'dm', 'player' and 'viewer' are still understood when a client sends them.
+ */
+export const MCP_SCOPE = 'mcp';
 
 /**
- * The widest authority a connector can ever hold when no narrowing scope is
- * requested. Issue #680: this is the LEAST-privilege role, not 'dm' — the
- * advertised scope (consented to on the screen the user sees) is what enforces
- * authority, so an OAuth grant with NO role scope ('mcp' only, or absent)
- * yields a read-only token. The previous 'dm' default meant a token that
- * REPORTED scope=viewer (or no role scope at all) could still carry DM
- * authority, defeating the consent screen entirely.
+ * The widest authority a connector can ever hold when its token carries no
+ * role scope. Issue #680: this is the LEAST-privilege role, not 'dm' — a token
+ * that reports only 'mcp' (or nothing) is read-only. The previous 'dm' default
+ * meant a token that REPORTED scope=viewer (or no role scope at all) could
+ * still carry DM authority, defeating the consent screen entirely.
  */
 const DEFAULT_OAUTH_ROLE_SCOPE: Role = 'viewer';
 
-/**
- * Derives the enforced authority (Campfire role cap) from the OAuth `scope`
- * string the client REQUESTED and the user CONSENTED to. Issue #680: this is
- * the single source of truth — the consent form's role selector may only
- * NARROW the granted role further, never widen it past the requested scope.
- *
- * `scope` is a space-separated list (RFC 6749 §3.3). Role scopes
- * ('dm'|'player'|'viewer') are intersected to the most-permissive one present;
- * 'mcp' is a non-authoritative connector scope (it grants MCP access, not
- * campaign authority) and is ignored here. With no role scope in the request
- * the caller falls back to the least-privilege viewer cap, so a token that
- * reports only 'mcp' can never write canon.
- */
-export function roleScopeFromScope(scope: string | null | undefined): Role {
-  if (!scope) return DEFAULT_OAUTH_ROLE_SCOPE;
-  const tokens = scope.split(/\s+/).map((s) => s.trim()).filter(Boolean);
-  let resolved: Role | null = null;
-  for (const token of tokens) {
+function rolesInScope(scope: string | null | undefined): Role[] {
+  return (scope ?? '').split(/\s+/).flatMap((token) => {
     const parsed = Role.safeParse(token);
-    if (!parsed.success) continue;
-    resolved = resolved === null ? parsed.data : minRole(resolved, parsed.data);
-  }
-  return resolved ?? DEFAULT_OAUTH_ROLE_SCOPE;
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 /**
- * Narrows a consent-form role selection by the authority the REQUESTED scope
- * permits. Issue #680: the form's role dropdown is a further cap on top of the
- * advertised scope, not an independent source of authority — so a request for
- * scope=viewer with role=dm on the consent form yields a viewer-scoped token,
- * never a DM one. `requested` defaults to least-privilege viewer when the form
- * omits it, mirroring roleScopeFromScope.
+ * Derives the enforced authority (Campfire role cap) from the `scope` stored on
+ * an issued TOKEN. Issue #680: what a token reports is what it can do.
+ *
+ * `scope` is a space-separated list (RFC 6749 §3.3). With several role scopes
+ * the narrowest wins; 'mcp' is a non-authoritative connector scope (it grants
+ * MCP access, not campaign authority) and is ignored here. With no role scope
+ * the token falls back to the least-privilege viewer cap, so a token that
+ * reports only 'mcp' can never write canon.
  */
-export function narrowRoleToScope(requested: Role | undefined, scope: string | null | undefined): Role {
-  const form = requested ?? DEFAULT_OAUTH_ROLE_SCOPE;
-  const cap = roleScopeFromScope(scope);
-  return minRole(form, cap);
+export function roleScopeFromScope(scope: string | null | undefined): Role {
+  const roles = rolesInScope(scope);
+  return roles.length === 0 ? DEFAULT_OAUTH_ROLE_SCOPE : roles.reduce((a, b) => minRole(a, b));
+}
+
+/**
+ * The highest level a REQUEST leaves open (issue #2233). This is only a
+ * ceiling for the approval page: it never grants anything by itself. A request
+ * that names no role ('mcp', or nothing) leaves the level entirely to the
+ * person; one that names roles is bounded by the highest it named, so a client
+ * that asked only for 'viewer' can never be handed more.
+ */
+export function requestedRoleCeiling(scope: string | null | undefined): Role {
+  const roles = rolesInScope(scope);
+  return roles.length === 0 ? 'dm' : roles.reduce((a, b) => maxRole(a, b));
+}
+
+/**
+ * Marks a token that may not write at all. A campaign viewer may still add
+ * notes, roll dice or start a campaign, so 'viewer' alone is not read-only.
+ * Connections made before #2233 do not carry this and keep what they had.
+ */
+const READ_ONLY_SCOPE = 'read-only';
+
+/**
+ * The scope recorded on, and reported for, a grant of `role`. The lowest level
+ * is read-only, so that write access always comes from choosing a higher one.
+ */
+export function grantedScope(role: Role): string {
+  return role === 'viewer' ? `${MCP_SCOPE} viewer ${READ_ONLY_SCOPE}` : `${MCP_SCOPE} ${role}`;
+}
+
+/** Schemes that would run code or open local content instead of reaching an app. */
+const UNSAFE_REDIRECT_SCHEMES = new Set(['javascript:', 'data:', 'blob:', 'file:', 'vbscript:']);
+
+function isUnsafeRedirect(url: URL): boolean {
+  return UNSAFE_REDIRECT_SCHEMES.has(url.protocol);
+}
+
+/** RFC 8252 §7.3 loopback redirect; `localhost` is included because Claude Code and others use it. */
+export function isLoopbackRedirect(url: URL): boolean {
+  return url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
+}
+
+/** The redirect without its port when it is a loopback address, otherwise null. */
+function loopbackRedirectIgnoringPort(uri: string): string | null {
+  if (!URL.canParse(uri)) return null;
+  const url = new URL(uri);
+  if (!isLoopbackRedirect(url)) return null;
+  url.port = '';
+  return url.href;
 }
 
 export interface RegisteredClient {
@@ -118,6 +154,13 @@ export interface IssueCodeInput {
   resource: string | null;
   roleScope: Role;
   campaignId: number | null;
+}
+
+/** A campaign the approving person belongs to, with the role they really hold there. */
+export interface GrantableCampaign {
+  id: number;
+  name: string;
+  role: Role;
 }
 
 export interface ResolvedOAuthToken {
@@ -171,7 +214,7 @@ export class OAuthService implements OnApplicationBootstrap {
       } catch {
         throw new BadRequestException({ error: 'invalid_redirect_uri', error_description: `Invalid redirect_uri: ${uri}` });
       }
-      if (parsed.protocol === 'javascript:' || parsed.protocol === 'data:') {
+      if (isUnsafeRedirect(parsed)) {
         throw new BadRequestException({ error: 'invalid_redirect_uri', error_description: 'Disallowed redirect_uri scheme' });
       }
     }
@@ -232,6 +275,21 @@ export class OAuthService implements OnApplicationBootstrap {
 
   // ---------- Authorization endpoint ----------
 
+  /**
+   * Campaigns this person may connect an app to. Membership rows only: a
+   * server admin holds no implicit campaign role, and a temporary guest-DM
+   * grant is not a basis for a long-lived connection.
+   */
+  async listGrantableCampaigns(userId: number): Promise<GrantableCampaign[]> {
+    const rows = await this.db
+      .select({ id: campaigns.id, name: campaigns.name, role: campaignMembers.role })
+      .from(campaignMembers)
+      .innerJoin(campaigns, eq(campaigns.id, campaignMembers.campaignId))
+      .where(and(eq(campaignMembers.userId, userId), isNull(campaigns.deletedAt)))
+      .orderBy(asc(campaigns.name), asc(campaigns.id));
+    return rows.map((row) => ({ ...row, role: this.parseRole(row.role) }));
+  }
+
   /** Issues a single-use authorization code bound to the consenting user + PKCE challenge. Returns the raw code. */
   async issueAuthorizationCode(input: IssueCodeInput): Promise<string> {
     const code = generateAuthorizationCode();
@@ -257,7 +315,7 @@ export class OAuthService implements OnApplicationBootstrap {
 
   /**
    * grant_type=authorization_code. Validates the code (unexpired, matching
-   * client + redirect_uri), enforces PKCE (S256 or plain), then issues an
+   * client + redirect_uri), enforces PKCE (S256 only), then issues an
    * access + refresh token pair. The code is single-use — deleted on redemption.
    */
   async exchangeAuthorizationCode(input: {
@@ -299,7 +357,7 @@ export class OAuthService implements OnApplicationBootstrap {
     if (!input.codeVerifier) {
       throw new BadRequestException({ error: 'invalid_request', error_description: 'code_verifier required' });
     }
-    const expected = row.codeChallengeMethod === 'plain' ? input.codeVerifier : pkceS256Challenge(input.codeVerifier);
+    const expected = pkceS256Challenge(input.codeVerifier);
     const expectedBuffer = Buffer.from(expected, 'utf8');
     const challengeBuffer = Buffer.from(row.codeChallenge, 'utf8');
     if (expectedBuffer.length !== challengeBuffer.length || !timingSafeEqual(expectedBuffer, challengeBuffer)) {
@@ -321,6 +379,10 @@ export class OAuthService implements OnApplicationBootstrap {
    * atomically marked consumed) and issues a fresh pair carrying the same
    * user/role/campaign caps. Reusing a consumed generation revokes its complete
    * family and emits one redacted audit event.
+   *
+   * A refresh can lower access but never raise it. Some clients repeat the scope
+   * they first asked for ('mcp') on every refresh, although the person granted
+   * 'mcp dm'; naming no role therefore keeps the level already held (#2233).
    */
   async exchangeRefreshToken(input: {
     client: ClientRow;
@@ -352,6 +414,9 @@ export class OAuthService implements OnApplicationBootstrap {
       throw new BadRequestException({ error: 'invalid_grant', error_description: 'Refresh token not found' });
     }
 
+    const held = this.enforcedRole(row);
+    const role = input.scope ? minRole(held, requestedRoleCeiling(input.scope)) : held;
+
     const ts = nowIso();
     const outcome = this.db.transaction((tx) => {
       const claim = tx
@@ -379,9 +444,9 @@ export class OAuthService implements OnApplicationBootstrap {
       const pair = this.buildTokenPair({
         clientId: row.clientId,
         userId: row.userId,
-        scope: input.scope ?? row.scope,
+        scope: role === held ? row.scope : grantedScope(role),
         resource: input.resource ?? row.resource,
-        roleScope: this.parseRole(row.roleScope),
+        roleScope: role,
         campaignId: row.campaignId,
         familyId: row.familyId,
       });
@@ -480,22 +545,14 @@ export class OAuthService implements OnApplicationBootstrap {
       name: owner.displayName || owner.username,
       serverRole: owner.serverRole as RequestUser['serverRole'],
     };
-    // Issue #680: the enforced role cap is derived from the OAuth `scope` the
-    // user consented to (single source of truth — advertised scopes must match
-    // enforced authority). `roleScope` is retained as the historical grant of
-    // record but can no longer WIDEN past the scope: legacy rows minted before
-    // this fix (where scope was absent but roleScope defaulted to 'dm') fall
-    // back to the stored roleScope so existing connectors keep working, while
-    // any row carrying a scope is bounded by it.
-    const scopeCap = row.scope ? roleScopeFromScope(row.scope) : this.parseRole(row.roleScope);
     const tokenContext: TokenContext = {
       tokenId: row.id,
       name: `oauth:${row.clientId}`,
-      scope: minRole(scopeCap, this.parseRole(row.roleScope)),
-      // OAuth connector tokens have no write-mode dimension of their own (the
-      // consent flow only grants a role scope) — 'direct' preserves existing
-      // connector behavior (issue #158 adds write-mode to PATs, not OAuth grants).
-      writeScope: 'direct',
+      connectedApp: true,
+      scope: this.enforcedRole(row),
+      // Connectors have no separate write-mode choice (issue #158 added that to
+      // PATs): they write directly within their role, or not at all when read-only.
+      writeScope: row.scope?.split(' ').includes(READ_ONLY_SCOPE) ? 'none' : 'direct',
       campaignId: row.campaignId,
       adminEnabled: false, // OAuth connector tokens never carry server-admin power
     };
@@ -551,6 +608,18 @@ export class OAuthService implements OnApplicationBootstrap {
       .run();
   }
 
+  /**
+   * The role cap a stored token really has. Issue #680: the scope the token
+   * reports is what bounds it. `roleScope` is the historical grant of record and
+   * can no longer WIDEN past the scope: legacy rows minted before that fix with
+   * no scope at all fall back to the stored roleScope so existing connectors
+   * keep working, while any row carrying a scope is bounded by it.
+   */
+  private enforcedRole(row: { scope: string | null; roleScope: string }): Role {
+    const stored = this.parseRole(row.roleScope);
+    return row.scope ? minRole(roleScopeFromScope(row.scope), stored) : stored;
+  }
+
   private parseRole(value: string): Role {
     const parsed = Role.safeParse(value);
     return parsed.success ? parsed.data : 'viewer';
@@ -568,8 +637,17 @@ export class OAuthService implements OnApplicationBootstrap {
     }
   }
 
-  /** Helper: is `redirectUri` one this client registered? (exact match, per OAuth 2.1) */
+  /**
+   * Is `redirectUri` one this client registered? Exact match, per OAuth 2.1,
+   * with the one exception RFC 8252 §7.3 requires: a loopback redirect may come
+   * back on a different port, because a native app listens on whichever port is
+   * free. Scheme, host, path and query must still match.
+   */
   clientAllowsRedirect(client: ClientRow, redirectUri: string): boolean {
-    return client.redirectUris.includes(redirectUri);
+    // Checked again here: older registrations were held to a shorter list.
+    if (!URL.canParse(redirectUri) || isUnsafeRedirect(new URL(redirectUri))) return false;
+    if (client.redirectUris.includes(redirectUri)) return true;
+    const requested = loopbackRedirectIgnoringPort(redirectUri);
+    return requested !== null && client.redirectUris.some((uri) => loopbackRedirectIgnoringPort(uri) === requested);
   }
 }

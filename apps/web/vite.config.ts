@@ -160,6 +160,9 @@ export default defineConfig({
           denyPath("/api"),
           denyPath("/healthz"),
           denyPath("/readyz"),
+          // The approval page for connecting an app is rendered by the server.
+          // Answering it with the SPA shell shows "Page not found" (#2233).
+          denyPath("/oauth/"),
         ],
         cleanupOutdatedCaches: true,
         importScripts: ["sw-sensitive-purge.js", "sw-push.js"],

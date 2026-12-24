@@ -64,6 +64,7 @@ import {
   type ExportProfileOptions,
   type ResolvedExportPolicy,
 } from './export-profiles';
+import { CURRENT_SCHEMA_REVISION } from '../backup/backup-manifest';
 import { MODULE_EXCLUSION_REASONS, collectPrivateIdentifiers, projectExport, type ExportProjection } from './export-redaction';
 import { SANITIZABLE_MIMES, stripImageMetadata } from './image-metadata';
 import { portableAiSeat } from '../ai-dm/ai-seat-portability';
@@ -473,6 +474,8 @@ export class ExportService {
     }));
 
     const document = {
+      // Tells the importer how old the data is; exports made before issue #2228 have none.
+      schemaVersion: CURRENT_SCHEMA_REVISION,
       campaign,
       quests: questList,
       npcs: npcList,
@@ -1600,6 +1603,11 @@ export class ExportService {
         kind: 'embedded',
         path: 'campaign.json',
         note: 'Per-session character attendance; machine copy in campaign.json.',
+      },
+      schemaVersion: {
+        kind: 'embedded',
+        path: 'campaign.json',
+        note: 'Database schema revision the export was made with; also in this manifest.',
       },
       libraryMonsters: {
         kind: 'embedded',

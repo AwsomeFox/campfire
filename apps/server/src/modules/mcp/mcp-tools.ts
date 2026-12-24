@@ -5093,7 +5093,9 @@ export class McpToolsService {
         'logs a combat-log resource_changed event and an audit row). ' +
         'Battle-map token position tokenX/tokenY (0–100 percent overlay, clamped) moves the combatant\'s token on the ' +
         'encounter map. DM may modify any combatant; a player may only touch hp/temp-hp/death-saves/conditions/token ' +
-        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. When sending statblock, pass expectedStatblock (the statblock ' +
+        'on a combatant linked to a character they own or a combatant where controllerUserId matches their user id. A statblock is replaced whole, not merged: ' +
+        'any field you leave out is reset, so send back the actions and abilityScores to keep along with your change. ' +
+        'When sending statblock, pass expectedStatblock (the statblock ' +
         'get_encounter last showed for THIS combatant, issue #1992) to opt into a content-based optimistic-concurrency ' +
         'check: it 409s only when the currently STORED statblock no longer matches what you started from, so an ' +
         'unrelated hp/condition/position change to this same combatant never invalidates the edit, while a genuine ' +
@@ -5579,7 +5581,7 @@ export class McpToolsService {
       server,
       user,
       'create_campaign_library_monster',
-      'DM only: save a homebrew monster statblock to the campaign library (issue #425).',
+      'DM only: save a homebrew monster statblock to the campaign library, or copy a compendium monster: pass sourceRuleEntryId without a statblock and the server converts it. The reply lists anything it could not carry over in notCopied (issues #425, #2229).',
       { campaignId: CampaignIdArg, ...CampaignLibraryMonsterCreate.shape },
       async ({ campaignId, ...fields }) => {
         const role = await this.access.requireRole(user, campaignId as number, 'dm');

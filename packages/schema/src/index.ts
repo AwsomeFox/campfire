@@ -569,6 +569,8 @@ export const CampaignImport = z
     // Issue #846: durable lifecycle-status provenance (actor/time/from->to/reason),
     // re-inserted with fresh ids. Loose; the importer is defensive (see importCampaign).
     statusTransitions: z.array(ImportedEntity).optional(),
+    /** Schema revision the export was made with. Exports made before issue #2228 have none. */
+    schemaVersion: z.number().int().optional(),
   })
   .passthrough();
 export type CampaignImport = z.infer<typeof CampaignImport>;
@@ -3998,7 +4000,8 @@ export const RuleEntry = z.object({
   // (see effectiveLicense/effectiveAttribution). '' for rows written before the columns
   // existed (migration 0050) — callers treat '' as "inherit the pack's value".
   //   - license: the SPDX-ish/open-license string the entry is distributed under
-  //     ("OGL 1.0a", "CC-BY-4.0", "ORC"). Validated open by the importer/upload path.
+  //     ("OGL 1.0a", "CC-BY-4.0", "ORC"). Validated open by the importer/upload path. A work
+  //     published under several licences lists them all, separated by " / " (issue #2230).
   //   - attribution: the credit line the licence obliges us to show (author + title +
   //     copyright statement), e.g. "Fireball, © WotC, Open Game Content under the OGL 1.0a".
   //   - author: the creator/rights-holder name to credit, when separable from the
@@ -4017,7 +4020,9 @@ export const RuleEntry = z.object({
   // the default), mirroring Npc.iconSlug from #302 so the field stays forward-compatible
   // as the curated set grows.
   iconSlug: z.string().max(80).default(''),
-  rightsStatus: z.enum(['private_original', 'permission_granted', 'open_licensed']).default('open_licensed'),
+  // 'unknown' is read-only: an imported entry whose source states no licence (issue #2230).
+  // Homebrew cannot choose it (see HomebrewRightsStatus).
+  rightsStatus: z.enum(['private_original', 'permission_granted', 'open_licensed', 'unknown']).default('open_licensed'),
   archivedAt: IsoDate.nullable().optional(),
   ...timestamps,
 });
@@ -5481,7 +5486,7 @@ export const Dnd5eAdapter: RuleSystemAdapter = {
       size: d.size,
       creatureType: d.type ?? d.creatureType,
       challengeRating: d.challengeRating ?? d.challenge_rating ?? d.cr,
-      armorClass: d.armorClass ?? d.armor_class,
+      armorClass: d.armorClass ?? d.armor_class ?? d.ac,
       hitPoints: d.hitPoints ?? d.hit_points ?? d.hp,
       speed: d.speed,
       abilityScores: abilityScores && typeof abilityScores === 'object' ? abilityScores : undefined,
@@ -5774,7 +5779,7 @@ export const OpenLegendAdapter: RuleSystemAdapter = {
       creatureType: d.descriptor ?? d.type ?? d.creatureType,
       // Open Legend rates threat by level, not CR — expose it through the same channel.
       challengeRating: d.level ?? d.challengeRating ?? d.cr,
-      armorClass: guard ?? d.armorClass ?? d.armor_class,
+      armorClass: guard ?? d.armorClass ?? d.armor_class ?? d.ac,
       hitPoints: d.hp ?? d.hitPoints ?? d.hit_points,
       speed: d.speed,
       abilityScores: attributes && typeof attributes === 'object' ? attributes : undefined,
@@ -7437,6 +7442,20 @@ export function ddbImportSupported(ruleSystem?: string | null): boolean {
   const adapter = ADAPTERS[ruleSystem];
   if (!adapter) return false; // unrecognized slug — don't trust an unknown pack
   return adapter.supportsDdbImport === true;
+}
+
+/**
+ * Whether a pack's monsters may be read with the campaign's adapter: only the campaign's own
+ * rule system, or an enabled extension of it. Other enabled packs are for reference, because
+ * reading their numbers with the wrong adapter gives wrong numbers (issue #2229).
+ */
+export function rulePackFitsCampaign(
+  pack: { slug: string; extendsPackSlug?: string | null },
+  campaign: { ruleSystem?: string | null; enabledPackSlugs?: readonly string[] },
+): boolean {
+  if (!campaign.ruleSystem) return false;
+  if (pack.slug === campaign.ruleSystem) return true;
+  return pack.extendsPackSlug === campaign.ruleSystem && (campaign.enabledPackSlugs ?? []).includes(pack.slug);
 }
 
 /**
@@ -10220,6 +10239,11 @@ export const AiProviderTestCredentialSource = z.enum([
 ]);
 export type AiProviderTestCredentialSource = z.infer<typeof AiProviderTestCredentialSource>;
 
+// Whether the AI can act through a provider that answers (#2231): `failed` means connected, but
+// an action was refused or lost its details; `not_tested` means the test could not tell.
+export const AiProviderActionsCheck = z.enum(['ok', 'failed', 'not_tested']);
+export type AiProviderActionsCheck = z.infer<typeof AiProviderActionsCheck>;
+
 // Result of POST .../ai-provider/test — a live, non-persisting probe of the
 // submitted candidate. `testedTarget` distinguishes a campaign draft that can use
 // its own endpoint from one whose blank key inherits the server credential AND,
@@ -10233,6 +10257,9 @@ export const AiProviderTestResult = z.object({
   baseUrl: z.string().nullable(),
   credentialSource: AiProviderTestCredentialSource,
   testedAt: IsoDate,
+  // `ok` alone answers "does it connect"; this answers "can the AI DM act through it".
+  actions: AiProviderActionsCheck.default('not_tested'),
+  // With `ok: true` and `actions: 'failed'`, why the provider refused the action (when it said).
   error: z.string().nullable().default(null),
 });
 export type AiProviderTestResult = z.infer<typeof AiProviderTestResult>;
@@ -10319,6 +10346,7 @@ export const AiProviderHealthEntry = z.object({
   // broader (e.g. 'custom'); a health readout just displays whatever ran.
   providerType: z.string(),
   model: z.string(),
+  actions: AiProviderActionsCheck.optional(), // absent when the probe timed out
   error: z.string().nullable(),
 });
 export type AiProviderHealthEntry = z.infer<typeof AiProviderHealthEntry>;
@@ -12322,7 +12350,7 @@ export const CombatantCreate = z.object({
   // Ignored (single add, no suffix) for character/characterId adds — a PC is unique.
   count: z.number().int().min(1).max(50).optional(),
   // Inline homebrew statblock (issue #425). When omitted on a manual add, the server
-  // seeds sensible defaults so the monster is immediately playable.
+  // seeds sensible defaults so the monster can act; its armor class stays unknown (issue #2228).
   statblock: CombatantStatblock.optional(),
   // Add from a saved campaign-library monster (snapshot copied server-side).
   libraryMonsterId: Id.optional(),

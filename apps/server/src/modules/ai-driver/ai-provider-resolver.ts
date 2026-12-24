@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AiProviderConfigService } from '../ai-provider-config/ai-provider-config.service';
-import { createAiProvider } from '../ai-dm/providers';
+import { createAiProvider, type AiProviderConfig } from '../ai-dm/providers';
 import type { AiProvider } from '../ai-dm/providers/ai-provider';
 
 /**
@@ -35,7 +35,7 @@ export interface AiProviderResolver {
    * Callers that need execution resolution must go through {@link resolveProviderForExecution},
    * which presence-checks this method so a harness resolver without it is handled cleanly.
    */
-  resolveForExecution?(campaignId: number): Promise<{ provider: AiProvider; model: string } | null>;
+  resolveForExecution?(campaignId: number): Promise<ResolvedExecution | null>;
   /**
    * Resolve the OPTIONAL fallback provider for a campaign (issue #1052), or null when none is
    * configured. Same execution-time policy as {@link resolveForExecution} — the fallback is a
@@ -46,7 +46,7 @@ export interface AiProviderResolver {
    * bare `{ resolve }` shim. A resolver without this method simply has no fallback, which is
    * the correct default — failover is opt-in.
    */
-  resolveFallbackForExecution?(campaignId: number): Promise<{ provider: AiProvider; model: string } | null>;
+  resolveFallbackForExecution?(campaignId: number): Promise<ResolvedExecution | null>;
 }
 
 /**
@@ -65,27 +65,31 @@ export class ConfigAiProviderResolver implements AiProviderResolver {
     return createAiProvider(effective);
   }
 
-  async resolveForExecution(campaignId: number): Promise<{ provider: AiProvider; model: string } | null> {
+  async resolveForExecution(campaignId: number): Promise<ResolvedExecution | null> {
     // resolveExecutionModel is the single execution-time choke point: it revalidates the
     // resolved model against the admin allowlist (issue #564) and returns the SAME
     // decrypted config the model was validated against, so the provider we build here
     // cannot diverge from the policy decision.
     const resolved = await this.config.resolveExecutionModel(campaignId);
     if (!resolved) return null;
-    return { provider: createAiProvider(resolved.config), model: resolved.model };
+    return toExecution(resolved);
   }
 
   async resolveFallbackForExecution(
     campaignId: number,
-  ): Promise<{ provider: AiProvider; model: string } | null> {
+  ): Promise<ResolvedExecution | null> {
     const resolved = await this.config.resolveFallbackExecutionModel(campaignId);
     if (!resolved) return null;
-    return { provider: createAiProvider(resolved.config), model: resolved.model };
+    return toExecution(resolved);
   }
 }
 
-/** A resolver result used by tests that override AI_PROVIDER_RESOLVER with a canned provider. */
-export type ResolvedExecution = { provider: AiProvider; model: string };
+/** What one provider call needs. `maxTokens` is the reply limit set on that provider, if any (#2232). */
+export type ResolvedExecution = { provider: AiProvider; model: string; maxTokens?: number };
+
+function toExecution({ model, config }: { model: string; config: AiProviderConfig }): ResolvedExecution {
+  return { provider: createAiProvider(config), model, maxTokens: config.params?.maxTokens };
+}
 
 /**
  * Test helper: invoke whichever resolve method a (possibly test-overridden) resolver
