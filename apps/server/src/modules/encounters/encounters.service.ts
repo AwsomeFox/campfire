@@ -1643,10 +1643,16 @@ export class EncountersService {
       .from(encounterEvents)
       .where(whereClause)
       .orderBy(encounterEvents.id);
-    const events = rows.map(eventToDomain);
-    if (viewerRole === undefined || viewerRole === 'dm' || events.length === 0) {
-      return events;
+    const allEvents = rows.map(eventToDomain);
+    if (viewerRole === undefined || viewerRole === 'dm' || allEvents.length === 0) {
+      return allEvents;
     }
+    // DM-only roll detail carries a creature's armor class (issue #2228).
+    const events = allEvents.map((e) => {
+      if (e.metadata.dmText === undefined && e.metadata.vsValue === undefined) return e;
+      const { dmText: _dmText, vsValue: _vsValue, ...metadata } = e.metadata;
+      return { ...e, metadata };
+    });
 
     const combatantRows = await this.listCombatantRows(encounterId);
     const linkedNpcIds = [...new Set(combatantRows.flatMap((c) => [c.npcId, c.npcIdentitySourceId].filter((n): n is number => n !== null)))];
@@ -4869,8 +4875,9 @@ export class EncountersService {
       npcId === null &&
       ruleEntryId === null
     ) {
-      // Manual monster with no compendium link — seed playable defaults.
-      statblockJson = toJsonText(defaultCombatantStatblock());
+      // Manual monster with no compendium link — seed playable defaults, except an armor
+      // class the caller never stated: attacks refuse that rather than guess (issue #2228).
+      statblockJson = toJsonText({ ...defaultCombatantStatblock(), ac: null });
     }
 
     // Issue #114: `count` adds N identical combatants in one call. Auto-suffix the

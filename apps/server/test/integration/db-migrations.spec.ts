@@ -3125,4 +3125,51 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       second.sqlite.close();
     }
   });
+
+  it('0191 clears a possibly defaulted armor class of 10 only where a compendium value could be hidden (#2228)', () => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    const ts = new Date().toISOString();
+    const run = (sql: string, ...args: unknown[]) => Number(first.sqlite.prepare(sql).run(...args).lastInsertRowid);
+    const campaign = run('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)', 'AC', ts, ts);
+    const encounter = run('INSERT INTO encounters (campaign_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', campaign, 'Fight', ts, ts);
+    const pack = run('INSERT INTO rule_packs (slug, name, installed_at) VALUES (?, ?, ?)', 'ac', 'AC', ts);
+    const entry = run(
+      "INSERT INTO rule_entries (pack_id, slug, name, type, data_json, created_at, updated_at) VALUES (?, 'mimic', 'Mimic', 'monster', '{}', ?, ?)",
+      pack, ts, ts,
+    );
+    const combatant = (link: number | null, statblock: string | null) =>
+      run("INSERT INTO combatants (encounter_id, kind, name, rule_entry_id, statblock_json) VALUES (?, 'monster', 'C', ?, ?)", encounter, link, statblock);
+    const ten = JSON.stringify({ ac: 10, notes: 'keep me' });
+    const cleared = combatant(entry, ten);
+    const kept = [combatant(null, ten), combatant(entry, JSON.stringify({ ac: 5 })), combatant(entry, 'not json'), combatant(entry, null)];
+    const library = (link: number | null) =>
+      run('INSERT INTO campaign_library_monsters (campaign_id, name, statblock_json, source_rule_entry_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', campaign, 'L', ten, link, ts, ts);
+    const copied = library(entry);
+    const handMade = library(null);
+    const read = (db: typeof first, table: string, id: number) =>
+      (db.sqlite.prepare(`SELECT statblock_json AS s FROM ${table} WHERE id = ?`).get(id) as { s: string | null }).s;
+    const keptBefore = kept.map((id) => read(first, 'combatants', id));
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_clear_defaulted_statblock_ac_2228');
+    first.sqlite.close();
+
+    const second = openDatabase(dataDir);
+    try {
+      expect(JSON.parse(read(second, 'combatants', cleared)!)).toEqual({ notes: 'keep me' });
+      expect(kept.map((id) => read(second, 'combatants', id))).toEqual(keptBefore);
+      expect(JSON.parse(read(second, 'campaign_library_monsters', copied)!)).toEqual({ notes: 'keep me' });
+      expect(read(second, 'campaign_library_monsters', handMade)).toBe(ten);
+      // From here on a 10 on such a creature was stated by someone, so the next boot keeps it.
+      second.sqlite.prepare('UPDATE combatants SET statblock_json = ? WHERE id = ?').run(ten, cleared);
+    } finally {
+      second.sqlite.close();
+    }
+
+    const third = openDatabase(dataDir);
+    try {
+      expect(read(third, 'combatants', cleared)).toBe(ten);
+    } finally {
+      third.sqlite.close();
+    }
+  });
 });

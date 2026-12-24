@@ -3252,6 +3252,29 @@ function migrateCombatantsTableClearLegacyManualOrder2095(sqlite: Database.Datab
   sqlite.exec('UPDATE combatants SET manual_order = NULL WHERE manual_order IS NOT NULL');
 }
 
+/**
+ * Issue #2228: until now a statblock saved without an armor class was stored with `ac: 10`,
+ * and attacks ignored it. Attacks now read it, so on a creature that came from a compendium
+ * entry an old 10 would silently replace the real value. The stored data cannot say whether
+ * that 10 was typed or filled in, so it is cleared to "not set": a combatant keeps using its
+ * compendium value exactly as before, and a library copy asks the DM for one. Creatures with
+ * no compendium origin keep the 10 they have always displayed.
+ */
+function migrateClearDefaultedStatblockAc2228(sqlite: Database.Database): void {
+  for (const [table, link] of [
+    ['combatants', 'rule_entry_id'],
+    ['campaign_library_monsters', 'source_rule_entry_id'],
+  ]) {
+    const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!['statblock_json', link].every((name) => columns.some((c) => c.name === name))) continue;
+    sqlite.exec(`
+      UPDATE ${table} SET statblock_json = json_remove(statblock_json, '$.ac')
+      WHERE ${link} IS NOT NULL
+        AND CASE WHEN json_valid(statblock_json) THEN json_extract(statblock_json, '$.ac') = 10 ELSE 0 END
+    `);
+  }
+}
+
 /** Issue #425: campaign-scoped homebrew monster library for clone/edit/reuse. */
 function migrateCampaignLibraryMonstersTable(sqlite: Database.Database): void {
   const hasCampaignsTable = sqlite
@@ -5791,6 +5814,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   // real database under 0188, so renumbering is safe by the same argument used above for
   // 0174/0177/0186/0187.
   { name: '0190_characters_defenses_2156', run: migrateCharactersTableForDefenses2156 },
+  { name: '0191_clear_defaulted_statblock_ac_2228', run: migrateClearDefaultedStatblockAc2228 },
 ];
 
 /**

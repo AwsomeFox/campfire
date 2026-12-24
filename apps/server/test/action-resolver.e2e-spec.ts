@@ -563,8 +563,7 @@ describe('action resolver (#2115): a forced crit is refused where the system has
     const db = ctx.app.get<DrizzleDb>(DB);
     await db.update(campaigns).set({ ruleSystem: 'osr' }).where(eq(campaigns.id, campaignId));
 
-    // AC reaches the resolver from a linked sheet or a rule-entry statblock, never a combatant
-    // column, so the target is a PC — created BEFORE the encounter, which auto-adds the party.
+    // The target is a PC, created BEFORE the encounter, which auto-adds the party.
     // AC 9 against the +10 below lands on effectively any roll: the outcome under test is
     // crit-vs-hit, not hit-vs-miss.
     const charRes = await request(server)

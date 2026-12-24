@@ -3460,6 +3460,43 @@ describe('mcp endpoint (e2e, real sessions + PATs)', () => {
     expect(result.mathProfile).toBeNull();
   });
 
+  it('resolve_action reads a creature’s own armor class over MCP, and refuses when there is none (issue #2228)', async () => {
+    const client = await mcpClient(dmToken);
+    const campRes = await dmAgent.post('/api/v1/campaigns').send({ name: 'MCP Armor Class' });
+    const enc = parseResult(
+      await client.callTool({ name: 'create_encounter', arguments: { campaignId: campRes.body.id, name: 'MCP AC Fight', hidden: false } }),
+    ) as { id: number };
+    const add = async (extra: Record<string, unknown>) =>
+      (parseResult(
+        await client.callTool({ name: 'add_combatant', arguments: { encounterId: enc.id, kind: 'monster', name: 'Creature', hpMax: 20, ...extra } }),
+      ) as { id: number }).id;
+    const attackerId = await add({});
+    const attack = (targetId: number) =>
+      client.callTool({
+        name: 'resolve_action',
+        arguments: {
+          encounterId: enc.id,
+          actorCombatantId: attackerId,
+          spec: { mode: 'attack', attack: { bonus: '+5' }, cost: { slot: 'action', count: 1 }, targets: { count: 1, allow: 'any' }, outcomes: { hit: { damage: [{ flat: 1 }] } } },
+          targetIds: [targetId],
+        },
+      });
+    const vs = async (targetId: number) => {
+      const res = await attack(targetId);
+      expect(parseResult(res)).not.toHaveProperty('error');
+      return (parseResult(res) as { resolution: { targets: Array<{ vsValue: number }> } }).resolution.targets[0].vsValue;
+    };
+
+    const handMade = await add({ statblock: { ac: 18 } });
+    expect(await vs(handMade)).toBe(18);
+    await client.callTool({ name: 'update_combatant', arguments: { encounterId: enc.id, combatantId: handMade, statblock: { ac: 5 } } });
+    expect(await vs(handMade)).toBe(5);
+
+    const refused = await attack(await add({}));
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(parseResult(refused))).toContain('has no known AC');
+  });
+
   it('get_session_recaps / read_audit_log push limit/offset into SQL (issue #71)', async () => {
     const client = await mcpClient(dmToken);
     const campRes = await dmAgent.post('/api/v1/campaigns').send({ name: 'MCP Paging' });

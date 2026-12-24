@@ -121,7 +121,7 @@ function starfinderDexScore(abilities: Record<string, unknown> | null | undefine
 /** Read EAC/KAC off a statblock's `dataJson`, tolerating camelCase and snake_case keys. */
 export function starfinderArmorClasses(d: Record<string, unknown>): StarfinderArmorClasses {
   const eac = num(d.eac ?? d.energyArmorClass ?? d.energy_armor_class);
-  const kac = num(d.kac ?? d.kineticArmorClass ?? d.kinetic_armor_class ?? d.armorClass ?? d.armor_class);
+  const kac = num(d.kac ?? d.kineticArmorClass ?? d.kinetic_armor_class ?? d.armorClass ?? d.armor_class ?? d.ac);
   return {
     eac,
     kac,

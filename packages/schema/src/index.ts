@@ -5454,7 +5454,7 @@ export const Dnd5eAdapter: RuleSystemAdapter = {
       size: d.size,
       creatureType: d.type ?? d.creatureType,
       challengeRating: d.challengeRating ?? d.challenge_rating ?? d.cr,
-      armorClass: d.armorClass ?? d.armor_class,
+      armorClass: d.armorClass ?? d.armor_class ?? d.ac,
       hitPoints: d.hitPoints ?? d.hit_points ?? d.hp,
       speed: d.speed,
       abilityScores: abilityScores && typeof abilityScores === 'object' ? abilityScores : undefined,
@@ -5747,7 +5747,7 @@ export const OpenLegendAdapter: RuleSystemAdapter = {
       creatureType: d.descriptor ?? d.type ?? d.creatureType,
       // Open Legend rates threat by level, not CR — expose it through the same channel.
       challengeRating: d.level ?? d.challengeRating ?? d.cr,
-      armorClass: guard ?? d.armorClass ?? d.armor_class,
+      armorClass: guard ?? d.armorClass ?? d.armor_class ?? d.ac,
       hitPoints: d.hp ?? d.hitPoints ?? d.hit_points,
       speed: d.speed,
       abilityScores: attributes && typeof attributes === 'object' ? attributes : undefined,
@@ -12281,7 +12281,7 @@ export const CombatantCreate = z.object({
   // Ignored (single add, no suffix) for character/characterId adds — a PC is unique.
   count: z.number().int().min(1).max(50).optional(),
   // Inline homebrew statblock (issue #425). When omitted on a manual add, the server
-  // seeds sensible defaults so the monster is immediately playable.
+  // seeds sensible defaults so the monster can act; its armor class stays unknown (issue #2228).
   statblock: CombatantStatblock.optional(),
   // Add from a saved campaign-library monster (snapshot copied server-side).
   libraryMonsterId: Id.optional(),

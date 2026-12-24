@@ -935,7 +935,7 @@ export class CampaignLibraryService {
             const statblockJson = entry.statblock
               ? toJsonText(entry.statblock)
               : entry.kind === 'monster'
-                ? toJsonText(defaultCombatantStatblock())
+                ? toJsonText({ ...defaultCombatantStatblock(), ac: null }) // unknown, not a guess (issue #2228)
                 : null;
             tx.insert(combatants).values({
               encounterId: newId,
