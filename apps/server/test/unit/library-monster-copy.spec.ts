@@ -8,6 +8,7 @@ import {
 } from '@campfire/schema';
 import open5e from '../fixtures/open5e-srd-5.2-creatures.json';
 import open5e51 from '../fixtures/open5e-srd-5.1-creatures.json';
+import srdActions from '../fixtures/open5e-srd-actions.json';
 import starforged from '../fixtures/datasworn-starforged-sample.json';
 import { mapCreature } from '../../src/modules/rules/open5e-importer';
 import { mapDataswornSection } from '../../src/modules/rules/datasworn-importer';
@@ -57,8 +58,12 @@ describe('copying a compendium monster into the campaign library (issue #2229)',
     ]);
     expect(isResolvableSpec(rend.spec)).toBe(true);
     expect(statblock.actions.filter((a) => a.kind === 'legendary').map((a) => a.name)).toEqual(['Cloud of Insects', 'Frightful Presence', 'Pounce']);
-    // The recharge has no working field on an action without a structured roll, so it stays in the text.
-    expect(statblock.actions.find((a) => a.name === 'Acid Breath')?.notes).toMatch(/^\(Recharge 5–6\) /);
+    // Its damage is only in the rules text, which the importer reads (issue #2245).
+    expect(statblock.actions.find((a) => a.name === 'Acid Breath')?.spec).toMatchObject({
+      mode: 'save',
+      uses: { recharge: 'recharge-5-6' },
+      outcomes: { failure: { damage: [{ formula: '12d8', type: 'acid' }] }, success: { halfDamage: true } },
+    });
 
     expect(reasons(notCopied, 'missing')).toEqual([]);
     expect(reasons(notCopied, 'shortened')).toEqual([]);
@@ -160,16 +165,35 @@ describe('copying a compendium monster into the campaign library (issue #2229)',
     ]);
   });
 
-  // Open5e names the Assassin's poison damage but gives no dice for it, and gives none at all for the Acolyte.
+  // Open5e names the Assassin's poison damage without dice, and gives no dice at all for the Acolyte.
+  // The importer completes both from the rules text (issue #2245).
   it.each([
-    ['Assassin', 'Shortsword', '+7', '17 (5d6) Poison damage'],
-    ['Acolyte', 'Club', '+2', '2 (1d4) bludgeoning damage'],
-  ])('offers no one-click attack when the real %s data leaves out damage, and says so', (creature, attack, toHit, words) => {
+    ['Assassin', 'Shortsword', '+7', [{ formula: '1d6', flat: 4, type: 'piercing' }, { formula: '5d6', flat: 0, type: 'poison' }]],
+    ['Acolyte', 'Club', '+2', [{ formula: '1d4', flat: 0, type: 'bludgeoning' }]],
+  ])('keeps a complete one-click attack for the real %s', (creature, attack, toHit, damage) => {
     const { statblock, notCopied } = statblockFromRuleEntry(importedCreature(creature), dnd, 'open5e-srd');
     const copied = statblock.actions.find((a) => a.name === attack)!;
-    expect(copied).toMatchObject({ toHit, notes: expect.stringContaining(words) });
-    expect(copied.spec).toBeUndefined();
-    expect(reasons(notCopied, 'rollByHand')).toContain(`action: ${attack}`);
+    expect(copied.toHit).toBe(toHit);
+    expect(copied.spec?.outcomes.hit?.damage).toEqual(damage.map((part) => expect.objectContaining(part)));
+    expect(reasons(notCopied, 'rollByHand')).toEqual([]);
+  });
+
+  it('offers no one-click attack when the importer could not complete the damage, and says so', () => {
+    // Real SRD 5.2 action: poison has no dice in the data, and its text has an unusual wording.
+    const row = { name: 'Swarm of Venomous Snakes', actions: [srdActions.actions['srd-2024_swarm-of-venomous-snakes/Bites']] };
+    const { statblock, notCopied } = statblockFromRuleEntry(JSON.parse(mapCreature(row).dataJson!) as Data, dnd, 'open5e-srd');
+    expect(statblock.actions[0]).toMatchObject({ toHit: '+6', notes: expect.stringContaining('10 (3d6) Poison damage') });
+    expect(statblock.actions[0].spec).toBeUndefined();
+    expect(reasons(notCopied, 'rollByHand')).toEqual(['action: Bites']);
+  });
+
+  it('offers no one-click attack when the damage is only in the rules text, and says so', () => {
+    // No structured damage and no named damage type: only the text shows that something is missing.
+    const action = { name: 'Crush', desc: 'Hit: The target takes 10 (3d6) force damage.', attackBonus: 5, attacks: [{ damage_type: null, extra_damage_type: null }] };
+    const { statblock, notCopied } = statblockFromRuleEntry({ actions: [action] }, dnd, 'open5e-srd');
+    expect(statblock.actions[0]).toMatchObject({ toHit: '+5', notes: action.desc });
+    expect(statblock.actions[0].spec).toBeUndefined();
+    expect(reasons(notCopied, 'rollByHand')).toEqual(['action: Crush']);
   });
 
   it('keeps the one-click roll of an attack that deals no damage or states all of it', () => {

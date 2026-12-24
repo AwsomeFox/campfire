@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql, 
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockFromRuleEntry, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
+import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockFromRuleEntry, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
   // Issue #1921 — limited-use/recharge action pools: the recharge-condition parser used by
   // the turn tick, the same pure math the resolver uses so this service can never decide a
   // pool recharges differently than an apply/reject message described it.
@@ -10614,6 +10614,7 @@ export class EncountersService {
     const mode = body.mode || 'flat';
     let formula = '';
     const isToHit = body.kind === 'to-hit';
+    const damageParts = isToHit ? [] : quickDamageParts(body.expr);
     let damageTypeIcon = '⚔️';
     let damageType = '';
 
@@ -10631,12 +10632,10 @@ export class EncountersService {
       else if (mode === 'disadvantage') formula = `2d20kl1${sign}`;
       else formula = `1d20${sign}`;
     } else {
-      formula = body.expr.trim();
-      const match = /^(\d+d\d+(?:\s*[+-]\s*\d+)?)\s*(.*)$/i.exec(formula);
-      if (match) {
-        formula = match[1].replace(/\s+/g, '');
-        damageType = match[2].trim();
-      }
+      // The dice roller needs a sign in front of a fixed amount.
+      const sum = damageParts.map(damagePartAmount).reduce((all, amount) => all + (amount.startsWith('-') ? '' : '+') + amount, '');
+      formula = sum.replace(/^\+(?=\d*d)/i, '') || body.expr.trim();
+      damageType = damageParts.map((part) => part.type).filter(Boolean).join(' + ');
       if (damageType) {
         const t = damageType.toLowerCase();
         if (t.includes('fire')) damageTypeIcon = '🔥';
@@ -10657,7 +10656,16 @@ export class EncountersService {
     const isNat20 = isToHit && naturalRoll === 20;
     const isNat1 = isToHit && naturalRoll === 1;
 
-    const breakdown = `${formula} (${rollRes.rolls.join(', ')}) = ${rollRes.total}`;
+    let breakdown = `${formula}${rollRes.rolls.length ? ` (${rollRes.rolls.join(', ')})` : ''} = ${rollRes.total}`;
+    if (damageParts.length > 1) {
+      // "1d6+4+5d6 (3, 2, 2, 2, 2, 2) = 17: 7 Piercing + 10 Poison"
+      const values = (rollRes.terms ?? []).map((term) => term.value);
+      const shares = damageParts.map((part) => {
+        const terms = damagePartAmount(part).split(/(?!^)[+-]/).length;
+        return `${values.splice(0, terms).reduce((sum, value) => sum + value, 0)} ${part.type}`.trim();
+      });
+      breakdown += `: ${shares.join(' + ')}`;
+    }
     const detail = isToHit
       ? `${body.actionName} (to-hit): ${rollRes.total} [${breakdown}]${isNat20 ? ' — CRITICAL HIT! (Nat 20)' : isNat1 ? ' — CRITICAL MISS! (Nat 1)' : ''}`
       : `${body.actionName} (damage): ${rollRes.total} ${damageTypeIcon} [${breakdown}]`;

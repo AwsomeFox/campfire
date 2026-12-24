@@ -81,6 +81,8 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>({
         const parent: HTMLElement = current.parentElement;
         for (const sibling of Array.from(parent.children)) {
           if (sibling === current || !(sibling instanceof HTMLElement)) continue;
+          // Screen readers say nothing from inert content, so the app's announcer stays live.
+          if (sibling.hasAttribute('data-app-announcer')) continue;
           inerted.push({
             element: sibling,
             hadAttribute: sibling.hasAttribute('inert'),

@@ -27,6 +27,7 @@
  *    vs {@link ResolvedTarget.dmText}) so the monster-HP redaction (issue #43) is respected.
  */
 import { z } from 'zod';
+import { readDamageList } from './damage-list';
 
 // ---------------------------------------------------------------------------
 // Rule-system seam (structural — no runtime import of index.ts, so no cycle).
@@ -1229,9 +1230,12 @@ export function isResolvableSpec(spec: ActionSpec | null | undefined): boolean {
  * Preserves the invariant that `formula` contains dice ONLY (e.g. "1d8") and `flat` contains the modifier (e.g. 3).
  */
 export function parseDamagePartsFromText(damageText?: string | null): DamagePart[] {
-  const text = (damageText ?? '').trim();
+  // Single spaces keep the patterns below linear on hostile text.
+  const text = (damageText ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return [];
-  // Split on component boundaries: commas, semicolons, " and ", or " + ".
+  const whole = readDamageList(text);
+  if (whole) return whole.map((part) => ({ ...part, type: part.type.toLowerCase() }));
+  // Looser text. Split on component boundaries: commas, semicolons, " and ", or " + ".
   // Minus signs ('-') are part of flat modifiers (e.g. "1d4-1" or "1d4 - 1") and are NOT component separators.
   const parts = text.split(/\s*[,;]\s*|\s+and\s+|\s+\+\s+/i).map((p) => p.trim()).filter(Boolean);
   const out: DamagePart[] = [];
