@@ -579,9 +579,6 @@ export default function AiTablePage() {
   const [followLatest, setFollowLatest] = useState(true);
   const [unreadBelow, setUnreadBelow] = useState(0);
   const prevEntryCountRef = useRef(transcript.entries.length);
-  /** Where someone reads back, and at which width: a turned phone moves every line. */
-  const placeRef = useRef<ReadingPlace | null>(null);
-  const widthRef = useRef(0);
 
   const setFollow = useCallback((next: FeedFollow) => {
     followRef.current = next;
@@ -599,18 +596,6 @@ export default function AiTablePage() {
     prevEntryCountRef.current = next;
     setUnreadBelow((unread) => unreadAfterFeedGrowth(unread, followRef.current.follows, prev, next));
   }, [transcript.entries.length]);
-
-  /** Take in where the feed stands now: the reader may have moved it. */
-  const readScroll = useCallback((el: HTMLDivElement) => {
-    setFollow(followAfterScroll(followRef.current, { top: el.scrollTop, max: el.scrollHeight - el.clientHeight }));
-  }, [setFollow]);
-
-  const handleScroll = useCallback((el: HTMLDivElement) => {
-    // Not the reader but the new width moved it; the observer below puts it back.
-    if (el.clientWidth !== widthRef.current) return;
-    readScroll(el);
-    placeRef.current = followRef.current.follows ? null : readingPlace(el, contentRef.current);
-  }, [readScroll]);
 
   const scrollToEnd = useCallback((el: HTMLDivElement) => {
     // Prefer scrollTop over scrollIntoView — the latter can move the window when
@@ -644,29 +629,60 @@ export default function AiTablePage() {
     if (!tableShown || !el || !content) return;
     // A campaign switch must not inherit where the previous table stood.
     setFollow({ follows: true, mark: 0 });
-    placeRef.current = null;
 
-    const observer = new ResizeObserver(() => {
-      const turned = widthRef.current !== el.clientWidth;
-      widthRef.current = el.clientWidth;
+    let width = 0;
+    /** A finger is on the story, and whether it grew under it. */
+    let held = false;
+    let grew = false;
+    let place: ReadingPlace | null = null;
+
+    const settle = (scrolled: boolean) => {
+      const turned = width !== el.clientWidth;
+      width = el.clientWidth;
       const max = el.scrollHeight - el.clientHeight;
       if (max <= 1) {
         // Everything fits, so there is nothing to read back.
         setFollow({ follows: true, mark: el.scrollTop });
-      } else if (followRef.current.follows) {
-        // They may have moved it already, with the scroll event still to come: a quick swipe on a
-        // slow phone is over before the event is out.
-        readScroll(el);
-        if (followRef.current.follows && max > followRef.current.mark + 1) scrollToEnd(el);
-      } else if (turned && placeRef.current) {
-        returnToPlace(el, placeRef.current);
+      } else if (turned && place && !followRef.current.follows) {
+        // Not the reader but the new width moved it.
+        returnToPlace(el, place);
         setFollow({ follows: false, mark: el.scrollTop });
+      } else {
+        // Also when the story grew: a reader who follows may have moved it, with the scroll event
+        // still to come, and one who reads back may be in the entry that grows.
+        if (scrolled || followRef.current.follows) {
+          setFollow(followAfterScroll(followRef.current, { top: el.scrollTop, max }));
+        }
+        const { follows, mark } = followRef.current;
+        if (!follows) place = readingPlace(el, content);
+        else if (held) grew ||= !scrolled;
+        else if (!scrolled && max > mark + 1) scrollToEnd(el);
       }
-    });
+    };
+    const observer = new ResizeObserver(() => settle(false));
     observer.observe(el);
     observer.observe(content);
-    return () => observer.disconnect();
-  }, [tableShown, campaignId, readScroll, scrollToEnd, setFollow]);
+
+    const listening = new AbortController();
+    const { signal } = listening;
+    el.addEventListener('scroll', () => settle(true), { passive: true, signal });
+    // Under a finger the page never scrolls by itself, so even the slowest drag adds up.
+    const release = () => {
+      // By the next frame the page knows how far a quick swipe went.
+      if (grew) window.requestAnimationFrame(() => settle(false));
+      held = grew = false;
+    };
+    el.addEventListener('touchstart', ({ target }) => {
+      held = true;
+      // A touch ends on what it began on, even when new text has replaced that in the page.
+      for (const end of ['touchend', 'touchcancel']) target?.addEventListener(end, release, { once: true, signal });
+    }, { passive: true, signal });
+    window.addEventListener('blur', release, { signal });
+    return () => {
+      observer.disconnect();
+      listening.abort();
+    };
+  }, [tableShown, campaignId, scrollToEnd, setFollow]);
 
   // Composer lock: streaming OR a state the stuck-ladder issue (#340) owns.
   const paused = session?.state === 'paused';
@@ -1172,7 +1188,6 @@ export default function AiTablePage() {
         <div
           ref={transcriptRef}
           {...NARRATION_VISUAL_TRANSCRIPT}
-          onScroll={(e) => handleScroll(e.currentTarget)}
           onWheel={(e) => handleReaderGesture(e.deltaY < 0)}
           onKeyDown={(e) => handleReaderGesture(
             e.target === e.currentTarget

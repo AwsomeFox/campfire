@@ -724,6 +724,49 @@ test.describe('AI table controls', () => {
   });
 });
 
+test('a screen with a fractional scale goes on following after a message is sent', async ({ playwright, baseURL }) => {
+  test.slow();
+  const { campaignId } = seed();
+  // The scale of a common phone, for real: Playwright's own `deviceScaleFactor` keeps every scroll
+  // position a whole pixel, and the end of the story is not one here.
+  const browser = await playwright.chromium.launch({
+    args: ['--force-device-scale-factor=2.625', '--window-size=412,780'],
+  });
+  try {
+    const context = await browser.newContext({
+      baseURL, storageState: stateFor('dm'), serviceWorkers: 'block', viewport: null, deviceScaleFactor: undefined,
+    });
+    const page = await context.newPage();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    expect(await page.evaluate(() => window.devicePixelRatio)).toBeCloseTo(2.625, 3);
+    const storyPx = async () => (await story(page).boundingBox())!.height;
+    const distance = () => story(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    const box = composer(page).getByRole('textbox', { name: 'Your action' });
+    // Where the end falls between two pixels differs from one height to the next.
+    for (let i = 0; i < 12; i += 1) {
+      const full = await storyPx();
+      await box.focus();
+      await raiseKeyboard(page, 300 + i / 2.625);
+      await expect.poll(storyPx).toBeLessThan(full);
+      await box.fill(`I light torch ${i}.`);
+      await button(page, 'Send').click();
+      await expect(story(page)).toContainText(`I light torch ${i}.`);
+      await raiseKeyboard(page, 0);
+      await expect.poll(storyPx).toBeGreaterThan(full - 2);
+      const before = await story(page).evaluate((el) => el.scrollHeight);
+      await live.start(30);
+      await expect.poll(() => story(page).evaluate((el) => el.scrollHeight)).toBeGreaterThan(before + 100);
+      await expect(page.getByTestId('transcript-jump-latest'), `message ${i}`).toHaveCount(0);
+      expect(await distance(), `message ${i}`).toBeLessThan(60);
+      await live.stop();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test.describe('AI table under a finger', () => {
   test.use({ storageState: stateFor('dm'), hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
 
@@ -858,6 +901,69 @@ test.describe('AI table under a finger', () => {
     await expect.poll(() => distance(page), 'at the end, and back again').toBeLessThanOrEqual(2);
     await expect(jump).toHaveCount(0);
   });
+
+  test('turning the phone keeps the place in the text the AI is still writing', async ({ page }) => {
+    test.slow();
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    await live.start(30);
+    await expect(story(page)).toContainText('past stone 100.');
+    await story(page).evaluate((el) => { el.scrollTop -= 350; });
+    await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
+    /** How far below the top of the window `stone` is written; without one, the first that is. */
+    const written = (stone?: number) => story(page).evaluate((el, n) => {
+      const top = el.getBoundingClientRect().top;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const match of node.textContent!.matchAll(/past stone (\d+)\./g)) {
+          const range = document.createRange();
+          range.setStart(node, match.index);
+          range.setEnd(node, match.index + match[0].length);
+          const below = range.getBoundingClientRect().top - top;
+          if (n === undefined ? below >= 0 : Number(match[1]) === n) return { stone: Number(match[1]), below };
+        }
+      }
+      throw new Error('no such line');
+    }, stone);
+    const { stone, below } = await written();
+    // The reader stays where they are while the entry grows to several times its size.
+    await expect(story(page)).toContainText('past stone 400.');
+    expect((await written(stone)).below, 'before turning').toBeCloseTo(below, 0);
+    for (const [width, height] of [[812, 375], [375, 812]] as const) {
+      const before = await story(page).evaluate((el) => el.clientWidth);
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => story(page).evaluate((el) => el.clientWidth)).not.toBe(before);
+      await page.waitForTimeout(300);
+      // A line is about 24 pixels, and where it breaks changes with the width.
+      expect(Math.abs((await written(stone)).below - below), `turned to ${width}`).toBeLessThan(75);
+      await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
+    }
+    await live.stop();
+  });
+
+  for (const end of ['lifted', 'cancelled', 'lost'] as const) {
+    test(`nothing moves under a resting finger, and following resumes once it is ${end}`, async ({ page }) => {
+      const { campaignId } = seed();
+      await mockAiTable(page, campaignId, 'long');
+      const live = await liveStory(page, campaignId);
+      await openTable(page, campaignId);
+      await live.start(30);
+      await expect(story(page)).toContainText('past stone 20.');
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onLastLine(page)] });
+      const top = await story(page).evaluate((el) => el.scrollTop);
+      await expect.poll(() => distance(page)).toBeGreaterThan(100);
+      expect(await story(page).evaluate((el) => el.scrollTop)).toBe(top);
+      // They have not moved up, so there is nothing to jump from.
+      await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
+      if (end === 'lost') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      else await cdp.send('Input.dispatchTouchEvent', { type: end === 'lifted' ? 'touchEnd' : 'touchCancel', touchPoints: [] });
+      await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+      await live.stop();
+    });
+  }
 
   test('dragging back in the text the AI is writing keeps the place, and Jump to latest returns', async ({ page }) => {
     const { campaignId } = seed();

@@ -41,14 +41,16 @@ test.describe('transcript feed scroll follow (#590)', () => {
     expect(followAfterScroll(following, { top: 940, max: 940 })).toEqual({ follows: true, mark: 940 });
   });
 
-  test('steps too small to count alone add up', () => {
-    let feed = following;
-    // One pixel can be rounding, two cannot.
-    feed = followAfterScroll(feed, { top: 899, max: 900 });
-    expect(feed).toEqual(following);
-    expect(followAfterScroll(feed, { top: 898, max: 900 }).follows).toBe(false);
-    // Once new text has moved the end away, nothing but the reader explains even one.
-    expect(followAfterScroll(feed, { top: 899, max: 924 }).follows).toBe(false);
+  test('rounding is not a move, but small steps add up', () => {
+    // Where a screen with a scale of 2.625 stops when the keyboard closes; the height says 900.
+    let feed = followAfterScroll({ follows: true, mark: 1200 }, { top: 899.33, max: 900 });
+    expect(feed.follows).toBe(true);
+    // New text moves the end away, and nobody has moved the story.
+    feed = followAfterScroll(feed, { top: 899.33, max: 924 });
+    expect(feed.follows).toBe(true);
+    for (const top of [899, 898]) feed = followAfterScroll(feed, { top, max: 924 });
+    expect(feed.follows).toBe(true);
+    expect(followAfterScroll(feed, { top: 897, max: 924 }).follows).toBe(false);
   });
 
   test('a reader close to the end keeps their place until they come back down', () => {

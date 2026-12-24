@@ -35,6 +35,9 @@ export function followLatestAfterUserScroll(nearBottom: boolean): boolean {
   return nearBottom;
 }
 
+/** Heights are rounded and positions are not, so on many phone screens the end is not quite `max`. */
+const ROUNDING_PX = 2;
+
 /** Clearly on the way down, not a finger trembling on the way up. */
 const HEADING_DOWN_PX = 8;
 
@@ -48,18 +51,16 @@ export type FeedFollow = {
  * Whether the feed goes on following after it moved or grew, from positions alone.
  *
  * While it follows, only the reader moves it up: the page scrolls to the end, and the browser
- * moves it only to an end that came up. (`max` is rounded, so it can be a pixel off.) Once they
- * have, it stays theirs, however close the end, until they come back down to it.
+ * moves it only to an end that came up. Once they have, it stays theirs, however close the end,
+ * until they come back down to it.
  */
 export function followAfterScroll(before: FeedFollow, now: { top: number; max: number }): FeedFollow {
   if (before.follows) {
-    return now.top < Math.min(before.mark - 0.5, now.max - 1)
-      ? { follows: false, mark: now.top }
-      // Not `now.top`: on its own a first pixel up can be rounding, and with the next one it is not.
-      : { follows: true, mark: Math.max(now.top, Math.min(before.mark, now.max)) };
+    const mark = Math.max(now.top, Math.min(before.mark, now.max));
+    return now.top < mark - ROUNDING_PX ? { follows: false, mark: now.top } : { follows: true, mark };
   }
   const down = now.top - before.mark;
-  const back = down > 0 && now.max - now.top <= (down > HEADING_DOWN_PX ? FEED_NEAR_BOTTOM_PX : 2);
+  const back = down > 0 && now.max - now.top <= (down > HEADING_DOWN_PX ? FEED_NEAR_BOTTOM_PX : ROUNDING_PX);
   return back ? { follows: true, mark: now.top } : { follows: false, mark: Math.min(before.mark, now.top) };
 }
 
