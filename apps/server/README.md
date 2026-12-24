@@ -1236,6 +1236,10 @@ provider factory picks it up), and clean the directory up in `afterAll`.
 Both also register `cookie-parser` middleware, mirroring `main.ts`, since
 `Test.createTestingModule` doesn't run `main.ts`'s bootstrap code.
 
+A test server that names no address listens on 127.0.0.1 only
+(`test/listen-on-loopback.cjs`, loaded by `jest.config.js`), so a request
+cannot reach another program that holds the same port there.
+
 `test/fake-open5e.ts` is an in-process Express server (same pattern as
 `test/fake-idp.ts` for OIDC) serving 2-3 entries per section using the real
 v2 response shape, bound to an ephemeral port — `rules.e2e-spec.ts` points
