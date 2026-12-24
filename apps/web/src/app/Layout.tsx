@@ -57,6 +57,7 @@ import { PauseTableButton, SafetyHoldBar } from '../components/SafetyHoldBar';
 import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet } from '../lib/proposalsBadgeBus';
 import { buildCampaignNavGroups, isActiveNavPath, navGroupsForMoreSheet, type NavGroup, type NavItem } from './campaignNav';
 import { UI_ICON_SIZE } from '../lib/uiIcons';
+import { usePublishedTopStripHeight } from './usePublishedTopStripHeight';
 import { CheckRequestPrompts } from '../features/encounters/CheckRequests';
 import { deriveCampaignAccess } from './campaignAccess';
 
@@ -512,6 +513,7 @@ function LayoutContent() {
   useEffect(() => {
     return subscribeConnectionSync(() => setConnectionSync(getConnectionSyncSnapshot()));
   }, []);
+  const topStripRef = usePublishedTopStripHeight();
   const formattingLocale = useFormattingLocale();
   const clearAnnouncements = useClearAnnouncements();
   const params = useParams<{ campaignId: string }>();
@@ -997,7 +999,7 @@ function LayoutContent() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* One sticky strip for the phone top bar and the "table is paused" banner (#599), so
             the banner stays in view below the bar however tall the bar is. */}
-        <div className="sticky top-0 z-30">
+        <div ref={topStripRef} className="sticky top-0 z-30">
         {/* Mobile topbar */}
         <header
           className="cf-print-chrome md:hidden flex items-center gap-1.5 px-2.5 py-2.5 border-b backdrop-blur"

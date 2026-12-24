@@ -537,9 +537,12 @@
   --cf-tabbar-content-height: 0px;
   --cf-keyboard-inset: 0px;
   --cf-snackbar-gap: 12px;
-  /* Mobile sticky topbar height so sub-nav + deep-link scroll-margin can stay
-     below chrome (issue #1488). Desktop has no topbar, so the default is 0. */
+  /* Height of Layout's sticky top strip: the phone top bar, plus the "table is paused" banner
+     while there is one. Sub-navs stick below it (issue #1488). These are first-paint values;
+     `usePublishedTopStripHeight` replaces them with the measured height. */
   --app-header-h: 0px;
+  /* scroll-margin for a section that a link jumps to. */
+  --app-jump-offset: max(72px, calc(var(--app-header-h) + 12px));
 
   color-scheme: dark;
 }

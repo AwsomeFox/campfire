@@ -6,6 +6,7 @@
     "confirmBody": "Everyone will see that the table is paused. You don’t need to give a reason, and nobody is told it was you unless you add your name. Only a DM can resume play.",
     "attribute": "Include my name",
     "activateFailed": "Couldn’t pause the table — say it out loud and try again.",
+    "activateStalled": "The pause hasn’t gone through yet, so say it out loud. It is still being sent.",
     "paused": "The table is paused.",
     "pausedByAnyone": "Someone asked to stop.",
     "pausedByNamed": "{{name}} asked to stop.",
@@ -19,6 +20,7 @@
     "resolveSubmit": "Continue",
     "releaseFailed": "Couldn’t resume play. Try again.",
     "cancel": "Cancel",
+    "close": "Close",
     "recovery": "How does the table move on?",
     "recoveryOption": {
       "resume": "Resume — pick up where we stopped",

@@ -4,7 +4,7 @@
  * The browser spec `pause-table-everywhere.spec.ts` proves they are on every campaign page.
  * This covers what they send and say.
  */
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { CampaignEvent, TableSafetyHold } from '@campfire/schema';
@@ -81,6 +81,57 @@ describe('Pause the table', () => {
     fireEvent.click(screen.getByTestId('safety-confirm-submit'));
     expect(await screen.findByText(/say it out loud/)).toBeTruthy();
     expect(screen.getByTestId('safety-confirm-submit').hasAttribute('disabled')).toBe(false);
+  });
+
+  test('Enter held down from opening the dialog does not confirm it', () => {
+    render(<PauseTableButton campaignId={7} />, { wrapper });
+    fireEvent.click(screen.getByTestId('safety-hold-btn'));
+    const submit = screen.getByTestId('safety-confirm-submit');
+    // fireEvent returns false when the key press was stopped; the browser then does not click.
+    expect(fireEvent.keyDown(submit, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(submit, { key: 'Enter' })).toBe(true);
+  });
+
+  describe('while the server does not answer', () => {
+    let answer: { resolve: (value: TableSafetyHold) => void; reject: (reason: Error) => void };
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mocks.post.mockImplementation(() => new Promise((resolve, reject) => { answer = { resolve, reject }; }));
+      render(<><PauseTableButton campaignId={7} /><SafetyHoldBar campaignId={7} /></>, { wrapper });
+      fireEvent.click(screen.getByTestId('safety-hold-btn'));
+      fireEvent.click(screen.getByTestId('safety-confirm-submit'));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    test('it says so after 5 seconds, sends nothing twice, and a late pause still shows', async () => {
+      const dialog = within(screen.getByRole('dialog'));
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(dialog.queryByRole('alert')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      expect(dialog.getByRole('alert').textContent).toContain('hasn’t gone through yet, so say it out loud');
+      fireEvent.click(dialog.getByTestId('safety-confirm-submit'));
+      expect(mocks.post).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      // The warning stays on the page after the dialog is gone.
+      expect(screen.getByTestId('safety-bar').textContent).toContain('say it out loud');
+
+      mocks.get.mockResolvedValue(hold({ active: true }));
+      await act(async () => answer.resolve(hold({ active: true })));
+      expect(await screen.findByTestId('safety-banner')).toBeTruthy();
+    });
+
+    test('a failure after the dialog was closed is shown on the page, until the table is paused', async () => {
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => answer.reject(new Error('timeout')));
+      expect((await screen.findByRole('alert')).textContent).toContain('say it out loud and try again');
+
+      act(() => { client.setQueryData(queryKeys.tableSafety(7), hold({ active: true })); });
+      act(() => { client.setQueryData(queryKeys.tableSafety(7), hold()); });
+      await waitFor(() => expect(screen.queryByTestId('safety-bar')).toBeNull());
+    });
   });
 
   test('the button is there even when the pause state cannot be read', async () => {

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { SafetyHoldRecovery, TableSafetyHold } from '@campfire/schema';
 import { api, API } from '../lib/api';
@@ -15,31 +15,65 @@ const RECOVERIES: readonly SafetyHoldRecovery[] = ['resume', 'rewind', 'veil', '
 
 const SAFETY_BANNER_ID = 'cf-safety-banner';
 
-/** Raise the campaign's hold. Shared by the button and the keyboard shortcut. */
+/** After this long without an answer, tell the person to stop the game out loud. */
+const STALLED_AFTER_MS = 5_000;
+
+/**
+ * Raise the campaign's hold, and say how the last try is going.
+ *
+ * The state lives in the mutation cache, so the buttons, the dialog and the keyboard shortcut
+ * share it. That matters when the server is slow: the person can close the dialog, the pause
+ * still goes through, and the bar below reports a problem that comes after the dialog is gone.
+ */
 function useRaiseSafetyHold(campaignId: number) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const mutationKey = useMemo(() => ['raise-safety-hold', campaignId], [campaignId]);
 
-  const raise = useCallback(async (anonymous: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const hold = await api.post<TableSafetyHold>(`${API}/campaigns/${campaignId}/safety/hold`, { anonymous });
-      queryClient.setQueryData(queryKeys.tableSafety(campaignId), hold);
-    } catch {
-      // The message is intentionally about what to do next, not about the HTTP status. Someone
-      // reading this has already decided the table needs to stop; a stack of jargon does not
-      // help them, "say it out loud" does.
-      setError(t('safety.activateFailed'));
-    } finally {
-      setBusy(false);
-      invalidateTableSafety(queryClient, campaignId);
-    }
-  }, [campaignId, queryClient, t]);
+  const { mutate } = useMutation({
+    mutationKey,
+    // Offline, fail now and say so. The default waits silently for the connection to return.
+    networkMode: 'always',
+    mutationFn: (anonymous: boolean) =>
+      api.post<TableSafetyHold>(`${API}/campaigns/${campaignId}/safety/hold`, { anonymous }),
+    onSuccess: (hold) => queryClient.setQueryData(queryKeys.tableSafety(campaignId), hold),
+    onSettled: () => { invalidateTableSafety(queryClient, campaignId); },
+  });
 
-  return { raise, busy, error };
+  const last = useMutationState({
+    filters: { mutationKey },
+    select: ({ state }) => ({ status: state.status, submittedAt: state.submittedAt }),
+  }).at(-1);
+  const busy = last?.status === 'pending';
+  const stalled = useStalled(busy ? last.submittedAt : null);
+
+  const raise = useCallback((anonymous: boolean) => {
+    if (queryClient.isMutating({ mutationKey }) === 0) mutate(anonymous);
+  }, [mutate, mutationKey, queryClient]);
+
+  const clearFailed = useCallback(() => {
+    const cache = queryClient.getMutationCache();
+    for (const failed of cache.findAll({ mutationKey, status: 'error' })) cache.remove(failed);
+  }, [mutationKey, queryClient]);
+
+  // The messages are intentionally about what to do next, not about the HTTP status. Someone
+  // reading this has already decided the table needs to stop; a stack of jargon does not
+  // help them, "say it out loud" does.
+  const problem = last?.status === 'error'
+    ? t('safety.activateFailed')
+    : stalled ? t('safety.activateStalled') : null;
+
+  return { raise, clearFailed, busy, problem };
+}
+
+function useStalled(since: number | null): boolean {
+  const [stalledSince, setStalledSince] = useState<number | null>(null);
+  useEffect(() => {
+    if (since === null) return;
+    const timer = setTimeout(() => setStalledSince(since), Math.max(0, since + STALLED_AFTER_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [since]);
+  return since !== null && stalledSince === since;
 }
 
 /**
@@ -103,7 +137,7 @@ export function PauseTableButton({
 
 function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose: () => void }) {
   const { t } = useTranslation();
-  const { raise, busy, error } = useRaiseSafetyHold(campaignId);
+  const { raise, busy, problem } = useRaiseSafetyHold(campaignId);
   const [anonymous, setAnonymous] = useState(true);
   const titleId = useId();
   const bodyId = useId();
@@ -116,7 +150,8 @@ function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose
       titleAs="h2"
       bodyId={bodyId}
       descId={bodyId}
-      onBackdropClick={busy ? undefined : onClose}
+      // Always closable: a request can wait for minutes, and closing does not cancel it.
+      onBackdropClick={onClose}
       ariaBusy={busy}
       initialFocusRef={pauseRef}
       dialogTestId="safety-confirm"
@@ -132,17 +167,22 @@ function PauseTableDialog({ campaignId, onClose }: { campaignId: number; onClose
             />
             {t('safety.attribute')}
           </label>
-          {error && <ErrorNote message={error} />}
+          {problem && <ErrorNote message={problem} />}
         </>
       }
       actions={
         <>
-          <Btn ghost onClick={onClose} disabled={busy}>{t('safety.cancel')}</Btn>
+          <Btn ghost onClick={onClose}>{t(busy ? 'safety.close' : 'safety.cancel')}</Btn>
+          {/* Not `busy`, which disables the button: that drops the keyboard focus, and after a
+              failure the next Enter has to press this button again. */}
           <Btn
             danger
             ref={pauseRef}
-            busy={busy}
-            onClick={() => void raise(anonymous)}
+            aria-disabled={busy || undefined}
+            className={busy ? 'cf-gated-disabled' : ''}
+            // Enter still held down from opening the dialog must not confirm it.
+            onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}
+            onClick={() => raise(anonymous)}
             data-testid="safety-confirm-submit"
           >
             {t('safety.hold')}
@@ -173,14 +213,15 @@ export function SafetyHoldBar({ campaignId }: { campaignId: number }) {
   const announce = useAnnounce();
   const { isDm, writable } = useCampaignAccess();
   const { data: hold } = useTableSafety(campaignId);
-  const { raise, busy, error } = useRaiseSafetyHold(campaignId);
+  const { raise, clearFailed, problem } = useRaiseSafetyHold(campaignId);
   const [releasing, setReleasing] = useState(false);
 
   const active = hold?.active === true;
 
   useKeyboardGuardedAction('safetyHold', {
-    canExecute: () => !busy && !active,
-    execute: () => { void raise(true); },
+    // Always taken, so the browser never acts on the keys instead.
+    canExecute: () => true,
+    execute: () => { if (!active) raise(true); },
   });
 
   const who = hold?.activatedByName
@@ -200,12 +241,14 @@ export function SafetyHoldBar({ campaignId }: { campaignId: number }) {
 
   useEffect(() => {
     if (!active) setReleasing(false);
-  }, [active]);
+    // Paused after all, by a retry or by someone else. Do not show the old failure on resuming.
+    else clearFailed();
+  }, [active, clearFailed]);
 
   if (!active) {
-    return error ? (
+    return problem ? (
       <div className="cf-safety-bar cf-print-chrome" data-testid="safety-bar">
-        <ErrorNote message={error} />
+        <ErrorNote message={problem} />
       </div>
     ) : null;
   }

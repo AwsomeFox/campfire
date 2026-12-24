@@ -19,7 +19,7 @@ export function AiProviderPrivacyNotice({ compact = false }: { compact?: boolean
         borderRadius: 'var(--radius-md)',
         border: '1px solid var(--color-divider)',
         background: 'var(--color-neutral-900)',
-        scrollMarginTop: 72,
+        scrollMarginTop: 'var(--app-jump-offset)',
       }}
       data-testid="ai-provider-privacy-notice"
     >

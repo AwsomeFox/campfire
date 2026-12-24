@@ -17,6 +17,7 @@ const PHONE = { width: 320, height: 640 };
 let dm: APIRequestContext;
 let campaignId: number;
 let encounterId: number;
+let characterId: number;
 
 test.beforeAll(async ({ baseURL }) => {
   dm = await request.newContext({ baseURL, storageState: stateFor('dm') });
@@ -30,6 +31,9 @@ test.beforeAll(async ({ baseURL }) => {
   }
   encounterId = (await (await dm.post(`/api/v1/campaigns/${campaignId}/encounters`, {
     data: { name: 'Bridge ambush', hidden: false },
+  })).json()).id;
+  characterId = (await (await dm.post(`/api/v1/campaigns/${campaignId}/characters`, {
+    data: { name: 'Bryn', level: 3, hpMax: 20, hpCurrent: 20 },
   })).json()).id;
 });
 
@@ -67,6 +71,90 @@ async function pressPause(page: Page) {
   await expect(button).toHaveAccessibleName('Pause the table');
   await button.click();
 }
+
+const SHORTCUT = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+KeyX`;
+
+const pauseRequest = (url: URL) => url.pathname.endsWith('/safety/hold');
+
+async function holdActive() {
+  return (await (await dm.get(`/api/v1/campaigns/${campaignId}/safety`)).json()).active;
+}
+
+test('the keyboard shortcut pauses the table: dashboard, fight, and while typing', async ({ browser }) => {
+  const page = await open(browser, 'player', DESKTOP, '');
+  try {
+    for (const where of ['dashboard', 'fight', 'typing'] as const) {
+      await page.goto(`/c/${campaignId}${{ dashboard: '', fight: `/encounters/${encounterId}`, typing: '/search' }[where]}`);
+      // The keys are lost if they are pressed before the page listens for them.
+      await expect(page.getByTestId('safety-hold-btn').first()).toBeAttached();
+      if (where === 'fight') await expect(page.getByTestId('encounter-vtt-header')).toBeVisible();
+      const field = page.getByRole('textbox', { name: 'Search this campaign' });
+      if (where === 'typing') {
+        await field.fill('dragon');
+        await expect(field).toBeFocused();
+      }
+      await page.keyboard.press(SHORTCUT);
+      await expect(page.getByTestId('safety-banner'), where).toBeVisible();
+      expect(await holdActive()).toBe(true);
+      if (where === 'typing') {
+        await expect(field).toHaveValue('dragon');
+        await expect(field).toBeFocused();
+      }
+      await dm.post(`/api/v1/campaigns/${campaignId}/safety/release`, { data: { recovery: 'resume' } });
+      await expect(page.getByTestId('safety-banner')).toHaveCount(0);
+    }
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('holding Enter opens the dialog but does not confirm it, and a failed pause can be retried with Enter', async ({ browser }) => {
+  const page = await open(browser, 'player', DESKTOP, '/quests');
+  try {
+    let requests = 0;
+    await page.route(pauseRequest, (route) => { requests += 1; return route.abort(); });
+    await page.getByTestId('safety-hold-btn').first().focus();
+    // Playwright marks every `down` after the first as a repeat, as a held key does.
+    for (let i = 0; i < 4; i += 1) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Pause the table?' });
+    const pause = dialog.getByRole('button', { name: 'Pause the table' });
+    await expect(pause).toBeFocused();
+    expect(requests).toBe(0);
+
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('say it out loud and try again');
+    expect(requests).toBe(1);
+    await expect(pause).toBeFocused();
+
+    await page.unroute(pauseRequest);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('safety-banner')).toBeFocused();
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('a pause that hangs can be closed, says so, and still pauses when it gets through', async ({ browser }) => {
+  const page = await open(browser, 'player', PHONE, '/quests');
+  try {
+    let letThrough = () => {};
+    const waiting = new Promise<void>((resolve) => { letThrough = resolve; });
+    await page.route(pauseRequest, async (route) => { await waiting; await route.continue(); });
+    await pressPause(page);
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Pause the table?' });
+    await expect(dialog.getByRole('alert')).toContainText('hasn’t gone through yet', { timeout: 8_000 });
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('safety-bar')).toContainText('say it out loud');
+    letThrough();
+    await expect(page.getByTestId('safety-banner')).toBeVisible();
+  } finally {
+    await page.context().close();
+  }
+});
 
 for (const viewport of [DESKTOP, PHONE]) {
   const size = `${viewport.width}px`;
@@ -134,6 +222,42 @@ for (const viewport of [DESKTOP, PHONE]) {
       });
       expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
       await expect(page.getByTestId('safety-banner')).toBeInViewport({ ratio: 1 });
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test(`the banner does not cover sticky tabs or what a link jumps to (${size})`, async ({ browser }) => {
+    await dm.post(`/api/v1/campaigns/${campaignId}/safety/hold`, { data: { anonymous: true } });
+    const page = await open(browser, 'dm', viewport, `/characters/${characterId}`);
+    try {
+      const banner = page.getByTestId('safety-banner');
+      const bottomOf = (selector: string) =>
+        page.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom);
+      /** Where each target ends up when it is jumped to, with room below so that it can scroll. */
+      const jumpTops = (selector: string) => page.evaluate((target) => {
+        document.getElementById('main-content')!.style.paddingBottom = '2000px';
+        return Array.from(document.querySelectorAll<HTMLElement>(target))
+          .filter((el) => el.offsetHeight > 0)
+          .map((el) => { el.scrollIntoView({ block: 'start' }); return el.getBoundingClientRect().top; });
+      }, selector);
+
+      await expect(banner).toBeVisible();
+      await expect(page.locator('.cf-sheet-section').first()).toBeVisible();
+      const sections = await jumpTops('.cf-sheet-section');
+      expect(sections.length).toBeGreaterThan(0);
+      const tabs = page.getByTestId('character-sheet-tabs');
+      expect(await tabs.evaluate((el) => el.getBoundingClientRect().top))
+        .toBeGreaterThanOrEqual(await bottomOf('[data-testid="safety-bar"]') - 1);
+      await tabs.getByRole('tab').last().click({ trial: true });
+      expect(Math.min(...sections)).toBeGreaterThanOrEqual(await bottomOf('[data-testid="character-sheet-tabs"]') - 1);
+
+      await page.goto(`/c/${campaignId}/settings`);
+      await expect(banner).toBeVisible();
+      await expect(page.locator('.settings-category').first()).toBeVisible();
+      const categories = await jumpTops('.settings-category');
+      expect(categories.length).toBeGreaterThan(0);
+      expect(Math.min(...categories)).toBeGreaterThanOrEqual(await bottomOf('[data-testid="safety-bar"]'));
     } finally {
       await page.context().close();
     }

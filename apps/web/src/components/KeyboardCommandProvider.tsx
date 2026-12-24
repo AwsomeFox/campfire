@@ -11,6 +11,7 @@ import {
   mergeBindings,
   parseStoredBindings,
   serializeBindings,
+  worksWhileTyping,
   type KeyboardCommandId,
   type KeyChord,
 } from '../lib/keyboardCommands/keyboardCommandRegistry';
@@ -142,43 +143,34 @@ export function KeyboardCommandProvider({
     actionsRef.current.delete(id);
   }, []);
 
-  const dispatchCommand = useCallback((id: KeyboardCommandId) => {
-    switch (id) {
-      case 'globalSearch':
-        setOverlay('search');
-        return;
-      case 'quickCapture':
-        if (canMemberWrite) setOverlay('quickCapture');
-        return;
-      case 'shortcutHelp':
-        setOverlay('help');
-        return;
-      case 'encounterNextTurn': {
-        const action = actionsRef.current.get(id);
-        if (action?.canExecute()) action.execute();
-        return;
-      }
-      default:
-        return;
-    }
+  // Every command runs through here: the ones this provider opens itself, and the ones a page
+  // registers with `useKeyboardGuardedAction`. Do not list command ids anywhere else. The
+  // safety shortcut was once registered but missing from such a list, and did nothing (#2249).
+  const actionFor = useCallback((id: KeyboardCommandId): GuardedKeyboardAction | undefined => {
+    const own: Partial<Record<KeyboardCommandId, GuardedKeyboardAction>> = {
+      globalSearch: { canExecute: () => true, execute: () => setOverlay('search') },
+      quickCapture: { canExecute: () => canMemberWrite, execute: () => setOverlay('quickCapture') },
+      shortcutHelp: { canExecute: () => true, execute: () => setOverlay('help') },
+    };
+    return own[id] ?? actionsRef.current.get(id);
   }, [canMemberWrite]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (overlay) return;
-      if (isShortcutContextBlocked(event)) return;
-      const enabled: Partial<Record<KeyboardCommandId, boolean>> = {
-        quickCapture: canMemberWrite,
-        encounterNextTurn: actionsRef.current.get('encounterNextTurn')?.canExecute() ?? false,
-      };
+      // The help dialog records new shortcuts, so no key press there may run a command.
+      if (overlay === 'help') return;
+      const enabled = Object.fromEntries(
+        KEYBOARD_COMMANDS.map(({ id }) => [id, actionFor(id)?.canExecute() ?? false]),
+      ) as Record<KeyboardCommandId, boolean>;
       const matched = matchKeyboardCommand(event, bindings, enabled);
       if (!matched) return;
+      if (!worksWhileTyping(matched, event) && (overlay || isShortcutContextBlocked(event))) return;
       event.preventDefault();
-      dispatchCommand(matched);
+      actionFor(matched)?.execute();
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [overlay, bindings, canMemberWrite, dispatchCommand]);
+  }, [overlay, bindings, actionFor]);
 
   const publicValue = useMemo<KeyboardCommandContextValue>(() => ({
     bindings,
