@@ -36,7 +36,7 @@ import { dragBudget, dragMoveFt, isCurrentActorDrag, type DragBudget } from '../
 import { scrollBehavior, prefersReducedMotion } from '../../../lib/prefersReducedMotion';
 import { armMapPingTap, decideMapPingTapRelease, isMapPingIntentMenuKeyboardActivation, isMapPingKeyboardActivation, mapPingTapExceededSlop, MAP_PING_KEYBOARD_POINT, MAP_PING_TAP_MAX_MS, type MapPingTapArm } from '../mapPingTap';
 import { applyPinch, applyWheelZoom, clampPan, DEFAULT_MAP_VIEWPORT, fitViewport, formatViewportZoomPercent, MAP_VIEWPORT_PAN_STEP_PX, MAP_VIEWPORT_ZOOM_STEP, panBy, resetViewport, surfaceToContentPoint, viewportTransformStyle, zoomByFactor, type MapViewportState, type PinchGesture } from '../mapViewport';
-import { tokenDiameterPx } from '../tokenFootprint';
+import { tokenDiameterPx, tokenTouchPadPx, type TokenBox } from '../tokenFootprint';
 import { tokenIdentityBackground, tokenIdentityShape, TOKEN_IDENTITY_SHAPE_CLIP_PATH } from '../tokenIdentity';
 import {
   readTokenDetailMode,
@@ -110,6 +110,9 @@ const BASE_AOE_LENGTH_MULT = 3; // default cone/line length = 3 cells; circle ra
 // commits its accumulated distance as one `moveFt` delta, mirroring a pointer drag's single
 // commit-on-drop rather than one POST per keypress.
 const KEYBOARD_DRAG_BURST_MS = 900;
+
+/** A finger that moves less than this on a token taps it; it does not drag it (issue #2268). */
+const TOKEN_TOUCH_DRAG_SLOP_PX = 6;
 
 /** Stable-ish short id for a new AoE template (crypto.randomUUID when available). */
 function newAoeId(): string {
@@ -366,6 +369,7 @@ function MapTokenSlot({
   pointerEvents,
   cursor,
   outline,
+  touchPadPx,
   onPointerDown,
   onClick,
   onKeyDown,
@@ -390,6 +394,7 @@ function MapTokenSlot({
   pointerEvents: 'auto' | 'none';
   cursor: string;
   outline?: string;
+  touchPadPx: number;
   onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onClick: (e: ReactMouseEvent<HTMLDivElement>) => void;
   onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
@@ -423,6 +428,7 @@ function MapTokenSlot({
         opacity: dragging ? 0.85 : restOpacity,
         outline,
         zIndex: dragging ? 10 : 2,
+        ['--cf-token-touch-pad' as string]: `${touchPadPx}px`,
       }}
       onPointerDown={onPointerDown}
       onClick={onClick}
@@ -1466,13 +1472,29 @@ export const BattleMap = memo(function BattleMap({
     return snapMapPercentCalibrated(raw, calibration, mapRect, gridOn);
   }
 
+  function tokenSizePx(c: Combatant): number {
+    return gridOn && gridType === 'hex' && cellPx > 0
+      ? Math.round(tokenFootprintDiameterPx(c.tokenSize, cellPx, hexOrientation))
+      : tokenDiameterPx({ tokenSize: c.tokenSize, cellPx, gridType });
+  }
+
+  function tokenBox(c: Combatant): TokenBox {
+    return {
+      x: ((c.tokenX ?? 0) / 100) * (mapRect?.width ?? 0),
+      y: ((c.tokenY ?? 0) / 100) * (mapRect?.height ?? 0),
+      size: tokenSizePx(c),
+    };
+  }
+
   function onTokenPointerDown(e: ReactPointerEvent<HTMLDivElement>, c: Combatant) {
     if (!e.isPrimary || activeGestureRef.current || tool !== 'move' || viewportPan || !mapImageUrl || !canMoveToken(c)) return;
     // On a phone the page scrolls too. Focus must not move it, and the map, under the finger.
     focusFromPointerRef.current = true;
     e.currentTarget.focus({ preventScroll: true });
     focusFromPointerRef.current = false;
-    setSelectedTokenId(c.id);
+    // On a phone the selected token's panel opens above the map and pushes it down. Under a finger
+    // that waits for the release, or the token would jump away from it.
+    if (e.pointerType !== 'touch') setSelectedTokenId(c.id);
     // Modifier toggles exactly once on pointer-down. A plain drag of a selected
     // member retains the existing group; a plain press of another token selects it.
     setSelectedTokenIds(current => (e.metaKey || e.ctrlKey || e.shiftKey) ? toggleTokenSelection(current, c.id, true) : (current.has(c.id) ? current : new Set([c.id])));
@@ -1662,7 +1684,9 @@ export const BattleMap = memo(function BattleMap({
       // same CSS-pixel slop as map pings; map-percent movement varies with rendered map size.
       if (gesture.targetable
         ? mapPingTapExceededSlop(gesture, e.clientX, e.clientY)
-        : Math.hypot(pct.x - gesture.start.x, pct.y - gesture.start.y) >= 0.25) gesture.moved = true;
+        : e.pointerType === 'touch'
+          ? mapPingTapExceededSlop(gesture, e.clientX, e.clientY, TOKEN_TOUCH_DRAG_SLOP_PX)
+          : Math.hypot(pct.x - gesture.start.x, pct.y - gesture.start.y) >= 0.25) gesture.moved = true;
       dragPosStore.set({ combatantId: gesture.tokenId, x: pct.x, y: pct.y });
     } else if (gesture.kind === 'token-select') {
       gesture.end = pct;
@@ -1760,7 +1784,12 @@ export const BattleMap = memo(function BattleMap({
 
     if (gesture.kind === 'token') {
       if (gesture.targetable) targetGestureRef.current = { tokenId: gesture.tokenId, moved: gesture.moved };
-      if (gesture.targetable && !gesture.moved) return;
+      const touch = e.pointerType === 'touch';
+      if (touch) setSelectedTokenId(gesture.tokenId);
+      // A finger that only taps a token selects it. It rarely lands on the middle, so its release
+      // point is not a drop: on a small grid that would be the next cell.
+      const tapped = touch && !mapPingTapExceededSlop(gesture, e.clientX, e.clientY, TOKEN_TOUCH_DRAG_SLOP_PX);
+      if (!gesture.moved && (gesture.targetable || tapped)) return;
       const raw = finalPoint ?? gesture.point;
       if (raw) {
         const pt = snapPoint(raw);
@@ -3502,14 +3531,7 @@ export const BattleMap = memo(function BattleMap({
                   const isDragging = draggingId === c.id;
                   const movable = tool === 'move' && !viewportPan && effectiveCanMoveToken(c);
                   const isCharacter = c.kind === 'character';
-                  const sizePx =
-                    gridOn && gridType === 'hex' && cellPx > 0
-                      ? Math.round(tokenFootprintDiameterPx(c.tokenSize, cellPx, hexOrientation))
-                      : tokenDiameterPx({
-                          tokenSize: c.tokenSize,
-                          cellPx,
-                          gridType,
-                        });
+                  const sizePx = tokenSizePx(c);
                   const selectedForBatch = selectedTokenIds.has(c.id);
                   const legalTarget = targeting?.legalIds.includes(c.id) ?? false;
                   const selectedTarget = targeting?.selectedIds.includes(c.id) ?? false;
@@ -3555,11 +3577,12 @@ export const BattleMap = memo(function BattleMap({
                       ariaDisabled={legalTarget && !targetAvailable ? true : undefined}
                       ariaDescribedby="map-keyboard-help"
                       ariaKeyshortcuts={movable ? 'ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace' : undefined}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 cf-map-focusable"
+                      className="absolute -translate-x-1/2 -translate-y-1/2 cf-map-focusable cf-map-token"
                       // In measure/reveal mode tokens must not eat the surface drag.
                       pointerEvents={movable || targetClickable ? 'auto' : 'none'}
                       cursor={movable ? 'grab' : 'default'}
                       outline={selectedTarget ? '3px solid var(--color-accent)' : legalTarget && targetAvailable && !targeting?.declared ? '2px solid white' : selectedForBatch ? '3px solid var(--color-accent)' : undefined}
+                      touchPadPx={tokenTouchPadPx(tokenBox(c), placed.filter((other) => other !== c).map(tokenBox), viewport.scale)}
                       onPointerDown={(e) => {
                         if (targetClickable && e.isPrimary) {
                           e.stopPropagation();
@@ -3591,11 +3614,13 @@ export const BattleMap = memo(function BattleMap({
                         if (movable) onTokenKeyDown(e, c);
                       }}
                       onFocus={(e) => {
+                        // For the keyboard only: a pointer selects the token itself, and under a
+                        // finger it is on screen already.
+                        if (focusFromPointerRef.current) return;
                         if (movable) setSelectedTokenId(c.id);
-                        // For the keyboard only: under a finger the token is on screen already.
                         // `:focus-visible` alone is not enough. It stays true for a scripted focus
                         // that moves on from the fight title, which is focused when the page opens.
-                        if (!focusFromPointerRef.current && e.currentTarget.matches(':focus-visible')) {
+                        if (e.currentTarget.matches(':focus-visible')) {
                           e.currentTarget.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
                         }
                       }}
@@ -3722,12 +3747,14 @@ export const BattleMap = memo(function BattleMap({
                       {/* Unplace control (issue #271): remove the token from the board without
                           deleting the combatant. Only offered to whoever may move this token, and
                           only in move mode. stopPropagation on pointer-down so tapping it never
-                          starts a token drag. */}
+                          starts a token drag. Not shown on a touch screen (issue #2268): it would
+                          cover the token. A finger uses "Remove" in the selected token's panel. */}
                       {movable && (
                         <button
                           type="button"
                           aria-label={`Remove ${c.name} from the map`}
                           title="Remove from map"
+                          className="cf-map-token-remove"
                           tabIndex={0}
                           disabled={busy}
                           onPointerDown={(e) => e.stopPropagation()}
@@ -3743,7 +3770,6 @@ export const BattleMap = memo(function BattleMap({
                             right: -6,
                             width: 16,
                             height: 16,
-                            display: 'grid',
                             placeItems: 'center',
                             padding: 0,
                             borderRadius: '50%',
