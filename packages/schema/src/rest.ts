@@ -36,6 +36,7 @@
  * one transaction to apply it. A rest that half-applies is worse than no rest tool at all.
  */
 import { z } from 'zod';
+import { missingAbilityScore } from './action-resolver';
 import { leveledConditionTrackFor } from './leveled-conditions';
 
 // ---------------------------------------------------------------------------
@@ -493,7 +494,7 @@ export function planCharacterRest(
         `${character.name} has ${available} hit ${available === 1 ? 'die' : 'dice'} available but ${requestedDice} were requested.`,
       );
     }
-    const conMod = adapter.abilityModifier(character.stats.CON ?? 10);
+    const conMod = adapter.abilityModifier(character.stats.CON ?? missingAbilityScore(adapter));
     for (let i = 0; i < requestedDice; i++) {
       const face = roll(die);
       hitDiceRolls.push(face);

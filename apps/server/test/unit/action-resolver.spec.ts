@@ -28,6 +28,7 @@ import {
   halveDamage,
   inferActionSpecFromText,
   isResolvableSpec,
+  listRuleSystemAdapters,
   parseSignedBonus,
   pickOutcomeBranch,
   rollBranchDamage,
@@ -81,6 +82,20 @@ describe('parseSignedBonus / halveDamage', () => {
     expect(halveDamage(8)).toBe(4);
     expect(halveDamage(0)).toBe(0);
     expect(halveDamage(-4)).toBe(0);
+  });
+});
+
+describe('an ability the sheet does not have', () => {
+  it.each(listRuleSystemAdapters().map((a) => [a.id, a] as const))('%s: adds 0 to an attack and to a DC', (_id, adapter) => {
+    const attack = ActionSpec.parse({ mode: 'attack', attack: { ability: 'STR', proficient: false } });
+    const dc = { kind: 'ability', dc: 10, ability: 'STR', proficient: false, bonus: 0, base: 8 } as const;
+    const sheets: Array<Record<string, number> | null> = [{}, null, { DEX: 3 }];
+    for (const stats of sheets) {
+      expect(computeAttackModifier(attack, adapter, stats, 0)).toEqual({ modifier: 0, breakdown: [{ label: 'STR', value: 0 }] });
+      expect(computeSaveDc(dc, adapter, stats, 0).dc).toBe(8);
+    }
+    // A score of 0 that is on the sheet is a real score.
+    expect(computeAttackModifier(attack, adapter, { STR: 0 }, 0).modifier).toBe(adapter.abilityModifier(0));
   });
 });
 
