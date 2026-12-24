@@ -43,5 +43,7 @@ jobs:
       - name: Install
         if: steps.modcache.outputs.cache-hit != 'true'
         run: npm ci
+      - name: Build the shared schema package
+        run: npm run build -w packages/schema
       - name: Run server performance benchmarks
         run: npm run test:perf -w apps/server
