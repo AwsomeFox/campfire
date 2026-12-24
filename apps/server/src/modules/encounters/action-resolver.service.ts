@@ -1271,6 +1271,11 @@ export class ActionResolverService {
   private buildResolution(spec: ActionSpec, name: string, actor: typeof combatants.$inferSelect, targets: ResolvedTarget[]): ActionResolution {
     const playerLines = targets.map((t) => `${t.name}: ${t.playerText}`);
     const dmLines = targets.map((t) => `${t.name}: ${t.dmText}`);
+    // An area may be used with no target: say so before the action is spent.
+    if (targets.length === 0) {
+      playerLines.push('Nobody is affected.');
+      dmLines.push('nobody is affected');
+    }
     return ActionResolution.parse({
       actorCombatantId: actor.id,
       actorName: actor.name,
@@ -1797,7 +1802,7 @@ export class ActionResolverService {
         : pending.row.turnVersion !== encounter.turnVersion
           ? 'This result was rolled on an earlier turn. If the action should still happen, call resolve_action again.'
           : (this.whyResultNoLongerFits({ encounterId, chainId, fits }) ?? this.whyNotPayable(encounter, pending, waiting));
-    return { summary: [resolution.dmSummary.replace(/ —$/, ''), ...notes].join('; '), fits, problem };
+    return { summary: [resolution.dmSummary, ...notes].join('; '), fits, problem };
   }
 
   /** The round of a creature's next turn; null on its own turn and outside a fight. */

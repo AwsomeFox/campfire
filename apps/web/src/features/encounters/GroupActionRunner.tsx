@@ -24,7 +24,7 @@ import { invalidateEncounter, queryKeys } from '../../lib/query';
 import { Btn } from '../../components/ui';
 import { GatedControl } from '../../components/GatedControl';
 import { useAnnounce } from '../../components/Announcer';
-import { legalTargets } from './ActionUseFlow';
+import { legalTargets, maxTargets } from './ActionUseFlow';
 import { isDead } from './encounterEndedSummary';
 import {
   findGroupActionCandidates,
@@ -138,9 +138,6 @@ export function GroupActionRunner({
   };
   const selectedCandidates = candidates.filter((c) => selectedIds.has(c.combatantId));
 
-  const needsTarget = spec.targets.count > 0;
-  const maxTargets = spec.targets.count > 0 ? spec.targets.count : 50;
-
   const [targetMode, setTargetMode] = useState<TargetMode>('shared');
   const [sharedTargetIds, setSharedTargetIds] = useState<number[]>([]);
   const [perActorTargetIds, setPerActorTargetIds] = useState<Map<number, number[]>>(new Map());
@@ -149,16 +146,15 @@ export function GroupActionRunner({
   const toggleSharedTarget = (id: number) => {
     setSharedTargetIds((prev) => {
       if (prev.includes(id)) return prev.filter((t) => t !== id);
-      return prev.length >= maxTargets ? prev : [...prev, id];
+      return prev.length >= maxTargets(spec) ? prev : [...prev, id];
     });
   };
-  const togglePerActorTarget = (combatantId: number, count: number, id: number) => {
+  const togglePerActorTarget = ({ combatantId, spec: ownSpec }: GroupActionCandidate, id: number) => {
     setPerActorTargetIds((prev) => {
       const next = new Map(prev);
       const current = next.get(combatantId) ?? [];
-      const max = count > 0 ? count : 50;
       if (current.includes(id)) next.set(combatantId, current.filter((t) => t !== id));
-      else if (current.length < max) next.set(combatantId, [...current, id]);
+      else if (current.length < maxTargets(ownSpec)) next.set(combatantId, [...current, id]);
       return next;
     });
   };
@@ -170,9 +166,9 @@ export function GroupActionRunner({
   const targetsFor = (c: GroupActionCandidate): number[] =>
     targetMode === 'shared' ? sharedTargetIds : perActorTargetIds.get(c.combatantId) ?? [];
 
-  const canRoll =
-    selectedCandidates.length > 0 &&
-    (!needsTarget || (targetMode === 'shared' ? sharedTargetIds.length > 0 : selectedCandidates.every((c) => targetsFor(c).length > 0)));
+  // An area (count 0) may catch nobody, and the panel names who would act for nothing.
+  const withoutTarget = selectedCandidates.filter((c) => targetsFor(c).length === 0);
+  const canRoll = selectedCandidates.length > 0 && withoutTarget.every((c) => c.spec.targets.count === 0);
 
   const run = useMutation({
     mutationFn: () =>
@@ -304,91 +300,95 @@ export function GroupActionRunner({
                 </div>
               </div>
 
-              {needsTarget && (
-                <div>
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
-                    <button
-                      type="button"
-                      className={targetMode === 'shared' ? 'btn btn-primary' : 'btn btn-ghost'}
-                      onClick={() => setTargetMode('shared')}
-                    >
-                      {t('encounters.groupAction.targetShared', { defaultValue: 'Shared target' })}
-                    </button>
-                    <button
-                      type="button"
-                      className={targetMode === 'perActor' ? 'btn btn-primary' : 'btn btn-ghost'}
-                      onClick={() => setTargetMode('perActor')}
-                    >
-                      {t('encounters.groupAction.targetPerActor', { defaultValue: 'Target individually' })}
-                    </button>
-                  </div>
+              <div>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
+                  <button
+                    type="button"
+                    className={targetMode === 'shared' ? 'btn btn-primary' : 'btn btn-ghost'}
+                    onClick={() => setTargetMode('shared')}
+                  >
+                    {t('encounters.groupAction.targetShared', { defaultValue: 'Shared target' })}
+                  </button>
+                  <button
+                    type="button"
+                    className={targetMode === 'perActor' ? 'btn btn-primary' : 'btn btn-ghost'}
+                    onClick={() => setTargetMode('perActor')}
+                  >
+                    {t('encounters.groupAction.targetPerActor', { defaultValue: 'Target individually' })}
+                  </button>
+                </div>
 
-                  {targetMode === 'shared' && (
-                    <div>
-                      <span className="card-kicker" style={{ marginBottom: 6, display: 'block' }}>
-                        {t('encounters.groupAction.pickTargets', {
-                          defaultValue: 'Pick target(s) ({{selected}}/{{max}})',
-                          selected: sharedTargetIds.length,
-                          max: spec.targets.count || '∞',
-                        })}
-                      </span>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} data-testid="group-action-shared-targets">
-                        {sharedCandidateTargets.map((id) => {
-                          const target = combatants.find((c) => c.id === id);
-                          if (!target) return null;
-                          return (
+                {targetMode === 'shared' && (
+                  <div>
+                    <span className="card-kicker" style={{ marginBottom: 6, display: 'block' }}>
+                      {t('encounters.groupAction.pickTargets', {
+                        defaultValue: 'Pick target(s) ({{selected}}/{{max}})',
+                        selected: sharedTargetIds.length,
+                        max: spec.targets.count || '∞',
+                      })}
+                    </span>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} data-testid="group-action-shared-targets">
+                      {sharedCandidateTargets.map((id) => {
+                        const target = combatants.find((c) => c.id === id);
+                        if (!target) return null;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            className={sharedTargetIds.includes(id) ? 'tag tag-accent' : 'tag tag-neutral'}
+                            aria-pressed={sharedTargetIds.includes(id)}
+                            onClick={() => toggleSharedTarget(id)}
+                            style={{ minHeight: 44, minWidth: 44, cursor: 'pointer', border: 0 }}
+                          >
+                            {target.name}
+                          </button>
+                        );
+                      })}
+                      {sharedCandidateTargets.length === 0 && (
+                        <span className="text-muted" style={{ fontSize: 12 }}>
+                          {t('encounters.actionFlow.noTargets')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {targetMode === 'perActor' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="group-action-per-actor-targets">
+                    {selectedCandidates.map((c) => {
+                      const legal = legalTargets(combatants, c.combatantId, c.spec.targets.allow);
+                      const chosen = perActorTargetIds.get(c.combatantId) ?? [];
+                      return (
+                        <div key={c.combatantId} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 12, minWidth: 90 }}>{c.combatantName}</span>
+                          {legal.map((target) => (
                             <button
-                              key={id}
+                              key={target.id}
                               type="button"
-                              className={sharedTargetIds.includes(id) ? 'tag tag-accent' : 'tag tag-neutral'}
-                              aria-pressed={sharedTargetIds.includes(id)}
-                              onClick={() => toggleSharedTarget(id)}
+                              className={chosen.includes(target.id) ? 'tag tag-accent' : 'tag tag-neutral'}
+                              aria-pressed={chosen.includes(target.id)}
+                              onClick={() => togglePerActorTarget(c, target.id)}
                               style={{ minHeight: 44, minWidth: 44, cursor: 'pointer', border: 0 }}
                             >
                               {target.name}
                             </button>
-                          );
-                        })}
-                        {sharedCandidateTargets.length === 0 && (
-                          <span className="text-muted" style={{ fontSize: 12 }}>
-                            {t('encounters.actionFlow.noTargets')}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                          ))}
+                          {legal.length === 0 && (
+                            <span className="text-muted" style={{ fontSize: 12 }}>
+                              {t('encounters.actionFlow.noTargets')}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
-                  {targetMode === 'perActor' && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="group-action-per-actor-targets">
-                      {selectedCandidates.map((c) => {
-                        const legal = legalTargets(combatants, c.combatantId, c.spec.targets.allow);
-                        const chosen = perActorTargetIds.get(c.combatantId) ?? [];
-                        return (
-                          <div key={c.combatantId} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 12, minWidth: 90 }}>{c.combatantName}</span>
-                            {legal.map((target) => (
-                              <button
-                                key={target.id}
-                                type="button"
-                                className={chosen.includes(target.id) ? 'tag tag-accent' : 'tag tag-neutral'}
-                                aria-pressed={chosen.includes(target.id)}
-                                onClick={() => togglePerActorTarget(c.combatantId, c.spec.targets.count, target.id)}
-                                style={{ minHeight: 44, minWidth: 44, cursor: 'pointer', border: 0 }}
-                              >
-                                {target.name}
-                              </button>
-                            ))}
-                            {legal.length === 0 && (
-                              <span className="text-muted" style={{ fontSize: 12 }}>
-                                {t('encounters.actionFlow.noTargets')}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+              {canRoll && withoutTarget.length > 0 && (
+                <p style={{ fontSize: 12.5, margin: 0 }} role="status" data-testid="group-action-nobody">
+                  {t('encounters.groupAction.nobodyChosen', { names: withoutTarget.map((c) => c.combatantName) })}
+                </p>
               )}
 
               <GatedControl reason={run.isPending ? undefined : applyGateReason}>

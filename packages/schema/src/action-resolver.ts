@@ -819,7 +819,14 @@ export const ActionResolveRequest = z.object({
    * reject a mismatch instead of silently resolving whatever now sits at that index/name.
    */
   expectedSpec: ActionSpec.optional(),
-  targetIds: z.array(z.number().int()).max(50).default([]),
+  targetIds: z
+    .array(z.number().int())
+    .max(50)
+    .default([])
+    .describe(
+      'Combatant ids the action affects. targets.count 0 means an area (a breath, a burst): list everyone in it, any number up to 50. ' +
+        'With an empty list nobody rolls a save or is hurt, but applying the action still uses it up.',
+    ),
   commit: z.boolean().default(false),
   rollMode: z.enum(['normal', 'advantage', 'disadvantage', 'crit']).optional(),
 });
