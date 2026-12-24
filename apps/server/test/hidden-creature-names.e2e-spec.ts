@@ -17,6 +17,7 @@ const REAL_NAME = 'Vexara the Betrayer';
 const MINION_NAME = 'Shade of Vexara';
 
 type Role = 'dm' | 'player' | 'viewer';
+const PASSWORD = 'names-password-1';
 type Reply = { ok: boolean; body: unknown };
 
 // DC 21 against a +0 save always fails, so the outcome never depends on the dice.
@@ -42,18 +43,32 @@ const swordAction = {
   spec: { mode: 'attack', attack: { bonus: '+5' }, targets: { count: 1, allow: 'any' }, outcomes: { hit: { damage: [{ flat: 1, type: 'slashing' }] } } },
 };
 
+// What the player runs with the second creature.
+const minionStatblock = {
+  abilityScores: { STR: 12 },
+  resources: { charges: { max: 9, used: 0, name: 'Charges' } },
+  spellSlots: { 1: { max: 9, used: 0 } },
+  actions: [{ ...flameAction, name: 'Claw' }],
+};
+
 describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
   let ctx: TestAppContext;
   let baseUrl: string;
   const tokens = {} as Record<Role, string>;
   const clients = {} as Record<Role, Client>;
   let playerUserId: number;
+  let coDmId: number;
+  /** A co-DM's token capped to what a player may see, as for an AI app. */
+  let coDmPlayerToken: string;
   let campaignId: number;
   let npcId: number;
+  let minionNpcId: number;
   let encounterId: number;
   let heroId: number;
   let hiddenId: number;
   let minionId: number;
+  let secondEncounterId: number;
+  let coDmCreatureId: number;
 
   async function rest(role: Role, method: 'get' | 'post' | 'patch' | 'delete', path: string, body?: object): Promise<Reply> {
     const agent = request(ctx.app.getHttpServer());
@@ -74,12 +89,15 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
     return body as T;
   }
 
-  /** Both surfaces must succeed (or fail) as stated and never carry the real name. */
+  /** Both surfaces must succeed (or fail) as stated and never say who the creature is. */
   async function expectMasked(replies: Array<Promise<Reply>>, ok = true): Promise<unknown[]> {
     const settled = await Promise.all(replies);
     for (const reply of settled) {
-      expect(JSON.stringify(reply.body)).not.toContain(SECRET);
-      expect(reply.ok).toBe(ok);
+      const text = JSON.stringify(reply.body);
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toMatch(new RegExp(`"npcId":(${npcId}|${minionNpcId})\\b`));
+      expect(text).not.toMatch(/"npcDispositionSnapshot":"/);
+      if (reply.ok !== ok) throw new Error(`expected ok=${ok}, got: ${text}`);
     }
     return settled.map((r) => r.body);
   }
@@ -96,18 +114,19 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
     const server = ctx.app.getHttpServer();
 
     const dmAgent = request.agent(server);
-    await dmAgent.post('/api/v1/auth/setup').send({ username: 'names-dm', password: 'names-password-1' });
+    await dmAgent.post('/api/v1/auth/setup').send({ username: 'names-dm', password: PASSWORD });
     campaignId = (await dmAgent.post('/api/v1/campaigns').send({ name: 'Hidden names' })).body.id;
     tokens.dm = (await dmAgent.post('/api/v1/tokens').send({ name: 'dm', scope: 'dm', writeScope: 'direct' })).body.token;
-    for (const role of ['player', 'viewer'] as const) {
-      const username = `names-${role}`;
-      const userId = (await dmAgent.post('/api/v1/users').send({ username, password: 'names-password-1', serverRole: 'user' })).body.id as number;
-      if (role === 'player') playerUserId = userId;
+    const join = async (username: string, role: Role, scope: Role): Promise<{ userId: number; token: string }> => {
+      const userId = (await dmAgent.post('/api/v1/users').send({ username, password: PASSWORD, serverRole: 'user' })).body.id as number;
       await dmAgent.post(`/api/v1/campaigns/${campaignId}/members`).send({ userId, role });
       const agent = request.agent(server);
-      await agent.post('/api/v1/auth/login').send({ username, password: 'names-password-1' });
-      tokens[role] = (await agent.post('/api/v1/tokens').send({ name: role, scope: role, writeScope: 'direct', campaignId })).body.token;
-    }
+      await agent.post('/api/v1/auth/login').send({ username, password: PASSWORD });
+      return { userId, token: (await agent.post('/api/v1/tokens').send({ name: scope, scope, writeScope: 'direct', campaignId })).body.token };
+    };
+    ({ userId: playerUserId, token: tokens.player } = await join('names-player', 'player', 'player'));
+    ({ token: tokens.viewer } = await join('names-viewer', 'viewer', 'viewer'));
+    ({ userId: coDmId, token: coDmPlayerToken } = await join('names-codm', 'dm', 'player'));
     for (const role of ['dm', 'player', 'viewer'] as const) {
       clients[role] = new Client({ name: `names-${role}`, version: '0.0.1' });
       await clients[role].connect(
@@ -128,7 +147,7 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
     const hiddenNpc = async (name: string): Promise<number> =>
       (await must<{ id: number }>(rest('dm', 'post', `/campaigns/${campaignId}/npcs`, { name, hidden: true }))).id;
     npcId = await hiddenNpc(REAL_NAME);
-    const minionNpcId = await hiddenNpc(MINION_NAME);
+    minionNpcId = await hiddenNpc(MINION_NAME);
     const encounter = await must<{ id: number; combatants: Array<{ id: number }> }>(
       rest('dm', 'post', `/campaigns/${campaignId}/encounters`, { name: 'Ambush', hidden: false }),
     );
@@ -138,7 +157,8 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
       (await must<{ id: number }>(rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'npc', hpMax: 90, ...body }))).id;
     hiddenId = await add({ npcId, statblock: { abilityScores: { STR: 12 } } });
     // A second hidden creature, handed to the player to run.
-    minionId = await add({ npcId: minionNpcId, controllerUserId: playerUserId });
+    minionId = await add({ npcId: minionNpcId, controllerUserId: playerUserId, statblock: minionStatblock });
+    await must(rest('dm', 'patch', `/encounters/${encounterId}/combatants/${minionId}`, { statblockRevealed: true }));
     for (const [id, initiative] of [[heroId, 20], [hiddenId, 15], [minionId, 10]]) {
       await must(rest('dm', 'patch', `/encounters/${encounterId}/combatants/${id}`, { initiative }));
     }
@@ -223,25 +243,65 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
 
   it('log lines written under an earlier name stay masked after the creature is renamed', async () => {
     await must(rest('dm', 'patch', `/encounters/${encounterId}/combatants/${hiddenId}`, { name: 'Cloaked figure' }));
+    await must(rest('dm', 'patch', `/encounters/${encounterId}/combatants/${hiddenId}`, { hpDelta: -1 }));
     for (const role of ['player', 'viewer'] as const) await expectMasked(readLog(role));
   });
 
+  // Sent again after the creature is gone, when only the stored reply is left to answer from.
+  const keyedResourceWrites = (): Array<Promise<Reply>> => [
+    rest('player', 'post', `/encounters/${encounterId}/combatants/${minionId}/resources`, { key: 'charges', idempotencyKey: 'hidden-name-resource-1' }),
+    mcp('player', 'adjust_combatant_resource', { encounterId, combatantId: minionId, spellLevel: 1, idempotencyKey: 'hidden-name-resource-2' }),
+  ];
+
   it('the controlling player gets the masked creature back from every write', async () => {
     const path = `/encounters/${encounterId}/combatants/${minionId}`;
+    const ids = { encounterId, combatantId: minionId };
     const written = await expectMasked([
       rest('player', 'patch', path, { hpDelta: -1 }),
-      mcp('player', 'update_combatant', { encounterId, combatantId: minionId, hpDelta: -1 }),
+      mcp('player', 'update_combatant', { ...ids, hpDelta: -1 }),
+      rest('player', 'patch', path, {}),
       rest('player', 'post', `${path}/turn-state`, { useSlot: 'reaction' }),
-      mcp('player', 'set_turn_state', { encounterId, combatantId: minionId, releaseSlot: 'reaction' }),
+      mcp('player', 'set_turn_state', { ...ids, releaseSlot: 'reaction' }),
+      rest('player', 'post', `${path}/resources`, { key: 'charges' }),
+      mcp('player', 'adjust_combatant_resource', { ...ids, spellLevel: 1 }),
+      ...keyedResourceWrites(),
     ]);
+    const keyed = { hpDelta: -1, idempotencyKey: 'hidden-name-update-1' };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      written.push(...(await expectMasked([rest('player', 'patch', path, keyed), ...keyedResourceWrites()])));
+    }
     for (const combatant of written) expect(combatant).toMatchObject({ id: minionId, name: UNKNOWN_COMBATANT_LABEL, npcId: null });
-    // A retry of the same request replays the stored reply.
-    const keyed = { hpDelta: -1, idempotencyKey: 'hidden-name-retry-1' };
-    await expectMasked([rest('player', 'patch', path, keyed)]);
-    await expectMasked([rest('player', 'patch', path, keyed)]);
+    // Refused for a creature, and the refusal must not name it either.
+    await expectMasked(
+      [
+        rest('player', 'post', `${path}/death-save`, { idempotencyKey: 'hidden-name-death-1' }),
+        mcp('player', 'roll_death_save', { ...ids, idempotencyKey: 'hidden-name-death-2' }),
+        rest('player', 'post', `/encounters/${encounterId}/quick-roll`, { combatantId: minionId, actionName: 'Claw', kind: 'to-hit', expr: '+3', mode: 'flat' }),
+        rest('player', 'post', `/encounters/${encounterId}/end-turn`, { expectedCurrentCombatantId: minionId }),
+      ],
+      false,
+    );
+  });
+
+  it('the controlling player’s initiative roll is masked the first time and on a retry', async () => {
+    const path = `/encounters/${encounterId}/combatants/${minionId}`;
+    const rolls = [
+      () => rest('player', 'post', `${path}/roll-initiative`, { idempotencyKey: 'hidden-name-roll-1' }),
+      () => mcp('player', 'roll_combatant_initiative', { encounterId, combatantId: minionId, idempotencyKey: 'hidden-name-roll-2' }),
+    ];
+    for (const send of rolls) {
+      await must(rest('dm', 'patch', path, { initiative: null }));
+      const [first] = (await expectMasked([send()])) as Array<{ combatant: object; roll: object }>;
+      expect(first).toMatchObject({ combatant: { name: UNKNOWN_COMBATANT_LABEL, npcId: null }, roll: { label: UNKNOWN_COMBATANT_LABEL } });
+      expect(first.roll).not.toHaveProperty('npcId');
+      expect(first.roll).not.toHaveProperty('combatantId');
+      const [retry] = (await expectMasked([send()])) as Array<{ roll: object }>;
+      expect(retry.roll).toEqual(first.roll);
+    }
+    // The DM still gets the link.
     await must(rest('dm', 'patch', path, { initiative: null }));
-    const rolled = await expectMasked([rest('player', 'post', `${path}/roll-initiative`, { idempotencyKey: 'hidden-name-roll-1' })]);
-    expect(rolled[0]).toMatchObject({ combatant: { name: UNKNOWN_COMBATANT_LABEL, npcId: null } });
+    const forDm = await must(rest('dm', 'post', `${path}/roll-initiative`, { idempotencyKey: 'hidden-name-roll-3' }));
+    expect(forDm).toMatchObject({ combatant: { name: MINION_NAME, npcId: minionNpcId }, roll: { npcId: minionNpcId } });
   });
 
   it('the turn notification to the controlling player masks the creature', async () => {
@@ -268,10 +328,72 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
     for (const turn of turns) expect(turn).toMatchObject({ isYourTurn: true, current: { name: UNKNOWN_COMBATANT_LABEL } });
   });
 
+  it('the controlling player’s own action and end of turn mask the creature', async () => {
+    const base = `/encounters/${encounterId}`;
+    await expectMasked([
+      rest('player', 'get', `${base}/combatants/${minionId}/actions`),
+      mcp('player', 'list_usable_actions', { encounterId, combatantId: minionId }),
+    ]);
+    const req = { actorCombatantId: minionId, actionName: 'Claw', targetIds: [heroId] };
+    const [viaRest, viaMcp] = (await expectMasked([
+      rest('player', 'post', `${base}/actions/resolve`, req),
+      mcp('player', 'resolve_action', { encounterId, ...req }),
+    ])) as Array<{ chainId: string }>;
+    for (const preview of [viaRest, viaMcp]) expect(preview).toMatchObject({ resolution: { actorName: UNKNOWN_COMBATANT_LABEL } });
+    const [applied] = (await expectMasked([rest('player', 'post', `${base}/actions/apply`, { chainId: viaRest.chainId })])) as Array<{ undoToken: object }>;
+    await expectMasked([rest('player', 'post', `${base}/actions/undo`, applied.undoToken)]);
+    const [again] = (await expectMasked([mcp('player', 'apply_action', { encounterId, chainId: viaMcp.chainId })])) as Array<{ undoToken: Record<string, unknown> }>;
+    await expectMasked([mcp('player', 'undo_action', again.undoToken)]);
+    const end = { expectedCurrentCombatantId: minionId, idempotencyKey: 'hidden-name-end-1' };
+    await expectMasked([rest('player', 'post', `${base}/end-turn`, end)]);
+    await expectMasked([rest('player', 'post', `${base}/end-turn`, end)]);
+    await expectMasked([mcp('player', 'end_turn', { encounterId })]);
+    await expectMasked(readLog('player'));
+  });
+
   it('log lines of a removed hidden creature stay masked', async () => {
     await must(rest('dm', 'delete', `/encounters/${encounterId}/combatants/${minionId}`));
     await must(rest('dm', 'delete', `/encounters/${encounterId}/combatants/${hiddenId}`));
     for (const role of ['player', 'viewer'] as const) await expectMasked(readLog(role));
+    await expectMasked(keyedResourceWrites());
+  });
+
+  it('reading the log from any cursor masks exactly what the full log masks', async () => {
+    const [full] = (await expectMasked(readLog('player').slice(0, 1))) as Array<Array<{ id: number }>>;
+    // The removed creature's later lines name it only as "Cloaked figure".
+    expect(JSON.stringify(full)).not.toContain('Cloaked figure');
+    for (const { id } of full) {
+      const tail = await rest('player', 'get', `/encounters/${encounterId}/events?afterId=${id}`);
+      expect(tail.body).toEqual(full.filter((e) => e.id > id));
+    }
+  });
+
+  it('no turn notification names a hidden creature, not even one to a DM', async () => {
+    await must(rest('dm', 'post', `/encounters/${encounterId}/end`, {}));
+    const { id } = await must<{ id: number }>(rest('dm', 'post', `/campaigns/${campaignId}/encounters`, { name: 'Second', hidden: false }));
+    secondEncounterId = id;
+    const add = async (initiative: number, body: object): Promise<number> => {
+      const c = await must<{ id: number }>(rest('dm', 'post', `/encounters/${id}/combatants`, { kind: 'npc', hpMax: 9, ...body }));
+      await must(rest('dm', 'patch', `/encounters/${id}/combatants/${c.id}`, { initiative }));
+      return c.id;
+    };
+    await add(40, { npcId: minionNpcId, controllerUserId: playerUserId });
+    coDmCreatureId = await add(30, { npcId, controllerUserId: coDmId });
+    const { combatants } = await must<{ combatants: Array<{ id: number; kind: string }> }>(rest('dm', 'get', `/encounters/${id}`));
+    for (const c of combatants.filter((x) => x.kind === 'character')) await must(rest('dm', 'patch', `/encounters/${id}/combatants/${c.id}`, { initiative: 1 }));
+    await must(rest('dm', 'post', `/encounters/${id}/start`, {}));
+    await must(rest('dm', 'post', `/encounters/${id}/next-turn`, {}));
+
+    for (const token of [tokens.player, coDmPlayerToken]) {
+      let bodies: string[] = [];
+      for (let i = 0; i < 50 && bodies.length === 0; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const { body } = await request(ctx.app.getHttpServer()).get('/api/v1/notifications').set('Authorization', `Bearer ${token}`);
+        const items = (body.items ?? body) as Array<{ type: string; body: string }>;
+        bodies = items.filter((n) => n.type === 'encounter_turn' && n.body.includes("'Second'")).map((n) => n.body);
+      }
+      expect(bodies).toEqual([`It's ${UNKNOWN_COMBATANT_LABEL}'s turn in 'Second'.`]);
+    }
   });
 
   it('revealing the NPC shows the name in the same stored lines', async () => {
@@ -280,5 +402,16 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
     const stored = await db.select().from(encounterEvents).where(eq(encounterEvents.encounterId, encounterId));
     expect(JSON.stringify(stored)).toContain(REAL_NAME);
     expect(JSON.stringify((await rest('player', 'get', `/encounters/${encounterId}/events`)).body)).toContain(REAL_NAME);
+  });
+
+  it('a stored reply from while the NPC was revealed is masked once the DM hides it again', async () => {
+    const path = `/encounters/${secondEncounterId}/combatants/${coDmCreatureId}`;
+    await must(rest('dm', 'patch', path, { controllerUserId: playerUserId, initiative: null }));
+    const roll = (): Promise<Reply> => rest('player', 'post', `${path}/roll-initiative`, { idempotencyKey: 'hidden-name-roll-4' });
+    expect(await must(roll())).toMatchObject({ combatant: { name: REAL_NAME, npcId } });
+    await must(rest('dm', 'patch', `/npcs/${npcId}`, { hidden: true }));
+    await expectMasked([roll()]);
+    await must(rest('dm', 'delete', path));
+    await expectMasked([roll()]);
   });
 });

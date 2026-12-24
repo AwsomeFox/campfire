@@ -1268,6 +1268,33 @@ describe('encounters — redactEncounterEventsForViewer (issue #869)', () => {
     const redacted = redactEncounterEventsForViewer(events, [aria], new Map([[7, 'Al']]));
     expect(redacted.map((e) => e.target)).toEqual([UNKNOWN_COMBATANT_LABEL, UNKNOWN_COMBATANT_LABEL, UNKNOWN_COMBATANT_LABEL, 'Alric']);
   });
+
+  /** What a player reads when `text` is logged while the first creature is hidden and the rest are not. */
+  function scrubbed(text: string, hiddenName: string, ...visibleNames: string[]): string | undefined {
+    const [redacted] = redactEncounterEventsForViewer(
+      [ev({ id: 1, type: 'note', actor: 'Aria', actorId: 11, metadata: { playerText: text } })],
+      [aria, { id: 10, name: hiddenName, npcId: 99 }, ...visibleNames.map((name, i) => ({ id: 20 + i, name, npcId: null }))],
+      new Map([[99, hiddenName]]),
+    );
+    return redacted.metadata.playerText;
+  }
+
+  it('scrubs whole names only, and leaves a visible creature’s longer name intact', () => {
+    const X = UNKNOWN_COMBATANT_LABEL;
+    expect(scrubbed("Alric hits Al: 5 damage. Al's shield (Al)", 'Al', 'Alric')).toBe(`Alric hits ${X}: 5 damage. ${X}'s shield (${X})`);
+    expect(scrubbed('Strahd Zombie: hits | Strahd: misses | Zombie Strahd: hits', 'Strahd', 'Strahd Zombie', 'Zombie Strahd')).toBe(
+      `Strahd Zombie: hits | ${X}: misses | Zombie Strahd: hits`,
+    );
+    // A visible namesake cannot be told apart in prose, so the name stays masked.
+    expect(scrubbed('Strahd: hits', 'Strahd', 'Strahd')).toBe(`${X}: hits`);
+  });
+
+  it('still scrubs a name with outer punctuation or spaces, or in a script without spaces', () => {
+    const X = UNKNOWN_COMBATANT_LABEL;
+    expect(scrubbed('Vex (elder)s bite, Vex (elder)', 'Vex (elder)')).toBe(`${X}s bite, ${X}`);
+    expect(scrubbed('Vex took 3', 'Vex ')).toBe(`${X}took 3`);
+    expect(scrubbed('影の呪い', '影')).toBe(`${X}の呪い`);
+  });
 });
 
 describe('initialEncounterTurnState (issue #1459)', () => {

@@ -115,6 +115,20 @@ export type EncounterEventRedactionCombatant = {
   npcIdentitySourceId?: number | null;
 };
 
+// A letter or digit next to a name means it is part of another word. Scripts written without
+// spaces have no such boundary, so a name counts there wherever it stands.
+const WORD_CHAR = '(?![\\p{scx=Han}\\p{scx=Hira}\\p{scx=Kana}\\p{scx=Thai}\\p{scx=Laoo}\\p{scx=Khmr}\\p{scx=Mymr}])[\\p{L}\\p{M}\\p{N}]';
+
+/** Matches any of the names as whole words, the longest first; null when there are none. */
+function wholeNames(names: Iterable<string>): RegExp | null {
+  const parts = [...new Set(names)]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const notInsideWord = `(?!(?<=${WORD_CHAR})(?=${WORD_CHAR}))`;
+  return parts.length === 0 ? null : new RegExp(`${notInsideWord}(?:${parts.join('|')})${notInsideWord}`, 'gu');
+}
+
 /**
  * Role-aware combat-log projection (issue #869).
  *
@@ -149,16 +163,13 @@ export function redactEncounterEventsForViewer(
     }
   }
   const liveIds = new Set(combatants.map((c) => c.id));
-  // Whole words only: a hidden "Al" must not mask "Alric".
-  const npcNamePatterns = [...hiddenNpcs.values()]
-    .filter(Boolean)
-    .map((name) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u'));
+  const npcNames = wholeNames(hiddenNpcs.values());
   const recorded = events.flatMap((ev) => [
     { id: ev.actorId, name: ev.actor },
     { id: ev.targetId, name: ev.target },
   ]);
   for (const { id, name } of recorded) {
-    if (!name || (id != null && liveIds.has(id)) || !npcNamePatterns.some((pattern) => pattern.test(name))) continue;
+    if (!name || (id != null && liveIds.has(id)) || !(npcNames && name.search(npcNames) >= 0)) continue;
     if (id != null) hiddenCombatantIds.add(id);
     else hiddenNames.add(name);
   }
@@ -166,9 +177,14 @@ export function redactEncounterEventsForViewer(
     if (id != null && name && hiddenCombatantIds.has(id)) hiddenNames.add(name);
   }
   if (hiddenCombatantIds.size === 0 && hiddenNames.size === 0) return events;
-  // Longest first, so "Vex the Betrayer" is not left as "Unknown combatant the Betrayer".
-  const scrubNames = [...hiddenNames].filter(Boolean).sort((a, b) => b.length - a.length);
-  const scrub = (text: string): string => scrubNames.reduce((out, name) => out.split(name).join(UNKNOWN_COMBATANT_LABEL), text);
+  // A visible creature whose name contains a hidden one ("Strahd Zombie") keeps its full name.
+  const hiddenPattern = wholeNames(hiddenNames);
+  const visibleNames = [...combatants, ...recorded].flatMap(({ id, name }) =>
+    id != null && name && liveIds.has(id) && !hiddenCombatantIds.has(id) && hiddenPattern && name.search(hiddenPattern) >= 0 ? [name] : [],
+  );
+  const proseNames = wholeNames([...hiddenNames, ...visibleNames]);
+  const scrub = (text: string): string =>
+    proseNames ? text.replace(proseNames, (name) => (hiddenNames.has(name) ? UNKNOWN_COMBATANT_LABEL : name)) : text;
   // The id decides for a combatant still in the fight: a visible namesake keeps its name.
   const isHidden = (id: number | null, name: string | null): boolean =>
     id != null && (hiddenCombatantIds.has(id) || liveIds.has(id)) ? hiddenCombatantIds.has(id) : name != null && hiddenNames.has(name);
