@@ -82,6 +82,7 @@ export * from './rest';
 export * from './character-action';
 export * from './combatant-statblock';
 export * from './canonical-json';
+export * from './damage-list';
 export * from './dice-bounds';
 export * from './equipped-item-action';
 export * from './proficiency';

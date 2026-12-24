@@ -480,19 +480,14 @@ export function deriveEquippedItemAction(input: DeriveEquippedItemActionInput): 
 
     // Review (chatgpt-codex-connector P2): a weapon whose accepted dice ALREADY carry a flat
     // modifier — a homebrew `1d8+1` — must have it folded into the ability modifier, not
-    // appended after it. `1d8+1+3` is a shape `damagePartsFrom` cannot split (it separates a
-    // single modifier), so the whole string lands in `DamagePart.formula` with `flat: 0`, and
-    // 5e's double-dice critical rule then re-rolls both flats instead of adding them once.
-    // One combined modifier keeps the dice/flat split the resolver's crit maths depends on.
+    // appended after it, so the card shows one modifier and the whole of it stays inside the
+    // rollable range checked below.
     // Count optional — a bare `d6` is one die, as the roller reads it.
     const diceMatch = profile.damageDice.replace(/\s+/g, '').match(/^(\d{0,2}d\d{1,3})(?:([+-])(\d{1,3}))?$/i);
     if (!diceMatch) {
       return textOnlyAction(name, 'Equipped weapon — its damage could not be read; fill it in.', profile.damageDice);
     }
-    // Normalized to an explicit count. `damagePartsFrom` (combatant-statblock.ts) splits
-    // dice from flat modifier with its own `\d+d\d+` pattern, so a bare `d6+3` would land
-    // WHOLE in `DamagePart.formula` with `flat: 0` — and 5e's double-dice crit rule would
-    // then re-roll the +3. Accept the shorthand on the way in, emit the canonical form.
+    // Normalized to an explicit count: accept `d6+3` on the way in, emit the canonical form.
     const baseDice = diceMatch[1].replace(/^d/i, '1d');
     const weaponFlat = diceMatch[2] ? (diceMatch[2] === '-' ? -1 : 1) * Number(diceMatch[3]) : 0;
     const totalFlat = weaponFlat + damageMod;

@@ -13,6 +13,7 @@ import {
   mapMagicItem,
   mapWeapon,
 } from '../../src/modules/rules/open5e-importer';
+import srdActions from '../fixtures/open5e-srd-actions.json';
 
 describe('Open5e creature importer', () => {
   it('preserves explicitly published creature save and skill modifiers for encounter rolls (issue #1314)', () => {
@@ -519,5 +520,80 @@ describe('Open5e licences and credit (issue #2230)', () => {
     const { entries, dedupedCount } = await fetchOpen5eSection(BASE, 'spells', documents, logger);
     expect(entries.map((e) => e.slug)).toEqual(['srd-2024_fireball', 'gone_bless', 'srd-2014_light', 'deepmx_zap']);
     expect(dedupedCount).toBe(4);
+  });
+});
+
+/**
+ * Issue #2245: Open5e's structured attack data often lacks extra dice or the flat bonus, or lists
+ * both options of one attack, and saves have no structured damage at all. The rules text states it.
+ */
+describe('Open5e damage read from the rules text (issue #2245)', () => {
+  type Action = { attackBonus: number | null; savingThrow: unknown; damage: Array<{ expression: string; type: string | null }>; attacks: Array<Record<string, unknown>> };
+  const imported = (action: unknown): Action => {
+    const { actions, legendaryActions } = JSON.parse(mapCreature({ key: 'x', name: 'X', actions: [action] }).dataJson!);
+    return [...actions, ...legendaryActions][0];
+  };
+  const roll = (action: Action) => action.damage.map((d) => `${d.expression} ${d.type}`).join(' + ');
+  const samples = srdActions.actions;
+
+  it.each([
+    ['srd-2024_assassin/Shortsword', '1d6 + 4 Piercing + 5d6 Poison'], // extra type named without dice
+    ['srd_acolyte/Club', '1d4 Bludgeoning'], // no dice at all
+    ['srd_ogre/Javelin', '2d6 + 4 Piercing'], // melee and ranged were added together
+    ['srd_azer/Warhammer', '1d8 + 3 Bludgeoning + 1d6 Fire'], // two-handed option left out, fire kept
+    ['srd_giant-spider/Bite', '1d8 + 3 Piercing'], // poison depends on a save
+    ['srd-2024_goblin-warrior/Scimitar', '1d6 + 2 Slashing'], // extra only with Advantage
+    ['srd_rat/Bite', '1 Piercing'], // a fixed number
+    ['srd_djinni/Scimitar', '2d6 Slashing'], // "lightning or thunder" is a choice: source data kept
+    ['srd-2024_aboleth/Tentacle', '2d6 + 5 Bludgeoning'], // was already right
+  ] as const)('%s hits for %s', (key, expected) => {
+    expect(roll(imported(samples[key]))).toBe(expected);
+  });
+
+  it('leaves everything else on the attack as the source has it', () => {
+    const assassin = imported(samples['srd-2024_assassin/Shortsword']);
+    expect(assassin).toMatchObject({ attackBonus: 7, savingThrow: null, desc: samples['srd-2024_assassin/Shortsword'].desc });
+    // The stored source no longer names poison without dice, so the roll does not look incomplete.
+    expect(assassin.attacks[0]).toMatchObject({ damage_type: { key: 'piercing' }, damage_die_count: 1, extra_damage_type: null });
+    // An attack that could not be completed still shows what is missing.
+    const unclear = { ...samples['srd-2024_assassin/Shortsword'], desc: 'Melee Attack Roll: +7, reach 5 ft. 7 (1d6 + 4) Piercing damage plus a dose of poison.' };
+    expect(imported(unclear).attacks[0].extra_damage_type).toMatchObject({ key: 'poison' });
+  });
+
+  it.each([
+    ['an average that does not fit its dice', 'Hit: 9 (1d6 + 4) piercing damage plus 7 (2d6) poison damage.'],
+    ['a save for half inside the hit', 'Hit: 7 (1d6 + 4) piercing damage plus 22 (4d10) poison damage, or half as much poison damage with a successful DC 12 Constitution saving throw.'],
+    ['a choice of type', 'Hit: 7 (1d6 + 4) piercing damage plus 7 (2d6) cold or fire damage.'],
+    ['a first option with a condition', 'Hit: 4 (1d8) piercing damage if used with two hands, or 3 (1d6) piercing damage.'],
+    ['a hit that starts with a condition', 'Hit: If the target is prone, 7 (2d6) piercing damage.'],
+  ])('keeps the source damage for %s', (_what, hit) => {
+    const attacks = [{ to_hit_mod: 5, damage_die_count: 1, damage_die_type: 'D6', damage_bonus: null, damage_type: { name: 'Piercing', key: 'piercing' } }];
+    expect(roll(imported({ name: 'Bite', desc: `Melee Weapon Attack: +5 to hit, reach 5 ft., one target. ${hit}`, attacks }))).toBe('1d6 Piercing');
+  });
+
+  it.each([
+    ['srd_adult-black-dragon/Acid Breath', 18, 'Dexterity', '12d8 Acid'],
+    ['srd-2024_adult-black-dragon/Acid Breath', 18, 'Dexterity', '12d8 Acid'],
+    // 26d6: the dice roller takes at most 20 dice in one term.
+    ['srd-2024_ancient-red-dragon/Fire Breath', 24, 'Dexterity', '20d6 + 6d6 Fire'],
+    // The save itself, not the "DC 14 Strength (Athletics) check" or the damage of later turns.
+    ['srd-2024_water-elemental/Whelm', 15, 'Strength', '4d8 + 4 Bludgeoning'],
+  ] as const)('%s is a DC %i %s save for %s', (key, dc, ability, expected) => {
+    const action = imported(samples[key]);
+    expect(action.savingThrow).toEqual({ dc, ability });
+    expect(roll(action)).toBe(expected);
+  });
+
+  it('sets no save damage when a success is not half, there is a choice, or the save repeats', () => {
+    expect(imported(samples['srd-2024_adult-black-dragon/Cloud of Insects'])).toMatchObject({ savingThrow: null, damage: [] });
+    expect(imported(samples['srd_adult-gold-dragon/Breath Weapons'])).toMatchObject({ savingThrow: { dc: 21 }, damage: [] });
+    const half = 'taking 7 (2d6) fire damage on a failed save, or half as much damage on a successful one.';
+    for (const desc of [
+      `A creature that starts its turn within 5 feet must make a DC 12 Dexterity saving throw, ${half}`,
+      `The target must succeed on a DC 15 Strength saving throw or fall. It must then make a DC 12 Dexterity saving throw, ${half}`,
+      `The target takes 7 (2d6) cold damage and must make a DC 12 Dexterity saving throw, ${half}`,
+    ]) {
+      expect(imported({ name: 'Aura', desc, attacks: [] }).damage).toEqual([]);
+    }
   });
 });
