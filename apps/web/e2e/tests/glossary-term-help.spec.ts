@@ -155,3 +155,14 @@ test.describe('glossary term help (#518) — DM', () => {
     await expect(page.getByTestId('term-help-trigger-compendium')).toBeVisible();
   });
 });
+
+test.describe('glossary term help (#518) — player on a phone', () => {
+  test.use({ storageState: stateFor('player'), viewport: { width: 390, height: 844 } });
+
+  test('My proposals explains the word on the page, because the phone menu does not', async ({ page }) => {
+    await page.goto(`/c/${seed().campaignId}/proposals`);
+    await expect(page.getByRole('heading', { level: 1, name: 'My proposals', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'What does Proposals mean?' }).click();
+    await expect(page.getByTestId('term-help-panel-proposals')).toBeInViewport({ ratio: 1 });
+  });
+});

@@ -8,7 +8,7 @@
  * (the block starting at the `inApp` sc-if, just above "Dashboard").
  * Campaign-scoped nav only renders inside /c/:campaignId routes.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -433,7 +433,8 @@ function SidebarNavButton({
         className="w-[5px] h-[5px] rounded-full shrink-0"
         style={{ background: active ? 'var(--color-accent)' : 'transparent' }}
       />
-      <span className="flex-1 truncate">{item.label}</span>
+      {/* A long label beside a count wraps; two lines fit the row's 36 pixels. */}
+      <span className="flex-1 min-w-0 leading-tight break-words">{item.label}</span>
       {!!item.badge && (
         <span className="tag tag-accent" style={{ fontSize: 9 }}>
           {item.badge}
@@ -527,6 +528,9 @@ function SidebarPlaces({
   isActivePath: (to?: string) => boolean;
 }) {
   const { t } = useTranslation();
+  const openPlaceRef = useRef<HTMLDivElement>(null);
+  // In a low window the place that folds up can push the new one out of the menu's view.
+  useLayoutEffect(() => openPlaceRef.current?.scrollIntoView({ block: 'nearest' }), [openPlace?.key]);
   return (
     <nav className="flex flex-col gap-0.5" aria-label={t('nav.campaignMenu')}>
       {groups.map((group) => {
@@ -534,7 +538,8 @@ function SidebarPlaces({
         return (
           <div
             key={group.key}
-            className={group.key === 'settings' ? 'border-t mt-1.5 pt-1.5' : undefined}
+            ref={open ? openPlaceRef : undefined}
+            className={`scroll-my-2 ${group.key === 'settings' ? 'border-t mt-1.5 pt-1.5' : ''}`}
             style={{ borderColor: 'var(--color-divider)' }}
           >
             <SidebarNavButton
@@ -561,22 +566,61 @@ function SidebarPlaces({
   );
 }
 
+/** Tells the style sheet how much of the strip is hidden at each end, so that it can fade the edge. */
+function fadeStripEdges(strip: HTMLElement) {
+  const before = Math.abs(strip.scrollLeft); // negative from right to left
+  const after = strip.scrollWidth - strip.clientWidth - before;
+  strip.style.setProperty('--hidden-before', `${before}px`);
+  strip.style.setProperty('--hidden-after', `${Math.max(0, after)}px`);
+}
+
 /** Phone: the pages of the place you are in, on one line that scrolls sideways (issue #2300). */
 function PlaceStrip({ place, isActivePath }: { place: NavGroup; isActivePath: (to?: string) => boolean }) {
   const stripRef = useRef<HTMLElement>(null);
+  /** How this component last left the strip: its position, and how far it could scroll. */
+  const ownScrollRef = useRef({ left: 0, max: 0 });
+  const scrolledByHandRef = useRef(false);
   const currentKey = place.items.find((item) => isActivePath(item.to))?.key;
-  // Bring the current page's link into view. `scrollIntoView` could move the whole page.
+  const itemKeys = place.items.map((item) => item.key).join();
+
+  useLayoutEffect(() => {
+    scrolledByHandRef.current = false;
+  }, [place.key, currentKey]);
+
+  // Bring the current page's link into view, again whenever a count, a font or a new link changes
+  // the widths, but not once the reader has scrolled. `scrollIntoView` could move the whole page.
   useLayoutEffect(() => {
     const strip = stripRef.current;
-    const link = strip?.querySelector('[aria-current="page"]');
-    if (!strip || !link) return;
-    const box = strip.getBoundingClientRect();
-    const target = link.getBoundingClientRect();
-    if (target.left < box.left) strip.scrollLeft += target.left - box.left;
-    else if (target.right > box.right) strip.scrollLeft += target.right - box.right;
-  }, [place.key, currentKey]);
+    if (!strip) return;
+    const update = () => {
+      const link = strip.querySelector('[aria-current="page"]');
+      if (link && !scrolledByHandRef.current) {
+        const box = strip.getBoundingClientRect();
+        const target = link.getBoundingClientRect();
+        const clear = parseFloat(getComputedStyle(strip).scrollPaddingLeft) || 0;
+        if (target.left < box.left + clear) strip.scrollLeft += target.left - box.left - clear;
+        else if (target.right > box.right - clear) strip.scrollLeft += target.right - box.right + clear;
+      }
+      ownScrollRef.current = { left: strip.scrollLeft, max: strip.scrollWidth - strip.clientWidth };
+      fadeStripEdges(strip);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    for (const el of [strip, ...strip.children]) observer.observe(el);
+    return () => observer.disconnect();
+  }, [place.key, currentKey, itemKeys]);
+
+  const onScroll = (event: UIEvent<HTMLElement>) => {
+    const strip = event.currentTarget;
+    const own = ownScrollRef.current;
+    // The browser also moves the strip when its links get narrower. That is not the reader.
+    const sameWidths = strip.scrollWidth - strip.clientWidth === own.max;
+    if (sameWidths && Math.abs(strip.scrollLeft - own.left) > 1) scrolledByHandRef.current = true;
+    fadeStripEdges(strip);
+  };
+
   return (
-    <nav ref={stripRef} className="cf-place-strip cf-print-chrome" aria-label={place.label}>
+    <nav ref={stripRef} className="cf-place-strip cf-print-chrome" aria-label={place.label} onScroll={onScroll}>
       {place.items.map((item) => (
         <Link key={item.key} to={item.to!} aria-current={item.key === currentKey ? 'page' : undefined}>
           {item.label}
@@ -937,6 +981,12 @@ function LayoutContent() {
     ? navPlaceForPath(campaignNavGroups, location.pathname, campaignId)
     : undefined;
   const phoneBarPlaces = navGroupsForPhoneBar(campaignNavGroups);
+  // During a fight the Live button leads to the fight alone, so it is current only there. The other
+  // pages of Play are then in the More sheet, and More is marked for them as for Review and Settings.
+  const liveFightPath = liveEncounter ? `/c/${campaignId}/encounters/${liveEncounter.id}` : null;
+  const currentBarPlace = phoneBarPlaces.find((place) =>
+    place.key === 'play' && liveFightPath ? location.pathname === liveFightPath : place === openPlace);
+  const moreIsCurrent = !!openPlace && !currentBarPlace;
   const waitingForReview = campaignNavGroups.find((group) => group.key === 'review')?.badge ?? 0;
   // No strip on the two pages that need the whole window: the fight page would cover it, and on a
   // small phone it would push the AI table's message box off the screen. Play leads to its strip.
@@ -1268,12 +1318,12 @@ function LayoutContent() {
       {campaignId !== undefined && (
         <nav className="cf-tabbar" aria-label={t('nav.campaignMenu')}>
           {phoneBarPlaces.map((place) => {
-            const current = place === openPlace;
+            const current = place === currentBarPlace;
             const live = place.key === 'play' ? liveEncounter : null;
             return (
               <Link
                 key={place.key}
-                to={live ? `/c/${campaignId}/encounters/${live.id}` : place.items[0].to!}
+                to={live ? liveFightPath! : place.items[0].to!}
                 className={current ? 'active' : undefined}
                 aria-current={current ? 'true' : undefined}
                 aria-label={live ? t('nav.liveEncounterTab', { round: live.round }) : undefined}
@@ -1287,14 +1337,15 @@ function LayoutContent() {
             );
           })}
           <button
-            className={openPlace && !phoneBarPlaces.includes(openPlace) ? 'active' : undefined}
+            className={moreIsCurrent ? 'active' : undefined}
+            aria-current={moreIsCurrent ? 'true' : undefined}
             onClick={() => setMoreOpen(true)}
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
           >
             <span className="ico cf-tabbar-more">
               <UIIcon name="more" size="md" />
-              {waitingForReview > 0 && <span className="cf-tabbar-count" aria-hidden>{waitingForReview}</span>}
+              {waitingForReview > 0 && <span className="cf-tabbar-count" aria-hidden>{waitingForReview > 99 ? '99+' : waitingForReview}</span>}
             </span>
             {t('nav.more')}
             {waitingForReview > 0 && (

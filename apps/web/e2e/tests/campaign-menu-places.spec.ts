@@ -131,9 +131,9 @@ test.describe('campaign menu, phone details', () => {
 
   test('More says how much waits for review', async ({ page }) => {
     const { campaignId } = seed();
-    let waiting = true;
+    let waiting = 2;
     await page.route(`**/campaigns/${campaignId}/inbox?limit=1`, (route) =>
-      route.fulfill({ json: { items: [], total: waiting ? 2 : 0, limit: 1, offset: 0 } }));
+      route.fulfill({ json: { items: [], total: waiting, limit: 1, offset: 0 } }));
     await page.route(`**/campaigns/${campaignId}/proposals?status=pending`, (route) =>
       route.fulfill({ json: waiting ? [{ id: 1 }] : [] }));
     await page.goto(url('/party'));
@@ -141,7 +141,14 @@ test.describe('campaign menu, phone details', () => {
     await expect(more).toHaveAccessibleName('More Waiting for review: 3');
     await expect(more.locator('.cf-tabbar-count')).toHaveText('3');
     await expect(more.locator('.cf-tabbar-count')).toBeInViewport({ ratio: 1 });
-    waiting = false;
+    // Four digits do not fit at 320 px.
+    waiting = 1233;
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.reload();
+    await expect(more).toHaveAccessibleName('More Waiting for review: 1234');
+    await expect(more.locator('.cf-tabbar-count')).toHaveText('99+');
+    await expect(more.locator('.cf-tabbar-count')).toBeInViewport({ ratio: 1 });
+    waiting = 0;
     await page.locator('.cf-tabbar').getByRole('link', { name: 'World', exact: true }).click();
     await expect(more).toHaveAccessibleName('More');
     await expect(more.locator('.cf-tabbar-count')).toHaveCount(0);
@@ -157,7 +164,74 @@ test.describe('campaign menu, phone details', () => {
       await expect(sheet.locator(`a[href="${url(path)}"]`)).toBeVisible();
     }
     await sheet.getByRole('link', { name: 'Compendium', exact: true }).click();
-    await expect(page).toHaveURL(at('/compendium'));
+    // Only the fight itself is Live. Its other pages are in More, and the strip names the page.
+    const current = page.locator('.cf-tabbar [aria-current]');
+    for (const path of ['/compendium', '/encounters', '/table']) {
+      if (path !== '/compendium') await page.goto(url(path));
+      await expect(page).toHaveURL(at(path));
+      await expect(page.getByTestId('tabbar-live')).toBeVisible();
+      await expect(current).toHaveCount(1);
+      await expect(current).toHaveText(/^\D*More/);
+    }
+    await page.goto(url(`/encounters/${seed().encounterId}`));
+    await expect(page.getByTestId('tabbar-live')).toHaveAttribute('aria-current', 'true');
+    await expect(current).toHaveCount(1);
+  });
+
+  test('late counts do not push the current page out of the strip, unless the reader scrolled', async ({ page }) => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route(`**/campaigns/${seed().campaignId}/trash`, async (route) => {
+      await held;
+      await route.fulfill({ json: Array.from({ length: 12 }, (_, id) => ({ id })) });
+    });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(url('/library'));
+    const count = strip(page).locator('.tag');
+    await expect(strip(page).locator('[aria-current="page"]')).toBeInViewport({ ratio: 1 });
+    await expect(count).toHaveCount(0);
+    answer();
+    await expect(count).toHaveText('12');
+    await expectStripFits(page, 'with the count');
+
+    let answerAgain = () => {};
+    const heldAgain = new Promise<void>((resolve) => { answerAgain = resolve; });
+    await page.route(`**/campaigns/${seed().campaignId}/trash`, async (route) => {
+      await heldAgain;
+      await route.fulfill({ json: [{ id: 1 }] });
+    });
+    await page.reload();
+    await expect(strip(page).locator('[aria-current="page"]')).toBeInViewport({ ratio: 1 });
+    await strip(page).hover();
+    await page.mouse.wheel(-600, 0);
+    const left = () => strip(page).evaluate((el) => el.scrollLeft);
+    await expect.poll(left).toBe(0);
+    answerAgain();
+    await expect(count).toHaveText('1');
+    await page.waitForTimeout(300);
+    expect(await left()).toBe(0);
+  });
+
+  test('low window: the side menu keeps a pressed place and its page in view', async ({ page }) => {
+    await page.setViewportSize({ width: 812, height: 375 });
+    await page.goto(url('/storylines'));
+    for (const name of ['Journal', 'World', 'Review', 'World', 'Settings', 'Journal']) {
+      await place(page, name).click();
+      await expect(place(page, name)).toHaveAttribute('aria-current', 'true');
+      await expect(place(page, name)).toBeInViewport({ ratio: 1 });
+      await expect(menu(page).locator('[aria-current="page"]')).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  test('side menu: a long name beside its count is not cut off', async ({ page }) => {
+    await page.route(`**/campaigns/${seed().campaignId}/inbox?limit=1`, (route) =>
+      route.fulfill({ json: { items: [], total: 1234, limit: 1, offset: 0 } }));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(url('/moderation'));
+    const inbox = menu(page).locator(`a[href="${url('/inbox')}"]`);
+    await expect(inbox).toContainText('1234');
+    expect(await inbox.getByText('Scribe inbox', { exact: true }).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect((await inbox.boundingBox())!.height).toBeLessThanOrEqual(36);
   });
 
   test('no strip where it has nothing to offer, and none on paper', async ({ page }) => {
@@ -166,7 +240,7 @@ test.describe('campaign menu, phone details', () => {
     await expect(page.getByTestId('encounter-vtt-header')).toBeVisible();
     await expect(strip(page)).toHaveCount(0);
     await page.goto(url('/table'));
-    await expect(page.locator('.cf-tabbar').getByRole('link', { name: /^(Play|Live)/ })).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(strip(page)).toHaveCount(0);
     await page.goto(url('/search'));
     await expect(page.getByRole('heading', { level: 1, name: 'Search' })).toBeVisible();
