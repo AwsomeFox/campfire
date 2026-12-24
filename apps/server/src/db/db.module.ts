@@ -6,7 +6,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { APP_VERSION } from '../common/build-metadata';
 import { BOOTSTRAP_SQL, CAMPAIGN_MODULES_DDL, CAMPAIGN_SEARCH_FTS_SQL, RULE_ENTRIES_FTS_SQL } from './bootstrap.sql';
 import { warnCampaignSearchFtsUnavailable } from './campaign-search-fts-mode';
-import { assertDataMount } from './boot-guard';
+import { assertDataMount, warnAboutRestoreLeftovers } from './boot-guard';
 import * as schema from './schema';
 
 // Re-export the boot-guard surface (issue #721) so callers and tests import it
@@ -6137,7 +6137,9 @@ export class DbHolder implements OnApplicationShutdown {
   readonly proxy: DrizzleDb;
 
   constructor() {
-    const opened = openDatabase(resolveDataDir());
+    const dataDir = resolveDataDir();
+    warnAboutRestoreLeftovers(dataDir);
+    const opened = openDatabase(dataDir);
     this.sqlite = opened.sqlite;
     this.orm = opened.orm;
     this.ftsAvailable = opened.ftsAvailable;

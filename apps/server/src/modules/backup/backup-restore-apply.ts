@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { RESTORE_ROLLBACK_PREFIX } from '../../db/boot-guard';
 import { dbFilePath } from '../../db/db.module';
 
 /** #497: restore phases surfaced to operators and tests. */
@@ -171,7 +172,7 @@ export function applyRestoredState(input: RestoreApplyInput): RestoreApplyResult
   const willReplaceKeyfile = !!(restoredKeyBytes && !envKeyManaged);
 
   const token = `${process.pid}-${Date.now()}`;
-  const rollbackRoot = path.join(dataDir, `.restore-rollback-${token}`);
+  const rollbackRoot = path.join(dataDir, `${RESTORE_ROLLBACK_PREFIX}${token}`);
   const rollbackDbDir = path.join(rollbackRoot, 'db');
   const rollbackUploadsDir = path.join(rollbackRoot, 'uploads');
   const rollbackKeyfile = path.join(rollbackRoot, aiKeyfileName);
@@ -201,6 +202,12 @@ export function applyRestoredState(input: RestoreApplyInput): RestoreApplyResult
 
       discardPath(rollbackRoot);
       reportProgress(phases, onProgress, 'rolled-back');
+    } catch (err) {
+      logger.error(
+        `Undoing the restore failed: ${err instanceof Error ? err.message : String(err)}. ` +
+          `The earlier data that was not put back is kept in ${rollbackRoot}`,
+      );
+      throw err;
     } finally {
       discardPath(incomingDbPath);
       discardPath(`${incomingDbPath}-wal`);

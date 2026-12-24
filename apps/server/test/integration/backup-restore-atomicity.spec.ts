@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Logger } from '@nestjs/common';
 import Database from 'better-sqlite3';
 import { DbHolder, type DrizzleDb } from '../../src/db/db.module';
 import { SettingsService } from '../../src/modules/settings/settings.service';
@@ -178,7 +179,7 @@ describe('backup restore atomicity (#497, real SQLite + filesystem)', () => {
   );
 
   /** Swap in a database holding ARCHIVE_CAMPAIGN, without opening it — the state between swap and open. */
-  function swapWithoutOpening() {
+  function swapWithoutOpening(restoredKeyBytes: Buffer | null = null) {
     const stage = path.join(dataDir, 'stage');
     fs.mkdirSync(stage);
     holder.raw.exec(`VACUUM INTO '${path.join(stage, 'campfire.db')}'`);
@@ -190,7 +191,7 @@ describe('backup restore atomicity (#497, real SQLite + filesystem)', () => {
       dataDir,
       stagedDbPath: path.join(stage, 'campfire.db'),
       stagedUploadsDir: path.join(stage, 'uploads'),
-      restoredKeyBytes: null,
+      restoredKeyBytes,
       aiKeyfileName: 'ai-config.key',
       envKeyManaged: false,
     });
@@ -200,25 +201,80 @@ describe('backup restore atomicity (#497, real SQLite + filesystem)', () => {
     return fs.readdirSync(dataDir).filter((name) => name.startsWith('.restore-rollback-'));
   }
 
-  it('after a crash between swap and open, the next start goes on with the restored data (#2305)', () => {
-    swapWithoutOpening();
-    holder = new DbHolder();
+  /** The messages written to the log at `level` while `run` runs that name a rollback copy. */
+  function logged(level: 'warn' | 'error', run: () => void): string[] {
+    const spy = jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
+    try {
+      run();
+      return spy.mock.calls.map(([message]) => String(message)).filter((m) => m.includes('.restore-rollback-'));
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('after a crash between swap and open, the next start goes on with the restored data and names the copy (#2305)', () => {
+    fs.mkdirSync(path.join(dataDir, 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'uploads', 'earlier.png'), 'earlier');
+    swapWithoutOpening(Buffer.from(ARCHIVE_KEY));
+    const warnings = logged('warn', () => {
+      holder = new DbHolder();
+    });
     expect(liveMarkerCampaign()).toBe(ARCHIVE_CAMPAIGN);
     // The earlier data was not dropped before the restored database had been opened.
-    expect(rollbackCopies()).toHaveLength(1);
+    const [copy, ...others] = rollbackCopies();
+    expect(others).toEqual([]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(
+      `${path.join(dataDir, copy)} holds the earlier database (db/campfire.db), ` +
+        'the earlier uploads (uploads), the earlier AI key (ai-config.key)',
+    );
+    expect(warnings[0]).toMatch(/put it back by hand or delete it/);
+    // Start only reports it.
+    expect(fs.readFileSync(path.join(dataDir, copy, 'uploads', 'earlier.png'), 'utf8')).toBe('earlier');
+    expect(fs.readFileSync(path.join(dataDir, copy, 'ai-config.key'), 'utf8')).toBe(LIVE_KEY);
   });
 
-  it('keeps the rollback copy when putting it back fails (#2305)', () => {
+  it.each([
+    ['is missing', (db: string) => fs.rmSync(db), /campfire\.db is MISSING/],
+    ['cannot be opened', (db: string) => fs.writeFileSync(db, 'not a database '.repeat(100)), /not a database/],
+  ])('names the copy also when the start fails because the database %s (#2305)', (_what, damage, reason) => {
+    swapWithoutOpening();
+    const live = path.join(dataDir, 'campfire.db');
+    damage(live);
+    const warnings = logged('warn', () => expect(() => new DbHolder()).toThrow(reason));
+    const [copy] = rollbackCopies();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(`${path.join(dataDir, copy)} holds the earlier database (db/campfire.db)`);
+
+    // Put back by hand, as the operations page describes.
+    fs.rmSync(live, { force: true });
+    fs.renameSync(path.join(dataDir, copy, 'db', 'campfire.db'), live);
+    holder = new DbHolder();
+    expect(liveMarkerCampaign()).toBe(MARKER_CAMPAIGN);
+  });
+
+  it('says nothing about a copy at a start without one (#2305)', () => {
+    holder.onApplicationShutdown();
+    expect(logged('warn', () => {
+      holder = new DbHolder();
+    })).toEqual([]);
+  });
+
+  it('keeps the rollback copy, and names it in the log, when putting it back fails (#2305)', () => {
     const applied = swapWithoutOpening();
+    let errors: string[] = [];
     const rename = jest.spyOn(fs, 'renameSync').mockImplementation(() => {
       throw new Error('disk says no');
     });
     try {
-      expect(() => applied.undo()).toThrow('disk says no');
+      errors = logged('error', () => expect(() => applied.undo()).toThrow('disk says no'));
     } finally {
       rename.mockRestore();
     }
     const [copy] = rollbackCopies();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('disk says no');
+    expect(errors[0]).toContain(path.join(dataDir, copy));
     const earlier = new Database(path.join(dataDir, copy, 'db', 'campfire.db'), { readonly: true });
     try {
       expect(earlier.prepare('SELECT name FROM campaigns WHERE id = 1').get()).toEqual({ name: MARKER_CAMPAIGN });
