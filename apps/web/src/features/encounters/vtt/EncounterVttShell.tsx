@@ -274,6 +274,8 @@ export function EncounterVttShell({
     // Next frame: a panel that was just reopened has not been laid out yet, and
     // scrollTo on a `hidden` element does nothing.
     const frame = requestAnimationFrame(() => {
+      // On a phone the panel itself can be off screen; where it is not, this does nothing.
+      panelBodyRef.current?.parentElement?.scrollIntoView({ block: 'nearest' });
       panelBodyRef.current?.scrollTo({ top: 0, behavior: scrollBehavior() });
     });
     return () => cancelAnimationFrame(frame);
@@ -314,6 +316,11 @@ export function EncounterVttShell({
     // the restore below never runs and the scroller simply kept its old position.
     if (panelBodyRef.current) panelBodyRef.current.scrollTop = 0;
   }, [panelSurfaceKey]);
+
+  // On a phone the shell scrolls too, and it is reused from one encounter to the next.
+  useLayoutEffect(() => {
+    panelBodyRef.current?.closest('.cf-vtt')?.scrollTo(0, 0);
+  }, [pathname]);
 
   useLayoutEffect(() => {
     const body = panelBodyRef.current;
@@ -377,13 +384,15 @@ export function EncounterVttShell({
       {...rootProps}
     >
       <header className="cf-vtt-header" data-testid="encounter-vtt-header">
-        {backSlot}
-        <div className="cf-vtt-title">
-          <h1 className="cf-vtt-title-text">{title}</h1>
-          {titleBadges}
+        <div className="cf-vtt-header-info">
+          {backSlot}
+          <div className="cf-vtt-title">
+            <h1 className="cf-vtt-title-text">{title}</h1>
+            {titleBadges}
+          </div>
+          {metaSlot}
+          {statusSlot}
         </div>
-        {metaSlot}
-        {statusSlot}
         <div className="cf-vtt-header-spacer" />
         {actionsSlot}
       </header>

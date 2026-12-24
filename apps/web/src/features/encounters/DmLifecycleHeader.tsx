@@ -135,7 +135,8 @@ export function DmLifecycleHeader({
   if (!canDmWrite) return null;
 
   return (
-    <div className="flex gap-2 flex-wrap">
+    // Phone layout hooks (index.css): mid-fight these stay on screen while the page scrolls.
+    <div className={`cf-vtt-actions flex gap-2 flex-wrap${lifecycle.nextTurn ? ' cf-vtt-actions--pinned' : ''}`}>
       {/* Issue #1935 review: gated like every sibling control here — hidden once the
           encounter is 'ended' (PATCH would 409 via assertMutable, producing an
           unexplained error banner for a tap that can never succeed), and disabled

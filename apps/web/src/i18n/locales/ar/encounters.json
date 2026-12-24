@@ -330,6 +330,16 @@
       "rollInitiative": "Roll initiative",
       "rollRemaining": "Roll remaining ({{count}})",
       "start": "Start",
+      "runningHidden": "جارية، مخفية عن اللاعبين",
+      "showToPlayers": "إظهار للاعبين",
+      "shownToPlayers": "يمكن للاعبين رؤية هذا القتال الآن.",
+      "startHiddenDialog": {
+        "title": "لا يستطيع اللاعبون رؤية هذا القتال",
+        "body": "هذا القتال مخفي عن اللاعبين. أظهره لهم عند بدئه، أو أبقه مخفيًا وأظهره لاحقًا من أعلى هذه الصفحة.",
+        "cancel": "إلغاء",
+        "keepHidden": "ابدأ وأبقه مخفيًا",
+        "show": "ابدأ وأظهره للاعبين"
+      },
       "nextTurn": "Next turn →",
       "end": "End",
       "reopen": "Reopen",

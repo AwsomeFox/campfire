@@ -330,6 +330,16 @@
       "rollInitiative": "Roll initiative",
       "rollRemaining": "Roll remaining ({{count}})",
       "start": "Start",
+      "runningHidden": "Running, hidden from players",
+      "showToPlayers": "Show to players",
+      "shownToPlayers": "Players can see this fight now.",
+      "startHiddenDialog": {
+        "title": "Players can't see this fight",
+        "body": "It is hidden from players. Show it to them when it starts, or keep it hidden and show it later from the top of this page.",
+        "cancel": "Cancel",
+        "keepHidden": "Start, keep it hidden",
+        "show": "Start and show to players"
+      },
       "nextTurn": "Next turn →",
       "end": "End",
       "reopen": "Reopen",
