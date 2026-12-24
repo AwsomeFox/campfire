@@ -36,7 +36,6 @@ import { redactSecrets } from '../../common/redact';
  *    where ids restart at 1 (issue #2218 review).
  */
 
-const HREF_RE = /^\/\.cf\/([a-z]+)\/(\d+)\)/;
 /** A link token's label: any run of non-bracket characters, or a backslash-escaped one. Linear — no nested/ambiguous quantifiers, so no catastrophic backtracking on hostile input (issue #2218 review). */
 const MENTION_TOKEN_RE = /\[((?:[^[\]\\]|\\.)*)\]\(\/\.cf\/([a-z]+)\/(\d+)\)/g;
 
