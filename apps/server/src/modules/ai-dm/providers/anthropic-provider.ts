@@ -25,7 +25,7 @@ import type {
   AiMessage,
   AiToolSchema,
 } from './ai-provider';
-import { AiProviderError } from './errors';
+import { AiProviderError, isSafetyStop } from './errors';
 import { AiProviderTurnState, toolInputSchema } from './turn-state';
 import {
   type FetchLike,
@@ -145,7 +145,7 @@ export class AnthropicProvider implements AiProvider {
       for (const ev of acc.push(event, payload)) yield ev;
       const type = event ?? payload.type;
       if (type === 'error' && !acc.withheld) throw replyFailure(payload.error, this.name);
-      if (type === 'message_stop') break;
+      if (type === 'message_stop' || type === 'error') break;
     }
     if (!acc.answered) throw notAReply(this.name);
     yield { type: 'done', result: acc.finish() };
@@ -290,9 +290,9 @@ class AnthropicStreamAccumulator {
     this.model = requestedModel;
   }
 
-  /** The model already declined; a later fault does not change that (#598). */
+  /** The reply was already refused or filtered; a later fault does not change that (#598). */
   get withheld(): boolean {
-    return this.finishReason === 'refusal';
+    return this.finishReason === 'refusal' || this.finishReason === 'content_filter';
   }
 
   *push(event: string | null, payload: AnthropicStreamEvent): Generator<AiStreamEvent> {
@@ -345,6 +345,13 @@ class AnthropicStreamAccumulator {
           };
           yield { type: 'usage', usage: this.usage };
         }
+        break;
+      }
+      // "Output blocked by content filtering policy" arrives as an ordinary bad request.
+      case 'error': {
+        if (this.withheld || !isSafetyStop(payload.error)) break;
+        this.answered = true;
+        this.finishReason = 'content_filter';
         break;
       }
       default:

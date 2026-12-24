@@ -19,7 +19,7 @@ import type {
   AiMessage,
   AiToolSchema,
 } from './ai-provider';
-import { AiProviderError, isSafetyErrorCode } from './errors';
+import { AiProviderError, isSafetyStop } from './errors';
 import { AiProviderTurnState, toolInputSchema } from './turn-state';
 import {
   type FetchLike,
@@ -175,7 +175,8 @@ export class OpenAiProvider implements AiProvider {
           continue;
         }
         for (const ev of acc.push(event)) yield ev;
-        if ((event.type === 'error' || event.type === 'response.failed') && !acc.withheld) {
+        if (event.type === 'error' || event.type === 'response.failed') {
+          if (acc.withheld) break;
           throw replyFailure(event.response?.error ?? event.error ?? event, this.name);
         }
         // #598: break on EVERY terminal frame, not just the happy one. A content-filtered or
@@ -184,7 +185,7 @@ export class OpenAiProvider implements AiProvider {
         // Real OpenAI sends it, but an OpenAI-compatible proxy that does not would hang here
         // until the idle timeout — and the frame it would be hanging after is precisely the one
         // that says the turn was refused, so the retraction would be delayed by that timeout.
-        if (event.type === 'response.completed' || event.type === 'response.incomplete' || event.type === 'response.failed') break;
+        if (event.type === 'response.completed' || event.type === 'response.incomplete') break;
       }
       if (!acc.answered) throw notAReply(this.name);
       yield { type: 'done', result: acc.finish() };
@@ -204,7 +205,10 @@ export class OpenAiProvider implements AiProvider {
           continue; // ignore keep-alive / non-JSON frames
         }
         for (const ev of acc.push(chunk)) yield ev;
-        if (chunk.error && !acc.withheld) throw replyFailure(chunk.error, this.name);
+        if (chunk.error) {
+          if (acc.withheld) break;
+          throw replyFailure(chunk.error, this.name);
+        }
       }
       if (!acc.answered) throw notAReply(this.name);
       yield { type: 'done', result: acc.finish() };
@@ -540,6 +544,11 @@ class OpenAiStreamAccumulator {
       };
       yield { type: 'usage', usage: this.usage };
     }
+    if (chunk.error && isSafetyStop(chunk.error)) {
+      this.answered = true;
+      this.finishReason = 'content_filter';
+      return;
+    }
     const choice = chunk.choices?.[0];
     if (!choice) return;
     if (choice.finish_reason) this.finishReason = mapFinishReason(choice.finish_reason);
@@ -638,18 +647,18 @@ class ResponsesStreamAccumulator {
   /**
    * The call an event belongs to. OpenAI names it by `item_id` (the item's own `fc_…` id, NOT
    * the call id); some compatible servers send only `call_id`, or ids that match nothing, which
-   * is what the output position is for.
+   * is what the output position is for. A null or empty id is no id: two calls can share it.
    */
   private findCall(ref: { itemId?: string; callId?: string; outputIndex?: number }) {
     return (
-      this.calls.find((c) => ref.itemId !== undefined && c.itemId === ref.itemId) ??
-      this.calls.find((c) => ref.callId !== undefined && c.callId === ref.callId) ??
+      this.calls.find((c) => ref.itemId && c.itemId === ref.itemId) ??
+      this.calls.find((c) => ref.callId && c.callId === ref.callId) ??
       this.calls.find(
         (c) =>
           ref.outputIndex !== undefined &&
           c.outputIndex === ref.outputIndex &&
           // Two different call ids are two calls, whatever position a server claims for them.
-          (ref.callId === undefined || c.callId === undefined),
+          (!ref.callId || !c.callId),
       )
     );
   }
@@ -670,8 +679,8 @@ class ResponsesStreamAccumulator {
       if (this.callsFrom !== from) return undefined;
       this.calls.push((call = { name: '', args: '' }));
     }
-    call.itemId ??= item.id;
-    call.callId ??= item.call_id;
+    call.itemId ||= item.id;
+    call.callId ||= item.call_id;
     call.outputIndex ??= outputIndex;
     if (item.name) call.name = item.name;
     if (item.arguments) call.args = item.arguments;
@@ -685,7 +694,7 @@ class ResponsesStreamAccumulator {
       case 'response.output_item.added': {
         if (event.item?.type === 'function_call') {
           const call = this.mergeCall('added', event.item, event.output_index);
-          if (call) yield { type: 'tool_call', index: this.calls.indexOf(call), id: call.callId ?? call.itemId, name: call.name };
+          if (call) yield { type: 'tool_call', index: this.calls.indexOf(call), id: call.callId || call.itemId, name: call.name };
         } else if (event.item?.type === 'reasoning') {
           yield { type: 'thinking' };
         } else if (event.item?.type === 'refusal') {
@@ -713,7 +722,7 @@ class ResponsesStreamAccumulator {
         yield {
           type: 'tool_call',
           index: this.calls.indexOf(call),
-          id: call.callId ?? call.itemId,
+          id: call.callId || call.itemId,
           argumentsDelta: delta,
         };
         break;
@@ -770,7 +779,14 @@ class ResponsesStreamAccumulator {
         this.finalOutput = resp?.output ?? [];
         for (const item of this.finalOutput) if (item.type === 'function_call') this.mergeCall('final', item);
         this.status = resp?.status;
-        this.incompleteReason = resp?.incomplete_details?.reason ?? (isSafetyErrorCode(resp?.error) ? 'content_filter' : null);
+        this.incompleteReason = resp?.incomplete_details?.reason ?? (isSafetyStop(resp?.error) ? 'content_filter' : null);
+        break;
+      }
+      case 'error': {
+        if (!isSafetyStop(event.error ?? event)) break;
+        this.answered = true;
+        this.incompleteReason = 'content_filter';
+        this.status = 'failed';
         break;
       }
     }
@@ -778,7 +794,7 @@ class ResponsesStreamAccumulator {
 
   finish(): AiGenerateResult {
     const toolCalls: AiToolCall[] = this.calls.map((c, i) => ({
-      id: c.callId ?? c.itemId ?? `call_${i}`,
+      id: c.callId || c.itemId || `call_${i}`,
       name: c.name,
       arguments: parseJsonArgs(c.args),
     }));

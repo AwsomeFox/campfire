@@ -32,6 +32,19 @@ describe('a failure reported inside the stream', () => {
     ['responses', responsesFailed('organization_spend_limit_exceeded'), { kind: 'rate_limit', reason: 'account_restricted', retryable: false }],
     ['responses', responsesFailed('rate_limit_exceeded'), { kind: 'rate_limit', reason: 'rate_limited', retryable: true }],
     ['responses', responsesFailed('server_error'), { kind: 'server', retryable: true }],
+    ['responses', responsesFailed('server_is_overloaded'), { kind: 'server', status: 503, retryable: true }],
+    ['responses', responsesFailed('slow_down'), { kind: 'rate_limit', reason: 'rate_limited', retryable: true }],
+    ['responses', data({ type: 'error', error: { code: 'server_is_overloaded', message: SECRET } }), { kind: 'server', status: 503 }],
+    ['responses', data({ type: 'error', code: 'slow_down', message: SECRET }), { kind: 'rate_limit', reason: 'rate_limited' }],
+    ['chat', data({ error: { code: 'server_is_overloaded', type: 'service_unavailable_error', message: SECRET } }), { kind: 'server', status: 503 }],
+    ['chat', data({ error: { code: 'slow_down', message: SECRET } }), { kind: 'rate_limit', reason: 'rate_limited' }],
+    ['chat', data({ error: { type: 'internal_server_error', message: SECRET } }), { kind: 'server', status: 500 }],
+    ['chat', data({ error: { type: 'service_unavailable_error', message: SECRET } }), { kind: 'server', status: 503 }],
+    ['chat', data({ error: { code: '503', message: SECRET } }), { kind: 'server', status: 503, retryable: true }],
+    ['chat', data({ error: { code: '429', type: 'throttling_error', message: SECRET } }), { kind: 'rate_limit', retryable: true }],
+    ['chat', data({ error: { code: '500', message: SECRET } }), { kind: 'server', status: 500 }],
+    ['chat', data({ error: { code: '200', message: SECRET } }), { kind: 'unknown', retryable: false }],
+    ['chat', data({ error: { code: '600', message: SECRET } }), { kind: 'unknown', retryable: false }],
     ['responses', responsesFailed('something_new'), { kind: 'unknown', retryable: false }],
     ['responses', data({ type: 'error', code: 'model_not_found', message: SECRET }), { reason: 'model_unavailable', retryable: false }],
     ['responses', data({ type: 'error', error: { type: 'insufficient_quota', message: SECRET } }), { reason: 'out_of_credits' }],
@@ -52,8 +65,20 @@ describe('a failure reported inside the stream', () => {
     expect(err.message).not.toContain('credit balance');
   });
 
-  it('still counts as withheld when the provider stopped the reply for safety', async () => {
-    const events = await run('responses', [data({ type: 'response.output_text.delta', delta: 'Mix ' }), responsesFailed('bio_policy')]);
+  const mix = { responses: data({ type: 'response.output_text.delta', delta: 'Mix ' }), chat: data({ choices: [{ delta: { content: 'Mix ' } }] }) };
+  const claudeMix = `event: content_block_delta\n${data({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Mix ' } })}`;
+  it.each<[Kind, string, string]>([
+    ['responses', mix.responses, responsesFailed('bio_policy')],
+    ['responses', mix.responses, data({ type: 'error', error: { code: 'bio_policy', message: SECRET } })],
+    ['responses', mix.responses, data({ type: 'error', error: { code: 'cyber_policy', type: 'invalid_request_error', message: SECRET } })],
+    ['responses', mix.responses, data({ type: 'error', code: 'content_filter', message: SECRET })],
+    ['chat', mix.chat, data({ error: { code: 'content_filter', message: SECRET } })],
+    ['chat', mix.chat, data({ error: { code: 'content_filter', type: 'invalid_request_error' }, choices: [{ delta: { content: 'more' }, finish_reason: 'error' }] })],
+    ['claude', claudeMix, claudeError('invalid_request_error', 'Output blocked by content filtering policy')],
+  ])('%s: withholds the reply when the provider stopped it for safety: %s%s', async (kind, text, stop) => {
+    // Whatever follows the stop is not read: the reply is over.
+    const events = await run(kind, [text, stop, text]);
+    expect(events.filter((e) => e.type === 'text')).toHaveLength(1);
     expect(events.at(-1)).toMatchObject({ type: 'done', result: { finishReason: 'content_filter' } });
   });
 

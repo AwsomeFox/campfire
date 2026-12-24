@@ -204,15 +204,22 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   model_not_found: 404,
   rate_limit_error: 429,
   rate_limit_exceeded: 429,
+  slow_down: 429,
   api_error: 500,
   server_error: 500,
+  internal_server_error: 500,
   overloaded_error: 503,
+  server_is_overloaded: 503,
+  service_unavailable_error: 503,
   timeout_error: 504,
 };
 
-/** Did the provider stop for policy reasons? Such a reply is withheld, never asked for again. */
-export function isSafetyErrorCode(error: unknown): boolean {
-  return isRecord(error) && typeof error.code === 'string' && /content_filter|_policy/.test(error.code);
+/**
+ * Did the provider stop the reply for policy reasons? However it says so, such a reply is withheld
+ * like one that finished as `content_filter`, never narrated or asked for again (#598, #2231).
+ */
+export function isSafetyStop(error: unknown): boolean {
+  return describeReplyFailure(error).kind === 'content_filter';
 }
 
 /**
@@ -222,15 +229,17 @@ export function isSafetyErrorCode(error: unknown): boolean {
 export function describeReplyFailure(error: unknown): { kind: AiErrorKind; message: string; status?: number; reason?: AiFailureReason; retryable?: boolean } {
   const fields = isRecord(error) ? error : {};
   const names = [fields.code, fields.type].filter((n): n is string => typeof n === 'string');
+  // Some gateways send the status itself, as a number or as text.
   const known =
-    typeof fields.code === 'number' && fields.code >= 400 && fields.code < 600
-      ? fields.code
+    (typeof fields.code === 'number' || typeof fields.code === 'string') && /^[45]\d\d$/.test(String(fields.code))
+      ? Number(fields.code)
       : names.map((n) => STATUS_BY_ERROR_NAME[n]).find((s) => s !== undefined);
   const body = JSON.stringify({ error: fields });
   const failure = describeProviderFailure(known ?? 0, body);
   // The recognised reasons without a status of their own are all about credit and limits.
   const status = known ?? (failure ? 429 : undefined);
-  const kind = isSafetyErrorCode(error) ? 'content_filter' : status ? classifyHttpStatus(status, body) : 'unknown';
+  // A policy code wins over the general `invalid_request_error` it may come with.
+  const kind = names.some((n) => /content_filter|_policy/.test(n)) ? 'content_filter' : status ? classifyHttpStatus(status, body) : 'unknown';
   const detail = failure ? ` — ${failure.sentence}` : status ? `: ${getHttpStatusText(status)}` : '';
   return {
     kind,
