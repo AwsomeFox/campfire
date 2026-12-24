@@ -111,7 +111,8 @@ describe('rules / rule packs (e2e, fake Open5e server)', () => {
     expect(job.outcome).toBe('created');
     expect(job.pack.slug).toBe('open5e-srd');
     expect(job.pack.entryCount).toBe(2 + 2 + 2 + 4 + 2 + 2 + 1 + 4 + 2); // spells + creatures + magicitems + conditions + classes + species + feats + weapons + armor from the fake server
-    expect(job.pack.license).toContain('Creative Commons');
+    // One label for a pack of mixed books; each entry states its own licence (issue #2230).
+    expect(job.pack.license).toBe('OGL/CC');
     // per-section progress was reported (issue #20): one row per section, all done.
     expect(job.progress.length).toBe(9);
     expect(job.progress.every((p: { status: string }) => p.status === 'done')).toBe(true);
@@ -519,8 +520,8 @@ describe('rules / rule packs (e2e, fake Open5e server)', () => {
     expect(grappler.body).toContain('- You have advantage on attack rolls');
     expect(JSON.parse(grappler.dataJson).hasPrerequisite).toBe(true);
 
-    // license still flows through from the document sub-object for the new sections.
-    expect(job.pack.license).toContain('Creative Commons');
+    // The new sections carry their own book's license too.
+    expect(grappler.license).toContain('Creative Commons');
 
     // sections not requested weren't imported.
     const spellSearch = await request(server).get('/api/v1/rules/search').query({ q: 'fireball' }).set(dm);
@@ -1001,9 +1002,8 @@ describe('rules / rule packs — Open5e import de-dupes same-name entries + labe
     expect(job.status).toBe('completed');
     // 3 spells + 3 creatures came off the wire, but each name collapses to one row.
     expect(job.pack.entryCount).toBe(2);
-    // The pack license reflects only the kept (canonical SRD 5.1) documents — the A5e
-    // book's licenses must NOT leak into the pack label (the mislabel in issue #143).
-    expect(job.pack.license).toBe('Open Game License v1.0a');
+    // No single book's license may label the pack (issues #143, #2230); entries are checked below.
+    expect(job.pack.license).toBe('OGL/CC');
 
     // Fireball: exactly one row, sourced from SRD 5.1 (the canonical pick), not A5e/SRD 5.2.
     const fireballRes = await request(server).get('/api/v1/rules/search').query({ q: 'fireball', type: 'spell' }).set(dedupeDm);
@@ -1622,7 +1622,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
       // 1. Install ONLY spells, which this upstream serves under the OGL SRD 5.1 document.
       const spellsJob = await installOpen5e(server, dmHeaders, { source: 'open5e', url: origin.baseUrl, sections: ['spells'] });
       expect(spellsJob.outcome).toBe('created');
-      expect(spellsJob.pack.license).toBe('Open Game License v1.0a');
+      expect(spellsJob.pack.license).toBe('OGL/CC');
       expect(spellsJob.pack.sourceUrl).toBe(origin.baseUrl);
       const packId = spellsJob.pack.id;
       cleanupPackId = packId;
@@ -1638,7 +1638,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
     expect(monstersJob.removed).toBe(0);
 
     // Pack provenance stays one canonical license; each entry retains its own term.
-    expect(monstersJob.pack.license).toBe('Open Game License v1.0a');
+    expect(monstersJob.pack.license).toBe('OGL/CC');
     // Name + source stay on the pack's established provenance — a partial add is not a
     // re-homing of the pack.
     expect(monstersJob.pack.sourceUrl).toBe(origin.baseUrl);
@@ -1656,7 +1656,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
       const fullJob = await installOpen5e(server, dmHeaders, { source: 'open5e', url: mirror.baseUrl });
       expect(fullJob.outcome).toBe('updated');
       expect(fullJob.pack.sourceUrl).toBe(mirror.baseUrl);
-      expect(fullJob.pack.license).toBe('Open Game License v1.0a');
+      expect(fullJob.pack.license).toBe('OGL/CC');
 
     const db = ctx.app.get<DrizzleDb>(DB);
     const auditDetails = db
@@ -1698,7 +1698,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
 
     const first = await installOpen5e(server, dmHeaders, { source: 'open5e', url: origin.baseUrl, sections: ['spells'] });
     const packId = first.pack.id;
-    expect(first.pack.license).toBe('Open Game License v1.0a');
+    expect(first.pack.license).toBe('OGL/CC');
 
     // The injected DB is a get-only Proxy that forwards to the live orm (DbHolder swaps the
     // handle out under a restore), so the stub has to be installed on the orm behind it —

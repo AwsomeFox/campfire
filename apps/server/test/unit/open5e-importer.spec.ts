@@ -466,6 +466,23 @@ describe('Open5e licences and credit (issue #2230)', () => {
     expect(logger.warn.mock.calls[0][0]).toMatch(/gone \(1\), bare \(1\), \(no document\) \(1\)/);
   });
 
+  it('keeps a restricted licence from passing as open, and a long list within what a saved copy holds', async () => {
+    const licenses = (...names: string[]) => names.map((name) => ({ name }));
+    serve({
+      documents: [[
+        { key: 'mixed', licenses: licenses(CC.name, 'All Rights Reserved') },
+        { key: 'many', licenses: licenses(...[1, 2, 3, 4, 5].map((n) => `Creative Commons Attribution ${n}.0 International`)) },
+      ]],
+      spells: [[spell('mixed_a', 'A', book('mixed')), spell('many_b', 'B', book('many'))]],
+    });
+    const documents = await fetchOpen5eDocuments(BASE, logger);
+    const { entries } = await fetchOpen5eSection(BASE, 'spells', documents, logger);
+
+    expect(isValidUploadLicense(entries[0].license)).toBe(false); // the install refuses it
+    expect(isValidUploadLicense(entries[1].license)).toBe(true);
+    expect(CompendiumSnapshot.safeParse({ ...entries[1], dataJson: null }).success).toBe(true);
+  });
+
   it.each([
     ['an error status', async () => new Response('{}', { status: 404 }), /documents list .* HTTP 404/],
     ['an empty list', async () => new Response(JSON.stringify({ next: null, results: [] })), /documents list .* is empty/],

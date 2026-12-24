@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { RuleEntryType } from '@campfire/schema';
+import { isValidUploadLicense, type RuleEntryType } from '@campfire/schema';
 
 /**
  * Importer for the Open5e v2 API (https://api.open5e.com/v2/). Field shapes
@@ -223,13 +223,17 @@ type MappedRow = Omit<ImportedEntry, keyof Open5eProvenance>;
 
 function documentProvenance(doc: Record<string, unknown>): Open5eProvenance {
   const licenses = Array.isArray(doc.licenses) ? doc.licenses.map((l) => nestedName(l).trim()).filter(Boolean) : [];
+  // Checked one by one: joined to an open licence, a restricted one would pass as open. Stored
+  // alone it makes the install refuse the entry.
+  const restricted = licenses.find((name) => !isValidUploadLicense(name));
   const publisher = nestedName(doc.publisher).trim();
   // Upstream records "Not sure." for a book whose authors it does not know.
   const listed = asString(doc.author).trim().replace(/\.$/, '');
   const authors = /^not sure$/i.test(listed) ? '' : listed;
   const permalink = asString(doc.permalink).trim();
   return {
-    license: [...new Set(licenses)].join(LICENSE_SEPARATOR) || OPEN5E_UNKNOWN_LICENSE,
+    // 160 is what an acquired item's saved copy can hold; the longest live value is 65.
+    license: truncate(restricted ?? [...new Set(licenses)].join(LICENSE_SEPARATOR), 160) || OPEN5E_UNKNOWN_LICENSE,
     // `author` is capped at 200 characters by the schema and SRD 5.1's author list is longer,
     // so the short publisher name goes there and the full list goes in the credit line.
     author: truncate(publisher || authors, 200),

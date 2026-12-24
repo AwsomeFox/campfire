@@ -1628,11 +1628,12 @@ export class RulesService implements OnModuleInit {
       );
     }
 
-    const licensedEntries = allEntries.filter((entry) => entry.license !== OPEN5E_UNKNOWN_LICENSE);
-    if (licensedEntries.length === 0) {
+    if (allEntries.every((entry) => entry.license === OPEN5E_UNKNOWN_LICENSE)) {
       throw new BadRequestException('Open5e import could not match any entry to a book with a known licence');
     }
-    const license = canonicalPackLicense(licensedEntries, 'OGL/CC');
+    // Open5e mixes books under different licences, so no single book's licence may label the
+    // pack: that would show OGL-only monsters as Creative Commons (#2230). Entries state their own.
+    const license = 'OGL/CC';
 
     return this.persistPack(
       { slug, name: 'Open5e SRD', version: OPEN5E_PACK_VERSION, license, sourceUrl: baseUrl, sectionLabels: sections },
