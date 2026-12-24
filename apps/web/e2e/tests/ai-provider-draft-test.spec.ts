@@ -144,8 +144,7 @@ test.describe('AI provider visible-draft connection test', () => {
         });
       });
 
-      await page.goto(`/c/${campaignId}/settings#ai-dm`);
-      await page.getByRole('button', { name: /Advanced: override provider for this campaign/ }).click();
+      await page.goto(`/c/${campaignId}/settings#ai-dm-provider`);
       const form = page.getByTestId('ai-provider-form-campaign');
       await form.getByLabel('Provider', { exact: true }).selectOption('anthropic');
       await form.getByLabel('Model', { exact: true }).fill('visible-campaign-draft');

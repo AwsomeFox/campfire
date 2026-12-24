@@ -1,13 +1,9 @@
 /**
  * AI Dungeon Master settings — a DM-only card on the campaign settings page
- * (issue #311). One cohesive surface that drives:
- *   - the operating MODE (Off / Co-DM / Driver) via PUT /campaigns/:id/ai-dm.
- *   - the PROVIDER + model + write-only API key via the #310 endpoints
- *     (PUT /campaigns/:id/ai-provider). The key is NEVER displayed — a stored key
- *     shows only as "configured" + its last 4 chars; the input is write-only
- *     (blank = keep, a value = set/rotate).
- *   - the seat's steering INSTRUCTIONS + token BUDGET (also via the ai-dm seat).
- *   - a live "Test connection" probe (POST /campaigns/:id/ai-provider/test).
+ * (issue #311). Three rows first (#2325): who runs the game (PUT /campaigns/:id/ai-dm),
+ * whether the AI is connected, with a live test, and the token limit. The rest is folded
+ * away: instructions, style and language, privacy, and this campaign's own provider
+ * (PUT /campaigns/:id/ai-provider, whose key is write-only and never displayed).
  *
  * Everything here is gated server-side on the experimental flag: writes 403 with a
  * clear reason when a server admin hasn't enabled the feature, and Driver mode 409s
@@ -20,7 +16,7 @@
  * 'server-wide ai token cap') to classify those gates — those come from the server and
  * are out of scope for this card's localization.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation, Trans } from 'react-i18next';
 import { formatNumber, formatDateTime } from '../../lib/format';
@@ -29,8 +25,10 @@ import type {
   AiCostBasis,
   AiDmMode,
   AiDmReadiness,
+  AiDmReadinessCheckKey,
   AiDmSeat,
-  AiProviderEffectiveView,
+  AiProviderConfigView,
+  AiProviderTestResult,
   Campaign,
   NarrationLanguage,
 } from '@campfire/schema';
@@ -52,11 +50,13 @@ import { AI_DM_COMPREHENSION_SECTION_ID, aiDmComprehensionSelectId } from './aiD
 import { ProviderForm } from './ProviderForm';
 import { queryKeys } from '../../lib/query';
 import { useAuth } from '../../app/auth';
-import { AiSetupChecklist } from '../ai-dm/AiSetupChecklist';
+import { AiCheckWarning, AiTransparencyNote } from '../ai-dm/AiSetupChecklist';
 import { CostDisclosure } from '../ai-dm/CostDisclosure';
 import { formatUsdRange } from '../ai-dm/costEstimate';
 import { TermHelp } from '../../components/TermHelp';
 import { useSaveFeedback } from '../../components/SaveFeedback';
+import { AiProviderPrivacyNotice } from '../../components/AiProviderPrivacyNotice';
+import { settingsHashTarget } from './settingsNavigation';
 
 const AI_DM_INSTRUCTIONS_SECTION_ID = 'ai-dm-instructions';
 const AI_DM_INSTRUCTIONS_INPUT_ID = 'ai-dm-instructions-input';
@@ -73,39 +73,29 @@ export const MODES: { value: AiDmMode; label: string; blurb: string }[] = [
   {
     value: 'off',
     label: 'Off',
-    blurb: 'No AI participation. The seat is idle — nothing is proposed or narrated.',
+    blurb: 'The AI takes no part in this campaign.',
   },
   {
     value: 'co_dm',
     label: 'Co-DM (assist)',
     blurb:
-      'Asks. The AI only proposes — every draft lands in your approval queue, and nothing changes until a human DM accepts or rejects it. The AI never writes to canon directly. Recommended.',
+      'You run the game; the AI only proposes, and nothing changes until you approve it. Recommended.',
   },
   {
     value: 'driver',
     label: 'Driver',
     blurb:
-      'Acts. The AI holds the DM seat and runs the session directly — it narrates, rolls dice, applies HP and conditions, awards XP, advances turns, creates an encounter when the scene calls for one (always as DM-only prep, hidden until you reveal it), reveals map regions, and jots table notes within the budget you set. Canon edits (new NPCs, quests, locations) still become proposals for your review. Requires the experimental server flag, a positive token budget, and a configured provider.',
+      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, awards XP, moves the turns on, prepares encounters you reveal and uncovers the map, while new NPCs, quests and locations still wait as proposals for you.',
   },
 ];
 
-const MODE_LABEL: Record<AiDmMode, string> = { off: 'Off', co_dm: 'Co-DM', driver: 'Driver' };
 /** Field names as a DM would read them in the inherited-defaults notice (#1070). English fallback. */
 const INHERITED_FIELD_LABEL: Record<string, string> = {
-  mode: 'operating mode',
-  instructions: 'steering',
+  mode: 'who runs the game',
+  instructions: 'instructions',
   tokenBudget: 'token budget',
   actionQueueDepth: 'action queue depth',
 };
-const CREDENTIAL_SOURCE_LABEL: Record<AiProviderEffectiveView['credentialSource'], string> = {
-  stored: 'stored encrypted key',
-  environment: 'environment credential',
-  server: 'server-default credential',
-  'not-required': 'no credential required',
-  none: 'no credential available',
-};
-
-const MODE_TAG: Record<AiDmMode, string> = { off: 'tag-neutral', co_dm: 'tag-accent-2', driver: 'tag-accent' };
 
 export default function AiDmCard({
   campaignId,
@@ -119,41 +109,32 @@ export default function AiDmCard({
   const { t } = useTranslation();
   const { isAdmin } = useAuth();
   const queryClient = useQueryClient();
-  // Every section below writes state the readiness checklist derives from (mode, budget,
-  // provider), but they keep their result in local component state. Without an explicit
-  // invalidation the co-located checklist would keep rendering the pre-save answer (#519).
+  // The sections below save what readiness is worked out from (mode, budget, provider), so each
+  // save reads it again; otherwise the connection row would show the answer from before (#519).
+  const readinessQuery = useQuery({
+    queryKey: queryKeys.aiDmReadiness(campaignId),
+    queryFn: () => api.get<AiDmReadiness>(`${API}/campaigns/${campaignId}/ai-dm/readiness`),
+  });
+  const readiness = readinessQuery.data ?? null;
   const refreshReadiness = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.aiDmReadiness(campaignId) });
   }, [queryClient, campaignId]);
   const [seat, setSeat] = useState<AiDmSeat | null>(null);
-  const [effective, setEffective] = useState<AiProviderEffectiveView | null>(null);
+  const [providerSaves, setProviderSaves] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  const loadEffective = useCallback(async () => {
-    try {
-      setEffective(await api.get<AiProviderEffectiveView>(`${API}/campaigns/${campaignId}/ai-provider/effective`));
-    } catch {
-      // Non-fatal: the status line degrades gracefully if this read fails.
-      setEffective(null);
-    }
-  }, [campaignId]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [s] = await Promise.all([
-        api.get<AiDmSeat>(`${API}/campaigns/${campaignId}/ai-dm`),
-        loadEffective(),
-      ]);
-      setSeat(s);
+      setSeat(await api.get<AiDmSeat>(`${API}/campaigns/${campaignId}/ai-dm`));
     } catch (err) {
       setLoadError(err instanceof ApiError ? err.message : t('settings.aiDm.errors.load'));
     } finally {
       setLoading(false);
     }
-  }, [campaignId, loadEffective, t]);
+  }, [campaignId, t]);
 
   useEffect(() => {
     void load();
@@ -178,6 +159,8 @@ export default function AiDmCard({
   if (!seat) return null;
 
   const committedTokens = seat.tokensUsed + seat.tokensReserved + seat.tokensUnknown;
+  const rulesCheck = failedCheck(readiness, 'rulesContent');
+  const consentCheck = failedCheck(readiness, 'supportConsent');
   const usagePct = seat.tokenBudget > 0 ? Math.min(100, Math.round((committedTokens / seat.tokenBudget) * 100)) : 0;
 
   return (
@@ -187,17 +170,7 @@ export default function AiDmCard({
       tabIndex={-1}
       aria-labelledby="ai-dm-heading"
     >
-      <div className="flex items-center gap-2 flex-wrap">
-        <span id="ai-dm-heading" className="card-kicker" style={{ margin: 0 }}>{t('settings.aiDm.title')}</span>
-        <span className={`tag ${MODE_TAG[seat.mode]}`} style={{ fontSize: 10 }}>
-          {t('settings.aiDm.statusTag', {
-            mode: t(`settings.aiDm.modeStatusLabels.${seat.mode}`, { defaultValue: MODE_LABEL[seat.mode] }),
-          })}
-        </span>
-      </div>
-      <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-        {t('settings.aiDm.intro')}
-      </p>
+      <span id="ai-dm-heading" className="card-kicker" style={{ margin: 0 }}>{t('settings.aiDm.title')}</span>
 
       {/*
         #1070 — this campaign has never configured its seat, so these values are coming LIVE from
@@ -220,34 +193,87 @@ export default function AiDmCard({
         </p>
       )}
 
-      <AiSetupChecklist campaignId={campaignId} isAdmin={isAdmin} className="cf-inset p-3" />
       <ModeSection campaignId={campaignId} seat={seat} onChanged={(s) => { setSeat(s); refreshReadiness(); }} />
-      <NarrationLanguageSection
+      <ConnectionSection
+        key={providerSaves} // A test result belongs to the provider that was tested, not to the next one.
         campaignId={campaignId}
-        campaign={campaign}
-        onSaved={onCampaignSaved}
-      />
-      <EffectiveProviderSection
-        campaignId={campaignId}
-        effective={effective}
-        onChanged={() => { void loadEffective(); refreshReadiness(); }}
+        readiness={readiness}
+        failed={readinessQuery.isError}
+        onRetry={refreshReadiness}
+        isAdmin={isAdmin}
       />
       <BudgetSection
         campaignId={campaignId}
         seat={seat}
         usagePct={usagePct}
+        readiness={readiness}
+        isAdmin={isAdmin}
         onChanged={(s) => { setSeat(s); refreshReadiness(); }}
       />
-      <InstructionsSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
-      <TableStyleSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
-      <ComprehensionProfileSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
+
+      <Fold
+        id={AI_DM_INSTRUCTIONS_SECTION_ID}
+        title={t('settings.aiDm.instructions.sectionTitle')}
+        summary={t('settings.aiDm.instructions.body')}
+      >
+        <InstructionsSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
+        {rulesCheck && <AiCheckWarning check={rulesCheck} isAdmin={isAdmin} />}
+      </Fold>
+      <Fold title={t('settings.aiDm.folds.style.title')} summary={t('settings.aiDm.folds.style.summary')}>
+        <TableStyleSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
+        <ComprehensionProfileSection campaignId={campaignId} seat={seat} onChanged={(s) => setSeat(s)} />
+        <NarrationLanguageSection campaignId={campaignId} campaign={campaign} onSaved={onCampaignSaved} />
+      </Fold>
+      <Fold title={t('settings.aiDm.folds.privacy.title')} summary={t('settings.aiDm.folds.privacy.summary')}>
+        <AiTransparencyNote />
+        {consentCheck && <AiCheckWarning check={consentCheck} isAdmin={isAdmin} />}
+        <AiProviderPrivacyNotice />
+      </Fold>
+      <Fold
+        id="ai-dm-provider"
+        title={t('settings.aiDm.folds.provider.title')}
+        summary={t('settings.aiDm.folds.provider.summary')}
+      >
+        <ProviderForm
+          basePath={`/campaigns/${campaignId}/ai-provider`}
+          scope="campaign"
+          onChanged={() => { setProviderSaves((n) => n + 1); refreshReadiness(); }}
+        />
+      </Fold>
     </Card>
   );
 }
 
+function failedCheck(readiness: AiDmReadiness | null, key: AiDmReadinessCheckKey) {
+  return readiness?.checks.find((check) => check.key === key && !check.ok);
+}
+
 /**
- * Divider + subsection heading to keep the one card readable. The optional `id` is the
- * deep-link anchor the onboarding checklist (#343) targets (e.g. #ai-dm-provider);
+ * A folded group (#2325). Its content stays mounted, so closing it keeps text that is not saved
+ * yet. A link to the fold, or to anything in it, opens it. That happens before the browser paints
+ * and before the settings page moves focus there, because a closed fold cannot take focus.
+ */
+function Fold({ id, title, summary, children }: { id?: string; title: string; summary: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const { hash, key } = useLocation();
+  useLayoutEffect(() => {
+    const target = document.getElementById(settingsHashTarget(hash) ?? '');
+    if (ref.current && target && ref.current.contains(target)) ref.current.open = true;
+  }, [hash, key]);
+  return (
+    <details ref={ref} id={id} className="settings-fold settings-anchor" tabIndex={-1}>
+      <summary>
+        <h3 style={{ display: 'inline', fontSize: 13, fontWeight: 600 }}>{title}</h3>
+        <span className="text-muted" style={{ display: 'block', fontSize: 11.5 }}>{summary}</span>
+      </summary>
+      <div className="settings-fold__body">{children}</div>
+    </details>
+  );
+}
+
+/**
+ * Divider + subsection heading to keep the one card readable. The `id` is the
+ * deep-link anchor the onboarding checklist (#343) targets (e.g. #ai-dm-budget);
  * `settings-anchor` keeps the heading clear of the sticky app header when jumped to.
  */
 function Section({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
@@ -402,95 +428,88 @@ function ModeSection({
   );
 }
 
+/** The checks that decide whether the AI can answer at all, in the order to repair them. */
+const CONNECTION_CHECKS: AiDmReadinessCheckKey[] = ['serverFlag', 'provider', 'model'];
+
 /**
- * Effective-provider status + optional per-campaign override (issue #399).
- *
- * The provider + API key now live in the server-admin AI console. Here we show only a
- * non-secret status line — which provider is in effect and whether it's the server
- * default or a campaign override — read from the DM-safe `/ai-provider/effective`
- * endpoint (never any key). The full per-campaign provider form is kept, but tucked
- * behind an Advanced disclosure since most tables just use the server default.
+ * Is the AI connected, and if not, the one next step (#2325). The provider and its key belong to
+ * the server admin or to this campaign's own provider below; nothing secret is shown here (#399).
  */
-function EffectiveProviderSection({
+function ConnectionSection({
   campaignId,
-  effective,
-  onChanged,
+  readiness,
+  failed,
+  onRetry,
+  isAdmin,
 }: {
   campaignId: number;
-  effective: AiProviderEffectiveView | null;
-  onChanged: () => void;
+  readiness: AiDmReadiness | null;
+  failed: boolean;
+  onRetry: () => void;
+  isAdmin: boolean;
 }) {
   const { t } = useTranslation();
-  const location = useLocation();
-  const [showOverride, setShowOverride] = useState(() => location.hash === '#ai-dm-provider');
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const provider = readiness?.provider;
 
-  useEffect(() => {
-    if (location.hash === '#ai-dm-provider') setShowOverride(true);
-  }, [location.hash]);
+  async function test() {
+    if (!provider?.providerType || !provider.model) return;
+    setTesting(true);
+    setResult(null);
+    try {
+      const basePath = `${API}/campaigns/${campaignId}/ai-provider`;
+      // A campaign key must be tried at the campaign's own address, which only this read has.
+      const own = provider.source === 'campaign' ? await api.get<AiProviderConfigView | null>(basePath) : null;
+      const r = await api.post<AiProviderTestResult>(`${basePath}/test`, {
+        providerType: own?.providerType ?? provider.providerType,
+        model: provider.model,
+        ...(own?.baseUrl ? { baseUrl: own.baseUrl } : {}),
+      });
+      if (!r.ok) setResult({ ok: false, text: t('settings.aiDm.connection.testFailed', { reason: r.error ?? '' }) });
+      else if (r.actions === 'failed') {
+        setResult({ ok: false, text: `${t('settings.providerForm.actionsFailed')}. ${t('settings.providerForm.actionsFailedHelp')}` });
+      } else setResult({ ok: true, text: t('settings.aiDm.connection.testOk') });
+    } catch (err) {
+      setResult({ ok: false, text: t('settings.aiDm.connection.testFailed', { reason: err instanceof ApiError ? err.message : '' }) });
+    } finally {
+      setTesting(false);
+    }
+  }
 
-  const sourceLabel = effective?.source === 'campaign'
-    ? t('settings.aiDm.provider.sourceCampaign')
-    : t('settings.aiDm.provider.sourceServer');
-  const sourceTag = effective?.source === 'campaign' ? 'tag-accent' : 'tag-accent-2';
-  const credentialSourceLabel = effective
-    ? t(`settings.aiDm.provider.credentialSourceLabels.${effective.credentialSource}`, {
-        defaultValue: CREDENTIAL_SOURCE_LABEL[effective.credentialSource],
-      })
-    : '';
+  const problem =
+    CONNECTION_CHECKS.map((key) => failedCheck(readiness, key)).find(Boolean) ??
+    (readiness?.mode === 'driver' ? failedCheck(readiness, 'driverTools') : undefined);
 
   return (
-    <Section title={t('settings.aiDm.provider.sectionTitle')} id="ai-dm-provider">
-      {effective?.configured ? (
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span style={{ fontSize: 13, fontWeight: 600 }}>
-              {effective.providerType} / {effective.model || '—'}
-            </span>
-            <span className={`tag ${sourceTag}`} style={{ fontSize: 10 }}>{sourceLabel}</span>
-            <span className={`tag ${effective.ready ? 'tag-accent' : 'tag-neutral'}`} style={{ fontSize: 10 }}>
-              {effective.ready ? t('settings.aiDm.provider.readyTag') : t('settings.aiDm.provider.missingTag')}
-            </span>
-          </div>
-          <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-            {effective.ready
-              ? t('settings.aiDm.provider.readyDetail', {
-                  source: credentialSourceLabel,
-                  scopeNote:
-                    effective.source === 'campaign'
-                      ? t('settings.aiDm.provider.scopeNoteCampaign')
-                      : t('settings.aiDm.provider.scopeNoteServer'),
-                })
-              : t('settings.aiDm.provider.missingDetail')}
-          </p>
+    <Section title={t('settings.aiDm.connection.sectionTitle')} id="ai-dm-connection">
+      {!readiness ? (
+        <div className="flex gap-2 items-center flex-wrap">
+          <span className="text-muted" style={{ fontSize: 11.5 }}>
+            {failed ? t('settings.aiDm.connection.unavailable') : t('common.loading')}
+          </span>
+          {failed && <button className="btn btn-secondary" style={{ fontSize: 12.5 }} onClick={onRetry}>{t('common.retry')}</button>}
         </div>
+      ) : problem ? (
+        <AiCheckWarning check={problem} isAdmin={isAdmin} />
       ) : (
-        <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-          {t('settings.aiDm.provider.noneConfigured')}
-        </p>
-      )}
-
-      <div className="flex flex-col gap-2" style={{ marginTop: 4 }}>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          style={{ fontSize: 12, alignSelf: 'flex-start', padding: '2px 4px' }}
-          aria-expanded={showOverride}
-          onClick={() => setShowOverride((v) => !v)}
-        >
-          {showOverride ? '▾' : '▸'} {t('settings.aiDm.provider.advancedToggle')}
-        </button>
-        {showOverride && (
-          <div
-            className="flex flex-col gap-2"
-            style={{ borderLeft: '2px solid var(--color-divider)', paddingLeft: 12 }}
-          >
-            <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-              {t('settings.aiDm.provider.advancedIntro')}
-            </p>
-            <ProviderForm basePath={`/campaigns/${campaignId}/ai-provider`} scope="campaign" onChanged={onChanged} />
+        <>
+          <div className="flex gap-2 items-center flex-wrap" style={{ fontSize: 13 }}>
+            <span>
+              {t(`settings.aiDm.connection.${provider?.source === 'campaign' ? 'readyCampaign' : 'readyServer'}`, {
+                provider: provider?.providerType,
+                model: provider?.model,
+              })}
+            </span>
+            <button className="btn btn-secondary" style={{ fontSize: 12.5 }} disabled={testing} onClick={() => void test()}>
+              {testing ? t('settings.aiDm.connection.testing') : t('settings.aiDm.connection.test')}
+            </button>
           </div>
-        )}
-      </div>
+          <p role="status" className="text-sm" style={{ margin: 0, color: result?.ok ? 'var(--color-accent)' : '#f87171' }}>
+            {result?.text}
+          </p>
+        </>
+      )}
     </Section>
   );
 }
@@ -499,11 +518,15 @@ function BudgetSection({
   campaignId,
   seat,
   usagePct,
+  readiness,
+  isAdmin,
   onChanged,
 }: {
   campaignId: number;
   seat: AiDmSeat;
   usagePct: number;
+  readiness: AiDmReadiness | null;
+  isAdmin: boolean;
   onChanged: (s: AiDmSeat) => void;
 }) {
   const { t } = useTranslation();
@@ -511,15 +534,10 @@ function BudgetSection({
   const feedback = useSaveFeedback(t('settings.aiDm.budget.feedbackSubject'));
   const saving = feedback.state === 'saving';
 
-  // #1065 — the cost basis rides along on readiness, which the checklist in this same card
-  // has already fetched, so this shares that cache rather than adding a request. When it has
-  // not loaded yet the basis is `unknown`, which renders the disclosure: the honest state to
-  // be in while we do not know, and the state we must never silently skip past.
-  const readinessQuery = useQuery({
-    queryKey: queryKeys.aiDmReadiness(campaignId),
-    queryFn: () => api.get<AiDmReadiness>(`${API}/campaigns/${campaignId}/ai-dm/readiness`),
-  });
-  const costBasis: AiCostBasis = readinessQuery.data?.estimatedCost.basis ?? AI_COST_BASIS_UNKNOWN;
+  // #1065 — until readiness has loaded the basis is `unknown`, which renders the disclosure:
+  // the honest state to be in while we do not know.
+  const costBasis: AiCostBasis = readiness?.estimatedCost.basis ?? AI_COST_BASIS_UNKNOWN;
+  const serverCap = failedCheck(readiness, 'serverCap');
   // Price the number being TYPED when it is valid, otherwise the saved one. A BLANK field is
   // not a valid zero: `Number('')` is 0, so clearing the box to retype it made the estimate
   // read "≈$0.00" — an answer to a question the DM had not finished asking, and the one
@@ -554,7 +572,14 @@ function BudgetSection({
     <Section title={t('settings.aiDm.budget.sectionTitle')} id={AI_DM_BUDGET_SECTION_ID}>
       <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
         {t('settings.aiDm.budget.body')}
+        {readiness && ` ${t('settings.aiDm.budget.perTurn', { tokens: formatNumber(readiness.estimatedCost.estimatedTotalTokens) })}`}
       </p>
+      {seat.mode !== 'off' && seat.budgetRemaining <= 0 && (
+        <p className="cf-inset p-3 text-xs" style={{ margin: 0 }} data-testid="ai-budget-empty">
+          {t('settings.aiDm.budget.empty')}
+        </p>
+      )}
+      {serverCap && <AiCheckWarning check={serverCap} isAdmin={isAdmin} />}
       <div className="field" style={{ maxWidth: 200 }}>
         <label htmlFor={AI_DM_BUDGET_INPUT_ID}>{t('settings.aiDm.budget.label')}</label>
         <input
@@ -594,10 +619,7 @@ function BudgetSection({
         <span className="text-muted" style={{ fontSize: 11 }}>
           {t('settings.aiDm.budget.usageLine', {
             used: formatNumber(seat.tokensUsed),
-            reserved: formatNumber(seat.tokensReserved),
-            unknown: formatNumber(seat.tokensUnknown),
             remaining: formatNumber(seat.budgetRemaining),
-            budget: formatNumber(seat.tokenBudget),
             turns:
               seat.turnCount === 1
                 ? t('settings.aiDm.budget.turnsOne')
@@ -607,6 +629,14 @@ function BudgetSection({
             ? t('settings.aiDm.budget.lastTurnSuffix', { when: formatDateTime(seat.lastTurnAt) })
             : ''}
         </span>
+        {(seat.tokensReserved > 0 || seat.tokensUnknown > 0) && (
+          <span className="text-muted" style={{ fontSize: 11 }}>
+            {t('settings.aiDm.budget.heldLine', {
+              reserved: formatNumber(seat.tokensReserved),
+              unknown: formatNumber(seat.tokensUnknown),
+            })}
+          </span>
+        )}
         {(seat.tokensRefunded > 0 || seat.tokensOverage > 0) && (
           <span className="text-muted" style={{ fontSize: 11 }}>
             {t('settings.aiDm.budget.refundedLine', { refunded: formatNumber(seat.tokensRefunded) })}
@@ -657,10 +687,7 @@ function InstructionsSection({
   }
 
   return (
-    <Section title={t('settings.aiDm.instructions.sectionTitle')} id={AI_DM_INSTRUCTIONS_SECTION_ID}>
-      <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-        {t('settings.aiDm.instructions.body')}
-      </p>
+    <>
       <div className="field">
         <label htmlFor={AI_DM_INSTRUCTIONS_INPUT_ID} className="sr-only">{t('settings.aiDm.instructions.sectionTitle')}</label>
         <textarea
@@ -680,7 +707,7 @@ function InstructionsSection({
         </button>
         {feedback.announcement}
       </div>
-    </Section>
+    </>
   );
 }
 

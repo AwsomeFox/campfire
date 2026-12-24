@@ -360,9 +360,10 @@ export function ProviderForm({
           <a href={`#${AI_EXTERNAL_PROVIDER_PRIVACY.settingsAnchorId}`} className="text-muted" style={{ textDecoration: 'underline' }}>
             AI privacy notice
           </a>{' '}
-          below before saving — it lists what campaign context leaves your server when this provider is enabled.
+          before saving — it lists what campaign context leaves your server when this provider is enabled.
         </p>
-        <AiProviderPrivacyNotice />
+        {/* The campaign's AI settings show the notice in their own privacy group. */}
+        {scope === 'server' && <AiProviderPrivacyNotice />}
         <div className="flex gap-2 items-center flex-wrap" aria-live="polite">
           <span className={`tag ${provider?.ready ? 'tag-accent' : 'tag-neutral'}`} style={{ fontSize: 10 }}>
             {provider?.ready ? 'Ready' : 'Not ready'}

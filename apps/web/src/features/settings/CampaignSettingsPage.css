@@ -96,13 +96,15 @@
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
-.settings-compact-nav {
+.settings-compact-nav,
+.settings-fold {
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
 
-.settings-compact-nav > summary {
+.settings-compact-nav > summary,
+.settings-fold > summary {
   min-height: 2.75rem;
   padding: 0.7rem 0.85rem;
   cursor: pointer;
@@ -110,12 +112,24 @@
   overflow-wrap: anywhere;
 }
 
-.settings-compact-nav[open] > summary {
+.settings-compact-nav[open] > summary,
+.settings-fold[open] > summary {
   border-bottom: 1px solid var(--color-divider);
 }
 
 .settings-compact-nav .settings-nav {
   padding: 0.5rem;
+}
+
+.settings-fold {
+  margin-block-start: 0.5rem;
+}
+
+.settings-fold__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem;
 }
 
 @media (min-width: 64rem) {

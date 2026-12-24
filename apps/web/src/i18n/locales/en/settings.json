@@ -15,7 +15,7 @@
       },
       "ai": {
         "label": "AI",
-        "description": "AI Dungeon Master mode, provider, budget, and steering."
+        "description": "Who runs the game, the AI connection and the spending limit."
       },
       "data": {
         "label": "Data",
@@ -30,32 +30,25 @@
       "title": "AI Dungeon Master",
       "loading": "Loading AI DM settings…",
       "saved": "Saved.",
-      "statusTag": "AI is currently: {{mode}}",
-      "intro": "Experimental. A server admin must enable server-side AI and set the provider + API key in the AI console for any of this to take effect; until then, saving here returns a clear \"disabled\" message. This page carries only the settings that vary per table — mode, budget, and steering.",
-      "inheritedNotice": "Using the server-wide defaults for <0>{{fields}}</0>. This campaign hasn't been configured yet, so it follows the server default and moves when an admin changes it. Saving any setting below keeps the current values and stops following.",
-      "modeStatusLabels": {
-        "off": "Off",
-        "co_dm": "Co-DM",
-        "driver": "Driver"
-      },
+      "inheritedNotice": "<0>{{fields}}</0> still come from the server's defaults and change with them, until you save a setting here.",
       "inheritedFieldLabels": {
-        "mode": "operating mode",
-        "instructions": "steering",
+        "mode": "who runs the game",
+        "instructions": "instructions",
         "tokenBudget": "token budget",
         "actionQueueDepth": "action queue depth"
       },
       "modeOptions": {
         "off": {
           "label": "Off",
-          "blurb": "No AI participation. The seat is idle — nothing is proposed or narrated."
+          "blurb": "The AI takes no part in this campaign."
         },
         "co_dm": {
           "label": "Co-DM (assist)",
-          "blurb": "Asks. The AI only proposes — every draft lands in your approval queue, and nothing changes until a human DM accepts or rejects it. The AI never writes to canon directly. Recommended."
+          "blurb": "You run the game; the AI only proposes, and nothing changes until you approve it. Recommended."
         },
         "driver": {
           "label": "Driver",
-          "blurb": "Acts. The AI holds the DM seat and runs the session directly — it narrates, rolls dice, applies HP and conditions, awards XP, advances turns, creates an encounter when the scene calls for one (always as DM-only prep, hidden until you reveal it), reveals map regions, and jots table notes within the budget you set. Canon edits (new NPCs, quests, locations) still become proposals for your review. Requires the experimental server flag, a positive token budget, and a configured provider."
+          "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, awards XP, moves the turns on, prepares encounters you reveal and uncovers the map, while new NPCs, quests and locations still wait as proposals for you."
         }
       },
       "errors": {
@@ -65,13 +58,13 @@
         "saveBudget": "Couldn't save the budget.",
         "saveInstructions": "Couldn't save the instructions.",
         "saveTableStyle": "Could not save table style.",
-        "saveComprehension": "Could not save the comprehension profile.",
+        "saveComprehension": "Could not save how easy the text is to read.",
         "invalidBudget": "Enter a non-negative number."
       },
       "narrationLanguage": {
         "sectionTitle": "Narration language",
         "feedbackSubject": "Narration language",
-        "body": "Governs AI-generated narration from the Driver, co-DM drafts, and Scribe recaps. This is separate from your personal UI language in Preferences.",
+        "body": "The language the AI writes in for this campaign. The language of the app is in your Preferences.",
         "label": "Campaign narration language",
         "save": "Save language",
         "options": {
@@ -91,53 +84,45 @@
         }
       },
       "mode": {
-        "sectionTitle": "Operating mode"
+        "sectionTitle": "Who runs the game"
       },
-      "provider": {
-        "sectionTitle": "AI provider",
-        "sourceCampaign": "campaign override",
-        "sourceServer": "server default",
-        "readyTag": "credential ready",
-        "missingTag": "credential missing",
-        "readyDetail": "Credential source: {{source}}. {{scopeNote}}",
-        "credentialSourceLabels": {
-          "stored": "stored encrypted key",
-          "environment": "environment credential",
-          "server": "server-default credential",
-          "not-required": "no credential required",
-          "none": "no credential available"
-        },
-        "scopeNoteCampaign": "This campaign overrides the server default below.",
-        "scopeNoteServer": "Inherited from the server default set by your server admin.",
-        "missingDetail": "The provider settings exist, but no usable credential is available. Ask the server admin to set a key or environment credential.",
-        "noneConfigured": "No AI provider configured — Campfire will use its built-in no-op scaffold, so Driver cannot narrate a live session. Ask your server admin to set one in the AI console, or set a campaign-specific override below.",
-        "advancedToggle": "Advanced: override provider for this campaign",
-        "advancedIntro": "Optional. Most campaigns leave this blank and use the server default. Set a provider here to override it for this table only (a key is optional — a keyless override still uses the server key with the server's endpoint)."
+      "connection": {
+        "sectionTitle": "Connection",
+        "readyServer": "Ready: {{provider}} / {{model}}, from the server.",
+        "readyCampaign": "Ready: {{provider}} / {{model}}, this campaign's own.",
+        "unavailable": "Couldn't check the connection.",
+        "test": "Test connection",
+        "testing": "Testing…",
+        "testOk": "The connection works.",
+        "testFailed": "The test failed. {{reason}}"
       },
       "budget": {
-        "sectionTitle": "Budget & usage",
+        "sectionTitle": "Spending limit",
         "feedbackSubject": "AI budget",
-        "body": "A hard token cap. Turns stop once it's reached — a positive budget is required to run Driver mode.",
+        "body": "The AI stops when it has used this many tokens. With 0 it can't run.",
         "label": "Token budget",
         "save": "Save budget",
-        "usageLine": "{{used}} used · {{reserved}} reserved · {{unknown}} unknown · {{remaining}} / {{budget}} remaining · {{turns}}",
+        "usageLine": "{{used}} used · {{remaining}} left · {{turns}}",
         "turnsOne": "1 turn",
         "turnsSome": "{{n}} turns",
         "lastTurnSuffix": " · last {{when}}",
         "refundedLine": "{{refunded}} refunded",
-        "overageSuffix": " · {{overage}} overage recorded"
+        "overageSuffix": " · {{overage}} overage recorded",
+        "perTurn": "Expect about {{tokens}} per turn.",
+        "empty": "No tokens are left, so the AI can't run. Set a higher limit here.",
+        "heldLine": "{{reserved}} set aside for a running turn · {{unknown}} not confirmed"
       },
       "instructions": {
-        "sectionTitle": "Steering instructions",
+        "sectionTitle": "Instructions for the AI",
         "feedbackSubject": "AI instructions",
-        "body": "DM-only persona / house rules for the AI. Never shown to players — this is where plot secrets can live.",
+        "body": "Your own rules and plot secrets for the AI. Players never see them.",
         "placeholder": "e.g. Be terse and grim. Never reveal the traitor's identity until Act 3.",
         "save": "Save instructions"
       },
       "tableStyle": {
         "sectionTitle": "Table style",
         "feedbackSubject": "Table style",
-        "body": "Asks the AI to narrate a certain way. Each choice adds a line of guidance to its prompt — it steers voice and pacing, it does not change what is true, and a model can ignore it. Leave an axis on Default to say nothing about it.",
+        "body": "Asks the AI to tell the story a certain way. It may not always follow this.",
         "save": "Save table style",
         "axes": {
           "tone": "Tone",
@@ -180,10 +165,10 @@
         }
       },
       "comprehension": {
-        "sectionTitle": "Comprehension profile",
-        "feedbackSubject": "Comprehension profile",
-        "body": "Asks the AI to structure narration for readability — a different axis from table style, above. On every setting the AI already chunks narration into short beats, closes each turn with \"What changed\" then \"What can you do\", offers 2-4 suggested actions alongside free-form input (never instead of it), and answers a Simplify/Recap/Explain request from a player. These dropdowns fine-tune that baseline; leaving an axis on Default states no extra preference.",
-        "save": "Save comprehension profile",
+        "sectionTitle": "Easy to read",
+        "feedbackSubject": "Easy to read",
+        "body": "Asks the AI to write so that everyone can follow. Short parts, suggested actions, and simplifying, recapping or explaining when a player asks are always on.",
+        "save": "Save",
         "axes": {
           "readingComplexity": "Reading complexity",
           "paragraphLength": "Paragraph length",
@@ -215,6 +200,20 @@
             "three": "Three suggestions",
             "four": "Four suggestions"
           }
+        }
+      },
+      "folds": {
+        "style": {
+          "title": "Style and language",
+          "summary": "Tone, pace, fights, characters, how easy it is to read, and the language."
+        },
+        "privacy": {
+          "title": "Privacy",
+          "summary": "What the AI knows and may do, and what leaves your server."
+        },
+        "provider": {
+          "title": "Own provider for this campaign",
+          "summary": "Most campaigns use the server's. Set another provider, model and key here."
         }
       }
     },

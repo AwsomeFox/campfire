@@ -25,7 +25,7 @@
         "serverCap": "Server-wide token cap",
         "provider": "Provider and credential",
         "model": "Executable model",
-        "mode": "Operating mode",
+        "mode": "من يدير اللعبة",
         "budget": "Budget available",
         "writeMode": "Write mode",
         "rulesContent": "Rules and table content",
@@ -34,39 +34,39 @@
         "driverTools": "Driver tool capability"
       },
       "fixLabels": {
-        "fallback": "Fix this",
-        "serverFlag": "Open AI console",
-        "serverCap": "Open AI console",
-        "provider": "Configure provider",
-        "model": "Choose an allowed model",
+        "fallback": "أصلح هذا",
+        "serverFlag": "افتح وحدة تحكم الذكاء الاصطناعي",
+        "serverCap": "افتح وحدة تحكم الذكاء الاصطناعي",
+        "provider": "اضبط مزوّدًا",
+        "model": "اختر نموذجًا آخر",
         "mode": "Choose a mode",
         "budget": "Set a budget",
         "writeMode": "Use a direct-write session",
-        "rulesContent": "Open session zero",
-        "supportConsent": "Review support consent",
+        "rulesContent": "افتح الجلسة صفر",
+        "supportConsent": "افتح ملاحظات الدعم",
         "secretPolicy": "Review provider privacy",
-        "driverTools": "Choose a tool-calling provider"
+        "driverTools": "اختر مزوّدًا آخر"
       },
       "checkDetails": {
         "serverFlag": {
           "on": "The server-wide AI switch is on.",
-          "offAdmin": "Turn on the server-wide AI switch before promoting AI actions.",
-          "offMember": "A server admin must enable experimental AI before this campaign can run AI actions."
+          "offAdmin": "الذكاء الاصطناعي متوقف على هذا الخادم. شغّله من وحدة تحكم الذكاء الاصطناعي.",
+          "offMember": "الذكاء الاصطناعي متوقف على هذا الخادم. يجب أن يشغّله مسؤول الخادم."
         },
         "serverCap": {
           "none": "No server-wide AI token cap is set.",
           "within": "{{total}} / {{cap}} server-wide tokens used.",
-          "reached": "The server-wide AI token cap is reached ({{total}}/{{cap}}). A server admin must raise it or reset usage."
+          "reached": "استُهلك حد الذكاء الاصطناعي للخادم كله ({{total}} من {{cap}} رمزًا). يجب أن يرفعه مسؤول الخادم أو يعيد ضبط الاستخدام."
         },
         "provider": {
           "ready": "Using {{providerType}} / {{model}} from {{source}} with {{credentialSource}} credentials.",
-          "noCredential": "A provider is configured, but no usable credential is available.",
-          "unconfigured": "No server-side provider is configured, so Campfire uses its built-in no-op scaffold and Driver cannot run. Configure a campaign provider or ask a server admin to set a server default."
+          "noCredential": "تم اختيار مزوّد ذكاء اصطناعي، لكن لا يوجد له مفتاح صالح للاستخدام.",
+          "unconfigured": "لم يُضبط أي مزوّد ذكاء اصطناعي، لذا لا يمكنه الرد. اطلب من مسؤول الخادم ضبط واحد، أو استخدم مزوّدًا خاصًا بهذه الحملة."
         },
         "model": {
           "allowed": "Execution model {{model}} passes the server allowlist.",
           "selected": "Model {{model}} is selected.",
-          "choose": "Choose the model that will execute AI requests.",
+          "choose": "اختر النموذج الذي يستخدمه الذكاء الاصطناعي.",
           "rejected": "{{reason}}"
         },
         "mode": {
@@ -85,18 +85,18 @@
         },
         "rulesContent": {
           "present": "Session-zero safety, house-rule, or tone guidance is available to the AI.",
-          "missing": "Add session-zero lines, veils, safety tools, house rules, or tone guidance so AI output has table boundaries."
+          "missing": "لا يعرف الذكاء الاصطناعي بعد حدود طاولتك أو أدوات الأمان أو قواعدها الخاصة. أضفها في الجلسة صفر."
         },
         "supportConsent": {
           "none": "No participant support notes are on file.",
-          "counts": "{{consented}} of {{total}} support notes allow AI use; {{tableConsented}} can influence public narration."
+          "counts": "يمكن للذكاء الاصطناعي استخدام {{consented}} من {{total}} من ملاحظات الدعم؛ ويمكن أن تؤثر {{tableConsented}} منها فيما تقرؤه الطاولة كلها."
         },
         "secretPolicy": {
           "body": "Provider keys stay write-only/redacted, participant support text is opt-in for AI, and Driver uses player-scoped reads unless a DM-approved secret is explicitly needed."
         },
         "driverTools": {
           "ok": "{{providerType}} supports tool calls for live Driver play.",
-          "missing": "Driver requires a provider with tool-calling support."
+          "missing": "لا يستطيع هذا المزوّد استخدام الأدوات، لذا لا يمكن للذكاء الاصطناعي إدارة اللعبة."
         }
       },
       "steps": {
@@ -105,9 +105,9 @@
           "onAdmin": "The server-wide AI switch is on. Any campaign can now use an AI DM.",
           "offAdmin": "The server-wide AI switch is off. Turn it on in the AI console to allow any AI participation.",
           "askAdmin": "Server-side AI is experimental and off by default. A server admin must enable it before this campaign's AI DM can run.",
-          "copyRequest": "Please enable experimental AI (Server admin → AI console → Server-wide AI) so I can run an AI DM in my campaign.",
-          "copy": "Copy request",
-          "copied": "Copied"
+          "copyRequest": "من فضلك فعّل الذكاء الاصطناعي التجريبي (Server admin ← AI console ← Server-wide AI) حتى أتمكن من تشغيل سيد لعبة بالذكاء الاصطناعي في حملتي.",
+          "copy": "نسخ الطلب",
+          "copied": "تم النسخ"
         },
         "provider": {
           "title": "AI provider configured",
@@ -159,8 +159,8 @@
       "driverAria": "An AI is running this campaign directly as the DM — open Encounters"
     },
     "transparency": {
-      "title": "What the AI sees and does",
-      "body": "The AI DM is given this campaign's summary and its session-zero charter — never any other campaign's data. If you configure an external AI provider, that context is sent to the endpoint you chose; see the AI privacy notice in provider settings for the full list and retention terms. The two modes have different authority. Co-DM asks: it only drafts proposals, and a human DM must approve every one before anything changes — the AI never writes to canon directly. Driver acts: the AI holds the DM seat and runs the session itself — narrating, rolling dice, applying HP and conditions, and resolving live play within the budget you set. Canon edits (new NPCs, quests, locations) still become proposals for DM review. In Driver mode the DM and the table can pause the AI or take the seat back at any time from the running encounter."
+      "title": "ما يراه الذكاء الاصطناعي وما يفعله",
+      "body": "يحصل سيد اللعبة بالذكاء الاصطناعي على ملخص هذه الحملة وميثاق الجلسة صفر، ولا يحصل أبدًا على بيانات حملة أخرى. مع مزوّد خارجي تُرسل هذه البيانات إلى المزوّد، ويذكرها إشعار الخصوصية في إعدادات الذكاء الاصطناعي. مساعد سيد اللعبة يكتب اقتراحات فقط، ويجب أن يوافق سيد لعبة بشري على كل واحد منها. أما القيادة المباشرة فتتصرف بصفتها سيد اللعبة: تروي القصة، وترمي النرد، وتطبّق نقاط الحياة والحالات ضمن الميزانية، لكن تعديلات المرجع الرسمي (شخصيات ومهام وأماكن جديدة) تبقى اقتراحات. يمكن لسيد اللعبة والطاولة إيقاف الذكاء الاصطناعي مؤقتًا أو استعادة المقعد في أي وقت من المواجهة الجارية."
     },
     "paths": {
       "title": "اختر مسار الذكاء الاصطناعي المناسب",
@@ -221,20 +221,20 @@
       }
     },
     "cost": {
-      "cannotEstimate": "Campfire cannot estimate cost — monitor your provider’s billing.",
+      "cannotEstimate": "لا يستطيع Campfire تقدير التكلفة — راقب فواتير مزوّدك.",
       "unknown": {
-        "noPricingConfigured": "No model pricing has been set up on this server. A server admin can add it in the AI console.",
-        "modelNotPriced": "No price is on file for this provider and model. A server admin can add one in the AI console.",
-        "customEndpointNotPriced": "This campaign uses a custom endpoint, and a model name behind a proxy or self-hosted server does not imply the vendor’s price. A server admin can add a price for this endpoint in the AI console.",
-        "noProvider": "No provider and model are configured yet, so there is nothing to price.",
-        "providerUnresolved": "This campaign’s AI provider is configured but could not be resolved, so there is nothing to price. See the Executable model check above for the reason — a stored key that can no longer be decrypted after the server’s AI_CONFIG_KEY changed is the usual cause.",
-        "generic": "No price is on file for this configuration."
+        "noPricingConfigured": "لم تُضبط أسعار النماذج على هذا الخادم. يمكن لمسؤول الخادم إضافتها في وحدة تحكم الذكاء الاصطناعي.",
+        "modelNotPriced": "لا يوجد سعر مسجَّل لهذا المزوّد وهذا النموذج. يمكن لمسؤول الخادم إضافته في وحدة تحكم الذكاء الاصطناعي.",
+        "customEndpointNotPriced": "تستخدم هذه الحملة عنوانًا مخصصًا، واسم النموذج خلف وسيط أو خادم خاص لا يعني سعر الشركة نفسها. يمكن لمسؤول الخادم إضافة سعر لهذا العنوان في وحدة تحكم الذكاء الاصطناعي.",
+        "noProvider": "لم يُضبط مزوّد ونموذج بعد، لذا لا يوجد ما يمكن تسعيره.",
+        "providerUnresolved": "مزوّد الذكاء الاصطناعي لهذه الحملة مضبوط لكن تعذّر استخدامه، لذا لا يوجد ما يمكن تسعيره. السبب المعتاد هو مفتاح مخزّن لم يعد بالإمكان فك تشفيره بعد تغيير AI_CONFIG_KEY على الخادم.",
+        "generic": "لا يوجد سعر مسجَّل لهذه الإعدادات."
       },
       "scopePerTurn": "per AI turn, estimated",
-      "scopeBudget": "to spend this whole budget, estimated",
-      "basis": "Based on the price on file for {{provider}} {{model}}: ${{input}} per million input tokens, ${{output}} per million output tokens.",
-      "referenceAsOf": "These figures were prefilled from Campfire’s reference list as of {{date}}. Prices change without notice — re-check them against your provider.",
-      "scopeCaveat": "This campaign’s AI seat only — not your server’s total AI spend, and not any other campaign."
+      "scopeBudget": "لإنفاق هذه الميزانية كلها، تقديرًا",
+      "basis": "استنادًا إلى السعر المسجَّل لـ {{provider}} {{model}}: ${{input}} لكل مليون رمز إدخال، و${{output}} لكل مليون رمز إخراج.",
+      "referenceAsOf": "هذه الأسعار من قائمة Campfire المرجعية بتاريخ {{date}}. تتغيّر الأسعار دون إشعار — تحقّق منها لدى مزوّدك.",
+      "scopeCaveat": "لمقعد الذكاء الاصطناعي في هذه الحملة فقط — لا يشمل إنفاق الخادم كله ولا أي حملة أخرى."
     }
   }
 }
