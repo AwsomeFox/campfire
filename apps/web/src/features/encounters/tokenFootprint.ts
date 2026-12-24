@@ -54,3 +54,23 @@ export function tokenDiameterPx(input: TokenDiameterInput): number {
   void input.gridType;
   return Math.max(MIN_TOKEN_DIAMETER_PX, cellPx * cells);
 }
+
+/** On-screen width of the area a finger can press to take hold of a small token (issue #2268). */
+export const TOKEN_TOUCH_TARGET_PX = 32;
+
+/** A token's square box on the map layer: centre and side, in layer pixels. */
+export type TokenBox = { x: number; y: number; size: number };
+
+/**
+ * How far a token's touch area may reach past its box, in layer pixels. It stops halfway to the
+ * nearest other token, so it never takes a touch meant for a neighbour; tokens that stand side by
+ * side get none.
+ */
+export function tokenTouchPadPx(token: TokenBox, others: readonly TokenBox[], scale = 1): number {
+  let pad = (TOKEN_TOUCH_TARGET_PX / scale - token.size) / 2;
+  for (const other of others) {
+    const between = Math.max(Math.abs(token.x - other.x), Math.abs(token.y - other.y));
+    pad = Math.min(pad, (between - (token.size + other.size) / 2) / 2);
+  }
+  return Math.max(0, pad);
+}

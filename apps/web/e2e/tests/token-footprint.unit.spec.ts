@@ -11,6 +11,7 @@ import {
   MIN_TOKEN_DIAMETER_PX,
   tokenDiameterPx,
   tokenFootprintCells,
+  tokenTouchPadPx,
   TOKEN_FOOTPRINT_CELLS,
 } from '../../src/features/encounters/tokenFootprint';
 
@@ -76,5 +77,24 @@ test.describe('RunSessionPage wires tokenFootprint (issue #468)', () => {
     expect(source).not.toMatch(/BASE_TOKEN_PX/);
     expect(source).not.toMatch(/TOKEN_SIZE_SCALE/);
     expect(readFileSync(FOOTPRINT_MODULE, 'utf8')).toMatch(/#468/);
+  });
+});
+
+test.describe('tokenTouchPadPx (issue #2268)', () => {
+  const token = { x: 100, y: 100, size: 18 };
+
+  test('a small token on its own gets a 32px touch area, at any zoom', () => {
+    expect(tokenTouchPadPx(token, [])).toBe(7);
+    expect(tokenTouchPadPx(token, [], 1.5)).toBeCloseTo((32 / 1.5 - 18) / 2);
+    expect(tokenTouchPadPx(token, [], 2)).toBe(0);
+    expect(tokenTouchPadPx({ ...token, size: 40 }, [])).toBe(0);
+  });
+
+  test('it stops halfway to the nearest token, and is gone when they touch or overlap', () => {
+    expect(tokenTouchPadPx(token, [{ x: 124, y: 100, size: 18 }, { x: 100, y: 300, size: 18 }])).toBe(3);
+    expect(tokenTouchPadPx(token, [{ x: 100, y: 118, size: 18 }])).toBe(0);
+    expect(tokenTouchPadPx(token, [{ x: 105, y: 105, size: 54 }])).toBe(0);
+    // Diagonal neighbours are square boxes too: corner to corner leaves no room.
+    expect(tokenTouchPadPx(token, [{ x: 118, y: 118, size: 18 }])).toBe(0);
   });
 });
