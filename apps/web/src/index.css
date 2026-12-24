@@ -2356,7 +2356,6 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 .cf-ai-table__alerts .cf-ai-table__actions {
   position: sticky;
   bottom: 0;
-  z-index: 1;
   width: fit-content;
   padding-block: 4px;
   background: var(--color-surface);

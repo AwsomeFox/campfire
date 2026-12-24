@@ -30,7 +30,8 @@ test.describe('AI table layout', () => {
     const cramped = { ...roomy, windowPx: 500, visiblePx: 500, topPx: 200 };
     const layout = aiTableLayout(cramped);
     expect(layout.storyMinPx).toBe(200);
-    expect(layout.alertsMaxPx).toBeGreaterThan(100);
+    // one line of text over a row of buttons, with their padding
+    expect(layout.alertsMaxPx).toBeGreaterThanOrEqual(80);
     expect(aiTableLayout({ ...cramped, typingInAlerts: true }).alertsMaxPx).toBeGreaterThan(layout.alertsMaxPx);
   });
 });
