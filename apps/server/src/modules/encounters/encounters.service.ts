@@ -5550,16 +5550,18 @@ export class EncountersService {
       throw new BadRequestException('Critical damage requires the dice-only damage subtotal');
     }
     if (!isDm) {
-      const updateRetainsExistingConditionName = patch.updateConditionInstance !== undefined &&
+      // Undefined when the update leaves the name out, so the condition keeps the one it has.
+      const updatedConditionName = patch.updateConditionInstance?.name;
+      const updateRetainsExistingConditionName = updatedConditionName !== undefined &&
         parseConditionInstances(existing.conditionInstances, fromJsonText<string[]>(existing.conditions, []))
           .some((instance) =>
             instance.id === patch.updateConditionInstance!.id &&
-            instance.name.trim().toLowerCase() === patch.updateConditionInstance!.name.trim().toLowerCase(),
+            instance.name.trim().toLowerCase() === updatedConditionName.trim().toLowerCase(),
           );
       const conditionNames = [
         ...(patch.addConditions ?? []),
         ...(patch.addConditionInstance ? [patch.addConditionInstance.name] : []),
-        ...(patch.updateConditionInstance && !updateRetainsExistingConditionName ? [patch.updateConditionInstance.name] : []),
+        ...(updatedConditionName !== undefined && !updateRetainsExistingConditionName ? [updatedConditionName] : []),
         ...(patch.conditionInstances?.map((instance) => instance.name) ?? []),
       ];
       // Most player patches (HP, token movement, or condition removal) do not
@@ -5932,34 +5934,40 @@ export class EncountersService {
               else instances.push(patch.addConditionInstance);
             }
             if (patch.updateConditionInstance !== undefined) {
-              // Update a single instance by id; ignore if not present (no-op).
+              // Issue #2286: change only the fields that were sent, on the FRESH instance. An id
+              // that is not here (it may have just ended) rolls the whole request back, so damage
+              // sent along with it is not applied by a call that reports an error.
               const upd = patch.updateConditionInstance;
               const updIdx = instances.findIndex((i) => i.id === upd.id);
-              if (updIdx >= 0) {
-                if (!isDm) {
-                  const existingNameMatch =
-                    instances[updIdx].name.trim().toLowerCase() === upd.name.trim().toLowerCase();
-                  if (!existingNameMatch) {
-                    const [campaign] = tx
-                      .select({ conditionDefinitions: campaigns.conditionDefinitions })
-                      .from(campaigns)
-                      .where(eq(campaigns.id, freshEncounter.campaignId))
-                      .limit(1)
-                      .all();
-                    const campaignConditionNames = CampaignConditionDefinitions.catch([])
-                      .parse(fromJsonText<unknown>(campaign?.conditionDefinitions ?? null, []))
-                      .map((definition) => definition.name);
-                    const vocabulary = [...adapter.conditions, ...campaignConditionNames];
-                    if (!isKnownCondition(vocabulary, upd.name)) {
-                      throw new BadRequestException(
-                        `Unknown condition for this campaign: ${JSON.stringify(upd.name)}. ` +
-                          'Players may only add conditions from the active rule vocabulary or the campaign definitions; the DM may mint custom entries.',
-                      );
-                    }
+              if (updIdx < 0) {
+                throw new NotFoundException(
+                  `Condition ${upd.id} not found on this combatant. It may have ended already. Nothing in this request was saved.`,
+                );
+              }
+              if (!isDm && upd.name !== undefined) {
+                const existingNameMatch =
+                  instances[updIdx].name.trim().toLowerCase() === upd.name.trim().toLowerCase();
+                if (!existingNameMatch) {
+                  const [campaign] = tx
+                    .select({ conditionDefinitions: campaigns.conditionDefinitions })
+                    .from(campaigns)
+                    .where(eq(campaigns.id, freshEncounter.campaignId))
+                    .limit(1)
+                    .all();
+                  const campaignConditionNames = CampaignConditionDefinitions.catch([])
+                    .parse(fromJsonText<unknown>(campaign?.conditionDefinitions ?? null, []))
+                    .map((definition) => definition.name);
+                  const vocabulary = [...adapter.conditions, ...campaignConditionNames];
+                  if (!isKnownCondition(vocabulary, upd.name)) {
+                    throw new BadRequestException(
+                      `Unknown condition for this campaign: ${JSON.stringify(upd.name)}. ` +
+                        'Players may only add conditions from the active rule vocabulary or the campaign definitions; the DM may mint custom entries.',
+                    );
                   }
                 }
-                instances[updIdx] = upd;
               }
+              const { notes = instances[updIdx].notes, ...sent } = upd;
+              instances[updIdx] = { ...instances[updIdx], ...sent, notes: notes ?? '' };
             }
             if (patch.removeConditionInstanceId !== undefined) {
               // Remove only the targeted instance — not all instances with the same name.

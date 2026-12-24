@@ -12195,6 +12195,38 @@ export const ConditionInstance = z.object({
 });
 export type ConditionInstance = z.infer<typeof ConditionInstance>;
 
+const conditionFields = ConditionInstance.shape;
+const KEEP_OR_CLEAR = 'null clears it; leave it out to keep it';
+/**
+ * A change to one condition that is already on a combatant (issue #2286): the id plus only the
+ * fields the caller sends. The defaults are removed so that a field left out stays absent instead
+ * of looking like a deliberate value. A note may be cleared with null as well as with ''.
+ */
+export const ConditionInstancePatch = z
+  .object({
+    name: conditionFields.name,
+    ruleEntryId: conditionFields.ruleEntryId.removeDefault().describe(KEEP_OR_CLEAR),
+    source: conditionFields.source.removeDefault().describe(KEEP_OR_CLEAR),
+    sourceCombatantId: conditionFields.sourceCombatantId.removeDefault().describe(KEEP_OR_CLEAR),
+    durationRounds: conditionFields.durationRounds
+      .removeDefault()
+      .describe(`Full length in rounds; the countdown is roundsRemaining. ${KEEP_OR_CLEAR}`),
+    roundsRemaining: conditionFields.roundsRemaining
+      .removeDefault()
+      .describe(`Rounds left before it ends by itself. ${KEEP_OR_CLEAR}`),
+    timing: conditionFields.timing.removeDefault(),
+    saveTiming: conditionFields.saveTiming.removeDefault(),
+    saveDc: conditionFields.saveDc.removeDefault().describe(KEEP_OR_CLEAR),
+    saveAbility: conditionFields.saveAbility.removeDefault().describe(KEEP_OR_CLEAR),
+    isConcentration: conditionFields.isConcentration.removeDefault(),
+    stacks: conditionFields.stacks.removeDefault(),
+    notes: conditionFields.notes.removeDefault().nullable().describe(KEEP_OR_CLEAR),
+    custom: conditionFields.custom.removeDefault(),
+  } satisfies Record<Exclude<keyof typeof conditionFields, 'id'>, z.ZodTypeAny>)
+  .partial()
+  .extend({ id: conditionFields.id });
+export type ConditionInstancePatch = z.infer<typeof ConditionInstancePatch>;
+
 /**
  * Derive string condition names from a list of condition instances.
  */
@@ -12547,7 +12579,10 @@ export const CombatantUpdate = z.object({
   // Structured condition instance mutations (issue #423)
   addConditionInstance: ConditionInstance.optional().describe('Add a single structured condition instance. Preferred over addConditions.'),
   removeConditionInstanceId: z.string().min(1).max(40).optional().describe('Remove a structured condition instance by its ID (e.g. from conditionInstances).'),
-  updateConditionInstance: ConditionInstance.optional().describe('Update an existing structured condition instance (must match its ID).'),
+  // Fields left out are kept; an id that is not on the combatant is a 404 (issue #2286).
+  updateConditionInstance: ConditionInstancePatch.optional().describe(
+    'Change one condition already on this combatant. Send its id (from conditionInstances) and only the fields to change; the rest is kept.',
+  ),
   conditionInstances: z.array(ConditionInstance).max(50).optional().describe('Absolute set of structured condition instances.'),
   // Nullable so a mistaken value can be cleared back to the unrolled state (issue
   // #715): `initiative: null` writes NULL onto the row (distinguished from omitting
