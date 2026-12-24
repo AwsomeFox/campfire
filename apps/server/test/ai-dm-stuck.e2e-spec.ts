@@ -29,11 +29,11 @@ function lastUserMessage(req: { messages: { role: string; content?: string }[] }
   return user[user.length - 1]?.content ?? '';
 }
 
-/** A scripted turn whose (unknown-)tool call errors → the driver stops with `tool_error`. */
-const TOOL_ERROR_TURN = {
+/** Three steps in a row whose (unknown-)tool call errors → the driver stops with `tool_error` (#2232). */
+const TOOL_ERROR_TURN = Array.from({ length: 3 }, () => ({
   text: 'I reach for the dice…',
   toolCalls: [{ id: 'boom', name: 'no_such_tool', arguments: {} }],
-};
+}));
 
 describe('ai-dm stuck ladder — detection (e2e)', () => {
   let h: AiEvalHarness;
@@ -57,7 +57,7 @@ describe('ai-dm stuck ladder — detection (e2e)', () => {
     const events: CampaignEvent[] = [];
     const sub = streamSvc.streamFor(campaignId).subscribe((e) => events.push(e));
 
-    h.script(TOOL_ERROR_TURN);
+    h.script(...TOOL_ERROR_TURN);
     const res = await h.sendMessage(campaignId, { input: 'I pick the lock.' });
     sub.unsubscribe();
 
@@ -147,7 +147,7 @@ describe('ai-dm stuck ladder — player levers recover or hand off (e2e)', () =>
     const campaignId = await h.createCampaign('Lever Nudge');
     await h.configureSeat(campaignId, seat);
 
-    h.script(TOOL_ERROR_TURN);
+    h.script(...TOOL_ERROR_TURN);
     await h.sendMessage(campaignId, { input: 'I pick the lock.' });
     expect((await h.getDriverSession(campaignId)).body.state).toBe('awaiting_players');
 
@@ -219,7 +219,7 @@ describe('ai-dm stuck ladder — player levers recover or hand off (e2e)', () =>
     // Vote-to-override on a stuck seat clears the stuck state.
     const c2 = await h.createCampaign('Lever VoteOverride');
     await h.configureSeat(c2, seat);
-    h.script(TOOL_ERROR_TURN);
+    h.script(...TOOL_ERROR_TURN);
     await h.sendMessage(c2, { input: 'I pick the lock.' });
     expect((await h.getDriverSession(c2)).body.state).toBe('awaiting_players');
 
@@ -234,7 +234,7 @@ describe('ai-dm stuck ladder — player levers recover or hand off (e2e)', () =>
     const campaignId = await h.createCampaign('Lever Takeover');
     await h.configureSeat(campaignId, seat);
 
-    h.script(TOOL_ERROR_TURN);
+    h.script(...TOOL_ERROR_TURN);
     await h.sendMessage(campaignId, { input: 'I pick the lock.' });
 
     // A player asks for a takeover; the DM grants the acting-DM seat to that player.

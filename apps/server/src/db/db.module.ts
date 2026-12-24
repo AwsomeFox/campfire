@@ -2368,6 +2368,16 @@ function migrateAiDriverAftermathGrantWindow1781(sqlite: Database.Database): voi
 }
 
 /**
+ * Issue #2232 — the steps the AI already took for the last message, so a retry does not repeat them.
+ * Existing rows stay NULL, which is read as "steps not known".
+ */
+function migrateAiDriverLastTurnActions2232(sqlite: Database.Database): void {
+  const cols = sqlite.prepare('PRAGMA table_info(ai_driver_control_state)').all() as Array<{ name: string }>;
+  if (cols.length === 0 || cols.some((c) => c.name === 'last_turn_actions')) return;
+  sqlite.exec('ALTER TABLE ai_driver_control_state ADD COLUMN last_turn_actions TEXT');
+}
+
+/**
  * Migration for DBs created before DM-initiated check requests (issue #415): the
  * `check_requests` table didn't exist. Same "new table" pattern as migrateAiScribeTables —
  * CREATE TABLE / CREATE INDEX IF NOT EXISTS, recorded so upgraded hosts get the table (and its
@@ -5860,6 +5870,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   // 0174/0177/0186/0187.
   { name: '0190_characters_defenses_2156', run: migrateCharactersTableForDefenses2156 },
   { name: '0191_clear_defaulted_statblock_ac_2228', run: migrateClearDefaultedStatblockAc2228 },
+  { name: '0192_ai_driver_last_turn_actions_2232', run: migrateAiDriverLastTurnActions2232 },
 ];
 
 /**

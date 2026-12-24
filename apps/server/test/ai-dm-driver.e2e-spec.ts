@@ -701,10 +701,12 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
     await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
 
     // Park the seat with stuck + an open vote so teardown has more than actingDm to clear.
-    h.script({
+    // Three failed steps in a row park the seat (#2232).
+    const failing = {
       text: 'I reach for the dice…',
       toolCalls: [{ id: 'boom', name: 'no_such_tool', arguments: {} }],
-    });
+    };
+    h.script(failing, failing, failing);
     const stuckTurn = await h.sendMessage(campaignId, { input: 'I pick the lock.' });
     expect(stuckTurn.status).toBe(201);
     expect((await h.getDriverSession(campaignId)).body.state).toBe('awaiting_players');

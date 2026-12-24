@@ -66,13 +66,12 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
     await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
 
     for (const name of ['update_campaign', 'approve_proposal']) {
-      // A blocked tool stops the turn after step 1 (tool_error), so script exactly ONE turn —
-      // scripting a follow-up narration would leave it unconsumed and bleed into the next test.
-      h.script({ text: 'Trying…', toolCalls: [{ id: `x-${name}`, name, arguments: { campaignId } }] });
+      // The model is told the tool is blocked and carries on without it (#2232).
+      h.script({ text: 'Trying…', toolCalls: [{ id: `x-${name}`, name, arguments: { campaignId } }] }, { text: `No ${name}.` });
       const res = await h.sendMessage(campaignId, { input: `call ${name}` });
       expect(res.status).toBe(201);
       expect(res.body.toolCalls).toEqual([{ name, isError: true, proposed: false }]);
-      expect(res.body.stopReason).toBe('tool_error');
+      expect(res.body.stopReason).toBe('complete');
     }
 
     // None were even OFFERED to the model (schema withholding), while live-play + propose tools are.
@@ -204,8 +203,8 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
     // update_character_hp is entity-keyed (characterId, no campaignId) — exactly the class that
     // slipped past the campaignId-arg guard. The seat is a DM on every campaign by devRole, so only
     // the tokenContext campaign binding stops this cross-campaign write.
-    // Cross-campaign write is blocked → the turn stops after step 1; script exactly one turn.
-    h.script({ text: 'Reaching across tables…', toolCalls: [{ id: 'hp', name: 'update_character_hp', arguments: { characterId: charBId, set: 1 } }] });
+    // Cross-campaign write is blocked; the model then narrates without it.
+    h.script({ text: 'Reaching across tables…', toolCalls: [{ id: 'hp', name: 'update_character_hp', arguments: { characterId: charBId, set: 1 } }] }, { text: 'Out of reach.' });
     const res = await h.sendMessage(campA, { input: 'hurt the other table' });
     expect(res.status).toBe(201);
     expect(res.body.toolCalls).toEqual([{ name: 'update_character_hp', isError: true, proposed: false }]);
@@ -689,29 +688,33 @@ describe('ai-dm driver — #1499 characterId ownership, scene, and step/token ca
     expect(session.body.scene).toBe('The Rusty Tankard');
   });
 
-  it("a player's maxSteps/maxTokens are clamped to the campaign default, not the DM's hard ceiling", async () => {
-    h.script({ text: 'a short reply.' });
+  it("a player's maxSteps is clamped to the campaign default, and maxTokens to the shared ceiling", async () => {
+    const roll = { text: '', toolCalls: [{ id: 'r', name: 'roll_dice', arguments: { campaignId, expr: '1d20' } }] };
+    h.resetMock();
+    h.script(...Array.from({ length: 7 }, () => roll));
     const res = await agentA
       .post(`/api/v1/campaigns/${campaignId}/ai-dm/message`)
       .send({ input: 'go all out', maxSteps: 12, maxTokens: 4096, characterId: characterAId });
     expect(res.status).toBe(201);
 
     const lastReq = h.mock.received.at(-1)!;
-    // DEFAULT_STEP_MAX_TOKENS (1024) — NOT the 4096 the player asked for.
-    expect(lastReq.maxTokens).toBeLessThanOrEqual(1024);
+    // DEFAULT_MAX_STEPS (6), not the 12 the player asked for. The per-step token default is also
+    // the ceiling since #2232, so steps are what keeps a player's message from costing more.
+    expect(res.body).toMatchObject({ steps: 6, stopReason: 'max_steps' });
+    expect(lastReq.maxTokens).toBeLessThanOrEqual(4096);
   });
 
-  it("a DM's maxTokens is honored above the player default, up to the hard ceiling", async () => {
+  it("a DM's maxTokens is honored", async () => {
+    h.resetMock();
     h.script({ text: 'a longer, DM-authorized reply.' });
     const res = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/ai-dm/message`)
       .set(dm)
-      .send({ input: 'go all out', maxTokens: 4096 });
+      .send({ input: 'go all out', maxTokens: 3000 });
     expect(res.status).toBe(201);
 
     const lastReq = h.mock.received.at(-1)!;
-    // Not clamped down to the player default (1024) — the DM's requested ceiling is honored.
-    expect(lastReq.maxTokens).toBeGreaterThan(1024);
+    expect(lastReq.maxTokens).toBe(3000);
   });
 
   // Runs LAST — it reassigns characterAId's canonical owner, which every test above assumes
