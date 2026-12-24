@@ -242,6 +242,8 @@ export default function AiTablePage() {
     enabled: campaignId !== undefined && isDriver,
     // #2309: someone coming back from the fight page must not see the state they left.
     staleTime: 0,
+    // A hidden fight sends no events, so ask. Only a DM ever has one in this list.
+    refetchInterval: (query) => query.state.data?.some((e) => e.hidden && e.status !== 'ended') ? 5_000 : false,
   });
   const activeEncounter = encountersQuery.data?.find((e) => e.status === 'running');
   // The way back to the fight someone came from, which may not have started yet. Looked up in the
@@ -257,6 +259,7 @@ export default function AiTablePage() {
     queryFn: () => api.get<EncounterWithCombatants>(`${API}/encounters/${activeEncounterId}`),
     enabled: activeEncounterId !== undefined,
     staleTime: 0,
+    refetchInterval: activeEncounter?.hidden ? 5_000 : false,
   });
   /** Whose turn it is, and whether there is a fight at all, as the server has it now. */
   const refetchFight = (encounterId = activeEncounterId) => {

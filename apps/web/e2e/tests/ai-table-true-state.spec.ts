@@ -55,16 +55,22 @@ async function ok(res: Awaited<ReturnType<APIRequestContext['post']>>) {
   return res.json();
 }
 
+/** A fight that has not started, in which Alder acts before Birch. */
+async function fightIn(dm: APIRequestContext, campaignId: number, hidden: boolean): Promise<number> {
+  const { id: encounterId } = await ok(await dm.post(`/api/v1/campaigns/${campaignId}/encounters`, { data: { name: 'The gate', hidden } }));
+  for (const [name, initiative] of [['Alder', 20], ['Birch', 10]] as const) {
+    const { id } = await ok(await dm.post(`/api/v1/encounters/${encounterId}/combatants`, { data: { kind: 'monster', name, hpMax: 10 } }));
+    await ok(await dm.patch(`/api/v1/encounters/${encounterId}/combatants/${id}`, { data: { initiative } }));
+  }
+  return encounterId;
+}
+
 /** A campaign of its own, with a running fight, whose AI runs the game on the fake provider. */
 async function table(dm: APIRequestContext, player: APIRequestContext) {
   const { id: campaignId } = await ok(await dm.post('/api/v1/campaigns', { data: { name: 'True state' } }));
   const me = await ok(await player.get('/api/v1/me'));
   await ok(await dm.post(`/api/v1/campaigns/${campaignId}/members`, { data: { userId: (me.user ?? me).id, role: 'player' } }));
-  const { id: encounterId } = await ok(await dm.post(`/api/v1/campaigns/${campaignId}/encounters`, { data: { name: 'The gate', hidden: false } }));
-  for (const [name, initiative] of [['Alder', 20], ['Birch', 10]] as const) {
-    const { id } = await ok(await dm.post(`/api/v1/encounters/${encounterId}/combatants`, { data: { kind: 'monster', name, hpMax: 10 } }));
-    await ok(await dm.patch(`/api/v1/encounters/${encounterId}/combatants/${id}`, { data: { initiative } }));
-  }
+  const encounterId = await fightIn(dm, campaignId, false);
   await ok(await dm.post(`/api/v1/encounters/${encounterId}/start`));
   await ok(await dm.put(`/api/v1/campaigns/${campaignId}/ai-provider`, {
     data: { providerType: 'openai', model: 'fake', baseUrl: providerUrl, apiKey: 'not-a-real-key' },
@@ -165,6 +171,31 @@ test('waiting changes, broken-off replies and the turn show as the server has th
       await expect(page.getByTestId('ai-table-fight-link')).toHaveCount(0);
       await expect(page.locator('textarea').first()).toHaveAttribute('placeholder', 'Describe what you do…');
     });
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
+});
+
+test('the AI table page follows a hidden fight for the DM, and shows a player nothing of it', async ({ browser }) => {
+  const contexts = await Promise.all((['dm', 'player'] as const).map((who) => browser.newContext({ storageState: stateFor(who) })));
+  try {
+    const [dm, player] = await Promise.all(contexts.map((c) => c.newPage()));
+    const { campaignId, encounterId } = await table(dm.request, player.request);
+    await ok(await dm.request.post(`/api/v1/encounters/${encounterId}/end`, { data: {} }));
+    const hiddenId = await fightIn(dm.request, campaignId, true);
+    for (const page of [dm, player]) {
+      await page.goto(`/c/${campaignId}/table`);
+      await expect(page.locator('textarea').first()).toHaveAttribute('placeholder', 'Describe what you do…');
+    }
+
+    const link = dm.getByTestId('ai-table-fight-link');
+    await ok(await dm.request.post(`/api/v1/encounters/${hiddenId}/start`));
+    await expect(link).toContainText("Alder's turn");
+    await ok(await dm.request.post(`/api/v1/encounters/${hiddenId}/next-turn`, { data: {} }));
+    await expect(link).toContainText("Birch's turn");
+    await expect(player.getByTestId('ai-table-fight-link')).toHaveCount(0);
+    await ok(await dm.request.post(`/api/v1/encounters/${hiddenId}/end`, { data: {} }));
+    await expect(link).toHaveCount(0);
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
   }

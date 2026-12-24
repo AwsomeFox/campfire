@@ -3393,6 +3393,20 @@ export class AiDriverService {
     }
   }
 
+  private storedWaitingChanges(campaignId: number): AiDmPendingToolConfirmation[] {
+    try {
+      const row = this.db
+        ?.select({ changes: aiDriverControlState.pendingToolConfirmations })
+        .from(aiDriverControlState)
+        .where(eq(aiDriverControlState.campaignId, campaignId))
+        .get();
+      return storedGrantMap(row?.changes, isStoredPendingConfirmation);
+    } catch (err) {
+      this.logger.error(`Failed to read the waiting AI changes of campaign ${campaignId}`, err);
+      return [];
+    }
+  }
+
   private deletePersistedControlState(campaignId: number): void {
     if (!this.db) return;
     try {
@@ -3416,8 +3430,10 @@ export class AiDriverService {
    */
   teardownSession(campaignId: number): AiDmSessionState {
     const existing = this.sessions.get(campaignId);
+    // After a restart nothing may have loaded the session yet, and its waiting changes go all the same.
+    const waiting = existing ? Object.values(existing.pendingToolConfirmations ?? {}) : this.storedWaitingChanges(campaignId);
+    for (const c of waiting) this.setChangeOutcome(campaignId, c, 'failed');
     if (existing) {
-      for (const c of Object.values(existing.pendingToolConfirmations ?? {})) this.setChangeOutcome(campaignId, c, 'failed');
       this.cancelGeneration(campaignId);
       existing.detached = true;
       // Release the turn slot on the detached object so its finally compare-and-set no-ops,
@@ -3624,7 +3640,7 @@ export class AiDriverService {
     budgetRemaining: number,
     providerError: AiProviderError | undefined,
     tokensUsageUnknown: boolean,
-    /** Text of a reply that broke off: the table saw it, but no `narration` event holds it. */
+    /** What the table saw of a reply that broke off or was stopped; no `narration` event holds it. */
     unfinishedNarration: string,
   ): void {
     if (stopReason === 'provider_error') {
@@ -3675,9 +3691,8 @@ export class AiDriverService {
         ...(stopReason === 'provider_error'
           ? { errorMessage: providerError?.message ?? describeStuck('provider_error') }
           : {}),
-        // #2309: so that a reload shows the same broken-off reply. Other endings either have a
-        // `narration` event for all their text, or must not keep it (`content_withheld`).
-        ...(unfinishedNarration && (stopReason === 'provider_error' || shouldEmitTurnCancelled(stopReason))
+        // #2309: so that a reload shows the same unfinished reply.
+        ...(unfinishedNarration
           // Text cut off on safety grounds is not kept either: the empty text takes it off the page.
           ? { narration: providerError?.kind === 'content_filter' ? '' : unfinishedNarration }
           : {}),
@@ -4881,7 +4896,7 @@ export class AiDriverService {
                 kind: 'provider_error' as const,
                 seat: metered?.seat ?? unknownMetered?.seat ?? currentSeat,
                 budgetRemaining: metered?.budgetRemaining ?? unknownMetered?.budgetRemaining ?? currentRemaining,
-                text: step.text,
+                text: step.shown,
                 error: step.error,
                 usageUnknown: resolved.unknown,
                 metered,
@@ -5028,7 +5043,7 @@ export class AiDriverService {
                 reason: postAuth,
                 seat: metered.seat,
                 budgetRemaining: metered.budgetRemaining,
-                text,
+                text: step.shown,
                 metered,
               };
             }
@@ -5036,7 +5051,7 @@ export class AiDriverService {
               kind: 'aborted' as const,
               seat: metered.seat,
               budgetRemaining: metered.budgetRemaining,
-              text,
+              text: step.shown,
               metered,
             };
           }
@@ -5047,7 +5062,7 @@ export class AiDriverService {
               reason: postStreamAuth,
               seat: metered.seat,
               budgetRemaining: metered.budgetRemaining,
-              text,
+              text: step.shown,
               metered,
             };
           }
@@ -5470,7 +5485,7 @@ export class AiDriverService {
       // consumed via `markReservationUsageUnknown`, so the seat really was charged an amount
       // nobody counted). Being detached says nothing about whether the spend was measured, and
       // omitting the argument used to claim it was.
-      this.emitTurnEnd(campaignId, detachedStopReason, finalNarration, steps, totalTokens, budgetRemaining, undefined, usageUnknown(), unfinishedNarration);
+      this.emitTurnEnd(campaignId, detachedStopReason, finalNarration, steps, totalTokens, budgetRemaining, providerError, usageUnknown(), unfinishedNarration);
       turnEndEmitted = true;
       return {
         narration: finalNarration,
@@ -5887,6 +5902,8 @@ export class AiDriverService {
         result: AiGenerateResult | undefined;
         aborted: boolean;
         cancelled: boolean;
+        /** The part of `text` that was sent to the table: all of it, unless a stop cut the end off. */
+        shown: string;
         broadcastChars: number;
         /** #598 — set when the provider reported a safety terminal state; null otherwise. */
         withheld: WithheldStreamOutcome | null;
@@ -5896,6 +5913,7 @@ export class AiDriverService {
         text: string;
         result: AiGenerateResult | undefined;
         error: AiProviderError;
+        shown: string;
         /** #1052 — narration this attempt actually put on the wire; gates a silent retry. */
         broadcastChars: number;
       }
@@ -5904,12 +5922,14 @@ export class AiDriverService {
     let result: AiGenerateResult | undefined;
     let streamUsage: AiUsage | undefined;
     /**
-     * #1052: characters actually EMITTED as `narration.delta`, which is deliberately not the
-     * same as `text.length`. `text` is what the model generated; this is what the table saw.
+     * #1052: what was actually EMITTED as `narration.delta`, which is deliberately not the
+     * same as `text`. `text` is what the model generated; this is what the table saw.
      * The #577 citation filter already withholds protocol framing from the wire, so the two
      * diverge today, and a retry decision must be made on what a player could have read.
      */
-    let broadcastChars = 0;
+    let sent = '';
+    /** The turn was stopped with text still in the delay line, which is then never sent. */
+    let cutOff = false;
     // #577: the grounding citation block is protocol framing appended after the prose. Without
     // this filter the table would watch the DM "type" raw JSON at the end of every turn. `text`
     // still accumulates the FULL raw output — the block is parsed off it once the step lands.
@@ -5918,8 +5938,6 @@ export class AiDriverService {
     // arrived behind it, so the most recently generated prose is still server-side when the
     // terminal frame (which carries the finish reason) lands.
     const quarantine = new NarrationQuarantine();
-    /** Characters that actually reached the table — the residual exposure if this is withheld. */
-    let releasedChars = 0;
     /** Characters the quarantine window swallowed when a withhold fired. */
     let quarantinedChars = 0;
     let withheld: WithheldStreamOutcome | null = null;
@@ -6025,8 +6043,7 @@ export class AiDriverService {
           const visible = deltaFilter.push(ev.delta);
           const released = visible ? quarantine.push(visible) : '';
           if (released) {
-            broadcastChars += released.length;
-            releasedChars += released.length;
+            sent += released;
             this.stream.emit({ type: 'narration.delta', campaignId, text: released });
           }
         } else if (ev.type === 'usage') {
@@ -6077,7 +6094,7 @@ export class AiDriverService {
         withheld = {
           finishReason,
           quarantinedChars,
-          releasedChars,
+          releasedChars: sent.length,
           generatedChars: text.length + (result?.refusalChars ?? 0),
         };
         if (!session.detached) {
@@ -6089,9 +6106,10 @@ export class AiDriverService {
           });
         }
       } else if (pending && !session.detached && !generationSignal.aborted) {
-        broadcastChars += pending.length;
-        releasedChars += pending.length;
+        sent += pending;
         this.stream.emit({ type: 'narration.delta', campaignId, text: pending });
+      } else {
+        cutOff = pending !== '';
       }
     }
     // ── Disposition. One place, reached by every exit, with the withhold decided. ──────────
@@ -6108,13 +6126,15 @@ export class AiDriverService {
       // setNarration(), `turn.cancelled`, and a durable transcript row. Blanking it here makes
       // the guarantee structural instead. `withheld.generatedChars` carries the only thing
       // downstream still legitimately needs from it: a length, for the #1076 usage estimate.
-      return { ok: true, text: '', result: result ? { ...result, text: '' } : undefined, aborted, cancelled, withheld, broadcastChars };
+      return { ok: true, text: '', result: result ? { ...result, text: '' } : undefined, aborted, cancelled, withheld, shown: '', broadcastChars: sent.length };
     }
     if (fatalError !== undefined) throw fatalError;
-    if (streamError) return { ok: false, text, result: partialResult(), error: streamError, broadcastChars };
+    // `text` still carries the citation block, which is why it is kept when nothing was cut off.
+    const shown = cutOff ? sent : text;
+    if (streamError) return { ok: false, text, result: partialResult(), error: streamError, shown, broadcastChars: sent.length };
     // A provider that only streamed deltas (no `done`) still yields its text.
     if (result && !result.text && text) result = { ...result, text };
-    return { ok: true, text, result, aborted, cancelled, withheld, broadcastChars };
+    return { ok: true, text, result, aborted, cancelled, withheld, shown, broadcastChars: sent.length };
   }
 
   /**

@@ -1,9 +1,10 @@
 import request from 'supertest';
-import type { AiDmTranscriptEvent } from '@campfire/schema';
+import type { AiDmTranscriptEvent, CampaignEvent } from '@campfire/schema';
 import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-harness';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import { AiDriverService } from '../src/modules/ai-driver/ai-driver.service';
 import { AiDmStreamService } from '../src/modules/ai-driver/ai-driver-stream.service';
+import { TableSafetyService } from '../src/modules/safety/table-safety.service';
 
 /** Issue #2309: the stored story says what became of a waiting change, and keeps a reply that broke off. */
 describe('ai-dm transcript tells the true state (#2309)', () => {
@@ -79,6 +80,14 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
     expect((await lines(campaignId))[0].payload.outcome).toBe('failed');
   });
 
+  it('a waiting change says "failed" when switching the AI off is the first thing after a restart', async () => {
+    const { campaignId, characterId } = await table('Restart and off');
+    await ask(campaignId, characterId);
+    (driver as unknown as { sessions: Map<number, unknown> }).sessions.delete(campaignId);
+    await h.configureSeat(campaignId, { mode: 'off' });
+    expect((await lines(campaignId))[0].payload.outcome).toBe('failed');
+  });
+
   it('a decision after the DM erased the story writes nothing back', async () => {
     const { campaignId, characterId } = await table('Erased');
     const waiting = await ask(campaignId, characterId);
@@ -108,6 +117,40 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
     expect(JSON.stringify(h.mock.received[0].messages)).not.toContain('The gate cre');
     const last = (await story(campaignId)).filter((e) => e.kind === 'turn.ended').at(-1);
     expect(last?.payload).not.toHaveProperty('narration');
+  });
+
+  const dmUser = { id: 'dev:ai-eval-dm', name: 'ai-eval-dm', serverRole: 'user' as const, devRole: 'dm' as const };
+  it.each<[string, string, (campaignId: number) => unknown]>([
+    ['pausing the AI', 'frozen', (id) => driver.setPaused(id, true)],
+    ['pausing the table', 'frozen', (id) => h.ctx.app.get(TableSafetyService).activate(id, null)],
+    ['taking over', 'frozen', (id) => driver.grantTakeover(id, dmUser)],
+    ['the server-wide switch', 'cancelled', () => driver.cancelAllGenerations()],
+    ['switching the AI off', 'aborted', (id) => driver.teardownSession(id)],
+  ])('a reply stopped by %s keeps what the table had seen', async (how, stopReason, stop) => {
+    const { campaignId } = await table(`Stopped by ${how}`);
+    const events: CampaignEvent[] = [];
+    const sub = h.ctx.app.get(AiDmStreamService).streamFor(campaignId).subscribe((e) => {
+      events.push(e);
+      if (e.type === 'narration.delta' && events.filter((x) => x.type === e.type).length === 1) void stop(campaignId);
+    });
+    // The server has received more of the reply than it has sent on when the stop comes.
+    h.script({ text: 'Rain falls. '.repeat(12) + 'UNSEEN '.repeat(60), streamChunks: 3, stallAfterChunks: 2 });
+    const res = await h.sendMessage(campaignId, { input: 'I listen.' });
+    sub.unsubscribe();
+
+    expect(res.body.stopReason).toBe(stopReason);
+    const seen = events.map((e) => (e.type === 'narration.delta' ? e.text : '')).join('');
+    expect(seen).toMatch(/^Rain falls\./);
+    const stored = await story(campaignId, player);
+    const texts = (kind: string) => stored.filter((e) => e.kind === kind).map((e) => e.payload.narration);
+    expect(texts('turn.ended')).toEqual([seen]);
+    const cancelled = stopReason === 'aborted' ? [] : [seen];
+    expect(texts('turn.cancelled')).toEqual(cancelled);
+    expect(events.flatMap((e) => (e.type === 'turn.cancelled' ? [e.narration] : []))).toEqual(cancelled);
+
+    const session = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/session`).set(player);
+    expect(session.status).toBe(200);
+    expect(JSON.stringify([events, stored, res.body, session.body])).not.toContain('UNSEEN');
   });
 
   it('does not keep the text of a reply the provider stopped on safety grounds', async () => {
