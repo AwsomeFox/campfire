@@ -60,7 +60,6 @@ const ONLY_ADDS: ReadonlySet<string> = new Set<McpToolName>([
   'schedule_session',
   'seed_sample_encounter',
   'submit_inbox_item',
-  'sweep_inbox',
   'whisper_to_player',
 ]);
 

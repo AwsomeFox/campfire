@@ -89,7 +89,6 @@ describe('MCP tool labels', () => {
       create_quest: 'adds',
       post_comment: 'adds',
       draft_content: 'adds outside',
-      sweep_inbox: 'adds outside',
       import_ddb_character: 'adds outside',
       // Overwriting, ending and resetting count as destructive, as the MCP specification says.
       update_note: 'changes repeatable',
@@ -97,6 +96,8 @@ describe('MCP tool labels', () => {
       mark_notification_read: 'changes repeatable',
       end_encounter: 'changes',
       install_rule_pack: 'changes outside',
+      // Also closes the inbox messages it has read.
+      sweep_inbox: 'changes outside',
       // Can replace the map of a fight, or take a character from another member.
       generate_map: 'changes',
       add_member: 'changes',
