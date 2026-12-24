@@ -25,7 +25,7 @@ const MIGRATED_PAGES = [
 ] as const;
 
 test.describe('PageHeader source contracts (issue #707)', () => {
-  test('CSS stacks below 40rem, keeps 44px actions, and exposes overflow/inline slots', () => {
+  test('CSS keeps 44px actions, and exposes overflow/inline slots', () => {
     const css = readFileSync(INDEX_CSS, 'utf8');
     expect(css).toMatch(/\.cf-page-header\s*\{/);
     expect(css).toMatch(/\.cf-page-header__action[\s\S]*?min-height:\s*44px/s);
@@ -34,17 +34,15 @@ test.describe('PageHeader source contracts (issue #707)', () => {
     expect(css).toMatch(/\.cf-page-header__secondary-inline\s*\{[^}]*display:\s*none/s);
     expect(css).toMatch(/@media\s*\(min-width:\s*40rem\)[\s\S]*?\.cf-page-header__secondary-inline[\s\S]*?display:\s*inline-flex/s);
     expect(css).toMatch(/@media\s*\(min-width:\s*40rem\)[\s\S]*?\.cf-page-header__overflow[\s\S]*?display:\s*none/s);
-    expect(css).toMatch(/@media\s*\(max-width:\s*39\.99rem\)[\s\S]*?flex-direction:\s*column/s);
     expect(css).toMatch(/env\(safe-area-inset-left/);
     expect(css).toMatch(/env\(safe-area-inset-right/);
   });
 
   test('PageHeader title uses canonical display typeface and weight tokens (issue #1714)', () => {
     const css = readFileSync(INDEX_CSS, 'utf8');
-    expect(css).toMatch(/\.cf-page-header__title\s*\{[\s\S]*?font-family:\s*var\(--font-display\)/s);
-    expect(css).toMatch(/\.cf-page-header__title\s*\{[\s\S]*?font-weight:\s*var\(--font-display-weight\)/s);
-    expect(css).toMatch(/\.cf-page-header__title\s*\{[\s\S]*?letter-spacing:\s*-0\.02em/s);
-    expect(css).toMatch(/\.cf-page-header--card\s+\.cf-page-header__title\s*\{[\s\S]*?font-weight:\s*var\(--font-display-weight\)/s);
+    expect(css).toMatch(/\.cf-page-title\s*\{[^}]*font-family:\s*var\(--font-display\)/s);
+    expect(css).toMatch(/\.cf-page-title\s*\{[^}]*font-weight:\s*var\(--font-display-weight\)/s);
+    expect(readFileSync(PAGE_HEADER, 'utf8')).toMatch(/<PageTitle[\s>]/);
   });
 
   test('PageHeader exposes title, primary, and secondary/overflow slots', () => {

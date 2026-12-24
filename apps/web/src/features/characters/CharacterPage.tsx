@@ -188,6 +188,7 @@ import {
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { actionSpecEffects, actionSpecFacts, actionSourceText } from './actionSpecFacts';
 import { adapterConditionLabel, adapterResourceLabel } from '../../lib/adapterVocabularyLabel';
+import { PageHeader } from '../../components/PageHeader';
 
 export default function CharacterPage() {
   const { campaignId, characterId } = useParams<{ campaignId: string; characterId: string }>();
@@ -314,7 +315,7 @@ export default function CharacterPage() {
 
   if (!Number.isFinite(cid) || !Number.isFinite(id)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message="Character not found." />
       </div>
     );
@@ -326,7 +327,7 @@ export default function CharacterPage() {
 
   if (notFound && !character) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <NotFoundState title="Character not found" backTo={`/c/${cid}/party`} backLabel="← Back to party" />
       </div>
     );
@@ -334,7 +335,7 @@ export default function CharacterPage() {
 
   if (error && !character) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
@@ -415,7 +416,7 @@ export default function CharacterPage() {
   }
 
   return (
-    <div className="cf-character-sheet-root reading-surface max-w-5xl xl:max-w-[80rem] 2xl:max-w-[100rem] mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10" {...entityTargetProps('character', character.id)}>
+    <div className="cf-character-sheet-root reading-surface max-w-5xl xl:max-w-[80rem] 2xl:max-w-[100rem] cf-page space-y-4 pb-20 md:pb-10" {...entityTargetProps('character', character.id)}>
       <div className="cf-print-hide">
         <DetailPageWayfinding
           campaignId={cid}
@@ -426,8 +427,9 @@ export default function CharacterPage() {
 
       {(error || actionError) && <ErrorNote message={actionError ?? error ?? ''} onRetry={() => { setActionError(null); void load(); }} />}
 
-      <div className="flex items-center gap-3 flex-wrap">
-        {character.portraitUrl ? (
+      <PageHeader
+        title={character.name}
+        picture={character.portraitUrl ? (
           <img
             src={character.portraitUrl}
             alt=""
@@ -438,12 +440,8 @@ export default function CharacterPage() {
             {initials(character.name)}
           </div>
         )}
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-extrabold text-white leading-tight break-words">{character.name}</h1>
-            {character.status !== 'active' && <StatusTag status={character.status} />}
-          </div>
-          <p className="text-sm text-slate-400">
+        subtitle={
+          <>
             {classSummary}Level {character.level} · played by{' '}
             {character.ownerUserId ? ownerLabel(character.ownerUserId) : 'DM'}
             {xpProgress?.ready && (
@@ -454,8 +452,10 @@ export default function CharacterPage() {
                 </span>
               </span>
             )}
-          </p>
-        </div>
+          </>
+        }
+      >
+        {character.status !== 'active' && <StatusTag status={character.status} />}
         {isOwner && <Chip variant="dm" className="cf-print-hide">You can edit</Chip>}
         <div className="flex items-center gap-1 ml-auto">
           {!editingSheet && (
@@ -475,7 +475,7 @@ export default function CharacterPage() {
             </span>
           )}
         </div>
-      </div>
+      </PageHeader>
 
       <CharacterCompletionBanner
         character={character}

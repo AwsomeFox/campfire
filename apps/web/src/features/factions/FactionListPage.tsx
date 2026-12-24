@@ -82,7 +82,7 @@ export default function FactionListPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -90,7 +90,7 @@ export default function FactionListPage() {
 
   if (loading && factions.length === 0 && !error) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <Card>
           <Skeleton lines={5} />
         </Card>
@@ -100,16 +100,15 @@ export default function FactionListPage() {
 
   if (error && factions.length === 0) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
+    <div className="max-w-7xl cf-page space-y-5 pb-20 md:pb-10">
       <PageHeader
-        icon={<GameIcon slug="black-flag" size={UI_ICON_SIZE.md} />}
         title={t('nav.factions')}
         primaryAction={
           canDmWrite && !creating ? (

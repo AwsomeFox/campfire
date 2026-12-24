@@ -118,7 +118,7 @@ export default function NpcListPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -126,7 +126,7 @@ export default function NpcListPage() {
 
   if (loading && npcs.length === 0 && !error) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <Card>
           <Skeleton lines={5} />
         </Card>
@@ -136,7 +136,7 @@ export default function NpcListPage() {
 
   if (error && npcs.length === 0) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
@@ -145,15 +145,8 @@ export default function NpcListPage() {
   const secondaryActions: PageHeaderSecondaryAction[] = draftAction ? [draftAction] : [];
 
   return (
-    <div data-testid="npc-list-surface" className="max-w-7xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
-      {/* No outer Card. This page used to nest its whole grid inside one, with the header
-          in `variant="card"` to match — cards inside a card, a shell none of the other
-          list pages (Quests, Sessions, Encounters, Inventory, Party, Library) use, so
-          moving between Quests and NPCs changed the page's entire frame for no reason the
-          content justified. The `card` PageHeader variant is retained for headers that
-          genuinely do sit inside a card. */}
+    <div data-testid="npc-list-surface" className="max-w-7xl cf-page space-y-5 pb-20 md:pb-10">
       <PageHeader
-        icon={<GameIcon slug="hooded-figure" size={UI_ICON_SIZE.md} />}
         title={t('nav.npcs')}
         secondaryActions={secondaryActions}
         primaryAction={

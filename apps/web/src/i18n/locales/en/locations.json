@@ -4,7 +4,7 @@
     "loadFailed": "Couldn't load locations.",
     "createFailed": "Couldn't create the location.",
     "world": "🗺 World",
-    "locationsSub": "· Locations",
+    "locationsSub": "Locations",
     "npcsLink": "NPCs →",
     "newLocation": "+ New location",
     "nameAria": "Location name",

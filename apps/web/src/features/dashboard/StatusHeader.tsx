@@ -11,7 +11,7 @@ import { Card, Btn } from '../../components/ui';
 import { CampaignMetadataFields, isCampaignMetadataDirty } from '../../components/CampaignMetadataFields';
 import { AiModeBadge } from '../ai-dm/AiModeBadge';
 import { GameIcon } from '../../components/GameIcon';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { TermHelp } from '../../components/TermHelp';
 import { useSaveFeedback } from '../../components/SaveFeedback';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
@@ -145,13 +145,7 @@ export function StatusHeader({
   // (session, danger, location) — no boxed card. See Campfire.dc.html ~L417-425.
   return (
     <section className="cf-brand-scene" aria-label="Campaign overview">
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', marginTop: 12 }}>
-      {/* Issue #1711: this was an <h3> wearing PageTitle's CSS class with a hand-set
-          fontSize — the Dashboard route shipped no real <h1> at all. `size="compact"`
-          is the documented variant that preserves the same 1.35rem this inline row
-          has always used (a title sharing space with session/danger/location chips,
-          not standing alone atop the page) — see PageTitle.tsx and index.css. */}
-      <PageTitle size="compact" style={{ margin: 0 }}>{campaign.name}</PageTitle>
+      <PageHeader title={campaign.name}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
         {liveEncounter && (
           <Link
@@ -218,7 +212,7 @@ export function StatusHeader({
         )}
       </div>
       {feedback.announcement}
-      </div>
+      </PageHeader>
     </section>
   );
 }

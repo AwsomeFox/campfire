@@ -1,5 +1,5 @@
 /**
- * Campfire UI primitives — mirror the design package (design/tokens.html).
+ * Campfire UI primitives — built on the styles in nocturne.css.
  * Feature screens compose these; do not restyle geometry locally (issue #674).
  */
 import { forwardRef, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ElementType, type ForwardedRef, type ReactNode, type RefObject, type ButtonHTMLAttributes, type InputHTMLAttributes, type TextareaHTMLAttributes } from 'react';
@@ -409,7 +409,7 @@ export const SkeletonInline = Skeleton;
 /** Route-level lazy-page placeholder — preserves page title + body geometry. */
 export function SkeletonRoute({ lines = 5 }: { lines?: number }) {
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-8" data-testid={SKELETON_TEST_IDS.route}>
+    <div className="max-w-4xl cf-page" data-testid={SKELETON_TEST_IDS.route}>
       <SkeletonStatus label="Loading page…" className="space-y-3">
         <SkeletonBar width="38%" className="h-5" />
         {Array.from({ length: lines }, (_, i) => (

@@ -8,6 +8,7 @@ import {
   validateBaselineShape,
   findEmptyValues,
   extractUseTranslationNamespaceArgs,
+  findMissingKeys,
   NON_LATIN_SCRIPT_DETECTORS,
 } from './check-i18n-catalog.mjs';
 
@@ -473,5 +474,13 @@ assert.deepStrictEqual(
   [],
 );
 
+// Issue #2324: a literal key that the catalog lacks -> MUST flag; known keys, groups and plurals -> MUST NOT
+assert.deepStrictEqual(
+  findMissingKeys(
+    "t('a.known'); t('a.group', { returnObjects: true }); t('a.count', { count }); t('a.unknown'); x({ fallbackKey: 'b.gone' }); t('a:known')",
+    { a: { known: 'x', group: { one: 'y' }, count_one: '1', count_other: 'n' } },
+  ),
+  ['a.unknown', 'b.gone', 'a:known'],
+);
 
 console.log('check-i18n-catalog.spec: ok — all self-test fixtures passed');

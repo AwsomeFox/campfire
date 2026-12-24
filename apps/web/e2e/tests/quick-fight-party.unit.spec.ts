@@ -27,7 +27,7 @@ test.describe('cold start to roll for initiative optimization (issue #1477)', ()
 
   test('EncounterListPage provides a Quick fight option for one-tap fight setup', () => {
     expect(encounterList).toMatch(/handleQuickFight/);
-    expect(encounterList).toMatch(/data-testid="quick-fight-button"/);
+    expect(encounterList).toMatch(/testId: 'quick-fight-button'/);
     expect(encounterList).toMatch(/Quick fight -/);
     expect(locale.encounters?.quickFight).toBe('Quick fight');
   });

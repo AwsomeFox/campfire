@@ -198,7 +198,7 @@ export default function DashboardPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -206,7 +206,7 @@ export default function DashboardPage() {
 
   if (lostAccess) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <Card className="text-center space-y-2">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
           <p className="font-bold text-white">You no longer have access to this campaign</p>
@@ -226,7 +226,7 @@ export default function DashboardPage() {
       loadAttempted,
     });
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5 space-y-5">
+      <div className="max-w-7xl cf-page space-y-5">
         {loadPending && (
           <div role="status" className="cf-inset text-sm text-[var(--color-neutral-400)] flex items-center justify-between gap-3">
             <span>Loading campaign dashboard…</span>
@@ -275,7 +275,7 @@ export default function DashboardPage() {
 
   if (error && !summary) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message={error} onRetry={() => void load()} pending={loadPending} />
       </div>
     );
@@ -284,7 +284,7 @@ export default function DashboardPage() {
   if (!summary) return null;
 
   return (
-    <div className="reading-surface max-w-7xl mx-auto px-4 mt-5 pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div className="reading-surface max-w-7xl cf-page pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {error && <ErrorNote message={error} onRetry={() => void load()} pending={loadPending} />}
       {(loadPending || revalidating) && (
         <div role="status" className="cf-inset text-sm text-[var(--color-neutral-400)] flex items-center justify-between gap-3">

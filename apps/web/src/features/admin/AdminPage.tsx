@@ -31,6 +31,7 @@ import { RequireServerAdmin } from './RequireServerAdmin';
 import { GameIcon } from '../../components/GameIcon';
 import { ActorRoleBadge } from './ActorRoleBadge';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -183,8 +184,8 @@ function QuickLinksCard() {
 
 function AdminOverview() {
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
-      <h1 className="flex items-center gap-2 text-xl font-extrabold text-white"><GameIcon slug="cog" size={UI_ICON_SIZE.md} /> Server admin</h1>
+    <div className="max-w-4xl cf-page space-y-5 pb-20 md:pb-10">
+      <PageHeader title="Server admin" />
       <MetricsCard />
       <div className="grid md:grid-cols-2 gap-5">
         <StorageSummaryCard />

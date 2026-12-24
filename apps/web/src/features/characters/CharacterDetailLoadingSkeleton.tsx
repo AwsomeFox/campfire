@@ -36,7 +36,7 @@ function CharacterDetailLoadingStatus({
 }) {
   return (
     <div
-      className={`reading-surface max-w-5xl mx-auto px-4 mt-5 pb-20 md:pb-10 ${className}`}
+      className={`reading-surface max-w-5xl cf-page pb-20 md:pb-10 ${className}`}
       role="status"
       aria-busy="true"
       aria-label={CHARACTER_DETAIL_LOADING_LABEL}

@@ -63,7 +63,7 @@ test.describe('Route-level page titles (#649)', () => {
    * These three routes are pinned individually (rather than folded into the loop above)
    * so a future regression on any one of them fails with an unambiguous test name.
    */
-  test('Dashboard uses PageTitle (not an <h3> wearing its class) for the campaign name', async ({ page }) => {
+  test('Dashboard has a real <h1> for the campaign name', async ({ page }) => {
     const { campaignId } = seed();
     await page.goto(`/c/${campaignId}`);
     await expectOnePageH1(page, 'E2E — Cinderhaven');

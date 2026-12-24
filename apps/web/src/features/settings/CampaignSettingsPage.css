@@ -1,8 +1,6 @@
 .settings-page {
-  width: 100%;
   max-width: 72rem;
-  margin-inline: auto;
-  padding: 1.75rem 1.25rem 3rem;
+  padding-block-end: 3rem;
 }
 
 .settings-page__layout {
@@ -146,11 +144,5 @@
 
   .settings-category .settings-anchor {
     scroll-margin-block-start: calc(var(--app-jump-offset) + 12rem);
-  }
-}
-
-@media (max-width: 30rem) {
-  .settings-page {
-    padding-inline: 0.875rem;
   }
 }

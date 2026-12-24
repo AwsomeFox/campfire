@@ -31,7 +31,7 @@ import { QuestStatusBadge } from '../../components/EntitySemanticBadges';
 import { Markdown } from '../../components/Markdown';
 import { PrintControl } from '../../components/PrintControl';
 import { PrintOnly } from '../../components/PrintOnly';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { NotFoundState } from '../../components/NotFoundState';
 import { NotesRail } from '../../components/NotesRail';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
@@ -576,7 +576,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   });
 
   return (
-    <div className="cf-print-root cf-print-reference max-w-6xl mx-auto px-4 mt-5 pb-20 lg:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }} {...entityTargetProps('quest', quest.id)}>
+    <div className="cf-print-root cf-print-reference max-w-6xl cf-page pb-20 lg:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }} {...entityTargetProps('quest', quest.id)}>
       {error && <div className="cf-print-hide"><ErrorNote message={error} onRetry={load} /></div>}
 
       {canDmWrite && (
@@ -616,15 +616,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
         </section>
       </PrintOnly>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        {/* Issue #1711 (sibling audit off the Dashboard <h1> gap): this route's only real
-            <h1> was inside the screen-hidden PrintOnly reference sheet above — the visible
-            title here was a bare <h3> with no font-size override at all (Tailwind preflight
-            resets heading sizes to inherit), so it rendered at plain body size. `size="compact"`
-            gives it PageTitle's real semantics while keeping it visually modest enough to sit
-            inline with the status badge/print control row, matching the Dashboard's identical
-            title-plus-chips shape. */}
-        <PageTitle size="compact" className="min-w-0 break-words" style={{ margin: 0 }}>{quest.title}</PageTitle>
+      <PageHeader title={quest.title}>
         <QuestStatusBadge status={quest.status} />
         <PrintControl
           resetKey={quest.id}
@@ -703,7 +695,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
             </Btn>
           </div>
         )}
-      </div>
+      </PageHeader>
 
       {proposalDone && !editingBody && (
         <Card density="compact" className="flex items-center justify-between gap-3 border border-[var(--color-accent-700)] text-sm">
@@ -1220,10 +1212,8 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
   return (
     <PageShell campaignId={campaignId}>
       <section className="lg:col-span-2 space-y-5" aria-labelledby="quest-create-heading">
+        <PageHeader titleId="quest-create-heading" title={t('quests.newQuestHeading')} />
         <Card className="space-y-4" data-testid="quest-create-form">
-          <h1 id="quest-create-heading" className="text-2xl font-extrabold text-white">
-            {t('quests.newQuestHeading')}
-          </h1>
           {error && <ErrorNote message={error} />}
           {saveError && <ErrorNote message={saveError} onRetry={create} />}
           {loading ? (
@@ -1354,7 +1344,7 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
 
 function PageShell({ children }: { campaignId: number; children: React.ReactNode }) {
   return (
-    <div className="max-w-5xl mx-auto px-4 mt-5 grid grid-cols-1 lg:grid-cols-3 gap-5 pb-20 lg:pb-10">
+    <div className="max-w-5xl cf-page grid grid-cols-1 lg:grid-cols-3 gap-5 pb-20 lg:pb-10">
       {children}
     </div>
   );

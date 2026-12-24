@@ -81,6 +81,7 @@
     "viewingAs": " · viewing as {{role}}",
     "passwordModalTitle": "Change password",
     "passwordUpdated": "Password updated.",
+    "passwordsDoNotMatch": "The two new passwords are not the same.",
     "done": "Done",
     "currentPassword": "Current password",
     "newPassword": "New password",

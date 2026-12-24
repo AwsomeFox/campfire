@@ -48,6 +48,7 @@ import {
   statusVariantFor,
   targetLabel,
 } from './moderationQueueState';
+import { PageHeader } from '../../components/PageHeader';
 
 function shortDate(iso: string | null): string {
   if (!iso) return '—';
@@ -122,11 +123,8 @@ export default function ModerationQueuePage() {
   const subtitle = isDm ? t('moderation.queueSubtitle') : t('moderation.mineSubtitle');
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-bold">{heading}</h1>
-        <p className="text-xs text-secondary">{subtitle}</p>
-      </div>
+    <div className="max-w-5xl cf-page space-y-4">
+      <PageHeader title={heading} subtitle={subtitle} />
 
       {error && <ErrorNote message={error} onRetry={() => void load()} />}
 

@@ -67,6 +67,7 @@ import {
 import { useDisclosure } from '../../components/useDisclosure';
 import { InviteQrCard } from './InviteQrCard';
 import { SafetyControlsCard } from '../safety/SafetyControlsCard';
+import { PageHeader } from '../../components/PageHeader';
 
 const ROLE_CHIP: Record<Role, string> = {
   dm: 'cf-chip-dm',
@@ -164,7 +165,7 @@ export default function MembersPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
@@ -172,7 +173,7 @@ export default function MembersPage() {
 
   if (!role) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <Card className="text-center space-y-1">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
           <p className="text-sm text-slate-300 font-semibold">You're not a member of this campaign</p>
@@ -183,7 +184,7 @@ export default function MembersPage() {
 
   if (loading && !members) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5 space-y-5">
+      <div className="max-w-4xl cf-page space-y-5">
         <Card>
           <Skeleton lines={4} />
         </Card>
@@ -193,7 +194,7 @@ export default function MembersPage() {
 
   if (error && !members) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
@@ -201,8 +202,8 @@ export default function MembersPage() {
 
   if (!isDm) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
-        <h1 className="text-xl font-extrabold text-white">{t('nav.yourData')}</h1>
+      <div className="max-w-4xl cf-page space-y-5 pb-20 md:pb-10">
+        <PageHeader title={t('nav.yourData')} />
         {error && <ErrorNote message={error} onRetry={load} />}
         <Card className="space-y-3">
           <h2 className="font-bold text-white text-sm border-b border-slate-700 pb-2">Members</h2>
@@ -216,8 +217,8 @@ export default function MembersPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
-      <h1 className="text-xl font-extrabold text-white m-0">Members</h1>
+    <div className="max-w-4xl cf-page space-y-4 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
+      <PageHeader title={t('nav.members')} />
       {error && <ErrorNote message={error} onRetry={load} />}
 
       <InviteCard campaignId={id} />

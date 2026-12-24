@@ -26,7 +26,7 @@ import { Btn, Card, Chip, statusVariant, EmptyState, ErrorNote, Skeleton } from 
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { NewCampaignWizard } from './NewCampaignWizard';
 import type { Campaign, CampaignAllowance, CampaignAllowanceReason, PermanentDeletionResult, Role } from '@campfire/schema';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { CampaignCover } from '../../components/CampaignCover';
 import { timeAgo, useTimeTick } from '../../lib/format';
 import { formatCampaignSessionPosition } from '../../lib/sessionPosition';
@@ -593,14 +593,11 @@ export function HomePage() {
   const filtersActive = filters.query.trim() !== '' || filters.role !== 'all' || filters.status !== 'all';
 
   return (
-    <div className="w-full max-w-[960px] mx-auto px-5 pt-7 pb-12 flex flex-col gap-4.5 cf-authed-shell">
-      <div>
-        <PageTitle style={{ margin: 0 }}>{t('home.title')}</PageTitle>
-        <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-          Everything on this server, one sign-in. Roles are per campaign. Opening a
-          campaign resumes the matching module or your last place there.
-        </p>
-      </div>
+    <div className="max-w-[952px] cf-page pb-12 flex flex-col gap-4.5 cf-authed-shell">
+      <PageHeader
+        title={t('home.title')}
+        subtitle="Everything on this server, one sign-in. Roles are per campaign. Opening a campaign resumes the matching module or your last place there."
+      />
 
       {loading ? (
         <Card>

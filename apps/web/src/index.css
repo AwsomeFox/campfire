@@ -1150,25 +1150,26 @@ h1, h2, h3, h4, h5, h6 {
   letter-spacing: -0.015em;
 }
 
-/* Issue #649 — route-level page title. Matches nocturne h3 size so screens that
-   previously used a bare <h3> keep their visual weight when promoted to <h1>.
-   Issue #676 — display serif for brand moments; body/control type stays Inter. */
+/* The page title (issues #649, #676, #2324) — display serif; body/control type stays
+   Inter. Rendered by <PageHeader>; do not set a size on a single page. */
 .cf-page-title {
-  margin: 4px 0 0;
+  margin: 0;
+  min-width: 0;
   font-family: var(--font-display);
   font-weight: var(--font-display-weight);
-  font-size: 1.5625rem;
+  font-size: 1.5rem;
+  line-height: 1.2;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
-/* Issue #1711 — documented size variant for a page title that shares its row with
-   chips/badges (Dashboard's campaign name + session/danger/location chips, a quest
-   detail page's title + status badge) rather than standing alone atop the page.
-   Only font-size differs from .cf-page-title above — never hand-override fontSize
-   inline on a <PageTitle> instead of using this class; that inline-override pattern
-   (a bare <h3> wearing this component's class) is the exact defect #1711 found. */
-.cf-page-title--compact {
-  font-size: 1.35rem;
+/* The outer box of every page (issue #2324). Pages set their own max-width; this rule
+   gives them all the same start and top. On very wide screens the start is that of an
+   80rem column in the middle, so it does not move between narrow and wide pages. */
+.cf-page {
+  margin-block-start: 1.25rem;
+  margin-inline: max(0px, (100% - 80rem) / 2) auto;
+  padding-inline: 1rem;
 }
 
 /* Signed-in ambient layer — fixed behind scrollable content, never traps focus. */
@@ -3239,12 +3240,12 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 }
 
 /*
- * Responsive page header (issue #707).
+ * Responsive page header (issues #707, #2324).
  *
- * Stacks title above actions below 40rem (covers 320px phones, landscape phones
- * with long labels, and the WCAG 400%-zoom reflow equivalent). Secondary actions
- * collapse into the overflow trigger on that same breakpoint; primary stays
- * visible. All interactive header controls keep a 44×44 CSS-px minimum.
+ * The actions wrap below the title when they do not fit beside it (320px phones, large
+ * text, the WCAG 400%-zoom reflow equivalent). Below 40rem secondary actions collapse
+ * into the overflow trigger; primary stays visible. All interactive header controls
+ * keep a 44×44 CSS-px minimum.
  */
 .cf-page-header {
   display: flex;
@@ -3256,49 +3257,28 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   padding-inline: max(0px, env(safe-area-inset-left, 0px) - 0px)
     max(0px, env(safe-area-inset-right, 0px) - 0px);
 }
-.cf-page-header--card {
-  border-bottom: 1px solid var(--color-divider, #334155);
-  padding-bottom: 0.75rem;
+.cf-page-header__heading {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
-.cf-page-header__title {
+.cf-page-header__title-row {
+  /* As tall as a button, so the title stays put between pages with and without actions. */
+  min-height: 44px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  flex: 1 1 12rem;
-  min-width: 0;
-  margin: 0;
-  font-family: var(--font-display);
-  font-weight: var(--font-display-weight);
-  font-size: clamp(1.125rem, 2.5vw, 1.5rem);
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-  color: var(--color-text, #fff);
-  overflow-wrap: anywhere;
-}
-.cf-page-header--card .cf-page-header__title {
-  font-size: 1.125rem;
-  font-weight: var(--font-display-weight);
-}
-.cf-page-header__icon {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-.cf-page-header__title-text {
-  min-width: 0;
 }
 .cf-page-header__subtitle {
-  font-weight: 400;
-  font-size: 0.875rem;
+  margin: 0;
+  font-size: 0.8125rem;
   color: var(--color-text-secondary);
 }
 .cf-page-header__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 0.5rem;
-  flex: 1 1 auto;
   min-width: 0;
 }
 .cf-page-header__secondary-inline {
@@ -3378,16 +3358,6 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   }
   .cf-page-header__overflow {
     display: none;
-  }
-}
-
-@media (max-width: 39.99rem) {
-  .cf-page-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .cf-page-header__actions {
-    justify-content: flex-start;
   }
 }
 
