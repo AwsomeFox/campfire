@@ -214,6 +214,7 @@ export default function AiTablePage() {
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [takeoverError, setTakeoverError] = useState<string | null>(null);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
   const [takeoverBusy, setTakeoverBusy] = useState(false);
   // The controls a table reaches for now and then, folded away so the story keeps the page.
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -874,6 +875,7 @@ export default function AiTablePage() {
     setUndoBusy(false);
     setToolsOpen(false);
     setTakeoverError(null);
+    setApprovalError(null);
     setSceneField('');
   }, [campaignId]);
 
@@ -1051,7 +1053,7 @@ export default function AiTablePage() {
   }[statusKey];
 
   const aiHeld = tableHeld && paused;
-  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approval.problem].filter((line) => line !== null);
+  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approvalError, approval.problem].filter((line) => line !== null);
   const canChangePhase = canCompose && phase !== 'greeting' && phase !== 'wrap_up';
   // From the server's own lever list. It is a request, for a DM too: a DM then grants it.
   const canRequestTakeover = canCompose && !humanControl && (session?.levers ?? []).includes('request_takeover');
@@ -1079,7 +1081,9 @@ export default function AiTablePage() {
       key: 'approvals',
       label: t('table.waiting.approvals'),
       count: confirmationsQuery.data.length,
-      panel: <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} />,
+      panel: (
+        <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} onNotDone={setApprovalError} />
+      ),
     });
   }
   if (ladder && isDm && !humanControl && session.takeoverRequestedBy) {

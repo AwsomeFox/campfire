@@ -41,10 +41,13 @@ export function ToolConfirmationsPanel({
   isDm,
   /** Character/combatant rows the page already loaded, for name resolution. */
   knownEntities,
+  onNotDone,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
   knownEntities?: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined>;
+  /** For a page that removes this panel once nothing waits: it then says itself that a change failed. */
+  onNotDone?: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -61,12 +64,13 @@ export function ToolConfirmationsPanel({
       if (campaignId === undefined) return;
       setBusyId(confirmationId);
       setError(null);
+      onNotDone?.(null);
       try {
         const { result } = await api.post<{ result?: { isError: boolean } }>(
           `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
           { action, confirmationId },
         );
-        if (result?.isError) setError(t('table.confirmations.notDone'));
+        if (result?.isError) (onNotDone ?? setError)(t('table.confirmations.notDone'));
         else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
         setError(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
@@ -75,7 +79,7 @@ export function ToolConfirmationsPanel({
         invalidateAiDmToolConfirmations(queryClient, campaignId);
       }
     },
-    [announce, campaignId, queryClient, t],
+    [announce, campaignId, onNotDone, queryClient, t],
   );
 
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
