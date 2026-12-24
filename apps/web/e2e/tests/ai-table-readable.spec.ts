@@ -216,7 +216,7 @@ test.describe('AI table controls', () => {
   test('reads right to left in Arabic, and passes the accessibility scan', async ({ page }) => {
     const { campaignId } = seed();
     await mockAiTable(page, campaignId, 'approval');
-    await page.addInitScript(() => 
+    await page.addInitScript(() =>
       localStorage.setItem('cf.lang', JSON.stringify({ version: 1, mode: 'language', locale: 'ar' })));
     for (const size of [{ width: 1280, height: 720 }, { width: 320, height: 640 }]) {
       await page.setViewportSize(size);
