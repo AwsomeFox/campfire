@@ -129,8 +129,9 @@ images or its AI key are missing. Check that before you decide which data to kee
    have: there was none before, the restore had not replaced it, or it is already back.
 5. Start the server and check your campaigns and images.
 
-If the folder has no `db/campfire.db`, do not put anything back from it: the earlier
-database is no longer in it.
+If the folder has no `db/campfire.db`, do not put anything back from it. The server was
+killed before the restore had replaced anything, or after it or its undo was complete, while
+the folder was being deleted. What is left in it can be incomplete.
 
 **When to delete it.** Delete the folder once the server runs with the data you want,
 whether that is the restored or the earlier data, and you have a fresh backup. It takes as

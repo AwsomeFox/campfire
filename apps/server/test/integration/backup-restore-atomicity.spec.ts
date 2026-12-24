@@ -253,6 +253,27 @@ describe('backup restore atomicity (#497, real SQLite + filesystem)', () => {
     expect(liveMarkerCampaign()).toBe(MARKER_CAMPAIGN);
   });
 
+  it('deletes the earlier database first, so that a kill in between leaves no copy that looks whole (#2305)', () => {
+    const applied = swapWithoutOpening();
+    const [copy] = rollbackCopies();
+    const folder = path.join(dataDir, copy);
+    const earlier = path.join(folder, 'db', 'campfire.db');
+    expect(fs.existsSync(earlier)).toBe(true);
+    const remove = fs.rmSync;
+    let stillThere: boolean | undefined;
+    const spy = jest.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (target === folder) stillThere = fs.existsSync(earlier);
+      remove(target, options);
+    });
+    try {
+      applied.finish();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(stillThere).toBe(false);
+    expect(rollbackCopies()).toEqual([]);
+  });
+
   it('says nothing about a copy at a start without one (#2305)', () => {
     holder.onApplicationShutdown();
     expect(logged('warn', () => {

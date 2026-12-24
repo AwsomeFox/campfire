@@ -261,6 +261,8 @@ export function applyRestoredState(input: RestoreApplyInput): RestoreApplyResult
       undo: rollback,
       finish: () => {
         reportProgress(phases, onProgress, 'cleanup');
+        // The database first: without it, a copy that a kill leaves half-deleted is not taken for a whole one.
+        discardPath(path.join(rollbackDbDir, path.basename(dbPath)));
         discardPath(rollbackRoot);
       },
     };
