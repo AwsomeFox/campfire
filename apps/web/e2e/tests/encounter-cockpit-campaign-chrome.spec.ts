@@ -13,22 +13,9 @@
  * at their normal size underneath an opaque overlay. Only `elementFromPoint` (and an
  * actual click) tells the two states apart.
  *
- * WHAT CHANGED, AND WHY THE SAFETY HOLD IS NO LONGER THE SUBJECT HERE
- *
- * The participant safety hold (#599) was this file's original motivating case, and the
- * probes below used to target it. It is now scoped to the AI Table route (Layout's
- * `onPlaySurface`) and does not mount on the cockpit at all, so "the hold sits above the
- * cockpit and stays clickable" is not a property this route has any more — asserting it
- * would be asserting the layout the redesign deliberately removed.
- *
- * That is a genuine reduction in coverage of #599 on THIS surface, so it is replaced
- * rather than deleted, in two parts:
- *   - here, the same inset/hit-testing invariants are re-anchored onto the chrome that
- *     does still mount over the cockpit (check-request prompts, Layout's banners), which
- *     is what the hook actually exists to protect;
- *   - and `the safety hold is absent from the cockpit and present on the table` below
- *     pins the new scope itself, so a future edit cannot quietly restore the strip or
- *     drop the control from the route that is supposed to keep it.
+ * The "table is paused" banner (#599) is part of that chrome: it sits above the cockpit
+ * while a hold is up and takes no room otherwise. The rest of the pause control is covered
+ * by `pause-table-everywhere.spec.ts`.
  */
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 import { stateFor } from './seed';
@@ -90,9 +77,8 @@ async function cockpitTopPx(page: Page): Promise<number> {
 }
 
 /**
- * Ask for a check against the player's character — the one piece of Layout chrome that
- * still mounts over the cockpit on demand, and therefore the anchor for the inset
- * assertions that used to ride on the safety hold.
+ * Ask for a check against the player's character — the piece of Layout chrome the
+ * inset assertions below are anchored on.
  *
  * Separate from the on-screen wait because the archived-campaign tests below must call
  * this BEFORE they archive: creating a check request is a domain write, and Campfire
@@ -184,8 +170,6 @@ test.describe('encounter cockpit — campaign-wide chrome', () => {
       // Archived banner plus a delivered check prompt, on a short viewport: together they
       // can reach past half the screen, which is where the old share-of-viewport clamp
       // stopped ceding and the opaque, scroll-locked cockpit began covering the lower one.
-      // (The second source used to be a raised safety hold. It no longer paints on this
-      // route, so raising one here would have quietly reduced this to a one-banner test.)
       await page.setViewportSize({ width: 320, height: 560 });
       // NOTE: this viewport does not trip the ceiling — see the 300x280 test below, which
       // does. This one guards the ordinary case: chrome above, cockpit below, both usable.
@@ -241,10 +225,9 @@ test.describe('encounter cockpit — campaign-wide chrome', () => {
       // nobody can reach — a pending check request with no way to scroll to it — so the
       // cockpit gives up the viewport instead.
       await page.setViewportSize({ width: 300, height: 280 });
-      // The tall chrome is a delivered check prompt. It used to be a raised safety hold,
-      // which no longer mounts here at all — without something in its place the archived
-      // banner alone may not clear the ceiling, and the test would pass by never reaching
-      // the state it exists to describe. Requested BEFORE the archive, which blocks writes.
+      // The tall chrome is a delivered check prompt: the archived banner alone may not clear
+      // the ceiling, and the test would pass by never reaching the state it exists to
+      // describe. Requested BEFORE the archive, which blocks writes.
       await createCheckRequest(fixture);
       const archived = await fixture.dm.patch(`/api/v1/campaigns/${fixture.campaignId}`, {
         data: { status: 'paused' },
@@ -394,46 +377,31 @@ test.describe('encounter cockpit — campaign-wide chrome', () => {
     }
   });
 
-  /**
-   * The scope itself, in both directions (issue #599 as it now stands).
-   *
-   * The hold used to ride above the cockpit as its own strip, and this file used to assert
-   * that. It was removed from here because the cockpit is the densest surface in the app
-   * and a permanent red band is a row off the board — but "removed from the cockpit" is
-   * only correct if the control still exists somewhere a participant can get to. So this
-   * asserts BOTH halves: gone from the encounter, and still there, still clickable, on the
-   * Table page. Half of this passing on its own is a bug either way round.
-   */
-  test('the safety hold is absent from the cockpit and present on the table', async ({ page, baseURL }) => {
+  test('the paused banner sits above the cockpit, and takes no room until then', async ({ page, baseURL }) => {
     const fixture = await privateFixture(baseURL || undefined);
     try {
-      await page.goto(`/c/${fixture.campaignId}/encounters/${fixture.encounterId}`);
-      await expect(page.getByTestId('encounter-vtt-canvas')).toBeVisible();
-      await expect(page.getByTestId('safety-bar')).toHaveCount(0);
+      for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 640 }]) {
+        await page.setViewportSize(viewport);
+        await page.goto(`/c/${fixture.campaignId}/encounters/${fixture.encounterId}`);
+        await expect(page.getByTestId('encounter-vtt-canvas')).toBeVisible();
+        await expect(page.getByTestId('safety-bar')).toHaveCount(0);
+        const before = await cockpitTopPx(page);
 
-      // Idle, on the route that keeps it: present AND reachable, not merely rendered.
-      // Anyone at the table may press it, so this is the PLAYER's own click — see the
-      // `storageState` on `test.use` above — not the DM's.
-      await page.goto(`/c/${fixture.campaignId}/table`);
-      await expect(page.getByTestId('safety-hold-btn')).toBeVisible();
-      await page.getByTestId('safety-hold-btn').click({ trial: true });
+        const raised = await page.request.post(`/api/v1/campaigns/${fixture.campaignId}/safety/hold`, {
+          data: { anonymous: true },
+        });
+        expect(raised.ok(), `raise hold: ${await raised.text()}`).toBe(true);
+        await expect(page.getByTestId('safety-banner')).toBeVisible();
+        const paused = await settledProbe(page, 'safety-banner');
+        expect(paused.cockpitTop).toBeGreaterThan(before);
+        // All of the text is on screen, not cut off by the cap on tall chrome.
+        const bar = page.getByTestId('safety-bar');
+        expect(await bar.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
 
-      // Not just while idle: an ACTIVE hold must not reintroduce a band on the cockpit
-      // either. The gated lifecycle controls carry the reason there instead of a strip.
-      const raised = await page.request.post(`/api/v1/campaigns/${fixture.campaignId}/safety/hold`, {
-        data: { anonymous: true },
-      });
-      expect(raised.ok(), `raise hold: ${await raised.text()}`).toBe(true);
-
-      await page.goto(`/c/${fixture.campaignId}/encounters/${fixture.encounterId}`);
-      await expect(page.getByTestId('encounter-vtt-canvas')).toBeVisible();
-      await expect(page.getByTestId('safety-bar')).toHaveCount(0);
-      await expect(page.getByTestId('safety-banner')).toHaveCount(0);
-
-      // …while the Table page shows the raised state in full. Loaded fresh rather than
-      // waiting on the hold poll, so this asserts the scope and not a refetch interval.
-      await page.goto(`/c/${fixture.campaignId}/table`);
-      await expect(page.getByTestId('safety-banner')).toBeVisible();
+        await fixture.dm.post(`/api/v1/campaigns/${fixture.campaignId}/safety/release`, { data: { recovery: 'resume' } });
+        await expect(page.getByTestId('safety-bar')).toHaveCount(0);
+        await expect.poll(() => cockpitTopPx(page)).toBe(before);
+      }
     } finally {
       await fixture.dispose();
     }
@@ -481,9 +449,8 @@ test.describe('encounter cockpit — campaign-wide chrome', () => {
     try {
       await page.goto(`/c/${fixture.campaignId}/encounters/${fixture.encounterId}`);
       await expect(page.getByTestId('encounter-vtt-canvas')).toBeVisible();
-      // Baseline with no interrupt on screen. This used to be a probe of the safety row,
-      // which is no longer on this route — so the cockpit's own top is the baseline, and
-      // the prompt has to push it down from there.
+      // Baseline with no interrupt on screen: the prompt has to push the cockpit down from
+      // here.
       const before = await cockpitTopPx(page);
       expect(before, 'the cockpit must be mounted').toBeGreaterThanOrEqual(0);
 
