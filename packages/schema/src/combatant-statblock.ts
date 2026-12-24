@@ -74,7 +74,7 @@ export type CombatantStatblock = z.infer<typeof CombatantStatblock>;
 /** Sensible defaults for a brand-new manual monster (issue #425). */
 export function defaultCombatantStatblock(): CombatantStatblock {
   return CombatantStatblock.parse({
-    ac: 10,
+    ac: null,
     abilityScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
     actions: [
       {

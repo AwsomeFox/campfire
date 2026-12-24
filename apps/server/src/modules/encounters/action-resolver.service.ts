@@ -1037,7 +1037,14 @@ export class ActionResolverService {
       const escalationApplied = actor.kind === 'character' && escalationDie > 0 && !escalationPrevented;
       if (escalationApplied) modifier += escalationDie;
       const ac = this.targetDefenseValue(target, adapter as unknown as RuleSystemAdapter);
-      if (ac === null) throw new BadRequestException(`Target "${target.name}" has no known AC — resolve manually rather than inventing one.`);
+      if (ac === null) {
+        throw new BadRequestException(
+          `Target "${target.name}" has no known AC. ` +
+            (target.characterId !== null
+              ? 'Set the armor class on their character sheet, then attack again.'
+              : 'The DM can set the armor class under "Edit statblock" on its row in the encounter, then attack again. If it has no statblock there, decide the hit by hand.'),
+        );
+      }
       // #1598 — the roll AND its classification are the adapter's own, not this resolver's:
       // resolveAttackForAdapter asks adapter.resolveAttack when the system declared one (OSR's
       // descending-AC thac0 comparison, Open Legend's exploding dice pool — see each adapter's

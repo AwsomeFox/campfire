@@ -174,6 +174,7 @@ export type MarkdownArchiveManifest = {
 
 /** Keys always present on the machine export object from {@link ExportService.buildExport}. */
 export const MACHINE_EXPORT_MODULES = [
+  'schemaVersion',
   'campaign',
   'quests',
   'npcs',

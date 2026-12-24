@@ -4875,9 +4875,8 @@ export class EncountersService {
       npcId === null &&
       ruleEntryId === null
     ) {
-      // Manual monster with no compendium link — seed playable defaults, except an armor
-      // class the caller never stated: attacks refuse that rather than guess (issue #2228).
-      statblockJson = toJsonText({ ...defaultCombatantStatblock(), ac: null });
+      // Manual monster with no compendium link — seed playable defaults.
+      statblockJson = toJsonText(defaultCombatantStatblock());
     }
 
     // Issue #114: `count` adds N identical combatants in one call. Auto-suffix the

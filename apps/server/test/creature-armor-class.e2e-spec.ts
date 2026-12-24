@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { campaigns, ruleEntries, rulePacks } from '../src/db/schema';
+import { CURRENT_SCHEMA_REVISION } from '../src/modules/backup/backup-manifest';
 
 /**
  * Issue #2228 — an attack must read the armor class a creature actually has: the linked
@@ -115,7 +116,7 @@ describe('creature armor class in attacks (issue #2228)', () => {
     for (const body of [{}, { statblock: { notes: 'no armor class' } }, { statblock: { ac: null } }, { ruleEntryId: await entry({ ac: null, hit_points: 5 }) }]) {
       const res = await f.resolve(await f.add(body));
       expect(res.status).toBe(400);
-      expect(res.body.message).toContain('has no known AC');
+      expect(res.body.message).toMatch(/has no known AC.*Edit statblock/);
     }
   });
 
@@ -175,5 +176,30 @@ describe('creature armor class in attacks (issue #2228)', () => {
     expect(seenByPlayer.status).toBe(200);
     expect(JSON.stringify(seenByPlayer.body)).not.toMatch(/vsValue|dmText|AC 18/);
     expect(JSON.stringify((await http().get(events).set(dm)).body)).toMatch(/"vsValue":18/);
+  });
+
+  it('drops a filled-in 10 when importing an export made before armor class could be unset', async () => {
+    const f = await fight();
+    const source = await entry({ armor_class: 17 });
+    const save = async (name: string, statblock: Record<string, unknown>, sourceRuleEntryId?: number) =>
+      expect(
+        (await http().post(`/api/v1/campaigns/${f.campaignId}/library/monsters`).set(dm).send({ name, statblock, sourceRuleEntryId })).status,
+      ).toBe(201);
+    await save('Copied', { ac: 10 }, source);
+    await save('Edited', { ac: 12 }, source);
+    await save('Handmade', { ac: 10 });
+    const exported = (await http().get(`/api/v1/campaigns/${f.campaignId}/export`).set(dm)).body;
+    expect(exported.schemaVersion).toBe(CURRENT_SCHEMA_REVISION);
+
+    const importedArmor = async (doc: Record<string, unknown>) => {
+      const res = await http().post('/api/v1/campaigns/import').set(dm).send(doc);
+      expect(res.status).toBe(201);
+      const list = await http().get(`/api/v1/campaigns/${res.body.id}/library/monsters`).set(dm);
+      return Object.fromEntries((list.body as Array<{ name: string; statblock: { ac: number | null } }>).map((m) => [m.name, m.statblock.ac]));
+    };
+    // A current export says so, so its 10 was stated by someone and is kept.
+    expect(await importedArmor(exported)).toEqual({ Copied: 10, Edited: 12, Handmade: 10 });
+    const { schemaVersion: _added, ...older } = exported;
+    expect(await importedArmor(older)).toEqual({ Copied: null, Edited: 12, Handmade: 10 });
   });
 });

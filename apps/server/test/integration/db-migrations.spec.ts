@@ -3149,6 +3149,36 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
     const handMade = library(null);
     const read = (db: typeof first, table: string, id: number) =>
       (db.sqlite.prepare(`SELECT statblock_json AS s FROM ${table} WHERE id = ?`).get(id) as { s: string | null }).s;
+    // Copies placed from the library carry no link, only the library monster's name and statblock.
+    const placed = (name: string, statblock: string, inEncounter = encounter) =>
+      run("INSERT INTO combatants (encounter_id, kind, name, statblock_json) VALUES (?, 'monster', ?, ?)", inEncounter, name, statblock);
+    const placedCopy = placed('L 2', ten);
+    const otherCampaign = run('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)', 'Other', ts, ts);
+    const otherEncounter = run('INSERT INTO encounters (campaign_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', otherCampaign, 'Fight', ts, ts);
+    kept.push(
+      placed('Renamed', ten),
+      placed('L', JSON.stringify({ ac: 10, notes: 'changed' })),
+      placed('L', ten, otherEncounter),
+    );
+    const template = (type: string, snapshot: string) =>
+      run(
+        'INSERT INTO campaign_library_templates (campaign_id, entity_type, name, snapshot_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        campaign, type, 'T', snapshot, ts, ts,
+      );
+    const snapshotOf = (link: number | null, statblock = ten) =>
+      JSON.stringify({ name: 'L', statblock_json: statblock, source_rule_entry_id: link });
+    const readTemplate = (db: typeof first, id: number) =>
+      (db.sqlite.prepare('SELECT snapshot_json AS s FROM campaign_library_templates WHERE id = ?').get(id) as { s: string }).s;
+    const staleTemplate = template('campaign_library_monster', snapshotOf(entry));
+    const keptTemplates = [
+      template('campaign_library_monster', snapshotOf(null)),
+      template('campaign_library_monster', snapshotOf(entry, JSON.stringify({ ac: 12 }))),
+      template('campaign_library_monster', snapshotOf(entry, 'not json')),
+      template('campaign_library_monster', 'not json'),
+      template('quest', snapshotOf(entry)),
+    ];
+    const keptTemplatesBefore = keptTemplates.map((id) => readTemplate(first, id));
+
     const keptBefore = kept.map((id) => read(first, 'combatants', id));
     first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_clear_defaulted_statblock_ac_2228');
     first.sqlite.close();
@@ -3159,6 +3189,10 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       expect(kept.map((id) => read(second, 'combatants', id))).toEqual(keptBefore);
       expect(JSON.parse(read(second, 'campaign_library_monsters', copied)!)).toEqual({ notes: 'keep me' });
       expect(read(second, 'campaign_library_monsters', handMade)).toBe(ten);
+      expect(JSON.parse(read(second, 'combatants', placedCopy)!)).toEqual({ notes: 'keep me' });
+      const migrated = JSON.parse(readTemplate(second, staleTemplate)) as Record<string, unknown>;
+      expect(migrated).toEqual({ name: 'L', statblock_json: JSON.stringify({ notes: 'keep me' }), source_rule_entry_id: entry });
+      expect(keptTemplates.map((id) => readTemplate(second, id))).toEqual(keptTemplatesBefore);
       // From here on a 10 on such a creature was stated by someone, so the next boot keeps it.
       second.sqlite.prepare('UPDATE combatants SET statblock_json = ? WHERE id = ?').run(ten, cleared);
     } finally {

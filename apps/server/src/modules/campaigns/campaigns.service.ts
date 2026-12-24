@@ -3937,12 +3937,16 @@ export class CampaignsService {
       const libraryMonsterRows = asArr(doc.libraryMonsters);
       for (const lm of libraryMonsterRows) {
         const statblockObj = asRec(lm.statblock);
+        const sourceRuleEntryId = intOrNull(lm.sourceRuleEntryId);
+        // Issue #2228: an export without a schemaVersion predates migration 0191, so apply the
+        // same cleanup here: on a compendium copy its 10 may only have been filled in.
+        if (doc.schemaVersion === undefined && sourceRuleEntryId !== null && statblockObj.ac === 10) delete statblockObj.ac;
         tx.insert(campaignLibraryMonsters)
           .values({
             campaignId: cid,
             name: str(lm.name, 'Unnamed Monster'),
             statblockJson: JSON.stringify(statblockObj),
-            sourceRuleEntryId: intOrNull(lm.sourceRuleEntryId),
+            sourceRuleEntryId,
             createdAt: ts,
             updatedAt: ts,
           })

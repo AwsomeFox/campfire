@@ -215,3 +215,34 @@ describe('AddCombatantPanel Library tab HP affordance (issue #2080 regression)',
     expect('hpMax' in payload).toBe(false);
   });
 });
+
+describe('AddCombatantPanel Manual tab armor class (issue #2228)', () => {
+  test('a monster given only a name and hit points is added and saved without an armor class', async () => {
+    getMock.mockResolvedValue([]);
+    renderPanel();
+    const fill = () => {
+      fireEvent.change(document.getElementById('add-combatant-name')!, { target: { value: 'Ashen Cultist' } });
+      // The statblock editor below has its own "Max HP"; this is the form's required one.
+      fireEvent.change(document.getElementById('add-combatant-hp')!, { target: { value: '22' } });
+    };
+    const armorClass = () =>
+      within(screen.getByTestId('combatant-statblock-editor')).getByLabelText(/^Armor Class/) as HTMLInputElement;
+    const sent = (path: string) =>
+      postMock.mock.calls.find(([url]) => url === path)?.[1] as { statblock: { ac: unknown } } | undefined;
+
+    expect(armorClass().value).toBe('');
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Save to library' }));
+    await waitFor(() => expect(sent('/api/v1/campaigns/7/library/monsters')).toBeTruthy());
+    expect(sent('/api/v1/campaigns/7/library/monsters')!.statblock.ac).toBeNull();
+
+    const manual = within(document.getElementById('add-combatant-panel-manual')!);
+    await waitFor(() => expect((manual.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(manual.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(sent('/api/v1/encounters/1/combatants')).toBeTruthy());
+    expect(sent('/api/v1/encounters/1/combatants')!.statblock.ac).toBeNull();
+    // The form resets to a blank armor class too, not to a number.
+    await waitFor(() => expect((document.getElementById('add-combatant-name') as HTMLInputElement).value).toBe(''));
+    expect(armorClass().value).toBe('');
+  });
+});

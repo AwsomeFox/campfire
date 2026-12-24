@@ -569,6 +569,8 @@ export const CampaignImport = z
     // Issue #846: durable lifecycle-status provenance (actor/time/from->to/reason),
     // re-inserted with fresh ids. Loose; the importer is defensive (see importCampaign).
     statusTransitions: z.array(ImportedEntity).optional(),
+    /** Schema revision the export was made with. Exports made before issue #2228 have none. */
+    schemaVersion: z.number().int().optional(),
   })
   .passthrough();
 export type CampaignImport = z.infer<typeof CampaignImport>;

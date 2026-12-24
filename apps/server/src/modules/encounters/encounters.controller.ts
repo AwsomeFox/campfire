@@ -782,7 +782,7 @@ export class EncountersController {
   }
 
   @Patch(':id/combatants/:cid')
-  @ApiOperation({ summary: 'Update a combatant', description: "dm may modify any combatant, including initiative; the owning player (of a character-linked combatant) may adjust their own hp/conditions but not initiative." })
+  @ApiOperation({ summary: 'Update a combatant', description: "dm may modify any combatant, including initiative; the owning player (of a character-linked combatant) may adjust their own hp/conditions but not initiative. A statblock is replaced whole, not merged: any field left out is reset, so send back the actions and abilityScores to keep along with the change." })
   @ApiResponse({ status: 200, description: 'Updated combatant.' })
   @ApiResponse({ status: 403, description: 'Not the dm or the owning player, or a player attempting to set initiative.' })
   async updateCombatant(

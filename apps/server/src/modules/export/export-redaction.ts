@@ -473,6 +473,7 @@ export function projectExport(raw: Row, policy: ResolvedExportPolicy, extra: Rea
   );
 
   // ── carried-through notes (no identity content) ────────────────────────────
+  data.schemaVersion = raw.schemaVersion;
   data.compendiumDependencies = raw.compendiumDependencies;
   data.compendiumNote = raw.compendiumNote;
   data.attachmentsNote = raw.attachmentsNote;
