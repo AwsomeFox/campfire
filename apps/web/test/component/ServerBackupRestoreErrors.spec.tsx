@@ -1,5 +1,6 @@
 /** What a server admin reads when a backup is refused or a restore is undone (issue #2305). */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
 import '../../src/i18n';
 
@@ -32,7 +33,7 @@ afterEach(() => {
 test('says why a newer backup is refused and does not offer to restore it', async () => {
   const message = 'This backup was made by Campfire 99.4.0, which is newer than this server (0.14.1).';
   serve({ '/backup/inspect': () => problem(400, 'bad_request', message) });
-  const { container } = render(<ServerBackupWorkflowCard />);
+  const { container } = render(<MemoryRouter><ServerBackupWorkflowCard /></MemoryRouter>);
   inspectFile(container);
 
   expect(await screen.findByText(message)).toBeTruthy();
@@ -50,12 +51,12 @@ test('says that the earlier data is back when a restore was undone', async () =>
     })),
     '/backup/restore': () => problem(500, 'internal_error', message),
   });
-  const { container } = render(<ServerBackupWorkflowCard />);
+  const { container } = render(<MemoryRouter><ServerBackupWorkflowCard /></MemoryRouter>);
   inspectFile(container);
   await screen.findByRole('region', { name: 'Backup inspection results' });
   fireEvent.click(screen.getByRole('button', { name: 'Restore archive…' }));
 
-  const dialog = screen.getByRole('dialog');
+  const dialog = screen.getByRole('alertdialog');
   fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'RESTORE' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Restore server' }));
   expect(await within(dialog).findByText(message)).toBeTruthy();
