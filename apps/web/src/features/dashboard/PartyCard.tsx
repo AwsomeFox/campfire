@@ -16,8 +16,8 @@ export function PartyCard({
   /** Full sheets returned by the server to this caller; teammates are roster-only. */
   accessibleCharacterIds: ReadonlySet<number>;
 }) {
-  const { canPlayerWrite, canDmWrite } = useCampaignAccess();
-  const canCreate = canPlayerWrite || canDmWrite;
+  // DM only: a player without a character already has MakeCharacterCard's button (#2270).
+  const { canDmWrite: canCreate } = useCampaignAccess();
 
   return (
     <Card density="compact" elev="sm">

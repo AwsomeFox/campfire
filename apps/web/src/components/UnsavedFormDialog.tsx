@@ -5,38 +5,26 @@
  * discard local work, or save before leaving.
  */
 import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Btn, Dialog } from './ui';
-import { resolveBusyConfirmLabel } from './confirmDialogLabel';
 
 export function UnsavedFormDialog({
-  title = 'Save your changes?',
-  body = 'You have unsaved work on this page. Keep editing, discard your changes, or save before leaving.',
-  keepLabel = 'Keep editing',
-  discardLabel = 'Discard changes',
-  saveLabel = 'Save',
-  pendingSaveLabel,
   busy = false,
   saveDisabled = false,
   onKeep,
   onDiscard,
   onSave,
 }: {
-  title?: string;
-  body?: React.ReactNode;
-  keepLabel?: string;
-  discardLabel?: string;
-  saveLabel?: string;
-  pendingSaveLabel?: string;
   busy?: boolean;
   saveDisabled?: boolean;
   onKeep: () => void;
   onDiscard: () => void;
   onSave: () => void;
 }) {
+  const { t } = useTranslation();
   const keepRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  const busySaveLabel = resolveBusyConfirmLabel(saveLabel, pendingSaveLabel);
-  const saveText = busy ? busySaveLabel : saveLabel;
+  const busySaveLabel = t('common.saving');
 
   useEffect(() => {
     keepRef.current?.focus();
@@ -52,7 +40,7 @@ export function UnsavedFormDialog({
 
   return (
     <Dialog
-      title={title}
+      title={t('common.leaveUnsaved.title')}
       titleId={titleId}
       onBackdropClick={() => !busy && onKeep()}
       initialFocusRef={keepRef}
@@ -60,18 +48,18 @@ export function UnsavedFormDialog({
       actions={
         <>
           <Btn ghost ref={keepRef} onClick={onKeep} disabled={busy}>
-            {keepLabel}
+            {t('common.leaveUnsaved.keep')}
           </Btn>
           <Btn ghost onClick={onDiscard} disabled={busy}>
-            {discardLabel}
+            {t('common.leaveUnsaved.discard')}
           </Btn>
           <Btn onClick={onSave} busy={busy} disabled={busy || saveDisabled}>
-            {saveText}
+            {busy ? busySaveLabel : t('common.save')}
           </Btn>
         </>
       }
     >
-      {body}
+      {t('common.leaveUnsaved.body')}
       {liveStatus ? (
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {liveStatus}

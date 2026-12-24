@@ -49,18 +49,16 @@ export function subscribeUnsavedWork(listener: Listener): () => void {
   };
 }
 
-export const UNSAVED_WORK_CONFIRM_MESSAGE =
-  'You have unsaved changes. Leave this campaign and discard them?';
-
 /**
- * Returns true when navigation may proceed. When dirty, asks the user via
- * `confirmFn` (defaults to `window.confirm`). Injectable for tests.
+ * Returns true when navigation may proceed. When dirty, asks the user `message`
+ * (already translated) via `confirmFn`, which tests can replace.
  */
 export function confirmDiscardUnsavedWork(
+  message: string,
   confirmFn: (message: string) => boolean = defaultConfirm,
 ): boolean {
   if (!hasUnsavedWork()) return true;
-  return confirmFn(UNSAVED_WORK_CONFIRM_MESSAGE);
+  return confirmFn(message);
 }
 
 function defaultConfirm(message: string): boolean {
