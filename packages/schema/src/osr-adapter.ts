@@ -406,6 +406,17 @@ function preferredAc(d: Record<string, unknown>, profile: OsrMechanicsProfile): 
   return undefined;
 }
 
+/**
+ * Whether a profile's statblocks print saves as bonuses. A profile does not say so itself, but a
+ * d20 for initiative, linear ability modifiers and ascending AC together are the shape of the
+ * modern d20 games, which all print bonuses. Two of the three are not enough: OSRIC played with
+ * ascending AC is linear too and still prints the number to roll. Everything else counts as
+ * old-school, because adding a target number to a roll is worse than leaving a bonus out.
+ */
+function printsSaveBonuses(profile: OsrMechanicsProfile): boolean {
+  return profile.initiativeDie === 20 && profile.abilityTable === 'adnd-linear' && profile.acMode === 'ascending';
+}
+
 /** Build a native RuleSystemAdapter for one OSR variant profile (issue #765). */
 export function createOsrVariantAdapter(profile: OsrMechanicsProfile): RuleSystemAdapter {
   const abilityFn = abilityFnFor(profile);
@@ -461,7 +472,7 @@ export function createOsrVariantAdapter(profile: OsrMechanicsProfile): RuleSyste
      * controls gate on.
      */
     hasCriticalHits: false,
-    hasTargetNumberSaves: true,
+    hasTargetNumberSaves: !printsSaveBonuses(profile),
     /**
      * This variant's OWN attack roll (issue #1598), via {@link osrAttackHits} — the function
      * this file already provided but nothing called. `osrAttackHits` reads the ATTACKER'S

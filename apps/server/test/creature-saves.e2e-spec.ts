@@ -202,6 +202,53 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       expect(await bonuses(at, dragon, 'DEX')).toEqual([10, 10]);
     });
 
+    it('keeps the filled-in 10s of an older row "not given" when the whole list is sent back', async () => {
+      const path = `/encounters/${at.encounterId}/combatants`;
+      type Statblock = NonNullable<Combatant['statblock']>;
+      const older = async (abilityScores: Record<string, number> = TENS): Promise<{ target: number; shown: Statblock }> => {
+        const target = await add(at.encounterId, { ruleEntryId: sample('Adult Black Dragon') });
+        await db.update(combatantRows).set({ statblockJson: JSON.stringify({ ac: 15, abilityScores }) }).where(eq(combatantRows.id, target));
+        const { combatants } = (await rest('dm', 'get', `/encounters/${at.encounterId}`)) as { combatants: Combatant[] };
+        return { target, shown: combatants.find((c) => c.id === target)!.statblock! };
+      };
+      const entryScores = { STR: 23, DEX: 14, CON: 21, INT: 14, WIS: 13, CHA: 19 };
+      const edited = { ...TENS, DEX: 20 };
+      // The fight page sends the complete statblock it shows; other callers may send all six scores.
+      const edits: Array<(target: number, shown: Statblock) => Promise<unknown>> = [
+        (target, shown) => patch(`${path}/${target}`, { statblock: { ...shown, abilityScores: edited }, expectedStatblock: shown }),
+        (target, shown) => mcp('dm', 'update_combatant', { encounterId: at.encounterId, combatantId: target, statblock: { ...shown, abilityScores: edited } }),
+        (target) => patch(`${path}/${target}`, { statblock: { abilityScores: edited } }),
+      ];
+      for (const edit of edits) {
+        const { target, shown } = await older();
+        expect(shown.abilityScores).toEqual(TENS);
+        await edit(target, shown);
+        expect(await scoresOf(at.encounterId, target)).toEqual({ ...entryScores, DEX: 20 });
+        expect(await bonuses(at, target, 'STR')).toEqual([6, 6]);
+        expect(await bonuses(at, target, 'DEX')).toEqual([10, 10]);
+        const listed = expect.objectContaining({ strength: 6, dexterity: 10, constitution: 5, intelligence: 2, wisdom: 6, charisma: 4 });
+        expect(await listedSaves(at.encounterId, target)).toEqual([listed, listed]);
+        // From here on every score is real, so a 10 the DM sets counts.
+        await patch(`${path}/${target}`, { statblock: { abilityScores: { ...entryScores, STR: 10 } } });
+        expect(await bonuses(at, target, 'STR')).toEqual([0, 0]);
+      }
+
+      // Clearing an ability on the fight page still removes it, and a single 10 sent alone counts.
+      const cleared = await older();
+      const { CHA: _cha, ...withoutCha } = TENS;
+      await patch(`${path}/${cleared.target}`, { statblock: { ...cleared.shown, abilityScores: withoutCha } });
+      const { CHA: _entryCha, ...entryWithoutCha } = entryScores;
+      expect(await scoresOf(at.encounterId, cleared.target)).toEqual(entryWithoutCha);
+      const named = await older();
+      await patch(`${path}/${named.target}`, { statblock: { abilityScores: { STR: 10 } } });
+      expect(await scoresOf(at.encounterId, named.target)).toEqual({ ...entryScores, STR: 10 });
+
+      // Scores a DM really set stay as they are, 10s included.
+      const chosen = await older({ ...TENS, STR: 12 });
+      await patch(`${path}/${chosen.target}`, { statblock: { ...chosen.shown, abilityScores: { ...TENS, STR: 12, DEX: 20 } } });
+      expect(await scoresOf(at.encounterId, chosen.target)).toEqual({ ...TENS, STR: 12, DEX: 20 });
+    });
+
     it('uses the ability scores of a hand-made creature', async () => {
       const target = await add(at.encounterId, { statblock: { abilityScores: { DEX: 18, WIS: 6 } } });
       expect(await bonuses(at, target, 'DEX')).toEqual([4, 4]);
@@ -276,6 +323,50 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     expect(await bonuses(at, target, 'DEX')).toEqual([2, 2]); // only the ability
     for (const save of ['WIS', 'CON', 'Death']) expect(await bonuses(at, target, save)).toEqual([0, 0]);
     expect(await listedSaves(at.encounterId, target)).toEqual([{}, {}]);
+  });
+
+  describe('custom rule profiles', () => {
+    const profile = {
+      slug: 'my-d20',
+      label: 'My rules',
+      abilityTable: 'adnd-linear',
+      abilityCap: 5,
+      saves: ['Body', 'Mind'],
+      acMode: 'ascending',
+      acAnchor: 10,
+      initiativeMode: 'individual',
+      initiativeDie: 20,
+      initiativeUsesDexMod: true,
+      tiebreak: 'dex-then-order',
+    };
+    const customFight = async (changes: object) => {
+      const at = await fight(profile.slug);
+      await db.update(campaigns).set({ customMechanicsProfile: JSON.stringify({ ...profile, ...changes }) }).where(eq(campaigns.id, at.campaignId));
+      return at;
+    };
+
+    it('modern d20 rules: printed saves are bonuses', async () => {
+      const at = await customFight({});
+      const ruleEntryId = await entry('Custom brute', { abilityScores: { dexterity: 14, wisdom: 10 }, saves: { dexterity: 7, wisdom: 2 } });
+      const target = await add(at.encounterId, { ruleEntryId });
+      expect(await listedSaves(at.encounterId, target)).toEqual([{ dexterity: 7, wisdom: 2 }, { dexterity: 7, wisdom: 2 }]);
+      expect(await bonuses(at, target, 'DEX')).toEqual([7, 7]);
+      await patch(`/encounters/${at.encounterId}/combatants/${target}`, { statblock: { abilityScores: { DEX: 20 } } });
+      expect(await bonuses(at, target, 'DEX')).toEqual([10, 10]);
+    });
+
+    it.each([
+      ['OSRIC with ascending armor class', { initiativeDie: 6 }],
+      ['banded modifiers', { abilityTable: 'bx-banded' }],
+      ['descending armor class', { acMode: 'descending' }],
+    ])('%s: a save target number is not a bonus', async (name, changes) => {
+      const at = await customFight(changes);
+      const target = await add(at.encounterId, { ruleEntryId: await entry(name, { abilityScores: { dexterity: 16 }, saves: { dex: 14, wis: 15 } }) });
+      expect(await listedSaves(at.encounterId, target)).toEqual([{}, {}]);
+      const [dex] = await bonuses(at, target, 'DEX');
+      expect(dex).toBeLessThanOrEqual(3); // only the ability
+      expect(await bonuses(at, target, 'WIS')).toEqual([0, 0]);
+    });
   });
 
   it('a player sees whether the creature saved, never its save total', async () => {

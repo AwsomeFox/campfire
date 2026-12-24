@@ -6005,10 +6005,9 @@ export class EncountersService {
           } else {
             const own = parseCombatantStatblock(fresh.statblockJson);
             const base = own ?? compendium() ?? CombatantStatblock.parse({});
-            // A partial edit must not turn filled-in 10s into scores somebody chose.
+            // An edit must not turn filled-in 10s into scores somebody chose.
             const entryScores = own && hasOnlyDefaultAbilityScores(own.abilityScores) ? compendium()?.abilityScores : undefined;
-            if (entryScores && Object.keys(entryScores).length > 0) base.abilityScores = entryScores;
-            writeSet.statblockJson = toJsonText(applyCombatantStatblockPatch(base, patch.statblock));
+            writeSet.statblockJson = toJsonText(applyCombatantStatblockPatch(base, patch.statblock, entryScores));
           }
         }
         if (patch.eac !== undefined && isDm) writeSet.eac = patch.eac;
