@@ -306,6 +306,60 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     expect(await bonuses(at, own, 'Reflex')).toEqual([4, 4]);
   });
 
+  describe('player characters', () => {
+    /** A character of this campaign in a new fight, next to a caster. */
+    const hero = async (ruleSystem: string, sheet: object): Promise<{ encounterId: number; casterId: number; heroId: number }> => {
+      const { campaignId } = await fight(ruleSystem);
+      await rest('dm', 'post', `/campaigns/${campaignId}/characters`, { name: 'Hero', hpCurrent: 40, hpMax: 40, level: 5, ...sheet });
+      const encounterId = await id(rest('dm', 'post', `/campaigns/${campaignId}/encounters`, { name: 'With hero', hidden: false }));
+      const { combatants } = (await rest('dm', 'get', `/encounters/${encounterId}`)) as { combatants: Combatant[] };
+      return { encounterId, casterId: await add(encounterId, { name: 'Caster' }), heroId: combatants[0].id };
+    };
+    const sheet = { stats: { STR: 8, DEX: 18, CON: 14, INT: 10, WIS: 7, CHA: 12 }, saveProficiencies: ['DEX', 'WIS'] };
+
+    // Trained in Pathfinder 2e is level + 2; 5e adds +3 at level 5.
+    it.each([
+      ['pf2e', { DEX: 11, CON: 2, WIS: 5 }],
+      ['open5e-srd', { DEX: 7, CON: 2, WIS: 1 }],
+    ])('%s: Reflex, Fortitude and Will use the ability and its proficiency', async (system, expected) => {
+      const at = await hero(system, sheet);
+      for (const [name, ability] of [['Reflex', 'DEX'], ['reflex', 'DEX'], ['Fortitude', 'CON'], ['Will', 'WIS'], ['Dexterity', 'DEX']] as const) {
+        const total = expected[ability];
+        expect([name, await bonuses(at, at.heroId, name)]).toEqual([name, [total, total]]);
+        expect(await bonuses(at, at.heroId, ability)).toEqual([total, total]);
+      }
+      expect(await bonuses(at, at.heroId, 'Death')).toEqual([0, 0]);
+    });
+
+    it.each(['open5e-srd', 'pf2e', 'sf2e'])('%s: an ability check uses only the ability, also when that save is proficient', async (system) => {
+      const at = await hero(system, sheet);
+      for (const [names, modifier] of [[['DEX', 'dex', ' Dexterity ', 'Reflex'], 4], [['WIS', 'wisdom', 'Will'], -2], [['CON'], 2]] as const) {
+        for (const name of names) expect([name, await bonuses(at, at.heroId, name, 'check')]).toEqual([name, [modifier, modifier]]);
+      }
+    });
+
+    it('an ability check is called a check, and applying it keeps the number of the preview', async () => {
+      const actions = [saveAction('DEX', 'check'), saveAction('DEX')].map((a) => ({ ...a, spec: { ...a.spec, targets: { count: 1, allow: 'self' } } }));
+      const at = await hero('open5e-srd', { ...sheet, actions });
+      for (const [mode, total] of [['check', FACE + 4], ['save', FACE + 7]] as const) {
+        for (const [surface, resolve] of surfaces) {
+          const { resolution, chainId } = await resolve('dm', at.encounterId, { actorCombatantId: at.heroId, actionName: `DEX ${mode}`, targetIds: [at.heroId] });
+          expect(resolution.playerSummary).toContain(`: DEX ${mode} fails`);
+          expect(resolution.dmSummary).toContain(`: DEX ${mode} ${total} (d20 ${FACE} +${total - FACE}) vs DC 30`);
+          if (surface === 'REST') await rest('dm', 'post', `/encounters/${at.encounterId}/actions/apply`, { chainId });
+          else await mcp('dm', 'apply_action', { encounterId: at.encounterId, chainId });
+          const events = (await rest('dm', 'get', `/encounters/${at.encounterId}/events`)) as EncounterEvent[];
+          expect(events.filter((e) => e.chainId === chainId && e.metadata.saveTotal != null).map((e) => e.metadata.saveTotal)).toEqual([total]);
+        }
+      }
+    });
+
+    it('Open Legend: Will is an attribute of its own', async () => {
+      const at = await hero('open-legend-srd', { stats: { WILL: 3, WIS: 18 } });
+      expect(await bonuses(at, at.heroId, 'Will')).toEqual([3, 3]);
+    });
+  });
+
   it('Open Legend: uses its own attributes and ignores d20 ability scores', async () => {
     const at = await fight('open-legend-srd');
     const imported = await add(at.encounterId, { ruleEntryId: await entry('Legend', { attributes: { agility: 5, will: 3 } }) });

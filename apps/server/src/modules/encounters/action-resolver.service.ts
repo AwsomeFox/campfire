@@ -29,6 +29,7 @@ import {
   computeAttackModifier,
   computeSaveDc,
   creatureSaveModifier,
+  saveAbilityForAdapter,
   CombatantStatblock,
   CombatantTurnState,
   ConditionInstance,
@@ -247,7 +248,7 @@ export class ActionResolverService {
   }
 
   /** The statblock `dataJson` for a monster/NPC combatant with a linked rule entry (else null). */
-  private statblockData(row: typeof combatants.$inferSelect): Record<string, unknown> | null {
+  private statblockData(row: Pick<typeof combatants.$inferSelect, 'encounterId' | 'ruleEntryId'>): Record<string, unknown> | null {
     if (row.ruleEntryId === null) return null;
     const encounter = this.db.select({ campaignId: encounters.campaignId }).from(encounters).where(eq(encounters.id, row.encounterId)).get();
     const entry = this.db.select({ dataJson: ruleEntries.dataJson }).from(ruleEntries).where(and(eq(ruleEntries.id, row.ruleEntryId), encounter ? or(isNull(ruleEntries.campaignId), eq(ruleEntries.campaignId, encounter.campaignId)) : isNull(ruleEntries.campaignId))).get();
@@ -396,15 +397,19 @@ export class ActionResolverService {
     };
   }
 
-  /** A target's saving-throw modifier for one ability (character: mod + prof; creature: its own statblock, then its compendium entry). */
+  /** What a target adds to a save or an ability check (character: mod, plus prof on a save only; creature: its own statblock, then its compendium entry). */
   private targetSaveModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter, mode: 'save' | 'check'): number {
     const character = this.linkedCharacter(row);
     if (character) {
       const stats = normalizeStats(fromJsonText<Record<string, number>>(character.stats, {}));
-      const score = stats[ability.toUpperCase()] ?? 10;
+      // A sheet stores abilities, also as its save proficiencies; an action may name the save (Reflex).
+      const named = ability.trim().toUpperCase();
+      const key = named in stats ? named : saveAbilityForAdapter(adapter, ability);
+      const score = stats[key] ?? 10;
       const mod = adapter.abilityModifier(score);
+      if (mode === 'check') return mod;
       const profs = fromJsonText<string[]>(character.saveProficiencies, []).map((a) => a.toUpperCase());
-      return mod + (profs.includes(ability.toUpperCase()) ? this.proficiencyBonus(adapter, character.level) : 0);
+      return mod + (profs.includes(key) ? this.proficiencyBonus(adapter, character.level) : 0);
     }
     const abilityScores = this.inlineStatblock(row)?.abilityScores;
     return creatureSaveModifier(
@@ -439,7 +444,7 @@ export class ActionResolverService {
    * an edit to an unedited compendium monster starts from. The actions are the ones combat already
    * lists, so their order, names and spent uses stay the same after the edit.
    */
-  compendiumStatblock(row: typeof combatants.$inferSelect, campaignId: number): CombatantStatblock | null {
+  compendiumStatblock(row: Pick<typeof combatants.$inferSelect, 'encounterId' | 'ruleEntryId'>, campaignId: number): CombatantStatblock | null {
     const data = this.statblockData(row);
     if (!data) return null;
     const adapter = this.adapterForCampaign(campaignId);
@@ -1137,8 +1142,8 @@ export class ActionResolverService {
       base.naturalRoll = nat;
       base.degree = degree;
       const savedText = degree === 'criticalSuccess' ? 'critically succeeds' : degree === 'success' ? 'succeeds' : degree === 'criticalFailure' ? 'critically fails' : 'fails';
-      playerVerb = `${spec.save.ability || 'the'} save ${savedText}`;
-      dmDetail = `${spec.save.ability || ''} save ${total} (d20 ${nat} ${signedModifier(saveMod)}) vs DC ${dc} → ${degree}`;
+      playerVerb = `${spec.save.ability || 'the'} ${spec.mode} ${savedText}`;
+      dmDetail = `${spec.save.ability || ''} ${spec.mode} ${total} (d20 ${nat} ${signedModifier(saveMod)}) vs DC ${dc} → ${degree}`;
     } else {
       outcome = 'hit'; // mode 'none' shouldn't reach here (isResolvableSpec gates it)
     }
