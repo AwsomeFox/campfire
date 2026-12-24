@@ -148,6 +148,9 @@ Together these screens configure:
   `AI_PROVIDER_ALLOW_PRIVATE_HOSTS=1` or list the host in
   `AI_PROVIDER_BASEURL_ALLOW_HOSTS` — see
   [Installation → AI provider host policy](../getting-started/installation.md).
+  **Test connection** also asks the model to carry out one harmless action. If it
+  answers but the action fails, you see "Connected, but actions don't work": the AI
+  could write replies, but not roll dice or change anything.
 - **Model allowlist**, a per-campaign **token budget**, and free-text **steering
   instructions** (redacted from non-DM readers).
 

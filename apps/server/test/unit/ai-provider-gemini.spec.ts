@@ -17,6 +17,9 @@ const req: AiGenerateRequest = {
   maxTokens: 300,
 };
 
+/** Google's documented stand-in on a call this model did not make itself (#2231). */
+const thoughtSignature = 'skip_thought_signature_validator';
+
 /** A minimal non-streaming Gemini response with the given parts. */
 function response(parts: unknown[], finishReason = 'STOP') {
   return {
@@ -52,7 +55,7 @@ describe('GeminiProvider — request mapping (#1062)', () => {
     });
     const body = sentBody(calls[0].init) as { tools: unknown[] };
     expect(body.tools).toEqual([
-      { functionDeclarations: [{ name: 'roll_dice', description: 'Roll dice', parameters: { type: 'object', properties: { sides: { type: 'number' } } } }] },
+      { functionDeclarations: [{ name: 'roll_dice', description: 'Roll dice', parametersJsonSchema: { type: 'object', properties: { sides: { type: 'number' } } } }] },
     ]);
   });
 
@@ -70,7 +73,7 @@ describe('GeminiProvider — request mapping (#1062)', () => {
     const body = sentBody(calls[0].init) as { contents: unknown[] };
     expect(body.contents).toEqual([
       { role: 'user', parts: [{ text: 'roll' }] },
-      { role: 'model', parts: [{ text: 'rolling' }, { functionCall: { name: 'roll_dice', args: { sides: 20 } } }] },
+      { role: 'model', parts: [{ text: 'rolling' }, { functionCall: { name: 'roll_dice', args: { sides: 20 } }, thoughtSignature }] },
       { role: 'user', parts: [{ functionResponse: { name: 'roll_dice', response: { total: 17 } } }] },
     ]);
   });
@@ -86,7 +89,7 @@ describe('GeminiProvider — request mapping (#1062)', () => {
       ],
     });
     const body = sentBody(calls[0].init) as { contents: Array<{ role: string; parts: unknown[] }> };
-    expect(body.contents[0]).toEqual({ role: 'model', parts: [{ functionCall: { name: 'roll_dice', args: {} } }] });
+    expect(body.contents[0]).toEqual({ role: 'model', parts: [{ functionCall: { name: 'roll_dice', args: {} }, thoughtSignature }] });
     expect(body.contents[1]).toEqual({ role: 'user', parts: [{ functionResponse: { name: 'roll_dice', response: { result: 17 } } }] });
   });
 

@@ -264,20 +264,20 @@ export function EncounterAiDriverPanel({
   const paused = session?.state === 'paused';
   const phase = session?.phase ?? 'active';
   const humanControl = session?.state === 'human_control';
-  const awaiting = session?.state === 'awaiting_players';
+  // #2232 — an AI problem never locks the box: the server accepts a new message, which also clears
+  // the stuck state. Only the help text changes. (With no budget left, a message cannot help.)
+  const awaiting = session?.state === 'awaiting_players' && session.stuck?.reason !== 'budget_exhausted';
   const ended = phase === 'ended';
-  const locked = streaming || paused || humanControl || awaiting || ended;
+  const locked = streaming || paused || humanControl || ended;
   const lockReason = streaming
     ? t('table.composerLockedStreaming')
     : paused
       ? t('table.composerLockedPaused')
       : humanControl
         ? t('table.composerLockedHuman')
-        : awaiting
-          ? t('table.composerLockedAwaiting')
-          : ended
-            ? t('table.composerLockedEnded')
-            : null;
+        : ended
+          ? t('table.composerLockedEnded')
+          : null;
 
   useEffect(() => {
     const next = resolveComposerA11ySnapshot(streaming, lockReason);
@@ -754,7 +754,7 @@ export function EncounterAiDriverPanel({
                       void onSubmit(e as unknown as FormEvent);
                     }
                   }}
-                  help={locked && lockReason ? lockReason : t('table.composerHelp')}
+                  help={locked && lockReason ? lockReason : t(awaiting ? 'table.composerHelpAwaiting' : 'table.composerHelp')}
                   placeholder={locked && lockReason ? lockReason : placeholder}
                   disabled={locked || submitting || playerAttributionPending}
                   rows={2}

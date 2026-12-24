@@ -2081,6 +2081,8 @@ export const aiDriverControlState = sqliteTable('ai_driver_control_state', {
   vote: text('vote'),
   takeoverRequestedBy: text('takeover_requested_by'),
   lastInput: text('last_input'),
+  /** #2232 — JSON journal of the steps the AI already took for `lastInput`. Never sent to clients. */
+  lastTurnActions: text('last_turn_actions'),
   /** The recovery shape last announced to the table — suppresses re-announcing a steady state. */
   announcedRecovery: text('announced_recovery'),
   /**

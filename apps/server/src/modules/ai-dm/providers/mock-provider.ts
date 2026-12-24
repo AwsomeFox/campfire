@@ -24,6 +24,7 @@ import type {
   AiUsage,
 } from './ai-provider';
 import { streamAbortError } from './http';
+import type { AiProviderTurnState } from './turn-state';
 
 /** A single canned reply. Any field omitted gets a deterministic default. */
 export interface MockResponse {
@@ -40,6 +41,8 @@ export interface MockResponse {
    * that broke budget metering — a refusal-only turn whose only output is refusal text.
    */
   refusalChars?: number;
+  /** #2231 — opaque data to expect back with the action results, as a real adapter would. */
+  providerState?: AiProviderTurnState;
   /** How many text chunks `stream()` splits `text` into (default 3). */
   streamChunks?: number;
   /** When false, omit text deltas and only emit the final `done` (simulates done-only narration). */
@@ -182,6 +185,7 @@ export class MockAiProvider implements AiProvider {
       finishReason,
       model: this.model,
       ...(canned.refusalChars !== undefined ? { refusalChars: canned.refusalChars } : {}),
+      ...(canned.providerState ? { providerState: canned.providerState } : {}),
     };
   }
 

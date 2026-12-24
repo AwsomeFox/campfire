@@ -11,7 +11,7 @@
   "apps/web/src/i18n/locales/ar/home.json": 1,
   "apps/web/src/i18n/locales/ar/inventory.json": 58,
   "apps/web/src/i18n/locales/ar/keyboard.json": 24,
-  "apps/web/src/i18n/locales/ar/ladder.json": 51,
+  "apps/web/src/i18n/locales/ar/ladder.json": 50,
   "apps/web/src/i18n/locales/ar/library.json": 2,
   "apps/web/src/i18n/locales/ar/locations.json": 47,
   "apps/web/src/i18n/locales/ar/moderation.json": 96,
@@ -25,5 +25,5 @@
   "apps/web/src/i18n/locales/ar/sessionZero.json": 28,
   "apps/web/src/i18n/locales/ar/sessions.json": 29,
   "apps/web/src/i18n/locales/ar/settings.json": 14,
-  "apps/web/src/i18n/locales/ar/table.json": 126
+  "apps/web/src/i18n/locales/ar/table.json": 125
 }
