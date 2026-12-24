@@ -1126,10 +1126,7 @@ export class CharactersService {
     // Issue #2323: a full sheet sent as a draft is a draft on purpose.
     const draftHeld =
       isDraft &&
-      isCharacterSheetComplete(
-        { className: '', stats: {}, ac: null, eac: null, kac: null, ...input, hpMax },
-        adapter,
-      );
+      isCharacterSheetComplete({ className: '', stats: {}, ac: null, ...input, hpMax }, adapter);
 
     const [row] = await this.db
       .insert(characters)

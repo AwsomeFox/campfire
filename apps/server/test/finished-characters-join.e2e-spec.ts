@@ -66,9 +66,9 @@ describe('finished characters join fights (issue #2323)', () => {
       .get()!;
 
   describe.each([
-    ['REST', rest],
-    ['MCP', mcp],
-  ])('over %s', (_name, send) => {
+    ['REST', rest, () => String(playerId)],
+    ['MCP', mcp, () => 'token:ai'],
+  ])('over %s', (_name, send, actor) => {
     it('makes a draft active with the write that fills in the last missing part', async () => {
       const { id, status } = await send(undefined, { name: 'Aria' });
       expect(status).toBe('draft');
@@ -77,8 +77,7 @@ describe('finished characters join fights (issue #2323)', () => {
       expect(lastAudit(id).detail).toBe('');
       // It starts at full hit points, not at the blank sheet's 0.
       expect(await send(id, { hpMax })).toMatchObject({ status: 'active', hpMax: 12, hpCurrent: 12 });
-      expect(lastAudit(id)).toMatchObject({ action: 'character.update', detail: 'draft finished, now active' });
-      expect(lastAudit(id).actor).toContain(String(playerId));
+      expect(lastAudit(id)).toMatchObject({ actor: actor(), action: 'character.update', detail: 'draft finished, now active' });
 
       const fight = await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Fight' });
       expect(fight.body.combatants.map((c: { characterId: number }) => c.characterId)).toContain(id);

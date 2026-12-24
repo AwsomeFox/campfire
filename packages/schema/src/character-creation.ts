@@ -77,8 +77,8 @@ export interface CharacterChecklistItem {
 }
 
 /** The parts of a sheet that decide whether a character can join a fight. */
-type SheetEssentials = Pick<Character, 'stats' | 'ac' | 'eac' | 'kac' | 'hpMax' | 'className' | 'name'> &
-  Partial<Pick<Character, 'actions'>>;
+type SheetEssentials = Pick<Character, 'stats' | 'ac' | 'hpMax' | 'className' | 'name'> &
+  Partial<Pick<Character, 'eac' | 'kac' | 'actions'>>;
 
 /** Ability keys the sheet expects for a given adapter family. */
 export function abilityKeysForAdapter(adapter: RuleSystemAdapter): readonly string[] {
@@ -99,7 +99,7 @@ export function classRequiredForAdapter(adapter: RuleSystemAdapter): boolean {
 }
 
 function hasDefense(
-  character: Pick<Character, 'ac' | 'eac' | 'kac'>,
+  character: SheetEssentials,
   adapter: RuleSystemAdapter,
 ): boolean {
   if (adapter.id === STARFINDER_ADAPTER_ID) {
@@ -109,7 +109,7 @@ function hasDefense(
 }
 
 function hasAbilityScores(
-  character: Pick<Character, 'stats'>,
+  character: SheetEssentials,
   adapter: RuleSystemAdapter,
 ): boolean {
   const keys = abilityKeysForAdapter(adapter);
@@ -606,7 +606,7 @@ export function findStarterTemplate(
   return starterTemplatesForAdapter(adapter, level).find((t) => t.id === templateId);
 }
 
-/** Build a CharacterCreate-shaped payload from a starter template. The server decides the status. */
+/** Build a CharacterCreate-shaped payload from a starter template. */
 export function characterCreateFromTemplate(
   template: CharacterStarterTemplate,
   opts: { name: string; species?: string; level: number },
@@ -648,7 +648,7 @@ export function characterCreateFromTemplate(
   };
 }
 
-/** Blank-sheet create payload — intentionally incomplete, so the server makes it a draft. */
+/** Blank-sheet create payload — intentionally incomplete. */
 export function blankCharacterCreate(opts: {
   name: string;
   species?: string;

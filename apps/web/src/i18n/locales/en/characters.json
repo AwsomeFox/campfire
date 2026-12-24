@@ -44,7 +44,7 @@
       "saving": "Saving…"
     },
     "create": {
-      "intro": "Pick a {{system}} starter template or start with a blank sheet. A template is ready to play. A blank sheet is a draft and joins new fights once you fill it in.",
+      "intro": "Pick a {{system}} starter template or start with a blank sheet. A character joins new fights once its sheet has what a fight needs. Until then it is a draft.",
       "blankHelp": "This creates a draft without ability scores, armor class or hit points. Fill them in on the sheet and the character becomes active by itself."
     }
   }

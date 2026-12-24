@@ -9,6 +9,7 @@ import {
   blankCharacterCreate,
   characterCreateFromTemplate,
   findStarterTemplate,
+  isCharacterSheetComplete,
   starterTemplatesForAdapter,
   type CharacterCreationPath,
 } from '@campfire/schema';
@@ -131,7 +132,9 @@ export function NewCharacterForm({
               })
             : blankCharacterCreate({ name, species, className, level: levelNum });
 
-      await api.post(`${API}/campaigns/${campaignId}/characters`, payload);
+      // Some rulesets have no template of their own, so the general one leaves gaps (issue #2323).
+      const ready = isCharacterSheetComplete(payload, adapter);
+      await api.post(`${API}/campaigns/${campaignId}/characters`, { ...payload, status: ready ? 'active' : 'draft' });
       setName('');
       setSpecies('');
       setClassName('');
