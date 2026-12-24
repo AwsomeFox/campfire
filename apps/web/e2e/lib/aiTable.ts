@@ -18,6 +18,7 @@ function sessionFor(campaignId: number, states: AiTableState[]) {
     status: 'idle',
     state: 'running',
     phase: 'active',
+    collaborative: false,
     scene: 'The drowned chapel, an hour before dawn',
     lastNarration: null,
     lastTurnAt: null,

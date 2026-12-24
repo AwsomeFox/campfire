@@ -58,6 +58,8 @@ import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { aiDmPauseRequest } from './aiDmPause';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
 import { ToolConfirmationsPanel } from './ToolConfirmationsPanel';
+import { ApprovalSwitch, useApprovalSwitch } from './ApprovalSwitch';
+import { aiRunsGame } from './aiRunsGame';
 import {
   transcriptReducer,
   clearTranscript,
@@ -137,6 +139,7 @@ export default function AiTablePage() {
 
   const sessionQuery = useAiDmSession(campaignId);
   const session = sessionQuery.data;
+  const approval = useApprovalSwitch(campaignId);
   const readinessQuery = useQuery({
     queryKey: campaignId !== undefined ? queryKeys.aiDmReadiness(campaignId) : ['ai-dm', 'readiness', 'disabled'],
     queryFn: () => api.get<AiDmReadiness>(`${API}/campaigns/${campaignId}/ai-dm/readiness`),
@@ -522,7 +525,8 @@ export default function AiTablePage() {
         // stale phase and can type into an ended session, collecting a 409 nothing warned them
         // about.
         invalidateAiDm(queryClient, campaignId);
-        if (event.type === 'state' && event.state !== 'running') setStreaming(false);
+        // `collaborative` is a running seat too: a DM may switch approval on in the middle of a turn.
+        if (event.type === 'state' && event.state !== 'running' && event.state !== 'collaborative') setStreaming(false);
       }
     },
     onReconnect: () => {
@@ -1047,7 +1051,7 @@ export default function AiTablePage() {
   }[statusKey];
 
   const aiHeld = tableHeld && paused;
-  const errorLines = [pauseError, undoError, lifecycleError, takeoverError].filter((line) => line !== null);
+  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approval.problem].filter((line) => line !== null);
   const canChangePhase = canCompose && phase !== 'greeting' && phase !== 'wrap_up';
   // From the server's own lever list. It is a request, for a DM too: a DM then grants it.
   const canRequestTakeover = canCompose && !humanControl && (session?.levers ?? []).includes('request_takeover');
@@ -1374,6 +1378,7 @@ export default function AiTablePage() {
                 </div>
                 <BudgetMeter used={seat?.tokensUsed ?? 0} budget={seat?.tokenBudget ?? 0} />
               </div>
+              {isDm && aiRunsGame(seat) && <ApprovalSwitch approval={approval} />}
               {isDm && (
                 <Field
                   idPrefix={AI_TABLE_PREFIX}
