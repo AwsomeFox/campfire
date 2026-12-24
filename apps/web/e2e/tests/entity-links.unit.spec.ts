@@ -169,6 +169,7 @@ test.describe('source adapters', () => {
     expect(href('inbox_submitted')).toBe('/c/7/inbox');
     expect(href('inbox_submitted', { entityId: 11 })).toBe(expected.inbox);
     expect(href('ai_dm_alert')).toBe('/c/7/table');
+    expect(href('report_escalated', { entityId: 11 })).toBe('/admin/reports');
     expect(href('added_to_campaign')).toBe('/c/7');
     expect(href('character_reassigned', { entityType: 'character', entityId: 11 })).toBe(expected.character);
     expect(href('recap_share_enabled')).toBe('/c/7');

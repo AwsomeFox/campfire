@@ -30,6 +30,7 @@
     "adminAi": "AI console",
     "adminAuth": "Auth",
     "adminStorage": "Storage",
+    "adminReports": "Reports",
     "adminAudit": "Audit log",
     "auditLog": "Audit log",
     "apiTokens": "API tokens",

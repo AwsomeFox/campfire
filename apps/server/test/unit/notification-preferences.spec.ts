@@ -32,6 +32,7 @@ describe('notification category mapping (issue #789)', () => {
       // #599 — the table safety hold. Critical/always-on: a safety stop must not be mutable by
       // a notification preference or deferrable into a digest.
       'safety_hold',
+      'report_escalated',
     ];
     for (const type of types) {
       expect(NOTIFICATION_CATEGORIES).toContain(notificationCategory(type));
@@ -43,6 +44,7 @@ describe('notification category mapping (issue #789)', () => {
     expect(notificationCategory('character_reassigned')).toBe('access');
     expect(notificationCategory('ai_dm_alert')).toBe('security');
     expect(notificationCategory('safety_hold')).toBe('security');
+    expect(notificationCategory('report_escalated')).toBe('security');
     expect(isCriticalNotificationCategory('access')).toBe(true);
     expect(isCriticalNotificationCategory('security')).toBe(true);
     expect(CRITICAL_NOTIFICATION_CATEGORIES).toEqual(['access', 'security']);

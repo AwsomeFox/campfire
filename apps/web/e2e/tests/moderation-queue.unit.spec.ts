@@ -39,6 +39,7 @@ function report(overrides: Partial<ModerationReport> = {}): ModerationReport {
     quarantined: false,
     escalatedAt: null,
     escalationReason: '',
+    adminReviewAvailable: true,
     acknowledgedAt: null,
     resolvedAt: null,
     createdAt: '2026-07-26T00:00:00.000Z',

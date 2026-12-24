@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
@@ -31,6 +33,7 @@ import { DB, type DrizzleDb } from '../../db/db.module';
 import {
   auditLog,
   campaignMembers,
+  campaigns,
   comments,
   moderationEvidence,
   moderationMutes,
@@ -47,6 +50,7 @@ import { assertAnchorVisible } from '../../common/anchor-visibility';
 import { canSee } from '../../common/note-visibility';
 import { auditActor, type RequestUser } from '../../common/user.types';
 import { AuditService, DEFAULT_AUDIT_RETENTION_DAYS, toAuditEntry } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { clampModerationListLimit, decodeModerationCursor } from './moderation-pagination';
 import {
   MODERATION_REDACTED_CONTENT,
@@ -142,6 +146,9 @@ export class ModerationService implements OnApplicationBootstrap {
   constructor(
     @Inject(DB) private readonly db: DrizzleDb,
     private readonly audit: AuditService,
+    @Optional()
+    @Inject(NotificationsService)
+    private readonly notifications?: Pick<NotificationsService, 'notifyReportEscalated'>,
   ) {}
 
   /**
@@ -155,6 +162,55 @@ export class ModerationService implements OnApplicationBootstrap {
       `Moderation evidence retention: ${policy.days <= 0 ? 'keep forever' : `${policy.days} days`} ` +
         `(source: ${policy.source}); auto-redact ${policy.autoRedactEnabled ? 'enabled' : 'disabled'}`,
     );
+    await this.notifyAdminsOfMissedReports();
+  }
+
+  // -------------------------------------------------------------------------
+  // Telling server admins that a report waits
+  // -------------------------------------------------------------------------
+
+  /** Enabled server admins, i.e. everyone who could review an escalated report. */
+  private enabledAdminIds(): number[] {
+    return this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.serverRole, 'admin'), eq(users.disabled, false)))
+      .all()
+      .map((row) => row.id);
+  }
+
+  /** The person a report is about is often a server admin too, and must not be told. */
+  private async notifyAdmins(report: typeof moderationReports.$inferSelect): Promise<void> {
+    const recipients = this.enabledAdminIds().filter((id) => String(id) !== report.subjectUserId);
+    await this.notifications?.notifyReportEscalated(report.campaignId, report.id, recipients);
+  }
+
+  /**
+   * On start, tell admins about waiting reports they have no notification for: those from
+   * before this notification existed, and those that came in before somebody became an admin.
+   * A campaign in the trash counts too. A purged one cannot: it takes its notifications along,
+   * so its reports are only in the admins' list.
+   */
+  private async notifyAdminsOfMissedReports(): Promise<void> {
+    if (!this.notifications) return;
+    const waiting = await this.db
+      .select({ report: moderationReports })
+      .from(moderationReports)
+      .innerJoin(campaigns, eq(campaigns.id, moderationReports.campaignId))
+      .where(eq(moderationReports.status, 'escalated'));
+    if (waiting.length === 0) return;
+    const told = await this.db
+      .select({ userId: notifications.userId, reportId: notifications.entityId })
+      .from(notifications)
+      .where(eq(notifications.type, 'report_escalated'));
+    const toldKeys = new Set(told.map((row) => `${row.reportId}:${row.userId}`));
+    const adminIds = this.enabledAdminIds();
+    for (const { report } of waiting) {
+      const missed = adminIds.filter(
+        (id) => String(id) !== report.subjectUserId && !toldKeys.has(`${report.id}:${id}`),
+      );
+      await this.notifications.notifyReportEscalated(report.campaignId, report.id, missed);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -730,6 +786,7 @@ export class ModerationService implements OnApplicationBootstrap {
       // campaign history, and evidence lives behind its own gate.
       detail: `target=${resolved.targetType}:${resolved.targetId ?? 'none'}, reason=${input.reason}, status=${reportRow.status}`,
     });
+    if (reportRow.status === 'escalated') await this.notifyAdmins(reportRow);
 
     return this.toReportDomain(reportRow, await this.evidenceIntegrityOf(reportRow.evidenceId));
   }
@@ -740,7 +797,7 @@ export class ModerationService implements OnApplicationBootstrap {
    *
    * A non-DM member sees only the reports THEY filed (status tracking for their own
    * complaint) and never anyone else's. A DM sees the campaign queue MINUS escalated
-   * reports, which have left DM jurisdiction.
+   * reports, which have left DM jurisdiction, except those they filed themselves.
    */
   async listReports(
     campaignId: number,
@@ -766,9 +823,10 @@ export class ModerationService implements OnApplicationBootstrap {
     const total = countRows[0]?.value ?? 0;
     const page = buildCursorListPage(fetched, limit, total, (last) => ({ v: 1, m: 'id', i: last.id }));
     const integrity = await this.evidenceIntegrityFor(page.items.map((r) => r.evidenceId));
+    const adminIds = this.enabledAdminIds();
     return {
       ...page,
-      items: page.items.map((row) => this.toReportDomain(row, integrity.get(row.evidenceId) ?? 'tampered')),
+      items: page.items.map((row) => this.toReportDomain(row, integrity.get(row.evidenceId) ?? 'tampered', adminIds)),
     };
   }
 
@@ -783,7 +841,9 @@ export class ModerationService implements OnApplicationBootstrap {
       // Escalated reports have left DM jurisdiction — including from a co-DM who is
       // not personally the subject, because co-DMs at one table are exactly the
       // people least able to review each other impartially. Server-admin only.
-      conds.push(ne(moderationReports.status, 'escalated'));
+      // `escalatedAt` rather than the status, so settling a report does not hand it back.
+      // A DM who filed the report still follows it, like any other reporter.
+      conds.push(or(isNull(moderationReports.escalatedAt), eq(moderationReports.reporterUserId, user.id))!);
       // Belt and braces alongside the per-report conflict check in
       // requireReportForModeration: a DM never even LISTS a report about themselves.
       conds.push(ne(moderationReports.subjectUserId, user.id));
@@ -798,7 +858,8 @@ export class ModerationService implements OnApplicationBootstrap {
   async getReport(campaignId: number, reportId: number, user: RequestUser, role: Role): Promise<ModerationReport> {
     const row = await this.loadReportRow(campaignId, reportId);
     if (role === 'dm') {
-      this.assertDmMayHandle(row, user);
+      const filedIt = row.reporterUserId === user.id && row.subjectUserId !== user.id;
+      if (!filedIt) this.assertDmMayHandle(row, user);
     } else if (row.reporterUserId !== user.id) {
       throw new NotFoundException(`Moderation report ${reportId} not found`);
     }
@@ -1018,8 +1079,18 @@ export class ModerationService implements OnApplicationBootstrap {
     const [updated] = await this.db
       .update(moderationReports)
       .set(patch)
-      .where(eq(moderationReports.id, reportId))
+      .where(
+        and(
+          eq(moderationReports.id, reportId),
+          input.action === 'escalate' ? ne(moderationReports.status, 'escalated') : undefined,
+        ),
+      )
       .returning();
+    if (!updated) {
+      // Already waiting for the admins: nothing changed, so there is nothing to log or announce.
+      const current = await this.loadReportRow(campaignId, reportId);
+      return this.toReportDomain(current, await this.evidenceIntegrityOf(current.evidenceId));
+    }
 
     await this.audit.log({
       actor: auditActor(user),
@@ -1030,6 +1101,7 @@ export class ModerationService implements OnApplicationBootstrap {
       campaignId,
       detail: detail ? `${detail}` : `status=${updated.status}`,
     });
+    if (input.action === 'escalate') await this.notifyAdmins(updated);
 
     return this.toReportDomain(updated, await this.evidenceIntegrityOf(updated.evidenceId));
   }
@@ -1046,11 +1118,14 @@ export class ModerationService implements OnApplicationBootstrap {
    *
    * Listing is itself audited — an admin scrolling the escalation queue leaves a
    * trace, because "not automatic browsing" has to bite somewhere.
+   *
+   * A report about the admin who is asking is left out, count included: the DM of a small
+   * server is often its admin as well.
    */
   async adminListEscalated(user: RequestUser, opts: { limit?: number; cursor?: string } = {}): Promise<ModerationReportPage> {
     const limit = clampModerationListLimit(opts.limit);
     const cursor = decodeModerationCursor(opts.cursor);
-    const base = [eq(moderationReports.status, 'escalated')];
+    const base = [eq(moderationReports.status, 'escalated'), ne(moderationReports.subjectUserId, user.id)];
     const pageConds = cursor ? [...base, lt(moderationReports.id, cursor.i)] : base;
     const [countRows, fetched] = await Promise.all([
       this.db.select({ value: count() }).from(moderationReports).where(and(...base)),
@@ -1064,6 +1139,12 @@ export class ModerationService implements OnApplicationBootstrap {
     const total = countRows[0]?.value ?? 0;
     const page = buildCursorListPage(fetched, limit, total, (last) => ({ v: 1, m: 'id', i: last.id }));
     const integrity = await this.evidenceIntegrityFor(page.items.map((r) => r.evidenceId));
+    const adminIds = this.enabledAdminIds();
+    const names = await this.db
+      .select({ id: campaigns.id, name: campaigns.name })
+      .from(campaigns)
+      .where(inArray(campaigns.id, page.items.map((r) => r.campaignId)));
+    const nameById = new Map(names.map((row) => [row.id, row.name]));
 
     await this.audit.log({
       actor: auditActor(user),
@@ -1075,7 +1156,10 @@ export class ModerationService implements OnApplicationBootstrap {
 
     return {
       ...page,
-      items: page.items.map((row) => this.toReportDomain(row, integrity.get(row.evidenceId) ?? 'tampered')),
+      items: page.items.map((row) => ({
+        ...this.toReportDomain(row, integrity.get(row.evidenceId) ?? 'tampered', adminIds),
+        campaignName: nameById.get(row.campaignId),
+      })),
     };
   }
 
@@ -1101,8 +1185,7 @@ export class ModerationService implements OnApplicationBootstrap {
         'Break-glass access requires a written justification of at least 10 characters; it is recorded in the audit log.',
       );
     }
-    const [report] = await this.db.select().from(moderationReports).where(eq(moderationReports.id, reportId)).limit(1);
-    if (!report) throw new NotFoundException(`Moderation report ${reportId} not found`);
+    const report = await this.loadReportForAdmin(reportId, user);
 
     const actor = auditActor(user);
     const bundle = await this.buildIncidentExport(report, { actor, actorRole: 'admin' });
@@ -1141,25 +1224,33 @@ export class ModerationService implements OnApplicationBootstrap {
   ): Promise<ModerationReport> {
     if (input.action !== 'resolve') throw new BadRequestException('Break-glass supports only the `resolve` action');
     if (!input.resolution) throw new BadRequestException('resolve requires a `resolution`');
-    const [report] = await this.db.select().from(moderationReports).where(eq(moderationReports.id, reportId)).limit(1);
-    if (!report) throw new NotFoundException(`Moderation report ${reportId} not found`);
+    const report = await this.loadReportForAdmin(reportId, user);
 
     const nowTs = nowIso();
-    if (input.resolution === 'rejected' && report.quarantined) {
-      this.setTargetQuarantine(report, false, user);
-    }
-    const [updated] = await this.db
-      .update(moderationReports)
-      .set({
-        status: 'resolved',
-        resolvedAt: nowTs,
-        resolution: input.resolution,
-        resolutionNote: input.note ?? '',
-        quarantined: input.resolution === 'rejected' ? false : report.quarantined,
-        updatedAt: nowTs,
-      })
-      .where(eq(moderationReports.id, reportId))
-      .returning();
+    const updated = this.db.transaction((tx) => {
+      const [row] = tx
+        .update(moderationReports)
+        .set({
+          status: 'resolved',
+          resolvedAt: nowTs,
+          resolution: input.resolution,
+          resolutionNote: input.note ?? '',
+          quarantined: input.resolution === 'rejected' ? false : report.quarantined,
+          updatedAt: nowTs,
+        })
+        .where(and(eq(moderationReports.id, reportId), ne(moderationReports.status, 'resolved')))
+        .returning()
+        .all();
+      // All admins are told at once, so two may have it open. The first outcome stands.
+      if (!row) {
+        throw new ConflictException({
+          code: 'REPORT_ALREADY_SETTLED',
+          message: 'This report has already been settled, so this outcome was not saved.',
+        });
+      }
+      if (input.resolution === 'rejected' && report.quarantined) this.setTargetQuarantine(report, false, user);
+      return row;
+    });
 
     for (const campaignId of [report.campaignId, null]) {
       await this.audit.log({
@@ -1194,7 +1285,7 @@ export class ModerationService implements OnApplicationBootstrap {
     if (report.subjectUserId && report.subjectUserId === user.id) {
       throw new NotFoundException(`Moderation report ${report.id} not found`);
     }
-    if (report.status === 'escalated') {
+    if (report.escalatedAt !== null) {
       throw new ForbiddenException(
         'This report has been escalated for server-admin review and is no longer visible to campaign DMs.',
       );
@@ -1211,9 +1302,20 @@ export class ModerationService implements OnApplicationBootstrap {
     return row;
   }
 
+  /** Same 404 for a missing report and for one about the admin who is asking. */
+  private async loadReportForAdmin(
+    reportId: number,
+    user: RequestUser,
+  ): Promise<typeof moderationReports.$inferSelect> {
+    const [row] = await this.db.select().from(moderationReports).where(eq(moderationReports.id, reportId)).limit(1);
+    if (!row || row.subjectUserId === user.id) throw new NotFoundException(`Moderation report ${reportId} not found`);
+    return row;
+  }
+
   private toReportDomain(
     row: typeof moderationReports.$inferSelect,
     evidenceIntegrity: ModerationReport['evidenceIntegrity'],
+    adminIds: number[] = this.enabledAdminIds(),
   ): ModerationReport {
     return {
       id: row.id,
@@ -1234,6 +1336,7 @@ export class ModerationService implements OnApplicationBootstrap {
       quarantined: row.quarantined,
       escalatedAt: row.escalatedAt,
       escalationReason: row.escalationReason,
+      adminReviewAvailable: adminIds.some((id) => String(id) !== row.subjectUserId),
       acknowledgedAt: row.acknowledgedAt,
       resolvedAt: row.resolvedAt,
       createdAt: row.createdAt,

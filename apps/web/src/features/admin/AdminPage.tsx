@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
  *   /admin/ai      — AiConsoleCard
  *   /admin/auth    — OidcCard, TokensCard
  *   /admin/storage — StorageCard, BackupCard
+ *   /admin/reports — reports a campaign's own DMs can't handle
  *   /admin/audit   — AuditLogCard (full log)
  * See router.tsx for the route registrations and Layout.tsx for the sidebar
  * "Server admin" section that links between them.
@@ -50,6 +51,7 @@ const QUICK_LINKS: Array<{ to: string; icon: string; label: string; hint: string
   { to: '/admin/ai', icon: 'robot-golem', label: 'AI console', hint: 'AI provider configuration & usage' },
   { to: '/admin/auth', icon: 'padlock', label: 'Auth', hint: 'OIDC/SSO & API tokens' },
   { to: '/admin/storage', icon: 'database', label: 'Storage', hint: 'Quotas, cleanup & backup export' },
+  { to: '/admin/reports', icon: 'scales', label: 'Reports', hint: 'Reports a campaign\'s own DMs can\'t handle' },
   { to: '/admin/audit', icon: 'scroll-unfurled', label: 'Audit log', hint: 'Full server-wide admin history' },
 ];
 

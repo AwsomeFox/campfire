@@ -54,7 +54,7 @@ export class AdminModerationController {
       'Server-admin only. Incidents that have left DM jurisdiction — either escalated explicitly, or auto-escalated ' +
       'at creation because the reported member holds the dm role in that campaign. METADATA ONLY: no evidence ' +
       'content is returned, because knowing an escalation exists is operational necessity while reading its words ' +
-      'is not. The listing itself is recorded as `moderation.admin.list`.',
+      'is not. The listing itself is recorded as `moderation.admin.list`. Reports about the requesting admin are left out.',
   })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Max reports per page (default 25, max 100).' })
   @ApiQuery({ name: 'cursor', required: false, type: String, description: "Opaque cursor from a previous page's nextCursor." })
@@ -95,6 +95,7 @@ export class AdminModerationController {
       'the DM-side resolve does, so an escalated false report does not leave content suppressed forever.',
   })
   @ApiResponse({ status: 201, description: 'The resolved report.', type: ModerationReportDto })
+  @ApiResponse({ status: 409, description: 'Already settled (`REPORT_ALREADY_SETTLED`); the first outcome stands.' })
   async resolve(
     @Param('reportId', ParseIntPipe) reportId: number,
     @Body() body: ModerationActionRequestDto,

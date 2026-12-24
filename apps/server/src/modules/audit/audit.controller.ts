@@ -85,6 +85,7 @@ export class AuditController {
       sinceTs,
       untilTs,
       requestId,
+      viewerUserId: user.id,
     };
 
     if (wantsEnvelope({ envelope, cursor })) {

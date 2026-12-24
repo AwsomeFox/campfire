@@ -47,6 +47,7 @@
     "difficulty-unknown": "Difficulty band couldn't be computed for this roster.",
     "missing-statblock": "A creature is missing stat block data.",
     "role-duplication": "Multiple creatures share the same battlefield role.",
+    "REPORT_ALREADY_SETTLED": "This report has already been settled, so your outcome wasn't saved. The list now shows the reports that are still waiting.",
     "action-economy": "Action economy looks tight for this party level.",
     "swinginess": "This fight may swing hard — consider tuning.",
     "band-miss": "Target difficulty band wasn't reached.",
