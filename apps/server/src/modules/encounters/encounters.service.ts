@@ -1663,14 +1663,15 @@ export class EncountersService {
     if (isDmFacing || allEvents.length === 0) {
       return allEvents;
     }
-    // DM-only roll detail carries a creature's armor class (issue #2228).
+    const combatantRows = await this.listCombatantRows(encounterId);
+    const characterIds = new Set(combatantRows.filter((c) => c.kind === 'character').map((c) => c.id));
+    // DM-only roll detail carries a creature's armor class (issue #2228), and its save total
+    // next to the natural roll would tell its save bonus.
     const events = allEvents.map((e) => {
-      if (e.metadata.dmText === undefined && e.metadata.vsValue === undefined) return e;
-      const { dmText: _dmText, vsValue: _vsValue, ...metadata } = e.metadata;
-      return { ...e, metadata };
+      const { dmText: _dmText, vsValue: _vsValue, saveTotal, ...metadata } = e.metadata;
+      return { ...e, metadata: e.targetId !== null && characterIds.has(e.targetId) ? { ...metadata, saveTotal } : metadata };
     });
 
-    const combatantRows = await this.listCombatantRows(encounterId);
     const hiddenNpcRows = await this.db
       .select({ id: npcs.id, name: npcs.name })
       .from(npcs)

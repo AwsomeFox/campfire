@@ -6611,6 +6611,42 @@ function creatureAbilityLabel(key: string): string {
   return aliases[normalized] ?? key.trim().toUpperCase();
 }
 
+/** The d20 systems with three saves print them by name; each one belongs to an ability. */
+const SAVE_NAME_ABILITIES: Record<string, string> = {
+  FORTITUDE: 'CON', FORT: 'CON', FOR: 'CON', REFLEX: 'DEX', REF: 'DEX', WILL: 'WIS', WIL: 'WIS',
+};
+
+/**
+ * What a creature adds when an action makes it roll a save or an ability check. A save bonus
+ * printed in its statblock counts before the bare ability modifier; a check uses only the ability.
+ * An ability the statblock does not state adds 0.
+ */
+export function creatureSaveModifier(
+  adapter: RuleSystemAdapter,
+  creature: CreatureCheckCatalogInput,
+  ability: string,
+  mode: 'save' | 'check',
+): number {
+  const known = new Set((adapter.characterSheet?.abilityFields ?? []).map((field) => field.key.toUpperCase()));
+  const label = creatureAbilityLabel(ability);
+  const wanted = known.has(label) ? label : (SAVE_NAME_ABILITIES[label] ?? label);
+  // Only this system's abilities: an old-school "death 12" is a target number, not a bonus.
+  if (mode === 'save' && known.has(wanted)) {
+    for (const [key, modifier] of Object.entries(creatureSaveModifierMap(creature.data))) {
+      const printed = creatureAbilityLabel(key);
+      if (printed === wanted || SAVE_NAME_ABILITIES[printed] === wanted) return modifier;
+    }
+  }
+  const mapped = adapter.mapStatblock(creature.data);
+  // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
+  const own = known.has(wanted) ? creature.abilityScores : undefined;
+  for (const [key, value] of Object.entries(own ?? mapped.abilityScores ?? {})) {
+    if (typeof value !== 'number' || creatureAbilityLabel(key) !== wanted) continue;
+    return resolveAbilityModifier(adapter, value, own ? creature.abilityRepresentation : mapped.abilityRepresentation);
+  }
+  return 0;
+}
+
 function creatureCheckLabel(key: string): string {
   return key
     .trim()
