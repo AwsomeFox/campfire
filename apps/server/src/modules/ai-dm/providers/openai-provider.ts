@@ -19,7 +19,7 @@ import type {
   AiMessage,
   AiToolSchema,
 } from './ai-provider';
-import { AiProviderError } from './errors';
+import { AiProviderError, isSafetyErrorCode } from './errors';
 import { AiProviderTurnState, toolInputSchema } from './turn-state';
 import {
   type FetchLike,
@@ -32,6 +32,8 @@ import {
   getJson,
   readJsonBody,
   parseSse,
+  replyFailure,
+  notAReply,
 } from './http';
 
 export interface OpenAiProviderOptions {
@@ -173,6 +175,9 @@ export class OpenAiProvider implements AiProvider {
           continue;
         }
         for (const ev of acc.push(event)) yield ev;
+        if ((event.type === 'error' || event.type === 'response.failed') && !acc.withheld) {
+          throw replyFailure(event.response?.error ?? event.error ?? event, this.name);
+        }
         // #598: break on EVERY terminal frame, not just the happy one. A content-filtered or
         // failed response ends on `response.incomplete` / `response.failed`; leaving the loop
         // spinning after one of those made the adapter depend on a trailing `[DONE]` to stop.
@@ -181,6 +186,7 @@ export class OpenAiProvider implements AiProvider {
         // that says the turn was refused, so the retraction would be delayed by that timeout.
         if (event.type === 'response.completed' || event.type === 'response.incomplete' || event.type === 'response.failed') break;
       }
+      if (!acc.answered) throw notAReply(this.name);
       yield { type: 'done', result: acc.finish() };
     } else {
       const acc = new OpenAiStreamAccumulator(req.model || this.opts.model);
@@ -198,7 +204,9 @@ export class OpenAiProvider implements AiProvider {
           continue; // ignore keep-alive / non-JSON frames
         }
         for (const ev of acc.push(chunk)) yield ev;
+        if (chunk.error && !acc.withheld) throw replyFailure(chunk.error, this.name);
       }
+      if (!acc.answered) throw notAReply(this.name);
       yield { type: 'done', result: acc.finish() };
     }
   }
@@ -342,16 +350,18 @@ function toOpenAiTool(t: AiToolSchema): OpenAiTool {
  * as received; when the response is not stored on OpenAI's side they carry their content
  * encrypted, so the same replay works there.
  *
- * Nothing is kept unless the items cover every call, arguments included. A compatible server that streams only
- * fragments then gets the call rebuilt from the neutral fields instead of half a reply.
+ * Nothing is kept unless the items hold every call, arguments included, and no other. A compatible
+ * server that streams only fragments then gets the call rebuilt from the neutral fields instead of
+ * half a reply.
  */
 function sealOutput(
   output: ResponsesOutputItem[],
   toolCalls: AiToolCall[],
   owner: object,
 ): Pick<AiGenerateResult, 'providerState'> {
-  const replayable = new Set(output.flatMap((i) => (i.type === 'function_call' && i.call_id && i.arguments ? [i.call_id] : [])));
-  if (toolCalls.length === 0 || !toolCalls.every((tc) => replayable.has(tc.id))) return {};
+  const calls = output.filter((i) => i.type === 'function_call');
+  const replayable = new Set(calls.flatMap((i) => (i.call_id && i.arguments ? [i.call_id] : [])));
+  if (toolCalls.length === 0 || calls.length !== toolCalls.length || !toolCalls.every((tc) => replayable.has(tc.id))) return {};
   return { providerState: new AiProviderTurnState(owner, output) };
 }
 
@@ -432,7 +442,8 @@ function resolveResponsesFinish(
 ): AiFinishReason {
   if (refused) return 'refusal';
   const mapped = mapResponsesStatus(json.status, json.incomplete_details?.reason);
-  if (mapped === 'content_filter') return 'content_filter';
+  // `length` survives a tool call, as on the other protocols: that call may be cut short (#2231).
+  if (mapped === 'content_filter' || mapped === 'length') return mapped;
   return toolCallCount > 0 ? 'tool_calls' : mapped;
 }
 
@@ -506,12 +517,20 @@ class OpenAiStreamAccumulator {
   private usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   private finishReason: AiFinishReason = 'stop';
   private model: string;
+  /** Something arrived that belongs to a reply (#2231). */
+  answered = false;
 
   constructor(requestedModel: string) {
     this.model = requestedModel;
   }
 
+  /** The reply was already refused or filtered; a later fault does not change that (#598). */
+  get withheld(): boolean {
+    return this.refused || this.finishReason === 'content_filter';
+  }
+
   *push(chunk: OpenAiChunk): Generator<AiStreamEvent> {
+    if (chunk.choices?.length || chunk.usage) this.answered = true;
     if (chunk.model) this.model = chunk.model;
     if (chunk.usage) {
       this.usage = {
@@ -526,6 +545,7 @@ class OpenAiStreamAccumulator {
     if (choice.finish_reason) this.finishReason = mapFinishReason(choice.finish_reason);
     const delta = choice.delta;
     if (!delta) return;
+    if (delta.reasoning_content || delta.reasoning) yield { type: 'thinking' };
     // #598 — a streamed refusal. Sticky, and NOT emitted as a text delta: the whole point of
     // the withhold is that refusal prose never reaches the table, so forwarding it here would
     // put it on the wire ahead of the terminal frame that says it was refused.
@@ -598,12 +618,21 @@ class ResponsesStreamAccumulator {
   private refused = false;
   /** #598 — total refusal characters seen. A COUNT; the text itself is never retained. */
   private refusalChars = 0;
+  /** Which kind of event named the calls. Set once: see {@link mergeCall}. */
+  private callsFrom?: 'added' | 'done' | 'final';
+  /** Something arrived that belongs to a reply, beyond "request received" (#2231). */
+  answered = false;
 
   constructor(
     requestedModel: string,
     private readonly owner: object,
   ) {
     this.model = requestedModel;
+  }
+
+  /** The reply was already refused or filtered; a later fault does not change that (#598). */
+  get withheld(): boolean {
+    return this.refused || this.incompleteReason === 'content_filter';
   }
 
   /**
@@ -625,10 +654,22 @@ class ResponsesStreamAccumulator {
     );
   }
 
-  /** Record what a whole `function_call` item says; its arguments, when complete, win. */
-  private mergeCall(item: ResponsesOutputItem, outputIndex?: number) {
+  /**
+   * Record what a whole `function_call` item says; its arguments, when complete, win.
+   *
+   * The same call is reported up to three times: when it is added, when it is done, and in the
+   * final frame. Only the first of those that names any call may add calls; the later ones fill in
+   * calls they match by id. vLLM up to 0.31 makes up new ids for the final frame, and taking those
+   * for new calls ran every action twice (#2231). Positions cannot settle it: the final frame may
+   * leave out a blank message.
+   */
+  private mergeCall(from: 'added' | 'done' | 'final', item: ResponsesOutputItem, outputIndex?: number) {
+    this.callsFrom ??= from;
     let call = this.findCall({ itemId: item.id, callId: item.call_id, outputIndex });
-    if (!call) this.calls.push((call = { name: '', args: '' }));
+    if (!call) {
+      if (this.callsFrom !== from) return undefined;
+      this.calls.push((call = { name: '', args: '' }));
+    }
     call.itemId ??= item.id;
     call.callId ??= item.call_id;
     call.outputIndex ??= outputIndex;
@@ -638,11 +679,15 @@ class ResponsesStreamAccumulator {
   }
 
   *push(event: ResponsesStreamEvent): Generator<AiStreamEvent> {
+    if (/^response\.(?!created$|queued$|in_progress$)/.test(event.type)) this.answered = true;
+    if (/^response\.reasoning.*\.delta$/.test(event.type)) yield { type: 'thinking' };
     switch (event.type) {
       case 'response.output_item.added': {
         if (event.item?.type === 'function_call') {
-          const call = this.mergeCall(event.item, event.output_index);
-          yield { type: 'tool_call', index: this.calls.indexOf(call), id: call.callId ?? call.itemId, name: call.name };
+          const call = this.mergeCall('added', event.item, event.output_index);
+          if (call) yield { type: 'tool_call', index: this.calls.indexOf(call), id: call.callId ?? call.itemId, name: call.name };
+        } else if (event.item?.type === 'reasoning') {
+          yield { type: 'thinking' };
         } else if (event.item?.type === 'refusal') {
           this.refused = true;
           this.refusalChars += (event.item.refusal ?? '').length;
@@ -683,7 +728,7 @@ class ResponsesStreamAccumulator {
       }
       case 'response.output_item.done': {
         if (!event.item) break;
-        if (event.item.type === 'function_call') this.mergeCall(event.item, event.output_index);
+        if (event.item.type === 'function_call') this.mergeCall('done', event.item, event.output_index);
         this.output.push({ index: event.output_index ?? this.output.length, item: event.item });
         break;
       }
@@ -723,9 +768,9 @@ class ResponsesStreamAccumulator {
         }
         if (resp?.model) this.model = resp.model;
         this.finalOutput = resp?.output ?? [];
-        for (const item of this.finalOutput) if (item.type === 'function_call') this.mergeCall(item);
+        for (const item of this.finalOutput) if (item.type === 'function_call') this.mergeCall('final', item);
         this.status = resp?.status;
-        this.incompleteReason = resp?.incomplete_details?.reason ?? null;
+        this.incompleteReason = resp?.incomplete_details?.reason ?? (isSafetyErrorCode(resp?.error) ? 'content_filter' : null);
         break;
       }
     }
@@ -795,6 +840,8 @@ interface OpenAiCompletion {
 }
 interface OpenAiChunk {
   model?: string;
+  /** A failure after the stream began; OpenRouter, vLLM and others report it this way (#2231). */
+  error?: unknown;
   usage?: OpenAiUsage;
   choices?: {
     finish_reason?: string | null;
@@ -802,6 +849,9 @@ interface OpenAiChunk {
       content?: string | null;
       /** #598 — streamed counterpart of `message.refusal`, with the same `stop` trap. */
       refusal?: string | null;
+      /** Thinking, under the two names compatible servers use. Only its presence is read. */
+      reasoning_content?: string | null;
+      reasoning?: string | null;
       tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
     };
   }[];
@@ -853,6 +903,8 @@ interface ResponsesApiResponse {
    * this protocol was indistinguishable from one that merely ran out of output tokens.
    */
   incomplete_details?: { reason?: string | null };
+  /** Why a `failed` response failed. */
+  error?: unknown;
   output?: ResponsesOutputItem[];
   usage?: {
     input_tokens?: number;
@@ -873,4 +925,6 @@ interface ResponsesStreamEvent {
   call_id?: string;
   item_id?: string;
   response?: ResponsesApiResponse;
+  /** On an `error` event, from servers that nest the failure instead of putting it on the event. */
+  error?: unknown;
 }

@@ -162,10 +162,12 @@ export interface AiGenerateResult {
  * A streaming event. `text` deltas flow token-by-token to the driver runtime;
  * `tool_call` deltas accumulate an argument string per call index; `done` carries the
  * fully-aggregated `AiGenerateResult` so a consumer can ignore deltas and just await
- * the terminal event if it wants the non-streaming shape.
+ * the terminal event if it wants the non-streaming shape. `thinking` says only that the model is
+ * at work before it answers; what it thinks is never passed on.
  */
 export type AiStreamEvent =
   | { type: 'text'; delta: string }
+  | { type: 'thinking' }
   | { type: 'tool_call'; index: number; id?: string; name?: string; argumentsDelta?: string }
   | { type: 'usage'; usage: AiUsage }
   | { type: 'done'; result: AiGenerateResult };

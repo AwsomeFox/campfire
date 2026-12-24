@@ -89,12 +89,11 @@ async function runActionCheck(
   }
 
   const call = reply.toolCalls[0];
-  if (!call) {
-    // Stopped before it could act (out of room, or withheld): that says nothing either way.
+  if (call?.name !== TOOL.name || call.arguments.code !== CODE) {
+    // Stopped before it had finished asking (out of room, or withheld): says nothing either way.
     const inconclusive = ['length', 'refusal', 'content_filter'].includes(reply.finishReason);
     return { actions: inconclusive ? 'not_tested' : 'failed', error: null };
   }
-  if (call.name !== TOOL.name || call.arguments.code !== CODE) return { actions: 'failed', error: null };
 
   messages.push(
     { role: 'assistant', content: reply.text || undefined, toolCalls: reply.toolCalls, providerState: reply.providerState },

@@ -36,6 +36,8 @@ import {
   postJson,
   postAndReadJson,
   parseSse,
+  replyFailure,
+  notAReply,
 } from './http';
 
 export interface AnthropicProviderOptions {
@@ -141,8 +143,11 @@ export class AnthropicProvider implements AiProvider {
         continue;
       }
       for (const ev of acc.push(event, payload)) yield ev;
-      if ((event ?? payload.type) === 'message_stop') break;
+      const type = event ?? payload.type;
+      if (type === 'error' && !acc.withheld) throw replyFailure(payload.error, this.name);
+      if (type === 'message_stop') break;
     }
+    if (!acc.answered) throw notAReply(this.name);
     yield { type: 'done', result: acc.finish() };
   }
 }
@@ -275,6 +280,8 @@ class AnthropicStreamAccumulator {
   private usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   private finishReason: AiFinishReason = 'stop';
   private model: string;
+  /** Something arrived that belongs to a reply, beyond "request received" (#2231). */
+  answered = false;
 
   constructor(
     requestedModel: string,
@@ -283,8 +290,14 @@ class AnthropicStreamAccumulator {
     this.model = requestedModel;
   }
 
+  /** The model already declined; a later fault does not change that (#598). */
+  get withheld(): boolean {
+    return this.finishReason === 'refusal';
+  }
+
   *push(event: string | null, payload: AnthropicStreamEvent): Generator<AiStreamEvent> {
     const type = event ?? payload.type;
+    if (/^(content_block_|message_(?!start$))/.test(type)) this.answered = true;
     switch (type) {
       case 'message_start': {
         if (payload.message?.model) this.model = payload.message.model;
@@ -298,6 +311,7 @@ class AnthropicStreamAccumulator {
         if (!block) break;
         this.blocks.set(idx, { block: { ...block }, json: '' });
         if (block.type === 'tool_use') yield { type: 'tool_call', index: idx, id: block.id, name: block.name };
+        else if (block.type === 'thinking' || block.type === 'redacted_thinking') yield { type: 'thinking' };
         break;
       }
       case 'content_block_delta': {
@@ -315,6 +329,7 @@ class AnthropicStreamAccumulator {
           yield { type: 'tool_call', index: idx, argumentsDelta: delta.partial_json };
         } else if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') {
           entry.block.thinking = (entry.block.thinking ?? '') + delta.thinking;
+          yield { type: 'thinking' };
         } else if (delta?.type === 'signature_delta' && typeof delta.signature === 'string') {
           entry.block.signature = delta.signature;
         }
@@ -405,5 +420,7 @@ interface AnthropicStreamEvent {
   message?: { model?: string; usage?: AnthropicUsage };
   content_block?: AnthropicContentBlock;
   delta?: { type?: string; text?: string; thinking?: string; signature?: string; partial_json?: string; stop_reason?: string | null };
+  /** On an `error` event: a failure after the stream began (#2231). */
+  error?: unknown;
   usage?: AnthropicUsage;
 }

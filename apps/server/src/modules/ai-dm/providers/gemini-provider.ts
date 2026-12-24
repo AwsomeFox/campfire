@@ -33,6 +33,8 @@ import {
   postJson,
   postAndReadJson,
   parseSse,
+  replyFailure,
+  notAReply,
 } from './http';
 
 export interface GeminiProviderOptions {
@@ -87,6 +89,8 @@ interface GeminiResponse {
   promptFeedback?: {
     blockReason?: string;
   };
+  /** A failure after the stream began (#2231). */
+  error?: unknown;
 }
 
 export class GeminiProvider implements AiProvider {
@@ -190,6 +194,7 @@ export class GeminiProvider implements AiProvider {
     // one — see `isPromptBlocked`. Sticky and terminal: once the policy layer has refused the
     // request there is no later frame that can make the turn deliverable again.
     let promptBlocked = false;
+    let answered = false;
 
     // Idle/read timeout stays armed until the body completes or aborts (#1063).
     for await (const event of parseSse(res.body, {
@@ -212,6 +217,8 @@ export class GeminiProvider implements AiProvider {
       // BEFORE the parts loop, not after it, or a chunk carrying both would broadcast its text
       // before the block was known.
       if (isPromptBlocked(chunk)) promptBlocked = true;
+      if (candidate || promptBlocked) answered = true;
+      if (chunk.error && !promptBlocked && finishReason !== 'content_filter') throw replyFailure(chunk.error, this.name);
       if (candidate?.content?.parts) {
         for (const part of candidate.content.parts) {
           received.push(part);
@@ -254,6 +261,7 @@ export class GeminiProvider implements AiProvider {
         usage = mapUsage(chunk.usageMetadata);
       }
     }
+    if (!answered) throw notAReply(this.name);
 
     yield {
       type: 'done',

@@ -1,5 +1,6 @@
 import { checkProviderActions } from '../../src/modules/ai-provider-config/provider-action-check';
 import { AiProviderError, type AiGenerateOptions, type AiGenerateRequest, type AiProvider, type AiStreamEvent } from '../../src/modules/ai-dm/providers';
+import { OpenAiProvider } from '../../src/modules/ai-dm/providers/openai-provider';
 
 /** #2231 — the outcomes that need control over timing or the finish reason. The rest is covered over HTTP. */
 
@@ -30,6 +31,27 @@ describe('checkProviderActions (#2231)', () => {
   it('does not call a slow provider broken: it answered, but the test could not finish', async () => {
     const p = provider((_req, _n, opts) => stall(opts?.signal, { type: 'text', delta: 'Hmm' }));
     await expect(checkProviderActions(p, 'm', 20)).resolves.toEqual({ actions: 'not_tested', error: null });
+  });
+
+  it('counts a model that is still thinking as answering', async () => {
+    const p = provider((_req, _n, opts) => stall(opts?.signal, { type: 'thinking' }));
+    await expect(checkProviderActions(p, 'm', 20)).resolves.toEqual({ actions: 'not_tested', error: null });
+  });
+
+  it('does so over the real adapter, for a server that only streams thoughts', async () => {
+    const thought = new TextEncoder().encode('data: {"type":"response.reasoning_text.delta","delta":"Hmm"}\n\n');
+    const body = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(thought) });
+    const fetchImpl = async () => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => '', body });
+    const p = new OpenAiProvider({ apiKey: 'k', model: 'm', fetchImpl });
+    await expect(checkProviderActions(p, 'm', 50)).resolves.toEqual({ actions: 'not_tested', error: null });
+  });
+
+  it('draws no conclusion when the action was cut off before its details were complete', async () => {
+    const p = provider(async function* () {
+      const toolCalls = [{ id: 'c', name: 'connection_check', arguments: {} }];
+      yield { type: 'done', result: { text: '', toolCalls, usage, finishReason: 'length', model: 'm' } };
+    });
+    await expect(checkProviderActions(p, 'm')).resolves.toEqual({ actions: 'not_tested', error: null });
   });
 
   it('draws no conclusion when the model ran out of room before acting', async () => {

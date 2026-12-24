@@ -68,7 +68,7 @@ describe('OpenAI Responses — action loop (#2231)', () => {
     type: 'function_call', id: `fc_${n}`, call_id: `call_${n}`, name, arguments: args, status: 'completed',
   });
   const output = [reasoning, message, call(1, 'roll_dice', '{"sides":20}'), call(2, 'update_hp', '{"delta":-5}')];
-  const final = streamResponse([
+  const final = () => streamResponse([
     data({ type: 'response.output_text.delta', item_id: 'msg_2', output_index: 0, delta: 'You hit.' }),
     data({ type: 'response.completed', response: { status: 'completed' } }),
   ]);
@@ -165,7 +165,7 @@ describe('Gemini — action loop (#2231)', () => {
     { functionCall: { id: 'g2', name: 'update_hp', args: { delta: -5 } } },
     { text: '', thoughtSignature: 'TAIL' },
   ];
-  const final = streamResponse([frame([{ text: 'You hit.' }], 'STOP')]);
+  const final = () => streamResponse([frame([{ text: 'You hit.' }], 'STOP')]);
   const results = {
     role: 'user',
     parts: [

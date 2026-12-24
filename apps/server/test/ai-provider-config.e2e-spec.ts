@@ -358,6 +358,41 @@ describe('ai-provider-config visible draft connection tests (issue #852, e2e)', 
     }
   });
 
+  const sse = (...events: unknown[]) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('');
+
+  it.each([
+    ['a web page', '<!doctype html><html><body>internal-detail</body></html>', 'no usable reply'],
+    ['nothing at all', '', 'no usable reply'],
+    [
+      'a failure inside the reply',
+      sse({ type: 'response.created', response: {} }, { type: 'response.failed', response: { status: 'failed', error: { code: 'insufficient_quota', message: 'internal-detail' } } }),
+      'no remaining credits',
+    ],
+    ['an error event', sse({ type: 'error', code: 'rate_limit_exceeded', message: 'internal-detail' }), 'rate-limiting'],
+  ])('is not connected when a 200 holds %s (#2231)', async (_name, body, reason) => {
+    fake.failNext(200, body);
+    const res = await request(server)
+      .post('/api/v1/settings/ai-provider/test')
+      .set(dm)
+      .send({ providerType: 'openai', model: 'm', baseUrl: fake.baseUrl, apiKey: 'sk-candidate-key' });
+    expect(res.body).toMatchObject({ ok: false, actions: 'not_tested', error: expect.stringContaining(reason) });
+    expect(JSON.stringify(res.body)).not.toContain('internal-detail');
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it('draws no conclusion about an action the reply limit cut off (#2231)', async () => {
+    fake.failNext(200, sse(
+      { type: 'response.output_item.added', output_index: 0, item: { type: 'function_call', id: 'fc_1', call_id: 'c_1', name: 'connection_check', arguments: '' } },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc_1', output_index: 0, delta: '{"co' },
+      { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } },
+    ));
+    const res = await request(server)
+      .post('/api/v1/settings/ai-provider/test')
+      .set(dm)
+      .send({ providerType: 'openai', model: 'm', baseUrl: fake.baseUrl, apiKey: 'sk-candidate-key' });
+    expect(res.body).toMatchObject({ ok: true, actions: 'not_tested', error: null });
+  });
+
   it('rejects unknown fields and unsafe/incomplete candidates through the strict DTO', async () => {
     const unknown = await request(server)
       .post('/api/v1/settings/ai-provider/test')

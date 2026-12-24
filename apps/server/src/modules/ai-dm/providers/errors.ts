@@ -51,6 +51,8 @@ export interface AiProviderErrorOptions {
   rawBody?: string;
   /** A small, closed, SAFE reason bucket (issue #2215) — see {@link AiFailureReason}. */
   reason?: AiFailureReason;
+  /** The provider had answered 200 and reported the failure inside its reply (#2231). */
+  duringReply?: boolean;
 }
 
 export class AiProviderError extends Error {
@@ -61,6 +63,7 @@ export class AiProviderError extends Error {
   readonly retryAfterMs?: number;
   readonly rawBody?: string;
   readonly reason?: AiFailureReason;
+  readonly duringReply?: boolean;
 
   constructor(kind: AiErrorKind, message: string, opts: AiProviderErrorOptions = {}) {
     super(message, opts.cause !== undefined ? { cause: opts.cause } : undefined);
@@ -72,6 +75,7 @@ export class AiProviderError extends Error {
     this.retryAfterMs = opts.retryAfterMs;
     this.rawBody = opts.rawBody;
     this.reason = opts.reason;
+    this.duringReply = opts.duringReply;
   }
 }
 
@@ -187,6 +191,58 @@ export function describeProviderFailure(status: number, bodyText: string): { rea
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+/**
+ * The HTTP status each vendor pairs with these error names. A failure inside a stream has the
+ * name but not the status, which is what the classification above goes by (#2231).
+ */
+const STATUS_BY_ERROR_NAME: Record<string, number> = {
+  invalid_request_error: 400,
+  invalid_prompt: 400,
+  context_length_exceeded: 400,
+  authentication_error: 401,
+  invalid_api_key: 401,
+  permission_error: 403,
+  not_found_error: 404,
+  model_not_found: 404,
+  rate_limit_error: 429,
+  rate_limit_exceeded: 429,
+  api_error: 500,
+  server_error: 500,
+  overloaded_error: 503,
+  timeout_error: 504,
+};
+
+/** Did the provider stop for policy reasons? Such a reply is withheld, never asked for again. */
+export function isSafetyErrorCode(error: unknown): boolean {
+  return isRecord(error) && typeof error.code === 'string' && /content_filter|_policy/.test(error.code);
+}
+
+/**
+ * Classify an error object a provider put inside a reply it had already answered 200 (#2231), into
+ * the same kinds, reasons and fixed sentences as an HTTP failure. The provider's text is only read.
+ */
+export function describeReplyFailure(error: unknown): { kind: AiErrorKind; message: string; status?: number; reason?: AiFailureReason; retryable?: boolean } {
+  const fields = isRecord(error) ? error : {};
+  const names = [fields.code, fields.type].filter((n): n is string => typeof n === 'string');
+  const known =
+    typeof fields.code === 'number' && fields.code >= 400 && fields.code < 600
+      ? fields.code
+      : names.map((n) => STATUS_BY_ERROR_NAME[n]).find((s) => s !== undefined);
+  const body = JSON.stringify({ error: fields });
+  const failure = describeProviderFailure(known ?? 0, body);
+  // The recognised reasons without a status of their own are all about credit and limits.
+  const status = known ?? (failure ? 429 : undefined);
+  const kind = isSafetyErrorCode(error) ? 'content_filter' : status ? classifyHttpStatus(status, body) : 'unknown';
+  const detail = failure ? ` — ${failure.sentence}` : status ? `: ${getHttpStatusText(status)}` : '';
+  return {
+    kind,
+    message: `AI provider reported an error in its reply${detail}`,
+    status,
+    reason: failure?.reason,
+    ...(failure ? { retryable: failure.retryable } : {}),
+  };
 }
 
 /** OpenAI's `error.code`/`error.type` shape, plus Anthropic's `error.type`/`error.details`. */
