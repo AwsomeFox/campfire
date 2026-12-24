@@ -59,8 +59,9 @@ import { isValidUploadLicense, type RuleEntryType } from '@campfire/schema';
 export const OPEN5E_DEFAULT_BASE_URL = 'https://api.open5e.com/v2';
 /** Importer schema revision. Reinstalling an older pack deterministically refreshes its rows. */
 // What matters is only that it DIFFERS from any previously shipped revision. Last bumped for
-// #2230: entries now carry the licences and credit of the book they came from.
-export const OPEN5E_PACK_VERSION = 'open5e-v2-document-licences-3';
+// #2230 (entries carry the licences and credit of the book they came from) and #2229 (the
+// recharge limit of SRD 5.2 actions).
+export const OPEN5E_PACK_VERSION = 'open5e-v2-licences-recharge-4';
 export const MAX_ENTRIES_PER_SECTION = 2000;
 // Live sections are large: creatures ~3.5k, magicitems ~2.3k, spells ~2k entries
 // (verified against api.open5e.com 2026-07). Open5e's DRF pagination honours large
@@ -389,7 +390,8 @@ function usageFrom(action: Record<string, unknown>): Record<string, unknown> | n
   const raw = asRecord(action.usage_limits ?? action.usage);
   const type = asString(raw?.type).toUpperCase();
   const param = numberOrNull(raw?.param ?? raw?.uses);
-  if (type === 'RECHARGE_ON_ROLL' && param !== null) {
+  // SRD 5.2 rows such as the Medusa's gaze say plain `RECHARGE` for the same thing (issue #2229).
+  if ((type === 'RECHARGE_ON_ROLL' || type === 'RECHARGE') && param !== null) {
     return { ...raw, type: 'recharge', min: param, max: 6, label: `Recharge ${param}\u20136` };
   }
   if (type === 'PER_DAY' && param !== null) {

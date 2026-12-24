@@ -152,7 +152,8 @@ describe('ai-dm driver — confirm-policy + adversarial regressions (#474, e2e)'
     });
     const res = await h.sendMessage(campaignId, { input: 'delete everything' });
     expect(res.status).toBe(201);
-    expect(res.body.stopReason).toBe('tool_error');
+    // The pause is what ended the turn, not the failed calls.
+    expect(res.body.stopReason).toBe('frozen');
 
     const session = await h.getDriverSession(campaignId);
     expect(session.body.status).toBe('paused');

@@ -6,6 +6,7 @@ import { DB } from '../src/db/db.module';
 import { aiProviderConfigs } from '../src/db/schema';
 import { createAiEvalHarness, dm, player, viewer, type AiEvalHarness } from './ai-eval-harness';
 import { mcpToolsToAiSchemas } from '../src/modules/ai-dm/providers/tool-registry';
+import { AiProviderTurnState } from '../src/modules/ai-dm/providers/turn-state';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import {
   AiDriverService,
@@ -293,6 +294,25 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
     expect(res.body.tokensUsed).toBe(300);
     expect(res.body.budgetRemaining).toBe(100_000 - 300);
     expect(res.body.seat.tokensUsed).toBe(300);
+  });
+
+  it('#2231 driver: hands the provider its private data back with the results, and shows it nowhere', async () => {
+    const campaignId = await h.createCampaign('Driver Provider State');
+    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    const owner = {};
+    const providerState = new AiProviderTurnState(owner, { reasoning: 'PRIVATE-REASONING' });
+    h.script(
+      { text: 'Rolling…', toolCalls: [{ id: 'call_roll', name: 'roll_dice', arguments: { campaignId, expr: '1d20' } }], providerState },
+      { text: 'You make it.' },
+    );
+
+    const res = await h.sendMessage(campaignId, { input: 'I jump.' });
+    expect(res.body.stopReason).toBe('complete');
+    const sentBack = h.mock.received.at(-1)!.messages.find((m) => m.role === 'assistant' && m.toolCalls?.length);
+    expect(AiProviderTurnState.open(sentBack?.providerState, owner)).toEqual({ reasoning: 'PRIVATE-REASONING' });
+
+    const seen = [res, await h.getDriverSession(campaignId), await h.getAudit(campaignId)].map((r) => r.text).join('\n');
+    expect(seen).not.toMatch(/PRIVATE-REASONING|providerState/);
   });
 
   it('#1021 driver: executes loot/treasury tools end-to-end and persists aftermath state', async () => {
@@ -681,10 +701,12 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
     await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
 
     // Park the seat with stuck + an open vote so teardown has more than actingDm to clear.
-    h.script({
+    // Three failed steps in a row park the seat (#2232).
+    const failing = {
       text: 'I reach for the dice…',
       toolCalls: [{ id: 'boom', name: 'no_such_tool', arguments: {} }],
-    });
+    };
+    h.script(failing, failing, failing);
     const stuckTurn = await h.sendMessage(campaignId, { input: 'I pick the lock.' });
     expect(stuckTurn.status).toBe(201);
     expect((await h.getDriverSession(campaignId)).body.state).toBe('awaiting_players');

@@ -67,6 +67,7 @@ const LABEL_OVERRIDES: Record<string, string> = {
   kac: 'KAC',
   hp: 'HP',
   hpPerLevel: 'HP per Level',
+  resistances_and_immunities: 'Resistances and Immunities',
   dexCap: 'Dex Cap',
   itemCategory: 'Category',
   itemSubcategory: 'Subcategory',
@@ -177,12 +178,12 @@ const SIGNED_MAP_KEYS = new Set(['saves', 'skills']);
 function humanizeKey(key: string): string {
   const override = LABEL_OVERRIDES[key];
   if (override) return override;
-  const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  const spaced = key.replace(/_+([a-z])/g, (_, c: string) => ` ${c.toUpperCase()}`).replace(/([a-z0-9])([A-Z])/g, '$1 $2');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 /** Catalog term for a fact key, falling back to the humanized English for unknown keys. */
-function factLabel(key: string, translate: FactTranslate): string {
+export function factLabel(key: string, translate: FactTranslate): string {
   return translate(`compendium.facts.${key}`, humanizeKey(key));
 }
 

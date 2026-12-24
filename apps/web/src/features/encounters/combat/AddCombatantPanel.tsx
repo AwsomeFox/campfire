@@ -2,7 +2,7 @@ import type * as React from 'react';
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CampaignLibraryMonster, Character, CombatantKind, CombatantStatblock as CombatantStatblockData, CustomMechanicsProfile, Npc, RuleEntry, RulePack } from '@campfire/schema';
-import { COMBATANT_STATBLOCK_HELP, defaultCombatantStatblock } from '@campfire/schema';
+import { COMBATANT_STATBLOCK_HELP, defaultCombatantStatblock, rulePackFitsCampaign } from '@campfire/schema';
 import { api, API, translateApiError } from '../../../lib/api';
 import { useAnnounce } from '../../../components/Announcer';
 import { Btn, Card, Skeleton, TextInput } from '../../../components/ui';
@@ -193,7 +193,7 @@ export function AddCombatantPanel({
         const compatiblePackSlugs = [...new Set([
           rulePack,
           ...enabledPackSlugs.filter((slug) =>
-            installedPacks.some((pack) => pack.slug === slug && pack.extendsPackSlug === rulePack),
+            installedPacks.some((pack) => pack.slug === slug && rulePackFitsCampaign(pack, { ruleSystem: rulePack, enabledPackSlugs })),
           ),
         ].filter(Boolean))];
         if (compatiblePackSlugs.length > 0) {

@@ -12,7 +12,7 @@
 
 import { Logger } from '@nestjs/common';
 import { getRequestId } from '../../../common/request-context';
-import { AiProviderError, classifyHttpStatus, describeProviderFailure, getHttpStatusText, parseRetryAfterMs } from './errors';
+import { AiProviderError, classifyHttpStatus, describeProviderFailure, describeReplyFailure, getHttpStatusText, parseRetryAfterMs } from './errors';
 
 const httpLogger = new Logger('AiHttpProvider');
 
@@ -368,6 +368,24 @@ export async function readJsonBody<T>(res: FetchResponse, provider: string, sign
       cause,
     });
   }
+}
+
+/** The typed error for a failure a provider reported inside its stream (#2231). Raw text: log only. */
+export function replyFailure(error: unknown, provider: string): AiProviderError {
+  const { kind, message, ...opts } = describeReplyFailure(error);
+  const rawBody = truncate(JSON.stringify(error) ?? '', MAX_RAW_BODY_CHARS);
+  httpLogger.warn(
+    `requestId=${getRequestId() ?? 'none'} AI provider (${provider}) reported an error in its reply (${kind}${opts.reason ? `, reason=${opts.reason}` : ''}). Raw error: ${rawBody}`,
+  );
+  return new AiProviderError(kind, message, { provider, rawBody, ...opts });
+}
+
+/**
+ * The stream ended without one event the adapter knows: a web page, an empty 200, some other API.
+ * The streaming twin of {@link readJsonBody}'s non-JSON case, and as pointless to retry (#2231).
+ */
+export function notAReply(provider: string): AiProviderError {
+  return new AiProviderError('invalid_response', `${provider}: the server answered, but with no usable reply`, { provider });
 }
 
 async function safeText(res: FetchResponse): Promise<string> {
