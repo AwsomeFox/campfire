@@ -36,6 +36,7 @@ import { NotFoundState } from '../../components/NotFoundState';
 import { NotesRail } from '../../components/NotesRail';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
 import { EncounterBacklinksCard } from '../../components/EncounterBacklinksCard';
+import { SessionBacklinksCard } from '../../components/SessionBacklinksCard';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { VisibleToPlayersBar } from '../../components/VisibleToPlayersBar';
@@ -1031,6 +1032,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
           )}
 
           <EncounterBacklinksCard campaignId={campaignId} encounters={quest.linkedEncounters ?? []} />
+          <SessionBacklinksCard campaignId={campaignId} sessions={quest.referencedInSessions ?? []} />
 
           <div className="cf-print-hide"><EntityDiscussion campaignId={campaignId} entityType="quest" entityId={quest.id} /></div>
         </div>
