@@ -543,7 +543,7 @@ describe('Open5e damage read from the rules text (issue #2245)', () => {
     ['srd_azer/Warhammer', '1d8 + 3 Bludgeoning + 1d6 Fire'], // two-handed option left out, fire kept
     ['srd_giant-spider/Bite', '1d8 + 3 Piercing'], // poison depends on a save
     ['srd-2024_goblin-warrior/Scimitar', '1d6 + 2 Slashing'], // extra only with Advantage
-    ['srd_rat/Bite', '+1 Piercing'], // a fixed number, in the form the dice roller accepts
+    ['srd_rat/Bite', '1 Piercing'], // a fixed number
     ['srd_djinni/Scimitar', '2d6 Slashing'], // "lightning or thunder" is a choice: source data kept
     ['srd-2024_aboleth/Tentacle', '2d6 + 5 Bludgeoning'], // was already right
   ] as const)('%s hits for %s', (key, expected) => {

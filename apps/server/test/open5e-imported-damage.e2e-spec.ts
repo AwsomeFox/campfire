@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import request from 'supertest';
+import { expandStatblockActions, ruleSystemAdapter } from '@campfire/schema';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { ruleEntries, rulePacks } from '../src/db/schema';
@@ -46,6 +47,7 @@ describe('imported Open5e damage in an encounter (issue #2245)', () => {
     ['save with more than 20 dice', 'srd-2024_ancient-red-dragon/Fire Breath', [1, ...times(26, 3)], 78],
     ['attack with extra damage', 'srd-2024_assassin/Shortsword', [15, 3, ...times(5, 2)], 3 + 4 + 10],
     ['attack for a fixed number', 'srd_rat/Bite', [15], 1],
+    ['critical hit for a fixed number', 'srd_rat/Bite', [20], 1],
   ] as const)('%s', async (_what, key, dice, lost) => {
     const action = srdActions.actions[key];
     const slug = `${key}-${dice[0]}`;
@@ -64,5 +66,22 @@ describe('imported Open5e damage in an encounter (issue #2245)', () => {
       .send({ actorCombatantId: actor.body.id, actionName: action.name, targetIds: [heroId], commit: true });
     expect(res.status).toBe(200);
     expect(before - (await heroHp())).toBe(lost);
+  });
+
+  it.each([
+    ['srd-2024_ancient-red-dragon/Fire Breath', times(26, 3), `20d6+6d6 (${times(26, 3).join(', ')}) = 78`],
+    ['srd-2024_assassin/Shortsword', [3, ...times(5, 2)], '1d6+4+5d6 (3, 2, 2, 2, 2, 2) = 17: 7 Piercing + 10 Poison'],
+    ['srd_rat/Bite', [], '+1 = 1'],
+  ] as const)('the quick damage button of %s rolls the same damage', async (key, dice, breakdown) => {
+    const { dataJson } = mapCreature({ key, name: key, hit_points: 10, actions: [srdActions.actions[key]] });
+    const [action] = expandStatblockActions(JSON.parse(dataJson!), ruleSystemAdapter('open5e-srd'));
+    const spy = jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock;
+    for (const face of dice) spy.mockImplementationOnce(() => face);
+    const res = await http()
+      .post(`/api/v1/encounters/${encounterId}/quick-roll`)
+      .set(dm)
+      .send({ actionName: action.name, kind: 'damage', expr: action.damage });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ breakdown, total: Number(/= (\d+)/.exec(breakdown)![1]), roll: { rolls: dice }, event: { detail: expect.stringContaining(breakdown) } });
   });
 });

@@ -187,6 +187,15 @@ describe('copying a compendium monster into the campaign library (issue #2229)',
     expect(reasons(notCopied, 'rollByHand')).toEqual(['action: Bites']);
   });
 
+  it('offers no one-click attack when the damage is only in the rules text, and says so', () => {
+    // No structured damage and no named damage type: only the text shows that something is missing.
+    const action = { name: 'Crush', desc: 'Hit: The target takes 10 (3d6) force damage.', attackBonus: 5, attacks: [{ damage_type: null, extra_damage_type: null }] };
+    const { statblock, notCopied } = statblockFromRuleEntry({ actions: [action] }, dnd, 'open5e-srd');
+    expect(statblock.actions[0]).toMatchObject({ toHit: '+5', notes: action.desc });
+    expect(statblock.actions[0].spec).toBeUndefined();
+    expect(reasons(notCopied, 'rollByHand')).toEqual(['action: Crush']);
+  });
+
   it('keeps the one-click roll of an attack that deals no damage or states all of it', () => {
     const type = { name: 'Piercing', key: 'piercing' };
     const { statblock, notCopied } = statblockFromRuleEntry(

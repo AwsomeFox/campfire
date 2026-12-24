@@ -27,6 +27,7 @@
  *    vs {@link ResolvedTarget.dmText}) so the monster-HP redaction (issue #43) is respected.
  */
 import { z } from 'zod';
+import { readDamageList } from './damage-list';
 
 // ---------------------------------------------------------------------------
 // Rule-system seam (structural — no runtime import of index.ts, so no cycle).
@@ -1231,7 +1232,9 @@ export function isResolvableSpec(spec: ActionSpec | null | undefined): boolean {
 export function parseDamagePartsFromText(damageText?: string | null): DamagePart[] {
   const text = (damageText ?? '').trim();
   if (!text) return [];
-  // Split on component boundaries: commas, semicolons, " and ", or " + ".
+  const whole = readDamageList(text);
+  if (whole) return whole.map((part) => ({ ...part, type: part.type.toLowerCase() }));
+  // Looser text. Split on component boundaries: commas, semicolons, " and ", or " + ".
   // Minus signs ('-') are part of flat modifiers (e.g. "1d4-1" or "1d4 - 1") and are NOT component separators.
   const parts = text.split(/\s*[,;]\s*|\s+and\s+|\s+\+\s+/i).map((p) => p.trim()).filter(Boolean);
   const out: DamagePart[] = [];

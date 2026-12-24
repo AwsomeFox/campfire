@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ActionSpec } from '@campfire/schema';
+import { damagePartAmount, quickDamageParts, type ActionSpec } from '@campfire/schema';
 import { api, API } from '../../lib/api';
 import { invalidateEncounter } from '../../lib/query';
 import { useAnnounce } from '../../components/Announcer';
@@ -41,14 +41,14 @@ export function parseDamageDisplay(damage: string): { display: string; icon: str
   const trimmed = damage.trim();
   if (!trimmed) return { display: '', icon: '⚔️', type: '' };
 
-  const match = /^(\d+d\d+(?:\s*[+-]\s*\d+)?)\s*(.*)$/i.exec(trimmed);
-  if (match) {
-    const expr = match[1].replace(/\s+/g, '');
-    const type = match[2].trim();
-    const icon = getDamageTypeIcon(type);
-    return { display: `${expr} ${icon}`, icon, type };
+  const parts = quickDamageParts(trimmed);
+  if (parts.length > 0) {
+    const type = parts.map((part) => part.type).filter(Boolean).join(' + ');
+    const display = parts.map((part) => `${damagePartAmount(part)} ${getDamageTypeIcon(part.type)}`).join(' + ');
+    return { display, icon: getDamageTypeIcon(type), type };
   }
 
+  // Not rollable: show the text's leading number, or the text itself.
   const flatMatch = /^(\d+)\s*(.*)$/i.exec(trimmed);
   if (flatMatch) {
     const val = flatMatch[1];

@@ -402,8 +402,7 @@ const plainRulesText = (desc: string): string =>
 
 /**
  * "7 (1d6 + 4) Piercing damage" or "1 Piercing damage"; null when the printed average does not fit
- * the dice. The dice roller refuses a bare "1" and more than 20 dice in one term, so those become
- * "+1" and "20d6 + 6d6".
+ * the dice. The dice roller takes at most 20 dice in one term, so 26d6 becomes "20d6 + 6d6".
  */
 function damagePart(text: string): NormalizedDamage | null {
   const m = text.match(/^(\d+)(?: \((\d+)d(\d+)(?: ?([+-]) ?(\d+))?\))? (\w+)/);
@@ -417,7 +416,7 @@ function damagePart(text: string): NormalizedDamage | null {
     for (let left = Number(count); left > 0; left -= DICE_MAX_COUNT) dice.push(`${Math.min(left, DICE_MAX_COUNT)}d${sides}`);
   }
   return {
-    expression: count ? `${dice.join(' + ')}${flat ? ` ${sign} ${bonus}` : ''}` : `+${average}`,
+    expression: count ? `${dice.join(' + ')}${flat ? ` ${sign} ${bonus}` : ''}` : average,
     type: type[0].toUpperCase() + type.slice(1).toLowerCase(),
   };
 }
