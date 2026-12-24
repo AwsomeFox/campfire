@@ -1,0 +1,22 @@
+{
+  "dashboard": {
+    "makeCharacter": {
+      "title": "Make your character",
+      "body": "You need one to join the game. If your DM already made one for you, ask them to assign it to you.",
+      "action": "Make a character"
+    },
+    "offlinePack": {
+      "ready": "Offline pack ready",
+      "stale": "Offline pack stale — refresh to keep last-known data trustworthy",
+      "incomplete": "Offline pack incomplete — some campaign reads are missing",
+      "missing": "Offline pack not downloaded — campaign reads may be unavailable offline",
+      "gaps": "{{missing}} missing · {{stale}} stale",
+      "quotaExceeded": "Storage quota exhausted while saving the offline pack.",
+      "partialFailure": "Could not cache {{failed}} offline read(s).",
+      "downloadFailed": "Couldn't download the offline pack.",
+      "saving": "Saving…",
+      "refresh": "Refresh pack",
+      "download": "Download for offline"
+    }
+  }
+}

@@ -111,7 +111,7 @@ export function deriveCampaignOnboarding(
       kind: 'helper',
       done: true,
       hidden: false,
-      href: `/c/${campaignId}/settings#campaign-rules`,
+      href: `/c/${campaignId}/settings#rule-system`,
       titleKey: homebrew ? 'campaignOnboarding.steps.rules.homebrewTitle' : 'campaignOnboarding.steps.rules.rulesetTitle',
       bodyKey: homebrew ? 'campaignOnboarding.steps.rules.homebrewBody' : 'campaignOnboarding.steps.rules.rulesetBody',
       actionKey: 'campaignOnboarding.steps.rules.action',
