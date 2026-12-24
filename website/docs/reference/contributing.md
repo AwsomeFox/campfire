@@ -52,7 +52,7 @@ place opens its first page.
 My reports and Your data (player and viewer) are in the account group. The sidebar lists the
 pages of the current place only. On a phone the bottom tab bar has six buttons — Home, Play,
 Party, World, Journal, and **More** — and a strip above the page lists the current place's
-pages. While a fight runs, a **Live** shortcut takes the slot of Play, and the More sheet lists
+pages (not on the fight page and the AI table, which need the whole window). While a fight runs, a **Live** shortcut takes the slot of Play, and the More sheet lists
 Play's pages as well. More holds Review, Settings and the account. Put a new page into one of
 the places; do not add a seventh button.
 

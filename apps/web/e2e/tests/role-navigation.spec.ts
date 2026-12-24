@@ -21,8 +21,9 @@ async function openCampaign(page: Page) {
   await expect(page.getByText('Cinderhaven', { exact: false }).first()).toBeVisible();
 }
 
+/** A place's link. Its name ends in a number while something waits there ("Review 3"). */
 const place = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Campaign menu' }).getByRole('link', { name, exact: true });
+  page.getByRole('navigation', { name: 'Campaign menu' }).getByRole('link', { name: new RegExp(`^${name}( \\d+)?$`) });
 
 /** Neither place nor page of the DM's tools is offered, whichever place is open. */
 async function expectNoDmTools(page: Page) {

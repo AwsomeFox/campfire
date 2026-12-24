@@ -938,8 +938,9 @@ function LayoutContent() {
     : undefined;
   const phoneBarPlaces = navGroupsForPhoneBar(campaignNavGroups);
   const waitingForReview = campaignNavGroups.find((group) => group.key === 'review')?.badge ?? 0;
-  // The fight page covers the whole window, so a strip there could not be seen.
-  const onFightPage = /^\/c\/\d+\/encounters\/./.test(location.pathname);
+  // No strip on the two pages that need the whole window: the fight page would cover it, and on a
+  // small phone it would push the AI table's message box off the screen. Play leads to its strip.
+  const onFullWindowPage = /^\/c\/\d+\/(encounters\/.|table$)/.test(location.pathname);
 
   // Server admin console is on any /admin* route (issue #350) — mirrors the
   // campaign dmNav pattern above so the sidebar shows a "Server admin" section
@@ -1242,7 +1243,7 @@ function LayoutContent() {
           </div>
         )}
 
-        {openPlace && openPlace.items.length > 1 && !onFightPage && (
+        {!desktopLayout && openPlace && openPlace.items.length > 1 && !onFullWindowPage && (
           <PlaceStrip place={openPlace} isActivePath={isActivePath} />
         )}
 

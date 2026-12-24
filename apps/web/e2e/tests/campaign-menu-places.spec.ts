@@ -33,6 +33,9 @@ const PLACES: Record<Role, Record<string, string[]>> = (() => {
 })();
 
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Campaign menu' });
+/** A place's link. Its name ends in a number while something waits there ("Review 3"). */
+const place = (page: Page, name: string) =>
+  menu(page).getByRole('link', { name: new RegExp(`^${name}( \\d+)?$`) });
 const strip = (page: Page) => page.locator('.cf-place-strip');
 const url = (path: string) => `/c/${seed().campaignId}${path === '/screen?from=' ? `/screen?from=/c/${seed().campaignId}/encounters` : path}`;
 const at = (path: string) => new RegExp(`${url(path)}$`);
@@ -67,7 +70,7 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
       const names = Object.keys(PLACES[role]);
       for (const [i, name] of names.entries()) {
         const paths = PLACES[role][name];
-        const link = menu(page).getByRole('link', { name, exact: true });
+        const link = place(page, name);
         // Every other place by keyboard.
         if (i % 2 === 0) await link.click();
         else {
@@ -81,10 +84,10 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
         await expect(pages.locator('[aria-current="page"]')).toHaveCount(1);
         expect(await pages.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(paths.map(url));
         for (const other of names) {
-          await expect(menu(page).getByRole('link', { name: other, exact: true })).toBeInViewport({ ratio: 1 });
+          await expect(place(page, other)).toBeInViewport({ ratio: 1 });
         }
       }
-      await expect(strip(page)).toBeHidden();
+      await expect(strip(page)).toHaveCount(0);
     });
 
     test('phone: the bar opens each place and the strip its pages', async ({ page }) => {
@@ -162,8 +165,11 @@ test.describe('campaign menu, phone details', () => {
     await page.goto(url(`/encounters/${encounterId}`));
     await expect(page.getByTestId('encounter-vtt-header')).toBeVisible();
     await expect(strip(page)).toHaveCount(0);
+    await page.goto(url('/table'));
+    await expect(page.locator('.cf-tabbar').getByRole('link', { name: /^(Play|Live)/ })).toHaveAttribute('aria-current', 'true');
+    await expect(strip(page)).toHaveCount(0);
     await page.goto(url('/search'));
-    await expect(page.locator('main input[type="search"]').first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Search' })).toBeVisible();
     await expect(strip(page)).toHaveCount(0);
     await page.goto(url('/quests'));
     await expect(strip(page)).toBeVisible();
