@@ -461,6 +461,7 @@ export function createOsrVariantAdapter(profile: OsrMechanicsProfile): RuleSyste
      * controls gate on.
      */
     hasCriticalHits: false,
+    hasTargetNumberSaves: true,
     /**
      * This variant's OWN attack roll (issue #1598), via {@link osrAttackHits} — the function
      * this file already provided but nothing called. `osrAttackHits` reads the ATTACKER'S

@@ -133,6 +133,16 @@ function canonicalAbilityKeys(scores: Record<string, number>): Record<string, nu
   return Object.fromEntries(Object.entries(scores).map(([key, value]) => [ABILITY_ALIASES[key.toLowerCase()] ?? key.toUpperCase(), value]));
 }
 
+/**
+ * Six 10s are also what a statblock sent without ability scores was saved with, so on a creature
+ * whose compendium entry states scores they count as "not given". Six 10s that somebody typed in
+ * look the same and are read the same way.
+ */
+export function hasOnlyDefaultAbilityScores(scores: Record<string, number>): boolean {
+  const defaults = statblockFields.abilityScores.parse(undefined);
+  return Object.keys(scores).length === Object.keys(defaults).length && Object.keys(defaults).every((key) => scores[key] === defaults[key]);
+}
+
 /** Sensible defaults for a brand-new manual monster (issue #425). */
 export function defaultCombatantStatblock(): CombatantStatblock {
   return CombatantStatblock.parse({

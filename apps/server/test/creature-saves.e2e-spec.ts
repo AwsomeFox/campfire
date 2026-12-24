@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import type { ActionResolveResult, EncounterEvent, ResolvedTarget } from '@campfire/schema';
+import type { ActionResolveResult, Combatant, EncounterEvent, ResolvedTarget, RollCheckDefinition } from '@campfire/schema';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import open5e from './fixtures/open5e-srd-5.2-creatures.json';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { campaigns, ruleEntries, rulePacks } from '../src/db/schema';
+import { campaigns, combatants as combatantRows, ruleEntries, rulePacks } from '../src/db/schema';
 import { mapCreature } from '../src/modules/rules/open5e-importer';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 
@@ -112,13 +112,94 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     return out;
   }
 
+  /** The save rolls each surface offers the DM under "Creature mechanics". */
+  async function listedSaves(encounterId: number, combatantId: number): Promise<Array<Record<string, number>>> {
+    const lists = [
+      await rest('dm', 'get', `/encounters/${encounterId}/combatants/${combatantId}/checks`),
+      await mcp('dm', 'list_creature_checks', { encounterId, combatantId }),
+    ] as RollCheckDefinition[][];
+    return lists.map((checks) => Object.fromEntries(checks.filter((c) => c.category === 'save').map((c) => [c.id.slice('save:'.length), c.modifier])));
+  }
+  const scoresOf = async (encounterId: number, combatantId: number): Promise<Record<string, number> | undefined> =>
+    ((await rest('dm', 'get', `/encounters/${encounterId}`)) as { combatants: Combatant[] }).combatants.find((c) => c.id === combatantId)!.statblock?.abilityScores;
+  const TENS = { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 };
+
   describe('D&D 5e', () => {
     let at: Awaited<ReturnType<typeof fight>>;
+    /** Every creature of the real Open5e sample, through the real importer. All of them print six saves. */
+    const samples: Array<{ name: string; id: number; saves: Record<string, number> }> = [];
+    const sample = (name: string): number => samples.find((s) => s.name === name)!.id;
     let assassin: number;
     beforeAll(async () => {
       at = await fight('open5e-srd');
-      const row = (open5e.results as Array<Record<string, unknown>>).find((r) => r.name === 'Assassin')!;
-      assassin = await entry('Assassin', mapCreature(row).dataJson!);
+      for (const row of open5e.results as Array<Record<string, unknown>>) {
+        const { name, dataJson } = mapCreature(row);
+        samples.push({ name, id: await entry(name, dataJson!), saves: row.saving_throws as Record<string, number> });
+      }
+      assassin = sample('Assassin');
+    });
+
+    it('keeps every printed save of a real import until an ability changes', async () => {
+      for (const { id: ruleEntryId, saves } of samples) {
+        expect(Object.keys(saves)).toHaveLength(6);
+        const target = await add(at.encounterId, { ruleEntryId });
+        for (const edit of [false, true]) {
+          if (edit) await patch(`/encounters/${at.encounterId}/combatants/${target}`, { statblock: { ac: 5 } });
+          for (const [ability, printed] of Object.entries(saves)) expect(await bonuses(at, target, ability)).toEqual([printed, printed]);
+          expect(await listedSaves(at.encounterId, target)).toEqual([saves, saves]);
+        }
+      }
+    });
+
+    it('moves a printed save with the edited ability, and keeps proficiency in it', async () => {
+      const goblin = await add(at.encounterId, { ruleEntryId: sample('Goblin Warrior') });
+      await patch(`/encounters/${at.encounterId}/combatants/${goblin}`, { statblock: { abilityScores: { DEX: 30, CON: 3 } } });
+      expect(await bonuses(at, goblin, 'DEX')).toEqual([10, 10]); // DEX 15 to 30, no proficiency
+      expect(await bonuses(at, goblin, 'CON')).toEqual([-4, -4]);
+      expect(await bonuses(at, goblin, 'WIS')).toEqual([-1, -1]);
+      const listed = expect.objectContaining({ dexterity: 10, constitution: -4, wisdom: -1 });
+      expect(await listedSaves(at.encounterId, goblin)).toEqual([listed, listed]);
+
+      const dragon = await add(at.encounterId, { ruleEntryId: sample('Adult Black Dragon') });
+      await mcp('dm', 'update_combatant', { encounterId: at.encounterId, combatantId: dragon, statblock: { abilityScores: { DEX: 20 } } });
+      expect(await bonuses(at, dragon, 'DEX')).toEqual([10, 10]); // printed +7 with DEX 14, so +5 proficiency
+      expect(await bonuses(at, dragon, 'DEX', 'check')).toEqual([5, 5]);
+      expect(await bonuses(at, dragon, 'WIS')).toEqual([6, 6]);
+      await patch(`/encounters/${at.encounterId}/combatants/${dragon}`, { statblock: null });
+      expect(await bonuses(at, dragon, 'DEX')).toEqual([7, 7]);
+    });
+
+    it('takes the scores from the entry when a statblock is added without them', async () => {
+      const ruleEntryId = await entry('Short names', { abilityScores: { dex: 18, con: 16 } });
+      const body = { kind: 'monster', name: 'Creature', hpMax: 40, ruleEntryId, statblock: { ac: 15 } };
+      const targets = [
+        await add(at.encounterId, body),
+        await id(mcp('dm', 'add_combatant', { encounterId: at.encounterId, ...body })),
+      ];
+      for (const target of targets) {
+        expect(await scoresOf(at.encounterId, target)).toEqual({ DEX: 18, CON: 16 });
+        expect(await bonuses(at, target, 'DEX')).toEqual([4, 4]);
+      }
+      // Without an entry the defaults stay.
+      expect(await scoresOf(at.encounterId, await add(at.encounterId, { statblock: { ac: 15 } }))).toEqual(TENS);
+      // Scores that are sent are used, also when some of them are 10.
+      const sent = await add(at.encounterId, { ruleEntryId, statblock: { abilityScores: { DEX: 10, CON: 16 } } });
+      expect(await bonuses(at, sent, 'DEX')).toEqual([0, 0]);
+    });
+
+    it('reads the filled-in 10s of an older row as not given', async () => {
+      const dragon = await add(at.encounterId, { ruleEntryId: sample('Adult Black Dragon') });
+      await db.update(combatantRows).set({ statblockJson: JSON.stringify({ ac: 15, abilityScores: TENS }) }).where(eq(combatantRows.id, dragon));
+      expect(await bonuses(at, dragon, 'STR')).toEqual([6, 6]);
+      expect(await bonuses(at, dragon, 'STR', 'check')).toEqual([6, 6]);
+      expect(await rest('dm', 'get', `/encounters/${at.encounterId}/combatants/${dragon}/checks`)).toContainEqual(
+        expect.objectContaining({ id: 'ability:STR', modifier: 6 }),
+      );
+      // Editing one ability later does not turn the other 10s into real scores.
+      await patch(`/encounters/${at.encounterId}/combatants/${dragon}`, { statblock: { abilityScores: { DEX: 20 } } });
+      expect(await scoresOf(at.encounterId, dragon)).toMatchObject({ STR: 23, DEX: 20 });
+      expect(await bonuses(at, dragon, 'STR')).toEqual([6, 6]);
+      expect(await bonuses(at, dragon, 'DEX')).toEqual([10, 10]);
     });
 
     it('uses the ability scores of a hand-made creature', async () => {
@@ -142,7 +223,7 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       expect(await bonuses(at, target, 'DEX')).toEqual([2, 2]);
     });
 
-    it('uses the edited ability of an imported monster, and its printed saves', async () => {
+    it('uses the edited ability when no save is printed, and the printed save when its entry states no ability', async () => {
       const plain = await entry('Edited', { abilityScores: { strength: 16, dexterity: 14 }, saves: { wisdom: 5 } });
       const target = await add(at.encounterId, { ruleEntryId: plain, statblock: { abilityScores: { DEX: 20, WIS: 10 } } });
       expect(await bonuses(at, target, 'DEX')).toEqual([5, 5]);
@@ -171,6 +252,9 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     expect(await bonuses(at, imported, 'CON')).toEqual([8, 8]);
     expect(await bonuses(at, imported, 'Will')).toEqual([1, 1]);
     expect(await bonuses(at, imported, 'perception', 'check')).toEqual([6, 6]);
+    await patch(`/encounters/${at.encounterId}/combatants/${imported}`, { statblock: { abilityScores: { DEX: 10 } } });
+    expect(await bonuses(at, imported, 'Reflex')).toEqual([6, 6]); // printed +10 with DEX +4
+    expect(await bonuses(at, imported, 'CON')).toEqual([8, 8]);
     const own = await add(at.encounterId, { statblock: { abilityScores: { DEX: 18 } } });
     expect(await bonuses(at, own, 'Reflex')).toEqual([4, 4]);
   });
@@ -185,10 +269,13 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     expect(await bonuses(at, own, 'DEX')).toEqual([0, 0]);
   });
 
-  it('B/X: a save target number is not a bonus', async () => {
-    const at = await fight('basic-fantasy');
-    const target = await add(at.encounterId, { ruleEntryId: await entry('Ogre', { abilityScores: { dexterity: 10 }, saves: { death: 12 } }) });
-    expect(await bonuses(at, target, 'Death')).toEqual([0, 0]);
+  it.each(['ose', 'old-school-essentials', 'basic-fantasy'])('%s: a save target number is not a bonus', async (system) => {
+    const at = await fight(system);
+    const ruleEntryId = await entry(`Ogre ${system}`, { abilityScores: { dexterity: 16, wisdom: 10 }, saves: { dex: 14, wis: 15, death: 12 }, constitution_save: 13 });
+    const target = await add(at.encounterId, { ruleEntryId });
+    expect(await bonuses(at, target, 'DEX')).toEqual([2, 2]); // only the ability
+    for (const save of ['WIS', 'CON', 'Death']) expect(await bonuses(at, target, save)).toEqual([0, 0]);
+    expect(await listedSaves(at.encounterId, target)).toEqual([{}, {}]);
   });
 
   it('a player sees whether the creature saved, never its save total', async () => {
