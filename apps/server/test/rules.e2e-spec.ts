@@ -1,5 +1,7 @@
+import express from 'express';
 import request from 'supertest';
 import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { createTestApp, createTestAppNoDevAuth, closeTestApp, type TestAppContext } from './test-app';
 import { DB, DB_HOLDER, type DbHolder, type DrizzleDb } from '../src/db/db.module';
@@ -109,7 +111,8 @@ describe('rules / rule packs (e2e, fake Open5e server)', () => {
     expect(job.outcome).toBe('created');
     expect(job.pack.slug).toBe('open5e-srd');
     expect(job.pack.entryCount).toBe(2 + 2 + 2 + 4 + 2 + 2 + 1 + 4 + 2); // spells + creatures + magicitems + conditions + classes + species + feats + weapons + armor from the fake server
-    expect(job.pack.license).toContain('Creative Commons');
+    // One label for a pack of mixed books; each entry states its own licence (issue #2230).
+    expect(job.pack.license).toBe('OGL/CC');
     // per-section progress was reported (issue #20): one row per section, all done.
     expect(job.progress.length).toBe(9);
     expect(job.progress.every((p: { status: string }) => p.status === 'done')).toBe(true);
@@ -517,8 +520,8 @@ describe('rules / rule packs (e2e, fake Open5e server)', () => {
     expect(grappler.body).toContain('- You have advantage on attack rolls');
     expect(JSON.parse(grappler.dataJson).hasPrerequisite).toBe(true);
 
-    // license still flows through from the document sub-object for the new sections.
-    expect(job.pack.license).toContain('Creative Commons');
+    // The new sections carry their own book's license too.
+    expect(grappler.license).toContain('Creative Commons');
 
     // sections not requested weren't imported.
     const spellSearch = await request(server).get('/api/v1/rules/search').query({ q: 'fireball' }).set(dm);
@@ -999,10 +1002,8 @@ describe('rules / rule packs — Open5e import de-dupes same-name entries + labe
     expect(job.status).toBe('completed');
     // 3 spells + 3 creatures came off the wire, but each name collapses to one row.
     expect(job.pack.entryCount).toBe(2);
-    // The pack license reflects only the kept (canonical SRD 5.1) documents — the A5e
-    // third-party license must NOT leak into the pack label (the mislabel in issue #143).
-    expect(job.pack.license).toContain('Open Game License');
-    expect(job.pack.license).not.toContain('A5E');
+    // No single book's license may label the pack (issues #143, #2230); entries are checked below.
+    expect(job.pack.license).toBe('OGL/CC');
 
     // Fireball: exactly one row, sourced from SRD 5.1 (the canonical pick), not A5e/SRD 5.2.
     const fireballRes = await request(server).get('/api/v1/rules/search').query({ q: 'fireball', type: 'spell' }).set(dedupeDm);
@@ -1010,6 +1011,7 @@ describe('rules / rule packs — Open5e import de-dupes same-name entries + labe
     expect(fireballs).toHaveLength(1);
     expect(fireballs[0].source).toBe('System Reference Document 5.1');
     expect(fireballs[0].body).toContain('SRD 5.1');
+    expect(fireballs[0].license).toBe('Open Game License v1.0a');
 
     // Goblin: same — one row, canonical source, distinguishable in the picker.
     const goblinRes = await request(server).get('/api/v1/rules/search').query({ q: 'goblin', type: 'monster' }).set(dedupeDm);
@@ -1018,6 +1020,101 @@ describe('rules / rule packs — Open5e import de-dupes same-name entries + labe
     expect(goblins[0].source).toBe('System Reference Document 5.1');
 
     await request(server).delete(`/api/v1/rules/packs/${job.pack.id}`).set(dedupeDm);
+  });
+});
+
+/**
+ * Issue #2230: Open5e stopped putting licences in its list rows, so every entry fell back to
+ * the pack's "OGL/CC". Servers that installed in that state are repaired by reinstalling.
+ */
+describe('rules / rule packs — reinstalling Open5e fills in missing licences (issue #2230)', () => {
+  let ctx: TestAppContext;
+  let fake: Awaited<ReturnType<typeof startFakeOpen5e>>;
+  const licenceDm = { 'x-dev-role': 'dm', 'x-dev-user': 'licence-dm' };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    fake = await startFakeOpen5e();
+  });
+
+  afterAll(async () => {
+    await fake.close();
+    await closeTestApp(ctx);
+  });
+
+  it('updates licence and credit in place, keeping entry ids, icon choices and homebrew', async () => {
+    const server = ctx.app.getHttpServer();
+    const db = ctx.app.get<DrizzleDb>(DB);
+
+    const first = await installOpen5e(server, licenceDm, { source: 'open5e', url: fake.baseUrl });
+    expect(first.status).toBe('completed');
+    // Nine sections, one read of the document list.
+    expect(fake.documentsRequestCount()).toBe(1);
+    const packId = first.pack.id;
+
+    // Put the rows in the state the broken importer left them in.
+    db.update(ruleEntries)
+      .set({ license: 'OGL/CC', attribution: 'Open5e SRD', author: '', sourceUrl: fake.baseUrl })
+      .where(eq(ruleEntries.packId, packId))
+      .run();
+    db.update(rulePacks).set({ license: 'OGL/CC', manifestHash: 'a'.repeat(64) }).where(eq(rulePacks.id, packId)).run();
+    const before = db.select().from(ruleEntries).where(eq(ruleEntries.packId, packId)).all();
+    const goblin = before.find((row) => row.name === 'Goblin')!;
+    const icon = await request(server).patch(`/api/v1/rules/entries/${goblin.id}`).set(licenceDm).send({ iconSlug: 'golem-head' });
+    expect(icon.status).toBe(200);
+    const campaign = await request(server).post('/api/v1/campaigns').set(licenceDm).send({ name: 'Licence repair', ruleSystem: 'open5e-srd' });
+    expect(campaign.status).toBe(201);
+    const homebrew = await request(server)
+      .post(`/api/v1/campaigns/${campaign.body.id}/homebrew`)
+      .set(licenceDm)
+      .send({ slug: 'my-goblin', name: 'My Goblin', type: 'monster', body: 'Mine.' });
+    expect(homebrew.status).toBe(201);
+
+    const again = await installOpen5e(server, licenceDm, { source: 'open5e', url: fake.baseUrl });
+    expect(again.status).toBe('completed');
+    expect(again).toMatchObject({ outcome: 'updated', added: 0, removed: 0, changed: before.length });
+    expect(fake.documentsRequestCount()).toBe(2);
+
+    const after = db.select().from(ruleEntries).where(eq(ruleEntries.packId, packId)).all();
+    expect(after.map((row) => [row.id, row.slug])).toEqual(before.map((row) => [row.id, row.slug]));
+    for (const row of after) {
+      expect(row).toMatchObject({
+        license: 'Creative Commons Attribution 4.0',
+        author: 'Wizards of the Coast',
+        attribution: 'Credit: Wizards of the Coast',
+        sourceUrl: 'https://dnd.wizards.com/resources/systems-reference-document',
+      });
+    }
+    expect(after.find((row) => row.id === goblin.id)!.iconSlug).toBe('golem-head');
+    const kept = db.select().from(ruleEntries).where(eq(ruleEntries.id, homebrew.body.id)).all();
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ name: 'My Goblin', body: 'Mine.', campaignId: campaign.body.id });
+  });
+
+  it('keeps an entry whose book is not listed, labelled unknown and never open-licensed', async () => {
+    const server = ctx.app.getHttpServer();
+    const app = express();
+    const row = (key: string, document: unknown) => ({ key, name: key, desc: 'Text.', document });
+    app.get('/v2/documents/', (_req, res) => {
+      res.json({ next: null, results: [{ key: 'tob', name: 'Tome of Beasts', licenses: [{ name: 'OGL 1.0a' }], publisher: { name: 'Kobold Press' } }] });
+    });
+    app.get('/v2/spells/', (_req, res) => {
+      res.json({ next: null, results: [row('zz-mystery', { key: 'gone', name: 'Gone' }), row('zz-known', { key: 'tob', name: 'Tome of Beasts' })] });
+    });
+    const mirror: Server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const url = `http://127.0.0.1:${(mirror.address() as AddressInfo).port}/v2`;
+      const job = await installOpen5e(server, licenceDm, { source: 'open5e', url, sections: ['spells'] });
+      expect(job).toMatchObject({ status: 'completed', added: 2 });
+      const res = await request(server).get('/api/v1/rules/search').query({ q: 'zz', type: 'spell' }).set(licenceDm);
+      const bySlug = new Map(searchItems(res.body).map((e) => [e.slug, e]));
+      expect(bySlug.get('zz-mystery')).toMatchObject({ license: 'License unknown', rightsStatus: 'unknown' });
+      expect(bySlug.get('zz-known')).toMatchObject({ license: 'OGL 1.0a', rightsStatus: 'open_licensed' });
+    } finally {
+      await new Promise((resolve) => mirror.close(resolve));
+    }
   });
 });
 
@@ -1525,7 +1622,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
       // 1. Install ONLY spells, which this upstream serves under the OGL SRD 5.1 document.
       const spellsJob = await installOpen5e(server, dmHeaders, { source: 'open5e', url: origin.baseUrl, sections: ['spells'] });
       expect(spellsJob.outcome).toBe('created');
-      expect(spellsJob.pack.license).toBe('Open Game License v1.0a');
+      expect(spellsJob.pack.license).toBe('OGL/CC');
       expect(spellsJob.pack.sourceUrl).toBe(origin.baseUrl);
       const packId = spellsJob.pack.id;
       cleanupPackId = packId;
@@ -1541,7 +1638,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
     expect(monstersJob.removed).toBe(0);
 
     // Pack provenance stays one canonical license; each entry retains its own term.
-    expect(monstersJob.pack.license).toBe('Open Game License v1.0a');
+    expect(monstersJob.pack.license).toBe('OGL/CC');
     // Name + source stay on the pack's established provenance — a partial add is not a
     // re-homing of the pack.
     expect(monstersJob.pack.sourceUrl).toBe(origin.baseUrl);
@@ -1559,7 +1656,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
       const fullJob = await installOpen5e(server, dmHeaders, { source: 'open5e', url: mirror.baseUrl });
       expect(fullJob.outcome).toBe('updated');
       expect(fullJob.pack.sourceUrl).toBe(mirror.baseUrl);
-      expect(fullJob.pack.license).toBe('Open Game License v1.0a');
+      expect(fullJob.pack.license).toBe('OGL/CC');
 
     const db = ctx.app.get<DrizzleDb>(DB);
     const auditDetails = db
@@ -1601,7 +1698,7 @@ describe('rules / rule packs — a partial section add must not narrow pack prov
 
     const first = await installOpen5e(server, dmHeaders, { source: 'open5e', url: origin.baseUrl, sections: ['spells'] });
     const packId = first.pack.id;
-    expect(first.pack.license).toBe('Open Game License v1.0a');
+    expect(first.pack.license).toBe('OGL/CC');
 
     // The injected DB is a get-only Proxy that forwards to the live orm (DbHolder swaps the
     // handle out under a restore), so the stub has to be installed on the orm behind it —

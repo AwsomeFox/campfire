@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Inject, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { NoConnectedApps } from '../../common/decorators/proposable.decorator';
 import type { RequestUser } from '../../common/user.types';
 import { NotificationsService } from './notifications.service';
 import {
@@ -108,6 +109,7 @@ export class NotificationsController {
   }
 
   @Post('push-subscribe')
+  @NoConnectedApps()
   @ApiOperation({ summary: 'Subscribe this browser to my notifications' })
   @ApiResponse({ status: 201, description: 'The public browser-push configuration.' })
   async subscribePush(
@@ -118,6 +120,7 @@ export class NotificationsController {
   }
 
   @Delete('push-subscribe')
+  @NoConnectedApps()
   @ApiOperation({ summary: 'Unsubscribe this browser from my notifications' })
   @ApiResponse({ status: 200, description: '{ removed }' })
   async unsubscribePush(

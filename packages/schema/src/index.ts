@@ -3971,7 +3971,8 @@ export const RuleEntry = z.object({
   // (see effectiveLicense/effectiveAttribution). '' for rows written before the columns
   // existed (migration 0050) — callers treat '' as "inherit the pack's value".
   //   - license: the SPDX-ish/open-license string the entry is distributed under
-  //     ("OGL 1.0a", "CC-BY-4.0", "ORC"). Validated open by the importer/upload path.
+  //     ("OGL 1.0a", "CC-BY-4.0", "ORC"). Validated open by the importer/upload path. A work
+  //     published under several licences lists them all, separated by " / " (issue #2230).
   //   - attribution: the credit line the licence obliges us to show (author + title +
   //     copyright statement), e.g. "Fireball, © WotC, Open Game Content under the OGL 1.0a".
   //   - author: the creator/rights-holder name to credit, when separable from the
@@ -3990,7 +3991,9 @@ export const RuleEntry = z.object({
   // the default), mirroring Npc.iconSlug from #302 so the field stays forward-compatible
   // as the curated set grows.
   iconSlug: z.string().max(80).default(''),
-  rightsStatus: z.enum(['private_original', 'permission_granted', 'open_licensed']).default('open_licensed'),
+  // 'unknown' is read-only: an imported entry whose source states no licence (issue #2230).
+  // Homebrew cannot choose it (see HomebrewRightsStatus).
+  rightsStatus: z.enum(['private_original', 'permission_granted', 'open_licensed', 'unknown']).default('open_licensed'),
   archivedAt: IsoDate.nullable().optional(),
   ...timestamps,
 });

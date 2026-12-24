@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { RuleEntryType } from '@campfire/schema';
+import { isValidUploadLicense, type RuleEntryType } from '@campfire/schema';
 
 /**
  * Importer for the Open5e v2 API (https://api.open5e.com/v2/). Field shapes
@@ -48,21 +48,20 @@ import type { RuleEntryType } from '@campfire/schema';
  *     one granted no attack (issue #2144). The nested block omits `range` /
  *     `long_range`, so a magic weapon's ranged-ness is read from its Ammunition
  *     property alone — which is what the derivation already relies on.
- *   - License isn't per-entry; it's derived from `document.licenses[].name`
- *     (documents endpoint) or, more simply, from the known SRD/CC-BY-4.0
- *     baseline license all `results[].document` entries carry via their own
- *     `licenses` list on GET /v2/documents/. We take the conservative route
- *     and record the license as reported by the entry's own `document`
- *     sub-object when present, else fall back to the pack-level default.
+ *   - Licences are NOT in the list rows. A row's `document` sub-object names the book
+ *     (key, name, publisher, permalink) but carries no `licenses` (verified live
+ *     2026-12-23; it used to, and every entry lost its licence when that stopped, issue
+ *     #2230). They live on `/v2/documents/`, one row per book, so an install reads that
+ *     list once and looks each entry's book up by key. A book can have SEVERAL licences
+ *     (SRD 5.1 is CC-BY-4.0 and OGL 1.0a) and all of them are kept.
  */
 
 export const OPEN5E_DEFAULT_BASE_URL = 'https://api.open5e.com/v2';
 /** Importer schema revision. Reinstalling an older pack deterministically refreshes its rows. */
-// Both sides of the #2144/#2138 merge bumped this, for different reasons (magic items now
-// keep their nested weapon/armor stats; creatures now carry rolls). One combined value, since
-// what matters is only that it DIFFERS from any previously shipped revision — an install
-// holding either predecessor re-imports and picks up both changes.
-export const OPEN5E_PACK_VERSION = 'open5e-v2-creature-rolls-gear-3';
+// What matters is only that it DIFFERS from any previously shipped revision. Last bumped for
+// #2230 (entries carry the licences and credit of the book they came from) and #2229 (the
+// recharge limit of SRD 5.2 actions).
+export const OPEN5E_PACK_VERSION = 'open5e-v2-licences-recharge-4';
 export const MAX_ENTRIES_PER_SECTION = 2000;
 // Live sections are large: creatures ~3.5k, magicitems ~2.3k, spells ~2k entries
 // (verified against api.open5e.com 2026-07). Open5e's DRF pagination honours large
@@ -204,16 +203,56 @@ function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
-function licenseOf(row: Record<string, unknown>): string {
-  const doc = row.document as Record<string, unknown> | undefined;
-  const licenses = doc?.licenses as Array<Record<string, unknown>> | undefined;
-  if (Array.isArray(licenses) && licenses.length > 0) {
-    // A reader must receive one license it can reason about, never a synthetic
-    // comma-joined list of alternatives. Open5e orders document licenses by its
-    // canonical preference, so retain the first declared term.
-    return licenses.map((l) => asString(l.name)).find(Boolean) ?? '';
-  }
-  return '';
+/**
+ * License text for an entry whose book Open5e does not list, or lists without a licence.
+ * It must be a visible value rather than '': a blank license means "inherit the pack's",
+ * which would claim an open licence nobody stated.
+ */
+export const OPEN5E_UNKNOWN_LICENSE = 'License unknown';
+
+/** Joins the names of a book's licences into the single `license` string an entry stores. */
+const LICENSE_SEPARATOR = ' / ';
+
+/** The licence and credit every entry from one Open5e document (book) carries. */
+export type Open5eProvenance = Required<Pick<ImportedEntry, 'license' | 'attribution' | 'author' | 'sourceUrl'>>;
+
+/** Every Open5e document by lower-cased key, e.g. "srd-2014". */
+export type Open5eDocuments = ReadonlyMap<string, Open5eProvenance>;
+
+/** What a section mapper produces: everything except what only the document list knows. */
+type MappedRow = Omit<ImportedEntry, keyof Open5eProvenance>;
+
+function documentProvenance(doc: Record<string, unknown>): Open5eProvenance {
+  const licenses = Array.isArray(doc.licenses) ? doc.licenses.map((l) => nestedName(l).trim()).filter(Boolean) : [];
+  // Checked one by one: joined to an open licence, a restricted one would pass as open. Stored
+  // alone it makes the install refuse the entry.
+  const restricted = licenses.find((name) => !isValidUploadLicense(name));
+  const publisher = nestedName(doc.publisher).trim();
+  // Upstream records "Not sure." for a book whose authors it does not know.
+  const listed = asString(doc.author).trim().replace(/\.$/, '');
+  const authors = /^not sure$/i.test(listed) ? '' : listed;
+  const permalink = asString(doc.permalink).trim();
+  return {
+    // 160 is what an acquired item's saved copy can hold; the longest live value is 65.
+    license: truncate(restricted ?? [...new Set(licenses)].join(LICENSE_SEPARATOR), 160) || OPEN5E_UNKNOWN_LICENSE,
+    // `author` is capped at 200 characters by the schema and SRD 5.1's author list is longer,
+    // so the short publisher name goes there and the full list goes in the credit line.
+    author: truncate(publisher || authors, 200),
+    attribution: authors || publisher ? truncate(`Credit: ${authors || publisher}`, 500) : '',
+    sourceUrl: /^https?:\/\//i.test(permalink) && permalink.length <= 500 ? permalink : '',
+  };
+}
+
+const UNKNOWN_DOCUMENT: Open5eProvenance = documentProvenance({});
+
+/**
+ * The document a row SAYS it came from, or '' when it names none. Unlike {@link documentKeyOf}
+ * this never guesses from the slug prefix: a guess is good enough to rank duplicates, but not
+ * to state a licence.
+ */
+function statedDocumentKey(row: Record<string, unknown>): string {
+  const doc = asRecord(row.document);
+  return asString(doc ? doc.key : row.document).toLowerCase();
 }
 
 /**
@@ -267,7 +306,7 @@ function documentRank(row: Record<string, unknown>): number {
   return 2;
 }
 
-function mapSpell(row: Record<string, unknown>): ImportedEntry {
+function mapSpell(row: Record<string, unknown>): MappedRow {
   const school = nestedName(row.school);
   const level = typeof row.level === 'number' ? row.level : null;
   const desc = asString(row.desc);
@@ -278,7 +317,6 @@ function mapSpell(row: Record<string, unknown>): ImportedEntry {
     summary: truncate([school, level !== null ? `level ${level}` : null].filter(Boolean).join(' · ') || desc, 300),
     body: desc,
     dataJson: JSON.stringify({ school, level, castingTime: row.casting_time ?? null, range: row.range_text ?? null, duration: row.duration ?? null, concentration: row.concentration ?? null, ritual: row.ritual ?? null }),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
@@ -411,7 +449,7 @@ function normalizedCreatureActions(v: unknown): Array<Record<string, unknown>> {
     .sort((a, b) => (numberOrNull(a.order_in_statblock) ?? Number.MAX_SAFE_INTEGER) - (numberOrNull(b.order_in_statblock) ?? Number.MAX_SAFE_INTEGER));
 }
 
-export function mapCreature(row: Record<string, unknown>): ImportedEntry {
+export function mapCreature(row: Record<string, unknown>): MappedRow {
   const type = nestedName(row.type);
   const size = nestedName(row.size);
   const cr = row.challenge_rating;
@@ -477,7 +515,6 @@ export function mapCreature(row: Record<string, unknown>): ImportedEntry {
       lairActions,
       reactions,
     }),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
@@ -499,7 +536,7 @@ export function mapCreature(row: Record<string, unknown>): ImportedEntry {
  * `category` alone, which is still enough for a consumer to know it is a weapon it cannot
  * price out (the SRD's generic "+1 Weapon" is one).
  */
-export function mapMagicItem(row: Record<string, unknown>): ImportedEntry {
+export function mapMagicItem(row: Record<string, unknown>): MappedRow {
   const category = nestedName(row.category);
   const rarity = nestedName(row.rarity);
   const desc = asString(row.desc);
@@ -535,7 +572,6 @@ export function mapMagicItem(row: Record<string, unknown>): ImportedEntry {
       ...base,
       ...(baseName ? { baseItem: baseName } : {}),
     }),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
@@ -581,7 +617,7 @@ function weaponProperties(v: unknown): Array<{ name: string; type: string | null
  * `20/60`, so range alone does not classify a weapon as ranged and this mapper does not
  * pretend otherwise.
  */
-export function mapWeapon(row: Record<string, unknown>): ImportedEntry {
+export function mapWeapon(row: Record<string, unknown>): MappedRow {
   const facts = weaponFacts(row);
   return {
     slug: asString(row.key) || asString(row.name),
@@ -594,13 +630,12 @@ export function mapWeapon(row: Record<string, unknown>): ImportedEntry {
     // their `features`/`traits` arrays into markdown instead of leaving an empty `desc`.
     body: weaponBodyLines(facts).join('\n\n'),
     dataJson: JSON.stringify(facts),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
 
 /** Mundane armour and shields from `/v2/armor/` (issue #2096). Same no-`desc` shape as weapons. */
-export function mapArmor(row: Record<string, unknown>): ImportedEntry {
+export function mapArmor(row: Record<string, unknown>): MappedRow {
   const facts = armorFacts(row);
   return {
     slug: asString(row.key) || asString(row.name),
@@ -609,7 +644,6 @@ export function mapArmor(row: Record<string, unknown>): ImportedEntry {
     summary: truncate([facts.armorCategory ?? '', facts.acDisplay ? `AC ${facts.acDisplay}` : ''].filter(Boolean).join(' · '), 300),
     body: armorBodyLines(facts).join('\n\n'),
     dataJson: JSON.stringify(facts),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
@@ -725,7 +759,7 @@ function armorBodyLines(facts: ArmorFacts): string[] {
   ].filter(Boolean);
 }
 
-function mapCondition(row: Record<string, unknown>): ImportedEntry {
+function mapCondition(row: Record<string, unknown>): MappedRow {
   const descriptions = row.descriptions as Array<Record<string, unknown>> | undefined;
   const desc = Array.isArray(descriptions) ? descriptions.map((d) => asString(d.desc)).filter(Boolean).join('\n\n') : asString(row.desc);
   return {
@@ -735,7 +769,6 @@ function mapCondition(row: Record<string, unknown>): ImportedEntry {
     summary: truncate(desc, 300),
     body: desc,
     dataJson: null,
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
@@ -754,7 +787,7 @@ function namedSectionsToMarkdown(v: unknown): string {
     .join('\n\n');
 }
 
-function mapClass(row: Record<string, unknown>): ImportedEntry {
+function mapClass(row: Record<string, unknown>): MappedRow {
   const hitDice = asString(row.hit_dice);
   const casterType = asString(row.caster_type);
   const subclassOf = nestedName(row.subclass_of);
@@ -776,12 +809,11 @@ function mapClass(row: Record<string, unknown>): ImportedEntry {
     ),
     body,
     dataJson: JSON.stringify({ hitDice: hitDice || null, casterType: casterType || null, subclassOf: subclassOf || null, savingThrows }),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
 
-function mapSpecies(row: Record<string, unknown>): ImportedEntry {
+function mapSpecies(row: Record<string, unknown>): MappedRow {
   const desc = asString(row.desc);
   const traits = Array.isArray(row.traits) ? (row.traits as Array<Record<string, unknown>>) : [];
   const traitNames = traits.map((t) => asString(t?.name)).filter(Boolean);
@@ -795,12 +827,11 @@ function mapSpecies(row: Record<string, unknown>): ImportedEntry {
     summary: truncate(desc || traitNames.join(' · '), 300),
     body: [desc, namedSectionsToMarkdown(row.traits)].filter(Boolean).join('\n\n'),
     dataJson: JSON.stringify({ isSubspecies, subspeciesOf: subspeciesOf || null, traits: traitNames }),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
 
-function mapFeat(row: Record<string, unknown>): ImportedEntry {
+function mapFeat(row: Record<string, unknown>): MappedRow {
   const desc = asString(row.desc);
   const prerequisite = asString(row.prerequisite);
   const benefits = Array.isArray(row.benefits)
@@ -814,12 +845,11 @@ function mapFeat(row: Record<string, unknown>): ImportedEntry {
     summary: truncate(prerequisite ? `Prerequisite: ${prerequisite}` : desc, 300),
     body,
     dataJson: JSON.stringify({ prerequisite: prerequisite || null, hasPrerequisite: row.has_prerequisite ?? null }),
-    license: licenseOf(row),
     source: sourceOf(row),
   };
 }
 
-const SECTION_MAPPER: Record<Open5eSection, (row: Record<string, unknown>) => ImportedEntry> = {
+const SECTION_MAPPER: Record<Open5eSection, (row: Record<string, unknown>) => MappedRow> = {
   spells: mapSpell,
   monsters: mapCreature,
   items: mapMagicItem,
@@ -852,7 +882,7 @@ function sleep(ms: number): Promise<void> {
  * timeout is NOT retried — those indicate a real problem with the request itself, not a
  * transient blip, and retrying would just waste time before failing anyway.
  */
-async function fetchPageWithRetry(url: string, section: Open5eSection, logger: Open5eImportLogger): Promise<Response> {
+async function fetchPageWithRetry(url: string, what: string, logger: Open5eImportLogger): Promise<Response> {
   let lastErr: Error | null = null;
   let lastRes: Response | null = null;
 
@@ -876,7 +906,7 @@ async function fetchPageWithRetry(url: string, section: Open5eSection, logger: O
       const backoff = PAGE_RETRY_BACKOFFS_MS[attempt];
       const reason = lastErr ? lastErr.message : `HTTP ${lastRes?.status}`;
       logger.warn(
-        `[open5e-importer] section "${section}": fetch of ${url} failed (${reason}), retrying in ${backoff}ms (attempt ${attempt + 1}/${PAGE_RETRY_BACKOFFS_MS.length})`,
+        `[open5e-importer] ${what}: fetch of ${url} failed (${reason}), retrying in ${backoff}ms (attempt ${attempt + 1}/${PAGE_RETRY_BACKOFFS_MS.length})`,
       );
       await sleep(backoff);
     }
@@ -893,6 +923,67 @@ function isSameOrigin(origin: string, candidate: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Fetches and parses one list page. `what` names the list in errors and logs, e.g.
+ * `section "spells"`. Failures surface as BadRequestException so the caller gets a clean 400
+ * instead of a raw fetch error leaking through.
+ */
+async function fetchOpen5ePage(url: string, what: string, logger: Open5eImportLogger): Promise<Open5ePage> {
+  let res: Response;
+  try {
+    res = await fetchPageWithRetry(url, what, logger);
+  } catch (err) {
+    throw new BadRequestException(`Failed to fetch Open5e ${what} from ${url}: ${(err as Error).message}`);
+  }
+  if (!res.ok) {
+    throw new BadRequestException(`Open5e ${what} returned HTTP ${res.status} for ${url}`);
+  }
+  let page: Open5ePage;
+  try {
+    page = (await res.json()) as Open5ePage;
+  } catch (err) {
+    throw new BadRequestException(`Open5e ${what} returned invalid JSON: ${(err as Error).message}`);
+  }
+  if (!Array.isArray(page?.results)) {
+    throw new BadRequestException(`Open5e ${what} response missing "results" array (unexpected shape)`);
+  }
+  return page;
+}
+
+/** Path of the book list that carries licences. Exported for the live smoke, like the section paths. */
+export const OPEN5E_DOCUMENTS_PATH = 'documents';
+
+/**
+ * Reads the licence and credit of every Open5e book. Call once per install and pass the result
+ * to each {@link fetchOpen5eSection}. Anything short of the complete, non-empty list throws:
+ * importing without it would leave entries unlicensed, and a reinstall would overwrite good
+ * licences with blanks. A failed install changes nothing.
+ */
+export async function fetchOpen5eDocuments(
+  baseUrl: string,
+  logger: Open5eImportLogger = consoleLogger,
+): Promise<Open5eDocuments> {
+  const what = 'documents list (needed for licences)';
+  const documents = new Map<string, Open5eProvenance>();
+  let url: string | null = `${baseUrl.replace(/\/$/, '')}/${OPEN5E_DOCUMENTS_PATH}/?limit=${PAGE_LIMIT}`;
+  for (let pages = 0; url; pages += 1) {
+    if (pages >= MAX_PAGES_PER_SECTION || !isSameOrigin(baseUrl, url)) {
+      throw new BadRequestException(`Open5e ${what} could not be read to the end: stopped at ${url}`);
+    }
+    const page: Open5ePage = await fetchOpen5ePage(url, what, logger);
+    for (const raw of page.results) {
+      const doc = asRecord(raw);
+      const key = asString(doc?.key).toLowerCase();
+      if (doc && key) documents.set(key, documentProvenance(doc));
+    }
+    url = page.next;
+  }
+  if (documents.size === 0) {
+    throw new BadRequestException(`Open5e ${what} is empty`);
+  }
+  return documents;
 }
 
 /**
@@ -923,6 +1014,7 @@ function isSameOrigin(origin: string, candidate: string): boolean {
 export async function fetchOpen5eSection(
   baseUrl: string,
   section: Open5eSection,
+  documents: Open5eDocuments,
   logger: Open5eImportLogger = consoleLogger,
 ): Promise<Open5eSectionResult> {
   const path = OPEN5E_SECTION_TO_PATH[section];
@@ -932,7 +1024,7 @@ export async function fetchOpen5eSection(
   // most-canonical source per name (see documentRank) — first the SRD 5.1 baseline, then
   // other SRD documents, then third-party books — so one clean "Fireball"/"Goblin" lands
   // instead of a triplicate. Insertion order is preserved for stable search ranking.
-  const byName = new Map<string, { entry: ImportedEntry; rank: number }>();
+  const byName = new Map<string, { entry: MappedRow; rank: number; documentKey: string }>();
   let skippedCount = 0;
   let truncated = false;
   let dedupedCount = 0;
@@ -951,30 +1043,15 @@ export async function fetchOpen5eSection(
       break;
     }
     pagesFetched += 1;
-    let res: Response;
-    try {
-      res = await fetchPageWithRetry(url, section, logger);
-    } catch (err) {
-      throw new BadRequestException(`Failed to fetch Open5e section "${section}" from ${url}: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      throw new BadRequestException(`Open5e section "${section}" returned HTTP ${res.status} for ${url}`);
-    }
-    let page: Open5ePage;
-    try {
-      page = (await res.json()) as Open5ePage;
-    } catch (err) {
-      throw new BadRequestException(`Open5e section "${section}" returned invalid JSON: ${(err as Error).message}`);
-    }
-    if (!Array.isArray(page.results)) {
-      throw new BadRequestException(`Open5e section "${section}" response missing "results" array (unexpected shape)`);
-    }
+    const page: Open5ePage = await fetchOpen5ePage(url, `section "${section}"`, logger);
     for (const row of page.results) {
-      let entry: ImportedEntry;
+      let entry: MappedRow;
       let rank: number;
+      let documentKey: string;
       try {
         entry = mapper(row);
         rank = documentRank(row);
+        documentKey = statedDocumentKey(row);
       } catch {
         // Skip a single malformed row rather than failing the whole import.
         skippedCount += 1;
@@ -985,10 +1062,10 @@ export async function fetchOpen5eSection(
       if (existing) {
         // A same-name row from another document — collapse it, keeping the better source.
         dedupedCount += 1;
-        if (rank < existing.rank) byName.set(key, { entry, rank });
+        if (rank < existing.rank) byName.set(key, { entry, rank, documentKey });
       } else {
         if (byName.size >= MAX_ENTRIES_PER_SECTION) break;
-        byName.set(key, { entry, rank });
+        byName.set(key, { entry, rank, documentKey });
       }
     }
 
@@ -1003,7 +1080,20 @@ export async function fetchOpen5eSection(
     }
   }
 
-  const entries = [...byName.values()].map((v) => v.entry);
+  const unlicensed = new Map<string, number>();
+  const entries = [...byName.values()].map(({ entry, documentKey }): ImportedEntry => {
+    const provenance = documents.get(documentKey) ?? UNKNOWN_DOCUMENT;
+    if (provenance.license === OPEN5E_UNKNOWN_LICENSE) {
+      unlicensed.set(documentKey, (unlicensed.get(documentKey) ?? 0) + 1);
+    }
+    return { ...entry, ...provenance };
+  });
+  if (unlicensed.size > 0) {
+    const books = [...unlicensed].map(([key, count]) => `${key || '(no document)'} (${count})`).join(', ');
+    logger.warn(
+      `[open5e-importer] section "${section}": Open5e lists no licence for the book(s) ${books} — those entries are marked "${OPEN5E_UNKNOWN_LICENSE}"`,
+    );
+  }
 
   // Always report a per-section import count (issue #53: silent empty sections were the
   // symptom — an explicit count per section makes an empty/short section visible in logs).
