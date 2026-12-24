@@ -36,8 +36,26 @@ export const COMBATANT_STATBLOCK_HELP = {
 // Statblock data model
 // ---------------------------------------------------------------------------
 
+/** Longest rules text one statblock action keeps. Real imported actions run to ~1,800 characters. */
+export const STATBLOCK_ACTION_NOTES_MAX = 2000;
+
+/** Who to credit for a statblock copied out of a rule pack (issue #2229). '' = not recorded. */
+export const StatblockProvenance = z.object({
+  source: z.string().max(500).default(''),
+  license: z.string().max(500).default(''),
+  attribution: z.string().max(500).default(''),
+  author: z.string().max(500).default(''),
+  sourceUrl: z
+    .string()
+    .max(500)
+    .refine((url) => !url || /^https?:\/\//i.test(url), 'Source URL must be http(s)')
+    .default(''),
+});
+export type StatblockProvenance = z.infer<typeof StatblockProvenance>;
+
 export const CombatantStatblock = z.object({
-  ac: z.number().int().min(0).max(40).nullable().default(10),
+  // 99, not 40: published high-level Pathfinder 2e creatures go past 40 (issue #2229).
+  ac: z.number().int().min(0).max(99).nullable().default(10),
   // Max HP TEMPLATE for this statblock (issue #2080) — distinct from the running
   // combatant row's `hpMax`, which is the live in-encounter total. Nullable, with
   // NO numeric default: a statblock persisted before this field existed has no
@@ -58,7 +76,10 @@ export const CombatantStatblock = z.object({
     WIS: 10,
     CHA: 10,
   })),
-  actions: z.array(CharacterAction).max(50).default([]),
+  actions: z
+    .array(CharacterAction.extend({ notes: z.string().max(STATBLOCK_ACTION_NOTES_MAX).default('') }))
+    .max(50)
+    .default([]),
   resources: z.record(z.string().max(80), z.any()).default({}),
   spellSlots: z.record(z.string().regex(/^[1-9]$/), z.any()).default({}),
   traits: z
@@ -66,6 +87,9 @@ export const CombatantStatblock = z.object({
     .max(30)
     .default([]),
   notes: z.string().max(2000).default(''),
+  // Lives inside the statblock so the credit follows it through clone, export, templates and
+  // encounters. Absent on hand-written statblocks and on rows saved before this field existed.
+  provenance: StatblockProvenance.optional(),
 });
 export type CombatantStatblock = z.infer<typeof CombatantStatblock>;
 
@@ -113,10 +137,34 @@ export type CampaignLibraryMonster = z.infer<typeof CampaignLibraryMonster>;
 
 export const CampaignLibraryMonsterCreate = z.object({
   name: z.string().min(1).max(120),
-  statblock: CombatantStatblock,
-  sourceRuleEntryId: z.number().int().optional(),
+  statblock: CombatantStatblock.optional().describe(
+    'The statblock to save. Omit it and pass sourceRuleEntryId to copy a compendium monster instead.',
+  ),
+  sourceRuleEntryId: z
+    .number()
+    .int()
+    .optional()
+    .describe('Compendium monster this comes from. Without a statblock, the server converts that entry.'),
 });
 export type CampaignLibraryMonsterCreate = z.infer<typeof CampaignLibraryMonsterCreate>;
+
+/** One thing a compendium copy could not carry over in full (issue #2229). */
+export const StatblockCopyGap = z.object({
+  /** What was affected, e.g. "speed" or "action: Fire Breath". */
+  field: z.string(),
+  /**
+   * `unsupported`: library monsters have nowhere to store it. `missing`: the source had no
+   * usable value, so it is blank. `shortened`: only part of it was kept.
+   */
+  reason: z.enum(['unsupported', 'missing', 'shortened']),
+});
+export type StatblockCopyGap = z.infer<typeof StatblockCopyGap>;
+
+/** Create response. `notCopied` is present only when the server converted a compendium entry. */
+export const CampaignLibraryMonsterCreated = CampaignLibraryMonster.extend({
+  notCopied: z.array(StatblockCopyGap).optional(),
+});
+export type CampaignLibraryMonsterCreated = z.infer<typeof CampaignLibraryMonsterCreated>;
 
 export const CampaignLibraryMonsterUpdate = z
   .object({
@@ -399,33 +447,177 @@ export function expandRawStatblockAction(raw: unknown, source: string, ruleSyste
   });
 }
 
+interface MappedStatblock {
+  armorClass?: unknown;
+  abilityScores?: Record<string, unknown>;
+  abilityRepresentation?: 'score' | 'modifier' | 'native';
+  actions?: unknown;
+  reactions?: unknown;
+  legendaryActions?: unknown;
+  specialAbilities?: unknown;
+}
+
+/** A monster's action sections, in the order combat lists them. */
+function statblockActionSections(mapped: MappedStatblock, data: Record<string, unknown>): Array<[source: string, raw: unknown]> {
+  return [
+    ['action', mapped.actions ?? data.actions],
+    ['reaction', mapped.reactions ?? data.reactions],
+    ['legendary', mapped.legendaryActions ?? data.legendary_actions ?? data.legendaryActions],
+    ['special', mapped.specialAbilities ?? data.special_abilities ?? data.specialAbilities],
+  ];
+}
+
 /** Expand all action sections from a monster `dataJson` via the campaign adapter. */
 export function expandStatblockActions(
   data: Record<string, unknown>,
-  adapter: {
-    mapStatblock: (d: Record<string, unknown>) => {
-      actions?: unknown;
-      reactions?: unknown;
-      legendaryActions?: unknown;
-      specialAbilities?: unknown;
-    };
-  },
+  adapter: { mapStatblock: (d: Record<string, unknown>) => MappedStatblock },
   ruleSystem = '',
 ): CharacterAction[] {
-  const mapped = adapter.mapStatblock(data);
   const out: CharacterAction[] = [];
-  const push = (source: string, raw: unknown) => {
-    if (!Array.isArray(raw)) return;
+  for (const [source, raw] of statblockActionSections(adapter.mapStatblock(data), data)) {
+    if (!Array.isArray(raw)) continue;
     for (const item of raw) {
       out.push(expandRawStatblockAction(item, source, ruleSystem));
-      if (out.length >= 50) return;
+      if (out.length >= 50) break;
     }
-  };
-  push('action', mapped.actions ?? data.actions);
-  push('reaction', mapped.reactions ?? data.reactions);
-  push('legendary', mapped.legendaryActions ?? data.legendary_actions ?? data.legendaryActions);
-  push('special', mapped.specialAbilities ?? data.special_abilities ?? data.specialAbilities);
+  }
   return out.slice(0, 50);
+}
+
+// ---------------------------------------------------------------------------
+// Compendium → campaign library copy (issue #2229)
+// ---------------------------------------------------------------------------
+
+/** Mapped fields {@link statblockFromRuleEntry} stores; every other mapped field is reported. */
+const COPIED_MAPPED_FIELDS = new Set([
+  'armorClass',
+  'hitPoints',
+  'abilityScores',
+  'abilityRepresentation',
+  'actions',
+  'reactions',
+  'legendaryActions',
+  'specialAbilities',
+]);
+
+function hasContent(v: unknown): boolean {
+  if (v === null || v === undefined || v === false) return false;
+  if (typeof v === 'string') return v.trim() !== '';
+  if (Array.isArray(v)) return v.some(hasContent);
+  if (typeof v === 'object') return Object.values(v).some(hasContent);
+  return true;
+}
+
+/** One compendium action as a library action, keeping its full rules text. */
+function copyStatblockAction(raw: unknown, source: string, ruleSystem: string): { action: CharacterAction; shortened: boolean } {
+  // Some systems (Starforged) list features and tactics as plain sentences.
+  const item = typeof raw === 'string' ? { name: raw, desc: raw } : (asRecord(raw) ?? {});
+  let shortened = false;
+  let action: CharacterAction;
+  try {
+    action = expandRawStatblockAction(item, source, ruleSystem);
+  } catch {
+    // Dice or damage text beyond the action's limits: keep the name and the rules text.
+    action = expandRawStatblockAction({ name: item.name, noSaveInference: true }, source, ruleSystem);
+    shortened = true;
+  }
+  if (typeof item.name === 'string' && item.name.trim().length > action.name.length) shortened = true;
+
+  const desc = [item.desc, item.description, item.text].find((v): v is string => typeof v === 'string') ?? '';
+  // Limits the action has no working field for go in front of its text, so they stay visible.
+  const limits: string[] = [];
+  const usage = asRecord(item.usage)?.label;
+  if (typeof usage === 'string' && usage.trim() && !(action.spec?.uses.max || action.spec?.uses.recharge)) limits.push(usage.trim());
+  const cost = numberOrNull(item.legendaryActionCost ?? item.legendary_action_cost);
+  if (cost !== null && cost > 1) limits.push(`Costs ${cost} legendary actions`);
+  const notes = [limits.length ? `(${limits.join('; ')})` : '', desc].filter(Boolean).join(' ');
+  if (notes.length > STATBLOCK_ACTION_NOTES_MAX) shortened = true;
+  return { action: { ...action, notes: notes.slice(0, STATBLOCK_ACTION_NOTES_MAX) }, shortened };
+}
+
+/**
+ * Convert a compendium monster's `dataJson` into a library statblock, using the campaign's
+ * rule-system adapter. Nothing is invented: a value the source lacks stays blank, and
+ * everything that did not fit is listed in `notCopied`.
+ */
+export function statblockFromRuleEntry(
+  data: Record<string, unknown>,
+  adapter: {
+    mapStatblock: (d: Record<string, unknown>) => MappedStatblock;
+    monsterHitPoints: (d: Record<string, unknown>) => number | null;
+    characterSheet?: { abilityFields: ReadonlyArray<{ key: string }> };
+  },
+  ruleSystem = '',
+): { statblock: CombatantStatblock; notCopied: StatblockCopyGap[] } {
+  const notCopied: StatblockCopyGap[] = [];
+  const gap = (field: string, reason: StatblockCopyGap['reason']) => {
+    if (!notCopied.some((g) => g.field === field && g.reason === reason)) notCopied.push({ field, reason });
+  };
+
+  // Record which source fields the adapter looks at, so the rest can be reported.
+  const read = new Set<string>();
+  const tracked = new Proxy(data, {
+    get(target, key) {
+      if (typeof key === 'string') read.add(key);
+      return Reflect.get(target, key) as unknown;
+    },
+  });
+  const mapped = adapter.mapStatblock(tracked);
+
+  const acValue = numberOrNull(mapped.armorClass);
+  const ac = CombatantStatblock.shape.ac.safeParse(acValue);
+  if (acValue === null || !ac.success) gap('armorClass', 'missing');
+
+  const hp = CombatantStatblock.shape.hp.safeParse(adapter.monsterHitPoints(tracked));
+  if (!hp.success || hp.data === null) gap('hitPoints', 'missing');
+
+  const abilityScores: Record<string, number> = {};
+  const knownAbilities = adapter.characterSheet && new Set(adapter.characterSheet.abilityFields.map((f) => f.key));
+  for (const [key, raw] of Object.entries(mapped.abilityScores ?? {})) {
+    const value = numberOrNull(raw);
+    if (value === null) continue;
+    const ability = ABILITY_ALIASES[key.toLowerCase()] ?? key.toUpperCase();
+    // Adapters also fold initiative inputs (PF2e Perception) into this map.
+    if (knownAbilities && !knownAbilities.has(ability)) gap(key, 'unsupported');
+    // Library statblocks hold scores, so a published modifier becomes the score that yields it.
+    else abilityScores[ability] = Math.trunc(mapped.abilityRepresentation === 'modifier' ? 10 + 2 * value : value);
+  }
+  if (Object.keys(abilityScores).length === 0) gap('abilityScores', 'missing');
+
+  const actions: CharacterAction[] = [];
+  const seen = new Set<unknown>();
+  for (const [source, raw] of statblockActionSections(mapped, tracked)) {
+    if (!hasContent(raw) || seen.has(raw)) continue;
+    seen.add(raw);
+    // Some sources publish the whole section as one block of text.
+    const items = Array.isArray(raw) ? raw : [typeof raw === 'string' ? { name: 'Attacks', desc: raw } : raw];
+    for (const item of items) {
+      if (!hasContent(item)) continue;
+      const { action, shortened } = copyStatblockAction(item, source, ruleSystem);
+      if (actions.length >= 50) gap(`action: ${action.name}`, 'unsupported');
+      else {
+        actions.push(action);
+        if (shortened) gap(`action: ${action.name}`, 'shortened');
+      }
+    }
+  }
+
+  for (const [field, value] of Object.entries(mapped)) {
+    if (!COPIED_MAPPED_FIELDS.has(field) && hasContent(value)) gap(field, 'unsupported');
+  }
+  for (const [field, value] of Object.entries(data)) {
+    if (!read.has(field) && hasContent(value)) gap(field, 'unsupported');
+  }
+
+  return {
+    statblock: CombatantStatblock.parse({
+      ac: ac.success ? ac.data : null,
+      hp: hp.success ? hp.data : null,
+      abilityScores,
+      actions,
+    }),
+    notCopied,
+  };
 }
 
 /** Read actions from an inline combatant statblock (manual / library snapshot). */

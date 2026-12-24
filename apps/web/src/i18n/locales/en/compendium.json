@@ -8,7 +8,8 @@
       "loadMore": "Couldn't load more results.",
       "updateIcon": "Couldn't update the icon.",
       "loadEntry": "Couldn't load this entry.",
-      "loadCampaign": "Couldn't load this campaign. Check your connection and retry."
+      "loadCampaign": "Couldn't load this campaign. Check your connection and retry.",
+      "copyToLibrary": "Couldn't copy this monster into your library."
     },
     "notFound": "Entry not found.",
     "a11y": {
@@ -133,11 +134,31 @@
       "countAsImpact": "Counts as Impact",
       "requirements": "Requirements",
       "sectionLabel": "Statistics",
-      "traits": "Traits"
+      "traits": "Traits",
+      "armorClass": "Armor Class",
+      "hitPoints": "Hit Points",
+      "abilityScores": "Ability Scores",
+      "creatureType": "Creature Type",
+      "challengeRating": "Challenge Rating",
+      "rulesText": "Rules Text",
+      "resistances_and_immunities": "Resistances and Immunities",
+      "damage_resistances": "Damage Resistances",
+      "damage_immunities": "Damage Immunities",
+      "damage_vulnerabilities": "Damage Vulnerabilities",
+      "lairActions": "Lair Actions",
+      "initiative": "Initiative"
     },
     "factValues": {
       "yes": "Yes",
       "no": "No"
+    },
+    "libraryCopy": {
+      "done": "{{name}} is now in your campaign library.",
+      "open": "Go to library monsters",
+      "missing": "Not in the source, so left blank: {{fields}}",
+      "shortened": "Only partly copied: {{fields}}",
+      "unsupported": "Library monsters can't store these, so look them up here: {{fields}}",
+      "source": "Original source"
     }
   }
 }

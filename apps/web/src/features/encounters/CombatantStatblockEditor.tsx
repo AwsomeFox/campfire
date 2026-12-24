@@ -94,7 +94,7 @@ export function CombatantStatblockEditor({
             type="number"
             className="input"
             min={0}
-            max={40}
+            max={99}
             disabled={disabled}
             value={acDraft}
             onChange={(e) => {

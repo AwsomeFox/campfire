@@ -1,0 +1,658 @@
+{
+ "_credit": "This work includes material from the System Reference Document 5.2 (\"SRD 5.2\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. Rows are unmodified responses from the Open5e v2 API (https://api.open5e.com/v2/creatures/), fetched 2026-12-23.",
+ "results": [
+  {
+   "key": "srd-2024_giant-fly",
+   "name": "Giant Fly",
+   "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+     "name": "Wizards of the Coast",
+     "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+     "name": "5th Edition 2024",
+     "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+   },
+   "type": {
+    "name": "Beast",
+    "key": "beast"
+   },
+   "size": {
+    "name": "Large",
+    "key": "large"
+   },
+   "challenge_rating": 0.0,
+   "proficiency_bonus": null,
+   "speed": {
+    "walk": 30,
+    "unit": "feet",
+    "fly": 60
+   },
+   "speed_all": {
+    "unit": "feet",
+    "walk": 30,
+    "crawl": 15,
+    "hover": false,
+    "fly": 60,
+    "burrow": 0,
+    "climb": 15,
+    "swim": 15
+   },
+   "category": "Animals",
+   "subcategory": null,
+   "alignment": "unaligned",
+   "languages": {
+    "as_string": "",
+    "data": []
+   },
+   "armor_class": 11,
+   "armor_detail": "natural armor",
+   "hit_points": 19,
+   "hit_dice": "3d10 + 3",
+   "experience_points": 0,
+   "ability_scores": {
+    "strength": 14,
+    "dexterity": 13,
+    "constitution": 13,
+    "intelligence": 2,
+    "wisdom": 10,
+    "charisma": 3
+   },
+   "modifiers": {
+    "strength": 2,
+    "dexterity": 1,
+    "constitution": 1,
+    "intelligence": -4,
+    "wisdom": 0,
+    "charisma": -4
+   },
+   "initiative_bonus": 1,
+   "saving_throws": {
+    "strength": 2,
+    "dexterity": 1,
+    "constitution": 1,
+    "intelligence": -4,
+    "wisdom": 0,
+    "charisma": -4
+   },
+   "saving_throws_all": {
+    "strength": 2,
+    "dexterity": 1,
+    "constitution": 1,
+    "intelligence": -4,
+    "wisdom": 0,
+    "charisma": -4
+   },
+   "skill_bonuses": {},
+   "skill_bonuses_all": {
+    "acrobatics": 1,
+    "animal_handling": 0,
+    "arcana": -4,
+    "athletics": 2,
+    "deception": -4,
+    "history": -4,
+    "insight": 0,
+    "intimidation": -4,
+    "investigation": -4,
+    "medicine": 0,
+    "nature": -4,
+    "perception": 0,
+    "performance": -4,
+    "persuasion": -4,
+    "religion": -4,
+    "sleight_of_hand": 1,
+    "stealth": 1,
+    "survival": 0
+   },
+   "passive_perception": 10,
+   "resistances_and_immunities": {
+    "damage_immunities_display": "",
+    "damage_immunities": [],
+    "damage_resistances_display": "",
+    "damage_resistances": [],
+    "damage_vulnerabilities_display": "",
+    "damage_vulnerabilities": [],
+    "condition_immunities_display": "",
+    "condition_immunities": []
+   },
+   "normal_sight_range": 10560,
+   "darkvision_range": 60,
+   "blindsight_range": null,
+   "tremorsense_range": null,
+   "truesight_range": null,
+   "actions": [],
+   "traits": [],
+   "creaturesets": [],
+   "environments": [],
+   "illustration": null,
+   "crossreferences": {
+    "to": []
+   }
+  },
+  {
+   "key": "srd-2024_goblin-warrior",
+   "name": "Goblin Warrior",
+   "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+     "name": "Wizards of the Coast",
+     "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+     "name": "5th Edition 2024",
+     "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+   },
+   "type": {
+    "name": "Fey",
+    "key": "fey"
+   },
+   "size": {
+    "name": "Small",
+    "key": "small"
+   },
+   "challenge_rating": 0.25,
+   "proficiency_bonus": null,
+   "speed": {
+    "walk": 30,
+    "unit": "feet"
+   },
+   "speed_all": {
+    "unit": "feet",
+    "walk": 30,
+    "crawl": 15,
+    "hover": false,
+    "fly": 0,
+    "burrow": 0,
+    "climb": 15,
+    "swim": 15
+   },
+   "category": "Monsters",
+   "subcategory": null,
+   "alignment": "chaotic neutral",
+   "languages": {
+    "as_string": "Common, Goblin",
+    "data": [
+     {
+      "name": "Common",
+      "key": "common",
+      "desc": "Typical speakers are Humans."
+     },
+     {
+      "name": "Goblin",
+      "key": "goblin",
+      "desc": "Typical speakers are goblinoids."
+     }
+    ]
+   },
+   "armor_class": 15,
+   "armor_detail": "natural armor",
+   "hit_points": 10,
+   "hit_dice": "3d6",
+   "experience_points": 50,
+   "ability_scores": {
+    "strength": 8,
+    "dexterity": 15,
+    "constitution": 10,
+    "intelligence": 10,
+    "wisdom": 8,
+    "charisma": 8
+   },
+   "modifiers": {
+    "strength": -1,
+    "dexterity": 2,
+    "constitution": 0,
+    "intelligence": 0,
+    "wisdom": -1,
+    "charisma": -1
+   },
+   "initiative_bonus": 2,
+   "saving_throws": {
+    "strength": -1,
+    "dexterity": 2,
+    "constitution": 0,
+    "intelligence": 0,
+    "wisdom": -1,
+    "charisma": -1
+   },
+   "saving_throws_all": {
+    "strength": -1,
+    "dexterity": 2,
+    "constitution": 0,
+    "intelligence": 0,
+    "wisdom": -1,
+    "charisma": -1
+   },
+   "skill_bonuses": {
+    "stealth": 6
+   },
+   "skill_bonuses_all": {
+    "acrobatics": 2,
+    "animal_handling": -1,
+    "arcana": 0,
+    "athletics": -1,
+    "deception": -1,
+    "history": 0,
+    "insight": -1,
+    "intimidation": -1,
+    "investigation": 0,
+    "medicine": -1,
+    "nature": 0,
+    "perception": -1,
+    "performance": -1,
+    "persuasion": -1,
+    "religion": 0,
+    "sleight_of_hand": 2,
+    "stealth": 6,
+    "survival": -1
+   },
+   "passive_perception": 9,
+   "resistances_and_immunities": {
+    "damage_immunities_display": "",
+    "damage_immunities": [],
+    "damage_resistances_display": "",
+    "damage_resistances": [],
+    "damage_vulnerabilities_display": "",
+    "damage_vulnerabilities": [],
+    "condition_immunities_display": "",
+    "condition_immunities": []
+   },
+   "normal_sight_range": 10560,
+   "darkvision_range": 60,
+   "blindsight_range": null,
+   "tremorsense_range": null,
+   "truesight_range": null,
+   "actions": [
+    {
+     "name": "Scimitar",
+     "desc": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [
+      {
+       "name": "Scimitar attack",
+       "attack_type": "WEAPON",
+       "to_hit_mod": 4,
+       "reach": 5,
+       "range": null,
+       "long_range": null,
+       "target_creature_only": false,
+       "damage_die_count": 1,
+       "damage_die_type": "D6",
+       "damage_bonus": 2,
+       "damage_type": {
+        "name": "Slashing",
+        "key": "slashing"
+       },
+       "extra_damage_die_count": null,
+       "extra_damage_die_type": null,
+       "extra_damage_bonus": null,
+       "extra_damage_type": {
+        "name": "Slashing",
+        "key": "slashing"
+       },
+       "distance_unit": "feet"
+      }
+     ],
+     "action_type": "ACTION",
+     "order_in_statblock": 0,
+     "legendary_action_cost": null,
+     "limited_to_form": null,
+     "usage_limits": null
+    },
+    {
+     "name": "Shortbow",
+     "desc": "Ranged Attack Roll: +4, range 80/320 ft. 5 (1d6 + 2) Piercing damage, plus 2 (1d4) Piercing damage if the attack roll had Advantage.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [
+      {
+       "name": "Shortbow attack",
+       "attack_type": "WEAPON",
+       "to_hit_mod": 4,
+       "reach": null,
+       "range": 80,
+       "long_range": 320,
+       "target_creature_only": false,
+       "damage_die_count": 1,
+       "damage_die_type": "D6",
+       "damage_bonus": 2,
+       "damage_type": {
+        "name": "Piercing",
+        "key": "piercing"
+       },
+       "extra_damage_die_count": null,
+       "extra_damage_die_type": null,
+       "extra_damage_bonus": null,
+       "extra_damage_type": {
+        "name": "Piercing",
+        "key": "piercing"
+       },
+       "distance_unit": "feet"
+      }
+     ],
+     "action_type": "ACTION",
+     "order_in_statblock": 1,
+     "legendary_action_cost": null,
+     "limited_to_form": null,
+     "usage_limits": null
+    },
+    {
+     "name": "Nimble Escape",
+     "desc": "The goblin takes the Disengage or Hide action.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [],
+     "action_type": "BONUS_ACTION",
+     "order_in_statblock": 0,
+     "legendary_action_cost": null,
+     "limited_to_form": null,
+     "usage_limits": null
+    }
+   ],
+   "traits": [],
+   "creaturesets": [],
+   "environments": [],
+   "illustration": null,
+   "crossreferences": {
+    "to": []
+   }
+  },
+  {
+   "key": "srd-2024_adult-black-dragon",
+   "name": "Adult Black Dragon",
+   "document": {
+    "name": "System Reference Document 5.2",
+    "key": "srd-2024",
+    "type": "SOURCE",
+    "display_name": "5e 2024 Rules",
+    "publisher": {
+     "name": "Wizards of the Coast",
+     "key": "wizards-of-the-coast"
+    },
+    "gamesystem": {
+     "name": "5th Edition 2024",
+     "key": "5e-2024"
+    },
+    "permalink": "https://dnd.wizards.com/resources/systems-reference-document"
+   },
+   "type": {
+    "name": "Dragon",
+    "key": "dragon"
+   },
+   "size": {
+    "name": "Huge",
+    "key": "huge"
+   },
+   "challenge_rating": 14.0,
+   "proficiency_bonus": null,
+   "speed": {
+    "walk": 40,
+    "unit": "feet",
+    "fly": 80,
+    "swim": 40
+   },
+   "speed_all": {
+    "unit": "feet",
+    "walk": 40,
+    "crawl": 20,
+    "hover": false,
+    "fly": 80,
+    "burrow": 0,
+    "climb": 20,
+    "swim": 40
+   },
+   "category": "Monsters",
+   "subcategory": null,
+   "alignment": "chaotic evil",
+   "languages": {
+    "as_string": "Common, Draconic",
+    "data": [
+     {
+      "name": "Common",
+      "key": "common",
+      "desc": "Typical speakers are Humans."
+     },
+     {
+      "name": "Draconic",
+      "key": "draconic",
+      "desc": "Typical speakers include dragons and dragonborn."
+     }
+    ]
+   },
+   "armor_class": 19,
+   "armor_detail": "natural armor",
+   "hit_points": 195,
+   "hit_dice": "17d12 + 85",
+   "experience_points": 11500,
+   "ability_scores": {
+    "strength": 23,
+    "dexterity": 14,
+    "constitution": 21,
+    "intelligence": 14,
+    "wisdom": 13,
+    "charisma": 19
+   },
+   "modifiers": {
+    "strength": 6,
+    "dexterity": 2,
+    "constitution": 5,
+    "intelligence": 2,
+    "wisdom": 1,
+    "charisma": 4
+   },
+   "initiative_bonus": 12,
+   "saving_throws": {
+    "strength": 6,
+    "dexterity": 7,
+    "constitution": 5,
+    "intelligence": 2,
+    "wisdom": 6,
+    "charisma": 4
+   },
+   "saving_throws_all": {
+    "strength": 6,
+    "dexterity": 7,
+    "constitution": 5,
+    "intelligence": 2,
+    "wisdom": 6,
+    "charisma": 4
+   },
+   "skill_bonuses": {
+    "perception": 11,
+    "stealth": 7
+   },
+   "skill_bonuses_all": {
+    "acrobatics": 2,
+    "animal_handling": 1,
+    "arcana": 2,
+    "athletics": 6,
+    "deception": 4,
+    "history": 2,
+    "insight": 1,
+    "intimidation": 4,
+    "investigation": 2,
+    "medicine": 1,
+    "nature": 2,
+    "perception": 11,
+    "performance": 4,
+    "persuasion": 4,
+    "religion": 2,
+    "sleight_of_hand": 2,
+    "stealth": 7,
+    "survival": 1
+   },
+   "passive_perception": 21,
+   "resistances_and_immunities": {
+    "damage_immunities_display": "acid",
+    "damage_immunities": [
+     {
+      "name": "Acid",
+      "key": "acid"
+     }
+    ],
+    "damage_resistances_display": "",
+    "damage_resistances": [],
+    "damage_vulnerabilities_display": "",
+    "damage_vulnerabilities": [],
+    "condition_immunities_display": "",
+    "condition_immunities": []
+   },
+   "normal_sight_range": 10560,
+   "darkvision_range": 120,
+   "blindsight_range": 60,
+   "tremorsense_range": null,
+   "truesight_range": null,
+   "actions": [
+    {
+     "name": "Acid Breath",
+     "desc": "Dexterity Saving Throw: DC 18, each creature in a 60-foot-long, 5-foot-wide Line. Failure: 54 (12d8) Acid damage. Success: Half damage.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [],
+     "action_type": "ACTION",
+     "order_in_statblock": 2,
+     "legendary_action_cost": null,
+     "limited_to_form": null,
+     "usage_limits": {
+      "type": "RECHARGE_ON_ROLL",
+      "param": 5
+     }
+    },
+    {
+     "name": "Cloud of Insects",
+     "desc": "Dexterity Saving Throw: DC 17, one creature the dragon can see within 120 feet. Failure: 22 (4d10) Poison damage, and the target has Disadvantage on saving throws to maintain Concentration until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [],
+     "action_type": "LEGENDARY_ACTION",
+     "order_in_statblock": 0,
+     "legendary_action_cost": 1,
+     "limited_to_form": null,
+     "usage_limits": null
+    },
+    {
+     "name": "Frightful Presence",
+     "desc": "The dragon uses Spellcasting to cast Fear. The dragon can't take this action again until the start of its next turn.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [],
+     "action_type": "LEGENDARY_ACTION",
+     "order_in_statblock": 1,
+     "legendary_action_cost": 1,
+     "limited_to_form": null,
+     "usage_limits": null
+    },
+    {
+     "name": "Multiattack",
+     "desc": "The dragon makes three Rend attacks. It can replace one attack with a use of Spellcasting to cast Acid Arrow (level 3 version).",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [],
+     "action_type": "ACTION",
+     "order_in_statblock": 0,
+     "legendary_action_cost": null,
+     "limited_to_form": null,
+     "usage_limits": null
+    },
+    {
+     "name": "Pounce",
+     "desc": "The dragon can move up to half its Speed, and it makes one Rend attack.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [],
+     "action_type": "LEGENDARY_ACTION",
+     "order_in_statblock": 2,
+     "legendary_action_cost": 1,
+     "limited_to_form": null,
+     "usage_limits": null
+    },
+    {
+     "name": "Rend",
+     "desc": "Melee Attack Roll: +11, reach 10 ft. 13 (2d6 + 6) Slashing damage plus 4 (1d8) Acid damage.",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [
+      {
+       "name": "Rend attack",
+       "attack_type": "WEAPON",
+       "to_hit_mod": 11,
+       "reach": 10,
+       "range": null,
+       "long_range": null,
+       "target_creature_only": false,
+       "damage_die_count": 2,
+       "damage_die_type": "D6",
+       "damage_bonus": 6,
+       "damage_type": {
+        "name": "Slashing",
+        "key": "slashing"
+       },
+       "extra_damage_die_count": 1,
+       "extra_damage_die_type": "D8",
+       "extra_damage_bonus": 0,
+       "extra_damage_type": {
+        "name": "Acid",
+        "key": "acid"
+       },
+       "distance_unit": "feet"
+      }
+     ],
+     "action_type": "ACTION",
+     "order_in_statblock": 1,
+     "legendary_action_cost": null,
+     "limited_to_form": null,
+     "usage_limits": null
+    },
+    {
+     "name": "Spellcasting",
+     "desc": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +9 to hit with spell attacks):\n\n- **At Will:** Detect Magic, Fear, Acid Arrow\n- **1/Day Each:** Speak with Dead, Vitriolic Sphere",
+     "crossreferences": {
+      "to": []
+     },
+     "attacks": [],
+     "action_type": "ACTION",
+     "order_in_statblock": 3,
+     "legendary_action_cost": null,
+     "limited_to_form": null,
+     "usage_limits": null
+    }
+   ],
+   "traits": [
+    {
+     "name": "Amphibious",
+     "desc": "The dragon can breathe air and water."
+    },
+    {
+     "name": "Legendary Resistance (3/Day, or 4/Day in Lair)",
+     "desc": "If the dragon fails a saving throw, it can choose to succeed instead."
+    }
+   ],
+   "creaturesets": [],
+   "environments": [],
+   "illustration": null,
+   "crossreferences": {
+    "to": []
+   }
+  }
+ ]
+}

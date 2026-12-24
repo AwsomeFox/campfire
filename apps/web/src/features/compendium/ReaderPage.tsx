@@ -12,11 +12,11 @@ import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
-import type { Character, RuleEntry, RulePack } from '@campfire/schema';
+import type { CampaignLibraryMonsterCreated, Character, RuleEntry, RulePack, StatblockCopyGap } from '@campfire/schema';
 import { Card, ErrorNote, Skeleton, Btn } from '../../components/ui';
 import { Markdown } from '../../components/Markdown';
 import { StatBlock, entryRendersMonsterStatblock } from '../../components/StatBlock';
-import { EntryFacts, hasEntryFacts } from '../../components/EntryFacts';
+import { EntryFacts, factLabel, hasEntryFacts } from '../../components/EntryFacts';
 import { GameIcon } from '../../components/GameIcon';
 import { IconPicker } from '../../components/IconPicker';
 import { useDialog } from '../../components/useDialog';
@@ -80,6 +80,7 @@ export default function ReaderPage() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
+  const [copied, setCopied] = useState<CampaignLibraryMonsterCreated | null>(null);
 
   async function saveIcon(slug: string) {
     if (!entry) return;
@@ -102,21 +103,16 @@ export default function ReaderPage() {
     if (!entry) return;
     setActing(true);
     setActionError(null);
+    setCopied(null);
     try {
-      let statblockObj: Record<string, unknown> = {};
-      try {
-        statblockObj = JSON.parse(entry.dataJson || '{}');
-      } catch {
-        statblockObj = { name: entry.name };
-      }
-      await api.post(`${API}/campaigns/${id}/library/monsters`, {
-        name: entry.name,
-        statblock: statblockObj,
+      // The server converts the entry, so REST, MCP and this button share one conversion.
+      const created = await api.post<CampaignLibraryMonsterCreated>(`${API}/campaigns/${id}/library/monsters`, {
+        name: entry.name.slice(0, 120),
         sourceRuleEntryId: entry.id,
       });
-      navigate(`/c/${id}/compendium`);
+      setCopied(created);
     } catch (err) {
-      setActionError(translateApiError(err, t, { fallbackKey: 'compendium.errors.loadEntry' }));
+      setActionError(translateApiError(err, t, { fallbackKey: 'compendium.errors.copyToLibrary' }));
     } finally {
       setActing(false);
     }
@@ -129,6 +125,7 @@ export default function ReaderPage() {
     (async () => {
       setLoading(true);
       setError(null);
+      setCopied(null);
       try {
         const [data, packs] = await Promise.all([
           // Campaign route is the privacy boundary for homebrew. It returns no
@@ -229,7 +226,7 @@ export default function ReaderPage() {
                 )}
               </span>
             )}
-            {!entry.campaignId && isDm && canDmWrite && (
+            {entry.type === 'monster' && !entry.campaignId && isDm && canDmWrite && (
               <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}>
                 <Btn density="xs" ghost className="text-xs" disabled={acting} onClick={copyToLibrary}>
                   Copy into my library
@@ -240,6 +237,17 @@ export default function ReaderPage() {
           </div>
           {iconError && <ErrorNote message={iconError} />}
           {actionError && <ErrorNote message={actionError} />}
+          {copied && (
+            <div role="status" className="flex flex-col gap-1.5" style={{ fontSize: 13 }}>
+              <span>{t('compendium.libraryCopy.done', { name: copied.name })}</span>
+              <CopyGaps gaps={copied.notCopied ?? []} />
+              <span>
+                <Btn density="xs" ghost className="text-xs" onClick={() => navigate(`/c/${id}/compendium`)}>
+                  {t('compendium.libraryCopy.open')}
+                </Btn>
+              </span>
+            </div>
+          )}
           {editing && <div className="flex flex-col gap-2"><input className="input" aria-label="Edit homebrew name" value={editName} onChange={(e) => setEditName(e.target.value)} /><input className="input" aria-label="Edit homebrew slug" value={editSlug} onChange={(e) => setEditSlug(e.target.value)} /><select className="input" aria-label="Edit homebrew type" value={editType} onChange={(e) => setEditType(e.target.value)}><option value="spell">Spell</option><option value="monster">Monster</option><option value="item">Item</option><option value="other">Other</option></select><input className="input" aria-label="Edit homebrew summary" value={editSummary} onChange={(e) => setEditSummary(e.target.value)} /><textarea className="input" aria-label="Edit homebrew body" value={editBody} onChange={(e) => setEditBody(e.target.value)} /><label><input type="checkbox" checked={editRaw} onChange={(e) => setEditRaw(e.target.checked)} /> Raw JSON data</label>{editRaw ? <textarea className="input" aria-label="Edit homebrew JSON object" value={editDataJson} onChange={(e) => setEditDataJson(e.target.value)} /> : <div className="flex gap-2 flex-wrap">{(editType === 'spell' ? ['level','school','castingTime','range','duration'] : editType === 'monster' ? ['ac','hp','cr','abilities','actions'] : editType === 'item' ? ['category','rarity','weight','value'] : []).map((key) => <input key={key} className="input" aria-label={`Edit ${key}`} placeholder={key} value={editStructured[key] ?? ''} onChange={(e) => setEditStructured({ ...editStructured, [key]: e.target.value })} />)}</div>}<select className="input" aria-label="Edit rights status" value={editRights} onChange={(e) => setEditRights(e.target.value)}><option value="private_original">Private original</option><option value="permission_granted">Permission granted</option><option value="open_licensed">Open licensed</option></select><input className="input" aria-label="Edit license" value={editLicense} onChange={(e) => setEditLicense(e.target.value)} /><input className="input" aria-label="Edit attribution" value={editAttribution} onChange={(e) => setEditAttribution(e.target.value)} /><input className="input" aria-label="Edit author" value={editAuthor} onChange={(e) => setEditAuthor(e.target.value)} /><input className="input" aria-label="Edit source URL" value={editSourceUrl} onChange={(e) => setEditSourceUrl(e.target.value)} />{editError && <ErrorNote message={editError} />}<Btn onClick={saveEdit} disabled={savingEdit}>{savingEdit ? 'Saving…' : isDm ? 'Save' : 'Submit proposal'}</Btn></div>}
           {revisions && <div className="text-muted" style={{ fontSize: 12 }}>{revisions.map((revision) => <p key={revision.id} style={{ margin: 0 }}>{revision.createdAt} · {revision.actor}</p>)}</div>}
           {/* Monster entries carry an empty `body` — their stats live in `dataJson`
@@ -307,6 +315,26 @@ export default function ReaderPage() {
         />
       )}
     </div>
+  );
+}
+
+/** What a library copy could not carry over, so the DM knows what to look up or fill in. */
+function CopyGaps({ gaps }: { gaps: StatblockCopyGap[] }) {
+  const { t } = useTranslation();
+  const fields = (reason: StatblockCopyGap['reason']) =>
+    gaps
+      .filter((gap) => gap.reason === reason)
+      .map((gap) => (gap.field.startsWith('action: ') ? gap.field.slice('action: '.length) : factLabel(gap.field, (key, defaultValue) => t(key, { defaultValue }))))
+      .join(', ');
+  const missing = fields('missing');
+  const shortened = fields('shortened');
+  const unsupported = fields('unsupported');
+  return (
+    <>
+      {missing && <span>{t('compendium.libraryCopy.missing', { fields: missing })}</span>}
+      {shortened && <span>{t('compendium.libraryCopy.shortened', { fields: shortened })}</span>}
+      {unsupported && <span className="text-muted">{t('compendium.libraryCopy.unsupported', { fields: unsupported })}</span>}
+    </>
   );
 }
 

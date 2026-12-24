@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   CampaignLibraryMonster,
   CampaignLibraryMonsterCreate,
+  type CampaignLibraryMonsterCreated,
   CampaignLibraryMonsterUpdate,
   CampaignLibraryTag, CampaignLibraryTagCreate, CampaignLibraryTagUpdate,
   CampaignLibraryCollection, CampaignLibraryCollectionCreate, CampaignLibraryCollectionUpdate,
@@ -15,11 +16,15 @@ import {
   CampaignLibraryTemplate, CampaignLibraryTemplateSave, CampaignLibraryTemplateInstantiate,
   EncounterTemplateRoster, defaultCombatantStatblock, TokenSize,
   LibraryEntityType,
+  StatblockProvenance,
+  ruleSystemAdapter,
+  statblockFromRuleEntry,
+  type CustomMechanicsProfile,
   type LibraryEntitySummary,
   type Role,
 } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { attachments, auditLog, campaignLibraryBulkOperations, campaignLibraryCollections, campaignLibraryEntityTaxonomy, campaignLibraryMonsters, campaignLibraryTags, campaignLibraryTemplates, campaigns, combatants, encounters, factions, inventoryItems, locations, npcs, quests, timelineEvents } from '../../db/schema';
+import { attachments, auditLog, campaignLibraryBulkOperations, campaignLibraryCollections, campaignLibraryEntityTaxonomy, campaignLibraryMonsters, campaignLibraryTags, campaignLibraryTemplates, campaigns, combatants, encounters, factions, inventoryItems, locations, npcs, quests, ruleEntries, rulePacks, timelineEvents } from '../../db/schema';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { nowIso } from '../../common/time';
 import { getRequestId } from '../../common/request-context';
@@ -681,7 +686,60 @@ export class CampaignLibraryService {
     return toDomain(await this.getRowOrThrow(id, campaignId));
   }
 
-  async create(campaignId: number, input: CampaignLibraryMonsterCreate, user: RequestUser, role: Role): Promise<CampaignLibraryMonster> {
+  /**
+   * Save a monster to the library: either the caller's own statblock, or, when only
+   * `sourceRuleEntryId` is given, a server-side conversion of that compendium monster (#2229).
+   */
+  async create(campaignId: number, input: CampaignLibraryMonsterCreate, user: RequestUser, role: Role): Promise<CampaignLibraryMonsterCreated> {
+    const source = input.sourceRuleEntryId === undefined ? null : await this.sourceMonsterOrThrow(campaignId, input.sourceRuleEntryId);
+    if (input.statblock) return this.insertMonster(campaignId, { ...input, statblock: input.statblock }, user, role);
+    if (!source) throw new BadRequestException('Provide a statblock, or sourceRuleEntryId to copy a compendium monster.');
+
+    const [campaign] = await this.db
+      .select({ ruleSystem: campaigns.ruleSystem, customMechanicsProfile: campaigns.customMechanicsProfile })
+      .from(campaigns)
+      .where(eq(campaigns.id, campaignId))
+      .limit(1);
+    const adapter = ruleSystemAdapter(campaign?.ruleSystem, fromJsonText<CustomMechanicsProfile | null>(campaign?.customMechanicsProfile ?? null, null));
+    const { entry, pack } = source;
+    const { statblock, notCopied } = statblockFromRuleEntry(
+      fromJsonText<Record<string, unknown>>(entry.dataJson, {}),
+      adapter,
+      campaign?.ruleSystem ?? '',
+    );
+    // Some systems publish a creature's rules as prose beside its numbers.
+    if (entry.body.trim()) notCopied.push({ field: 'rulesText', reason: 'unsupported' });
+    // Same fallbacks as the compendium reader: an entry without its own licence is under its pack's.
+    statblock.provenance = {
+      source: entry.source || pack?.name || '',
+      license: entry.license || pack?.license || '',
+      attribution: entry.attribution,
+      author: entry.author,
+      sourceUrl: entry.sourceUrl || pack?.sourceUrl || '',
+    };
+    const created = await this.insertMonster(campaignId, { ...input, statblock }, user, role);
+    return { ...created, notCopied };
+  }
+
+  /** The compendium monster to copy. Another campaign's homebrew reads the same as a missing entry. */
+  private async sourceMonsterOrThrow(campaignId: number, ruleEntryId: number) {
+    const [row] = await this.db
+      .select({ entry: ruleEntries, pack: rulePacks })
+      .from(ruleEntries)
+      .leftJoin(rulePacks, eq(rulePacks.id, ruleEntries.packId))
+      .where(and(eq(ruleEntries.id, ruleEntryId), isNull(ruleEntries.archivedAt), or(isNull(ruleEntries.campaignId), eq(ruleEntries.campaignId, campaignId))))
+      .limit(1);
+    if (!row) throw new BadRequestException(`Rule entry ${ruleEntryId} not found`);
+    if (row.entry.type !== 'monster') throw new BadRequestException('Only monsters can be copied into the campaign library.');
+    return row;
+  }
+
+  private async insertMonster(
+    campaignId: number,
+    input: { name: string; statblock: CombatantStatblock; sourceRuleEntryId?: number },
+    user: RequestUser,
+    role: Role,
+  ): Promise<CampaignLibraryMonster> {
     const statblock = CombatantStatblock.parse(input.statblock);
     const ts = nowIso();
     const [row] = await this.db
@@ -712,7 +770,15 @@ export class CampaignLibraryService {
     const existing = await this.getRowOrThrow(id, campaignId);
     const patch: Partial<typeof campaignLibraryMonsters.$inferInsert> = { updatedAt: nowIso() };
     if (input.name !== undefined) patch.name = input.name.trim();
-    if (input.statblock !== undefined) patch.statblockJson = toJsonText(CombatantStatblock.parse(input.statblock));
+    if (input.statblock !== undefined) {
+      const statblock = CombatantStatblock.parse(input.statblock);
+      // An edited copy still owes its source credit, even when the client sends none back.
+      if (!statblock.provenance) {
+        const kept = StatblockProvenance.safeParse(fromJsonText<Record<string, unknown>>(existing.statblockJson, {}).provenance);
+        if (kept.success) statblock.provenance = kept.data;
+      }
+      patch.statblockJson = toJsonText(statblock);
+    }
     const [row] = await this.db.update(campaignLibraryMonsters).set(patch).where(eq(campaignLibraryMonsters.id, existing.id)).returning().all();
     await this.audit.log({
       actor: auditActor(user),
@@ -745,7 +811,7 @@ export class CampaignLibraryService {
     const trimmed = name.trim();
     if (!trimmed) throw new BadRequestException('A library monster needs a name.');
     const source = await this.getOrThrow(id, campaignId);
-    return this.create(
+    return this.insertMonster(
       campaignId,
       { name: trimmed, statblock: source.statblock, sourceRuleEntryId: source.sourceRuleEntryId ?? undefined },
       user,
@@ -763,7 +829,7 @@ export class CampaignLibraryService {
     sourceRuleEntryId?: number | null,
   ): Promise<CampaignLibraryMonster> {
     if (!name.trim()) throw new BadRequestException('A library monster needs a name.');
-    return this.create(
+    return this.insertMonster(
       campaignId,
       {
         name: name.trim(),
