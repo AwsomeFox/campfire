@@ -304,12 +304,14 @@ for (const viewport of [DESKTOP, PHONE]) {
       await tabs.getByRole('tab').last().click({ trial: true });
       expect(Math.min(...sections)).toBeGreaterThanOrEqual(await bottomOf('[data-testid="character-sheet-tabs"]') - 1);
 
-      await page.goto(`/c/${campaignId}/settings`);
-      await expect(banner).toBeVisible();
-      await expect(page.locator('.settings-category').first()).toBeVisible();
-      const categories = await jumpTops('.settings-category');
-      expect(categories.length).toBeGreaterThan(0);
-      expect(Math.min(...categories)).toBeGreaterThanOrEqual(await bottomOf('[data-testid="safety-bar"]'));
+      for (const section of ['campaign', 'gameplay-rules', 'ai', 'data', 'lifecycle']) {
+        await page.goto(`/c/${campaignId}/settings#${section}`);
+        await expect(banner).toBeVisible();
+        await expect(page.locator(`#${section}`)).toBeVisible();
+        const categories = await jumpTops('.settings-category');
+        expect(categories).toHaveLength(1);
+        expect(categories[0]).toBeGreaterThanOrEqual(await bottomOf('[data-testid="safety-bar"]'));
+      }
     } finally {
       await page.context().close();
     }

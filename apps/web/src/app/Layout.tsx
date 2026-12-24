@@ -1139,7 +1139,7 @@ function LayoutContent() {
               <>
                 {' '}
                 <Link
-                  to={`/c/${campaignId}/settings`}
+                  to={`/c/${campaignId}/settings#status`}
                   className="font-semibold underline underline-offset-2"
                   style={{ color: 'var(--color-accent)' }}
                 >

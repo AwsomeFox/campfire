@@ -21,7 +21,7 @@ import { seed, stateFor } from './seed';
  * campaign to Active before finishing.
  */
 
-const STATUS_URL = (campaignId: number) => `/c/${campaignId}/settings`;
+const STATUS_URL = (campaignId: number) => `/c/${campaignId}/settings#status`;
 
 test.describe.configure({ mode: 'serial' });
 

@@ -15,6 +15,6 @@ export function adminRulesHref(returnTo: string): string {
 export function safeAdminRulesReturnPath(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   if (value === NEW_CAMPAIGN_SETUP_PATH) return value;
-  if (/^\/c\/[1-9]\d*\/settings$/.test(value)) return value;
+  if (/^\/c\/[1-9]\d*\/settings(?:#rule-system)?$/.test(value)) return value;
   return null;
 }
