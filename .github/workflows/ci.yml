@@ -212,7 +212,7 @@ jobs:
   # change the number of parts, change only the matrix.
   coverage-parts:
     name: coverage-parts (${{ matrix.shard }}/${{ strategy.job-total }})
-    timeout-minutes: 1
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -250,6 +250,8 @@ jobs:
           key: jest-unit-24x-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('package-lock.json', 'apps/server/jest*.config.js', 'apps/server/tsconfig.jest.json') }}-${{ github.sha }}
           restore-keys: |
             jest-unit-24x-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('package-lock.json', 'apps/server/jest*.config.js', 'apps/server/tsconfig.jest.json') }}-
+      - run: exit 1
+        if: matrix.shard == 2
       - run: npm run build -w packages/schema
       - name: Run unit specs with coverage (part ${{ matrix.shard }}/${{ strategy.job-total }})
         run: >-
