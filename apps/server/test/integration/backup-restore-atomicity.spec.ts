@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { DbHolder, type DrizzleDb } from '../../src/db/db.module';
 import { SettingsService } from '../../src/modules/settings/settings.service';
 import { AuditService } from '../../src/modules/audit/audit.service';
@@ -12,6 +13,7 @@ import { AttachmentDerivativesService } from '../../src/modules/attachments/atta
 import { FsDeletionService } from '../../src/modules/attachments/fs-deletion.service';
 import {
   __setRestoreApplyFaultInjector,
+  applyRestoredState,
   type RestoreApplyFaultPoint,
 } from '../../src/modules/backup/backup-restore-apply';
 import type { RequestUser } from '../../src/common/user.types';
@@ -147,6 +149,7 @@ describe('backup restore atomicity (#497, real SQLite + filesystem)', () => {
   });
 
   const faultPoints: RestoreApplyFaultPoint[] = [
+    'after-db-snapshot',
     'after-rollback-snapshot',
     'after-stage-incoming-db',
     'after-stage-incoming-uploads',
@@ -173,4 +176,54 @@ describe('backup restore atomicity (#497, real SQLite + filesystem)', () => {
       expect(liveKeyfile()).toBe(LIVE_KEY);
     },
   );
+
+  /** Swap in a database holding ARCHIVE_CAMPAIGN, without opening it — the state between swap and open. */
+  function swapWithoutOpening() {
+    const stage = path.join(dataDir, 'stage');
+    fs.mkdirSync(stage);
+    holder.raw.exec(`VACUUM INTO '${path.join(stage, 'campfire.db')}'`);
+    const staged = new Database(path.join(stage, 'campfire.db'));
+    staged.prepare('UPDATE campaigns SET name = ? WHERE id = 1').run(ARCHIVE_CAMPAIGN);
+    staged.close();
+    holder.onApplicationShutdown();
+    return applyRestoredState({
+      dataDir,
+      stagedDbPath: path.join(stage, 'campfire.db'),
+      stagedUploadsDir: path.join(stage, 'uploads'),
+      restoredKeyBytes: null,
+      aiKeyfileName: 'ai-config.key',
+      envKeyManaged: false,
+    });
+  }
+
+  function rollbackCopies(): string[] {
+    return fs.readdirSync(dataDir).filter((name) => name.startsWith('.restore-rollback-'));
+  }
+
+  it('after a crash between swap and open, the next start goes on with the restored data (#2305)', () => {
+    swapWithoutOpening();
+    holder = new DbHolder();
+    expect(liveMarkerCampaign()).toBe(ARCHIVE_CAMPAIGN);
+    // The earlier data was not dropped before the restored database had been opened.
+    expect(rollbackCopies()).toHaveLength(1);
+  });
+
+  it('keeps the rollback copy when putting it back fails (#2305)', () => {
+    const applied = swapWithoutOpening();
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('disk says no');
+    });
+    try {
+      expect(() => applied.undo()).toThrow('disk says no');
+    } finally {
+      rename.mockRestore();
+    }
+    const [copy] = rollbackCopies();
+    const earlier = new Database(path.join(dataDir, copy, 'db', 'campfire.db'), { readonly: true });
+    try {
+      expect(earlier.prepare('SELECT name FROM campaigns WHERE id = 1').get()).toEqual({ name: MARKER_CAMPAIGN });
+    } finally {
+      earlier.close();
+    }
+  });
 });

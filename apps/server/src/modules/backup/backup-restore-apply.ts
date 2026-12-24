@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -19,6 +20,7 @@ export type RestoreProgressPhase =
 
 /** Fault-injection points for #497 rollback coverage (tests only). */
 export type RestoreApplyFaultPoint =
+  | 'after-db-snapshot'
   | 'after-rollback-snapshot'
   | 'after-stage-incoming-db'
   | 'after-stage-incoming-uploads'
@@ -40,7 +42,13 @@ export interface RestoreApplyInput {
 
 export interface RestoreApplyResult {
   phases: RestoreProgressPhase[];
+  /** Put the earlier database, uploads and keyfile back. */
+  undo: () => void;
+  /** Drop the rollback copy — only once the restored database is open and migrated (#2305). */
+  finish: () => void;
 }
+
+const logger = new Logger('BackupRestore');
 
 let faultInjector: ((point: RestoreApplyFaultPoint) => void) | null = null;
 
@@ -93,6 +101,15 @@ function removePath(target: string): void {
   fs.rmSync(target, { recursive: true, force: true });
 }
 
+/** Remove a leftover that no longer matters; failing to must not fail the restore or the rollback. */
+function discardPath(target: string): void {
+  try {
+    removePath(target);
+  } catch (err) {
+    logger.warn(`Could not remove ${target}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /** Move live DB files (+ wal/shm when present) into the rollback snapshot. */
 function snapshotLiveDatabase(dbPath: string, rollbackDbDir: string): void {
   fs.mkdirSync(rollbackDbDir, { recursive: true });
@@ -130,9 +147,10 @@ function verifyRestoredDatabase(dbPath: string): void {
 }
 
 /**
- * #497: Atomically replace the live database + uploads tree, retaining a rollback
- * snapshot until health verification succeeds. On any failure after the live
- * tree is touched, the previous state is restored automatically.
+ * #497: Atomically replace the live database + uploads tree. On any failure after
+ * the live tree is touched, the previous state is restored automatically. On success
+ * the rollback snapshot is still there: the caller opens the restored database and
+ * then calls `finish()`, or `undo()` when it could not be opened (#2305).
  */
 export function applyRestoredState(input: RestoreApplyInput): RestoreApplyResult {
   const phases: RestoreProgressPhase[] = [];
@@ -167,6 +185,8 @@ export function applyRestoredState(input: RestoreApplyInput): RestoreApplyResult
   let keyfileSwapped = false;
 
   const rollback = (): void => {
+    // The rollback copy goes only after everything is back: if putting it back
+    // fails, it is the last copy of the earlier data.
     try {
       if (keyfileSwapped) removePath(keyfilePath);
       if (fs.existsSync(rollbackKeyfile)) movePath(rollbackKeyfile, keyfilePath);
@@ -179,23 +199,24 @@ export function applyRestoredState(input: RestoreApplyInput): RestoreApplyResult
       }
       if (fs.existsSync(rollbackDbDir)) restoreLiveDatabase(dbPath, rollbackDbDir);
 
+      discardPath(rollbackRoot);
       reportProgress(phases, onProgress, 'rolled-back');
     } finally {
-      removePath(rollbackRoot);
-      removePath(incomingDbPath);
-      removePath(`${incomingDbPath}-wal`);
-      removePath(`${incomingDbPath}-shm`);
-      removePath(incomingUploadsDir);
-      removePath(incomingKeyfile);
+      discardPath(incomingDbPath);
+      discardPath(`${incomingDbPath}-wal`);
+      discardPath(`${incomingDbPath}-shm`);
+      discardPath(incomingUploadsDir);
+      discardPath(incomingKeyfile);
     }
   };
 
   try {
     reportProgress(phases, onProgress, 'snapshotting-rollback');
     snapshotLiveDatabase(dbPath, rollbackDbDir);
+    rollbackSnapshotted = true;
+    maybeFault('after-db-snapshot');
     if (fs.existsSync(uploads)) movePath(uploads, rollbackUploadsDir);
     if (willReplaceKeyfile && fs.existsSync(keyfilePath)) movePath(keyfilePath, rollbackKeyfile);
-    rollbackSnapshotted = true;
     maybeFault('after-rollback-snapshot');
 
     reportProgress(phases, onProgress, 'staging-incoming');
@@ -228,9 +249,14 @@ export function applyRestoredState(input: RestoreApplyInput): RestoreApplyResult
     maybeFault('during-health-check');
     verifyRestoredDatabase(dbPath);
 
-    reportProgress(phases, onProgress, 'cleanup');
-    removePath(rollbackRoot);
-    return { phases };
+    return {
+      phases,
+      undo: rollback,
+      finish: () => {
+        reportProgress(phases, onProgress, 'cleanup');
+        discardPath(rollbackRoot);
+      },
+    };
   } catch (err) {
     if (rollbackSnapshotted) rollback();
     throw err;

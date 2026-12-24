@@ -36,9 +36,11 @@ server-admin session or API token):
   keyfile envelope, also pass `keyPassphrase` with the passphrase used when the
   backup was created. **Destructive**: it validates the archive, then replaces the
   live database and uploads and re-opens the DB in place.
-  A malformed or foreign archive is rejected (`400`) with the running server left
-  untouched, and the whole thing is gated behind server-admin plus the explicit
-  `confirm` token so it can't fire by accident.
+  A malformed or foreign archive, or one made by a newer Campfire version, is
+  rejected (`400`) with the running server left untouched. If the restored database
+  cannot be opened, the earlier database and uploads are put back. The whole thing
+  is gated behind server-admin plus the explicit `confirm` token so it can't fire by
+  accident.
 
 - **`POST /api/v1/backup/inspect`** — multipart upload with the archive as field
   `file`. **Non-destructive**: parses `manifest.json` and lists upload paths so
