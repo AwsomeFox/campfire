@@ -6818,7 +6818,7 @@ export class AiDriverService {
    */
   private announceEvictedConfirmation(session: AiDmSessionState, evicted: AiDmPendingToolConfirmation): void {
     const campaignId = session.campaignId;
-    this.releaseRetainedActionChain(session, evicted);
+    this.releaseRetainedActionChain(evicted);
     // #2232: it never ran, so a retry may ask for it again.
     const step = this.stepForConfirmation(campaignId, evicted.id);
     if (step) step.outcome = 'failed';
@@ -6883,9 +6883,6 @@ export class AiDriverService {
         : {}),
     };
     session.pendingToolConfirmations[key] = pending;
-    // Insert the incoming owner BEFORE cap eviction. If it continues a chain owned by the
-    // oldest confirmation, `releaseRetainedActionChain()` now sees the replacement ownership
-    // in the final map and cannot briefly make a still-queued chain TTL-eligible.
     const keysByAge = Object.keys(session.pendingToolConfirmations).sort((a, b) =>
       session.pendingToolConfirmations![a].requestedAt.localeCompare(session.pendingToolConfirmations![b].requestedAt),
     );
@@ -7276,18 +7273,10 @@ export class AiDriverService {
     return Object.values(session.pendingToolConfirmations ?? {});
   }
 
-  /** Whether another pending confirmation still owns this temporary chain retention. */
-  private hasRetainedActionChain(session: AiDmSessionState, encounterId: number, chainId: string): boolean {
-    return Object.values(session.pendingToolConfirmations ?? {}).some(
-      (confirmation) => confirmation.retainedActionChain?.encounterId === encounterId && confirmation.retainedActionChain.chainId === chainId,
-    );
-  }
-
-  /** Release only the last confirmation's ownership of a temporary chain retention. */
-  private releaseRetainedActionChain(session: AiDmSessionState, confirmation: AiDmPendingToolConfirmation): void {
+  /** Let the stored result of an answered confirmation expire again. No other one can refer to it (#2275). */
+  private releaseRetainedActionChain(confirmation: AiDmPendingToolConfirmation): void {
     const retained = confirmation.retainedActionChain;
-    if (!retained || this.hasRetainedActionChain(session, retained.encounterId, retained.chainId)) return;
-    this.actionResolver?.releasePendingChainForConfirmation(retained.encounterId, retained.chainId);
+    if (retained) this.actionResolver?.releasePendingChainForConfirmation(retained.encounterId, retained.chainId);
   }
 
   private distinctRetainedActionChains(confirmations: AiDmPendingToolConfirmation[]): Array<{ encounterId: number; chainId: string }> {
@@ -7339,7 +7328,7 @@ export class AiDriverService {
     this.persistControlState(session);
 
     if (action === 'reject') {
-      this.releaseRetainedActionChain(session, pending);
+      this.releaseRetainedActionChain(pending);
       await this.audit.log({
         actor: auditActor(granter),
         actorRole: role,
@@ -7377,7 +7366,7 @@ export class AiDriverService {
         latestEndedEncounter.encounterId !== pending.aftermathGrantWindow.encounterId ||
         latestEndedEncounter.endedAt !== pending.aftermathGrantWindow.endedAt
       ) {
-        this.releaseRetainedActionChain(session, pending);
+        this.releaseRetainedActionChain(pending);
         await this.audit.log({
           actor: pending.actor,
           actorRole: 'dm',
@@ -7410,7 +7399,7 @@ export class AiDriverService {
     // The one-map-per-turn limit was spent when the call was queued.
     const recheck = guardDriverLivePlayArgs(runTool, baseArgs, { ...session, generateMapCallsThisTurn: 0 });
     if (!recheck.ok) {
-      this.releaseRetainedActionChain(session, pending);
+      this.releaseRetainedActionChain(pending);
       await this.audit.log({
         actor: pending.actor,
         actorRole: 'dm',
@@ -7454,7 +7443,7 @@ export class AiDriverService {
     }
     // A failed approved call also consumed its confirmation without consuming its action chain.
     // Let the ordinary preview sweep reclaim it instead of leaving an immortal pending row.
-    if (res.isError) this.releaseRetainedActionChain(session, pending);
+    if (res.isError) this.releaseRetainedActionChain(pending);
 
     if (!res.isError && DRIVER_LOOT_COMBAT_LOG_TOOLS.has(pending.tool)) {
       noteDriverEconomyGrant(session, pending.tool, executionArgs);

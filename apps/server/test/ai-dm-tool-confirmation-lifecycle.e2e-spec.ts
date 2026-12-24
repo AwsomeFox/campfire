@@ -322,15 +322,18 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
     release.mockRestore();
   });
 
-  it('#1451: duplicate confirmations retain a shared chain until the final confirmation disappears', async () => {
+  it('#2275: a second call for the same chain is refused, and the chain is released with its one confirmation', async () => {
     const campaignId = await armed('Retain Duplicate Action Confirmations');
     const driver = h.ctx.app.get(AiDriverService);
     const resolver = h.ctx.app.get(ActionResolverService);
     driver.setCollaborative(campaignId, true);
     const retain = jest
       .spyOn(resolver, 'retainPendingChainForConfirmation')
-      .mockReturnValueOnce({ actionName: 'Fireball', actorCombatantId: 42, promoted: true })
-      .mockReturnValueOnce({ actionName: 'Fireball', actorCombatantId: 42, promoted: false });
+      .mockReturnValue({ actionName: 'Fireball', actorCombatantId: 42, promoted: true });
+    const rolledIn = { status: 'running', round: 1, turnPhase: 'combatant', currentCombatantId: 42 };
+    const review = jest
+      .spyOn(resolver, 'reviewPendingResolution')
+      .mockReturnValue({ summary: 'Fireball', fits: { rolledIn, nextTurnRound: null, afterWaitingTurns: null }, problem: null });
     const release = jest.spyOn(resolver, 'releasePendingChainForConfirmation');
 
     h.script({
@@ -342,23 +345,21 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
       usage: { promptTokens: 6, completionTokens: 4, totalTokens: 10 },
     });
     h.script({ text: 'Waiting on the DM.', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });
-    await h.sendMessage(campaignId, { input: 'cast it' });
+    const res = await h.sendMessage(campaignId, { input: 'cast it' });
+    expect(res.body.toolCalls).toMatchObject([{ pendingConfirmation: true }, { isError: true }]);
 
     const queued = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
-    expect(queued.body).toHaveLength(2);
-    for (const confirmation of queued.body) {
-      const rejected = await request(h.server)
-        .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
-        .set(dm)
-        .send({ action: 'reject', confirmationId: confirmation.id });
-      expect(rejected.status).toBe(201);
-      if (confirmation === queued.body[0]) {
-        expect(release).not.toHaveBeenCalled();
-      }
-    }
+    expect(queued.body).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+    const rejected = await request(h.server)
+      .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
+      .set(dm)
+      .send({ action: 'reject', confirmationId: queued.body[0].id });
+    expect(rejected.status).toBe(201);
     expect(release).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith(1, 'chain-duplicate-confirmation');
     retain.mockRestore();
+    review.mockRestore();
     release.mockRestore();
   });
 
