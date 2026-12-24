@@ -1,6 +1,7 @@
 /**
  * Issue #2308: an area action (`targets.count` 0) offers its targets like an attack does, and says
- * that nobody will be affected before it is spent on nobody. Covers the panel for one creature and
+ * that nobody will be affected before it is spent on nobody. An action without known consequences
+ * says that the DM must read its text. Covers the panel for one creature and
  * the one that runs an action for a group.
  */
 import { useState } from 'react';
@@ -26,6 +27,7 @@ const breath = ActionSpec.parse({
   outcomes: { failure: { damage: [{ formula: '4d6', type: 'fire' }] }, success: { halfDamage: true } },
 });
 const bite = ActionSpec.parse({ mode: 'attack', attack: { bonus: '+5' }, targets: { count: 1, allow: 'enemy' } });
+const gaze = ActionSpec.parse({ mode: 'save', save: { ability: 'WIS', dc: { kind: 'fixed', dc: 18 } }, targets: { count: 0, allow: 'enemy' } });
 const combatants = [
   { id: 1, kind: 'monster', name: 'Drake A', hpCurrent: 9 },
   { id: 2, kind: 'monster', name: 'Drake B', hpCurrent: 9 },
@@ -90,6 +92,23 @@ describe('one creature uses a save action', () => {
     expect(preview().disabled).toBe(true);
     expect(screen.queryByTestId('action-use-nobody')).toBeNull();
   });
+
+  test('an action without known consequences says so, also beside Apply', async () => {
+    withQueries(<UsePanel spec={gaze} />);
+    const words = 'This action has no automatic effect. The DM must read its text and decide what happens.';
+    expect(screen.getByTestId('action-use-no-effect').textContent).toBe(words);
+    press('Nyx');
+    fireEvent.click(preview());
+    await screen.findByTestId('action-use-apply');
+    expect(screen.getByTestId('action-use-no-effect').textContent).toBe(words);
+    await i18n.changeLanguage('ar');
+    await waitFor(() => expect(screen.getByTestId('action-use-no-effect').textContent).toContain('ليس لهذا الإجراء أي تأثير تلقائي.'));
+  });
+
+  test('an action with consequences does not', () => {
+    withQueries(<UsePanel spec={breath} />);
+    expect(screen.queryByTestId('action-use-no-effect')).toBeNull();
+  });
 });
 
 describe('a group uses a save action', () => {
@@ -124,6 +143,18 @@ describe('a group uses a save action', () => {
     expect(screen.getByTestId('group-action-nobody').textContent).toContain('No target is chosen for Drake B.');
     await i18n.changeLanguage('ar');
     await waitFor(() => expect(screen.getByTestId('group-action-nobody').textContent).toContain('لم يتم اختيار أي هدف لـ Drake B.'));
+  });
+
+  test('it names the creatures whose action has no known consequences, before and after the rolls', async () => {
+    await openGroup(gaze);
+    const words = 'The action has no automatic effect for Drake A and Drake B.';
+    expect(screen.getByTestId('group-action-no-effect').textContent).toContain(words);
+    press('Nyx');
+    fireEvent.click(roll());
+    await screen.findByTestId('group-action-results');
+    expect(screen.getByTestId('group-action-no-effect').textContent).toContain(words);
+    await i18n.changeLanguage('ar');
+    await waitFor(() => expect(screen.getByTestId('group-action-no-effect').textContent).toContain('أي تأثير تلقائي لدى Drake A وDrake B.'));
   });
 
   test('an attack still needs a target for everyone', async () => {

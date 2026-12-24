@@ -372,11 +372,13 @@
       }
     },
     "actionFlow": {
+      "noAutomaticEffect": "This action has no automatic effect. The DM must read its text and decide what happens.",
       "nobodyChosen": "Nobody is chosen. The action will be used, but nobody will be affected.",
       "noTargets": "No legal targets.",
       "systemMathNotice": "Resolved with math that hasn't been audited for your system — verify the result."
     },
     "groupAction": {
+      "noAutomaticEffect": "The action has no automatic effect for {{names, list}}. The DM must read its text and decide what happens.",
       "nobodyChosen": "No target is chosen for {{names, list}}. The action will be used, but nobody will be affected by it.",
       "heading": "{{actorName}} · {{actionName}} · group",
       "regionLabel": "Run {{actionName}} for the group",

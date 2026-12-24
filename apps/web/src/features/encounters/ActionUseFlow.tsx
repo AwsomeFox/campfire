@@ -7,13 +7,14 @@ import { useTranslation } from 'react-i18next';
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type {
-  ActionApplyPolicy,
-  ActionResolveResult,
-  ActionSpec,
-  ActionTargetAllow,
-  ActionUndoToken,
-  Combatant,
+import {
+  hasAutomaticEffect,
+  type ActionApplyPolicy,
+  type ActionResolveResult,
+  type ActionSpec,
+  type ActionTargetAllow,
+  type ActionUndoToken,
+  type Combatant,
 } from '@campfire/schema';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { invalidateEncounter } from '../../lib/query';
@@ -245,6 +246,11 @@ export function ActionUsePanel({
       {!needsTarget && targetIds.length === 0 && (
         <p style={{ fontSize: 12.5, margin: 0 }} role="status" data-testid="action-use-nobody">
           {t('encounters.actionFlow.nobodyChosen')}
+        </p>
+      )}
+      {!hasAutomaticEffect(spec) && (
+        <p style={{ fontSize: 12.5, margin: 0 }} data-testid="action-use-no-effect">
+          {t('encounters.actionFlow.noAutomaticEffect')}
         </p>
       )}
 

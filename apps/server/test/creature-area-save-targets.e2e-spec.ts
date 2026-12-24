@@ -3,16 +3,18 @@ import request from 'supertest';
 import type { ActionResolveResult, ActionUndoToken, Combatant, UsableAction } from '@campfire/schema';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import srd51 from './fixtures/open5e-srd-5.1-creatures.json';
 import open5e from './fixtures/open5e-srd-5.2-creatures.json';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { ruleEntries, rulePacks } from '../src/db/schema';
+import { ActionResolverService } from '../src/modules/encounters/action-resolver.service';
 import { mapCreature } from '../src/modules/rules/open5e-importer';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 
 type Role = 'dm' | 'player';
 const PASSWORD = 'area-password-1';
-/** Every die shows 3, so the breath below does 12 × 3 = 36 damage. */
-const FACE = 3;
+/** Every d20 shows 3. Other dice show 1, 2, 3, … in turn, so that two rolls differ: the first 12d8 is 46, the second 62. */
+const D20 = 3;
 
 /** Issue #2308: a save action covers an area (`targets.count` 0) and may be aimed at any number of targets. */
 describe('save actions aimed at several targets (e2e, REST + MCP)', () => {
@@ -22,6 +24,7 @@ describe('save actions aimed at several targets (e2e, REST + MCP)', () => {
   let encounterId: number;
   let dragon: number;
   let ghost: number;
+  let lich: number;
   const heroes = {} as Record<'slow' | 'quick' | 'resistant' | 'away', number>;
 
   const rest = async <T = { id: number }>(role: Role, method: 'get' | 'post' | 'patch', path: string, body?: object): Promise<T> => {
@@ -78,11 +81,14 @@ describe('save actions aimed at several targets (e2e, REST + MCP)', () => {
     const db = ctx.app.get<DrizzleDb>(DB);
     const ts = new Date().toISOString();
     const [pack] = await db.insert(rulePacks).values({ slug: 'open5e-srd', name: 'Open5e', installedAt: ts }).returning();
-    const { name, dataJson } = mapCreature((open5e.results as Array<Record<string, unknown>>).find((row) => row.name === 'Adult Black Dragon')!);
-    const [entry] = await db
-      .insert(ruleEntries)
-      .values({ packId: pack.id, slug: 'black-dragon', type: 'monster', name, dataJson: dataJson!, createdAt: ts, updatedAt: ts })
-      .returning();
+    const imported = async (rows: unknown[], creature: string): Promise<number> => {
+      const { name, dataJson } = mapCreature((rows as Array<Record<string, unknown>>).find((row) => row.name === creature)!);
+      const [entry] = await db
+        .insert(ruleEntries)
+        .values({ packId: pack.id, slug: creature, type: 'monster', name, dataJson: dataJson!, createdAt: ts, updatedAt: ts })
+        .returning();
+      return entry.id;
+    };
 
     const { id: campaignId } = await rest('dm', 'post', '/campaigns', { name: 'Breath', ruleSystem: 'open5e-srd' });
     await rest('dm', 'post', `/campaigns/${campaignId}/members`, { userId: playerUserId, role: 'player' });
@@ -111,7 +117,8 @@ describe('save actions aimed at several targets (e2e, REST + MCP)', () => {
     heroes.quick = await hero('Quick', { level: 20, stats: { DEX: 30 }, saveProficiencies: ['DEX'] });
     heroes.resistant = await hero('Resistant', { resistances: ['acid'] });
     heroes.away = await hero('Away');
-    dragon = (await rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'monster', ruleEntryId: entry.id })).id;
+    dragon = (await rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'monster', ruleEntryId: await imported(open5e.results, 'Adult Black Dragon') })).id;
+    lich = (await rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'monster', ruleEntryId: await imported(srd51.results, 'Lich') })).id;
     // A creature that carries its own copy of the action, as running fights already do.
     const wail = {
       name: 'Horrifying Visage',
@@ -124,13 +131,14 @@ describe('save actions aimed at several targets (e2e, REST + MCP)', () => {
       },
     };
     ghost = (await rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'monster', name: 'Ghost', hpMax: 40, statblock: { ac: 11, actions: [wail] } })).id;
-    for (const [index, id] of [heroes.slow, dragon, ghost, heroes.quick, heroes.resistant, heroes.away].entries()) {
+    for (const [index, id] of [heroes.slow, dragon, ghost, lich, heroes.quick, heroes.resistant, heroes.away].entries()) {
       await rest('dm', 'patch', `/encounters/${encounterId}/combatants/${id}`, { initiative: 20 - index });
     }
     await rest('dm', 'post', `/encounters/${encounterId}/start`, {});
   });
   beforeEach(() => {
-    (jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock).mockImplementation(() => FACE);
+    let rolled = 0;
+    (jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock).mockImplementation((_min: number, end: number) => (end === 21 ? D20 : (rolled++ % (end - 1)) + 1));
   });
   afterEach(() => jest.restoreAllMocks());
   afterAll(async () => {
@@ -147,20 +155,58 @@ describe('save actions aimed at several targets (e2e, REST + MCP)', () => {
       const targetIds = [heroes.slow, heroes.quick, heroes.resistant];
       const { resolution, chainId } = await api.resolve({ actorCombatantId: dragon, actionIndex: action.index, actionName: action.name, targetIds });
       expect(resolution.targets.map((t) => [t.name, t.outcome, t.totalDamage])).toEqual([
-        ['Slow', 'failure', 36],
-        ['Quick', 'success', 18],
-        ['Resistant', 'failure', 18],
+        ['Slow', 'failure', 46],
+        ['Quick', 'success', 23],
+        ['Resistant', 'failure', 23],
       ]);
       expect(await hp()).toEqual(FULL);
       expect((await breath()).uses).toMatchObject({ spent: 0 });
 
       const { undoToken } = await api.apply(chainId);
-      expect(await hp()).toEqual({ slow: 24, quick: 42, resistant: 42, away: 60 });
+      expect(await hp()).toEqual({ slow: 14, quick: 37, resistant: 37, away: 60 });
       expect((await breath()).uses).toMatchObject({ spent: 1, available: 0 });
 
       await api.undo(undoToken);
       expect(await hp()).toEqual(FULL);
       expect((await breath()).uses).toMatchObject({ spent: 0, available: 1 });
+    });
+
+    it('each use of the breath has a roll of its own, the same for everyone in it', async () => {
+      const use = async () => {
+        const { resolution } = await api.resolve({ actorCombatantId: dragon, actionName: 'Acid Breath', targetIds: [heroes.slow, heroes.away] });
+        return resolution.targets.map((t) => t.totalDamage);
+      };
+      expect(await use()).toEqual([46, 46]);
+      expect(await use()).toEqual([62, 62]);
+    });
+
+    it('an attack on several separate targets rolls damage for each', async () => {
+      const spec = {
+        mode: 'attack',
+        attack: { bonus: '+30' },
+        targets: { count: 2, allow: 'enemy' },
+        outcomes: { hit: { damage: [{ formula: '2d8', type: 'fire' }] } },
+      };
+      const { resolution } = await api.resolve({ actorCombatantId: dragon, spec, targetIds: [heroes.slow, heroes.away] });
+      expect(resolution.targets.map((t) => t.totalDamage)).toEqual([3, 7]);
+    });
+
+    it('says before it is spent that an action without known consequences needs the DM', async () => {
+      const { resolution, chainId } = await api.resolve({ actorCombatantId: lich, actionName: 'Frightening Gaze', targetIds: [heroes.slow] });
+      expect(resolution.targets).toMatchObject([{ outcome: 'failure', totalDamage: 0, effects: [] }]);
+      const words = 'Lich uses Frightening Gaze. This action has no automatic effect: the DM must read its text. | Slow: ';
+      expect(resolution.playerSummary).toContain(words);
+      expect(resolution.dmSummary).toContain('Lich · Frightening Gaze — no automatic effect, read the text of the action | Slow: ');
+      // What the DM reads when an AI's use of the action waits for approval.
+      const review = ctx.app
+        .get(ActionResolverService)
+        .reviewPendingResolution(encounterId, chainId, { results: [], undoneChainIds: [], turnChanges: 0, mayRestore: false });
+      expect(review!.summary).toContain('no automatic effect, read the text of the action');
+
+      const { undoToken } = await api.apply(chainId);
+      const log = await rest<Array<{ metadata: { playerText?: string } | null }>>('dm', 'get', `/encounters/${encounterId}/events`);
+      expect(JSON.stringify(log)).toContain(words);
+      await api.undo(undoToken);
     });
 
     it('says that nobody is affected before the breath is spent on nobody', async () => {

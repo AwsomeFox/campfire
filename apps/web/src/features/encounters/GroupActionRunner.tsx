@@ -18,7 +18,7 @@
 import { useTranslation } from 'react-i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
-import type { ActionResolveResult, ActionSpec, ActionUndoToken, Combatant, UsableAction } from '@campfire/schema';
+import { hasAutomaticEffect, type ActionResolveResult, type ActionSpec, type ActionUndoToken, type Combatant, type UsableAction } from '@campfire/schema';
 import { api, API } from '../../lib/api';
 import { invalidateEncounter, queryKeys } from '../../lib/query';
 import { Btn } from '../../components/ui';
@@ -168,6 +168,7 @@ export function GroupActionRunner({
 
   // An area (count 0) may catch nobody, and the panel names who would act for nothing.
   const withoutTarget = selectedCandidates.filter((c) => targetsFor(c).length === 0);
+  const withoutEffect = selectedCandidates.filter((c) => !hasAutomaticEffect(c.spec));
   const canRoll = selectedCandidates.length > 0 && withoutTarget.every((c) => c.spec.targets.count === 0);
 
   const run = useMutation({
@@ -265,6 +266,12 @@ export function GroupActionRunner({
           {t('encounters.groupAction.cancel', { defaultValue: 'Cancel' })}
         </button>
       </div>
+
+      {!loadingCandidates && withoutEffect.length > 0 && (
+        <p style={{ fontSize: 12.5, margin: 0 }} data-testid="group-action-no-effect">
+          {t('encounters.groupAction.noAutomaticEffect', { names: withoutEffect.map((c) => c.combatantName) })}
+        </p>
+      )}
 
       {step === 'targets' && (
         <>

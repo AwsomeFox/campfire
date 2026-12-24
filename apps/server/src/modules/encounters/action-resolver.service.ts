@@ -36,6 +36,7 @@ import {
   criticalDamageRuleForAdapter,
   hasCriticalHitsForAdapter,
   expandStatblockActions,
+  hasAutomaticEffect,
   hpModelForAdapter,
   isResolvableSpec,
   missingAbilityScore,
@@ -995,12 +996,14 @@ export class ActionResolverService {
     const resolvedTargets: ResolvedTarget[] = [];
     const visibleTargetNames: string[] = [];
     const visibleSaveTotals: Array<number | null> = [];
+    // An area rolls its damage once for everyone in it; separate targets each get their own roll.
+    const areaDice = spec.targets.count === 0 ? new Map<string, number>() : undefined;
     for (const tid of targetIds) {
       const target = this.combatantRowOrThrow(encounterId, tid);
       this.assertTargetAllowed(spec.targets.allow, actor, target, name);
       const visibleName = nameFor(target);
       visibleTargetNames.push(visibleName);
-      const resolved = this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, visibleName, req.rollMode);
+      const resolved = this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, visibleName, req.rollMode, areaDice);
       resolvedTargets.push(resolved);
       // Next to the natural roll, a creature's total would tell a player its save bonus.
       visibleSaveTotals.push(target.kind === 'character' ? resolved.saveTotal : null);
@@ -1097,6 +1100,7 @@ export class ActionResolverService {
     /** The target's name as the caller may read it, for a refusal. */
     visibleName: string,
     rollMode?: 'normal' | 'advantage' | 'disadvantage' | 'crit',
+    areaDice?: Map<string, number>,
   ): ResolvedTarget {
     const base = {
       combatantId: target.id,
@@ -1231,7 +1235,7 @@ export class ActionResolverService {
       // #1053: the crit rule is the SYSTEM's, not 5e's. `criticalDamageRuleForAdapter` returns
       // 'double-dice' for any adapter that has not declared one, so 5e and every unaudited
       // system keep the behaviour they had; PF2e/SF2e now double the total as their rules say.
-      const rolled = rollBranchDamage(damageBranch, roll, { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter) });
+      const rolled = rollBranchDamage(damageBranch, roll, { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter), areaDice });
       for (const part of rolled.parts) {
         const { final, applied } = applyDamageModifiers(part.amount, part.type, defenses, { half });
         base.damage.push({ type: part.type, amount: final, applied });
@@ -1275,6 +1279,10 @@ export class ActionResolverService {
     if (targets.length === 0) {
       playerLines.push('Nobody is affected.');
       dmLines.push('nobody is affected');
+    }
+    if (!hasAutomaticEffect(spec)) {
+      playerLines.unshift('This action has no automatic effect: the DM must read its text.');
+      dmLines.unshift('no automatic effect, read the text of the action');
     }
     return ActionResolution.parse({
       actorCombatantId: actor.id,
