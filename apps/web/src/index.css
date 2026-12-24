@@ -4091,6 +4091,18 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
     top: 0;
     z-index: 15;
   }
+  /* The pause button (issue #2249) has to stay at hand. Below 768px the app's top bar has it;
+     from there up it is in this header, which scrolls away. */
+  @media (min-width: 768px) {
+    .cf-vtt:has(.cf-pause-table) :is(.cf-vtt-header-info, .cf-vtt-actions) { padding-inline-end: 200px; }
+    html:not(.cf-vtt-chrome-overflow) .cf-vtt .cf-pause-table {
+      position: fixed;
+      top: calc(var(--cf-immersive-chrome-inset, 0px) + 10px);
+      inset-inline-end: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+      z-index: 16;
+      background: color-mix(in srgb, var(--color-danger, #b3261e) 14%, var(--color-surface));
+    }
+  }
   /* Opens from the edge of its pill: beside the stopwatch it ran off a 320px screen. */
   .cf-vtt-meta { position: relative; }
   .cf-vtt-meta .cf-turn-timer-control { position: static; }
@@ -4197,6 +4209,23 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   }
 }
 
+/* Shown only while a prompt waits in a panel that is scrolled off a phone's screen. The delay
+   lets a prompt the viewer just asked for scroll into view without this flashing up. */
+.cf-vtt-prompt-below {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  z-index: 16;
+  animation: cf-turn-beat-enter 0.2s 0.4s both;
+}
+/* A button is see-through by default, also while pressed. This one lies over the map. */
+.cf-vtt .btn.btn-primary.cf-vtt-prompt-below {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
 /* A term chip and its `?` disclosure read as one control (issue #518).
    The trigger is deliberately a real button, not a hover tooltip, so it occupies space in
    the row — which means it needs to be visually bound to its subject or it reads as a
@@ -4224,6 +4253,7 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   .cf-vtt-panel,
   .cf-vtt-strip,
   .cf-vtt-fab,
+  .cf-vtt-prompt-below,
   .cf-vtt-tray { display: none !important; }
 }
 

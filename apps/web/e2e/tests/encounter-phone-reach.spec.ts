@@ -201,6 +201,7 @@ test.describe('a fight players cannot see', () => {
         // Backing out starts nothing.
         await start.click();
         expect(await unreachableControls(dialog)).toEqual([]);
+        await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
         await page.keyboard.press('Escape');
         await expect(dialog).toHaveCount(0);
         expect((await statusOf(fight)).status).toBe('preparing');
@@ -255,6 +256,234 @@ test.describe('a fight players cannot see', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await context.close();
       await player.dispose();
+    });
+  });
+});
+
+/** A finger on the glass. Playwright's own touchscreen can only tap. */
+async function finger(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+  return {
+    down: (at: { x: number; y: number }) => send('touchStart', at),
+    move: (at: { x: number; y: number }) => send('touchMove', at),
+    up: () => send('touchEnd'),
+  };
+}
+
+const pageScroll = (page: Page) => page.locator('.cf-vtt').evaluate((el) => el.scrollTop);
+
+/** A token its player can take hold of, and a page that has stopped shifting around it. */
+async function readyToken(page: Page, id: number) {
+  const token = page.getByTestId(`map-token-${id}`);
+  await expect(token).toHaveAttribute('tabindex', '0');
+  await expect(page.locator('.cf-vtt-tab').first()).toBeVisible();
+  let last = '';
+  await expect.poll(async () => {
+    const now = JSON.stringify(await token.boundingBox());
+    const still = now === last;
+    last = now;
+    return still;
+  }, { intervals: [400] }).toBe(true);
+  return token;
+}
+
+/** The lower left of a token, away from its remove button, which takes a touch near it. */
+async function gripOf(token: ReturnType<Page['locator']>) {
+  const box = await token.boundingBox();
+  if (!box) throw new Error('not on the page');
+  return { x: box.x + box.width / 4, y: box.y + box.height * 0.75 };
+}
+
+test.describe('the page stays still under a person', () => {
+  for (const size of [PHONES[1], PHONES[2]]) {
+    test(`a turn that starts while a player drags their token changes nothing about the drop, ${size.width}x${size.height}`, async ({ browser }) => {
+      test.setTimeout(90_000);
+      await withCampaign(async ({ dm, campaignId, prepare, start }) => {
+        const fight = await prepare({ map: true });
+        const aria = fight.combatants.find((c) => c.name.startsWith('Aria'))!;
+        const api = `/api/v1/encounters/${fight.id}`;
+        // Someone else goes first, so that Next turn starts Aria's.
+        const first = fight.combatants.find((c) => c !== aria)!;
+        await json(dm.patch(`${api}/combatants/${first.id}`, { data: { initiative: 25 } }), 'initiative');
+        await start(fight);
+
+        const drag = async (turnStarts: boolean) => {
+          await json(dm.patch(`${api}/combatants/${aria.id}`, { data: { tokenX: 30, tokenY: 20, tokenSize: 'huge' } }), 'token');
+          let dropped = { x: -1, y: -1 };
+          await openPhone(browser, 'player', size, async (page) => {
+            await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
+            const token = await readyToken(page, aria.id);
+            const from = await gripOf(token);
+            const touch = await finger(page);
+            await touch.down(from);
+            await touch.move({ x: from.x + 20, y: from.y + 10 });
+            // Holding a token opens its details above the map. Let that finish first.
+            await page.waitForTimeout(500);
+            const before = await pageScroll(page);
+            if (turnStarts) {
+              await json(dm.post(`${api}/next-turn`), 'next turn');
+              const notice = page.getByTestId('turn-takeover');
+              await expect(notice).toBeVisible();
+              await expect(notice).toBeInViewport({ ratio: 1 });
+              await page.waitForTimeout(800); // longer than a smooth scroll
+            }
+            expect(await pageScroll(page), 'the page moved under the finger').toBe(before);
+            await touch.move({ x: from.x + 60, y: from.y + 25 });
+            const saved = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().endsWith(`/combatants/${aria.id}`), { timeout: 10_000 });
+            await touch.up();
+            expect((await saved).ok()).toBe(true);
+            const now = await json<{ combatants: Array<{ id: number; tokenX: number; tokenY: number }> }>(dm.get(api), 'fight');
+            const at = now.combatants.find((c) => c.id === aria.id)!;
+            dropped = { x: at.tokenX, y: at.tokenY };
+          });
+          return dropped;
+        };
+
+        const without = await drag(false);
+        const during = await drag(true);
+        expect(without.x).not.toBe(30);
+        expect(during.x).toBeCloseTo(without.x, 0);
+        expect(during.y).toBeCloseTo(without.y, 0);
+      });
+    });
+  }
+
+  test('touching a token near the top of the screen does not scroll the map', async ({ browser }) => {
+    await withCampaign(async ({ dm, campaignId, prepare, start }) => {
+      const fight = await prepare({ map: true });
+      const aria = fight.combatants.find((c) => c.name.startsWith('Aria'))!;
+      await json(dm.patch(`/api/v1/encounters/${fight.id}/combatants/${aria.id}`, { data: { tokenX: 50, tokenY: 50, tokenSize: 'huge' } }), 'token');
+      await start(fight);
+      await openPhone(browser, 'player', PHONES[1], async (page) => {
+        await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
+        const token = await readyToken(page, aria.id);
+        const top = await page.locator('.cf-vtt').evaluate((el) => el.getBoundingClientRect().top);
+        const at = await gripOf(token);
+        await page.locator('.cf-vtt').evaluate((el, by) => el.scrollBy(0, by), at.y - top - 50);
+        const before = await pageScroll(page);
+        const touch = await finger(page);
+        await touch.down(await gripOf(token));
+        await expect(token).toBeFocused();
+        expect(await pageScroll(page)).toBe(before);
+        await touch.up();
+      });
+    });
+  });
+
+  test('a prompt that arrives below the screen shows a button to it, and moves nothing', async ({ browser }) => {
+    await withCampaign(async ({ dm, campaignId, prepare, start }) => {
+      const fight = await prepare({ map: true });
+      const aria = fight.combatants.find((c) => c.name.startsWith('Aria'))!;
+      const combatant = `/api/v1/encounters/${fight.id}/combatants/${aria.id}`;
+      await start(fight);
+      await openPhone(browser, 'player', PHONES[1], async (page) => {
+        await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
+        await expect(page.locator('.cf-vtt-tab').first()).toBeVisible();
+        const before = await pageScroll(page);
+        await json(dm.post(`${combatant}/turn-state`, { data: { concentration: 'Bless' } }), 'concentration');
+        await json(dm.patch(combatant, { data: { hpDelta: -6 } }), 'damage');
+
+        const button = page.getByTestId('encounter-vtt-prompt-below');
+        await expect(button).toBeVisible();
+        await page.waitForTimeout(800); // longer than a smooth scroll
+        expect(await pageScroll(page)).toBe(before);
+        await button.click();
+        await expect(page.getByTestId('concentration-check-prompt')).toBeInViewport({ ratio: 1 });
+        await expect(button).toHaveCount(0);
+      });
+    });
+  });
+
+  test('from 768px wide the pause button stays at hand', async ({ browser }) => {
+    await withCampaign(async ({ campaignId, prepare, start }) => {
+      const fight = await prepare({ map: true });
+      await start(fight);
+      for (const who of ['dm', 'player'] as const) {
+        for (const size of [PHONES[2], { width: 768, height: 1024 }]) {
+          await openPhone(browser, who, size, async (page) => {
+            await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
+            await expect(page.locator('.cf-vtt-tab').first()).toBeVisible();
+            const pause = page.locator('.cf-vtt .cf-pause-table');
+            // The button itself comes with issue #2249. Until then, one of its size stands in.
+            if ((await pause.count()) === 0) {
+              await page.locator('.cf-vtt-header-info').evaluate((el) => {
+                const button = document.createElement('button');
+                button.className = 'cf-pause-table';
+                button.textContent = 'Pause the table';
+                button.style.cssText = 'width: 150px; height: 36px';
+                el.append(button);
+              });
+            }
+            for (const end of [0, 1e6]) {
+              await page.locator('.cf-vtt').evaluate((el, to) => el.scrollTo(0, to), end);
+              await expect(pause).toBeInViewport({ ratio: 1 });
+              await pause.click({ trial: true });
+            }
+            expect(await unreachableControls(page.locator('.cf-vtt'))).toEqual([]);
+          });
+        }
+      }
+    });
+  });
+});
+
+test.describe('the question before a hidden fight starts', () => {
+  test('is about one fight, stays true, and survives a double press', async ({ browser }) => {
+    test.setTimeout(90_000);
+    await withCampaign(async ({ dm, campaignId, prepare }) => {
+      const context = await browser.newContext({ baseURL: seed().baseURL, storageState: stateFor('dm') });
+      const page = await context.newPage();
+      const start = page.getByRole('button', { name: 'Start', exact: true });
+      const question = page.getByRole('dialog', { name: "Players can't see this fight" });
+      const url = (fight: Fight) => `/c/${campaignId}/encounters/${fight.id}`;
+      const statusOf = async (fight: Fight) =>
+        json<{ status: string; hidden: boolean }>(dm.get(`/api/v1/encounters/${fight.id}`), 'fight');
+
+      // The second half of a double press neither closes the question nor answers it.
+      const alpha = await prepare({ hidden: true });
+      await page.goto(url(alpha));
+      await start.dblclick({ delay: 20 });
+      await expect(question.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect((await statusOf(alpha)).status).toBe('preparing');
+
+      // Another DM starts that fight. The question must not follow this one to the next fight.
+      await json(dm.post(`/api/v1/encounters/${alpha.id}/start`), 'start');
+      await expect(question).toHaveCount(0);
+      const bravo = await prepare({ hidden: true });
+      await page.evaluate((to) => {
+        history.pushState(null, '', to);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, url(bravo));
+      await expect(start).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await json(dm.post(`/api/v1/encounters/${alpha.id}/end`), 'end');
+
+      // Another DM shows the fight while the question is open.
+      await start.click();
+      await expect(question).toBeVisible();
+      await json(dm.patch(`/api/v1/encounters/${bravo.id}`, { data: { hidden: false } }), 'show');
+      const shown = page.getByRole('dialog', { name: 'Players can see this fight now' });
+      await expect(shown).toBeVisible();
+      await expect(question).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Start, keep it hidden' })).toHaveCount(0);
+      await shown.getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(page.getByText('Running', { exact: true })).toBeVisible();
+      await json(dm.post(`/api/v1/encounters/${bravo.id}/end`), 'end');
+
+      // Or in the instant between the answer and the start. Then the page says so.
+      const charlie = await prepare({ hidden: true });
+      await page.goto(url(charlie));
+      await page.route(`**/api/v1/encounters/${charlie.id}/start`, async (route) => {
+        await json(dm.patch(`/api/v1/encounters/${charlie.id}`, { data: { hidden: false } }), 'show');
+        await route.continue();
+      });
+      await start.click();
+      await question.getByRole('button', { name: 'Start, keep it hidden' }).click();
+      await expect(page.getByText('Players can see this fight. Another DM showed it just before it started.')).toBeVisible();
+      expect(await statusOf(charlie)).toMatchObject({ status: 'running', hidden: false });
+      await context.close();
     });
   });
 });

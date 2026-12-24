@@ -1466,7 +1466,8 @@ export const BattleMap = memo(function BattleMap({
 
   function onTokenPointerDown(e: ReactPointerEvent<HTMLDivElement>, c: Combatant) {
     if (!e.isPrimary || activeGestureRef.current || tool !== 'move' || viewportPan || !mapImageUrl || !canMoveToken(c)) return;
-    e.currentTarget.focus();
+    // On a phone the page scrolls too. Focus must not move it, and the map, under the finger.
+    e.currentTarget.focus({ preventScroll: true });
     setSelectedTokenId(c.id);
     // Modifier toggles exactly once on pointer-down. A plain drag of a selected
     // member retains the existing group; a plain press of another token selects it.
@@ -2006,7 +2007,7 @@ export const BattleMap = memo(function BattleMap({
 
   function onAoeHandlePointerDown(e: ReactPointerEvent<HTMLDivElement>, t: AoeTemplate) {
     if (!e.isPrimary || activeGestureRef.current || viewportPan || !canEditAoe(t)) return;
-    e.currentTarget.focus();
+    e.currentTarget.focus({ preventScroll: true });
     setSelectedAoeId(t.id);
     e.preventDefault();
     e.stopPropagation();
@@ -2128,7 +2129,7 @@ export const BattleMap = memo(function BattleMap({
       // Click-to-place is armed: do not start a drag (and do not stop propagation) — let the
       // press bubble to the surface so it places a NEW object at this point.
       if (mapObjectPlacementArm) return;
-      e.currentTarget.focus();
+      e.currentTarget.focus({ preventScroll: true });
       setSelectedMapObjectId(obj.id);
       e.preventDefault();
       e.stopPropagation();
@@ -3587,7 +3588,10 @@ export const BattleMap = memo(function BattleMap({
                       }}
                       onFocus={(e) => {
                         if (movable) setSelectedTokenId(c.id);
-                        e.currentTarget.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+                        // For the keyboard only: under a finger the token is on screen already.
+                        if (e.currentTarget.matches(':focus-visible')) {
+                          e.currentTarget.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+                        }
                       }}
                     >
                       <div

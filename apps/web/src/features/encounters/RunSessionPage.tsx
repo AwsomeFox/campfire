@@ -73,11 +73,12 @@ import { shouldRevealInitiative } from './initiativeReveal';
 import { CheckRequestPanel, GroupCheckBoard } from './CheckRequests';
 import { EncounterQuickWhisperPanel } from './EncounterQuickWhisperPanel';
 import { ActionUsePanel, legalTargets } from './ActionUseFlow';
+import { StartHiddenQuestion, type StartHiddenAnswer } from './StartHiddenQuestion';
 import { revealCockpitPanel } from './vtt/revealCockpitPanel';
 import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
 import { GroupActionRunner } from './GroupActionRunner.tsx';
-import { Card, Btn, TextInput, Skeleton, ErrorNote, EmptyState, Dialog } from '../../components/ui';
+import { Card, Btn, TextInput, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
 import { type MapReplaceAlignment } from '../../components/MapReplaceDialog';
 import { NotFoundState } from '../../components/NotFoundState';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -152,9 +153,20 @@ function focusFightTitle() {
 }
 
 /** True on a phone, where the whole fight scrolls (index.css) and not only its panel. */
-function fightPageScrolls(el: Element): boolean {
-  const shell = el.closest('.cf-vtt');
+function fightPageScrolls(): boolean {
+  const shell = document.querySelector('.cf-vtt');
   return shell != null && getComputedStyle(shell).overflowY === 'auto';
+}
+
+/** Scrolls the cockpit's panel to an element, if it is not showing there, and nothing around it. */
+function scrollPanelBodyTo(elementId: string) {
+  const el = document.getElementById(elementId);
+  const body = el?.closest('.cf-vtt-panel-body');
+  if (!el || !body) return;
+  const at = el.getBoundingClientRect();
+  const within = body.getBoundingClientRect();
+  if (at.top >= within.top && at.top < within.bottom) return;
+  body.scrollBy({ top: at.top - within.top, behavior: scrollBehavior() });
 }
 
 /** Stable serialization for suppressing an equivalent encounter PATCH while it is in flight. */
@@ -523,7 +535,7 @@ const InitiativeStrip = memo(function InitiativeStrip({
     const tile = combatantRefs.current.get(currentCombatantId);
     const strip = tile?.parentElement;
     if (!tile || !strip) return;
-    if (!fightPageScrolls(tile)) {
+    if (!fightPageScrolls()) {
       tile.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'center' });
       return;
     }
@@ -1132,7 +1144,8 @@ export default function RunSessionPage() {
 
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [confirmReopen, setConfirmReopen] = useState(false);
-  const [askStartHidden, setAskStartHidden] = useState(false);
+  // The encounter the question is about: this page stays mounted from one fight to the next.
+  const [askStartHiddenFor, setAskStartHiddenFor] = useState<number | null>(null);
   // On a phone the tray opens below its button, which can be past the bottom of the screen.
   useEffect(() => {
     if (diceTrayOpen) document.getElementById('encounter-vtt-dice-tray')?.scrollIntoView({ block: 'nearest' });
@@ -1373,7 +1386,7 @@ export default function RunSessionPage() {
     refetchInterval: 5_000,
   });
   const encounter = encounterQuery.data ?? null;
-  const startQuestionOpen = askStartHidden && encounter?.status === 'preparing';
+  const startQuestionOpen = askStartHiddenFor === encounter?.id && encounter?.status === 'preparing';
   const focusTitleAfterQuestion = useRef(false);
   // An effect, not a frame: the page behind the question is inert, and cannot take focus,
   // until the dialog's own cleanup has run. That cleanup comes before this.
@@ -1382,6 +1395,10 @@ export default function RunSessionPage() {
     focusTitleAfterQuestion.current = false;
     focusFightTitle();
   }, [startQuestionOpen]);
+  // Someone else started the fight, or this is another one. Do not ask again on the way back.
+  useEffect(() => {
+    if (askStartHiddenFor !== null && encounter && !startQuestionOpen) setAskStartHiddenFor(null);
+  }, [askStartHiddenFor, encounter, startQuestionOpen]);
 
   // is the opposite: the Turn tab is their sheet and their End turn. Either way the
   // Turn tab only has content while combat is running, so a preparing or ended
@@ -1673,6 +1690,12 @@ export default function RunSessionPage() {
     // A turn change must not pull a player away from an active form or dialog.
     const active = document.activeElement as HTMLElement | null;
     if (!active?.closest('form, [role="dialog"], input, textarea, select')) {
+      if (fightPageScrolls()) {
+        // Phone: bring it up inside the panel, but leave the page where it is. The player may
+        // be on the map, dragging a token. The "you're up" notice shows wherever they are.
+        revealCockpitPanel('turn-workspace', () => scrollPanelBodyTo('turn-workspace'));
+        return;
+      }
       // Reveal first. In the cockpit the workspace stays MOUNTED under whichever tab is
       // not showing, and the whole panel can be collapsed, so a bare `scrollIntoView()`
       // scrolled something invisible and left the player on an unrelated surface at the
@@ -3437,7 +3460,7 @@ export default function RunSessionPage() {
   const rollInitiative = () => runControl.mutate({ action: 'roll-initiative' });
   const startEncounter = () => {
     // New fights are hidden by default, so ask instead of letting a DM run rounds nobody sees.
-    if (encounter?.hidden) setAskStartHidden(true);
+    if (encounter?.hidden) setAskStartHiddenFor(encounter.id);
     else runControl.mutate({ action: 'start' });
   };
   // Issue #580: next-turn no longer rides the generic (unkeyed) runControl mutation. It
@@ -3788,7 +3811,7 @@ export default function RunSessionPage() {
     }
   };
   /** Start first, then reveal: a refused start must not leave the prepared fight on show. */
-  const startHiddenEncounter = async (show: boolean) => {
+  const startHiddenEncounter = async (answer: StartHiddenAnswer) => {
     let started: EncounterWithCombatants;
     focusTitleAfterQuestion.current = true;
     try {
@@ -3797,13 +3820,15 @@ export default function RunSessionPage() {
       focusTitleAfterQuestion.current = false;
       return; // reported by runControl's onError
     } finally {
-      setAskStartHidden(false);
+      setAskStartHiddenFor(null);
     }
     // The reveal is versioned: give it the revision Start just wrote, not the one before it.
     queryClient.setQueryData<EncounterWithCombatants>(queryKeys.encounter(started.id), (current) =>
       preferNewerEncounterSnapshot(current, started),
     );
-    if (show) showEncounterToPlayers();
+    if (answer === 'show' && started.hidden) showEncounterToPlayers();
+    // Another DM showed it in the moment before this start, too late to change the question.
+    if (answer === 'keepHidden' && !started.hidden) surfaceActionError(t('encounters.run.startedInView'));
   };
 
   // #1589 — the single place that decides "is a grid default still missing, and have we not
@@ -4362,7 +4387,7 @@ export default function RunSessionPage() {
         const top = bounds?.top ?? 0;
         const bottom = bounds?.bottom ?? window.innerHeight;
         if (rect.bottom > top && rect.top < bottom) return;
-        if (scroller && fightPageScrolls(el)) {
+        if (scroller && fightPageScrolls()) {
           // Move the roster only. A DM looking at the map should not be pulled away from it.
           scroller.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior: scrollBehavior() });
           return;
@@ -5929,29 +5954,13 @@ export default function RunSessionPage() {
         />
       )}
       {startQuestionOpen && (
-        <Dialog
-          title={t('encounters.run.startHiddenDialog.title')}
-          titleId="start-hidden-title"
-          descId="start-hidden-body"
-          bodyId="start-hidden-body"
-          ariaBusy={runControl.isPending}
-          onBackdropClick={runControl.isPending ? undefined : () => setAskStartHidden(false)}
-          actions={
-            <>
-              <Btn ghost disabled={runControl.isPending} onClick={() => setAskStartHidden(false)}>
-                {t('encounters.run.startHiddenDialog.cancel')}
-              </Btn>
-              <Btn ghost disabled={runControl.isPending} onClick={() => void startHiddenEncounter(false)}>
-                {t('encounters.run.startHiddenDialog.keepHidden')}
-              </Btn>
-              <Btn disabled={runControl.isPending} onClick={() => void startHiddenEncounter(true)}>
-                {t('encounters.run.startHiddenDialog.show')}
-              </Btn>
-            </>
-          }
-        >
-          {t('encounters.run.startHiddenDialog.body')}
-        </Dialog>
+        <StartHiddenQuestion
+          key={String(encounter.hidden)}
+          hidden={encounter.hidden}
+          busy={runControl.isPending}
+          onAnswer={(answer) => void startHiddenEncounter(answer)}
+          onCancel={() => setAskStartHiddenFor(null)}
+        />
       )}
       {confirmEnd && (
         <ConfirmDialog
