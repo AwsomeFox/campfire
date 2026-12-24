@@ -659,7 +659,7 @@ test.describe('AI table controls', () => {
       await page.addInitScript((lang) =>
         localStorage.setItem('cf.lang', JSON.stringify({ version: 1, mode: 'language', locale: lang })), locale);
       for (const state of ['long', 'paused', 'human'] as const) {
-        await mockAiTable(page, campaignId, state);
+        await mockAiTable(page, campaignId, state === 'long' ? ['long', 'turn'] : state);
         await page.goto(`/c/${campaignId}/table`);
         const bar = page.locator('.cf-ai-table__bar');
         await expect(bar).toBeVisible();
@@ -815,6 +815,43 @@ test.describe('AI table under a finger', () => {
     await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
   });
 
+  test('a step of the swipe that lands after Jump to latest does not undo it', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+    const jump = page.getByTestId('transcript-jump-latest');
+    const swipe = (px: number) => story(page).evaluate((el, by) => {
+      el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+      el.scrollTop -= by;
+      el.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
+    }, px);
+    await swipe(250);
+    await jump.tap();
+    await expect(jump).toHaveCount(0);
+    // However late the steps come, and while the story grows as well.
+    await live.start(60);
+    for (let step = 1; step <= 5; step += 1) {
+      await page.waitForTimeout(100);
+      const followed = await story(page).evaluate(async (el) => {
+        const frame = () => new Promise((done) => { requestAnimationFrame(done); });
+        el.scrollTop -= 40;
+        await frame();
+        await frame();
+        return el.scrollHeight - el.scrollTop - el.clientHeight;
+      });
+      expect(followed, `late step ${step}`).toBeLessThanOrEqual(30);
+      await expect(jump, `late step ${step}`).toHaveCount(0);
+    }
+    // A new touch is the reader again, at once and to stay.
+    await swipe(250);
+    await expect(jump).toBeVisible();
+    await expect.poll(() => distance(page)).toBeGreaterThan(200);
+    await live.stop();
+    await expect(jump).toBeVisible();
+  });
+
   test('touching the text the AI is writing keeps following it', async ({ page }) => {
     const { campaignId } = seed();
     await mockAiTable(page, campaignId, 'long');
@@ -964,6 +1001,91 @@ test.describe('AI table under a finger', () => {
       await live.stop();
     });
   }
+
+  test('Jump to latest works when the browser uses up the tap to stop a rolling swipe', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    await openTable(page, campaignId);
+    const jump = page.getByTestId('transcript-jump-latest');
+    await story(page).evaluate((el) => { el.scrollTop = 0; });
+    await expect(jump).toBeVisible();
+    // Chromium on Linux then sends the touch but no click. Other systems send both, so leave it out here.
+    await page.evaluate(() => window.addEventListener('click', (event) => event.stopImmediatePropagation(), { capture: true }));
+    const box = (await jump.boundingBox())!;
+    const on = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+    // A finger that slides off the button has changed its mind.
+    await touch('touchStart', on);
+    await touch('touchMove', { x: on.x, y: on.y - 150 });
+    await touch('touchEnd');
+    await page.waitForTimeout(500);
+    await expect(jump).toBeVisible();
+    await touch('touchStart', on);
+    await touch('touchEnd');
+    await expect(jump).toHaveCount(0);
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+  });
+
+  test('a tap on Jump to latest while the story rolls never presses the link that comes under it', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    const live = await liveStory(page, campaignId);
+    await openTable(page, campaignId);
+    // The last line is a link in the middle: at the end of the story it stands under the button.
+    await live.say({
+      type: 'transcript',
+      event: {
+        eventId: 'live-link', seq: 9000, campaignId, kind: 'tool', actorUserId: null, actorName: null,
+        clientRef: null, turnId: 'turn-live', payload: { name: 'create_npc', isError: false, proposed: true },
+        at: new Date().toISOString(),
+      },
+    });
+    await expect(story(page).locator('a').last()).toBeVisible();
+    const jump = page.getByTestId('transcript-jump-latest');
+    const cdp = await page.context().newCDPSession(page);
+    const table = page.url();
+    for (let i = 1; i <= 4; i += 1) {
+      const { x, y } = (await story(page).boundingBox())!;
+      const at = (dy: number) => [{ x: x + 40, y: y + 40 + dy }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+      for (let dy = 20; dy <= 200; dy += 20) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(dy) });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await jump.tap();
+      await expect(jump, `tap ${i}`).toHaveCount(0);
+      await expect.poll(() => distance(page), `tap ${i}`).toBeLessThanOrEqual(2);
+      await page.waitForTimeout(400);
+      expect(page.url(), `tap ${i}`).toBe(table);
+    }
+  });
+
+  test('moving the page with a finger that starts on Jump to latest does not press it', async ({ page }) => {
+    const { campaignId } = seed();
+    await page.setViewportSize({ width: 568, height: 320 });
+    await mockAiTable(page, campaignId, 'long');
+    await openTable(page, campaignId);
+    const jump = page.getByTestId('transcript-jump-latest');
+    await story(page).evaluate((el) => { el.scrollTop = 0; });
+    await jump.scrollIntoViewIfNeeded();
+    const box = (await jump.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    // Down, so that the page has somewhere to go wherever it stands: back towards its top.
+    await page.evaluate(() => window.scrollBy(0, 30));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y - 10 }] });
+    for (let dy = 10; dy <= 60; dy += 10) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 10 + dy }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(500);
+    await expect(jump).toBeVisible();
+  });
 
   test('dragging back in the text the AI is writing keeps the place, and Jump to latest returns', async ({ page }) => {
     const { campaignId } = seed();
