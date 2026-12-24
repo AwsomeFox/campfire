@@ -871,6 +871,7 @@ function LayoutContent() {
         { key: 'admin-ai', label: t('nav.adminAi'), to: '/admin/ai' },
         { key: 'admin-auth', label: t('nav.adminAuth'), to: '/admin/auth' },
         { key: 'admin-storage', label: t('nav.adminStorage'), to: '/admin/storage' },
+        { key: 'admin-reports', label: t('nav.adminReports'), to: '/admin/reports' },
         { key: 'admin-audit', label: t('nav.adminAudit'), to: '/admin/audit' },
       ]
     : [];

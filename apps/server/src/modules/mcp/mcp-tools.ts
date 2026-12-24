@@ -2114,6 +2114,7 @@ export class McpToolsService {
             sinceTs: sinceTs as string | undefined,
             action: action as string | undefined,
             entityType: entityType as string | undefined,
+            viewerUserId: user.id,
           },
         );
       },

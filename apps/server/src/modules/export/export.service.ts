@@ -276,7 +276,7 @@ export class ExportService {
     // Issue #731: capture the audit trail from a stable id ceiling BEFORE the rest of
     // the export payload is read, so concurrent writes during export show up only in
     // auditMeta.truncated — never as silently missing rows inside the snapshot.
-    const auditExport = await this.audit.listForCampaignExport(campaignId);
+    const auditExport = await this.audit.listForCampaignExport(campaignId, true, true, user.id);
 
     const [
       campaign,
@@ -455,7 +455,7 @@ export class ExportService {
       updatedAt: m.updatedAt,
     }));
 
-    const auditMeta = await this.audit.finalizeCampaignExportMeta(campaignId, auditExport.meta);
+    const auditMeta = await this.audit.finalizeCampaignExportMeta(campaignId, auditExport.meta, user.id);
 
     // Issue #846: lifecycle-status provenance round-trips with the campaign (newest last, so
     // import re-inserts in chronological order). Loose objects — importCampaign is defensive.

@@ -19,12 +19,12 @@
  */
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ModerationReportReason, ModerationTargetType } from '@campfire/schema';
+import type { ModerationReport, ModerationReportReason, ModerationTargetType } from '@campfire/schema';
 import { api, API, translateApiError } from '../../lib/api';
 import { Btn, Dialog, ErrorNote } from '../../components/ui';
 import { Field } from '../../components/Field';
 import { useAnnounce } from '../../components/Announcer';
-import { REPORT_REASONS, reasonKey } from './moderationQueueState';
+import { REPORT_REASONS, reasonKey, sentBodyKey } from './moderationQueueState';
 
 export function ReportDialog({
   campaignId,
@@ -49,13 +49,13 @@ export function ReportDialog({
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<ModerationReport | null>(null);
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      await api.post(`${API}/campaigns/${campaignId}/moderation/reports`, {
+      const filed = await api.post<ModerationReport>(`${API}/campaigns/${campaignId}/moderation/reports`, {
         targetType,
         ...(targetId != null ? { targetId } : {}),
         reason,
@@ -65,7 +65,7 @@ export function ReportDialog({
         // let a reporter believe they attached evidence that was thrown away.
         ...(needsContent ? { content } : {}),
       });
-      setSent(true);
+      setSent(filed);
       announce(t('moderation.reportSent'));
     } catch (err) {
       const message = translateApiError(err, t, { fallbackKey: 'moderation.reportFailed' });
@@ -85,7 +85,7 @@ export function ReportDialog({
         actions={<Btn onClick={onClose}>{t('moderation.reportClose')}</Btn>}
       >
         <p className="text-sm text-secondary" role="status">
-          {t('moderation.reportSentBody')}
+          {t(sentBodyKey(sent))}
         </p>
       </Dialog>
     );

@@ -2,6 +2,8 @@ import { Controller, Get, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { ServerRoles } from '../../common/decorators/server-roles.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { RequestUser } from '../../common/user.types';
 import { parsePageParams } from '../../common/pagination';
 import { AuditService } from './audit.service';
 import { AUDIT_DEFAULT_LIMIT, AUDIT_MAX_LIMIT } from './audit.controller';
@@ -34,6 +36,7 @@ export class ServerAuditController {
   })
   @ApiResponse({ status: 200, description: 'Server-admin audit entries, most-recent-first.' })
   async list(
+    @CurrentUser() user: RequestUser,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
     @Query('requestId') requestId?: string,
@@ -41,6 +44,6 @@ export class ServerAuditController {
   ) {
     if (res) await this.audit.setRetentionHeaders(res);
     const page = parsePageParams({ limit, offset }, AUDIT_MAX_LIMIT);
-    return this.audit.listServerAdmin(page.limit ?? AUDIT_DEFAULT_LIMIT, page.offset ?? 0, requestId);
+    return this.audit.listServerAdmin(page.limit ?? AUDIT_DEFAULT_LIMIT, page.offset ?? 0, requestId, user.id);
   }
 }

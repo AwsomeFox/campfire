@@ -324,41 +324,12 @@ function ReportRow({
               </p>
             )}
             {report.status === 'escalated' && (
-              <p className="text-xs text-secondary">{t('moderation.escalatedNotice')}</p>
+              <p className="text-xs text-secondary">
+                {t(report.adminReviewAvailable ? 'moderation.escalatedNotice' : 'moderation.escalatedNobodyNotice')}
+              </p>
             )}
             {evidenceError && <ErrorNote message={evidenceError} />}
-            {evidence && (
-              <div className="mt-2 rounded border border-slate-800 p-3 space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-secondary">
-                  {t('moderation.evidenceHeading')}
-                </h3>
-                <p className="text-[11px] text-secondary">{t('moderation.evidenceNotice')}</p>
-                {evidence.source === 'reporter_supplied' && (
-                  <p className="text-[11px] text-amber-400">{t('moderation.evidenceReporterSupplied')}</p>
-                )}
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-secondary">
-                  <dt>{t('moderation.evidenceAuthor')}</dt>
-                  <dd>{evidence.authorName || evidence.authorUserId || t('moderation.unknownMember')}</dd>
-                  <dt>{t('moderation.evidenceCaptured')}</dt>
-                  <dd>{shortDate(evidence.capturedAt)}</dd>
-                  <dt>{t('moderation.evidenceRevision')}</dt>
-                  <dd>{evidence.revisionAt || '—'}</dd>
-                  <dt>{t('moderation.evidenceExpires')}</dt>
-                  <dd>{shortDate(evidence.expiresAt)}</dd>
-                </dl>
-                <Chip variant={integrityVariantFor(evidence.integrity)}>
-                  {evidence.integrity === 'intact'
-                    ? t('moderation.integrityIntact')
-                    : evidence.integrity === 'redacted'
-                      ? t('moderation.integrityRedacted')
-                      : t('moderation.integrityTampered')}
-                </Chip>
-                {/* Plain text, never Markdown: evidence is rendered as the literal
-                    bytes that were captured, so nothing in it can be interpreted as
-                    formatting, a link, or an image request. */}
-                <pre className="whitespace-pre-wrap break-words text-sm">{evidence.content}</pre>
-              </div>
-            )}
+            {evidence && <EvidenceDetails evidence={evidence} />}
           </td>
         </tr>
       )}
@@ -366,14 +337,53 @@ function ReportRow({
   );
 }
 
-function ResolveDialog({
+/** One stored copy of what was reported. Shared with the server admin's report page. */
+export function EvidenceDetails({ evidence }: { evidence: ModerationEvidence }) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-2 rounded border border-slate-800 p-3 space-y-2">
+      <h3 className="text-xs font-bold uppercase tracking-wide text-secondary">
+        {t('moderation.evidenceHeading')}
+      </h3>
+      <p className="text-[11px] text-secondary">{t('moderation.evidenceNotice')}</p>
+      {evidence.source === 'reporter_supplied' && (
+        <p className="text-[11px] text-amber-400">{t('moderation.evidenceReporterSupplied')}</p>
+      )}
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-secondary">
+        <dt>{t('moderation.evidenceAuthor')}</dt>
+        <dd>{evidence.authorName || evidence.authorUserId || t('moderation.unknownMember')}</dd>
+        <dt>{t('moderation.evidenceCaptured')}</dt>
+        <dd>{shortDate(evidence.capturedAt)}</dd>
+        <dt>{t('moderation.evidenceRevision')}</dt>
+        <dd>{evidence.revisionAt || '—'}</dd>
+        <dt>{t('moderation.evidenceExpires')}</dt>
+        <dd>{shortDate(evidence.expiresAt)}</dd>
+      </dl>
+      <Chip variant={integrityVariantFor(evidence.integrity)}>
+        {evidence.integrity === 'intact'
+          ? t('moderation.integrityIntact')
+          : evidence.integrity === 'redacted'
+            ? t('moderation.integrityRedacted')
+            : t('moderation.integrityTampered')}
+      </Chip>
+      {/* Plain text, never Markdown: evidence is rendered as the literal
+          bytes that were captured, so nothing in it can be interpreted as
+          formatting, a link, or an image request. */}
+      <pre className="whitespace-pre-wrap break-words text-sm">{evidence.content}</pre>
+    </div>
+  );
+}
+
+export function ResolveDialog({
   report,
   busy,
+  intro,
   onCancel,
   onConfirm,
 }: {
   report: ModerationReport;
   busy: boolean;
+  intro?: string;
   onCancel: () => void;
   onConfirm: (resolution: ModerationResolution, note: string) => Promise<void>;
 }) {
@@ -399,6 +409,7 @@ function ResolveDialog({
       }
     >
       <div className="space-y-3">
+        {intro && <p className="text-xs text-secondary">{intro}</p>}
         <Field
           idPrefix={`resolve-${report.id}`}
           name="resolution"

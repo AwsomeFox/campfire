@@ -1,6 +1,8 @@
 import { Controller, Get, Post } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { ServerRoles } from '../../common/decorators/server-roles.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { RequestUser } from '../../common/user.types';
 import { ObservabilityService } from './observability.service';
 import { StorageDiagnosticsService } from '../health/storage-diagnostics.service';
 
@@ -24,8 +26,8 @@ export class ObservabilityController {
       'Server-admin only. Cheap operational snapshot: entity counts, on-disk DB size, uptime, version, and recent activity.',
   })
   @ApiResponse({ status: 200, description: 'Current server metrics snapshot.' })
-  get() {
-    return this.observability.getMetrics();
+  get(@CurrentUser() user: RequestUser) {
+    return this.observability.getMetrics(user.id);
   }
 
   @Get('diagnostics')

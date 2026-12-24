@@ -252,6 +252,9 @@ export function notificationHref(notification: Notification): string {
         : `/c/${campaignId}/inbox`;
     case 'ai_dm_alert':
       return `/c/${campaignId}/table`;
+    // Sent to server admins, who are usually not members of the campaign it names.
+    case 'report_escalated':
+      return '/admin/reports';
     // #599 — a safety hold applies to the whole table, not one entity. The campaign home is
     // the only destination that is right whether the stop happened in an encounter, at the AI
     // table, or between scenes; the persistent safety bar is on every one of those pages.

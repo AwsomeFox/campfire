@@ -54,7 +54,7 @@ export class AdminModerationController {
       'Server-admin only. Incidents that have left DM jurisdiction — either escalated explicitly, or auto-escalated ' +
       'at creation because the reported member holds the dm role in that campaign. METADATA ONLY: no evidence ' +
       'content is returned, because knowing an escalation exists is operational necessity while reading its words ' +
-      'is not. The listing itself is recorded as `moderation.admin.list`.',
+      'is not. The listing itself is recorded as `moderation.admin.list`. Reports about the requesting admin are left out.',
   })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Max reports per page (default 25, max 100).' })
   @ApiQuery({ name: 'cursor', required: false, type: String, description: "Opaque cursor from a previous page's nextCursor." })

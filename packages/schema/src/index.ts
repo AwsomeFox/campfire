@@ -3648,6 +3648,10 @@ export const NotificationType = z.enum([
   'encounter_turn',
   'character_downed',
   'safety_hold',
+  // A moderation report left the campaign's DMs and waits for a server admin. Sent to
+  // server admins only, who are usually not members of the campaign it names, and never
+  // to the person the report is about. Always on: a missed one leaves the report unread.
+  'report_escalated',
 ]);
 export type NotificationType = z.infer<typeof NotificationType>;
 
@@ -3764,7 +3768,7 @@ export const NotificationCategory = z.enum([
   'inbox', // inbox_submitted
   'live_play', // encounter_started, encounter_ended, encounter_turn, character_downed
   'access', // added_to_campaign, removed_from_campaign, campaign_trashed, character_reassigned, charter_published — ALWAYS ON (access control)
-  'security', // ai_dm_alert, safety_hold — ALWAYS ON (security/recovery)
+  'security', // ai_dm_alert, safety_hold, report_escalated — ALWAYS ON (security/recovery)
 ]);
 export type NotificationCategory = z.infer<typeof NotificationCategory>;
 
@@ -3822,6 +3826,7 @@ export const NOTIFICATION_TYPE_CATEGORY: Record<NotificationType, NotificationCa
   // arrives after the session, would make the consent gate look like an ambush.
   charter_published: 'access',
   safety_hold: 'security',
+  report_escalated: 'security',
 };
 
 /** Resolve the category a notification type belongs to. */
@@ -14283,6 +14288,13 @@ export const ModerationReport = z.object({
   /** Set when the report left DM jurisdiction (conflicted DM, or an explicit escalate). */
   escalatedAt: IsoDate.nullable().default(null),
   escalationReason: z.string().max(500).default(''),
+  /**
+   * Whether an enabled server admin other than the person it is about exists to review it
+   * if it is escalated. Lets the reporter be told truthfully that nobody can act yet.
+   */
+  adminReviewAvailable: z.boolean().default(true),
+  /** Set only in the server admin's list: an admin is usually not a member of the campaign. */
+  campaignName: z.string().max(200).optional(),
   acknowledgedAt: IsoDate.nullable().default(null),
   resolvedAt: IsoDate.nullable().default(null),
   createdAt: IsoDate,

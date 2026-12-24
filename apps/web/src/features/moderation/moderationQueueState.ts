@@ -82,6 +82,12 @@ export function actionKey(action: ModerationActionType): string {
   return `moderation.${ACTION_KEYS[action]}`;
 }
 
+/** What the person who just filed a report is told about who will see it. */
+export function sentBodyKey(report: Pick<ModerationReport, 'status' | 'adminReviewAvailable'>): string {
+  if (report.status !== 'escalated') return 'moderation.reportSentBody';
+  return report.adminReviewAvailable ? 'moderation.reportSentAdminBody' : 'moderation.reportSentNobodyBody';
+}
+
 export const REPORT_REASONS: ModerationReportReason[] = [
   'harassment',
   'hate',
