@@ -175,6 +175,17 @@ export function setDriverStreamIdleTimeoutMsForTests(ms: number): void {
 }
 
 /**
+ * How long a step may only think (#2231). Up to here a thought counts as a sign of life; past it
+ * only other events do, so a server that thinks without end runs into the silence limit above.
+ */
+export let DRIVER_THINKING_LIMIT_MS = 5 * 60_000;
+
+/** Test-only: override {@link DRIVER_THINKING_LIMIT_MS}. */
+export function setDriverThinkingLimitMsForTests(ms: number): void {
+  DRIVER_THINKING_LIMIT_MS = ms;
+}
+
+/**
  * Backoff sleep for the #1052 retry loop. A module-level indirection so specs can make the
  * wait instantaneous without faking timers globally — the driver's own idle watchdog also
  * uses setTimeout, and swapping the whole timer implementation out from under it in a test
@@ -5323,7 +5334,7 @@ export class AiDriverService {
         }
 
         // Feed the assistant's tool-call turn back, then execute each call and append its result.
-        messages.push({ role: 'assistant', content: text || undefined, toolCalls });
+        messages.push({ role: 'assistant', content: text || undefined, toolCalls, providerState: result?.providerState });
         // #2232: the emergency pause counts refusals within one step. Spread over several steps
         // they end the turn below instead, which leaves the table able to go on without a DM.
         session.policyViolationsThisTurn = 0;
@@ -5950,6 +5961,7 @@ export class AiDriverService {
         model: req.model,
       };
     };
+    let lastProgress = Date.now();
     armIdle();
     try {
       for await (const ev of provider.stream(
@@ -5974,7 +5986,9 @@ export class AiDriverService {
           cancelled = true;
           break;
         }
-        armIdle(); // reset idle watchdog on every chunk (#1063)
+        if (ev.type !== 'thinking') lastProgress = Date.now();
+        // reset idle watchdog on every chunk (#1063), but let thinking alone do so only so long (#2231)
+        if (Date.now() - lastProgress < DRIVER_THINKING_LIMIT_MS) armIdle();
         if (ev.type === 'text') {
           text += ev.delta;
           const visible = deltaFilter.push(ev.delta);
