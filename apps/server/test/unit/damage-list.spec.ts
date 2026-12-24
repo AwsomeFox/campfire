@@ -9,7 +9,18 @@ describe('reading a printed damage list', () => {
     ['1 Piercing', [['1', 'Piercing']]],
     ['+1 Piercing + 1d6 Acid', [['1', 'Piercing'], ['1d6', 'Acid']]],
     ['1d6 + 4 Piercing + 5d6 Poison', [['1d6+4', 'Piercing'], ['5d6', 'Poison']]],
-    ['1d8+3+1d6 fire', [['1d8+1d6+3', 'fire']]],
+    // Untyped weapon dice do not take the type of the dice after them.
+    ['1d8+3 + 1d6 fire', [['1d8+3', ''], ['1d6', 'fire']]],
+    ['1d8 + 1d6 fire', [['1d8', ''], ['1d6', 'fire']]],
+    ['1d8+4 + 2d6 radiant', [['1d8+4', ''], ['2d6', 'radiant']]],
+    ['1d8 + 3 + 1d4 cold', [['1d8+3', ''], ['1d4', 'cold']]],
+    ['1d8+3+1d6 fire', [['1d8+3', ''], ['1d6', 'fire']]],
+    ['1d6 + 2 + 2d8 Necrotic', [['1d6+2', ''], ['2d8', 'Necrotic']]],
+    ['5 + 1d6 fire', [['5', ''], ['1d6', 'fire']]],
+    ['20d6 + 8d8 fire', [['20d6', ''], ['8d8', 'fire']]],
+    // One amount: written tight, or split only because the roller takes 20 dice at once.
+    ['1d8+1d6 piercing', [['1d8+1d6', 'piercing']]],
+    ['20d6 + 20d6 + 5d6 + 4 fire', [['20d6+20d6+5d6+4', 'fire']]],
     ['2d6 fire plus 1d6 radiant', [['2d6', 'fire'], ['1d6', 'radiant']]],
     ['1d8-1 slashing damage', [['1d8-1', 'slashing']]],
     ['1d4 + -1 cold', [['1d4', ''], ['-1', 'cold']]],
@@ -26,6 +37,7 @@ describe('reading a printed damage list', () => {
     '2d6 cold or fire',
     '4d6kh3',
     '3-5 fire',
+    '3-5 + 1d6 fire',
     '10 (3d6) fire',
     'DC 15 DEX, 2d6 fire',
     'Might vs Guard',
@@ -43,6 +55,40 @@ describe('reading a printed damage list', () => {
   ])('rolls "%s" as before', (text) => {
     const before = /^(\d+d\d+(?:\s*[+-]\s*\d+)?)\s*(.*)$/i.exec(text);
     expect(read(text)).toEqual(before ? [[before[1].replace(/\s+/g, ''), before[2].trim()]] : []);
+  });
+
+  it.each(['1d8+3 + 1d6 fire', '1d8 + 1d6 fire', '1d8+4 + 2d6 radiant', '1d8+1d6 piercing', '2d6 fire + 1d4 cold', '5 fire'])(
+    'gives a character sheet attack the button\'s parts for "%s"',
+    (text) => expect(inferActionSpecFromText('+5', text)?.outcomes.hit?.damage).toEqual(quickDamageParts(text)),
+  );
+
+  // Homebrew damage can be 100,000 characters long, and the server reads it when the action is used.
+  it.each([
+    ['spaces', `1d6${' '.repeat(100_000)}x`],
+    ['spaces after a sign', `1d6 +${' '.repeat(100_000)}x`],
+    ['spaces after a type', `1d6 fire${' '.repeat(100_000)}x`],
+    ['mixed blanks', `1d6${' \n\t'.repeat(33_000)}x\ny`],
+    ['digits', '1'.repeat(100_000)],
+    ['digits after a sign', `1d6+${'1'.repeat(100_000)}`],
+    ['dice', '1d6+'.repeat(25_000)],
+    ['spaced dice', '1d6 + '.repeat(17_000)],
+    ['typed dice', '1d6 fire + '.repeat(9_000)],
+    ['spaces between dice', `1d6${' '.repeat(500)}+`.repeat(200)],
+    ['commas', `1d6${','.repeat(100_000)}`],
+    ['spaced commas', `1d6${' ,'.repeat(50_000)}`],
+    ['plus', `1d6${' plus'.repeat(20_000)}`],
+    ['and', `1d6 fire${' and'.repeat(25_000)}`],
+  ])('reads 100,000 characters of %s quickly', (_what, text) => {
+    const start = performance.now();
+    readDamageList(text);
+    quickDamageParts(text);
+    inferActionSpecFromText('+5', text);
+    try {
+      expandRawStatblockAction({ name: 'Bite', attackBonus: 5, damage: [{ expression: text, type: 'fire' }] }, 'action', '');
+    } catch {
+      // Too long for an action; only the time matters here.
+    }
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 
   it('gives the resolver the same parts, with a fixed amount outside the dice', () => {

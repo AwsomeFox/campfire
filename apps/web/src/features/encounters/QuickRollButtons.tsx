@@ -230,7 +230,8 @@ export function QuickRollButtons({
             quickRoll.mutate({ kind: 'damage', expr: effectiveDamage, mode: 'flat' });
           }}
         >
-          [{damageInfo.display}]
+          {/* Keeps each icon beside its own amount in right-to-left languages. */}
+          <bdi dir="ltr">[{damageInfo.display}]</bdi>
         </button>
       )}
       {lastOutcome?.kind === 'to-hit' && lastOutcome.isNat20 && (

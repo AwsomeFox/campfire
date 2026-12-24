@@ -1230,7 +1230,8 @@ export function isResolvableSpec(spec: ActionSpec | null | undefined): boolean {
  * Preserves the invariant that `formula` contains dice ONLY (e.g. "1d8") and `flat` contains the modifier (e.g. 3).
  */
 export function parseDamagePartsFromText(damageText?: string | null): DamagePart[] {
-  const text = (damageText ?? '').trim();
+  // Single spaces keep the patterns below linear on hostile text.
+  const text = (damageText ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return [];
   const whole = readDamageList(text);
   if (whole) return whole.map((part) => ({ ...part, type: part.type.toLowerCase() }));

@@ -1,4 +1,4 @@
-import { isRollableDamageExpression } from './dice-bounds';
+import { DICE_MAX_COUNT, isRollableDamageExpression } from './dice-bounds';
 
 /**
  * The one reader of printed damage ("1d6 + 4 Piercing + 5d6 Poison"), shared by the action
@@ -14,26 +14,42 @@ export interface DamageListPart {
   type: string;
 }
 
-const TERM = /^\s*([+-]?)\s*(\d*d\d+|\d+)(?![\w.])/i;
+// These expect single spaces: on long runs of spaces \s* would take quadratic time.
+const TERM = /^ ?([+-]?) ?(\d*d\d+|\d+)(?![\w.])/i;
 const TYPE =
-  /^\s+(?:(bludgeoning|piercing|slashing|acid|cold|electricity|fire|force|lightning|mental|necrotic|poison|precision|psychic|radiant|sonic|spirit|thunder|vitality|void|[bps])(?:\s+damage)?|damage)\b/i;
-const NEXT_PART = /^\s*,?\s*(?:\+|(?:plus|and)\b)/i;
+  /^ (?:(bludgeoning|piercing|slashing|acid|cold|electricity|fire|force|lightning|mental|necrotic|poison|precision|psychic|radiant|sonic|spirit|thunder|vitality|void|[bps])(?: damage)?|damage)\b/i;
+const NEXT_PART = /^ ?,? ?(?:\+|(?:plus|and)\b)/i;
+
+const singleSpaced = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /**
  * Every part of a damage list, or null unless the whole text is dice, numbers and known types:
  * a condition, a choice or an unknown word means that adding the parts up could be wrong. Dice the
  * roller refuses ("1d3") are not readable either.
+ *
+ * Dice after " + " are a part of their own, so "1d8+3 + 1d6 fire" is 1d8+3 untyped and 1d6 fire.
+ * They continue the part before only in "1d8+1d6", or after 20 dice of the same size, which is how
+ * more dice than the roller takes at once are written ("20d6 + 6d6").
  */
 export function readDamageList(text: string): DamageListPart[] | null {
   const parts: DamageListPart[] = [];
-  let rest = text;
+  let rest = singleSpaced(text);
   for (;;) {
-    const part: DamageListPart = { formula: '', flat: 0, type: '' };
+    let part: DamageListPart = { formula: '', flat: 0, type: '' };
     let terms = 0;
+    let lastDice = '';
     for (let m = rest.match(TERM); m; m = rest.match(TERM)) {
       const [all, sign, term] = m;
       const isDice = /d/i.test(term);
       if ((terms > 0 && !sign) || (isDice ? !isRollableDamageExpression(term) : term.length > 3)) return null;
+      const continues = sign === '-' || (lastDice && (!all.startsWith(' + ') || lastDice === `${DICE_MAX_COUNT}${term.replace(/^\d*/, '')}`));
+      if (isDice && terms > 0 && !continues) {
+        if (!part.formula && terms > 1) return null;
+        parts.push(part);
+        part = { formula: '', flat: 0, type: '' };
+        terms = 0;
+      }
+      lastDice = isDice ? term : '';
       if (isDice) part.formula += (sign === '-' ? '-' : part.formula && '+') + term;
       else part.flat += Number(sign + term);
       terms += 1;
@@ -47,7 +63,7 @@ export function readDamageList(text: string): DamageListPart[] | null {
       rest = rest.slice(type[0].length);
     }
     parts.push(part);
-    if (!rest.trim()) return parts;
+    if (!rest) return parts;
     const next = rest.match(NEXT_PART);
     if (!next) return null;
     rest = rest.slice(next[0].length);
@@ -62,8 +78,8 @@ export function readDamageList(text: string): DamageListPart[] | null {
 export function quickDamageParts(text: string): DamageListPart[] {
   const whole = readDamageList(text);
   if (whole) return whole;
-  const m = text.trim().match(/^(\d+d\d+)(?:\s*([+-]\s*\d+))?\s*(.*)$/i);
-  return m ? [{ formula: m[1], flat: Number((m[2] ?? '0').replace(/\s+/g, '')), type: m[3].trim() }] : [];
+  const m = singleSpaced(text).match(/^(\d+d\d+)(?: ?([+-] ?\d+))? ?(.*)$/i);
+  return m ? [{ formula: m[1], flat: Number((m[2] ?? '0').replace(' ', '')), type: m[3] }] : [];
 }
 
 /** The amount of one part without its type: "1d6+4", "5". */
