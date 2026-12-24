@@ -337,6 +337,9 @@ test.describe('a token of normal size under a finger', () => {
         test.setTimeout(60_000);
         await onPhone(browser, who, size, async ({ page, token, place }) => {
           const touch = await finger(page);
+          // Measured now, while nothing is being saved. For a moment after each save the image
+          // has no known size and the map is as wide as the space around it.
+          const map = (await page.getByTestId('battle-map-layer').boundingBox())!;
           for (const [across, down] of [[0.5, 0.5], [0.8, 0.2], [0.2, 0.8]] as const) {
             await test.step(`taken hold of at ${across}, ${down}`, async () => {
               const before = await place();
@@ -352,7 +355,6 @@ test.describe('a token of normal size under a finger', () => {
               await expect.poll(async () => (await place()).x, { message: 'where the token is' }).toBeGreaterThan(before.x! + 3);
               // 30px to the right, give or take a cell of the grid.
               const after = await place();
-              const map = (await page.getByTestId('battle-map-layer').boundingBox())!;
               expect(Math.abs(after.x! - before.x! - (30 / map.width) * 100)).toBeLessThan((13 / map.width) * 100);
               expect(Math.abs(after.y! - before.y!)).toBeLessThan((13 / map.height) * 100);
               await readyToken(page, Number((await token.getAttribute('data-testid'))!.replace('map-token-', '')));
@@ -386,6 +388,38 @@ test.describe('a token of normal size under a finger', () => {
       });
     });
   }
+
+  test('a pen tap on it or just beside it selects it and changes nothing; a pen drag moves it', async ({ browser }) => {
+    test.setTimeout(60_000);
+    await onPhone(browser, 'player', PHONES[1], async ({ page, token, place }) => {
+      const cdp = await page.context().newCDPSession(page);
+      const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', at: { x: number; y: number }) =>
+        cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen' });
+      const middle = async () => {
+        const box = (await token.boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const panel = page.getByTestId('selected-token-panel');
+      for (const [dx, dy] of [[-13, 0], [0, 14], [-5, 5]]) {
+        await page.reload();
+        await readyToken(page, Number((await token.getAttribute('data-testid'))!.replace('map-token-', '')));
+        const at = await middle();
+        await pen('mousePressed', { x: at.x + dx, y: at.y + dy });
+        await page.waitForTimeout(100); // a tap is not instant; the panel must wait for its end
+        await expect(panel).toHaveCount(0);
+        await pen('mouseReleased', { x: at.x + dx, y: at.y + dy });
+        await settled(page);
+        expect(await place(), `after a tap at ${dx}, ${dy} from the middle`).toEqual({ x: START.tokenX, y: START.tokenY });
+        await expect(panel).toContainText('Aria Stormwind');
+      }
+      const from = await middle();
+      await pen('mousePressed', from);
+      await pen('mouseMoved', { x: from.x + 12, y: from.y });
+      await pen('mouseMoved', { x: from.x + 30, y: from.y });
+      await pen('mouseReleased', { x: from.x + 30, y: from.y });
+      await expect.poll(async () => (await place()).x).toBeGreaterThan(START.tokenX + 3);
+    });
+  });
 
   test('a tiny token has room around it for a finger, right to left and zoomed in too', async ({ browser }) => {
     await onPhone(browser, 'player', PHONES[1], async ({ page, token, place }) => {
@@ -477,6 +511,160 @@ test.describe('a token of normal size under a finger', () => {
         await expect(token).toHaveCount(0);
       }
       await context.close();
+    });
+  });
+});
+
+test.describe('two fingers on the map zoom it, also when they land on a token', () => {
+  type Point = { x: number; y: number };
+
+  /** A running fight with four tokens on the map, and a DM with two fingers. */
+  async function pinching(
+    browser: Browser,
+    size: { width: number; height: number },
+    run: (table: {
+      page: Page;
+      tokens: ReturnType<Page['locator']>[];
+      at: (index: number) => Promise<Point>;
+      /** The fingers now on the glass, by number. One that is no longer named is lifted. */
+      hold: (fingers: Record<number, Point>) => Promise<void>;
+      zoom: () => Promise<number>;
+      expectNothingMoved: () => Promise<void>;
+    }) => Promise<void>,
+  ) {
+    await withCampaign(async ({ dm, campaignId, prepare, start }) => {
+      const fight = await prepare({ map: true });
+      const api = `/api/v1/encounters/${fight.id}`;
+      const spots = [[42.5, 42.5], [22.5, 42.5], [62.5, 42.5], [42.5, 75]];
+      const places = async () =>
+        (await json<{ combatants: Array<{ id: number; tokenX: number; tokenY: number }> }>(dm.get(api), 'fight')).combatants
+          .map((c) => [c.id, c.tokenX, c.tokenY]).sort((a, b) => a[0] - b[0]);
+      for (const [i, c] of fight.combatants.entries()) {
+        await json(dm.patch(`${api}/combatants/${c.id}`, { data: { tokenX: spots[i][0], tokenY: spots[i][1] } }), 'token');
+      }
+      await start(fight);
+      const before = await places();
+      await openPhone(browser, 'dm', size, async (page) => {
+        await page.goto(`/c/${campaignId}/encounters/${fight.id}`);
+        const tokens = fight.combatants.map((c) => page.getByTestId(`map-token-${c.id}`));
+        await tokens[0].evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await readyToken(page, fight.combatants[0].id);
+        const cdp = await page.context().newCDPSession(page);
+        let held: Record<string, Point> = {};
+        // To lift some fingers, `touchEnd` names those; with no points it lifts all.
+        const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: Record<string, Point>) =>
+          cdp.send('Input.dispatchTouchEvent', { type, touchPoints: Object.entries(points).map(([id, p]) => ({ id: Number(id), ...p })) });
+        await run({
+          page,
+          tokens,
+          at: async (index) => {
+            const box = (await tokens[index].boundingBox())!;
+            return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          },
+          hold: async (fingers) => {
+            const lifted = Object.fromEntries(Object.entries(held).filter(([id]) => !(id in fingers)));
+            if (Object.keys(fingers).length === 0) await send('touchEnd', {});
+            else {
+              if (Object.keys(lifted).length > 0) await send('touchEnd', lifted);
+              await send(Object.keys(fingers).some((id) => !(id in held)) ? 'touchStart' : 'touchMove', fingers);
+            }
+            held = fingers;
+          },
+          zoom: async () => Number((await page.getByTestId('map-viewport-zoom-label').innerText()).replace('%', '')),
+          expectNothingMoved: async () => {
+            await page.waitForTimeout(800); // longer than a save, which must not happen
+            expect(await places()).toEqual(before);
+            for (const token of tokens) await expect(token).toHaveCSS('opacity', '1');
+            await expect(page.getByTestId('selected-token-panel')).toHaveCount(0);
+          },
+        });
+      });
+    });
+  }
+  const by = (p: Point, x: number, y = 0) => ({ x: p.x + x, y: p.y + y });
+
+  for (const size of [PHONES[1], PHONES[2]]) {
+    for (const order of ['token first', 'map first', 'both at once', 'on two tokens', 'after the drag began'] as const) {
+      test(`${order}, ${size.width}x${size.height}`, async ({ browser }) => {
+        test.setTimeout(60_000);
+        await pinching(browser, size, async ({ page, at, hold, zoom, expectNothingMoved }) => {
+          const one = await at(0);
+          const two = order === 'on two tokens' ? await at(1) : by(one, 0, -45);
+          if (order === 'map first') await hold({ 2: two });
+          else if (order !== 'both at once') await hold({ 1: one });
+          if (order === 'after the drag began') {
+            await hold({ 1: by(one, 8) });
+            await hold({ 1: by(one, 20) });
+          }
+          const start = order === 'after the drag began' ? by(one, 20) : one;
+          await hold({ 1: start, 2: two });
+          await hold({ 1: by(start, 15, 10), 2: by(two, -10) });
+          await hold({ 1: by(start, 40, 20), 2: by(two, -25) });
+          await page.waitForTimeout(200);
+          const reached = await zoom();
+          expect(reached).toBeGreaterThan(130);
+
+          // One finger lifted, the first or the second, and the other goes on: still not a drag,
+          // and no more zoom.
+          const [stays, from] = order === 'token first' || order === 'on two tokens' ? [2, by(two, -25)] : [1, by(start, 40, 20)];
+          await hold({ [stays]: from });
+          await hold({ [stays]: by(from, 20, 20) });
+          await hold({});
+          await expectNothingMoved();
+          expect(await zoom()).toBe(reached);
+
+          // And the map is not left waiting for a finger: one alone drags the token again.
+          await page.getByRole('button', { name: 'Reset viewport' }).click();
+          await expect.poll(zoom).toBe(100);
+          const again = await at(0);
+          await hold({ 1: again });
+          await hold({ 1: by(again, 15) });
+          await hold({ 1: by(again, 30) });
+          await hold({});
+          await expect(page.getByTestId('selected-token-panel')).toBeVisible();
+          expect(await zoom()).toBe(100);
+        });
+      });
+    }
+  }
+
+  test('several selected tokens stay where they are, and stay selected', async ({ browser }) => {
+    test.setTimeout(60_000);
+    await pinching(browser, PHONES[1], async ({ page, tokens, at, hold, zoom, expectNothingMoved }) => {
+      await page.getByTestId('map-selection-toggle').click();
+      await page.getByRole('button', { name: 'Select enemies' }).click();
+      await page.getByTestId('map-selection-toggle').click();
+      const selected = async () => Promise.all(tokens.map(async (token) => (await token.getAttribute('aria-label'))!.endsWith(', selected')));
+      const group = await selected();
+      expect(group.filter(Boolean)).toHaveLength(3);
+      // From a token inside the group, then from the one outside it.
+      for (const index of [group.indexOf(true), group.indexOf(false)]) {
+        await tokens[index].evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        const one = await at(index);
+        await hold({ 1: one });
+        await hold({ 1: one, 2: by(one, 30, 30) });
+        await hold({ 1: by(one, -20, -20), 2: by(one, 50, 50) });
+        await hold({});
+        expect(await zoom()).toBeGreaterThan(130);
+        await expectNothingMoved();
+        expect(await selected()).toEqual(group);
+        await page.getByRole('button', { name: 'Reset viewport' }).click();
+      }
+    });
+  });
+
+  test('goes on when a finger slides off the map', async ({ browser }) => {
+    await pinching(browser, PHONES[1], async ({ page, at, hold, zoom, expectNothingMoved }) => {
+      const one = await at(0);
+      const surface = (await page.getByTestId('battle-map-surface').boundingBox())!;
+      await hold({ 1: one });
+      await hold({ 1: one, 2: by(one, 0, 40) });
+      await hold({ 1: { x: one.x, y: surface.y + 5 }, 2: by(one, 0, 40) });
+      const inside = await zoom();
+      await hold({ 1: { x: one.x, y: surface.y - 40 }, 2: by(one, 0, 40) });
+      await expect.poll(zoom).toBeGreaterThan(inside);
+      await hold({});
+      await expectNothingMoved();
     });
   });
 });

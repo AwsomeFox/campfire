@@ -111,8 +111,9 @@ const BASE_AOE_LENGTH_MULT = 3; // default cone/line length = 3 cells; circle ra
 // commit-on-drop rather than one POST per keypress.
 const KEYBOARD_DRAG_BURST_MS = 900;
 
-/** A finger that moves less than this on a token taps it; it does not drag it (issue #2268). */
+/** A finger or pen that moves less than this on a token taps it; it does not drag it (issue #2268). */
 const TOKEN_TOUCH_DRAG_SLOP_PX = 6;
+const isFingerOrPen = (e: { pointerType: string }) => e.pointerType === 'touch' || e.pointerType === 'pen';
 
 /** Stable-ish short id for a new AoE template (crypto.randomUUID when available). */
 function newAoeId(): string {
@@ -641,7 +642,7 @@ export const BattleMap = memo(function BattleMap({
     writeTokenDetailMode(mode, typeof localStorage === 'undefined' ? null : localStorage);
   };
   type ActiveMapGesture =
-    | { kind: 'token'; pointerId: number; captureTarget: Element; tokenId: number; point: MapPoint | null; start: MapPoint; clientX: number; clientY: number; moved: boolean; targetable: boolean }
+    | { kind: 'token'; pointerId: number; captureTarget: Element; tokenId: number; point: MapPoint | null; start: MapPoint; clientX: number; clientY: number; moved: boolean; targetable: boolean; selectedBefore: Set<number> }
     | { kind: 'token-select'; pointerId: number; captureTarget: Element; start: MapPoint; end: MapPoint; additive: boolean }
     | { kind: 'token-lasso'; pointerId: number; captureTarget: Element; points: MapPoint[]; additive: boolean }
     | { kind: 'aoe'; pointerId: number; captureTarget: Element; templateId: string; point: MapPoint }
@@ -1192,6 +1193,8 @@ export const BattleMap = memo(function BattleMap({
     if (e.pointerType !== 'touch') return false;
     const track = pinchRef.current;
     if (phase === 'down') {
+      // The first finger down is the only one: forget any whose release was never seen.
+      if (e.isPrimary) track.pointers.clear();
       track.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     } else if (phase === 'move') {
       if (!track.pointers.has(e.pointerId)) return false;
@@ -1210,7 +1213,18 @@ export const BattleMap = memo(function BattleMap({
     const cy = local.y;
     const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     if (!track.gesture) {
+      // A pinch that began on a token is not a drag: nothing is saved, and what was selected stays so.
+      const started = activeGestureRef.current;
+      if (started?.kind === 'token') setSelectedTokenIds(started.selectedBefore);
       cancelActiveGesture();
+      // The cancelled gesture let go of its finger. Keep hold of both, also past the map's edge.
+      for (const id of track.pointers.keys()) {
+        try {
+          surfaceRef.current?.setPointerCapture?.(id);
+        } catch {
+          // That finger has just been lifted.
+        }
+      }
       track.gesture = {
         startViewport: viewportRef.current,
         startDistance: dist,
@@ -1494,12 +1508,14 @@ export const BattleMap = memo(function BattleMap({
     focusFromPointerRef.current = false;
     // On a phone the selected token's panel opens above the map and pushes it down. Under a finger
     // that waits for the release, or the token would jump away from it.
-    if (e.pointerType !== 'touch') setSelectedTokenId(c.id);
+    if (!isFingerOrPen(e)) setSelectedTokenId(c.id);
     // Modifier toggles exactly once on pointer-down. A plain drag of a selected
     // member retains the existing group; a plain press of another token selects it.
     setSelectedTokenIds(current => (e.metaKey || e.ctrlKey || e.shiftKey) ? toggleTokenSelection(current, c.id, true) : (current.has(c.id) ? current : new Set([c.id])));
     e.preventDefault();
     e.stopPropagation();
+    // The surface never sees this press, and a second finger may turn it into a pinch.
+    trackPinchPointer(e, 'down');
     // Token handles live on the map layer; clamp so a press on the token edge still binds.
     const point = pointerToPercent(e, true);
     if (!point) return;
@@ -1510,7 +1526,7 @@ export const BattleMap = memo(function BattleMap({
     if (targetable) targetGestureRef.current = null;
     captureTarget.setPointerCapture?.(e.pointerId);
     successfulPointerUpRef.current = null;
-    activeGestureRef.current = { kind: 'token', pointerId: e.pointerId, captureTarget, tokenId: c.id, point, start: point, clientX: e.clientX, clientY: e.clientY, moved: false, targetable };
+    activeGestureRef.current = { kind: 'token', pointerId: e.pointerId, captureTarget, tokenId: c.id, point, start: point, clientX: e.clientX, clientY: e.clientY, moved: false, targetable, selectedBefore: selectedTokenIds };
     setDraggingId(c.id);
     dragPosStore.set({ combatantId: c.id, x: point.x, y: point.y });
   }
@@ -1684,7 +1700,7 @@ export const BattleMap = memo(function BattleMap({
       // same CSS-pixel slop as map pings; map-percent movement varies with rendered map size.
       if (gesture.targetable
         ? mapPingTapExceededSlop(gesture, e.clientX, e.clientY)
-        : e.pointerType === 'touch'
+        : isFingerOrPen(e)
           ? mapPingTapExceededSlop(gesture, e.clientX, e.clientY, TOKEN_TOUCH_DRAG_SLOP_PX)
           : Math.hypot(pct.x - gesture.start.x, pct.y - gesture.start.y) >= 0.25) gesture.moved = true;
       dragPosStore.set({ combatantId: gesture.tokenId, x: pct.x, y: pct.y });
@@ -1784,11 +1800,11 @@ export const BattleMap = memo(function BattleMap({
 
     if (gesture.kind === 'token') {
       if (gesture.targetable) targetGestureRef.current = { tokenId: gesture.tokenId, moved: gesture.moved };
-      const touch = e.pointerType === 'touch';
-      if (touch) setSelectedTokenId(gesture.tokenId);
+      const fingerOrPen = isFingerOrPen(e);
+      if (fingerOrPen) setSelectedTokenId(gesture.tokenId);
       // A finger that only taps a token selects it. It rarely lands on the middle, so its release
       // point is not a drop: on a small grid that would be the next cell.
-      const tapped = touch && !mapPingTapExceededSlop(gesture, e.clientX, e.clientY, TOKEN_TOUCH_DRAG_SLOP_PX);
+      const tapped = fingerOrPen && !mapPingTapExceededSlop(gesture, e.clientX, e.clientY, TOKEN_TOUCH_DRAG_SLOP_PX);
       if (!gesture.moved && (gesture.targetable || tapped)) return;
       const raw = finalPoint ?? gesture.point;
       if (raw) {
@@ -3585,6 +3601,7 @@ export const BattleMap = memo(function BattleMap({
                       touchPadPx={tokenTouchPadPx(tokenBox(c), placed.filter((other) => other !== c).map(tokenBox), viewport.scale)}
                       onPointerDown={(e) => {
                         if (targetClickable && e.isPrimary) {
+                          trackPinchPointer(e, 'down');
                           e.stopPropagation();
                           return;
                         }

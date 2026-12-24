@@ -312,7 +312,8 @@ test.describe('battle-map gesture ownership and cancellation', () => {
     const secondEnd = { xPct: 0.9, yPct: 0.9 };
     await dispatchPointer(token, 'pointerdown', tokenStart, owner);
     await dispatchPointer(token, 'pointermove', ownerEnd, owner);
-    await dispatchPointer(surface, 'pointerdown', secondEnd, second);
+    // Without a press of its own: a second finger put down on the map ends the drag and
+    // pinches (issue #2268, see encounter-phone-reach.spec.ts).
     await dispatchPointer(surface, 'pointermove', secondEnd, second);
     await dispatchPointer(surface, 'pointerup', secondEnd, second);
     await dispatchPointer(surface, 'pointerup', secondEnd, roguePrimary);
