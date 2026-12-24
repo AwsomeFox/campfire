@@ -75,6 +75,21 @@ test.describe('QuickRollButtons unit tests (issue #1850)', () => {
       expect(res.type).toBe('acid');
     });
 
+    for (const [text, display, icon, type] of [
+      ['20d6 + 6d6 Fire', '20d6+6d6 🔥', '🔥', 'Fire'],
+      ['1 Piercing', '1 ⚔️', '⚔️', 'Piercing'],
+      ['1d6 + 4 Piercing + 5d6 Poison', '1d6+4 ⚔️ + 5d6 🧪', '🧪', 'Piercing + Poison'],
+      // Not readable in full: shown as before.
+      ['3d6 fire (half on save)', '3d6 🔥', '🔥', 'fire (half on save)'],
+      ['2d4 plus grab', '2d4 ⚔️', '⚔️', 'plus grab'],
+      ['10 (3d6) fire', '10 🔥', '🔥', '(3d6) fire'],
+      ['a big hit', 'a big hit ⚔️', '⚔️', ''],
+    ]) {
+      test(`shows every part of "${text}" that the button rolls (issue #2245)`, () => {
+        expect(parseDamageDisplay(text)).toEqual({ display, icon, type });
+      });
+    }
+
     test('returns empty for empty input', () => {
       const res = parseDamageDisplay('');
       expect(res.display).toBe('');

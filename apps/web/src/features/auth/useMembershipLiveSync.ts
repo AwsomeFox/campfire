@@ -32,7 +32,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { CampaignEvent } from '@campfire/schema';
 import { useAuth } from '../../app/auth';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
-import { invalidateCampaignCheckRequests } from '../../lib/query';
+import { invalidateCampaignCheckRequests, invalidateTableSafety } from '../../lib/query';
 import {
   openMembershipSyncChannel,
   type MembershipSyncMessage,
@@ -75,6 +75,11 @@ export function useMembershipLiveSync(
       if (event.type === 'check.requested' || event.type === 'check.resolved') {
         invalidateCampaignCheckRequests(queryClient, event.campaignId);
       }
+      // #599: Layout shows the pause button and the "table is paused" banner on every campaign
+      // page, so the stream it always holds open is the one that has to keep them live.
+      if (event.type === 'safety.hold') {
+        invalidateTableSafety(queryClient, event.campaignId);
+      }
       if (event.type === 'encounter.updated' || event.type === 'encounter.deleted') {
         optionsRef.current?.onEncounterChange?.();
       }
@@ -94,16 +99,19 @@ export function useMembershipLiveSync(
         /* BroadcastChannel unavailable or closed — SSE refresh already ran. */
       }
     },
-    [userId],
+    [queryClient, userId],
   );
 
+  // A hold raised or lifted while the stream was down never arrives as an event.
   const onReconnect = useCallback(() => {
+    if (campaignId !== undefined) invalidateTableSafety(queryClient, campaignId);
     optionsRef.current?.onReconnect?.();
-  }, []);
+  }, [campaignId, queryClient]);
 
   const onStreamRecovery = useCallback(() => {
+    if (campaignId !== undefined) invalidateTableSafety(queryClient, campaignId);
     optionsRef.current?.onStreamRecovery?.();
-  }, []);
+  }, [campaignId, queryClient]);
 
   const onForbidden = useCallback(() => {
     optionsRef.current?.onRevoked?.();

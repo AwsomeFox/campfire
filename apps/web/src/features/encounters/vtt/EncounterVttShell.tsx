@@ -12,7 +12,7 @@
  * open/closed state contract and tab semantics; it owns no encounter state, so
  * RunSessionPage keeps every permission, secrecy and sync decision it already had.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { scrollBehavior } from '../../../lib/prefersReducedMotion';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -241,7 +241,7 @@ export function EncounterVttShell({
   // reopens the panel, and stealing focus then would be worse than leaving it alone.
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const reopenButtonRef = useRef<HTMLButtonElement>(null);
-  const pendingFocusRef = useRef<'closed' | 'opened' | null>(null);
+  const pendingFocusRef = useRef<'closed' | 'opened' | 'opened-by-prompt' | null>(null);
   // Reopen for a prompt that needs an answer — but only as it appears, so a viewer who
   // collapses the panel again while it is still up is not fought by this effect.
   // Bumped ONLY by this shell's own controls — the tab buttons, their arrow traversal, and
@@ -267,7 +267,7 @@ export function EncounterVttShell({
       // through the same transfer the manual toggle uses, which lands on the close button
       // inside the panel the prompt has just appeared in.
       if (reopenButtonRef.current && document.activeElement === reopenButtonRef.current) {
-        pendingFocusRef.current = 'opened';
+        pendingFocusRef.current = 'opened-by-prompt';
       }
       onPanelOpenChangeRef.current(true);
     }
@@ -278,6 +278,31 @@ export function EncounterVttShell({
     });
     return () => cancelAnimationFrame(frame);
   }, [attentionKey]);
+
+  // On a phone the panel can be off screen when a prompt arrives. Going there by itself would
+  // pull the map away from someone using it, so a button says it is there instead.
+  const [panelInView, setPanelInView] = useState(true);
+  useEffect(() => {
+    const panel = panelBodyRef.current?.parentElement;
+    if (!attentionKey || !panel || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => setPanelInView(entry.isIntersecting),
+      // The panel starts with its tabs; the prompt is only in view a little further down.
+      { rootMargin: '0px 0px -120px' },
+    );
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      setPanelInView(true);
+    };
+  }, [attentionKey]);
+  const goToPrompt = () => {
+    const panel = panelBodyRef.current?.parentElement;
+    // This button is about to go. The selected tab is the nearest control that stays.
+    panel?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    panel?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    panelBodyRef.current?.scrollTo({ top: 0 });
+  };
 
   // One scroller serves all four sections, so its `scrollTop` used to carry straight
   // across a tab change: after reading to the bottom of a long Table, selecting Turn
@@ -315,6 +340,11 @@ export function EncounterVttShell({
     if (panelBodyRef.current) panelBodyRef.current.scrollTop = 0;
   }, [panelSurfaceKey]);
 
+  // On a phone the shell scrolls too, and it is reused from one encounter to the next.
+  useLayoutEffect(() => {
+    panelBodyRef.current?.closest('.cf-vtt')?.scrollTo(0, 0);
+  }, [pathname]);
+
   useLayoutEffect(() => {
     const body = panelBodyRef.current;
     if (!body) return;
@@ -336,6 +366,8 @@ export function EncounterVttShell({
     pendingFocusRef.current = null;
     if (move === 'closed') reopenButtonRef.current?.focus();
     else if (move === 'opened') closeButtonRef.current?.focus();
+    // Nobody asked for this one, so it must not move the page.
+    else if (move === 'opened-by-prompt') closeButtonRef.current?.focus({ preventScroll: true });
   }, [panelOpen]);
 
   // Layout mounts the safety hold and check-request prompts outside the routed page so
@@ -377,13 +409,15 @@ export function EncounterVttShell({
       {...rootProps}
     >
       <header className="cf-vtt-header" data-testid="encounter-vtt-header">
-        {backSlot}
-        <div className="cf-vtt-title">
-          <h1 className="cf-vtt-title-text">{title}</h1>
-          {titleBadges}
+        <div className="cf-vtt-header-info">
+          {backSlot}
+          <div className="cf-vtt-title">
+            <h1 className="cf-vtt-title-text">{title}</h1>
+            {titleBadges}
+          </div>
+          {metaSlot}
+          {statusSlot}
         </div>
-        {metaSlot}
-        {statusSlot}
         <div className="cf-vtt-header-spacer" />
         {actionsSlot}
       </header>
@@ -495,6 +529,17 @@ export function EncounterVttShell({
           </div>
         </aside>
       </div>
+
+      {attentionKey && !panelInView && (
+        <button
+          type="button"
+          className="btn btn-primary cf-vtt-prompt-below"
+          data-testid="encounter-vtt-prompt-below"
+          onClick={goToPrompt}
+        >
+          {t('encounters.vtt.promptBelow')}
+        </button>
+      )}
 
       {children}
     </div>

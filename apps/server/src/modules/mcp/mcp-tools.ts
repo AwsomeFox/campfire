@@ -435,29 +435,14 @@ function inlineClone<T extends z.ZodTypeAny>(schema: T): T {
 }
 
 /**
- * #371: give nullable numeric FK fields a concrete TOP-LEVEL `type` in the
- * generated JSON Schema.
+ * #371: the shape of nullable numeric fields in the tool list offered to the in-app AI.
  *
- * An optional numeric FK such as `giverNpcId: Id.nullable().default(null)` (Id =
- * `z.number().int().positive()`) serializes to
- *   {"anyOf":[{"type":"integer","exclusiveMinimum":0},{"type":"null"}],"default":null}
- * — a union with NO top-level `type`. zod-to-json-schema is forced into this
- * `anyOf` shape (instead of the flat `{"type":["integer","null"]}`) by
- * `strictUnions:true` whenever the numeric branch carries constraints
- * (`.int()`/`.positive()` → `type:"integer"` + `exclusiveMinimum`). Some MCP
- * clients only inspect a property's top-level `type`; finding none they treat the
- * field as untyped and send it as a string, so the server's numeric validator then
- * rejects it ("Expected number, received string") and the relationship can't be set
- * over MCP at all. (Distinct from the sibling-`$ref` artifact fixed by inlineClone /
- * issue #31 — this is the *untyped-union* half of the same family of FK fields.)
+ * zod-to-json-schema writes `Id.nullable()` as `anyOf:[{"type":"integer",...},{"type":"null"}]`,
+ * with no top-level `type`. This merges the pair into one node with
+ * `type:["integer","null"]`, keeping its constraints, `default` and `description`.
  *
- * Flatten every `anyOf:[<numeric>, {type:"null"}]` (in either order) back into a
- * single node with a top-level `type:[<numeric>,"null"]`, carrying the numeric
- * branch's own constraints (e.g. `exclusiveMinimum`) and the outer node's
- * `default`/`description` up with it. Recurses through the whole schema so nested
- * objects/arrays are covered too. Non-nullable numeric FKs (`{"type":"integer"}`)
- * and already-flat nullable numbers (`{"type":["number","null"]}`, e.g. location
- * `mapX`/`mapY`) are left untouched.
+ * MCP clients get publishNullableAsSingleType() below instead: some of them cannot read
+ * an array-valued `type` either (#2211).
  */
 export function flattenNullableNumericFks(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(flattenNullableNumericFks);
@@ -483,6 +468,81 @@ export function flattenNullableNumericFks(node: unknown): unknown {
     }
   }
   return next;
+}
+
+/** JSON Schema keywords whose value is data, not a schema. */
+const JSON_SCHEMA_DATA_KEYS = new Set(['default', 'const', 'enum', 'examples']);
+const NULL_NOTE = 'null means none';
+/** For a tool that edits something: there null and leaving the field out are different. */
+const NULL_NOTE_ON_UPDATE = 'null clears it; leave it out to keep it';
+
+/**
+ * #2211: publish every nullable field in `tools/list` with ONE plain `type`.
+ *
+ * Some MCP clients read a field's type only when it is a single string. They show both
+ * `type:["integer","null"]` and `anyOf:[{...},{"type":"null"}]` to the model as `{}`, so
+ * numbers arrive as text and are refused. A single type cannot also say "or null" in
+ * standard JSON Schema, so null is announced twice: in the description, for the model,
+ * and as `nullable: true`, which Ajv and OpenAPI-style readers understand. A null default
+ * is dropped, because it would contradict the type; leaving the field out still works.
+ *
+ * Only the published shape changes: calls are validated against the zod schema, which
+ * accepts null and refuses numbers sent as text exactly as REST does.
+ *
+ * A union whose variants all have the same type (every variant an object) also gets that
+ * type at the top, and keeps its variants. A union of different types is left alone: no
+ * single type would be true, and Ajv refuses `nullable` without a `type`.
+ *
+ * `nullNote` is added to this node's description if that does not mention null yet. Nested
+ * nodes always get the plain note, because lists and most nested objects are replaced whole,
+ * so leaving a field out there does not keep it.
+ */
+export function publishNullableAsSingleType(node: unknown, nullNote = NULL_NOTE): unknown {
+  if (Array.isArray(node)) return node.map((item) => publishNullableAsSingleType(item));
+  if (!node || typeof node !== 'object') return node;
+  let next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    next[key] = JSON_SCHEMA_DATA_KEYS.has(key) ? value : publishNullableAsSingleType(value);
+  }
+
+  let nullable = false;
+  if (Array.isArray(next.type) && next.type.length === 2 && next.type.includes('null')) {
+    nullable = true;
+    next.type = next.type.find((type) => type !== 'null');
+  }
+  if (Array.isArray(next.anyOf)) {
+    const all = next.anyOf as Record<string, unknown>[];
+    const variants = all.filter((variant) => variant.type !== 'null');
+    const [type, ...otherTypes] = new Set(variants.map((variant) => variant.type));
+    if (typeof type === 'string' && otherTypes.length === 0) {
+      nullable = variants.length < all.length;
+      const { anyOf: _anyOf, ...own } = next;
+      // The field's own description wins over the one of its only variant.
+      next = variants.length === 1 ? { ...variants[0], ...own } : { type, ...own, anyOf: variants };
+    }
+  }
+  if (!nullable) return next;
+
+  next.nullable = true;
+  if (next.default === null) delete next.default;
+  const description = typeof next.description === 'string' ? next.description : '';
+  if (!/\bnull\b/i.test(description)) {
+    next.description = description ? `${description} (${nullNote})` : nullNote;
+  }
+  return next;
+}
+
+/** A tool's input schema as published in `tools/list`; the tool's name says whether it edits. */
+export function publishToolInputSchema(toolName: string, inputSchema: Record<string, unknown>): Record<string, unknown> {
+  const nullNote = /^(update|upsert|set)_/.test(toolName) ? NULL_NOTE_ON_UPDATE : NULL_NOTE;
+  const { properties, ...rest } = inputSchema;
+  const published = publishNullableAsSingleType(rest) as Record<string, unknown>;
+  if (properties) {
+    published.properties = Object.fromEntries(
+      Object.entries(properties).map(([key, field]) => [key, publishNullableAsSingleType(field, nullNote)]),
+    );
+  }
+  return published;
 }
 
 /**
@@ -685,13 +745,10 @@ export class McpToolsService {
   }
 
   /**
-   * #371: post-process the `tools/list` response so nullable numeric FK fields carry
-   * a concrete top-level `type`. The MCP SDK owns tools/list JSON-Schema generation
-   * (McpServer serializes each tool's zod inputSchema with zod-to-json-schema under
-   * `strictUnions:true`), which emits nullable constrained-number FKs as an untyped
-   * `anyOf` union — see flattenNullableNumericFks(). We can't change the SDK's
-   * converter, so wrap its already-registered ListTools handler and flatten each
-   * tool's inputSchema on the way out. The SDK only serializes object schemas for
+   * Post-process the `tools/list` response so MCP clients can read the type of every
+   * nullable field — see publishToolInputSchema() (#2211). The MCP SDK owns the
+   * JSON-Schema generation, so wrap its already-registered ListTools handler and rewrite
+   * each tool's inputSchema on the way out. The SDK only serializes object schemas for
    * tools/list; `declare_aoe_template` deliberately uses a discriminated union so
    * its create and update requirements are truthful, so supply that union's JSON
    * Schema here instead of letting the SDK advertise an empty object. Defensive: if
@@ -702,7 +759,7 @@ export class McpToolsService {
     const low = (server as unknown as { server?: { _requestHandlers?: Map<string, unknown> } }).server;
     const handlers = low?._requestHandlers;
     const original = handlers?.get('tools/list') as
-      | ((request: unknown, extra: unknown) => Promise<{ tools?: { name?: string; inputSchema?: unknown }[] }>)
+      | ((request: unknown, extra: unknown) => Promise<{ tools?: { name: string; inputSchema?: Record<string, unknown> }[] }>)
       | undefined;
     if (!handlers || !original) return;
     handlers.set('tools/list', async (request: unknown, extra: unknown) => {
@@ -710,9 +767,10 @@ export class McpToolsService {
       if (result && Array.isArray(result.tools)) {
         for (const tool of result.tools) {
           if (!tool?.inputSchema) continue;
-          tool.inputSchema = tool.name === 'declare_aoe_template'
-            ? flattenNullableNumericFks(AoeTemplateMcpListingSchema)
-            : flattenNullableNumericFks(tool.inputSchema);
+          tool.inputSchema = publishToolInputSchema(
+            tool.name,
+            tool.name === 'declare_aoe_template' ? AoeTemplateMcpListingSchema : tool.inputSchema,
+          );
         }
       }
       return result;
@@ -839,8 +897,7 @@ export class McpToolsService {
         // 'none' inlines everything (real providers reject cross-property $refs), matching
         // the inlineClone() rationale used for tools/list. `strictShape` is cast to the base
         // zod type to avoid TS2589 (the deep conditional generics zodToJsonSchema infers).
-        // #371: flatten nullable numeric FK unions to a top-level numeric type so the
-        // provider tool registry advertises the same concrete types as tools/list.
+        // #371: flatten nullable numeric FK unions to a top-level numeric type.
         inputSchema: (name === 'declare_aoe_template'
           ? flattenNullableNumericFks(AoeTemplateMcpListingSchema)
           : flattenNullableNumericFks(zodToJsonSchema(strictShape, { $refStrategy: 'none' }))) as Record<string, unknown>,
@@ -3267,7 +3324,12 @@ export class McpToolsService {
         sessionId: Id.describe('Session id'),
         shareId: Id.describe('Share id — from list_session_shares'),
         label: z.string().max(120).optional(),
-        expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+        expiresAt: z
+          .string()
+          .datetime({ offset: true })
+          .nullable()
+          .optional()
+          .describe('New expiry; leave it out to keep the current one. null makes the public link never expire'),
       },
       async ({ sessionId, shareId, label, expiresAt }) => {
         const row = await this.sessions.getRowOrThrow(sessionId as number);
@@ -5114,7 +5176,7 @@ export class McpToolsService {
           'Content-based CAS guard for the statblock field only (issue #1992): the statblock get_encounter last ' +
             'showed for THIS combatant. Rejected with 409 only when the currently stored statblock no longer ' +
             'deep-equals this value — an unrelated hp/condition/position write to the same combatant does not ' +
-            'trip it.',
+            'trip it. Send null only if get_encounter showed null; leave it out to skip the check.',
         ),
         ...CombatantUpdate.shape,
         deathSaveRoll: z.number().optional().describe('Removed: use roll_death_save instead'),

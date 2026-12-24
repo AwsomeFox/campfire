@@ -2,6 +2,8 @@ import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
+import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types.js';
 import { createTestAppNoDevAuth, closeTestApp, type TestAppContext } from './test-app';
 import { startFakeOpen5e, type FakeOpen5e } from './fake-open5e';
 import { startFakeDdb, PUBLIC_DDB_CHARACTER_ID, type FakeDdb } from './fake-ddb';
@@ -161,7 +163,8 @@ describe('mcp endpoint (e2e, real sessions + PATs)', () => {
       .get(McpToolsService)
       .buildToolset({ id: 'mcp-aoe-schema', name: 'MCP AoE schema', devRole: 'dm', serverRole: 'admin', tokenContext: undefined })
       .get('declare_aoe_template')?.inputSchema;
-    expect(driverSchema).toEqual(declareAoe?.inputSchema);
+    expect(driverSchema).toMatchObject({ required: declareAoe?.inputSchema.required, allOf: declareAoe?.inputSchema.allOf });
+    expect(Object.keys(driverSchema?.properties as object)).toEqual(Object.keys(declareAoe?.inputSchema.properties as object));
   });
 
   it('runs the campaign-library taxonomy, search, bulk, undo, and template flow through MCP', async () => {
@@ -218,53 +221,104 @@ describe('mcp endpoint (e2e, real sessions + PATs)', () => {
     expect(addCombatant!.inputSchema.additionalProperties).toBe(false);
   });
 
-  it('tools/list gives every optional numeric FK field a concrete numeric type (issue #371)', async () => {
+  it('tools/list gives every field one plain type that clients can read (issues #371, #2211)', async () => {
     const client = await mcpClient(dmToken);
     const { tools } = await client.listTools();
 
-    // A JSON-Schema node "carries a numeric type" iff its top-level `type` is (or
-    // includes) number/integer. Nullable FKs must NOT be advertised as a bare untyped
-    // union with no top-level type — that's exactly what broke MCP clients (#371).
-    const numericTypes = new Set(['number', 'integer']);
-    const hasTopLevelNumericType = (schema: { type?: unknown }): boolean => {
-      const t = schema.type;
-      return typeof t === 'string' ? numericTypes.has(t) : Array.isArray(t) && t.some((x) => numericTypes.has(x as string));
-    };
-
-    // Every property of every tool must advertise SOME concrete type — no bare `{}`.
-    for (const tool of tools) {
-      const props = (tool.inputSchema.properties ?? {}) as Record<string, Record<string, unknown>>;
-      for (const [, schema] of Object.entries(props)) {
-        const typed =
-          'type' in schema || 'enum' in schema || 'const' in schema || 'anyOf' in schema || 'oneOf' in schema || 'allOf' in schema || '$ref' in schema;
-        expect(typed).toBe(true);
+    // Some clients show a field to the model as `{}` unless its `type` is a single string,
+    // so walk every published field, however deep, instead of naming the affected ones.
+    type Schema = Record<string, unknown>;
+    const fields = new Map<string, Schema>();
+    const walk = (schema: Schema, path: string): void => {
+      for (const [key, child] of Object.entries((schema.properties ?? {}) as Record<string, Schema>)) {
+        fields.set(`${path}.${key}`, child);
+        walk(child, `${path}.${key}`);
       }
+      for (const key of ['items', 'additionalProperties']) {
+        const child = schema[key];
+        // An empty additionalProperties means free-form values, such as homebrew data.
+        if (!child || typeof child !== 'object' || Object.keys(child).length === 0) continue;
+        fields.set(`${path}[]`, child as Schema);
+        walk(child as Schema, `${path}[]`);
+      }
+      for (const variant of (schema.anyOf ?? []) as Schema[]) walk(variant, path);
+    };
+    for (const tool of tools) walk(tool.inputSchema, tool.name);
+
+    const unreadable = [...fields].filter(([, schema]) => typeof schema.type !== 'string').map(([path]) => path);
+    // These two really take text or a number, so no single type would be true.
+    expect(unreadable.sort()).toEqual(['reorder_combatant.afterCombatantId', 'upsert_character.ownerUserId']);
+
+    // Null stays announced.
+    const nullable = [...fields].filter(([, schema]) => schema.nullable === true);
+    expect(nullable.length).toBeGreaterThan(100);
+    for (const [, schema] of nullable) {
+      expect(schema.description).toMatch(/\bnull\b/i);
+      expect(schema.default).not.toBeNull();
+    }
+    // On a tool that edits, null clears and leaving out keeps, so the short note is not enough.
+    const textOf = (path: string) => fields.get(path)?.description;
+    expect(textOf('update_quest.giverNpcId')).toBe('null clears it; leave it out to keep it');
+    expect(textOf('upsert_location.parentId')).toBe('null clears it; leave it out to keep it');
+    expect(textOf('set_turn_state.readied')).toBe('null clears it; leave it out to keep it');
+    expect(textOf('create_quest.giverNpcId')).toBe('null means none');
+    expect(textOf('update_encounter.aoe[].color')).toBe('null means none');
+    // Where null means something special, the field says so itself.
+    expect(textOf('update_session_share.expiresAt')).toMatch(/leave it out to keep .*null makes the public link never expire/);
+    expect(textOf('create_invite.maxUses')).toMatch(/null or left out means no limit/);
+    expect(textOf('update_combatant.actorId')).toMatch(/null names nobody/);
+    for (const path of ['update_combatant.statblock.ac', 'update_combatant.statblock.hp', 'declare_aoe_template.color']) {
+      expect(textOf(path)).toMatch(/null clears it.*leave it out to keep it/);
     }
 
-    // The specific nullable FK fields called out in the issue now carry a top-level
-    // numeric type (previously untyped `{}` / an untyped `anyOf` union).
-    const fkFields: Record<string, string[]> = {
-      update_quest: ['giverNpcId', 'parentId'],
-      create_quest: ['giverNpcId', 'parentId'],
-      upsert_npc: ['factionId', 'locationId'],
-      upsert_location: ['parentId', 'mapX', 'mapY'],
-      create_beat: ['questId', 'encounterId', 'sessionId'],
-    };
-    for (const [toolName, fields] of Object.entries(fkFields)) {
-      const tool = tools.find((t) => t.name === toolName);
-      expect(tool).toBeDefined();
-      const props = tool!.inputSchema.properties as Record<string, { type?: unknown }>;
-      for (const field of fields) {
-        expect(props[field]).toBeDefined();
-        expect(hasTopLevelNumericType(props[field])).toBe(true);
-      }
-    }
+    // The fields named in the two reports, with their limits kept.
+    expect(fields.get('create_quest.giverNpcId')).toMatchObject({ type: 'integer', exclusiveMinimum: 0, nullable: true });
+    expect(fields.get('upsert_location.parentId')).toMatchObject({ type: 'integer', exclusiveMinimum: 0, nullable: true });
+    expect(fields.get('upsert_location.mapX')).toMatchObject({ type: 'number', nullable: true });
+    expect(fields.get('upsert_npc.portraitUrl')).toMatchObject({ type: 'string', maxLength: 500, nullable: true });
+    expect(fields.get('update_encounter.fog')).toMatchObject({ type: 'object', nullable: true });
+    // A field that may not be null says nothing about null.
+    expect(fields.get('upsert_location.locationId')).toMatchObject({ type: 'integer' });
+    expect(fields.get('upsert_location.locationId')).not.toHaveProperty('nullable');
 
-    // The integer FK constraint survives the flattening (still a positive integer).
-    const updateQuest = tools.find((t) => t.name === 'update_quest');
-    const giver = updateQuest!.inputSchema.properties!.giverNpcId as { type?: unknown; exclusiveMinimum?: unknown };
-    expect(giver.type).toEqual(['integer', 'null']);
-    expect(giver.exclusiveMinimum).toBe(0);
+    // A client that checks arguments itself (Ajv, as shipped with the MCP SDK) can still clear.
+    const checks = new Map(
+      tools.map((tool) => [tool.name, new AjvJsonSchemaValidator().getValidator(tool.inputSchema as JsonSchemaType)]),
+    );
+    const check = checks.get('upsert_location')!;
+    expect(check({ campaignId, parentId: 5, mapX: 1.5 }).valid).toBe(true);
+    expect(check({ campaignId, parentId: null, mapX: null, portraitUrl: null }).valid).toBe(true);
+    expect(check({ campaignId, parentId: '5' }).valid).toBe(false);
+    expect(checks.get('upsert_character')!({ campaignId, ownerUserId: null }).valid).toBe(true);
+  });
+
+  it('nullable fields take a value or null, keep it when left out, and refuse text for a number (issue #2211)', async () => {
+    const client = await mcpClient(dmToken);
+    const upsert = (args: Record<string, unknown>) =>
+      client.callTool({ name: 'upsert_location', arguments: { campaignId, ...args } });
+    type Location = { id: number; parentId: number | null; mapX: number | null; portraitUrl: string | null };
+
+    const parent = parseResult(await upsert({ name: 'Nullable parent' })) as Location;
+    expect(parent.parentId).toBeNull();
+    const child = parseResult(await upsert({ name: 'Nullable child', parentId: parent.id, mapX: 12.5 })) as Location;
+    expect(child).toMatchObject({ parentId: parent.id, mapX: 12.5 });
+
+    const untouched = parseResult(await upsert({ locationId: child.id, body: 'Left the links out' })) as Location;
+    expect(untouched).toMatchObject({ parentId: parent.id, mapX: 12.5 });
+
+    for (const wrong of [{ parentId: String(parent.id) }, { parentId: '' }, { parentId: 0 }, { mapX: '12.5' }, { portraitUrl: 5 }]) {
+      const refused = await upsert({ locationId: child.id, ...wrong });
+      expect(refused.isError).toBe(true);
+      expect(parseResult(refused)).toMatchObject({
+        error: { status: 400, code: 'validation_failed', errors: [{ field: Object.keys(wrong)[0] }] },
+      });
+    }
+    // REST refuses the same text number.
+    const rest = await dmAgent.patch(`/api/v1/locations/${child.id}`).send({ parentId: String(parent.id) });
+    expect(rest.status).toBe(400);
+
+    const cleared = parseResult(await upsert({ locationId: child.id, parentId: null, mapX: null })) as Location;
+    expect(cleared).toMatchObject({ parentId: null, mapX: null });
   });
 
   it('get_campaign_summary works with a dm-scoped PAT', async () => {

@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
  * Issue #13 adds a "Schedule" tab (?tab=schedule): planned sessions + availability + ICS
  * calendar feed — see SchedulePanel.tsx.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { Session, SessionListItem, SessionListPage, SessionShare, SessionShareCreated, SessionAttendee, Character, ScheduledSessionWithRsvps, SessionRsvp } from '@campfire/schema';
 import { RECAP_TEMPLATE, SESSIONS_LIST_DEFAULT_LIMIT } from '@campfire/schema';
@@ -44,7 +44,7 @@ import { usePageHeaderDraftWithAi } from '../ai-dm/usePageHeaderDraftWithAi';
 import { entityTargetProps, entityHref } from '../../lib/entityLinks';
 import { useCampaign } from '../../app/CampaignContext';
 import { localDateInputValue, millisecondsUntilNextLocalDate } from '../../lib/dateOnly';
-import { consumeEncounterAftermathRecap } from '../encounters/encounterAftermathHandoff';
+import { clearEncounterAftermathRecap, readEncounterAftermathRecap } from '../encounters/encounterAftermathHandoff';
 import {
   assertMutationTarget,
   decideRouteBoundCommit,
@@ -80,8 +80,16 @@ function OptionalFieldLabel({ children }: { children: string }) {
   );
 }
 
+/** One page per campaign: text typed for one campaign must never stay open in the next. */
 export default function SessionsPage() {
+  const { campaignId } = useParams<{ campaignId: string }>();
+  return <CampaignSessionsPage key={campaignId} />;
+}
+
+function CampaignSessionsPage() {
   const { t } = useTranslation();
+  const { me } = useAuth();
+  const userId = me?.user.id;
   useFormattingLocale();
   const { campaignId } = useParams<{ campaignId: string }>();
   const cid = Number(campaignId);
@@ -98,10 +106,20 @@ export default function SessionsPage() {
   const fromEncounterId = Number(searchParams.get('fromEncounter'));
   const rawFromSchedule = Number(searchParams.get('fromSchedule'));
   const fromScheduleId = Number.isFinite(rawFromSchedule) && rawFromSchedule > 0 ? rawFromSchedule : null;
-  const aftermathRecapSeed =
-    Number.isFinite(fromEncounterId) && fromEncounterId > 0
-      ? consumeEncounterAftermathRecap(cid, fromEncounterId)
-      : null;
+  // The draft stays stored until an editor took it or the DM declined it: the editor opens
+  // only after the session list loaded, several renders after this page first appears.
+  const [settledFightDraft, setSettledFightDraft] = useState<number | null>(null);
+  const fightDraft = useMemo(
+    () =>
+      userId != null && fromEncounterId > 0 && settledFightDraft !== fromEncounterId
+        ? readEncounterAftermathRecap(userId, cid, fromEncounterId)
+        : null,
+    [cid, fromEncounterId, settledFightDraft, userId],
+  );
+  const settleFightDraft = useCallback(() => {
+    if (userId != null) clearEncounterAftermathRecap(userId, cid, fromEncounterId);
+    setSettledFightDraft(fromEncounterId);
+  }, [cid, fromEncounterId, userId]);
   const tab: 'log' | 'schedule' = searchParams.get('tab') === 'schedule' ? 'schedule' : 'log';
   const { secondaryAction: draftAction, draftDialog } = usePageHeaderDraftWithAi({
     campaignId: cid,
@@ -201,13 +219,14 @@ export default function SessionsPage() {
     return () => mql.removeEventListener('change', onChange);
   }, []);
 
+  const addFormLinked = recapAction === 'new-recap' || fromScheduleId !== null;
   const [showAddForm, setShowAddForm] = useState(false);
   useEffect(() => {
     // Reconcile browser Back/Forward for a deep-linked form. Local button opens
-    // do not change recapAction, so they remain controlled by showAddForm.
-    if (canDmWrite && (recapAction === 'new-recap' || fromScheduleId !== null)) setShowAddForm(true);
-    else if (recapAction !== 'new-recap' && fromScheduleId === null) setShowAddForm(false);
-  }, [canDmWrite, recapAction, fromScheduleId]);
+    // do not change the link, so they remain controlled by showAddForm.
+    if (canDmWrite && addFormLinked) setShowAddForm(true);
+    else if (!addFormLinked) setShowAddForm(false);
+  }, [canDmWrite, addFormLinked]);
 
   function clearRecapAction() {
     setSearchParams(
@@ -215,10 +234,18 @@ export default function SessionsPage() {
         const next = new URLSearchParams(prev);
         if (next.get('action') === 'new-recap' || next.get('action') === 'edit-recap') next.delete('action');
         next.delete('fromSchedule');
+        next.delete('fromEncounter');
         return next;
       },
       { replace: true },
     );
+  }
+
+  /** "Edit this recap", with a fight's draft, was asked for one session: it must not follow to another. */
+  function dropEditRequest(params: URLSearchParams) {
+    if (params.get('action') !== 'edit-recap') return;
+    params.delete('action');
+    params.delete('fromEncounter');
   }
   // Soft-delete Undo (issue #116/#269) lifted to the page level: on delete we refresh
   // the list immediately (so the trashed session stops showing without a manual reload)
@@ -301,26 +328,59 @@ export default function SessionsPage() {
     return () => window.cancelAnimationFrame(id);
   }, [selected, selectedId, isDesktop]);
 
+  // A linked session can be older than the first page of the list: load on until it is there.
+  const findingEditTarget = recapAction === 'edit-recap' && selectedId !== null && !selected && hasMoreSessions;
+  useEffect(() => {
+    if (findingEditTarget && !loading && !loadingMoreSessions && !error) void loadMoreSessions();
+  }, [error, findingEditTarget, loadMoreSessions, loading, loadingMoreSessions]);
+
+  // The fight's session is not in the full list, for example because it is in the trash:
+  // offer the draft in a new recap instead of dropping it or giving it to another session.
+  const editTargetMissing =
+    recapAction === 'edit-recap' &&
+    selectedId !== null &&
+    !selected &&
+    !hasMoreSessions &&
+    !loading &&
+    !error &&
+    fightDraft !== null;
+  const [fightSessionMissing, setFightSessionMissing] = useState(false);
+  useEffect(() => {
+    if (!editTargetMissing) return;
+    setFightSessionMissing(true);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('action', 'new-recap');
+        next.delete('session');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [editTargetMissing, setSearchParams]);
+
   // Auto-open the latest recap when sessions exist but none is selected (or the
   // URL points at a session that's gone) — otherwise the detail pane sat on a
   // misleading "No sessions yet" empty state even with sessions in the list.
   useEffect(() => {
-    if (isDesktop && tab === 'log' && recapAction !== 'new-recap' && sessions.length > 0 && !selected) {
+    if (isDesktop && tab === 'log' && recapAction !== 'new-recap' && sessions.length > 0 && !selected && !findingEditTarget && !editTargetMissing) {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          dropEditRequest(next);
           next.set('session', String(sessions[0].id));
           return next;
         },
         { replace: true },
       );
     }
-  }, [isDesktop, tab, recapAction, sessions, selected, setSearchParams]);
+  }, [editTargetMissing, findingEditTarget, isDesktop, tab, recapAction, sessions, selected, setSearchParams]);
 
   function selectSession(id: number) {
     const picked = sessions.find((s) => s.id === id);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
+      dropEditRequest(next);
       next.set('session', String(id));
       return next;
     });
@@ -334,6 +394,7 @@ export default function SessionsPage() {
   function backToList() {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
+      dropEditRequest(next);
       next.delete('session');
       return next;
     });
@@ -673,7 +734,9 @@ export default function SessionsPage() {
               session={selected}
               campaignId={cid}
               startEditing={recapAction === 'edit-recap'}
-              seedRecap={aftermathRecapSeed}
+              isDesktop={isDesktop}
+              fightDraft={recapAction === 'edit-recap' ? fightDraft : null}
+              onFightDraftSettled={settleFightDraft}
               onEditActionHandled={clearRecapAction}
               onBack={backToList}
               onChange={load}
@@ -694,7 +757,9 @@ export default function SessionsPage() {
             <AddRecapForm
               campaignId={cid}
               nextNumber={nextNumber()}
-              seedRecap={aftermathRecapSeed}
+              fightDraft={recapAction === 'new-recap' ? fightDraft : null}
+              fightSessionMissing={recapAction === 'new-recap' && fightSessionMissing}
+              onFightDraftSettled={settleFightDraft}
               fromScheduleId={fromScheduleId}
               onCreated={(created) => {
                 setShowAddForm(false);
@@ -704,6 +769,7 @@ export default function SessionsPage() {
                     next.set('session', String(created.id));
                     next.delete('action');
                     next.delete('fromSchedule');
+                    next.delete('fromEncounter');
                     return next;
                   },
                   { replace: recapAction === 'new-recap' },
@@ -741,7 +807,9 @@ function SessionDetail({
   session,
   campaignId,
   startEditing,
-  seedRecap,
+  isDesktop,
+  fightDraft,
+  onFightDraftSettled,
   onEditActionHandled,
   onBack,
   onChange,
@@ -752,8 +820,10 @@ function SessionDetail({
   campaignId: number;
   /** Open the existing recap editor when arriving from a post-encounter deep link. */
   startEditing: boolean;
-  /** Recap body seeded from an encounter aftermath hand-off (issue #473). */
-  seedRecap?: string | null;
+  isDesktop: boolean;
+  /** Recap draft handed over by an encounter's aftermath panel (issue #473). */
+  fightDraft: string | null;
+  onFightDraftSettled: () => void;
   /** Removes the one-shot URL action after save/cancel so refresh does not reopen it. */
   onEditActionHandled: () => void;
   onBack: () => void;
@@ -793,6 +863,8 @@ function SessionDetail({
   const loadSequencerRef = useRef(new RouteBoundLoadSequencer());
   const fieldIds = editRecapFieldIds(session.id);
 
+  // Runs for a changed row, not for every `session` object: a list refresh returns equal rows
+  // as new objects, and must not throw away what the DM is typing here.
   useEffect(() => {
     setEditing(canDmWrite && startEditing);
     setTitleDraft(session.title);
@@ -820,15 +892,13 @@ function SessionDetail({
         setTitleDraft(decision.record.title);
         setDateDraft(toDateInputValue(decision.record.playedAt));
         setRecap(decision.record.recap);
-        const seededRecap =
-          seedRecap && startEditing && !decision.record.recap.trim() ? seedRecap : decision.record.recap;
-        setRecapDraft(seededRecap);
+        setRecapDraft(decision.record.recap);
         setDmSecretDraft(decision.record.dmSecret ?? '');
         setRecapBaseline(
           recapEditorDraftFromSession({
             title: decision.record.title,
             playedAt: decision.record.playedAt,
-            recap: seededRecap,
+            recap: decision.record.recap,
             dmSecret: decision.record.dmSecret ?? '',
             scheduledSessionId: decision.record.scheduledSessionId ?? null,
           }),
@@ -854,7 +924,7 @@ function SessionDetail({
       });
     const sequencer = loadSequencerRef.current;
     return () => sequencer.invalidate();
-  }, [session, canDmWrite, startEditing]);
+  }, [session.id, session.updatedAt, canDmWrite, startEditing]);
 
   const detailReady = mutationsEnabledForRoute(
     loadedSessionId != null ? { id: loadedSessionId } : null,
@@ -915,9 +985,9 @@ function SessionDetail({
       setLoadedUpdatedAt(updated.updatedAt);
       setLoadedSessionId(updated.id);
       setEditing(false);
+      clearPersistedDraftRef.current();
       onEditActionHandled();
       setHistoryNonce((n) => n + 1);
-      clearPersistedDraftRef.current();
       onChange();
       return true;
     } catch (e) {
@@ -978,6 +1048,25 @@ function SessionDetail({
     onSave: save,
   });
   clearPersistedDraftRef.current = protectedRecap.clearPersistedDraft;
+  const fightDraftOffer = useFightDraftOffer({
+    fightDraft,
+    ready: detailReady && protectedRecap.restoreSettled,
+    recap: recapDraft,
+    setRecap: setRecapDraft,
+    recapControlId: fieldIds.recap.controlId,
+    onSettled: onFightDraftSettled,
+  });
+
+  // On a phone, focusing the recap field scrolls the offers above it out of view:
+  // focus it only once the DM has no offer left to decide on.
+  const phoneFocusDoneRef = useRef(isDesktop);
+  const phoneFocusReady =
+    !isDesktop && startEditing && editing && detailReady && protectedRecap.restoreSettled && !fightDraftOffer;
+  useEffect(() => {
+    if (!phoneFocusReady || phoneFocusDoneRef.current) return;
+    phoneFocusDoneRef.current = true;
+    document.getElementById(fieldIds.recap.controlId)?.focus();
+  }, [fieldIds.recap.controlId, phoneFocusReady]);
 
   async function reloadLatest() {
     setError(null);
@@ -1060,6 +1149,7 @@ function SessionDetail({
         <>
         <Card className="cf-print-editor edit-recap-form min-w-0 space-y-3">
           {protectedRecap.restorePrompt}
+          {fightDraftOffer}
           {protectedRecap.leavePrompt}
           <form
             className="min-w-0 space-y-3"
@@ -1152,7 +1242,7 @@ function SessionDetail({
                 id={fieldIds.recap.controlId}
                 name="recap"
                 className="min-w-0"
-                autoFocus={startEditing}
+                autoFocus={startEditing && isDesktop}
                 style={{ minHeight: 200 }}
                 value={recapDraft}
                 onChange={(e) => {
@@ -1808,17 +1898,80 @@ function ShareRow({
   );
 }
 
+/**
+ * Brings a fight's recap draft into a recap editor. An empty recap takes it at once; next to
+ * text the DM already has, the DM decides. `ready` waits until the editor holds its own text.
+ */
+function useFightDraftOffer({
+  fightDraft,
+  ready,
+  recap,
+  setRecap,
+  recapControlId,
+  onSettled,
+}: {
+  fightDraft: string | null;
+  ready: boolean;
+  recap: string;
+  setRecap: (next: string) => void;
+  recapControlId: string;
+  onSettled: () => void;
+}) {
+  const { t } = useTranslation();
+  const checkedRef = useRef(false);
+  useLayoutEffect(() => {
+    // Once only: a DM who clears the box while the offer is open wants it empty.
+    if (!fightDraft || !ready || checkedRef.current) return;
+    checkedRef.current = true;
+    if (recap.trim()) return;
+    setRecap(fightDraft);
+    onSettled();
+  }, [fightDraft, onSettled, ready, recap, setRecap]);
+
+  if (!fightDraft || !ready) return null;
+  const settle = () => {
+    onSettled();
+    document.getElementById(recapControlId)?.focus();
+  };
+  return (
+    <Card density="compact" elev="sm" className="space-y-2" role="region" aria-label={t('sessions.fightDraft.title')}>
+      <p className="m-0 text-sm text-slate-200">{t('sessions.fightDraft.offer')}</p>
+      <div className="flex flex-wrap gap-2">
+        <Btn
+          type="button"
+          density="compact"
+          className="text-xs"
+          onClick={() => {
+            setRecap(recap.trim() ? `${recap.trimEnd()}\n\n${fightDraft}` : fightDraft);
+            settle();
+          }}
+        >
+          {t('sessions.fightDraft.add')}
+        </Btn>
+        <Btn type="button" density="compact" ghost className="text-xs" onClick={settle}>
+          {t('sessions.fightDraft.decline')}
+        </Btn>
+      </div>
+    </Card>
+  );
+}
+
 function AddRecapForm({
   campaignId,
   nextNumber,
-  seedRecap,
+  fightDraft,
+  fightSessionMissing,
+  onFightDraftSettled,
   fromScheduleId,
   onCreated,
   onCancel,
 }: {
   campaignId: number;
   nextNumber: number;
-  seedRecap?: string | null;
+  fightDraft: string | null;
+  /** The fight's own session was not found, so its draft came here instead. */
+  fightSessionMissing: boolean;
+  onFightDraftSettled: () => void;
   fromScheduleId?: number | null;
   onCreated: (session: Session) => void;
   onCancel?: () => void;
@@ -1830,10 +1983,11 @@ function AddRecapForm({
   const [playedAt, setPlayedAt] = useState(() => localDateInputValue());
   const dateWasEdited = useRef(false);
   const dateFieldFocusedRef = useRef(false);
-  const [recap, setRecap] = useState(() => seedRecap ?? '');
+  const [recap, setRecap] = useState('');
   const [dmSecret, setDmSecret] = useState('');
   const [scheduledSessionId, setScheduledSessionId] = useState<number | null>(fromScheduleId ?? null);
   const [scheduleRsvps, setScheduleRsvps] = useState<SessionRsvp[]>([]);
+  const [schedulePrefill, setSchedulePrefill] = useState<ScheduledSessionWithRsvps | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<RecapFieldErrors>({});
@@ -1847,20 +2001,16 @@ function AddRecapForm({
       .get<ScheduledSessionWithRsvps>(`${API}/schedule/${fromScheduleId}`)
       .then((sch) => {
         if (!sch) return;
-        if (sch.title) setTitle(sch.title);
-        if (sch.scheduledAt) {
-          setPlayedAt(sch.scheduledAt.slice(0, 10));
-          dateWasEdited.current = true;
-        }
-        if (sch.notes && !seedRecap) setRecap(sch.notes);
+        setSchedulePrefill(sch);
         setScheduledSessionId(sch.id);
         setScheduleRsvps(sch.rsvps ?? []);
       })
       .catch(() => {
         // ignore load error for schedule prefill
       });
-  }, [fromScheduleId, seedRecap]);
+  }, [fromScheduleId]);
 
+  const clearPersistedDraftRef = useRef<() => void>(() => {});
   const publish = useCallback(async (): Promise<boolean> => {
     const nextErrors = validateRecapFields({ title, playedAt, recap, dmSecret });
     setFieldErrors(nextErrors);
@@ -1904,7 +2054,9 @@ function AddRecapForm({
       setTitle('');
       setRecap('');
       setDmSecret('');
+      dateWasEdited.current = false;
       setFieldErrors({});
+      clearPersistedDraftRef.current();
       onCreated(created);
       return true;
     } catch {
@@ -1933,6 +2085,31 @@ function AddRecapForm({
       dateWasEdited.current = restored.playedAt.trim() !== '';
     },
     onSave: publish,
+  });
+  clearPersistedDraftRef.current = protectedNewRecap.clearPersistedDraft;
+  const { restoreSettled } = protectedNewRecap;
+
+  // Fill in the scheduled game only where the DM has nothing yet, and only once any text
+  // stored from last time was restored or discarded.
+  useEffect(() => {
+    if (!schedulePrefill || !restoreSettled) return;
+    const { title: gameTitle, scheduledAt, notes } = schedulePrefill;
+    if (gameTitle) setTitle((current) => current || gameTitle);
+    if (scheduledAt && !dateWasEdited.current) {
+      setPlayedAt(scheduledAt.slice(0, 10));
+      dateWasEdited.current = true;
+    }
+    if (notes) setRecap((current) => (current.trim() ? current : notes));
+    setSchedulePrefill(null);
+  }, [restoreSettled, schedulePrefill]);
+
+  const fightDraftOffer = useFightDraftOffer({
+    fightDraft,
+    ready: restoreSettled,
+    recap,
+    setRecap,
+    recapControlId: fieldIds.recap.controlId,
+    onSettled: onFightDraftSettled,
   });
 
   // A form can stay open while a session runs across midnight. Keep the
@@ -1977,7 +2154,11 @@ function AddRecapForm({
 
   return (
     <Card className="new-recap-form min-w-0 space-y-3">
+      {fightSessionMissing && (
+        <p className="m-0 text-sm text-slate-200" role="status">{t('sessions.fightDraft.sessionMissing')}</p>
+      )}
       {protectedNewRecap.restorePrompt}
+      {fightDraftOffer}
       {protectedNewRecap.leavePrompt}
       <h2 className="font-bold text-white text-sm">+ Add recap (Session {nextNumber})</h2>
       {error && (
