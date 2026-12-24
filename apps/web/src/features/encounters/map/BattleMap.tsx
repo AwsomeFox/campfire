@@ -54,8 +54,11 @@ import { GridOverlay } from './GridOverlay';
 import { MapObjectsOverlay } from './MapObjectsOverlay';
 export const TOKEN_SIZE_OPTIONS: TokenSize[] = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
 
-/** Measure an element's rendered pixel box, tracking resizes — used for square grid cells + the ruler. */
-function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>): { w: number; h: number } {
+/**
+ * Measure an element's rendered pixel box, tracking resizes — used for square grid cells + the ruler.
+ * `shown` says whether the element is rendered: it is measured afresh each time it appears (issue #2287).
+ */
+function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>, shown: boolean): { w: number; h: number } {
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     const el = ref.current;
@@ -65,7 +68,7 @@ function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>): { w: n
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
+  }, [ref, shown]);
   return size;
 }
 
@@ -813,7 +816,7 @@ export const BattleMap = memo(function BattleMap({
   const targetGestureRef = useRef<{ tokenId: number; moved: boolean } | null>(null);
   /** Set while a press on a token is moving the focus to it. */
   const focusFromPointerRef = useRef(false);
-  const { w: surfaceW, h: surfaceH } = useElementSize(surfaceRef);
+  const { w: surfaceW, h: surfaceH } = useElementSize(surfaceRef, encounter.mapAttachmentId != null);
 
   const clearGesturePreview = useCallback((kind: ActiveMapGesture['kind']) => {
     if (kind === 'token') {
