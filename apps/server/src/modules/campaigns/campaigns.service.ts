@@ -95,6 +95,7 @@ import { NpcsService } from '../npcs/npcs.service';
 import { LocationsService } from '../locations/locations.service';
 import { CharactersService } from '../characters/characters.service';
 import { SessionsService } from '../sessions/sessions.service';
+import { remapMentionIds, type MentionIdMaps } from '../sessions/session-mentions.service';
 import { SchedulingService } from '../sessions/scheduling.service';
 import { EncountersService } from '../encounters/encounters.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -141,6 +142,28 @@ function safeImportedCompendiumSnapshot(value: unknown): string | null {
 function safeImportedCompendiumRef(value: unknown): string | null {
   const parsed = CompendiumRef.safeParse(value);
   return parsed.success ? JSON.stringify(parsed.data) : null;
+}
+
+/**
+ * Clone/import: the new campaign's sessions still mention the SOURCE campaign's entity
+ * ids (issue #2218). Runs once every other entity has its new id.
+ */
+function remapSessionMentions(
+  tx: Parameters<Parameters<DrizzleDb['transaction']>[0]>[0],
+  campaignId: number,
+  idMaps: MentionIdMaps,
+): void {
+  const rows = tx
+    .select({ id: sessions.id, recap: sessions.recap, dmSecret: sessions.dmSecret })
+    .from(sessions)
+    .where(eq(sessions.campaignId, campaignId))
+    .all();
+  for (const row of rows) {
+    tx.update(sessions)
+      .set({ recap: remapMentionIds(row.recap, idMaps), dmSecret: remapMentionIds(row.dmSecret, idMaps) })
+      .where(eq(sessions.id, row.id))
+      .run();
+  }
 }
 
 /** Generous cap on an uploaded import archive: several full-size (8MB) maps + text. */
@@ -2554,6 +2577,19 @@ export class CampaignsService {
         timelineEventMap.set(ev.id, row.id);
       }
 
+      const mentionIdMaps: MentionIdMaps = {
+        npc: npcMap,
+        quest: questMap,
+        faction: factionMap,
+        location: locMap,
+        character: charMap,
+        session: sessionMap,
+        timeline: timelineEventMap,
+        arc: arcMap,
+        beat: beatMap,
+      };
+      remapSessionMentions(tx, cloneId, mentionIdMaps);
+
       if (timelineCalendarRow) {
         const calendarDate = timelineCalendarRow.currentDate;
         const calendarNote = timelineCalendarRow.note;
@@ -2612,13 +2648,18 @@ export class CampaignsService {
         for (const rev of revisionRows) {
           const entityId = resolveRevisionEntityId(rev.entityType, rev.entityId);
           if (entityId == null) continue;
+          let snapshot = rev.snapshot;
+          if (rev.entityType === 'session') {
+            const fields = fromJsonText<Record<string, string>>(rev.snapshot, {});
+            if (typeof fields.recap === 'string') snapshot = JSON.stringify({ ...fields, recap: remapMentionIds(fields.recap, mentionIdMaps) });
+          }
           const [row] = tx
             .insert(entityRevisions)
             .values({
               campaignId: cloneId,
               entityType: rev.entityType,
               entityId,
-              snapshot: rev.snapshot,
+              snapshot,
               authorUserId: rev.authorUserId,
               authorName: rev.authorName,
               authorImported: rev.authorImported,
@@ -3784,6 +3825,17 @@ export class CampaignsService {
       const revisionSource = (value: unknown): 'human' | 'ai' | 'tool' =>
         typeof value === 'string' && revisionSourceKinds.has(value) ? (value as 'human' | 'ai' | 'tool') : 'human';
       const revisionIdMap = new Map<number, number>();
+      // Beats and timeline events have no new ids yet at this point, so an old revision
+      // that mentions one keeps only its label.
+      const mentionIdMaps: MentionIdMaps = {
+        npc: npcMap,
+        quest: questMap,
+        faction: factionMap,
+        location: locMap,
+        character: charMap,
+        session: sessionMap,
+        arc: arcMap,
+      };
       // Two passes so restoredFromRevisionId can point at a sibling imported later.
       for (const rev of revisionRows) {
         const srcId = intOrNull(rev.id);
@@ -3798,6 +3850,9 @@ export class CampaignsService {
         const snapshotText: Record<string, string> = {};
         for (const [key, value] of Object.entries(snapshot)) {
           if (typeof value === 'string') snapshotText[key] = value;
+        }
+        if (entityType === 'session' && snapshotText.recap) {
+          snapshotText.recap = remapMentionIds(snapshotText.recap, mentionIdMaps);
         }
         const [row] = tx
           .insert(entityRevisions)
@@ -3882,8 +3937,10 @@ export class CampaignsService {
       }
 
       // Timeline events (issue #63/#266) — campaign-scoped, no cross-refs.
+      const timelineEventMap = new Map<number, number>();
       for (const ev of timelineEventRows) {
-        tx.insert(timelineEvents)
+        const [row] = tx
+          .insert(timelineEvents)
           .values({
             campaignId: cid,
             title: str(ev.title, 'Untitled Event'),
@@ -3897,8 +3954,15 @@ export class CampaignsService {
             createdAt: ts,
             updatedAt: ts,
           })
-          .run();
+          .returning()
+          .all();
+        const evSrcId = intOrNull(ev.id);
+        if (evSrcId != null) timelineEventMap.set(evSrcId, row.id);
       }
+
+      mentionIdMaps.beat = beatMap;
+      mentionIdMaps.timeline = timelineEventMap;
+      remapSessionMentions(tx, cid, mentionIdMaps);
 
       // Timeline calendar (issue #63/#266) — one "current in-world date" row per campaign.
       // Only materialize when the export carried content (the module creates it lazily).

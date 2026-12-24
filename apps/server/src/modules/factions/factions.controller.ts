@@ -5,6 +5,7 @@ import { FactionCreate, FactionUpdate } from '@campfire/schema';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { FactionsService } from './factions.service';
 import { FactionCreateDto, FactionUpdateDto, FactionReputationDto } from './factions.dto';
 
@@ -46,6 +47,7 @@ export class FactionsController {
   constructor(
     private readonly factions: FactionsService,
     private readonly access: CampaignAccessService,
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   @Get(':id')
@@ -54,7 +56,9 @@ export class FactionsController {
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     const row = await this.factions.getRowOrThrow(id);
     const role = await this.access.requireMember(user, row.campaignId);
-    return this.factions.getWithMembersOrThrow(id, role);
+    const faction = await this.factions.getWithMembersOrThrow(id, role);
+    const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'faction', id);
+    return { ...faction, referencedInSessions };
   }
 
   @Patch(':id')
