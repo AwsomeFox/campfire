@@ -8,6 +8,7 @@ import { NpcsModule } from '../npcs/npcs.module';
 import { FactionsModule } from '../factions/factions.module';
 import { LocationsModule } from '../locations/locations.module';
 import { SessionsModule } from '../sessions/sessions.module';
+import { SessionMentionsModule } from '../sessions/session-mentions.module';
 import { CharactersModule } from '../characters/characters.module';
 import { NotesModule } from '../notes/notes.module';
 import { ProposalRecordsModule } from '../proposals/proposal-records.module';
@@ -48,6 +49,7 @@ import { McpController } from './mcp.controller';
     FactionsModule,
     LocationsModule,
     SessionsModule,
+    SessionMentionsModule,
     CharactersModule,
     NotesModule,
     ProposalRecordsModule,

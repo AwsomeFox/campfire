@@ -11,6 +11,7 @@ import { Proposable } from '../../common/decorators/proposable.decorator';
 import { LocationsService } from './locations.service';
 import { LocationCreateDto, LocationUpdateDto, LocationDiscoverDto } from './locations.dto';
 import { EncountersService } from '../encounters/encounters.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 
 @ApiTags('locations')
 @Controller('campaigns/:campaignId/locations')
@@ -63,6 +64,7 @@ export class LocationsController {
     private readonly access: CampaignAccessService,
     private readonly proposals: ProposalRecordsService,
     private readonly encounters: EncountersService,
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   @Get(':id')
@@ -73,7 +75,8 @@ export class LocationsController {
     const role = await this.access.requireMember(user, row.campaignId);
     const location = await this.locations.getOrThrow(id, role);
     const linkedEncounters = await this.encounters.listBacklinks(row.campaignId, { locationId: id }, role);
-    return { ...location, linkedEncounters };
+    const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'location', id);
+    return { ...location, linkedEncounters, referencedInSessions };
   }
 
   @Patch(':id')

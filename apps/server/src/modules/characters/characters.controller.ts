@@ -10,6 +10,7 @@ import { ProposalRecordsService } from '../proposals/proposal-records.service';
 import { requireWriteMode } from '../../common/proposed.util';
 import { Proposable } from '../../common/decorators/proposable.decorator';
 import { CharactersService, CHECK_REQUEST_LIST_MAX_LIMIT } from './characters.service';
+import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { CharacterCreateDto, CharacterUpdateDto, HpPatchDto, ConditionsPatchDto, ConditionLevelPatchDto, SpellSlotPatchDto, ResourcePatchDto, XpPatchDto, XpAwardDto, LevelUpDto, DdbCharacterImportDto, CheckRollRequestDto, CheckRequestCreateDto, RestPatchDto, PartyRecoveryPreviewDto, PartyRecoveryApplyDto, PartyRecoveryUndoDto } from './characters.dto';
 
 @ApiTags('characters')
@@ -143,6 +144,7 @@ export class CharactersController {
     private readonly characters: CharactersService,
     private readonly access: CampaignAccessService,
     private readonly proposals: ProposalRecordsService,
+    private readonly sessionMentions: SessionMentionsService,
   ) {}
 
   @Get(':id')
@@ -151,7 +153,9 @@ export class CharactersController {
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     const row = await this.characters.getRowOrThrow(id);
     const role = await this.access.requireMember(user, row.campaignId);
-    return this.characters.getOrThrow(id, user, role);
+    const character = await this.characters.getOrThrow(id, user, role);
+    const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'character', id);
+    return { ...character, referencedInSessions };
   }
 
   @Patch(':id')
