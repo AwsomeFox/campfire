@@ -1024,7 +1024,6 @@ test.describe('AI table under a finger', () => {
     await expect(jump).toBeVisible();
     await touch('touchStart', on);
     await touch('touchEnd');
-    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
     // A new swipe right after the tap belongs to the reader.
     const { x, y } = (await story(page).boundingBox())!;
     await touch('touchStart', { x: x + 40, y: y + 40 });
@@ -1033,6 +1032,11 @@ test.describe('AI table under a finger', () => {
     await page.waitForTimeout(1000);
     expect(await distance(page)).toBeGreaterThan(100);
     await expect(jump).toBeVisible();
+    // Left alone, the tap has done its work.
+    await touch('touchStart', on);
+    await touch('touchEnd');
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+    await expect(jump).toHaveCount(0);
   });
 
   test('a scroll that no hand made works again a few seconds after Jump to latest', async ({ page }) => {
@@ -1046,7 +1050,7 @@ test.describe('AI table under a finger', () => {
     await jump.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
-    await page.waitForTimeout(3500);
+    await page.waitForTimeout(5500);
     // As a screen reader does when it moves to an older line.
     await story(page).evaluate((el) => { el.scrollTop = 0; });
     await expect(jump).toBeVisible();
@@ -1084,9 +1088,11 @@ test.describe('AI table under a finger', () => {
       const box = (await jump.boundingBox())!;
       const on = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       await page.touchscreen.tap(on.x, on.y);
-      // An impatient second one.
-      await page.waitForTimeout(350);
-      await page.touchscreen.tap(on.x, on.y);
+      // An impatient second one, that ends after the button would have gone.
+      await page.waitForTimeout(500);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [on] });
+      await page.waitForTimeout(300);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(jump, `tap ${i}`).toHaveCount(0);
       await expect.poll(() => distance(page), `tap ${i}`).toBeLessThanOrEqual(2);
       await page.waitForTimeout(400);

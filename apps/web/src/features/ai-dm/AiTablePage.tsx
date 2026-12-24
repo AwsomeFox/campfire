@@ -123,10 +123,8 @@ const STATUS_VARIANT: Record<'idle' | 'narrating' | 'paused' | 'human' | 'collab
 
 /** So long the button stays after a tap: a late click, or a second tap, must not press what is under it. */
 const JUMP_STAYS_AFTER_TAP_MS = 700;
-/** A swipe that still rolls when the button is pressed has begun to move the story again by then. */
-const SWIPE_ROLLS_MS = 3000;
-/** The steps of one swipe follow each other faster than this. */
-const NEXT_SWIPE_STEP_MS = 1000;
+/** A swipe that still rolls when the button is pressed has stopped by then. */
+const SWIPE_ROLLS_MS = 5000;
 
 export default function AiTablePage() {
   const { t } = useTranslation();
@@ -679,10 +677,7 @@ export default function AiTablePage() {
         // Everything fits, so there is nothing to read back.
         setFollow({ follows: true, mark: el.scrollTop });
       } else if (performance.now() < jumpWinsUntilRef.current) {
-        // Whatever moves it now is the swipe from before the press, which can go on for a while.
-        if (el.scrollTop < followRef.current.mark - 1) {
-          jumpWinsUntilRef.current = Math.max(jumpWinsUntilRef.current, performance.now() + NEXT_SWIPE_STEP_MS);
-        }
+        // Whatever moves it now is the swipe from before the press.
         scrollToEnd(el);
       } else if (turned && place && !followRef.current.follows) {
         // Not the reader but the new width moved it.
@@ -1270,6 +1265,10 @@ export default function AiTablePage() {
               type="button"
               onClick={jumpToLatest}
               // While a swipe still rolls, some browsers use up the tap to stop it and send no click.
+              onPointerDown={({ pointerType }) => {
+                // A second tap keeps the button until the finger is up again.
+                if (pointerType === 'touch') setJumpTappedAt(performance.now());
+              }}
               onPointerUp={({ pointerType, currentTarget, clientX, clientY }) => {
                 if (pointerType !== 'touch' || !currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
                 setJumpTappedAt(performance.now());
