@@ -67,6 +67,36 @@ describe('Markdown', () => {
     expect(container.querySelector('a')).toBeNull();
   });
 
+  test('a recap shown before the names arrive gets its links once they do', async () => {
+    let arrive = (_names: unknown) => {};
+    vi.spyOn(api, 'get').mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    const { container } = render(
+      <MemoryRouter>
+        <MentionsProvider campaignId={1}>
+          <Markdown>{'[Varos](/.cf/npc/5), [Vex](/.cf/npc/7) and [Vex](/.cf/npc/9) met [Mira](/.cf/npc/11).'}</Markdown>
+        </MentionsProvider>
+      </MemoryRouter>,
+    );
+    expect(container.textContent?.trim()).toBe('Varos, Vex and Vex met Mira.');
+    expect(container.querySelector('a')).toBeNull();
+
+    // Varos was renamed, two NPCs share the name Vex, and the mentioned Mira is not visible to this reader.
+    await act(async () =>
+      arrive([
+        { type: 'npc', id: 5, name: 'Captain Varos' },
+        { type: 'npc', id: 7, name: 'Vex' },
+        { type: 'npc', id: 9, name: 'Vex' },
+        { type: 'npc', id: 12, name: 'Mira' },
+      ]),
+    );
+    expect(container.textContent?.trim()).toBe('Captain Varos, Vex and Vex met Mira.');
+    expect(Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual([
+      '/c/1/npcs/5#entity-npc-5',
+      '/c/1/npcs/7#entity-npc-7',
+      '/c/1/npcs/9#entity-npc-9',
+    ]);
+  });
+
   test('outside a campaign (a public recap share) a mention shows its label without a link; other links stay', () => {
     const { container } = render(
       <MemoryRouter>

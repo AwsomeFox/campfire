@@ -13,6 +13,9 @@ import {
 } from '../lib/entityLinks';
 import { buildMentionCandidates, findMentionMatches } from '../lib/mentionMatching';
 
+/** On the plain text of a mention without a known target: the address it was written with. */
+const PENDING_MENTION = 'data-cf-address';
+
 /**
  * Resolve `/.cf/<type>/<id>` mention anchors authored inside markdown links.
  *
@@ -23,11 +26,12 @@ import { buildMentionCandidates, findMentionMatches } from '../lib/mentionMatchi
  * CURRENT name when that name differs from what the author typed (rename
  * tolerance). A token whose target was deleted, hidden from this viewer, or is
  * no longer navigable degrades to plain text — the authored label stays visible
- * and no broken link is emitted. The same goes for an address that names nothing
- * (id 0, which clone/import write for an entity that was not copied) and for a page
- * outside any campaign, such as a public recap share (issue #2218). The
- * `data-mention` attribute is set so the SPA click handler below still recognizes
- * these anchors and the existing styling still applies.
+ * and no broken link is emitted. The text keeps its address, so it becomes a link
+ * once its target is known: the names may load after the text. An address that names
+ * nothing (id 0, which clone/import write for an entity that was not copied) and a
+ * page outside any campaign, such as a public recap share (issue #2218), show plain
+ * text too. The `data-mention` attribute is set so the SPA click handler below still
+ * recognizes these anchors and the existing styling still applies.
  */
 function useTypedMentionLinks(
   ref: React.RefObject<HTMLDivElement | null>,
@@ -44,17 +48,26 @@ function useTypedMentionLinks(
     const byKey = new Map<string, MentionTarget>();
     for (const t of targets) byKey.set(`${t.type}:${t.id}`, t);
 
-    const anchors = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href^="/.cf/"]'));
-    for (const a of anchors) {
-      const link = parseCfLink(a.getAttribute('href'));
+    const mentions = Array.from(root.querySelectorAll<HTMLElement>(`a[href^="/.cf/"], [${PENDING_MENTION}]`));
+    for (const el of mentions) {
+      const address = el.getAttribute(PENDING_MENTION) ?? el.getAttribute('href') ?? '';
+      const link = parseCfLink(address);
       const href = link && campaignId !== undefined ? cfLinkHref(campaignId, link) : null;
       const key = `${link?.type}:${link?.id}`;
       const target = byKey.get(key);
       if (!link || !href || !target) {
         // Degrade to plain text — preserve the authored label, drop the anchor.
-        const text = document.createTextNode(a.textContent ?? '');
-        a.replaceWith(text);
+        const text = document.createElement('span');
+        text.setAttribute(PENDING_MENTION, address);
+        text.textContent = el.textContent;
+        el.replaceWith(text);
         continue;
+      }
+      let a = el;
+      if (el.tagName !== 'A') {
+        a = document.createElement('a');
+        a.textContent = el.textContent;
+        el.replaceWith(a);
       }
       a.setAttribute('href', href);
       a.setAttribute('data-mention', key);
@@ -79,8 +92,8 @@ function useTypedMentionLinks(
  * Auto-link known entity names (issue #64 cross-linking). Walks the rendered
  * DOM's text nodes and wraps the first occurrences of any campaign entity name
  * in a link to that entity's page — so a recap that merely types "Vex" becomes
- * a link to the NPC. Skips text already inside links, code, or headings so we
- * never nest anchors or rewrite code samples. Runs on the sanitized DOM (never
+ * a link to the NPC. Skips text already inside links, typed mentions, code, or headings
+ * so we never nest anchors or rewrite code samples. Runs on the sanitized DOM (never
  * on untrusted HTML), and the injected anchors are same-origin app routes only.
  *
  * Same-name disambiguation (issue #739): when two visible targets share a name,
@@ -106,7 +119,7 @@ function useAutoLink(
       acceptNode(node) {
         let el = node.parentElement;
         while (el && el !== root) {
-          if (SKIP.has(el.tagName)) return NodeFilter.FILTER_REJECT;
+          if (SKIP.has(el.tagName) || el.hasAttribute(PENDING_MENTION)) return NodeFilter.FILTER_REJECT;
           el = el.parentElement;
         }
         return node.nodeValue?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
