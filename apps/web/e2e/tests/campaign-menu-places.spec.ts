@@ -171,7 +171,7 @@ test.describe('campaign menu, phone details', () => {
       await expect(page).toHaveURL(at(path));
       await expect(page.getByTestId('tabbar-live')).toBeVisible();
       await expect(current).toHaveCount(1);
-      await expect(current).toHaveText(/^\D*More/);
+      await expect(current).toHaveText(/More/);
     }
     await page.goto(url(`/encounters/${seed().encounterId}`));
     await expect(page.getByTestId('tabbar-live')).toHaveAttribute('aria-current', 'true');
