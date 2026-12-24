@@ -46,8 +46,11 @@ import { UndoSnackbar } from '../../components/UndoSnackbar';
 import {
   queryKeys,
   useAiDmSeat,
+  useAiDmToolConfirmations,
+  useTableSafety,
   useAiDmSession,
   invalidateAiDm,
+  invalidateTableSafety,
   invalidateAiDmToolConfirmations,
 } from '../../lib/query';
 import type { DriverLastUndoableCommit } from '@campfire/schema';
@@ -87,11 +90,13 @@ import {
   followLatestAfterUserScroll,
   FEED_NEAR_BOTTOM_PX,
   isFeedNearBottom,
+  readerScrolledUp,
   shouldScrollTranscriptToTailOnMount,
   unreadAfterFeedGrowth,
 } from './feedScrollFollow';
 import { AiSetupChecklist, AiGateExplainer, AiTransparencyNote } from './AiSetupChecklist';
 import { StuckLadder } from './StuckLadder';
+import { AiTableWaiting, type WaitingItem } from './AiTableWaiting';
 import { GroundingPanel } from './GroundingPanel';
 import { CheckRequestPanel } from '../encounters/CheckRequests';
 import { TranscriptRow, systemText } from './AiDmTranscriptUi';
@@ -188,7 +193,10 @@ export default function AiTablePage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pauseError, setPauseError] = useState<string | null>(null);
+  // While the whole table is paused the server refuses to resume the AI alone.
+  const tableHeld = useTableSafety(isDm ? campaignId : undefined).data?.active === true;
   const [pauseBusy, setPauseBusy] = useState(false);
+  useEffect(() => setPauseError(null), [tableHeld]);
   // #1501 — DM undo of the AI's last reversible action. `undoSnackbar` holds the commit a fresh
   // snackbar is offering; `seenUndoChainRef` stops a reload that rehydrates a commit from
   // re-popping it. A failed undo is surfaced via `undoError` rather than swallowed, EXCEPT a 404
@@ -210,6 +218,9 @@ export default function AiTablePage() {
   const [quickOpen, setQuickOpen] = useState(false);
   const toolsTitleId = useId();
   const toolsCloseRef = useRef<HTMLButtonElement>(null);
+
+  // Shared with ToolConfirmationsPanel; here for how many are waiting.
+  const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
 
   // Party roster — resolves this member's character name for speaker attribution, and
   // is also a live surface refreshed by party-touching tool events.
@@ -570,6 +581,9 @@ export default function AiTablePage() {
   const transcriptMountScrollDoneRef = useRef(false);
   /** Suppress unpin-on-scroll while a programmatic pin assigns scrollTop (#590). */
   const ignoreScrollUnpinRef = useRef(false);
+  /** Where the transcript stood after its last scroll, to tell the reader's moves from ours. */
+  const lastScrollRef = useRef({ top: 0, max: 0 });
+  const touchingRef = useRef(false);
 
   useEffect(() => {
     // Campaign switches must not inherit follow/unread state from the previous table.
@@ -579,6 +593,7 @@ export default function AiTablePage() {
     setUnreadBelow(0);
     prevEntryCountRef.current = 0;
     ignoreScrollUnpinRef.current = false;
+    lastScrollRef.current = { top: 0, max: 0 };
   }, [campaignId]);
 
   useEffect(() => {
@@ -601,32 +616,56 @@ export default function AiTablePage() {
     setUnreadBelow((unread) => unreadAfterFeedGrowth(unread, followLatestRef.current, prev, next));
   }, [transcript.entries.length]);
 
+  const stopFollowing = useCallback(() => {
+    ignoreScrollUnpinRef.current = false;
+    followLatestRef.current = false;
+    setFollowLatest(false);
+  }, []);
+
   const handleTranscriptScroll = useCallback(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    const now = { top: el.scrollTop, max: el.scrollHeight - el.clientHeight };
+    const up = readerScrolledUp(lastScrollRef.current, now);
+    lastScrollRef.current = now;
+    // The reader moving up always wins, also in the middle of an automatic scroll.
+    if (up) {
+      stopFollowing();
+      return;
+    }
     // Programmatic pinTranscriptToTail fires scroll events; don't treat those as the
     // reader leaving the tail (flex settle on short viewports can land ~50–60px off,
     // just outside FEED_NEAR_BOTTOM_PX, and would otherwise show jump-to-latest).
     if (ignoreScrollUnpinRef.current) return;
-    const el = transcriptRef.current;
-    if (!el) return;
     const near = isFeedNearBottom(el.scrollTop, el.scrollHeight, el.clientHeight);
     const pin = followLatestAfterUserScroll(near);
     followLatestRef.current = pin;
     setFollowLatest((prev) => (prev === pin ? prev : pin));
     if (pin) setUnreadBelow(0);
-  }, []);
+  }, [stopFollowing]);
+
+  // While text streams in, the page can scroll to the end before the browser reports the reader's
+  // own move, so the gesture itself counts too.
+  const handleReaderGesture = useCallback((up: boolean) => {
+    const el = transcriptRef.current;
+    if (up && el && el.scrollTop > 0) stopFollowing();
+  }, [stopFollowing]);
 
   const pinTranscriptToTail = useCallback((el: HTMLDivElement) => {
+    // Not under a finger: it may be about to scroll up. Lifting it catches up.
+    if (touchingRef.current) return;
     // Prefer scrollTop over scrollIntoView — the latter can move the window when
     // nested flex overflow is still settling (issue #590 mount flake).
     ignoreScrollUnpinRef.current = true;
     el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    lastScrollRef.current = { top: el.scrollTop, max: el.scrollHeight - el.clientHeight };
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         ignoreScrollUnpinRef.current = false;
         // Layout may have moved us off the tail during the suppressed window; re-pin
         // while follow is still intended so jump-to-latest does not stick (#590).
         const node = transcriptRef.current;
-        if (node && followLatestRef.current) {
+        if (node && followLatestRef.current && !touchingRef.current) {
           node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight);
         }
       });
@@ -667,16 +706,13 @@ export default function AiTablePage() {
     if (followLatestRef.current) {
       setUnreadBelow(0);
       pinTranscriptToTail(el);
-      return;
-    }
-    const near = isFeedNearBottom(el.scrollTop, el.scrollHeight, el.clientHeight);
-    if (near) {
-      followLatestRef.current = true;
-      setFollowLatest(true);
-      setUnreadBelow(0);
-      pinTranscriptToTail(el);
     }
   }, [pinTranscriptToTail, transcript.entries.length]);
+
+  const handleTouchEnd = useCallback(() => {
+    touchingRef.current = false;
+    syncTranscriptTailScroll();
+  }, [syncTranscriptTailScroll]);
 
   const jumpToLatest = useCallback(() => {
     followLatestRef.current = true;
@@ -968,6 +1004,8 @@ export default function AiTablePage() {
       invalidateAiDm(queryClient, campaignId);
     } catch {
       setPauseError(t('table.pauseFailed'));
+      // It may have been refused because someone has just paused the whole table.
+      invalidateTableSafety(queryClient, campaignId);
     } finally {
       setPauseBusy(false);
     }
@@ -1077,10 +1115,65 @@ export default function AiTablePage() {
     collaborative: t('table.seatCollaborative'),
   }[statusKey];
 
+  const aiHeld = tableHeld && paused;
   const errorLines = [pauseError, undoError, lifecycleError, takeoverError].filter((line) => line !== null);
   const canChangePhase = canCompose && phase !== 'greeting' && phase !== 'wrap_up';
   // From the server's own lever list. It is a request, for a DM too: a DM then grants it.
   const canRequestTakeover = canCompose && !humanControl && (session?.levers ?? []).includes('request_takeover');
+
+  // Most urgent first. The server can hold several of these at once.
+  const ladder = session && {
+    campaignId: campaignId!,
+    session,
+    isDm,
+    canAct: canCompose,
+    myUserId: me ? String(me.user.id) : null,
+    onRulesAnswer: addRulesAnswer,
+  };
+  const waiting: WaitingItem[] = [];
+  if (ladder && (humanControl || (session.state === 'awaiting_players' && session.stuck))) {
+    waiting.push({
+      key: 'stopped',
+      label: humanControl ? t('table.waiting.human') : t('table.waiting.stopped'),
+      panel: <StuckLadder section="stopped" {...ladder} />,
+    });
+  }
+  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal.
+  if (isDm && confirmationsQuery.data?.length) {
+    waiting.push({
+      key: 'approvals',
+      label: t('table.waiting.approvals'),
+      count: confirmationsQuery.data.length,
+      panel: <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} />,
+    });
+  }
+  if (ladder && isDm && !humanControl && session.takeoverRequestedBy) {
+    waiting.push({ key: 'takeover', label: t('table.waiting.takeover'), panel: <StuckLadder section="takeover" {...ladder} /> });
+  }
+  if (ladder && session.vote && !session.vote.resolved) {
+    waiting.push({ key: 'vote', label: t('table.waiting.vote'), panel: <StuckLadder section="vote" {...ladder} /> });
+  }
+
+  /** The way back to a fight: the live one, and the one this person came from. */
+  const fightLinkFor = (fight: (typeof fightLinks)[number]) => (
+    <Link
+      key={fight.id}
+      to={`/c/${campaignId}/encounters/${fight.id}`}
+      className="cf-inset cf-ai-table__fight"
+      data-testid="ai-table-fight-link"
+    >
+      <span className="flex text-[var(--color-accent)]"><GameIcon slug="crossed-swords" size={UI_ICON_SIZE.sm} /></span>
+      <span className="font-semibold truncate">
+        {fight.status === 'running' ? t('table.liveEncounterTitle') : fight.name}
+      </span>
+      {fight.id === activeEncounterId && currentCombatantName && (
+        <span className="cf-ai-table__fight-more text-secondary truncate">· {t('table.liveEncounterTurn', { name: currentCombatantName })}</span>
+      )}
+      <span className="cf-ai-table__fight-more ms-auto shrink-0 text-[var(--color-accent)]">
+        {t('table.openTracker')} <span aria-hidden="true" className="inline-block rtl:-scale-x-100">→</span>
+      </span>
+    </Link>
+  );
 
   return (
     <div ref={pageRef} className="cf-ai-table">
@@ -1095,7 +1188,13 @@ export default function AiTablePage() {
           {session?.scene || t('table.noScene')}
         </p>
         {isDm && (
-          <Btn ghost density="compact" onClick={onTogglePause} disabled={pauseBusy}>
+          <Btn
+            ghost
+            density="compact"
+            onClick={onTogglePause}
+            disabled={pauseBusy || aiHeld}
+            aria-describedby={aiHeld ? 'ai-table-held' : undefined}
+          >
             {paused ? t('table.resume') : t('table.pause')}
           </Btn>
         )}
@@ -1120,14 +1219,19 @@ export default function AiTablePage() {
         >
           {t('table.more')}
         </Btn>
+        {fightLinks.map(fightLinkFor)}
       </div>
 
-      {/* What needs an answer now. It takes only the height the story can spare and scrolls inside
-          it, with each item's buttons kept in view (see `.cf-ai-table__actions`). */}
+      {/* What needs an answer now. It takes only the height the story can spare, but always enough
+          for each open item's first line and buttons (see `.cf-ai-table__need`). */}
       <div ref={alertsRef} className="cf-ai-table__alerts" data-testid="ai-table-alerts">
         {!toolsOpen && errorLines.map((line) => (
           <p key={line} role="alert" className="text-xs text-rose-400 m-0">{line}</p>
         ))}
+        {aiHeld && (
+          <p id="ai-table-held" className="text-xs text-secondary m-0">{t('table.resumeHeld')}</p>
+        )}
+        <AiTableWaiting items={waiting} />
         {phase !== 'active' && (
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-xs text-secondary m-0 flex-1 min-w-0" data-testid="ai-phase-note">
@@ -1142,46 +1246,6 @@ export default function AiTablePage() {
           </div>
         )}
 
-        {/* #1558 — pending AI tool confirmations come first: a DM must answer them during play
-            within seconds. Nothing renders while the queue is empty, so the panel appearing is
-            itself the signal. */}
-        <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} />
-
-        {/* #340: the stuck banner, the open vote and the takeover banners, driven by the session
-            read. The SSE signals above invalidate it, so this reconciles live for every member. */}
-        {session && (
-          <StuckLadder
-            section="urgent"
-            campaignId={campaignId!}
-            session={session}
-            isDm={isDm}
-            canAct={canCompose}
-            myUserId={me ? String(me.user.id) : null}
-            onRulesAnswer={addRulesAnswer}
-          />
-        )}
-
-        {/* The way back to the fight: the live one, and the one this person came from */}
-        {fightLinks.map((fightLink) => (
-          <Link
-            key={fightLink.id}
-            to={`/c/${campaignId}/encounters/${fightLink.id}`}
-            className="cf-inset cf-ai-table__fight"
-            data-testid="ai-table-fight-link"
-          >
-            <span className="flex text-[var(--color-accent)]"><GameIcon slug="crossed-swords" size={UI_ICON_SIZE.sm} /></span>
-            <span className="font-semibold truncate">
-              {fightLink.status === 'running' ? t('table.liveEncounterTitle') : fightLink.name}
-            </span>
-            {fightLink.id === activeEncounterId && currentCombatantName && (
-              <span className="text-secondary truncate">· {t('table.liveEncounterTurn', { name: currentCombatantName })}</span>
-            )}
-            <span className="ms-auto shrink-0 text-[var(--color-accent)]">
-              {t('table.openTracker')} <span aria-hidden="true" className="inline-block rtl:-scale-x-100">→</span>
-            </span>
-          </Link>
-        ))}
-
         {/* #577: rulings the server could NOT trace to an authorized retrieval this turn. The
             transcript keeps every word the AI said; this labels the claims inside it, and lets a
             DM correct one into every later turn. One line until someone opens it. */}
@@ -1195,6 +1259,14 @@ export default function AiTablePage() {
           ref={transcriptRef}
           {...NARRATION_VISUAL_TRANSCRIPT}
           onScroll={handleTranscriptScroll}
+          onWheel={(e) => handleReaderGesture(e.deltaY < 0)}
+          onKeyDown={(e) => handleReaderGesture(
+            e.target === e.currentTarget
+              && (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)),
+          )}
+          onTouchStart={() => { touchingRef.current = true; }}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
           className="cf-ai-table__log space-y-3"
           aria-label={t('table.transcriptLabel')}
           aria-busy={streaming || undefined}
@@ -1388,6 +1460,7 @@ export default function AiTablePage() {
                   optional
                 />
               )}
+              {fightLinks.map(fightLinkFor)}
               {/* #1043 — session lifecycle. Start Session is player+ (sitting down to play is a
                   table act); Wrap Up is DM-only (closing a session is a decision). Both are hidden
                   while a lifecycle turn is mid-flight rather than merely disabled, so nothing here

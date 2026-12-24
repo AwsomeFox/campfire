@@ -2351,16 +2351,24 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 .cf-ai-table__alerts:empty { display: none; }
 /* The strip scrolls its own children; none of them may shrink to avoid it. */
 .cf-ai-table__alerts > * { flex: none; }
-/* Approve, Reject, Retry, Hand back: pinned to the strip's lower edge while their item is on
-   screen, so a long explanation can never push the decision out of sight. */
-.cf-ai-table__alerts .cf-ai-table__actions {
-  position: sticky;
-  bottom: 0;
-  width: fit-content;
-  padding-block: 4px;
-  background: var(--color-surface);
-  border-radius: var(--radius-sm, 4px);
+.cf-ai-table__also {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
 }
+.cf-ai-table__also .cf-chip {
+  min-height: 28px;
+  cursor: pointer;
+}
+.cf-ai-table__panels[data-side-by-side] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.cf-ai-table__carry-on { display: none; }
 .cf-ai-table__alerts h2 { font-size: var(--type-control); }
 .cf-ai-table__fight {
   display: flex;
@@ -2370,6 +2378,19 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   padding: 6px 10px;
   font-size: var(--type-control);
   color: var(--color-neutral-200);
+}
+/* A row of its own below the bar's buttons, or at the end of the bar where that has room. */
+.cf-ai-table__bar > .cf-ai-table__fight { flex: 1 0 100%; }
+@media (min-width: 1024px), (min-width: 640px) and (max-height: 499px) {
+  .cf-ai-table__bar > .cf-ai-table__fight { flex: none; }
+  .cf-ai-table__fight > .cf-ai-table__fight-more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 .cf-ai-table__story {
   position: relative;
@@ -2392,7 +2413,14 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   flex-wrap: wrap;
   gap: 8px;
 }
-.cf-ai-table__quick-toggle { display: none; }
+.cf-ai-table__quick-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
 
 @media (max-width: 767px), (max-height: 599px) {
   .cf-ai-table {
@@ -2401,15 +2429,10 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   }
   .cf-ai-table__log { padding: 10px; }
   .cf-ai-table__alerts .cf-inset { padding: 8px; }
+  /* The help below the box is hidden here, so the stopped turn says it. */
+  .cf-ai-table__carry-on { display: block; }
   .cf-ai-table__quick:not([data-open='true']) { display: none; }
-  .cf-ai-table__quick-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 36px;
-    min-height: 36px;
-    padding: 0;
-  }
+  .cf-ai-table__quick-toggle { display: inline-flex; }
   /* The box keeps its label and help for assistive tech; the placeholder already says both, and
      the lock reason while it is locked. */
   .cf-ai-table__composer .field > label,
@@ -2434,21 +2457,91 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     font-size: 0.75rem;
   }
 }
-/* The least room there is: what is being decided and its buttons come first, and the panel's own
-   title and explanation follow below them in the strip. The message box gives up its second line
-   while a decision waits. */
+/* One row also in Arabic, whose labels are longer. */
+@media (max-width: 359px) {
+  .cf-ai-table__bar > .cf-btn { padding-inline: 4px; }
+}
+/* From here down every line comes out of the story or pushes the message box away. */
+@media (max-width: 767px), (max-height: 799px) {
+  .cf-ai-table__alerts .cf-inset { padding: 8px; }
+  .cf-ai-table__alerts .cf-ai-table__waiting-hint { order: 1; }
+  /* The quick requests fold behind their button while something waits. */
+  .cf-ai-table:has([data-waiting]) .cf-ai-table__quick:not([data-open='true']) { display: none; }
+  .cf-ai-table:has([data-waiting]) .cf-ai-table__quick-toggle { display: inline-flex; }
+}
+@media (max-width: 767px), (max-height: 699px) {
+  .cf-ai-table__alerts { gap: 6px; }
+  .cf-ai-table__alerts .cf-inset { gap: 4px; }
+  .cf-ai-table__alerts .cf-ai-table__need { margin-block: 4px 0; }
+  .cf-ai-table__alerts .cf-ai-table__need .cf-btn {
+    min-height: 36px;
+    padding: 4px 10px;
+    font-size: 0.8125rem;
+  }
+  /* The panel's title goes; its count stays, beside the first item. */
+  .cf-ai-table__alerts [data-testid='ai-tool-confirmations'] { position: relative; }
+  .cf-ai-table__alerts .cf-ai-table__waiting-title {
+    position: absolute;
+    top: 6px;
+    inset-inline-end: 8px;
+  }
+  .cf-ai-table__alerts .cf-ai-table__waiting-title h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .cf-ai-table__alerts [data-testid='ai-tool-confirmation-row']:first-child > p:first-child { padding-inline-end: 40px; }
+  /* The way to the fight moves to More while something waits. */
+  .cf-ai-table:has([data-waiting]) .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
+}
 @media (max-height: 699px) {
-  .cf-ai-table__alerts .cf-ai-table__aside { order: 1; }
-  .cf-ai-table:has(.cf-ai-table__alerts .cf-ai-table__actions) .cf-ai-table__composer textarea {
-    /* over the field's inline minimum */
+  .cf-ai-table {
+    gap: 4px;
+    padding-block: 4px;
+  }
+  .cf-ai-table__alerts { gap: 4px; }
+  .cf-ai-table__also .cf-chip { min-height: 24px; }
+  .cf-ai-table__alerts .cf-inset { padding-top: 6px; }
+  /* The message box gives up its second line. */
+  .cf-ai-table:has([data-waiting]) .cf-ai-table__composer textarea {
+    min-height: 44px !important; /* over the field's inline minimum */
+    height: 44px;
+  }
+}
+/* Wide and very low (a phone on its side, a zoomed laptop): the buttons go beside the line they
+   answer instead of below it. */
+@media (min-width: 640px) and (max-height: 499px) {
+  .cf-ai-table__alerts :has(> .cf-ai-table__need) {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .cf-ai-table__alerts :has(> .cf-ai-table__need) > * { flex: 1 0 100%; }
+  .cf-ai-table__alerts :has(> .cf-ai-table__need) > :first-child { flex: 1 1 30%; }
+  .cf-ai-table__alerts :has(> .cf-ai-table__need) > .cf-ai-table__need {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 1 auto;
+    margin: 0;
+  }
+  .cf-ai-table__need > :first-child { flex: none; }
+}
+@media (max-height: 599px) {
+  .cf-ai-table__composer textarea {
     min-height: 44px !important;
     height: 48px;
   }
 }
-.cf-ai-table[data-keyboard] .cf-ai-table__aside { order: 1; }
-/* While someone types, the strip is for decisions only; the way to the fight is back as soon as
-   the keyboard is away. */
-.cf-ai-table[data-keyboard] .cf-ai-table__fight { display: none; }
+@media (max-width: 639px) and (max-height: 499px) {
+  .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
+}
+/* While someone types, the page is for the story and decisions; the way to the fight is in More. */
+.cf-ai-table[data-keyboard] .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
 
 /* Undo snackbar (issue #794) — clears measured tab bar + safe-area + keyboard.
    Wraps on narrow viewports; Undo / Dismiss keep 44×44 hit targets. */

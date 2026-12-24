@@ -50,13 +50,15 @@ const URGENT_LEVERS = new Set<Lever>(['retry', 'continue_without_ai']);
 /** Levers the AI table keeps in its own bar, so its tools do not repeat them. */
 const TABLE_BAR_LEVERS = new Set<Lever>(['request_takeover', 'pause']);
 
+type WaitingSection = 'stopped' | 'takeover' | 'vote';
+
 interface StuckLadderProps {
   /**
-   * Which part to render. The AI table shows what needs an answer now beside the story
-   * (`urgent`) and keeps the rest behind its More button (`tools`); the encounter dock
-   * shows everything in one place (`all`).
+   * Which part to render. The AI table shows each thing that needs an answer in a panel of its
+   * own (`stopped` is a stopped turn or a human in the seat) and keeps the rest behind its More
+   * button (`tools`); the encounter dock shows everything in one place (`all`).
    */
-  section?: 'all' | 'urgent' | 'tools';
+  section?: 'all' | 'tools' | WaitingSection;
   /** Called after an action succeeds, so the surface that opened the tools can close them. */
   onDone?: () => void;
   campaignId: number;
@@ -149,20 +151,33 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
 
   // Nothing to show for a healthy seat with no vote/request when the viewer can't act.
   const healthy = canAct && !stuck && !humanControl && session.state === 'running';
-  const showBanners = section !== 'tools';
+  const shows = (part: WaitingSection) => section === 'all' || section === part;
   const toolbarLevers = section === 'tools'
     ? levers.filter((l) => !TABLE_BAR_LEVERS.has(l) && (stuck ? !URGENT_LEVERS.has(l) : AMBIENT_LEVERS.has(l)))
     : levers.filter((l) => AMBIENT_LEVERS.has(l));
   const showToolbar = section === 'all'
     ? healthy
     : section === 'tools' && (healthy || (canAct && stuck)) && toolbarLevers.length > 0;
-  const showsBanner = showBanners && (stuck || humanControl || vote || (isDm && session.takeoverRequestedBy));
-  if (!showsBanner && !showToolbar) return null;
+  const showStopped = shows('stopped') && (stuck || humanControl);
+  const showVote = shows('vote') && vote !== null;
+  const showTakeover = shows('takeover') && isDm && !humanControl && !!session.takeoverRequestedBy;
+  if (!showStopped && !showVote && !showTakeover && !showToolbar) return null;
+
+  const stoppedActions = canAct ? (
+    <LeverBar
+      levers={section === 'stopped' ? levers.filter((l) => URGENT_LEVERS.has(l)) : levers}
+      isDm={isDm}
+      busy={busy}
+      onLever={(l) => onLever(l)}
+    />
+  ) : (
+    <p className="text-xs text-secondary">{t('ladder.viewerStuckHint')}</p>
+  );
 
   return (
     <div className="flex flex-col gap-2">
       {/* ---- Human-control banner (full-width, seat frozen) ---- */}
-      {showBanners && humanControl && (
+      {showStopped && humanControl && (
         <div
           className="cf-inset p-4 flex flex-col gap-2"
           style={{ borderColor: 'var(--color-accent)', background: 'color-mix(in srgb, var(--color-accent) 8%, transparent)' }}
@@ -174,18 +189,18 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
               {t('ladder.humanControlTitle', { name: nameFor(session.actingDm?.memberId) })}
             </p>
           </div>
+          {canAct && (
+            <div className="cf-ai-table__need">
+              <Btn onClick={() => openDialog('handback')} disabled={busy !== null}>
+                {t('ladder.handback')}
+              </Btn>
+            </div>
+          )}
           <p className="text-xs text-[var(--color-neutral-400)]">{t('ladder.humanControlHint')}</p>
           {session.actingDm?.note && (
             <p className="text-xs text-[var(--color-neutral-400)] italic">
               {t('ladder.grantNoteLabel')} {session.actingDm.note}
             </p>
-          )}
-          {canAct && (
-            <div className="cf-ai-table__actions">
-              <Btn onClick={() => openDialog('handback')} disabled={busy !== null}>
-                {t('ladder.handback')}
-              </Btn>
-            </div>
           )}
           {dialog === 'handback' && (
             <NoteDialog
@@ -201,7 +216,7 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
       )}
 
       {/* ---- Stuck banner ---- */}
-      {showBanners && stuck && session.stuck && (
+      {showStopped && stuck && session.stuck && (
         <div
           className="cf-inset p-4 flex flex-col gap-3"
           style={{ borderColor: 'var(--color-amber, #f59e0b)', background: 'color-mix(in srgb, var(--color-amber, #f59e0b) 8%, transparent)' }}
@@ -213,6 +228,15 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
               <p className="text-sm font-semibold text-[var(--color-text)]">
                 {t(`ladder.reason.${session.stuck.reason}`, { defaultValue: t('ladder.stuckTitle') })}
               </p>
+              {/* On the AI table the way out comes before the explanation, which may be cut off. */}
+              {section === 'stopped' && (
+                <div className="cf-ai-table__need my-2">
+                  {stoppedActions}
+                  {canAct && session.stuck.reason !== 'budget_exhausted' && (
+                    <p className="cf-ai-table__carry-on text-xs m-0">{t('ladder.stuckCarryOn')}</p>
+                  )}
+                </div>
+              )}
               {/* Server's player-readable detail — verbatim. */}
               <p className="text-sm text-[var(--color-neutral-200)] mt-0.5">{session.stuck.detail}</p>
               <p className="text-[11px] text-secondary mt-1">
@@ -220,21 +244,12 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
               </p>
             </div>
           </div>
-          {canAct ? (
-            <LeverBar
-              levers={section === 'urgent' ? levers.filter((l) => URGENT_LEVERS.has(l)) : levers}
-              isDm={isDm}
-              busy={busy}
-              onLever={(l) => onLever(l)}
-            />
-          ) : (
-            <p className="text-xs text-secondary">{t('ladder.viewerStuckHint')}</p>
-          )}
+          {section === 'all' && stoppedActions}
         </div>
       )}
 
       {/* ---- Open table vote ---- */}
-      {showBanners && vote && (
+      {showVote && vote && (
         <VoteCard
           vote={vote}
           myUserId={myUserId}
@@ -245,10 +260,10 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
       )}
 
       {/* ---- DM: pending human-takeover request → grant affordance ---- */}
-      {showBanners && isDm && !humanControl && session.takeoverRequestedBy && (
+      {showTakeover && (
         <div className="cf-inset p-3 flex flex-wrap items-center gap-2">
           <span className="text-sm"><GameIcon slug="hand" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{t('ladder.takeoverRequested', { name: nameFor(session.takeoverRequestedBy) })}</span>
-          <div className="ms-auto cf-ai-table__actions">
+          <div className="ms-auto cf-ai-table__need">
             <Btn onClick={() => openDialog('grant')} disabled={busy !== null}>
               {t('ladder.grantTakeover')}
             </Btn>
@@ -367,7 +382,7 @@ function LeverBar({
   const { t } = useTranslation();
   const visible = levers.filter((l) => isDm || !DM_ONLY_LEVERS.has(l));
   return (
-    <div className="flex flex-wrap gap-2 cf-ai-table__actions">
+    <div className="flex flex-wrap gap-2">
       {visible.map((l) => (
         <Btn key={l} ghost={compact} onClick={() => onLever(l)} disabled={busy !== null}>
           {t(`ladder.lever.${l}`)}
@@ -406,6 +421,16 @@ function VoteCard({
           {t(`ladder.voteTitle.${vote.kind}`)}
         </p>
       </div>
+      {canAct && (
+        <div className="flex gap-2 cf-ai-table__need">
+          <Btn onClick={() => onCast(true)} disabled={busy !== null}>
+            {t('ladder.voteCastYes')}
+          </Btn>
+          <Btn ghost onClick={() => onCast(false)} disabled={busy !== null}>
+            {t('ladder.voteCastNo')}
+          </Btn>
+        </div>
+      )}
       <div
         className="rounded-full overflow-hidden"
         style={{ height: 6, background: 'var(--color-neutral-800)' }}
@@ -423,16 +448,6 @@ function VoteCard({
         <p className="text-[11px] text-[var(--color-neutral-400)]">
           {t('ladder.voteYourBallot', { choice: myBallot ? t('ladder.voteYes') : t('ladder.voteNo') })}
         </p>
-      )}
-      {canAct && (
-        <div className="flex gap-2 cf-ai-table__actions">
-          <Btn onClick={() => onCast(true)} disabled={busy !== null}>
-            {t('ladder.voteCastYes')}
-          </Btn>
-          <Btn ghost onClick={() => onCast(false)} disabled={busy !== null}>
-            {t('ladder.voteCastNo')}
-          </Btn>
-        </div>
       )}
     </div>
   );
@@ -467,7 +482,7 @@ function NoteDialog({
         disabled={busy}
         autoFocus
       />
-      <div className="flex gap-2 cf-ai-table__actions">
+      <div className="flex gap-2">
         <Btn onClick={() => onSubmit(text)} disabled={!canSubmit}>
           {busy ? t('ladder.working') : submitLabel}
         </Btn>

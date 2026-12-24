@@ -31,7 +31,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 async function openTable(page: Page, campaignId: number) {
   await page.goto(`/c/${campaignId}/table`);
   await expect(story(page)).toBeVisible();
-  await expect(page.getByTestId('safety-hold-btn')).toBeVisible();
+  // Pausing the whole table stays in reach, wherever the layout of this width puts it.
+  await expect(page.getByTestId('safety-hold-btn').filter({ visible: true }).first()).toBeVisible();
 }
 
 /** Scroll the way a phone does for a field under its keyboard; Playwright knows of none. */
@@ -84,10 +85,47 @@ async function expectPressable(target: Locator, what: string) {
     .toBe(true);
 }
 
+/** Every line of the text itself is on screen and not under anything else. */
+async function expectReadable(target: Locator, what: string) {
+  await expect(target, what).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        target.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const lines = Array.from(range.getClientRects()).filter((r) => r.width > 4 && r.height > 4);
+          return lines.length > 0 && lines.every((r) =>
+            [r.left + 2, r.left + r.width / 2, r.right - 2].every((x) =>
+              [r.top + 3, r.bottom - 3].every((y) => {
+                const hit = document.elementFromPoint(x, y);
+                return hit !== null && el.contains(hit);
+              })));
+        }),
+      { message: `${what} can be read` },
+    )
+    .toBe(true);
+}
+
+/** The first line and the buttons of each thing that can wait, as its panel shows them. */
+const WAITING = {
+  stopped: { name: 'AI stopped', headline: 'The AI provider failed', buttons: ['Retry'] },
+  human: { name: 'Human control', headline: 'is running the table', buttons: ['Hand back to the AI'] },
+  approval: { name: 'Approvals 2', headline: 'Deal 7 damage', buttons: ['Approve', 'Reject'] },
+  takeover: { name: 'Takeover request', headline: 'asked for a human', buttons: ['Grant human takeover'] },
+  vote: { name: 'Vote', headline: "Vote: override the AI DM's last ruling", buttons: ['Vote yes', 'Vote no'] },
+} as const;
+type Waiting = keyof typeof WAITING;
+
+async function expectOpen(page: Page, item: Waiting, at: string) {
+  await expectReadable(page.getByText(WAITING[item].headline).filter({ visible: true }).first(), `${at}: ${item}`);
+  for (const name of WAITING[item].buttons) await expectPressable(button(page, name), `${at}: ${name}`);
+}
+
 function mainActions(role: 'dm' | 'player', state: AiTableState): string[] {
   const dm = role === 'dm';
   const names = ['More table controls'];
-  if (dm && state !== 'human') names.push(state === 'paused' ? 'Resume' : 'Pause');
+  if (dm && state !== 'human') names.push(state === 'paused' ? 'Resume AI' : 'Pause AI');
   if (state !== 'human') names.push('Ask to take over');
   if (state === 'stopped') names.push('Retry');
   if (state === 'approval' && dm) names.push('Approve', 'Reject');
@@ -127,10 +165,10 @@ for (const role of ['dm', 'player'] as const) {
             }
             // Never a decision without what it decides.
             if (state === 'approval' && role === 'dm') {
-              await expectPressable(page.getByText('Deal 7 damage'), `${at}: what is being approved`);
+              await expectReadable(page.getByText('Deal 7 damage'), `${at}: what is being approved`);
             }
             if (state === 'stopped') {
-              await expectPressable(page.getByText('The AI provider failed'), `${at}: why it stopped`);
+              await expectReadable(page.getByText('The AI provider failed'), `${at}: why it stopped`);
             }
             if (keyboard) await scrollAboveKeyboard(button(page, 'Send'));
             await expectPressable(box, `${at}: message box`);
@@ -156,6 +194,70 @@ for (const role of ['dm', 'player'] as const) {
         }
       });
     }
+  });
+}
+
+// Two or more things wait at once, most urgent first.
+const TOGETHER: { role: 'dm' | 'player'; items: [Waiting, Waiting, ...Waiting[]] }[] = [
+  { role: 'dm', items: ['stopped', 'approval'] },
+  { role: 'dm', items: ['human', 'approval'] },
+  { role: 'dm', items: ['approval', 'takeover'] },
+  { role: 'dm', items: ['approval', 'vote'] },
+  { role: 'dm', items: ['stopped', 'vote'] },
+  { role: 'dm', items: ['stopped', 'approval', 'takeover', 'vote'] },
+  { role: 'player', items: ['stopped', 'vote'] },
+];
+
+for (const { role, items } of TOGETHER) {
+  test.describe(`waiting together, ${role}`, () => {
+    test.use({ storageState: stateFor(role) });
+
+    test(items.join(' and '), async ({ page }) => {
+      test.slow();
+      const { campaignId } = seed();
+      await mockAiTable(page, campaignId, items);
+      for (const { width, height, keyboard } of SIZES) {
+        if (keyboard) continue;
+        const at = `${role} ${items.join('+')} ${width}x${height}`;
+        await test.step(at, async () => {
+          await page.setViewportSize({ width, height });
+          await openTable(page, campaignId);
+          const room = width >= 1024 ? 2 : 1;
+          const folded = items.slice(room);
+          for (const item of items.slice(0, room)) await expectOpen(page, item, at);
+          const also = page.getByTestId('ai-table-also-waiting');
+          for (const item of folded) {
+            await expectPressable(also.getByRole('button', { name: WAITING[item].name, exact: true }), `${at}: ${item} is named`);
+          }
+          if (items.includes('approval') && !folded.includes('approval')) {
+            await expectReadable(page.getByTestId('ai-tool-confirmations-count'), `${at}: how many approvals`);
+          }
+          const box = composer(page).getByRole('textbox', { name: 'Your action' });
+          // Three names need a second line on the smallest phone: there the box is a scroll away.
+          if (width < 375 && folded.length > 2) {
+            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+          }
+          await expectPressable(box, `${at}: message box`);
+          await expectPressable(button(page, 'Send'), `${at}: Send`);
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await expect
+            .poll(async () => {
+              const { seen, windowPx } = await seenHeight(story(page));
+              return seen / windowPx;
+            }, { message: `${at}: share of the window the story shows` })
+            .toBeGreaterThanOrEqual(STORY_SHARE);
+
+          // One press opens a folded one, whole, and the most urgent stays open or named.
+          for (const item of folded) {
+            await also.getByRole('button', { name: WAITING[item].name, exact: true }).click();
+            await expectOpen(page, item, `${at}, opened`);
+            await expect(page.locator('[data-waiting]:focus')).toContainText(WAITING[item].headline);
+            if (room === 2) await expectOpen(page, items[0], `${at}, ${item} opened`);
+            else await expectPressable(also.getByRole('button', { name: WAITING[items[0]].name, exact: true }), `${at}: ${items[0]} is named`);
+          }
+        });
+      }
+    });
   });
 }
 
@@ -207,6 +309,60 @@ test.describe('AI table controls', () => {
     }
   });
 
+  test('what is approved can be read beside its buttons at every laptop height', async ({ page }) => {
+    test.slow();
+    const { campaignId } = seed();
+    for (const items of [['approval'], ['stopped', 'approval']] as Waiting[][]) {
+      await mockAiTable(page, campaignId, items);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openTable(page, campaignId);
+      for (let height = 900; height >= 600; height -= 15) {
+        await page.setViewportSize({ width: 1280, height });
+        for (const item of items) await expectOpen(page, item, `1280x${height} ${items.join('+')}`);
+      }
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });
+
+  test('a stopped table says that a message carries on, on every size', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'stopped');
+    for (const [width, height, text] of [
+      [1280, 720, 'The AI stopped before it finished.'],
+      [1280, 590, 'Or send a message to carry on.'],
+      [375, 812, 'Or send a message to carry on.'],
+      [320, 640, 'Or send a message to carry on.'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await openTable(page, campaignId);
+      await expectReadable(page.getByText(text).filter({ visible: true }).first(), `${width}x${height}: ${text}`);
+    }
+  });
+
+  test('the AI cannot be resumed while the whole table is paused, and the page says why', async ({ page }) => {
+    const { campaignId } = seed();
+    const mock = await mockAiTable(page, campaignId, 'paused');
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openTable(page, campaignId);
+    const resume = button(page, 'Resume AI');
+    await expect(resume).toBeEnabled();
+
+    // Someone pauses the table before this page has heard of it: the refusal explains itself.
+    mock.held = true;
+    await resume.click();
+    await expect(resume).toBeDisabled();
+    const reason = 'The whole table is paused. The AI can resume once that pause is over.';
+    await expect(resume).toHaveAccessibleDescription(reason);
+    await expectReadable(page.getByText(reason), 'why the AI cannot resume');
+    await expect(page.getByRole('alert').filter({ hasText: /pause/i })).toHaveCount(0);
+
+    // Coming back to the window asks again, as the live event does.
+    mock.held = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect(resume).toBeEnabled();
+    await expect(page.getByText(reason)).toHaveCount(0);
+  });
+
   test('Asking to take over and Approve act from the page itself', async ({ page }) => {
     const { campaignId } = seed();
     const mock = await mockAiTable(page, campaignId, 'approval');
@@ -238,9 +394,14 @@ test.describe('AI table controls', () => {
         })
         .toBeGreaterThanOrEqual(STORY_SHARE);
       // The last control of the bar sits at the reading end: the left edge.
-      const moreBox = (await more.boundingBox())!;
-      const barBox = (await page.locator('.cf-ai-table__bar').boundingBox())!;
-      expect(Math.abs(moreBox.x - barBox.x)).toBeLessThanOrEqual(2);
+      const lastControl = page.locator('.cf-ai-table__bar > *').filter({ visible: true }).last();
+      await expect
+        .poll(async () => {
+          const lastBox = (await lastControl.boundingBox())!;
+          const barBox = (await page.locator('.cf-ai-table__bar').boundingBox())!;
+          return Math.abs(lastBox.x - barBox.x);
+        })
+        .toBeLessThanOrEqual(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
         .toBeLessThanOrEqual(0);
       assertAxeClean(await createAxeBuilder(page).include('.cf-ai-table').analyze());
@@ -278,6 +439,26 @@ test.describe('AI table controls', () => {
 
     await story(page).evaluate((el) => { el.scrollTop = 0; });
     await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
+    // Going back down, and up again at once: the reader wins while the page is still following.
+    for (const up of ['wheel', 'touch', 'key'] as const) {
+      await page.getByTestId('transcript-jump-latest').click();
+      if (up === 'wheel') {
+        await story(page).hover();
+        await page.mouse.wheel(0, -400);
+      } else if (up === 'touch') {
+        const { x, y } = (await story(page).boundingBox())!;
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.synthesizeScrollGesture', {
+          x: x + 40, y: y + 40, yDistance: 250, speed: 2000, gestureSourceType: 'touch',
+        });
+      } else {
+        await story(page).focus();
+        await page.keyboard.press('Home');
+      }
+      await expect(page.getByTestId('transcript-jump-latest'), up).toBeVisible();
+      await expect.poll(distance, up).toBeGreaterThan(100);
+    }
+    await story(page).evaluate((el) => { el.scrollTop = 0; });
     await raiseKeyboard(page, 336);
     await expect.poll(storyPx).toBeLessThan(full);
     await expect.poll(() => story(page).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(2);

@@ -11,11 +11,13 @@ import { useLayoutEffect, type RefObject } from 'react';
 export const STORY_SHARE = 0.4;
 /** Below this, a shorter visual viewport is browser chrome rather than a keyboard. */
 const KEYBOARD_MIN_PX = 120;
-/** The least the alerts strip shrinks to: one line saying what is decided, and its buttons. */
-const ALERTS_MIN_PX = 92;
-const ALERTS_MIN_TYPING_PX = 84;
+/** The least the alerts strip shrinks to when nothing in it needs an answer: one line. */
+const ALERTS_MIN_PX = 40;
 /** Room for the note box and its buttons while someone types in the alerts strip itself. */
 const ALERTS_MIN_NOTE_PX = 150;
+
+/** Air below the buttons, so that they do not touch the strip's edge. */
+const NEED_MARGIN_PX = 4;
 
 export type AiTableMeasures = {
   windowPx: number;
@@ -27,6 +29,8 @@ export type AiTableMeasures = {
   /** Everything in the page except the story and the alerts strip. */
   otherPx: number;
   typingInAlerts: boolean;
+  /** Down to the buttons of what is waiting: each open item's first line and its actions. */
+  needPx: number;
 };
 
 export function aiTableLayout(m: AiTableMeasures) {
@@ -35,7 +39,7 @@ export function aiTableLayout(m: AiTableMeasures) {
   const bottomPx = keyboardUp ? m.visiblePx : m.windowPx - m.tabbarPx;
   const heightPx = Math.max(0, bottomPx - m.topPx);
   const storyMinPx = Math.ceil((keyboardUp ? m.visiblePx : m.windowPx) * STORY_SHARE);
-  const alertsMinPx = m.typingInAlerts ? ALERTS_MIN_NOTE_PX : keyboardUp ? ALERTS_MIN_TYPING_PX : ALERTS_MIN_PX;
+  const alertsMinPx = Math.max(m.typingInAlerts ? ALERTS_MIN_NOTE_PX : ALERTS_MIN_PX, Math.ceil(m.needPx));
   return {
     keyboardUp,
     bottomPx,
@@ -51,6 +55,16 @@ function tabbarHeightPx(): number {
   const tabbar = document.querySelector('.cf-tabbar');
   // Height is 0 while CSS hides it (`display: none`) on wide windows.
   return tabbar instanceof HTMLElement ? tabbar.getBoundingClientRect().height : 0;
+}
+
+/** Measured, not assumed: a long headline wraps, and more so in another language or text size. */
+function neededPx(alerts: HTMLElement): number {
+  const top = alerts.getBoundingClientRect().top - alerts.scrollTop;
+  const bottoms = Array.from(alerts.querySelectorAll('[data-waiting]:not([hidden])'), (item) => {
+    const need = item.querySelector('.cf-ai-table__need');
+    return need ? need.getBoundingClientRect().bottom - top + NEED_MARGIN_PX : 0;
+  });
+  return Math.max(0, ...bottoms);
 }
 
 export function useAiTableLayout(
@@ -87,6 +101,7 @@ export function useAiTableLayout(
         tabbarPx: tabbarHeightPx(),
         otherPx: rect.height - alertsBox.getBoundingClientRect().height - storyBox.getBoundingClientRect().height,
         typingInAlerts,
+        needPx: neededPx(alertsBox),
       });
       box.style.setProperty('--ai-table-height', `${layout.heightPx}px`);
       box.style.setProperty('--ai-table-story-min', `${layout.storyMinPx}px`);
@@ -123,6 +138,9 @@ export function useAiTableLayout(
     observeSizes();
     const presence = new MutationObserver(observeSizes);
     for (const stack of stacks) presence.observe(stack, { childList: true });
+    // What waits can change while the strip keeps its height.
+    const contents = new MutationObserver(schedule);
+    contents.observe(alertsBox, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
     const vv = window.visualViewport;
     window.addEventListener('resize', schedule);
@@ -133,6 +151,7 @@ export function useAiTableLayout(
       if (frame) cancelAnimationFrame(frame);
       sizes.disconnect();
       presence.disconnect();
+      contents.disconnect();
       window.removeEventListener('resize', schedule);
       vv?.removeEventListener('resize', schedule);
       box.removeEventListener('focusin', schedule);

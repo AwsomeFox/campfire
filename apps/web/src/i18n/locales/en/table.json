@@ -20,8 +20,17 @@
     "tokensUnknown": "usage unknown",
     "noBudget": "No budget",
 
-    "pause": "Pause",
-    "resume": "Resume",
+    "pause": "Pause AI",
+    "resume": "Resume AI",
+    "resumeHeld": "The whole table is paused. The AI can resume once that pause is over.",
+    "waiting": {
+      "also": "Also waiting:",
+      "stopped": "AI stopped",
+      "human": "Human control",
+      "approvals": "Approvals",
+      "takeover": "Takeover request",
+      "vote": "Vote"
+    },
     "takeOver": "Ask to take over",
     "more": "More",
     "moreLabel": "More table controls",

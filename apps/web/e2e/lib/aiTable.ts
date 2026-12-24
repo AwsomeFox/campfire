@@ -7,11 +7,12 @@
  */
 import { type Page } from '@playwright/test';
 
-export type AiTableState = 'empty' | 'long' | 'paused' | 'stopped' | 'approval' | 'human';
+export type AiTableState = 'empty' | 'long' | 'paused' | 'stopped' | 'approval' | 'human' | 'takeover' | 'vote';
 
 const AT = '2026-12-20T10:00:00.000Z';
 
-function sessionFor(campaignId: number, state: AiTableState) {
+function sessionFor(campaignId: number, states: AiTableState[]) {
+  const has = (state: AiTableState) => states.includes(state);
   const base = {
     campaignId,
     status: 'idle',
@@ -24,12 +25,12 @@ function sessionFor(campaignId: number, state: AiTableState) {
     stuck: null as unknown,
     levers: ['nudge', 'flag', 'vote', 'rules_lookup', 'request_takeover', 'pause'],
     actingDm: null as unknown,
-    vote: null,
-    takeoverRequestedBy: null,
+    vote: has('vote') ? { kind: 'override', ballots: { '999001': true }, threshold: 2, resolved: false } : null,
+    takeoverRequestedBy: has('takeover') ? '999001' : null,
     lastUndoableCommit: null,
   };
-  if (state === 'paused') return { ...base, status: 'paused', state: 'paused', levers: ['resume', 'request_takeover'] };
-  if (state === 'human') {
+  if (has('paused')) return { ...base, status: 'paused', state: 'paused', levers: ['resume', 'request_takeover'] };
+  if (has('human')) {
     return {
       ...base,
       status: 'paused',
@@ -38,7 +39,7 @@ function sessionFor(campaignId: number, state: AiTableState) {
       actingDm: { memberId: '1', grantedBy: '1', grantedAt: AT, note: null },
     };
   }
-  if (state === 'stopped') {
+  if (has('stopped')) {
     return {
       ...base,
       state: 'awaiting_players',
@@ -86,15 +87,19 @@ function transcriptEvents(campaignId: number, count: number) {
 export interface AiTableMock {
   /** Posts the page made, as `path body`, oldest first. */
   posts: { path: string; body: unknown }[];
+  /** The whole table is paused: the server then refuses to resume the AI alone. */
+  held: boolean;
 }
 
 export async function mockAiTable(
   page: Page,
   campaignId: number,
-  state: AiTableState,
+  /** Several are all true at once, as a table can have them. */
+  state: AiTableState | AiTableState[],
   opts: { seat?: Record<string, unknown> } = {},
 ): Promise<AiTableMock> {
-  const mock: AiTableMock = { posts: [] };
+  const mock: AiTableMock = { posts: [], held: false };
+  const states = [state].flat();
   const seat = {
     campaignId,
     mode: 'driver',
@@ -120,14 +125,35 @@ export async function mockAiTable(
     }
     if (request.method() === 'POST' && path.includes('/ai-dm/')) {
       mock.posts.push({ path: path.slice(path.indexOf('/ai-dm/')), body: request.postDataJSON() });
+      if (mock.held && path.endsWith('/ai-dm/resume')) {
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 409, code: 'TABLE_SAFETY_HOLD', message: 'The table is paused.' }),
+        });
+      }
       return json({});
     }
     if (path.endsWith('/ai-dm') && request.method() === 'GET') return json(seat);
-    if (path.endsWith('/ai-dm/session')) return json(sessionFor(campaignId, state));
-    if (path.endsWith('/ai-dm/tool-confirmations')) return json(state === 'approval' ? APPROVALS : []);
+    if (path.endsWith('/ai-dm/session')) return json(sessionFor(campaignId, states));
+    if (path.endsWith('/ai-dm/tool-confirmations')) return json(states.includes('approval') ? APPROVALS : []);
+    if (path.endsWith('/safety') && request.method() === 'GET') {
+      return json({
+        campaignId,
+        active: mock.held,
+        activatedAt: mock.held ? AT : null,
+        activatedByName: null,
+        anonymous: false,
+        activationCount: mock.held ? 1 : 0,
+        releasedByName: null,
+        releasedAt: null,
+        recovery: null,
+        facilitatorNote: '',
+      });
+    }
     if (path.endsWith('/ai-dm/grounding')) return json([]);
     if (path.endsWith('/ai-dm/transcript')) {
-      const items = state === 'empty' ? [] : transcriptEvents(campaignId, 60);
+      const items = states.includes('empty') ? [] : transcriptEvents(campaignId, 60);
       return json({ items, total: items.length, hasMore: false, nextCursor: null });
     }
     return route.fallback();

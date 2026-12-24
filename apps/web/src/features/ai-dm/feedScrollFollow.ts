@@ -35,6 +35,18 @@ export function followLatestAfterUserScroll(nearBottom: boolean): boolean {
   return nearBottom;
 }
 
+/**
+ * Whether the reader moved the feed up. The page itself only ever scrolls to the end, and a feed
+ * that got shorter is moved by the browser, so any other move up is theirs, even one that
+ * arrives in the middle of an automatic scroll.
+ */
+export function readerScrolledUp(
+  previous: { top: number; max: number },
+  now: { top: number; max: number },
+): boolean {
+  return now.top < previous.top - 1 && now.max >= previous.max - 1 && now.max - now.top > 2;
+}
+
 /** Hydrated transcripts start at scrollTop 0; pin to the tail on first layout when entries exist. */
 export function shouldScrollTranscriptToTailOnMount(
   entryCount: number,
