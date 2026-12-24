@@ -23,6 +23,7 @@ describe('editing part of a combatant statblock (issue #2241)', () => {
   let dm: ReturnType<typeof request.agent>;
   let packId: number;
   let dragonEntry: number;
+  let oversizedEntry: number;
   let encounterId: number;
   let pf2eEncounterId: number;
   const ts = new Date().toISOString();
@@ -55,6 +56,22 @@ describe('editing part of a combatant statblock (issue #2241)', () => {
     const data = JSON.parse(mapped.dataJson!) as { actions: Array<{ name: string; usage?: unknown }> };
     data.actions.push({ ...data.actions.find((a) => a.name === 'Rend')!, name: 'Tail', usage: { type: 'recharge', min: 5 } });
     dragonEntry = await addEntry({ name: mapped.name, dataJson: JSON.stringify(data) });
+    const hit = { attackBonus: 6, damage: [{ expression: '1d8+4', type: 'piercing' }] };
+    oversizedEntry = await addEntry({
+      name: 'Homebrew Horror',
+      dataJson: JSON.stringify({
+        armorClass: 15,
+        hitPoints: 60,
+        abilityScores: { strength: 18, dexterity: 12 },
+        actions: [
+          { name: 'Bite', desc: 'It bites.', ...hit },
+          { name: 'Slam', desc: 'It slams.', attackBonus: 7, damage: [{ expression: '2d6+4', type: 'bludgeoning, piercing, or slashing' }] },
+          { name: 'Flurry', desc: 'It flails.', attackBonus: 7, damage: Array.from({ length: 6 }, () => ({ expression: '2d6+4', type: 'bludgeoning' })) },
+          { name: 'Gaze', desc: 'It stares.', savingThrow: { dc: 70, ability: 'Wisdom' } },
+          { name: 'Claw', desc: 'It claws.', ...hit },
+        ],
+      }),
+    });
     encounterId = await fight('open5e-srd');
     pf2eEncounterId = await fight('pf2e');
 
@@ -151,6 +168,29 @@ describe('editing part of a combatant statblock (issue #2241)', () => {
 
     it('takes a full statblock as it is, including an ability it leaves out', async () => {
       const id = await add({ ruleEntryId: dragonEntry });
+      const full = { ac: 12, hp: null, abilityScores: { STR: 9 }, actions: [], resources: {}, spellSlots: {}, traits: [], notes: '' };
+      expect((await patch(id, { statblock: full })).status).toBe(200);
+      expect(await statblock(id)).toEqual(full);
+    });
+
+    it('edits and resets a compendium monster with actions past the statblock limits', async () => {
+      const id = await add({ ruleEntryId: oversizedEntry });
+      const before = await actions(id);
+      expect(before.map((a) => [a.name, a.resolvable])).toEqual([['Bite', true], ['Slam', false], ['Flurry', false], ['Gaze', false], ['Claw', true]]);
+
+      expect((await patch(id, { statblock: { ac: 5 } })).status).toBe(200);
+      expect(await actions(id)).toEqual(before);
+      const edited = (await statblock(id))!;
+      expect(edited).toMatchObject({ ac: 5, abilityScores: { STR: 18, DEX: 12 } });
+      // The actions Campfire can't roll keep their numbers as text.
+      const text = (name: string) => JSON.stringify(edited.actions.find((a) => a.name === name));
+      expect(text('Slam')).toMatch(/It slams.*Attack bonus: 7/);
+      expect(text('Slam')).toContain('2d6+4 bludgeoning, piercing, or slashing');
+      expect(text('Flurry')).toContain(`Damage: ${Array(6).fill('2d6+4 bludgeoning').join(' + ')}`);
+      expect(text('Gaze')).toMatch(/DC 70 Wisdom save.*It stares/);
+
+      expect((await patch(id, { statblock: null })).status).toBe(200);
+      expect(await statblock(id)).toBeNull();
       const full = { ac: 12, hp: null, abilityScores: { STR: 9 }, actions: [], resources: {}, spellSlots: {}, traits: [], notes: '' };
       expect((await patch(id, { statblock: full })).status).toBe(200);
       expect(await statblock(id)).toEqual(full);

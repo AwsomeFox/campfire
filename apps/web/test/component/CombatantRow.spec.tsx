@@ -241,6 +241,23 @@ describe('CombatantRow statblock of a compendium monster (issue #2241)', () => {
     confirm.mockRestore();
   });
 
+  test('the compendium panel is marked as the original once the monster has its own statblock', () => {
+    const note = () => screen.queryByText(/Compendium original.*the edited statblock counts/);
+    const panel = <button type="button">Statblock</button>;
+    renderRow({ statblock: panel, combatant: baseCombatant({ ruleEntryId: 7 }) });
+    expect(note()).toBeNull();
+    cleanup();
+    // What a player gets after a reveal: both versions, with the one that counts named.
+    renderRow({ statblock: panel, combatant: baseCombatant({ ruleEntryId: 7, statblock, statblockRevealed: true }) });
+    expect(note()).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Statblock' })).toBeTruthy();
+    expect(screen.getByText('Statblock (revealed to players)')).toBeTruthy();
+    cleanup();
+    // Before a reveal a player has neither the panel nor the statblock, so no hint of an edit.
+    renderRow({ combatant: baseCombatant({ ruleEntryId: 7 }) });
+    expect(note()).toBeNull();
+  });
+
   test('neither button shows for a hand-made monster or without edit rights', () => {
     const hidden = () => expect(screen.queryByRole('button', { name: /Edit statblock|Use compendium version/ })).toBeNull();
     renderRow({ canEditIdentity: true, onPatchCombatant: vi.fn(), combatant: baseCombatant({ statblock }) });

@@ -334,11 +334,9 @@ function usesMaxFromUsage(raw: unknown): number {
   // Floor and clamp into `ActionUses.max`'s domain (integer, 0–99). Statblock JSON is
   // external data — a compendium row, a DDB import, a homebrew paste — so `uses: 100`,
   // `uses: 2.5`, or a five-digit `N/Day` label are all reachable, and every one of them
-  // makes `ActionSpec.parse` throw. That throw escapes `expandRawStatblockAction`, which
-  // `expandStatblockActions` calls in an unguarded loop, so ONE malformed usage object
-  // takes out the whole creature's action list and `listUsableActions` 500s. Degrading to
-  // a clamped pool matches how every other unparseable statblock field here behaves:
-  // produce nothing rather than throw.
+  // makes `ActionSpec.parse` throw. That throw escapes `expandRawStatblockAction`, and its
+  // callers can then keep the action only as text, or not at all. Degrading to a clamped
+  // pool keeps the attack usable.
   const clamp = (n: number) => Math.max(0, Math.min(99, Math.floor(n)));
   const type = typeof u.type === 'string' ? u.type.toLowerCase() : '';
   if (type === 'perday') {
@@ -513,6 +511,15 @@ function statblockActionSections(mapped: MappedStatblock, data: Record<string, u
   ];
 }
 
+/** An action with a value past the action limits stays listed as text, so it can't take the others down with it. */
+function expandOrKeepAsText(raw: unknown, source: string, ruleSystem: string): CharacterAction {
+  try {
+    return expandRawStatblockAction(raw, source, ruleSystem);
+  } catch {
+    return copyStatblockAction(raw, source, ruleSystem).action;
+  }
+}
+
 /** Expand all action sections from a monster `dataJson` via the campaign adapter. */
 export function expandStatblockActions(
   data: Record<string, unknown>,
@@ -523,7 +530,7 @@ export function expandStatblockActions(
   for (const [source, raw] of statblockActionSections(adapter.mapStatblock(data), data)) {
     if (!Array.isArray(raw)) continue;
     for (const item of raw) {
-      out.push(expandRawStatblockAction(item, source, ruleSystem));
+      out.push(expandOrKeepAsText(item, source, ruleSystem));
       if (out.length >= 50) break;
     }
   }
