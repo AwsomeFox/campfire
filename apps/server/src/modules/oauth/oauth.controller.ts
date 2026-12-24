@@ -144,21 +144,6 @@ function displayClientName(client: ClientRow): string {
   return Array.from(name).slice(0, 80).join('') || client.clientId;
 }
 
-/**
- * The one extra place the approval form may lead: where this request's approval
- * goes. Browsers apply `form-action` to the redirect that answers a form, so
- * with 'self' alone Chrome silently blocks the hop back to the app (#2233).
- * Only ever called with a redirect the client registered.
- */
-function redirectCspSource(redirectUri: string): string {
-  const url = new URL(redirectUri);
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return url.protocol;
-  // CSP has no syntax for an IPv6 address; the narrowest match is "any host on this port".
-  if (url.hostname.startsWith('[')) return `${url.protocol}//*:${url.port || (url.protocol === 'https:' ? 443 : 80)}`;
-  // A host with CSP punctuation in it must not be able to add to the policy.
-  return /^[a-z0-9._-]+$/.test(url.hostname) ? url.origin : '';
-}
-
 interface TokenBody {
   grant_type?: string;
   code?: string;
@@ -240,7 +225,7 @@ export class OAuthController {
   @Public()
   @Get('authorize')
   async authorizeGet(@Query() query: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
-    const request = await this.validateAuthorizeRequest(query, res);
+    const request = await this.validateAuthorizeRequest(query, req, res);
     if (!request) return;
     await this.sendConsentPage(req, res, 200, request);
   }
@@ -253,7 +238,7 @@ export class OAuthController {
   @Throttle({ [THROTTLE_AUTH]: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @Post('authorize')
   async authorizePost(@Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
-    const request = await this.validateAuthorizeRequest(body, res);
+    const request = await this.validateAuthorizeRequest(body, req, res);
     if (!request) return;
     const { client, params, redirectUri } = request;
     const session = await this.currentSession(req);
@@ -268,7 +253,7 @@ export class OAuthController {
     }
 
     if (body.decision === 'deny') {
-      res.redirect(errorRedirect(redirectUri, 'access_denied', 'The user denied the request', params.state));
+      this.sendReturnPage(res, client, errorRedirect(redirectUri, 'access_denied', 'The user denied the request', params.state), 'Access denied');
       return;
     }
 
@@ -321,7 +306,7 @@ export class OAuthController {
     const redirect = new URL(redirectUri);
     redirect.searchParams.set('code', code);
     if (params.state) redirect.searchParams.set('state', params.state);
-    res.redirect(redirect.toString());
+    this.sendReturnPage(res, client, redirect.toString(), 'Access approved');
   }
 
   // ---------- Token endpoint ----------
@@ -408,7 +393,7 @@ export class OAuthController {
    *    when we MUST NOT redirect (OAuth 2.1 §4.1.2.1);
    *  - otherwise by sending the OAuth error back to the client.
    */
-  private async validateAuthorizeRequest(input: Record<string, unknown>, res: Response): Promise<AuthorizeRequest | null> {
+  private async validateAuthorizeRequest(input: Record<string, unknown>, req: Request, res: Response): Promise<AuthorizeRequest | null> {
     const params = readAuthorizeParams(input);
     const fail = (message: string): null => {
       this.sendHtml(res, 400, this.errorPage(message));
@@ -424,7 +409,9 @@ export class OAuthController {
 
     // From here the redirect_uri is trusted, so protocol errors go back to the client.
     const reject = (error: string, description: string): null => {
-      res.redirect(errorRedirect(redirectUri, error, description, params.state));
+      const url = errorRedirect(redirectUri, error, description, params.state);
+      if (req.method === 'POST') this.sendReturnPage(res, client, url, 'Authorization error');
+      else res.redirect(url);
       return null;
     };
     if (params.response_type !== 'code') return reject('unsupported_response_type', 'Only response_type=code is supported');
@@ -504,19 +491,40 @@ export class OAuthController {
     }
   }
 
-  /** `formTarget` is the only place outside Campfire a form on this page may lead. */
-  private sendHtml(res: Response, status: number, html: string, formTarget = ''): void {
+  private sendHtml(res: Response, status: number, html: string): void {
     res
       .status(status)
       .set({
         'Content-Security-Policy':
-          `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${formTarget}`.trim(),
+          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
         'X-Frame-Options': 'DENY',
         'Referrer-Policy': 'no-referrer',
         'Cache-Control': 'no-store',
       })
       .type('html')
       .send(html);
+  }
+
+  /**
+   * Answers a submitted form by sending the browser on to the app. A page that
+   * moves on by itself, not a redirect: browsers apply `form-action` to every
+   * redirect after a form post, including ones the app's own callback makes, so
+   * a redirect here can be blocked without the person seeing why (#2233).
+   * `url` must be built from a redirect this client registered.
+   */
+  private sendReturnPage(res: Response, client: ClientRow, url: string, title: string): void {
+    this.sendHtml(
+      res,
+      200,
+      this.htmlShell(
+        title,
+        `<h1>${esc(title)}</h1>
+         <p>Taking you back to <strong><bdi>${esc(displayClientName(client))}</bdi></strong>.</p>
+         <p>If nothing opens, <a href="${esc(url)}" rel="noreferrer">try again</a>. If that does not help, start again from the app.</p>
+         <p class="muted">You can close this page once you are back in the app.</p>`,
+        `<meta http-equiv="refresh" content="0;url=${esc(url)}">`,
+      ),
+    );
   }
 
   private errorPage(message: string): string {
@@ -572,7 +580,6 @@ export class OAuthController {
          ${view.error ? `<p class="err" role="alert">${esc(view.error)}</p>` : ''}
          <form method="post" action="authorize">${hidden}${step}</form>`,
       ),
-      redirectCspSource(redirectUri),
     );
   }
 
@@ -619,7 +626,7 @@ export class OAuthController {
     return `<p>Signed in as <strong><bdi>${esc(user.name)}</bdi></strong>.</p>
       <div class="field"><label for="campaign">Campaign</label><select id="campaign" name="campaign_id" required>${options}</select></div>
       <fieldset><legend>What the app may do</legend>${levels}
-        <p class="muted">The app never gets more access than you have in a campaign, and never gets server admin access.</p></fieldset>
+        <p class="muted">The app never gets more access than you have in a campaign, and never gets server admin access. It cannot use your API tokens, account settings or AI provider settings.</p></fieldset>
       ${this.actions('approve', 'Approve')}`;
   }
 
@@ -630,11 +637,11 @@ export class OAuthController {
     </div>`;
   }
 
-  private htmlShell(title: string, inner: string): string {
+  private htmlShell(title: string, inner: string, head = ''): string {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${esc(title)}</title>
+<title>${esc(title)}</title>${head}
 <style>
 :root{color-scheme:light dark}
 body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:26rem;margin:3rem auto;padding:0 1.2rem;line-height:1.5}

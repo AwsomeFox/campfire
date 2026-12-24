@@ -62,7 +62,8 @@ you're linked.
 5. Choose **which campaign** the app may use and **what it may do**. The choice starts
    at **View only**; pick **Player** or **DM** if the app should make changes. Changes
    from a connected app apply straight away, and it can never do more than you can
-   in each campaign.
+   in each campaign. Whatever you choose, it can't use your API tokens, account
+   settings or AI provider settings.
 
 The connection uses short-lived access tokens that refresh transparently, so it
 keeps working without re-copying anything. Revoke it any time from your OAuth

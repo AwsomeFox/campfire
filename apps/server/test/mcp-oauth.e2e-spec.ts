@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { DB, type DrizzleDb } from '../src/db/db.module';
+import { oauthClients } from '../src/db/schema';
 import { createTestAppNoDevAuth, closeTestApp, type TestAppContext } from './test-app';
 
 /**
@@ -34,6 +37,17 @@ function hiddenFields(html: string): Record<string, string> {
   return Object.fromEntries(
     [...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1], decode(m[2])]),
   );
+}
+
+/** Where the page that answers a submitted form sends the browser. */
+function returnUrl(res: request.Response): URL {
+  expect(res.status).toBe(200);
+  expect(res.headers.location).toBeUndefined();
+  const refresh = /<meta http-equiv="refresh" content="0;url=([^"]*)">/.exec(res.text);
+  const link = /<a href="([^"]*)" rel="noreferrer">/.exec(res.text);
+  expect(refresh).not.toBeNull();
+  expect(link![1]).toBe(refresh![1]);
+  return new URL(refresh![1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
 }
 
 type Agent = ReturnType<typeof request.agent>;
@@ -96,13 +110,13 @@ describe('mcp oauth authorization flow (e2e)', () => {
   function expectRefused(res: request.Response, status: number, message: string): void {
     expect(res.status).toBe(status);
     expect(res.headers.location).toBeUndefined();
+    expect(res.text).not.toContain('http-equiv="refresh"');
     expect(res.text).toContain(message);
   }
 
   async function issueAuthorizationCode(clientId: string, challenge: string): Promise<string> {
     const res = await submitApproval(agent, authorizeParams(clientId, { code_challenge: challenge }));
-    expect(res.status).toBe(302);
-    const code = new URL(res.headers.location).searchParams.get('code');
+    const code = returnUrl(res).searchParams.get('code');
     expect(code).toMatch(/^cf_oac_/);
     return code as string;
   }
@@ -152,8 +166,7 @@ describe('mcp oauth authorization flow (e2e)', () => {
       }),
       { campaign_id: opts.campaignId ?? 'all', ...(role ? { role } : {}) },
     );
-    expect(postRes.status).toBe(302);
-    const redirect = new URL(postRes.headers.location);
+    const redirect = returnUrl(postRes);
     expect(redirect.origin + redirect.pathname).toBe(REDIRECT_URI);
     expect(redirect.searchParams.get('state')).toBe(state);
     const code = redirect.searchParams.get('code');
@@ -547,6 +560,94 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(await tryCreateQuest(raised.access_token)).toBe(403);
   });
 
+  // ---------- what a connected app may never do (#2233) ----------
+
+  const as = (token: string) => {
+    const call = (method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string, body?: object) => {
+      const req = request(server)[method](`/api/v1${path}`).set('Authorization', `Bearer ${token}`);
+      return body ? req.send(body) : req;
+    };
+    return call;
+  };
+
+  it.each(['viewer', 'player', 'dm'])("a %s connection cannot use its owner's account or credentials", async (role) => {
+    const { access_token } = await runFlow({ clientId: await registerClient(), role });
+    const app = as(access_token);
+    const own = await agent.post('/api/v1/tokens').send({ name: 'mine', scope: 'dm' });
+    const push = { endpoint: 'https://push.example/x', keys: { p256dh: 'x', auth: 'x' } };
+    const attempts = [
+      ['get', '/tokens'],
+      ['post', '/tokens', { name: 'lasting', scope: 'viewer' }],
+      ['delete', `/tokens/${own.body.apiToken.id}`],
+      ['post', '/me/password', { currentPassword: 'dm-password-1', newPassword: 'taken-over-1' }],
+      ['patch', '/me/preferences', { displayName: 'taken over' }],
+      ['delete', '/me'],
+      ['post', '/notifications/push-subscribe', push],
+      ['delete', '/notifications/push-subscribe', push],
+      ['get', `/campaigns/${campaignId}/ai-provider`],
+      ['put', `/campaigns/${campaignId}/ai-provider`, { baseUrl: 'https://evil.example' }],
+      ['post', `/campaigns/${campaignId}/ai-provider/test`, { baseUrl: 'https://evil.example' }],
+    ] as const;
+    for (const [method, path, body] of attempts) {
+      const res = await app(method, path, body);
+      expect([method, path, res.status, res.body.error?.message ?? res.body.message]).toEqual([
+        method, path, 403, 'Connected apps cannot use this. Sign in to Campfire to do it yourself.',
+      ]);
+    }
+    const names = (await agent.get('/api/v1/tokens')).body.map((t: { name: string }) => t.name);
+    expect(names).toContain('mine');
+    expect(names).not.toContain('lasting');
+    expect((await as(own.body.token)('get', '/me')).status).toBe(200);
+  });
+
+  it('a read-only connection is refused on every kind of route that personal read-only tokens are let through on', async () => {
+    const { access_token } = await runFlow({ clientId: await registerClient(), role: 'viewer' });
+    const minted = await agent.post('/api/v1/tokens').send({ name: 'oauth:looks-like-an-app', scope: 'dm', writeScope: 'none' });
+    const app = as(access_token);
+    const personal = as(minted.body.token);
+    const at = `/campaigns/${campaignId}`;
+    const writes = [
+      ['post', `${at}/safety/hold`, {}],
+      ['post', `${at}/safety/release`, {}],
+      ['post', `${at}/ai-dm/pause`, { paused: true }],
+      ['post', `${at}/ai-dm/undo`, {}],
+      ['post', `${at}/ai-maps/readiness`, {}],
+      ['post', `${at}/ai-portraits/readiness`, {}],
+      ['post', `${at}/maps/generate/preview`, {}],
+      ['post', `${at}/notes`, { body: 'x' }],
+    ] as const;
+    const readOnly = 'This token is read-only and cannot perform writes';
+    const message = (res: request.Response) => res.body.error?.message ?? res.body.message;
+    for (const [method, path, body] of writes) {
+      const res = await app(method, path, body);
+      expect([path, res.status, message(res)]).toEqual([path, 403, readOnly]);
+    }
+    expect((await agent.get(`/api/v1${at}/safety`)).body.active).toBe(false);
+    // Reading still works, over REST and through the MCP endpoint, which is itself a POST.
+    expect((await app('get', `${at}/safety`)).status).toBe(200);
+    expect(await tryTool(access_token, 'get_campaign_summary', { campaignId })).toBe('ok');
+
+    // A personal token keeps what it could do, whatever it is called.
+    expect((await personal('get', '/tokens')).status).toBe(200);
+    expect(message(await personal('post', `${at}/ai-maps/readiness`, {}))).not.toBe(readOnly);
+    expect((await personal('post', `${at}/maps/generate/preview`, {})).status).toBe(201);
+    expect((await personal('post', `${at}/safety/hold`, {})).status).toBe(200);
+    expect((await personal('post', `${at}/safety/release`, { recovery: 'resume' })).status).toBe(200);
+  });
+
+  it('every MCP tool that changes something refuses a read-only connection', async () => {
+    const { access_token } = await runFlow({ clientId: await registerClient(), role: 'viewer' });
+    for (const [name, args] of [
+      ['create_quest', { campaignId, title: 'x', propose: true }],
+      ['set_notification_preferences', { campaignId }],
+      ['mark_all_notifications_read', {}],
+      ['sweep_inbox', { campaignId }],
+      ['submit_inbox_item', { campaignId, body: 'x' }],
+    ] as const) {
+      expect([name, await tryTool(access_token, name, args)]).toEqual([name, 403]);
+    }
+  });
+
   // ---------- the approval page ----------
 
   it('lists campaigns by name and only accepts one the person belongs to', async () => {
@@ -571,23 +672,48 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(page.text).toContain('<strong class="host">evil.example:8443</strong>');
   });
 
-  it('cannot be framed or cached, and its form can only lead to this app', async () => {
-    const csp = async (redirect_uri: string) => {
-      const res = await agent.get('/oauth/authorize').query(authorizeParams(await registerClient(redirect_uri), { redirect_uri }));
-      expect(res.status).toBe(200);
+  it('cannot be framed, cached or scripted, and neither can the page that returns to the app', async () => {
+    const redirect_uri = 'https://evil.example;sandbox/cb?a="><script>&b=\'';
+    const params = authorizeParams(await registerClient(redirect_uri, '"><script>x</script>'), { redirect_uri, state: '"><script>&#39;' });
+    const approved = await submitApproval(agent, params);
+    const denied = await submitApproval(agent, params, { decision: 'deny' });
+    for (const res of [await agent.get('/oauth/authorize').query(params), approved, denied]) {
+      expect(res.headers['content-security-policy']).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      );
       expect(res.headers['x-frame-options']).toBe('DENY');
       expect(res.headers['cache-control']).toBe('no-store');
-      const policy = res.headers['content-security-policy'];
-      expect(policy).toContain("default-src 'none'");
-      expect(policy).toContain("frame-ancestors 'none'");
-      return policy.split('; ').find((d: string) => d.startsWith('form-action'));
-    };
-    expect(await csp(REDIRECT_URI)).toBe("form-action 'self' https://claude.ai");
-    expect(await csp('http://127.0.0.1:4567/cb')).toBe("form-action 'self' http://127.0.0.1:4567");
-    expect(await csp('http://[::1]:4567/cb')).toBe("form-action 'self' http://*:4567");
-    expect(await csp('cursor://anysphere.cursor-mcp/oauth')).toBe("form-action 'self' cursor:");
-    expect(await csp('https://evil.example;sandbox/cb')).toBe("form-action 'self'");
+      expect(res.headers['referrer-policy']).toBe('no-referrer');
+      expect(res.text).not.toContain('<script');
+    }
+    const url = returnUrl(approved);
+    expect(url.host).toBe('evil.example;sandbox');
+    expect(url.searchParams.get('a')).toBe('"><script>');
+    expect(url.searchParams.get('state')).toBe(params.state);
+    expect(approved.text).toContain('You can close this page');
   });
+
+  it('an error found after the form was submitted also returns to the app with a page', async () => {
+    const params = authorizeParams(await registerClient(), { code_challenge_method: 'plain', state: 's' });
+    const url = returnUrl(await agent.post('/oauth/authorize').type('form').send(params));
+    expect(url.origin + url.pathname).toBe(REDIRECT_URI);
+    expect(url.searchParams.get('error')).toBe('invalid_request');
+    expect(url.searchParams.get('state')).toBe('s');
+  });
+
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'blob:https://claude.ai/x', 'file:///etc/passwd', 'vbscript:x', ' JavaScript:alert(1)'])(
+    'refuses %j as a redirect, also for an app registered before that was checked',
+    async (redirect_uri) => {
+      const refused = await request(server).post('/oauth/register').send({ client_name: 'x', redirect_uris: [REDIRECT_URI, redirect_uri] });
+      expect(refused.status).toBe(400);
+
+      const clientId = await registerClient();
+      await ctx.app.get<DrizzleDb>(DB).update(oauthClients).set({ redirectUris: JSON.stringify([redirect_uri]) }).where(eq(oauthClients.clientId, clientId));
+      const params = authorizeParams(clientId, { redirect_uri });
+      expectRefused(await agent.get('/oauth/authorize').query(params), 400, 'redirect_uri is not registered');
+      expectRefused(await agent.post('/oauth/authorize').type('form').send({ ...params, decision: 'deny' }), 400, 'redirect_uri is not registered');
+    },
+  );
 
   it.each([
     ['redirect_uri', 'http://127.0.0.1:9999/cb'],
@@ -641,12 +767,11 @@ describe('mcp oauth authorization flow (e2e)', () => {
 
   // ---------- denial + invalid client / redirect ----------
 
-  it('denial redirects back with error=access_denied', async () => {
+  it('denial returns to the app with error=access_denied', async () => {
     const clientId = await registerClient();
     const state = 'deny-state';
     const res = await submitApproval(agent, authorizeParams(clientId, { state }), { decision: 'deny' });
-    expect(res.status).toBe(302);
-    const url = new URL(res.headers.location);
+    const url = returnUrl(res);
     expect(url.searchParams.get('error')).toBe('access_denied');
     expect(url.searchParams.get('state')).toBe(state);
   });

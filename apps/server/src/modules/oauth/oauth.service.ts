@@ -92,6 +92,13 @@ export function grantedScope(role: Role): string {
   return role === 'viewer' ? `${MCP_SCOPE} viewer ${READ_ONLY_SCOPE}` : `${MCP_SCOPE} ${role}`;
 }
 
+/** Schemes that would run code or open local content instead of reaching an app. */
+const UNSAFE_REDIRECT_SCHEMES = new Set(['javascript:', 'data:', 'blob:', 'file:', 'vbscript:']);
+
+function isUnsafeRedirect(url: URL): boolean {
+  return UNSAFE_REDIRECT_SCHEMES.has(url.protocol);
+}
+
 /** RFC 8252 §7.3 loopback redirect; `localhost` is included because Claude Code and others use it. */
 export function isLoopbackRedirect(url: URL): boolean {
   return url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
@@ -207,7 +214,7 @@ export class OAuthService implements OnApplicationBootstrap {
       } catch {
         throw new BadRequestException({ error: 'invalid_redirect_uri', error_description: `Invalid redirect_uri: ${uri}` });
       }
-      if (parsed.protocol === 'javascript:' || parsed.protocol === 'data:') {
+      if (isUnsafeRedirect(parsed)) {
         throw new BadRequestException({ error: 'invalid_redirect_uri', error_description: 'Disallowed redirect_uri scheme' });
       }
     }
@@ -541,6 +548,7 @@ export class OAuthService implements OnApplicationBootstrap {
     const tokenContext: TokenContext = {
       tokenId: row.id,
       name: `oauth:${row.clientId}`,
+      connectedApp: true,
       scope: this.enforcedRole(row),
       // Connectors have no separate write-mode choice (issue #158 added that to
       // PATs): they write directly within their role, or not at all when read-only.
@@ -636,6 +644,8 @@ export class OAuthService implements OnApplicationBootstrap {
    * free. Scheme, host, path and query must still match.
    */
   clientAllowsRedirect(client: ClientRow, redirectUri: string): boolean {
+    // Checked again here: older registrations were held to a shorter list.
+    if (!URL.canParse(redirectUri) || isUnsafeRedirect(new URL(redirectUri))) return false;
     if (client.redirectUris.includes(redirectUri)) return true;
     const requested = loopbackRedirectIgnoringPort(redirectUri);
     return requested !== null && client.redirectUris.some((uri) => loopbackRedirectIgnoringPort(uri) === requested);

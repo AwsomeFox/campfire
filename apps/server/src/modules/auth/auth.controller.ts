@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import type { AuthStatus, Me, User, ApiTokenCreated } from '@campfire/schema';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { NoConnectedApps } from '../../common/decorators/proposable.decorator';
 import type { RequestUser } from '../../common/user.types';
 import { AuthService } from './auth.service';
 import { OidcService } from './oidc.service';
@@ -257,6 +258,7 @@ export class MeController {
   }
 
   @Post('password')
+  @NoConnectedApps()
   @HttpCode(204)
   @ApiOperation({ summary: 'Change own password', description: 'Self-service password change. Requires currentPassword; kills every OTHER session for this user on success.' })
   @ApiResponse({ status: 204, description: 'Password changed.' })
@@ -279,6 +281,7 @@ export class MeController {
   }
 
   @Patch('preferences')
+  @NoConnectedApps()
   @ApiOperation({ summary: 'Update own preferences', description: 'Self-service display name, accent color, and semantic reading-mode update.' })
   @ApiResponse({ status: 200, description: 'Updated user profile.' })
   async updatePreferences(@Body() body: PreferencesUpdateDto, @CurrentUser() user: RequestUser): Promise<User> {
@@ -303,6 +306,7 @@ export class MeController {
    * accounts have none); the type-to-confirm gate lives in the web client.
    */
   @Delete()
+  @NoConnectedApps()
   @HttpCode(204)
   @ApiCookieAuth('campfire_session')
   @ApiOperation({

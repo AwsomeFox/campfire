@@ -3,7 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Public } from '../../common/decorators/public.decorator';
-import { WriteModeExempt } from '../../common/decorators/proposable.decorator';
+import { ReadOnlyAppTransport, WriteModeExempt } from '../../common/decorators/proposable.decorator';
 import { patchRequestContext } from '../../common/request-context';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
@@ -35,6 +35,7 @@ import { McpToolsService } from './mcp-tools';
 // MCP. Exempt the transport here and enforce write-mode INSIDE each write tool
 // instead (requireWriteMode / assertDirectWriteAllowed in mcp-tools.ts). Issue #158.
 @WriteModeExempt()
+@ReadOnlyAppTransport()
 @Controller('mcp')
 export class McpController {
   constructor(private readonly tools: McpToolsService) {}

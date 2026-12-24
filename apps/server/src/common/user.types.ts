@@ -58,6 +58,13 @@ export interface TokenContext {
    * who currently held real server-admin power. See hasServerAdminPower() below.
    */
   adminEnabled: boolean;
+  /**
+   * Set only for an app the person signed in to over OAuth, never for a personal
+   * access token. Such an app may not manage its owner's account or other
+   * credentials (see NoConnectedApps). Do not infer this from `name`: a personal
+   * access token can be given any name.
+   */
+  connectedApp?: true;
 }
 
 /** dm > player > viewer */
