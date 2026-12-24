@@ -190,7 +190,7 @@ export default function ReaderPage() {
         {!entry && <PageTitle style={{ margin: 0, fontSize: 17 }}>{t('compendium.readerTitle')}</PageTitle>}
         {pack && (
           <span className="tag tag-accent-2" style={{ fontSize: 9.5 }}>
-            {pack.name}{pack.license ? ` · ${pack.license}` : ''}
+            {pack.name}{(entry?.license || pack.license) ? ` · ${entry?.license || pack.license}` : ''}
           </span>
         )}
       </div>

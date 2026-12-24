@@ -1,5 +1,18 @@
-import { damageDefensesFromStatblock, DND5E_DAMAGE_TYPES } from '@campfire/schema';
-import { mapArmor, mapCreature, mapMagicItem, mapWeapon } from '../../src/modules/rules/open5e-importer';
+import {
+  CompendiumSnapshot,
+  damageDefensesFromStatblock,
+  DND5E_DAMAGE_TYPES,
+  isOpenLicense,
+  isValidUploadLicense,
+} from '@campfire/schema';
+import {
+  fetchOpen5eDocuments,
+  fetchOpen5eSection,
+  mapArmor,
+  mapCreature,
+  mapMagicItem,
+  mapWeapon,
+} from '../../src/modules/rules/open5e-importer';
 
 describe('Open5e creature importer', () => {
   it('preserves explicitly published creature save and skill modifiers for encounter rolls (issue #1314)', () => {
@@ -362,5 +375,132 @@ describe('Open5e magic item importer (#2144)', () => {
     );
     // No base item, so no `baseItem` key at all — not a null to render or match against.
     expect(data).toEqual({ category: 'Wondrous Item', rarity: 'Uncommon', requiresAttunement: false });
+  });
+});
+
+describe('Open5e licences and credit (issue #2230)', () => {
+  const BASE = 'https://open5e.test/v2';
+  const CC = { name: 'Creative Commons Attribution 4.0', key: 'cc-by-40' };
+  const OGL = { name: 'OPEN GAME LICENSE Version 1.0a', key: 'ogl-10a' };
+  // Copied from the live document list (2026-12-23).
+  const SRD_51_AUTHORS =
+    'Mike Mearls, Jeremy Crawford, Chris Perkins, Rodney Thompson, Peter Lee, James Wyatt, Robert J. Schwalb, Bruce R. Cordell, Chris Sims, and Steve Townshend, based on original material by E. Gary Gygax and Dave Arneson.';
+  const SRD_LINK = 'https://dnd.wizards.com/resources/systems-reference-document';
+  const WOTC = { name: 'Wizards of the Coast', key: 'wizards-of-the-coast' };
+  const DOCUMENTS = [
+    { key: 'srd-2014', name: 'System Reference Document 5.1', licenses: [CC, OGL], publisher: WOTC, author: SRD_51_AUTHORS, permalink: SRD_LINK },
+    { key: 'srd-2024', name: 'System Reference Document 5.2', licenses: [CC], publisher: WOTC, author: 'Wizards of the Coast', permalink: SRD_LINK },
+    { key: 'deepmx', name: 'Deep Magic Extended', licenses: [OGL], publisher: { name: 'Kobold Press' }, author: 'Not sure.', permalink: 'https://koboldpress.com/deepmagic' },
+    { key: 'a5e-ag', name: "Adventurer's Guide", licenses: [CC, OGL], publisher: { name: 'EN Publishing' }, author: 'EN Publishing', permalink: 'https://a5esrd.com/a5esrd' },
+    { key: 'bare', name: 'No licence listed', licenses: [], publisher: { name: 'Someone' }, author: 'Someone', permalink: 'javascript:alert(1)' },
+  ];
+  const logger = { warn: jest.fn(), info: jest.fn() };
+  let fetchSpy: jest.SpyInstance;
+
+  /** Serves each list path from `pages`, one array of rows per page. */
+  function serve(pages: Record<string, unknown[][]>) {
+    fetchSpy.mockImplementation(async (input: string) => {
+      const url = new URL(input);
+      const name = url.pathname.split('/')[2];
+      const index = Number(url.searchParams.get('page') ?? '1') - 1;
+      const next = pages[name][index + 1] ? `${BASE}/${name}/?page=${index + 2}` : null;
+      return new Response(JSON.stringify({ count: 0, next, previous: null, results: pages[name][index] }));
+    });
+  }
+
+  // A live-shaped row: the embedded document names the book but has no `licenses`.
+  const spell = (key: string, name: string, document: unknown) => ({ key, name, desc: 'Text.', document });
+  const book = (key: string) => ({ key, name: `Book ${key}`, type: 'SOURCE' });
+
+  beforeEach(() => {
+    logger.warn.mockClear();
+    fetchSpy = jest.spyOn(globalThis, 'fetch');
+  });
+  afterEach(() => fetchSpy.mockRestore());
+
+  it('gives each entry every licence, the credit and the link of its own book', async () => {
+    serve({
+      documents: [DOCUMENTS.slice(0, 2), DOCUMENTS.slice(2)], // read across pages
+      spells: [[
+        spell('srd-2014_a', 'A', book('srd-2014')),
+        spell('srd-2024_b', 'B', book('srd-2024')),
+        spell('deepmx_c', 'C', book('deepmx')),
+        spell('a5e-ag_d', 'D', 'a5e-ag'), // some rows carry the bare key
+      ]],
+    });
+    const documents = await fetchOpen5eDocuments(BASE, logger);
+    const { entries } = await fetchOpen5eSection(BASE, 'spells', documents, logger);
+
+    const both = 'Creative Commons Attribution 4.0 / OPEN GAME LICENSE Version 1.0a';
+    expect(entries.map(({ license, author, attribution, sourceUrl }) => ({ license, author, attribution, sourceUrl }))).toEqual([
+      { license: both, author: 'Wizards of the Coast', attribution: `Credit: ${SRD_51_AUTHORS.slice(0, -1)}`, sourceUrl: SRD_LINK },
+      { license: CC.name, author: 'Wizards of the Coast', attribution: 'Credit: Wizards of the Coast', sourceUrl: SRD_LINK },
+      { license: OGL.name, author: 'Kobold Press', attribution: 'Credit: Kobold Press', sourceUrl: 'https://koboldpress.com/deepmagic' },
+      { license: both, author: 'EN Publishing', attribution: 'Credit: EN Publishing', sourceUrl: 'https://a5esrd.com/a5esrd' },
+    ]);
+    // An over-long field would make an acquired item's saved copy of the entry invalid.
+    for (const entry of entries) {
+      expect(CompendiumSnapshot.safeParse({ ...entry, dataJson: null }).success).toBe(true);
+      expect(isValidUploadLicense(entry.license)).toBe(true);
+    }
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('labels an entry unknown, and warns, when its book is missing or lists no licence', async () => {
+    serve({
+      documents: [DOCUMENTS],
+      spells: [[
+        spell('gone_a', 'A', book('gone')),
+        spell('bare_b', 'B', book('bare')),
+        // The slug looks like SRD 5.2, but the row does not say so: do not guess a licence.
+        spell('srd-2024_c', 'C', undefined),
+      ]],
+    });
+    const documents = await fetchOpen5eDocuments(BASE, logger);
+    const { entries } = await fetchOpen5eSection(BASE, 'spells', documents, logger);
+
+    expect(entries.map((e) => e.license)).toEqual(['License unknown', 'License unknown', 'License unknown']);
+    expect(isOpenLicense('License unknown')).toBe(false);
+    expect(entries[1].sourceUrl).toBe(''); // only http(s) links are kept
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn.mock.calls[0][0]).toMatch(/gone \(1\), bare \(1\), \(no document\) \(1\)/);
+  });
+
+  it.each([
+    ['an error status', async () => new Response('{}', { status: 404 }), /documents list .* HTTP 404/],
+    ['an empty list', async () => new Response(JSON.stringify({ next: null, results: [] })), /documents list .* is empty/],
+    [
+      'a list it cannot finish',
+      async () => new Response(JSON.stringify({ next: 'https://elsewhere.test/v2/documents/?page=2', results: DOCUMENTS })),
+      /documents list .* could not be read to the end/,
+    ],
+  ])('refuses to continue when the document list is %s', async (_name, respond, message) => {
+    fetchSpy.mockImplementation(respond);
+    await expect(fetchOpen5eDocuments(BASE, logger)).rejects.toThrow(message);
+  });
+
+  /**
+   * The preference order still names `srd`, a key upstream has since renamed `srd-2014`, so SRD
+   * 5.1 no longer beats SRD 5.2. Correcting that would swap monsters under existing campaigns, so
+   * this pins what is chosen today: licences must not influence it.
+   */
+  it('does not change which same-name entry is kept, or the order', async () => {
+    serve({
+      documents: [DOCUMENTS],
+      spells: [[
+        spell('a5e-ag_fireball', 'Fireball', book('a5e-ag')),
+        spell('gone_bless', 'Bless', book('gone')),
+        spell('a5e-ag_bless', 'Bless', book('a5e-ag')),
+        spell('srd-2024_fireball', 'Fireball', book('srd-2024')),
+        spell('srd-2014_fireball', 'Fireball', book('srd-2014')),
+        spell('srd-2014_light', 'Light', book('srd-2014')),
+        spell('srd-2024_light', 'Light', book('srd-2024')),
+        spell('deepmx_zap', 'Zap', book('deepmx')),
+      ]],
+    });
+    const documents = await fetchOpen5eDocuments(BASE, logger);
+    const { entries, dedupedCount } = await fetchOpen5eSection(BASE, 'spells', documents, logger);
+    expect(entries.map((e) => e.slug)).toEqual(['srd-2024_fireball', 'gone_bless', 'srd-2014_light', 'deepmx_zap']);
+    expect(dedupedCount).toBe(4);
   });
 });

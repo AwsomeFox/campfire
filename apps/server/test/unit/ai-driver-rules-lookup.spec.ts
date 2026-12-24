@@ -130,7 +130,7 @@ describe('AiDriverService.rulesLookup (issue #1967)', () => {
         slug === basePack.slug ? basePack : supplementPack,
       ),
       search: jest.fn().mockResolvedValue({
-        items: [{ id: 201, packId: 2, name: 'Clockwork Owl', type: 'monster', body: 'A brass sentinel.' }],
+        items: [{ id: 201, packId: 2, name: 'Clockwork Owl', type: 'monster', body: 'A brass sentinel.', license: 'CC-BY-4.0 / OGL 1.0a' }],
         total: 1,
       }),
     };
@@ -154,7 +154,8 @@ describe('AiDriverService.rulesLookup (issue #1967)', () => {
 
     const result = await driver.rulesLookup(10, user, 'Clockwork Owl');
 
-    expect(result.result).toContain('*Source: Shared Bestiary · CC-BY-4.0*');
+    // The entry's own licences, not the pack's label (issue #2230).
+    expect(result.result).toContain('*Source: Shared Bestiary · CC-BY-4.0 / OGL 1.0a*');
     expect(result.result).not.toContain('*Source: Core Rules');
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
       detail: expect.stringContaining('(pack shared-bestiary)'),

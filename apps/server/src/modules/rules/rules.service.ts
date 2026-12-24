@@ -48,7 +48,9 @@ import {
   ALL_OPEN5E_SECTIONS,
   MAX_ENTRIES_PER_SECTION,
   OPEN5E_DEFAULT_BASE_URL,
+  fetchOpen5eDocuments,
   fetchOpen5eSection,
+  OPEN5E_UNKNOWN_LICENSE,
   OPEN5E_PACK_VERSION,
   type ImportedEntry,
   type Open5eSection,
@@ -239,7 +241,7 @@ function entryToDomain(row: EntryProjection): RuleEntry {
     sourceUrl: row.sourceUrl ?? '',
     iconSlug: row.iconSlug ?? '',
     campaignId: row.campaignId,
-    rightsStatus: (row.rightsStatus === 'private_original' || row.rightsStatus === 'permission_granted' || row.rightsStatus === 'open_licensed' ? row.rightsStatus : 'open_licensed'),
+    rightsStatus: row.campaignId === null && row.license === OPEN5E_UNKNOWN_LICENSE ? 'unknown' : (row.rightsStatus === 'private_original' || row.rightsStatus === 'permission_granted' || row.rightsStatus === 'open_licensed' ? row.rightsStatus : 'open_licensed'),
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -1601,11 +1603,15 @@ export class RulesService implements OnModuleInit {
     const sections: Open5eSection[] = input.sections?.length ? (input.sections as Open5eSection[]) : ALL_OPEN5E_SECTIONS;
     const slug = 'open5e-srd';
 
+    // The only place Open5e states licences (issue #2230). Read once, before any section, so a
+    // failure stops the install instead of importing entries without their licence.
+    const documents = await fetchOpen5eDocuments(baseUrl);
+
     // Fetch sections concurrently (as before), but report each section's imported
     // count as its fetch resolves so a polling job (issue #20) shows live progress.
     const sectionResults = await Promise.all(
       sections.map(async (s) => {
-        const r = await fetchOpen5eSection(baseUrl, s);
+        const r = await fetchOpen5eSection(baseUrl, s, documents);
         onSectionDone?.(s, r.entries.length);
         return r;
       }),
@@ -1622,7 +1628,11 @@ export class RulesService implements OnModuleInit {
       );
     }
 
-    const license = canonicalPackLicense(allEntries, 'OGL/CC');
+    const licensedEntries = allEntries.filter((entry) => entry.license !== OPEN5E_UNKNOWN_LICENSE);
+    if (licensedEntries.length === 0) {
+      throw new BadRequestException('Open5e import could not match any entry to a book with a known licence');
+    }
+    const license = canonicalPackLicense(licensedEntries, 'OGL/CC');
 
     return this.persistPack(
       { slug, name: 'Open5e SRD', version: OPEN5E_PACK_VERSION, license, sourceUrl: baseUrl, sectionLabels: sections },
@@ -2174,7 +2184,9 @@ export class RulesService implements OnModuleInit {
     this.assertOpenLicense(meta.license);
     for (const entry of rawEntries) {
       const license = entry.license.trim() || meta.license;
-      if (!isValidUploadLicense(license)) {
+      // An Open5e entry of unknown licence is kept and labelled as such, never as open. Uploads
+      // cannot use this: assertEntriesOpenLicensed has already refused the label by now.
+      if (!isValidUploadLicense(license) && license !== OPEN5E_UNKNOWN_LICENSE) {
         throw new BadRequestException(`Imported entry "${entry.slug}" has a non-open or forbidden license "${license}".`);
       }
     }
