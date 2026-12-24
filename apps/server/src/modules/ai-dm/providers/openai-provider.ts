@@ -20,6 +20,7 @@ import type {
   AiToolSchema,
 } from './ai-provider';
 import { AiProviderError } from './errors';
+import { AiProviderTurnState, toolInputSchema } from './turn-state';
 import {
   type FetchLike,
   type RetryConfig,
@@ -114,7 +115,7 @@ export class OpenAiProvider implements AiProvider {
 
     if (req.system) body.instructions = req.system;
 
-    body.input = req.messages.flatMap(toResponsesInputItems);
+    body.input = req.messages.flatMap((m) => toResponsesInputItems(m, this));
 
     const temperature = req.temperature ?? this.opts.temperature;
     if (temperature !== undefined) body.temperature = temperature;
@@ -158,7 +159,7 @@ export class OpenAiProvider implements AiProvider {
     if (!res.body) throw new AiProviderError('transport', 'openai: streaming response had no body', { provider: this.name });
 
     if (this.endpointMode === 'responses') {
-      const acc = new ResponsesStreamAccumulator(req.model || this.opts.model);
+      const acc = new ResponsesStreamAccumulator(req.model || this.opts.model, this);
       for await (const { data } of parseSse(res.body, {
         signal: opts?.signal,
         idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
@@ -286,6 +287,7 @@ export class OpenAiProvider implements AiProvider {
       finishReason: resolveResponsesFinish(json, refused, toolCalls.length),
       model: json.model ?? requestedModel,
       refusalChars,
+      ...sealOutput(json.output ?? [], toolCalls, this),
     };
   }
 
@@ -331,10 +333,31 @@ function toOpenAiMessage(m: AiMessage): OpenAiMessage {
 }
 
 function toOpenAiTool(t: AiToolSchema): OpenAiTool {
-  return { type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } };
+  return { type: 'function', function: { name: t.name, description: t.description, parameters: toolInputSchema(t.parameters) } };
 }
 
-function toResponsesInputItems(m: AiMessage): ResponsesInputItem[] {
+/**
+ * Keep the reply's output items for the follow-up request (#2231). OpenAI requires the reasoning
+ * items that led to a call to come back with its result, and asks for every item to be replayed
+ * as received; when the response is not stored on OpenAI's side they carry their content
+ * encrypted, so the same replay works there.
+ *
+ * Nothing is kept unless the items cover every call, arguments included. A compatible server that streams only
+ * fragments then gets the call rebuilt from the neutral fields instead of half a reply.
+ */
+function sealOutput(
+  output: ResponsesOutputItem[],
+  toolCalls: AiToolCall[],
+  owner: object,
+): Pick<AiGenerateResult, 'providerState'> {
+  const replayable = new Set(output.flatMap((i) => (i.type === 'function_call' && i.call_id && i.arguments ? [i.call_id] : [])));
+  if (toolCalls.length === 0 || !toolCalls.every((tc) => replayable.has(tc.id))) return {};
+  return { providerState: new AiProviderTurnState(owner, output) };
+}
+
+function toResponsesInputItems(m: AiMessage, owner: object): (ResponsesInputItem | ResponsesOutputItem)[] {
+  const received = AiProviderTurnState.open<ResponsesOutputItem[]>(m.providerState, owner);
+  if (received) return received;
   if (m.role === 'tool') {
     return [{
       type: 'function_call_output',
@@ -344,8 +367,8 @@ function toResponsesInputItems(m: AiMessage): ResponsesInputItem[] {
   }
   if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
     const items: ResponsesInputItem[] = m.toolCalls.map((tc) => ({
+      // No `id`: that names the stored output item (`fc_…`) and is not the call id.
       type: 'function_call' as const,
-      id: tc.id,
       call_id: tc.id,
       name: tc.name,
       arguments: JSON.stringify(tc.arguments ?? {}),
@@ -367,7 +390,7 @@ function toResponsesTool(t: AiToolSchema): ResponsesTool {
     type: 'function',
     name: t.name,
     description: t.description,
-    parameters: t.parameters,
+    parameters: toolInputSchema(t.parameters),
   };
 }
 
@@ -557,10 +580,13 @@ class OpenAiStreamAccumulator {
 
 class ResponsesStreamAccumulator {
   private text = '';
-  private readonly toolAcc = new Map<string, { id: string; name: string; args: string }>();
+  private readonly calls: { itemId?: string; callId?: string; outputIndex?: number; name: string; args: string }[] = [];
+  /** Finished output items in order, kept for the follow-up request (#2231). */
+  private readonly output: { index: number; item: ResponsesOutputItem }[] = [];
+  /** The full output repeated on the terminal frame, when the server sends it. */
+  private finalOutput: ResponsesOutputItem[] = [];
   private usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   private model: string;
-  private currentToolCallId = '';
   /** Terminal status from the last response.{completed,incomplete,failed} frame (#598). */
   private status: string | undefined;
   /** `incomplete_details.reason` — the only place this protocol says "content filter" (#598). */
@@ -570,20 +596,50 @@ class ResponsesStreamAccumulator {
   /** #598 — total refusal characters seen. A COUNT; the text itself is never retained. */
   private refusalChars = 0;
 
-  constructor(requestedModel: string) {
+  constructor(
+    requestedModel: string,
+    private readonly owner: object,
+  ) {
     this.model = requestedModel;
+  }
+
+  /**
+   * The call an event belongs to. OpenAI names it by `item_id` (the item's own `fc_…` id, NOT
+   * the call id); some compatible servers send only `call_id`, or ids that match nothing, which
+   * is what the output position is for.
+   */
+  private findCall(ref: { itemId?: string; callId?: string; outputIndex?: number }) {
+    return (
+      this.calls.find((c) => ref.itemId !== undefined && c.itemId === ref.itemId) ??
+      this.calls.find((c) => ref.callId !== undefined && c.callId === ref.callId) ??
+      this.calls.find(
+        (c) =>
+          ref.outputIndex !== undefined &&
+          c.outputIndex === ref.outputIndex &&
+          // Two different call ids are two calls, whatever position a server claims for them.
+          (ref.callId === undefined || c.callId === undefined),
+      )
+    );
+  }
+
+  /** Record what a whole `function_call` item says; its arguments, when complete, win. */
+  private mergeCall(item: ResponsesOutputItem, outputIndex?: number) {
+    let call = this.findCall({ itemId: item.id, callId: item.call_id, outputIndex });
+    if (!call) this.calls.push((call = { name: '', args: '' }));
+    call.itemId ??= item.id;
+    call.callId ??= item.call_id;
+    call.outputIndex ??= outputIndex;
+    if (item.name) call.name = item.name;
+    if (item.arguments) call.args = item.arguments;
+    return call;
   }
 
   *push(event: ResponsesStreamEvent): Generator<AiStreamEvent> {
     switch (event.type) {
       case 'response.output_item.added': {
         if (event.item?.type === 'function_call') {
-          this.currentToolCallId = event.item.call_id ?? event.item.id ?? '';
-          this.toolAcc.set(this.currentToolCallId, {
-            id: this.currentToolCallId,
-            name: event.item.name ?? '',
-            args: '',
-          });
+          const call = this.mergeCall(event.item, event.output_index);
+          yield { type: 'tool_call', index: this.calls.indexOf(call), id: call.callId ?? call.itemId, name: call.name };
         } else if (event.item?.type === 'refusal') {
           this.refused = true;
           this.refusalChars += (event.item.refusal ?? '').length;
@@ -601,16 +657,31 @@ class ResponsesStreamAccumulator {
       }
       case 'response.function_call_arguments.delta': {
         const delta = event.delta ?? '';
-        const callId = event.call_id ?? event.item_id ?? this.currentToolCallId;
-        const entry = this.toolAcc.get(callId);
-        if (entry) entry.args += delta;
-        const idx = [...this.toolAcc.keys()].indexOf(callId);
+        const call =
+          this.findCall({ itemId: event.item_id, callId: event.call_id, outputIndex: event.output_index }) ??
+          this.calls.at(-1);
+        if (!call) break;
+        call.args += delta;
         yield {
           type: 'tool_call',
-          index: idx >= 0 ? idx : 0,
-          id: callId || undefined,
+          index: this.calls.indexOf(call),
+          id: call.callId ?? call.itemId,
           argumentsDelta: delta,
         };
+        break;
+      }
+      case 'response.function_call_arguments.done': {
+        // The complete arguments: they replace the pieces, so a lost piece cannot matter.
+        const call =
+          this.findCall({ itemId: event.item_id, callId: event.call_id, outputIndex: event.output_index }) ??
+          this.calls.at(-1);
+        if (call && event.arguments) call.args = event.arguments;
+        break;
+      }
+      case 'response.output_item.done': {
+        if (!event.item) break;
+        if (event.item.type === 'function_call') this.mergeCall(event.item, event.output_index);
+        this.output.push({ index: event.output_index ?? this.output.length, item: event.item });
         break;
       }
       // #598: the model declining. A refusal delta is NOT forwarded as a text delta — it is
@@ -648,6 +719,8 @@ class ResponsesStreamAccumulator {
           yield { type: 'usage', usage: this.usage };
         }
         if (resp?.model) this.model = resp.model;
+        this.finalOutput = resp?.output ?? [];
+        for (const item of this.finalOutput) if (item.type === 'function_call') this.mergeCall(item);
         this.status = resp?.status;
         this.incompleteReason = resp?.incomplete_details?.reason ?? null;
         break;
@@ -656,11 +729,12 @@ class ResponsesStreamAccumulator {
   }
 
   finish(): AiGenerateResult {
-    const toolCalls: AiToolCall[] = [...this.toolAcc.values()].map((e) => ({
-      id: e.id,
-      name: e.name,
-      arguments: parseJsonArgs(e.args),
+    const toolCalls: AiToolCall[] = this.calls.map((c, i) => ({
+      id: c.callId ?? c.itemId ?? `call_${i}`,
+      name: c.name,
+      arguments: parseJsonArgs(c.args),
     }));
+    const output = this.output.sort((a, b) => a.index - b.index).map((o) => o.item);
     return {
       text: this.text,
       toolCalls,
@@ -674,6 +748,7 @@ class ResponsesStreamAccumulator {
       ),
       model: this.model,
       refusalChars: this.refusalChars,
+      ...sealOutput(output.length > 0 ? output : this.finalOutput, toolCalls, this.owner),
     };
   }
 }
@@ -749,6 +824,21 @@ interface ResponsesTool {
   parameters: Record<string, unknown>;
 }
 
+/** One output item. Typed only as far as this adapter reads it; replayed whole (#2231). */
+interface ResponsesOutputItem {
+  // `refusal` is a first-class output/content part on this protocol: the model declines and
+  // the decline text comes back in its own part rather than as `output_text` (#598).
+  type: 'message' | 'function_call' | 'refusal' | 'reasoning';
+  content?: { type: string; text?: string; refusal?: string }[];
+  /** The decline text when the refusal is a TOP-LEVEL item rather than a content part. */
+  refusal?: string;
+  id?: string;
+  /** What a `function_call_output` is matched by. Distinct from the item's own `id`. */
+  call_id?: string;
+  name?: string;
+  arguments?: string;
+}
+
 interface ResponsesApiResponse {
   id?: string;
   model?: string;
@@ -759,18 +849,7 @@ interface ResponsesApiResponse {
    * this protocol was indistinguishable from one that merely ran out of output tokens.
    */
   incomplete_details?: { reason?: string | null };
-  output?: {
-    // `refusal` is a first-class output/content part on this protocol: the model declines and
-    // the decline text comes back in its own part rather than as `output_text` (#598).
-    type: 'message' | 'function_call' | 'refusal';
-    content?: { type: string; text?: string; refusal?: string }[];
-    /** The decline text when the refusal is a TOP-LEVEL item rather than a content part. */
-    refusal?: string;
-    id?: string;
-    call_id?: string;
-    name?: string;
-    arguments?: string;
-  }[];
+  output?: ResponsesOutputItem[];
   usage?: {
     input_tokens?: number;
     output_tokens?: number;
@@ -780,15 +859,11 @@ interface ResponsesApiResponse {
 
 interface ResponsesStreamEvent {
   type: string;
-  item?: {
-    type?: string;
-    id?: string;
-    call_id?: string;
-    name?: string;
-    /** The decline text when the refusal is a TOP-LEVEL output item. */
-    refusal?: string;
-  };
+  item?: ResponsesOutputItem;
+  output_index?: number;
   delta?: string;
+  /** The COMPLETE arguments on `response.function_call_arguments.done`. */
+  arguments?: string;
   /** #598 — the COMPLETE refusal text on `response.refusal.done`. Only its length is used. */
   refusal?: string;
   call_id?: string;

@@ -30,6 +30,7 @@ import {
   type AiProviderConfig,
   type AiProviderType,
 } from '../ai-dm/providers';
+import { checkProviderActions } from './provider-action-check';
 
 type ConfigUpdateInput = z.infer<typeof AiProviderConfigUpdate>;
 type ConfigView = z.infer<typeof AiProviderConfigView>;
@@ -811,7 +812,7 @@ export class AiProviderConfigService {
    *    with the server-owned provider/baseUrl (the issue #373 SSRF invariant);
    *  - mock: no credential is required.
    */
-  async testConnection(campaignId: number | null, input?: TestInput): Promise<TestResult> {
+  async testConnection(campaignId: number | null, input?: TestInput, timeoutMs?: number): Promise<TestResult> {
     const scope: Scope = campaignId === null ? 'server' : 'campaign';
     const resolved = input
       ? await this.resolveDraftTestCandidate(campaignId, input)
@@ -851,11 +852,12 @@ export class AiProviderConfigService {
     }
     try {
       const provider = createAiProvider(config);
-      await provider.generate({
-        model: config.model,
-        maxTokens: 16,
-        messages: [{ role: 'user', content: 'ping' }],
-      });
+      const { actions, error } = await checkProviderActions(provider, config.model, timeoutMs);
+      if (actions === 'failed') {
+        this.logger.warn(
+          `testConnection: connected, but actions do not work (scope=${scope}, target=${resolved.testedTarget}): ${error ?? 'no usable action came back'}`,
+        );
+      }
       return AiProviderTestResult.parse({
         ok: true,
         scope,
@@ -865,7 +867,8 @@ export class AiProviderConfigService {
         baseUrl: config.baseUrl ?? null,
         credentialSource: resolved.credentialSource,
         testedAt: nowIso(),
-        error: null,
+        actions,
+        error: error && redactCredential(error, config.apiKey),
       });
     } catch (err) {
       const rawMessage = err instanceof Error ? err.message : String(err);

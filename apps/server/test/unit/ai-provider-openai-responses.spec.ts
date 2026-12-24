@@ -58,7 +58,7 @@ describe('OpenAiProvider — Responses API — request mapping', () => {
     const body = sentBody(calls[0].init) as { input: unknown[] };
     expect(body.input).toEqual([
       { type: 'message', role: 'user', content: 'roll' },
-      { type: 'function_call', id: 'call_1', call_id: 'call_1', name: 'roll_dice', arguments: '{"sides":20}' },
+      { type: 'function_call', call_id: 'call_1', name: 'roll_dice', arguments: '{"sides":20}' },
       { type: 'function_call_output', call_id: 'call_1', output: '17' },
     ]);
   });
@@ -104,9 +104,9 @@ describe('OpenAiProvider — Responses API — streaming', () => {
       `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'You ' })}\n\n`,
       `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'open ' })}\n\n`,
       `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'the door.' })}\n\n`,
-      `data: ${JSON.stringify({ type: 'response.output_item.added', item: { type: 'function_call', call_id: 'call_1', name: 'roll_dice' } })}\n\n`,
-      `data: ${JSON.stringify({ type: 'response.function_call_arguments.delta', call_id: 'call_1', delta: '{"sid' })}\n\n`,
-      `data: ${JSON.stringify({ type: 'response.function_call_arguments.delta', call_id: 'call_1', delta: 'es":20}' })}\n\n`,
+      `data: ${JSON.stringify({ type: 'response.output_item.added', output_index: 1, item: { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'roll_dice', arguments: '' } })}\n\n`,
+      `data: ${JSON.stringify({ type: 'response.function_call_arguments.delta', item_id: 'fc_1', output_index: 1, delta: '{"sid' })}\n\n`,
+      `data: ${JSON.stringify({ type: 'response.function_call_arguments.delta', item_id: 'fc_1', output_index: 1, delta: 'es":20}' })}\n\n`,
       `data: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 12, output_tokens: 6, total_tokens: 18 } } })}\n\n`,
       'data: [DONE]\n\n',
     ];

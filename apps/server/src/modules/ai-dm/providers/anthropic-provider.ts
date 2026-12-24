@@ -9,7 +9,9 @@
  *   - the system prompt is a TOP-LEVEL field, not a message;
  *   - messages carry an array of content BLOCKS (text / tool_use / tool_result);
  *   - a neutral `tool` message becomes a `user` message with a `tool_result` block;
- *   - usage is split input/output (no total) — we sum it.
+ *   - usage is split input/output (no total) — we sum it;
+ *   - a reply that asks for tools must be sent back exactly as it arrived, thinking blocks
+ *     included, together with the tool results (#2231).
  */
 
 import type {
@@ -24,6 +26,7 @@ import type {
   AiToolSchema,
 } from './ai-provider';
 import { AiProviderError } from './errors';
+import { AiProviderTurnState, toolInputSchema } from './turn-state';
 import {
   type FetchLike,
   type RetryConfig,
@@ -89,13 +92,13 @@ export class AnthropicProvider implements AiProvider {
   private buildBody(req: AiGenerateRequest, stream: boolean): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: req.model || this.opts.model,
-      messages: toAnthropicMessages(req.messages),
+      messages: toAnthropicMessages(req.messages, this),
       max_tokens: req.maxTokens ?? this.opts.maxTokens ?? DEFAULT_MAX_TOKENS,
       stream,
     };
     if (req.system) body.system = req.system;
     const temperature = req.temperature ?? this.opts.temperature;
-    if (temperature !== undefined) body.temperature = temperature;
+    if (temperature !== undefined && acceptsTemperature(req.model || this.opts.model)) body.temperature = temperature;
     if (req.tools && req.tools.length > 0) {
       body.tools = req.tools.map(toAnthropicTool);
       if (req.toolChoice === 'required') body.tool_choice = { type: 'any' };
@@ -112,7 +115,7 @@ export class AnthropicProvider implements AiProvider {
       retry: this.retry,
       signal: opts?.signal,
     });
-    return parseAnthropicMessage(json, req.model || this.opts.model);
+    return parseAnthropicMessage(json, req.model || this.opts.model, this);
   }
 
   async *stream(req: AiGenerateRequest, opts?: AiGenerateOptions): AsyncIterable<AiStreamEvent> {
@@ -124,7 +127,7 @@ export class AnthropicProvider implements AiProvider {
     });
     if (!res.body) throw new AiProviderError('transport', 'anthropic: streaming response had no body', { provider: this.name });
 
-    const acc = new AnthropicStreamAccumulator(req.model || this.opts.model);
+    const acc = new AnthropicStreamAccumulator(req.model || this.opts.model, this);
     // Idle/read timeout stays armed until the body completes or aborts (#1063).
     for await (const { event, data } of parseSse(res.body, {
       signal: opts?.signal,
@@ -146,7 +149,18 @@ export class AnthropicProvider implements AiProvider {
 
 // ---------- request mapping (neutral → Anthropic wire) ----------
 
-function toAnthropicMessages(messages: AiMessage[]): AnthropicWireMessage[] {
+/**
+ * Claude models from 4.7 on answer 400 to a non-default `temperature`. The models that DO take
+ * one are a closed set of older generations, so name those: a Claude model released after this
+ * was written is then left alone instead of breaking. Models that are not Claude (a gateway
+ * that speaks this protocol) keep getting the configured value.
+ */
+function acceptsTemperature(model: string): boolean {
+  if (!/claude/i.test(model)) return true;
+  return /claude-(?:instant|[123](?!\d)|(?:opus|sonnet|haiku)-4(?:$|[-.][0-6](?!\d)|[-@]20\d{6}))/i.test(model);
+}
+
+function toAnthropicMessages(messages: AiMessage[], owner: object): AnthropicWireMessage[] {
   const out: AnthropicWireMessage[] = [];
   let pendingToolResults: AnthropicContentBlock[] = [];
 
@@ -164,6 +178,11 @@ function toAnthropicMessages(messages: AiMessage[]): AnthropicWireMessage[] {
     }
 
     if (m.role === 'assistant') {
+      const received = AiProviderTurnState.open<AnthropicContentBlock[]>(m.providerState, owner);
+      if (received) {
+        out.push({ role: 'assistant', content: received });
+        continue;
+      }
       const blocks: AnthropicContentBlock[] = [];
       if (m.content) blocks.push({ type: 'text', text: m.content });
       for (const tc of m.toolCalls ?? []) blocks.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments ?? {} });
@@ -183,10 +202,10 @@ function toAnthropicMessages(messages: AiMessage[]): AnthropicWireMessage[] {
 }
 
 function toAnthropicTool(t: AiToolSchema): AnthropicTool {
-  return { name: t.name, description: t.description, input_schema: t.parameters };
+  return { name: t.name, description: t.description, input_schema: toolInputSchema(t.parameters) };
 }
 
-function parseAnthropicMessage(json: AnthropicMessage, requestedModel: string): AiGenerateResult {
+function parseAnthropicMessage(json: AnthropicMessage, requestedModel: string, owner: object): AiGenerateResult {
   let text = '';
   const toolCalls: AiToolCall[] = [];
   for (const block of json.content ?? []) {
@@ -207,7 +226,21 @@ function parseAnthropicMessage(json: AnthropicMessage, requestedModel: string): 
     usage: { promptTokens: input, completionTokens: output, totalTokens: input + output },
     finishReason: mapStopReason(json.stop_reason),
     model: json.model ?? requestedModel,
+    ...sealContent(json.content ?? [], toolCalls.length, owner),
   };
+}
+
+/**
+ * Keep the reply's content blocks for the follow-up request. Only an empty text block is left
+ * out: the API can end a stream with one but refuses it as input.
+ */
+function sealContent(
+  content: AnthropicContentBlock[],
+  toolCallCount: number,
+  owner: object,
+): Pick<AiGenerateResult, 'providerState'> {
+  if (toolCallCount === 0) return {};
+  return { providerState: new AiProviderTurnState(owner, content.filter((b) => b.type !== 'text' || b.text)) };
 }
 
 function mapStopReason(reason: string | null | undefined): AiFinishReason {
@@ -233,16 +266,20 @@ function mapStopReason(reason: string | null | undefined): AiFinishReason {
  * Accumulates Anthropic SSE events into a coherent result. Anthropic streams a message
  * as: message_start (input usage) → per-block content_block_start / _delta / _stop →
  * message_delta (stop_reason + output usage) → message_stop. Text deltas emit live;
- * tool_use JSON arrives as `input_json_delta` fragments stitched per block index.
+ * tool_use JSON arrives as `input_json_delta` fragments stitched per block index. Every
+ * block is rebuilt as it was sent, thinking included, for the follow-up request (#2231).
  */
 class AnthropicStreamAccumulator {
   private text = '';
-  private readonly blocks = new Map<number, { type: string; id?: string; name?: string; json: string; text: string }>();
+  private readonly blocks = new Map<number, { block: AnthropicContentBlock; json: string }>();
   private usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   private finishReason: AiFinishReason = 'stop';
   private model: string;
 
-  constructor(requestedModel: string) {
+  constructor(
+    requestedModel: string,
+    private readonly owner: object,
+  ) {
     this.model = requestedModel;
   }
 
@@ -258,20 +295,17 @@ class AnthropicStreamAccumulator {
       case 'content_block_start': {
         const idx = payload.index ?? 0;
         const block = payload.content_block;
-        if (block?.type === 'tool_use') {
-          this.blocks.set(idx, { type: 'tool_use', id: block.id, name: block.name, json: '', text: '' });
-          yield { type: 'tool_call', index: idx, id: block.id, name: block.name };
-        } else {
-          this.blocks.set(idx, { type: 'text', json: '', text: '' });
-        }
+        if (!block) break;
+        this.blocks.set(idx, { block: { ...block }, json: '' });
+        if (block.type === 'tool_use') yield { type: 'tool_call', index: idx, id: block.id, name: block.name };
         break;
       }
       case 'content_block_delta': {
         const idx = payload.index ?? 0;
-        const entry = this.blocks.get(idx) ?? { type: 'text', json: '', text: '' };
+        const entry = this.blocks.get(idx) ?? { block: { type: 'text' }, json: '' };
         const delta = payload.delta;
         if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
-          entry.text += delta.text;
+          entry.block.text = (entry.block.text ?? '') + delta.text;
           this.text += delta.text;
           this.blocks.set(idx, entry);
           yield { type: 'text', delta: delta.text };
@@ -279,6 +313,10 @@ class AnthropicStreamAccumulator {
           entry.json += delta.partial_json;
           this.blocks.set(idx, entry);
           yield { type: 'tool_call', index: idx, argumentsDelta: delta.partial_json };
+        } else if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+          entry.block.thinking = (entry.block.thinking ?? '') + delta.thinking;
+        } else if (delta?.type === 'signature_delta' && typeof delta.signature === 'string') {
+          entry.block.signature = delta.signature;
         }
         break;
       }
@@ -300,11 +338,22 @@ class AnthropicStreamAccumulator {
   }
 
   finish(): AiGenerateResult {
-    const toolCalls: AiToolCall[] = [...this.blocks.entries()]
-      .filter(([, b]) => b.type === 'tool_use')
+    const content = [...this.blocks.entries()]
       .sort((a, b) => a[0] - b[0])
-      .map(([idx, b]) => ({ id: b.id || `call_${idx}`, name: b.name ?? '', arguments: parseJson(b.json) }));
-    return { text: this.text, toolCalls, usage: this.usage, finishReason: this.finishReason, model: this.model };
+      .map(([idx, { block, json }]) =>
+        block.type === 'tool_use' ? { ...block, id: block.id || `call_${idx}`, input: parseJson(json) } : block,
+      );
+    const toolCalls: AiToolCall[] = content
+      .filter((b) => b.type === 'tool_use')
+      .map((b) => ({ id: b.id ?? '', name: b.name ?? '', arguments: (b.input ?? {}) as Record<string, unknown> }));
+    return {
+      text: this.text,
+      toolCalls,
+      usage: this.usage,
+      finishReason: this.finishReason,
+      model: this.model,
+      ...sealContent(content, toolCalls.length, this.owner),
+    };
   }
 }
 
@@ -321,8 +370,10 @@ function parseJson(raw: string): Record<string, unknown> {
 // ---------- Anthropic wire types (private to this adapter) ----------
 
 interface AnthropicContentBlock {
-  type: 'text' | 'tool_use' | 'tool_result';
+  type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'redacted_thinking';
   text?: string;
+  thinking?: string;
+  signature?: string;
   id?: string;
   name?: string;
   input?: unknown;
@@ -352,7 +403,7 @@ interface AnthropicStreamEvent {
   type: string;
   index?: number;
   message?: { model?: string; usage?: AnthropicUsage };
-  content_block?: { type: string; id?: string; name?: string };
-  delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string | null };
+  content_block?: AnthropicContentBlock;
+  delta?: { type?: string; text?: string; thinking?: string; signature?: string; partial_json?: string; stop_reason?: string | null };
   usage?: AnthropicUsage;
 }

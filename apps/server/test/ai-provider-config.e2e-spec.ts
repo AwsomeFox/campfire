@@ -321,17 +321,41 @@ describe('ai-provider-config visible draft connection tests (issue #852, e2e)', 
       model: 'unsaved-first-model',
       baseUrl: fake.baseUrl,
       credentialSource: 'candidate',
+      actions: 'ok',
       error: null,
     });
     expect(Date.parse(res.body.testedAt)).not.toBeNaN();
     expect(JSON.stringify(res.body)).not.toContain(candidateKey);
-    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls).toHaveLength(2); // the action, then its result (#2231)
     expect(fake.calls[0]).toMatchObject({
       url: '/v1/responses',
       authorization: `Bearer ${candidateKey}`,
       body: { model: 'unsaved-first-model' },
     });
     expect(persistedRows()).toHaveLength(0);
+  });
+
+  it.each([
+    // [what the provider does with the action, requests made, safe reason shown]
+    ['ignored', 1, null],
+    ['no-arguments', 1, null],
+    ['refused', 2, 'AI provider returned HTTP 400 bad request'],
+    ['result-refused', 2, 'AI provider returned HTTP 400 bad request'],
+  ] as const)('says "connected, but actions don\'t work" when the action is %s (#2231)', async (actions, requests, reason) => {
+    fake.actions = actions;
+    try {
+      const res = await request(server)
+        .post('/api/v1/settings/ai-provider/test')
+        .set(dm)
+        .send({ providerType: 'openai', model: 'no-actions', baseUrl: fake.baseUrl, apiKey: 'sk-candidate-key' });
+      expect(res.body).toMatchObject({ ok: true, actions: 'failed' });
+      if (reason) expect(res.body.error).toContain(reason);
+      else expect(res.body.error).toBeNull();
+      expect(JSON.stringify(res.body)).not.toContain('internal-detail');
+      expect(fake.calls).toHaveLength(requests);
+    } finally {
+      fake.actions = 'ok';
+    }
   });
 
   it('rejects unknown fields and unsafe/incomplete candidates through the strict DTO', async () => {
@@ -384,7 +408,7 @@ describe('ai-provider-config visible draft connection tests (issue #852, e2e)', 
       model: 'unsaved-blank-key-model',
       credentialSource: 'stored',
     });
-    expect(fake.calls[1].authorization).toBe(`Bearer ${storedKey}`);
+    expect(fake.calls.at(-1)?.authorization).toBe(`Bearer ${storedKey}`);
 
     const persisted = await request(server).get('/api/v1/settings/ai-provider').set(dm);
     expect(persisted.body).toMatchObject({ model: 'persisted-model', keyLast4: '8522' });
@@ -439,8 +463,8 @@ describe('ai-provider-config visible draft connection tests (issue #852, e2e)', 
       credentialSource: 'server',
     });
     expect(inherited.body.baseUrl).not.toBe('https://campaign-controlled.example');
-    expect(fake.calls[1].authorization).toBe(`Bearer ${serverKey}`);
-    expect(fake.calls[1].body.model).toBe('campaign-inherited-draft');
+    expect(fake.calls.at(-1)?.authorization).toBe(`Bearer ${serverKey}`);
+    expect(fake.calls.at(-1)?.body.model).toBe('campaign-inherited-draft');
     expect(persistedRows()).toHaveLength(1); // server row only; neither campaign draft persisted
   });
 
@@ -465,7 +489,7 @@ describe('ai-provider-config visible draft connection tests (issue #852, e2e)', 
       model: 'server-health-model',
       baseUrl: fake.baseUrl,
     });
-    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls).toHaveLength(2); // the action, then its result (#2231)
     expect(fake.calls[0].authorization).toBe(`Bearer ${serverKey}`);
     expect(persistedRows()).toHaveLength(1);
   });
@@ -1078,7 +1102,7 @@ describe('ai-provider-config baseUrl SSRF host policy (issue #1064, e2e)', () =>
       });
     expect(res.status).toBe(201);
     expect(res.body.ok).toBe(true);
-    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls).toHaveLength(2); // the action, then its result (#2231)
   });
 
   it('metadata remains blocked even when private hosts are opted in', async () => {

@@ -5248,7 +5248,7 @@ export class AiDriverService {
         }
 
         // Feed the assistant's tool-call turn back, then execute each call and append its result.
-        messages.push({ role: 'assistant', content: text || undefined, toolCalls });
+        messages.push({ role: 'assistant', content: text || undefined, toolCalls, providerState: result?.providerState });
         const { toolErrored, authorityStop } = await this.executeToolCalls(
           campaignId,
           session,

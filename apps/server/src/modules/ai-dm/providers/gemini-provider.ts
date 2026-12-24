@@ -23,6 +23,7 @@ import {
   type AiUsage,
 } from './ai-provider';
 import { AiProviderError } from './errors';
+import { AiProviderTurnState, toolInputSchema } from './turn-state';
 import {
   DEFAULT_RETRY,
   DEFAULT_TIMEOUT_MS,
@@ -51,11 +52,14 @@ const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
 /** A Gemini `functionCall` part — the model asking to invoke a declared tool. */
 interface GeminiFunctionCall {
+  /** Sent by Gemini 3 and later; has to come back on the matching `functionResponse`. */
+  id?: string;
   name?: string;
   args?: Record<string, unknown>;
 }
-/** A Gemini `functionResponse` part — a tool result fed back to the model (matched BY NAME). */
+/** A Gemini `functionResponse` part — a tool result fed back to the model. */
 interface GeminiFunctionResponse {
+  id?: string;
   name: string;
   response: Record<string, unknown>;
 }
@@ -63,6 +67,8 @@ interface GeminiPart {
   text?: string;
   functionCall?: GeminiFunctionCall;
   functionResponse?: GeminiFunctionResponse;
+  /** Opaque; a call that lost it is refused by Gemini 3 and later (#2231). */
+  thoughtSignature?: string;
 }
 interface GeminiContent {
   role?: string;
@@ -115,8 +121,6 @@ export class GeminiProvider implements AiProvider {
   }
 
   private buildBody(req: AiGenerateRequest): Record<string, unknown> {
-    const contents: GeminiContent[] = [];
-
     // Gemini uses "contents" with role "user"/"model" (not system/assistant).
     // System instructions go in a separate `systemInstruction` field.
     const body: Record<string, unknown> = {};
@@ -128,10 +132,7 @@ export class GeminiProvider implements AiProvider {
     // Map the neutral history onto Gemini `contents`, preserving the tool loop:
     // assistant tool calls become `functionCall` parts and tool results become
     // `functionResponse` parts (#1062) — not text — so the model can actually act.
-    for (const msg of req.messages) {
-      contents.push(toGeminiContent(msg));
-    }
-    body.contents = contents;
+    body.contents = toGeminiContents(req.messages, this);
 
     const temperature = req.temperature ?? this.opts.temperature;
     if (temperature !== undefined) {
@@ -179,6 +180,8 @@ export class GeminiProvider implements AiProvider {
 
     let totalText = '';
     const toolCalls: AiToolCall[] = [];
+    /** Every part exactly as it arrived: a signature is valid only on its own part (#2231). */
+    const received: GeminiPart[] = [];
     let usage: AiUsage | undefined;
     // Default to 'stop' (parity with parseResult and the OpenAI/Anthropic stream
     // adapters) so an omitted Gemini finishReason never leaks 'unknown' downstream.
@@ -211,6 +214,7 @@ export class GeminiProvider implements AiProvider {
       if (isPromptBlocked(chunk)) promptBlocked = true;
       if (candidate?.content?.parts) {
         for (const part of candidate.content.parts) {
+          received.push(part);
           // Handle text and functionCall independently (a part could carry both),
           // mirroring the non-streaming parse so the two paths never diverge.
           if (part.text) {
@@ -234,7 +238,7 @@ export class GeminiProvider implements AiProvider {
             // emit the complete call in one tool_call event and record it for `done`.
             const index = toolCalls.length;
             const call: AiToolCall = {
-              id: `call_${index}`,
+              id: part.functionCall.id ?? `call_${index}`,
               name: part.functionCall.name ?? '',
               arguments: part.functionCall.args ?? {},
             };
@@ -261,6 +265,7 @@ export class GeminiProvider implements AiProvider {
         // tool-call normalization): the policy layer refused the request itself.
         finishReason: promptBlocked ? 'content_filter' : resolveStreamFinishReason(finishReason, toolCalls.length),
         model: req.model || this.opts.model,
+        ...sealParts(received, toolCalls.length, this),
       },
     };
   }
@@ -295,6 +300,7 @@ export class GeminiProvider implements AiProvider {
       usage,
       finishReason: resolveFinishReason(candidate.finishReason, toolCalls.length),
       model: model || this.opts.model,
+      ...sealParts(parts, toolCalls.length, this),
     };
   }
 
@@ -363,33 +369,71 @@ function toGeminiTool(tool: AiToolSchema): Record<string, unknown> {
   return {
     name: tool.name,
     description: tool.description,
-    parameters: tool.parameters,
+    // Campfire's tool schemas are JSON Schema (`additionalProperties`, `const`, type lists…).
+    // `parameters` takes only Gemini's own smaller schema language; this field takes JSON Schema.
+    parametersJsonSchema: toolInputSchema(tool.parameters),
   };
 }
 
 /**
- * Map one neutral message onto a Gemini `content` entry, preserving the tool loop (#1062):
- *   - `assistant` → role `model`, with a `functionCall` part per tool call (plus any text);
- *   - `tool`      → role `user`, with a `functionResponse` part matched to the call BY NAME
- *                   (Gemini has no call ids), using the driver-populated `toolName`;
+ * Google's documented stand-in for a call this Gemini model did not make itself — here, one made
+ * by another provider earlier in the turn. Without any signature the request is refused.
+ */
+const FOREIGN_CALL_SIGNATURE = 'skip_thought_signature_validator';
+
+/** Keep the reply's parts for the follow-up request (#2231). */
+function sealParts(parts: GeminiPart[], toolCallCount: number, owner: object): Pick<AiGenerateResult, 'providerState'> {
+  return toolCallCount > 0 ? { providerState: new AiProviderTurnState(owner, parts) } : {};
+}
+
+/**
+ * Map the neutral history onto Gemini `contents`, preserving the tool loop (#1062, #2231):
+ *   - `assistant` → role `model`: the parts Gemini sent, untouched, when this provider made the
+ *     reply; otherwise the text plus a `functionCall` part per tool call;
+ *   - `tool`      → role `user`, a `functionResponse` part matched by name and, when Gemini gave
+ *     the call an id, by id. The results of parallel calls share ONE content: Gemini refuses
+ *     calls and results that alternate;
  *   - everything else → role `user` text.
  */
-function toGeminiContent(msg: AiMessage): GeminiContent {
-  if (msg.role === 'tool') {
-    return {
-      role: 'user',
-      parts: [{ functionResponse: { name: msg.toolName ?? '', response: toResponseStruct(msg.content) } }],
-    };
+function toGeminiContents(messages: AiMessage[], owner: object): GeminiContent[] {
+  const contents: GeminiContent[] = [];
+  let results: GeminiContent | undefined;
+  let idsFromGemini = new Set<string>();
+
+  for (const msg of messages) {
+    if (msg.role === 'tool') {
+      if (!results) contents.push((results = { role: 'user', parts: [] }));
+      const id = msg.toolCallId !== undefined && idsFromGemini.has(msg.toolCallId) ? { id: msg.toolCallId } : {};
+      results.parts.push({
+        functionResponse: { ...id, name: msg.toolName ?? '', response: toResponseStruct(msg.content) },
+      });
+      continue;
+    }
+    results = undefined;
+    if (msg.role !== 'assistant') {
+      contents.push({ role: 'user', parts: [{ text: typeof msg.content === 'string' ? msg.content : '' }] });
+      continue;
+    }
+    const received = AiProviderTurnState.open<GeminiPart[]>(msg.providerState, owner);
+    idsFromGemini = new Set((received ?? []).flatMap((p) => p.functionCall?.id ?? []));
+    contents.push({ role: 'model', parts: received ?? rebuildModelParts(msg) });
   }
-  if (msg.role === 'assistant') {
-    const parts: GeminiPart[] = [];
-    if (msg.content) parts.push({ text: msg.content });
-    for (const tc of msg.toolCalls ?? []) parts.push({ functionCall: { name: tc.name, args: tc.arguments ?? {} } });
-    // A `model` turn must carry at least one part even when it is a bare tool call.
-    if (parts.length === 0) parts.push({ text: '' });
-    return { role: 'model', parts };
-  }
-  return { role: 'user', parts: [{ text: typeof msg.content === 'string' ? msg.content : '' }] };
+  return contents;
+}
+
+function rebuildModelParts(msg: AiMessage): GeminiPart[] {
+  const parts: GeminiPart[] = [];
+  if (msg.content) parts.push({ text: msg.content });
+  (msg.toolCalls ?? []).forEach((tc, i) => {
+    parts.push({
+      functionCall: { name: tc.name, args: tc.arguments ?? {} },
+      // As with real signatures, only the first of several parallel calls carries one.
+      ...(i === 0 ? { thoughtSignature: FOREIGN_CALL_SIGNATURE } : {}),
+    });
+  });
+  // A `model` turn must carry at least one part.
+  if (parts.length === 0) parts.push({ text: '' });
+  return parts;
 }
 
 /**
@@ -414,8 +458,8 @@ function extractToolCalls(parts: GeminiPart[]): AiToolCall[] {
   for (const part of parts) {
     if (part.functionCall) {
       calls.push({
-        // Gemini assigns no call id; synthesize a stable one for the neutral tool loop.
-        id: `call_${calls.length}`,
+        // Models before Gemini 3 assign no call id; synthesize one for the neutral tool loop.
+        id: part.functionCall.id ?? `call_${calls.length}`,
         name: part.functionCall.name ?? '',
         arguments: part.functionCall.args ?? {},
       });

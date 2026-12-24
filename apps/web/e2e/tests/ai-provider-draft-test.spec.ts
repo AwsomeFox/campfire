@@ -138,7 +138,8 @@ test.describe('AI provider visible-draft connection test', () => {
             baseUrl: 'https://server-owned.example/v1',
             credentialSource: 'server',
             testedAt: TESTED_AT,
-            error: null,
+            actions: 'failed',
+            error: 'AI provider returned HTTP 400 bad request',
           }),
         });
       });
@@ -162,6 +163,10 @@ test.describe('AI provider visible-draft connection test', () => {
       await expect(result).toContainText('openai / visible-campaign-draft · https://server-owned.example/v1');
       await expect(result).toContainText('Campaign draft using the inherited server default');
       await expect(result).toContainText('Stored server-default credential');
+      // #2231: it connects, but the AI could not act through it. That is its own result.
+      await expect(result).toContainText("Connected, but actions don't work");
+      await expect(result).toContainText('Reason: AI provider returned HTTP 400 bad request');
+      await expect(result).not.toContainText('Connection OK');
       await expect(result).not.toContainText('campaign-controlled.example');
 
       const accessibilityScan = await new AxeBuilder({ page }).include('#ai-dm-provider').analyze();
