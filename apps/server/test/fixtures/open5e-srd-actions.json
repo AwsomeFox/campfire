@@ -1,0 +1,443 @@
+{
+  "_credit": "This work includes material from the System Reference Document 5.1 (\"SRD 5.1\") and the System Reference Document 5.2 (\"SRD 5.2\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. Both are licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. The action objects are unmodified, as served by https://api.open5e.com/v2/creatures/ on 2026-12-23; the rest of each creature is left out.",
+  "actions": {
+    "srd-2024_assassin/Shortsword": {
+      "name": "Shortsword",
+      "desc": "Melee Attack Roll: +7, reach 5 ft. 7 (1d6 + 4) Piercing damage plus 17 (5d6) Poison damage, and the target has the Poisoned condition until the start of the assassin's next turn.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Shortsword attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 7,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": 1,
+          "damage_die_type": "D6",
+          "damage_bonus": 4,
+          "damage_type": {
+            "name": "Piercing",
+            "key": "piercing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": {
+            "name": "Poison",
+            "key": "poison"
+          },
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 1,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_acolyte/Club": {
+      "name": "Club",
+      "desc": "Melee Weapon Attack: +2 to hit, reach 5 ft., one target. Hit: 2 (1d4) bludgeoning damage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Club attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 2,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": null,
+          "damage_die_type": null,
+          "damage_bonus": null,
+          "damage_type": {
+            "name": "Bludgeoning",
+            "key": "bludgeoning"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": null,
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 0,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_ogre/Javelin": {
+      "name": "Javelin",
+      "desc": "Melee or Ranged Weapon Attack: +6 to hit, reach 5 ft. or range 30/120 ft., one target. Hit: 11 (2d6 + 4) piercing damage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Javelin Melee attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 6,
+          "reach": 5,
+          "range": 30,
+          "long_range": 120,
+          "target_creature_only": false,
+          "damage_die_count": 2,
+          "damage_die_type": "D6",
+          "damage_bonus": null,
+          "damage_type": {
+            "name": "Piercing",
+            "key": "piercing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": null,
+          "distance_unit": "feet"
+        },
+        {
+          "name": "Javelin Ranged attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 6,
+          "reach": null,
+          "range": 30,
+          "long_range": 120,
+          "target_creature_only": false,
+          "damage_die_count": 2,
+          "damage_die_type": "D6",
+          "damage_bonus": null,
+          "damage_type": {
+            "name": "Piercing",
+            "key": "piercing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": null,
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 1,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_azer/Warhammer": {
+      "name": "Warhammer",
+      "desc": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (1d8 + 3) bludgeoning damage, or 8 (1d10 + 3) bludgeoning damage if used with two hands to make a melee attack, plus 3 (1d6) fire damage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Warhammer attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 5,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": 1,
+          "damage_die_type": "D10",
+          "damage_bonus": null,
+          "damage_type": {
+            "name": "Bludgeoning",
+            "key": "bludgeoning"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": {
+            "name": "Fire",
+            "key": "fire"
+          },
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 0,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_giant-spider/Bite": {
+      "name": "Bite",
+      "desc": "Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 9 (2d8) poison damage on a failed save, or half as much damage on a successful one. If the poison damage reduces the target to 0 hit points, the target is stable but poisoned for 1 hour, even after regaining hit points, and is paralyzed while poisoned in this way.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Bite attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 5,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": true,
+          "damage_die_count": null,
+          "damage_die_type": null,
+          "damage_bonus": null,
+          "damage_type": {
+            "name": "Piercing",
+            "key": "piercing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": null,
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 0,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd-2024_goblin-warrior/Scimitar": {
+      "name": "Scimitar",
+      "desc": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Scimitar attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 4,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": 1,
+          "damage_die_type": "D6",
+          "damage_bonus": 2,
+          "damage_type": {
+            "name": "Slashing",
+            "key": "slashing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": {
+            "name": "Slashing",
+            "key": "slashing"
+          },
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 0,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_rat/Bite": {
+      "name": "Bite",
+      "desc": "Melee Weapon Attack: +0 to hit, reach 5 ft., one target. Hit: 1 piercing damage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Bite attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 0,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": null,
+          "damage_die_type": null,
+          "damage_bonus": null,
+          "damage_type": {
+            "name": "Piercing",
+            "key": "piercing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": null,
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 0,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_djinni/Scimitar": {
+      "name": "Scimitar",
+      "desc": "Melee Weapon Attack: +9 to hit, reach 5 ft., one target. Hit: 12 (2d6 + 5) slashing damage plus 3 (1d6) lightning or thunder damage (djinni's choice).",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Scimitar attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 9,
+          "reach": 5,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": 2,
+          "damage_die_type": "D6",
+          "damage_bonus": null,
+          "damage_type": {
+            "name": "Slashing",
+            "key": "slashing"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": null,
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 1,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd-2024_aboleth/Tentacle": {
+      "name": "Tentacle",
+      "desc": "Melee Attack Roll: +9, reach 15 ft. 12 (2d6 + 5) Bludgeoning damage. If the target is a Large or smaller creature, it has the Grappled condition (escape DC 14) from one of four tentacles.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [
+        {
+          "name": "Tentacle attack",
+          "attack_type": "WEAPON",
+          "to_hit_mod": 9,
+          "reach": 15,
+          "range": null,
+          "long_range": null,
+          "target_creature_only": false,
+          "damage_die_count": 2,
+          "damage_die_type": "D6",
+          "damage_bonus": 5,
+          "damage_type": {
+            "name": "Bludgeoning",
+            "key": "bludgeoning"
+          },
+          "extra_damage_die_count": null,
+          "extra_damage_die_type": null,
+          "extra_damage_bonus": null,
+          "extra_damage_type": null,
+          "distance_unit": "feet"
+        }
+      ],
+      "action_type": "ACTION",
+      "order_in_statblock": 1,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_adult-black-dragon/Acid Breath": {
+      "name": "Acid Breath",
+      "desc": "The dragon exhales acid in a 60-foot line that is 5 feet wide. Each creature in that line must make a DC 18 Dexterity saving throw, taking 54 (12d8) acid damage on a failed save, or half as much damage on a successful one.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [],
+      "action_type": "ACTION",
+      "order_in_statblock": 5,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": {
+        "type": "RECHARGE_ON_ROLL",
+        "param": 5
+      }
+    },
+    "srd-2024_adult-black-dragon/Acid Breath": {
+      "name": "Acid Breath",
+      "desc": "Dexterity Saving Throw: DC 18, each creature in a 60-foot-long, 5-foot-wide Line. Failure: 54 (12d8) Acid damage. Success: Half damage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [],
+      "action_type": "ACTION",
+      "order_in_statblock": 2,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": {
+        "type": "RECHARGE_ON_ROLL",
+        "param": 5
+      }
+    },
+    "srd-2024_adult-black-dragon/Cloud of Insects": {
+      "name": "Cloud of Insects",
+      "desc": "Dexterity Saving Throw: DC 17, one creature the dragon can see within 120 feet. Failure: 22 (4d10) Poison damage, and the target has Disadvantage on saving throws to maintain Concentration until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [],
+      "action_type": "LEGENDARY_ACTION",
+      "order_in_statblock": 0,
+      "legendary_action_cost": 1,
+      "limited_to_form": null,
+      "usage_limits": null
+    },
+    "srd_adult-gold-dragon/Breath Weapons": {
+      "name": "Breath Weapons",
+      "desc": "The dragon uses one of the following breath weapons.\n**Fire Breath.** The dragon exhales fire in a 60-foot cone. Each creature in that area must make a DC 21 Dexterity saving throw, taking 66 (12d10) fire damage on a failed save, or half as much damage on a successful one.\n**Weakening Breath.** The dragon exhales gas in a 60-foot cone. Each creature in that area must succeed on a DC 21 Strength saving throw or have disadvantage on Strength-based attack rolls, Strength checks, and Strength saving throws for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [],
+      "action_type": "ACTION",
+      "order_in_statblock": 5,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": {
+        "type": "RECHARGE_ON_ROLL",
+        "param": 5
+      }
+    },
+    "srd-2024_water-elemental/Whelm": {
+      "name": "Whelm",
+      "desc": "Strength Saving Throw: DC 15, each creature in the elemental's space. Failure: 22 (4d8 + 4) Bludgeoning damage. If the target is a Large or smaller creature, it has the Grappled condition (escape DC 14). Until the grapple ends, the target has the Restrained condition, is suffocating unless it can breathe water, and takes 9 (2d8) Bludgeoning damage at the start of each of the elemental's turns. The elemental can grapple one Large creature or up to two Medium or smaller creatures at a time with Whelm. As an action, a creature within 5 feet of the elemental can pull a creature out of it by succeeding on a DC 14 Strength (Athletics) check. Success: Half damage only.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [],
+      "action_type": "ACTION",
+      "order_in_statblock": 2,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": {
+        "type": "RECHARGE_ON_ROLL",
+        "param": 4
+      }
+    },
+    "srd-2024_ancient-red-dragon/Fire Breath": {
+      "name": "Fire Breath",
+      "desc": "Dexterity Saving Throw: DC 24, each creature in a 90-foot Cone. Failure: 91 (26d6) Fire damage. Success: Half damage.",
+      "crossreferences": {
+        "to": []
+      },
+      "attacks": [],
+      "action_type": "ACTION",
+      "order_in_statblock": 2,
+      "legendary_action_cost": null,
+      "limited_to_form": null,
+      "usage_limits": {
+        "type": "RECHARGE_ON_ROLL",
+        "param": 5
+      }
+    }
+  }
+}

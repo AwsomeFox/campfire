@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { isValidUploadLicense, type RuleEntryType } from '@campfire/schema';
+import { DICE_ALLOWED_SIDES, DICE_MAX_COUNT, isValidUploadLicense, type RuleEntryType } from '@campfire/schema';
 
 /**
  * Importer for the Open5e v2 API (https://api.open5e.com/v2/). Field shapes
@@ -59,8 +59,8 @@ import { isValidUploadLicense, type RuleEntryType } from '@campfire/schema';
 export const OPEN5E_DEFAULT_BASE_URL = 'https://api.open5e.com/v2';
 /** Importer schema revision. Reinstalling an older pack deterministically refreshes its rows. */
 // What matters is only that it DIFFERS from any previously shipped revision. Last bumped for
-// #2230: entries now carry the licences and credit of the book they came from.
-export const OPEN5E_PACK_VERSION = 'open5e-v2-document-licences-3';
+// #2245: attacks and saves whose structured damage is incomplete now take it from the rules text.
+export const OPEN5E_PACK_VERSION = 'open5e-v2-attack-damage-5';
 export const MAX_ENTRIES_PER_SECTION = 2000;
 // Live sections are large: creatures ~3.5k, magicitems ~2.3k, spells ~2k entries
 // (verified against api.open5e.com 2026-07). Open5e's DRF pagination honours large
@@ -372,6 +372,107 @@ function normalizedAttack(raw: unknown): Record<string, unknown> | null {
   };
 }
 
+const ABILITY = '(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma|STR|DEX|CON|INT|WIS|CHA)';
+const DAMAGE =
+  '\\d+(?: \\(\\d+d\\d+(?: ?[+-] ?\\d+)?\\))? (?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder) damage\\b';
+const CONDITION = '(?:if|when|while|against|on|in|at range|with shillelagh)\\b(?:(?! plus )[^,.])*';
+/** "Melee Weapon Attack: +4 to hit, ... Hit: " (SRD 5.1) or "Melee Attack Roll: +7, reach 5 ft. " (SRD 5.2). */
+const ATTACK_OPENING = new RegExp(
+  `^(?:\\([^)]*\\) )?(?:Melee or Ranged|Melee|Ranged) (?:(?:Weapon|Spell) Attack: ?[+-]?\\d[^:]* Hit:|Attack Roll: ?[+-]?\\d[^:]*? (?:ft\\.|feet)(?: Hit:)?) (?=${DAMAGE})`,
+  'i',
+);
+const NEXT_DAMAGE = new RegExp(`^(?:,? (?:plus|and) )?(${DAMAGE})`, 'i');
+/** ", or 8 (1d10 + 3) slashing damage if used with two hands": the attack's other option, never added to the first. */
+const OTHER_OPTION = new RegExp(`^(?: in melee)?,? or (?:half damage|${DAMAGE}(?: plus ${DAMAGE})*) ${CONDITION}`, 'i');
+/** SRD 5.1: "DC 18 Dexterity saving throw, taking 54 (12d8) acid damage on a failed save, or half as much damage on a successful one". */
+const SAVE_FOR_HALF = new RegExp(
+  `\\bDC (\\d+) ${ABILITY} sav(?:e|ing throw),? taking (${DAMAGE}(?: (?:plus|and) ${DAMAGE})*) on a fail(?:ed save|ed saving throw|ure),? (?:or|and) (?:taking )?half(?: as much| the)?(?: damage)? on a success`,
+  'i',
+);
+/** SRD 5.2: "Dexterity Saving Throw: DC 18, each creature in ... Failure: 54 (12d8) Acid damage. Success: Half damage." */
+const FAILURE_AND_HALF = new RegExp(
+  `^(?:[^:]*\\. )?${ABILITY} Saving Throw: DC (\\d+), [^:]*\\. Failure: (${DAMAGE}(?: (?:plus|and) ${DAMAGE})*)(?:\\.|,? and\\b(?! \\d))[^:]* Success: Half damage\\b`,
+  'i',
+);
+/** A save that repeats, or one of several effects to choose from, is not what one click should roll. */
+const REPEATED_OR_CHOSEN = /\b(?:starts?|ends?|start of|end of|enters)\b[^.]*\b(?:turn|turns|time)\b|\b(?:each|every) (?:time|round)\b|\bof the following\b|\bchooses?\b|\brandom/i;
+
+const plainRulesText = (desc: string): string =>
+  desc.replace(/[_*]/g, '').replace(/[\u2212\u2013]/g, '-').replace(/\s+/g, ' ').trim();
+
+/**
+ * "7 (1d6 + 4) Piercing damage" or "1 Piercing damage"; null when the printed average does not fit
+ * the dice. The dice roller refuses a bare "1" and more than 20 dice in one term, so those become
+ * "+1" and "20d6 + 6d6".
+ */
+function damagePart(text: string): NormalizedDamage | null {
+  const m = text.match(/^(\d+)(?: \((\d+)d(\d+)(?: ?([+-]) ?(\d+))?\))? (\w+)/);
+  if (!m) return null;
+  const [, average, count, sides, sign, bonus, type] = m;
+  const flat = bonus ? Number(sign + bonus) : 0;
+  const dice: string[] = [];
+  if (count) {
+    if (!DICE_ALLOWED_SIDES.has(Number(sides))) return null;
+    if (Number(average) !== Math.max(1, Math.floor((Number(count) * (Number(sides) + 1)) / 2 + flat))) return null;
+    for (let left = Number(count); left > 0; left -= DICE_MAX_COUNT) dice.push(`${Math.min(left, DICE_MAX_COUNT)}d${sides}`);
+  }
+  return {
+    expression: count ? `${dice.join(' + ')}${flat ? ` ${sign} ${bonus}` : ''}` : `+${average}`,
+    type: type[0].toUpperCase() + type.slice(1).toLowerCase(),
+  };
+}
+
+/**
+ * The damage an attack always deals on a hit, read from the standard statblock wording, e.g.
+ * "Hit: 7 (1d6 + 4) Piercing damage plus 17 (5d6) Poison damage". Conditional damage is left out.
+ * Null when the wording is unfamiliar at any point.
+ */
+function damageFromAttackText(desc: string): NormalizedDamage[] | null {
+  const text = plainRulesText(desc);
+  const opening = text.match(ATTACK_OPENING);
+  if (!opening) return null;
+  let rest = text.slice(opening[0].length);
+  const damage: NormalizedDamage[] = [];
+  for (let m = rest.match(NEXT_DAMAGE); m; m = rest.match(NEXT_DAMAGE)) {
+    const part = damagePart(m[1]);
+    if (!part) return null;
+    const after = rest.slice(m[0].length);
+    // "plus 2 (1d4) Slashing damage if the attack roll had Advantage" is not automatic.
+    const condition = after.match(new RegExp(`^ (?!in melee)${CONDITION}`, 'i'));
+    if (condition && damage.length === 0) return null;
+    if (!condition) damage.push(part);
+    rest = after.slice(condition?.[0].length ?? 0).replace(OTHER_OPTION, '');
+  }
+  // The sentence must end here, or go on to something other than more damage.
+  return /^(?:$|\.|,? and\b(?! \d))/i.test(rest) ? damage : null;
+}
+
+/** A save whose text states its full damage and that a success halves it, which is how such an action resolves. */
+function saveForHalfFromText(desc: string): { savingThrow: { dc: number; ability: string }; damage: NormalizedDamage[] } | null {
+  const text = plainRulesText(desc);
+  const older = text.match(SAVE_FOR_HALF);
+  const m = older ?? text.match(FAILURE_AND_HALF);
+  if (!m) return null;
+  const before = text.slice(0, text.indexOf(m[3]));
+  // One save and nothing else: no attack, earlier save, earlier damage, or second save for damage.
+  if (REPEATED_OR_CHOSEN.test(before) || /\bAttack(?: Roll)?:|\d+d\d+/i.test(before)) return null;
+  if ((before.match(/\bDC \d/g) ?? []).length !== 1 || SAVE_FOR_HALF.test(text.slice(m.index! + m[0].length))) return null;
+  const damage = (m[3].match(new RegExp(DAMAGE, 'gi')) ?? []).map(damagePart);
+  if (!damage.every((part) => part !== null)) return null;
+  return { savingThrow: { dc: Number(older ? m[1] : m[2]), ability: older ? m[2] : m[1] }, damage };
+}
+
+/** Drops a damage type the source names without its dice, once the text has settled the whole roll. */
+function withoutLooseDamageTypes(attack: Record<string, unknown>): Record<string, unknown> {
+  const loose = ['', 'extra_'].filter(
+    (part) => attack[`${part}damage_type`] && !(attack[`${part}damage_die_count`] && attack[`${part}damage_die_type`]),
+  );
+  return { ...attack, ...Object.fromEntries(loose.map((part) => [`${part}damage_type`, null])) };
+}
+
+const damageKey = (damage: NormalizedDamage[]): string =>
+  damage.map((d) => `${d.expression} ${d.type ?? ''}`.toLowerCase()).sort().join('|');
+
 function savingThrowFrom(action: Record<string, unknown>, desc: string): { dc: number; ability: string | null } | null {
   const directDc = numberOrNull(action.save_dc ?? action.dc);
   const directAbility = nameOrString(action.save_ability ?? action.saving_throw_ability);
@@ -421,9 +522,16 @@ function normalizeCreatureAction(raw: unknown): Record<string, unknown> | null {
   const attacks = Array.isArray(action.attacks) ? action.attacks.map(normalizedAttack).filter((v): v is Record<string, unknown> => v !== null) : [];
   const attackBonus = numberOrNull(action.attack_bonus) ?? attacks.map((a) => numberOrNull(a.attackBonus)).find((v) => v !== null) ?? null;
   const directDamage = directDamageExpression(action);
-  const damage = directDamage
+  const structuredDamage = directDamage
     ? [{ expression: directDamage, type: nameOrString(action.damage_type) || null }]
     : attacks.flatMap((attack) => (Array.isArray(attack.damage) ? (attack.damage as NormalizedDamage[]) : []));
+  // Issue #2245: the structured data often lacks extra dice or the flat bonus, lists both options
+  // of a "melee or ranged" attack, and never has a save's damage. The text decides, but only
+  // where it is unambiguous.
+  const attackDamage = attackBonus === null ? null : damageFromAttackText(desc);
+  const save = attackBonus === null && structuredDamage.length === 0 ? saveForHalfFromText(desc) : null;
+  const textDamage = attackDamage ?? save?.damage;
+  const damage = textDamage && damageKey(textDamage) !== damageKey(structuredDamage) ? textDamage : structuredDamage;
 
   return {
     ...action,
@@ -432,10 +540,10 @@ function normalizeCreatureAction(raw: unknown): Record<string, unknown> | null {
     actionType: asString(action.action_type) || null,
     attackBonus,
     damage,
-    savingThrow: savingThrowFrom(action, desc),
+    savingThrow: save?.savingThrow ?? savingThrowFrom(action, desc),
     usage: usageFrom(action),
     legendaryActionCost: numberOrNull(action.legendary_action_cost),
-    attacks,
+    attacks: attackDamage ? attacks.map(withoutLooseDamageTypes) : attacks,
   };
 }
 
