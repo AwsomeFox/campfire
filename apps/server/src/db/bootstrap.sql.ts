@@ -1719,6 +1719,7 @@ CREATE TABLE IF NOT EXISTS ai_driver_control_state (
   -- paused for five minutes would silently restore full autonomy on resume.
   collaborative INTEGER NOT NULL DEFAULT 0,
   aftermath_grant_window TEXT,
+  last_turn_actions TEXT,
   updated_at TEXT NOT NULL
 );
 

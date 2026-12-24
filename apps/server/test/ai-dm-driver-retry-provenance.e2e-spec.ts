@@ -100,8 +100,7 @@ describe('ai-dm driver — failover provenance + usage precision (#1052 review)'
     h.script({ throwError: transient(), throwAfterChunks: 0 }, { throwError: transient(), throwAfterChunks: 0 });
     h.scriptFallback?.({
       text: 'The lantern swings wide and the corridor answers.',
-      // Must SUCCEED, or the turn stops at step 1 with `tool_error` and the second step — the
-      // whole point of this test — never runs.
+      // A tool call, so that a second step runs — the whole point of this test.
       toolCalls: [{ id: 'c1', name: 'get_campaign_summary', arguments: { campaignId } }],
     });
     // Step 2: the primary has recovered and completes with NO text at all.

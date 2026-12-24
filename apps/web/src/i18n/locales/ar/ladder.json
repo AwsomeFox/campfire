@@ -4,7 +4,7 @@
     "stuckSince": "Stuck since {{time}} · turn {{turn}}",
     "viewerStuckHint": "The AI DM is stuck — a player at the table can help it recover.",
     "reason": {
-      "tool_error": "A tool call failed",
+      "tool_error": "فشلت عدة إجراءات متتالية",
       "budget_exhausted": "The token budget ran out",
       "max_steps": "The DM ran out of steps",
       "no_narration": "The DM produced no narration",

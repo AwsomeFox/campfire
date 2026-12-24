@@ -749,7 +749,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
              VALUES (1, 'paused', 'human_control', '2026-01-01T00:00:00.000Z')`,
           )
           .run();
-        // All FOUR additive migrations on this table are un-recorded, not just the one under
+        // All the additive migrations on this table are un-recorded, not just the one under
         // test: the legacy CREATE above predates every one of them, and the fresh-vs-upgraded
         // column comparison below only holds if all of them re-run against the legacy shape.
         // Un-recording only one leaves a sibling's column missing and fails the comparison for a
@@ -758,6 +758,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -1350,7 +1351,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
              VALUES (1, 'paused', 'human_control', '2026-01-01T00:00:00.000Z')`,
           )
           .run();
-        // All FOUR additive migrations on this table are un-recorded, not just the one under
+        // All the additive migrations on this table are un-recorded, not just the one under
         // test: the legacy CREATE above predates every one of them, and the fresh-vs-upgraded
         // column comparison below only holds if all of them re-run against the legacy shape.
         // Un-recording only one leaves a sibling's column missing and fails the comparison for a
@@ -1359,6 +1360,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -1436,7 +1438,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
              VALUES (1, 'paused', 'human_control', '2026-01-01T00:00:00.000Z')`,
           )
           .run();
-        // All FOUR additive migrations on this table are un-recorded, not just the one under
+        // All the additive migrations on this table are un-recorded, not just the one under
         // test: the legacy CREATE above predates every one of them, and the fresh-vs-upgraded
         // column comparison below only holds if all of them re-run against the legacy shape.
         // Un-recording only one leaves a sibling's column missing and fails the comparison for a
@@ -1445,6 +1447,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0133_ai_session_phase_1043');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0138_ai_collaborative_handoff_1051');
         seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0153_ai_driver_aftermath_grant_window_1781');
+        seeded.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
       } finally {
         seeded.sqlite.close();
       }
@@ -2688,6 +2691,28 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
             .get('0153_ai_driver_aftermath_grant_window_1781') as { name?: string }
         )?.name,
       ).toBe('0153_ai_driver_aftermath_grant_window_1781');
+    } finally {
+      upgraded.sqlite.close();
+    }
+  });
+
+  it('0191 adds last_turn_actions to an existing control-state row and leaves it unknown (#2232)', () => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    first.sqlite.exec('ALTER TABLE ai_driver_control_state DROP COLUMN last_turn_actions');
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0191_ai_driver_last_turn_actions_2232');
+    first.sqlite.pragma('foreign_keys = OFF');
+    first.sqlite
+      .prepare(`INSERT INTO ai_driver_control_state (campaign_id, last_input, updated_at) VALUES (1, 'I open the chest.', '2026-01-01T00:00:00.000Z')`)
+      .run();
+    first.sqlite.close();
+
+    const upgraded = openDatabase(dataDir);
+    try {
+      expect(upgraded.sqlite.prepare('SELECT last_input, last_turn_actions FROM ai_driver_control_state').get()).toEqual({
+        last_input: 'I open the chest.',
+        last_turn_actions: null,
+      });
     } finally {
       upgraded.sqlite.close();
     }

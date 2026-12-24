@@ -245,11 +245,10 @@ describe('ai-dm encounter activity identity (#825)', () => {
     const sub = streamSvc.streamFor(campaignId).subscribe((e) => events.push(e));
 
     // next_turn on a preparing encounter errors — identity must still attach.
-    // Single scripted step only: tool_error stops the loop without consuming a follow-up.
-    h.script({
-      text: 'Advancing…',
-      toolCalls: [{ id: 'bad', name: 'next_turn', arguments: { encounterId } }],
-    });
+    h.script(
+      { text: 'Advancing…', toolCalls: [{ id: 'bad', name: 'next_turn', arguments: { encounterId } }] },
+      { text: 'The fight has not started yet.' },
+    );
     const res = await h.sendMessage(campaignId, { input: 'Next turn.' });
     sub.unsubscribe();
 
