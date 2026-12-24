@@ -622,17 +622,18 @@ export default function AiTablePage() {
     setFollowLatest(false);
   }, []);
 
-  const handleTranscriptScroll = useCallback(() => {
-    const el = transcriptRef.current;
-    if (!el) return;
+  /** The reader moving up always wins, also in the middle of an automatic scroll. */
+  const yieldToReader = useCallback((el: HTMLDivElement) => {
     const now = { top: el.scrollTop, max: el.scrollHeight - el.clientHeight };
     const up = readerScrolledUp(lastScrollRef.current, now);
     lastScrollRef.current = now;
-    // The reader moving up always wins, also in the middle of an automatic scroll.
-    if (up) {
-      stopFollowing();
-      return;
-    }
+    if (up) stopFollowing();
+    return up;
+  }, [stopFollowing]);
+
+  const handleTranscriptScroll = useCallback(() => {
+    const el = transcriptRef.current;
+    if (!el || yieldToReader(el)) return;
     // Programmatic pinTranscriptToTail fires scroll events; don't treat those as the
     // reader leaving the tail (flex settle on short viewports can land ~50–60px off,
     // just outside FEED_NEAR_BOTTOM_PX, and would otherwise show jump-to-latest).
@@ -642,7 +643,7 @@ export default function AiTablePage() {
     followLatestRef.current = pin;
     setFollowLatest((prev) => (prev === pin ? prev : pin));
     if (pin) setUnreadBelow(0);
-  }, [stopFollowing]);
+  }, [yieldToReader]);
 
   // While text streams in, the page can scroll to the end before the browser reports the reader's
   // own move, so the gesture itself counts too.
@@ -654,6 +655,9 @@ export default function AiTablePage() {
   const pinTranscriptToTail = useCallback((el: HTMLDivElement) => {
     // Not under a finger: it may be about to scroll up. Lifting it catches up.
     if (touchingRef.current) return;
+    // It may have moved already, with the scroll event still to come: a quick swipe on a slow
+    // phone is over before the event is out.
+    if (yieldToReader(el)) return;
     // Prefer scrollTop over scrollIntoView — the latter can move the window when
     // nested flex overflow is still settling (issue #590 mount flake).
     ignoreScrollUnpinRef.current = true;
@@ -665,12 +669,12 @@ export default function AiTablePage() {
         // Layout may have moved us off the tail during the suppressed window; re-pin
         // while follow is still intended so jump-to-latest does not stick (#590).
         const node = transcriptRef.current;
-        if (node && followLatestRef.current && !touchingRef.current) {
+        if (node && followLatestRef.current && !touchingRef.current && !yieldToReader(node)) {
           node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight);
         }
       });
     });
-  }, []);
+  }, [yieldToReader]);
 
   const syncTranscriptTailScroll = useCallback(() => {
     const el = transcriptRef.current;
@@ -715,6 +719,7 @@ export default function AiTablePage() {
   }, [syncTranscriptTailScroll]);
 
   const jumpToLatest = useCallback(() => {
+    lastScrollRef.current = { top: 0, max: 0 };
     followLatestRef.current = true;
     setFollowLatest(true);
     setUnreadBelow(0);

@@ -2451,7 +2451,18 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
      from the story. */
   .cf-ai-table__scene { display: none; }
   .cf-ai-table__bar { gap: 4px; }
-  .cf-ai-table__bar > .cf-chip { margin-inline-end: auto; }
+  /* The status takes the room the buttons leave, and is cut short before they need a second row:
+     "Narrating…" is twice as long as "Idle". */
+  .cf-ai-table__bar > .cf-chip {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: max-content;
+    margin-inline-end: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .cf-ai-table__bar > .cf-btn {
     padding-inline: 7px;
     font-size: 0.75rem;

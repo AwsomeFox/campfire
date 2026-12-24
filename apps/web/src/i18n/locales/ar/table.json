@@ -16,7 +16,7 @@
     "tokensUsedInline_other": "{{formatted}} tokens",
     "tokensUnknown": "usage unknown",
     "noBudget": "No budget",
-    "pause": "إيقاف الذكاء مؤقتًا",
+    "pause": "إيقاف الذكاء",
     "resume": "استئناف الذكاء",
     "resumeHeld": "الطاولة كلها متوقفة مؤقتًا. يمكن للذكاء الاصطناعي أن يستأنف بعد انتهاء هذا التوقف.",
     "waiting": {
@@ -27,7 +27,7 @@
       "takeover": "طلب تولّي الإدارة",
       "vote": "تصويت"
     },
-    "takeOver": "اطلب تولّي الإدارة",
+    "takeOver": "اطلب التولّي",
     "more": "المزيد",
     "moreLabel": "المزيد من أدوات الطاولة",
     "barLabel": "أدوات الطاولة",

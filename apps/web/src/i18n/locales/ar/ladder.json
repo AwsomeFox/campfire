@@ -25,7 +25,7 @@
       "vote": "Call a vote",
       "rules_lookup": "Rules lookup",
       "request_takeover": "Request takeover",
-      "pause": "إيقاف الذكاء مؤقتًا"
+      "pause": "إيقاف الذكاء"
     },
     "nudgeHintPlaceholder": "Optional hint to steer the DM (leave blank for a plain retry)…",
     "nudgeConfirm": "Nudge the DM",

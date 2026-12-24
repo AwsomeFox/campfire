@@ -354,7 +354,7 @@ test.describe('AI table controls', () => {
     const reason = 'The whole table is paused. The AI can resume once that pause is over.';
     await expect(resume).toHaveAccessibleDescription(reason);
     await expectReadable(page.getByText(reason), 'why the AI cannot resume');
-    await expect(page.getByRole('alert').filter({ hasText: /pause/i })).toHaveCount(0);
+    await expect(page.getByTestId('ai-table-alerts').getByRole('alert')).toHaveCount(0);
 
     // Coming back to the window asks again, as the live event does.
     mock.held = false;
@@ -385,7 +385,7 @@ test.describe('AI table controls', () => {
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
       const more = page.getByTestId('ai-table-more');
       await expect(more).toHaveText('المزيد');
-      await expect(button(page, 'اطلب تولّي الإدارة')).toBeVisible();
+      await expect(button(page, 'اطلب التولّي')).toBeVisible();
       const log = page.locator('.cf-ai-table__log');
       await expect
         .poll(async () => {
@@ -407,6 +407,30 @@ test.describe('AI table controls', () => {
       assertAxeClean(await createAxeBuilder(page).include('.cf-ai-table').analyze());
       if (process.env.AI_TABLE_OUT) {
         await page.screenshot({ path: `${process.env.AI_TABLE_OUT}/ar-approval-${size.width}x${size.height}.png` });
+      }
+    }
+  });
+
+  test('the controls stay on one row whatever the AI is doing', async ({ page }) => {
+    const { campaignId } = seed();
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const locale of ['en', 'ar'] as const) {
+      await page.addInitScript((lang) =>
+        localStorage.setItem('cf.lang', JSON.stringify({ version: 1, mode: 'language', locale: lang })), locale);
+      for (const state of ['long', 'paused', 'human'] as const) {
+        await mockAiTable(page, campaignId, state);
+        await page.goto(`/c/${campaignId}/table`);
+        const bar = page.locator('.cf-ai-table__bar');
+        await expect(bar).toBeVisible();
+        // The page answers its stream's reconnect by reading the session again: while the AI has
+        // the turn, the status then changes from idle to the longer narrating.
+        if (state === 'long') await expect(page.locator('.cf-ai-table__log')).toHaveAttribute('aria-busy', 'true');
+        const rows = await bar.locator('> :visible:not(.cf-ai-table__fight)').evaluateAll((els) =>
+          els.map((el) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+        expect(Math.max(...rows) - Math.min(...rows), `${locale} ${state}`).toBeLessThanOrEqual(2);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+          .toBeLessThanOrEqual(0);
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
       }
     }
   });
@@ -440,17 +464,11 @@ test.describe('AI table controls', () => {
     await story(page).evaluate((el) => { el.scrollTop = 0; });
     await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
     // Going back down, and up again at once: the reader wins while the page is still following.
-    for (const up of ['wheel', 'touch', 'key'] as const) {
+    for (const up of ['wheel', 'key'] as const) {
       await page.getByTestId('transcript-jump-latest').click();
       if (up === 'wheel') {
         await story(page).hover();
         await page.mouse.wheel(0, -400);
-      } else if (up === 'touch') {
-        const { x, y } = (await story(page).boundingBox())!;
-        const cdp = await page.context().newCDPSession(page);
-        await cdp.send('Input.synthesizeScrollGesture', {
-          x: x + 40, y: y + 40, yDistance: 250, speed: 2000, gestureSourceType: 'touch',
-        });
       } else {
         await story(page).focus();
         await page.keyboard.press('Home');
@@ -462,6 +480,47 @@ test.describe('AI table controls', () => {
     await raiseKeyboard(page, 336);
     await expect.poll(storyPx).toBeLessThan(full);
     await expect.poll(() => story(page).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(2);
+  });
+});
+
+test.describe('AI table under a finger', () => {
+  test.use({ storageState: stateFor('dm'), hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+  const distance = (page: Page) =>
+    story(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+
+  test('dragging the story down to read back stops following it', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    await openTable(page, campaignId);
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+    const { x, y } = (await story(page).boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const at = (dy: number) => [{ x: x + 40, y: y + 40 + dy }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let dy = 25; dy <= 250; dy += 25) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(dy) });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
+    await expect.poll(() => distance(page)).toBeGreaterThan(100);
+  });
+
+  test('a finger lifted before the browser reports the scroll still wins', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    await openTable(page, campaignId);
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+    // What a slow phone does with a quick swipe: the new position is there, its event is not yet.
+    await story(page).evaluate((el) => {
+      el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+      el.scrollTop -= 250;
+      el.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
+    });
+    await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
+    await expect.poll(() => distance(page)).toBeGreaterThan(100);
+    await page.getByTestId('transcript-jump-latest').tap();
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
   });
 });
 
