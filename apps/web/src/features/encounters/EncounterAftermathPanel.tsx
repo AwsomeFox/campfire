@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { EncounterAftermath } from '@campfire/schema';
 import { api, API, translateApiError } from '../../lib/api';
+import { useAuth } from '../../app/auth';
 import { Card, Btn, TextArea, TextInput } from '../../components/ui';
 import { CopyControl } from '../../components/CopyControl';
 import { storeEncounterAftermathRecap } from './encounterAftermathHandoff';
@@ -19,6 +20,7 @@ type Props = {
 
 export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
   const { t } = useTranslation();
+  const { me } = useAuth();
   const [aftermath, setAftermath] = useState<EncounterAftermath | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
   }
 
   function primeRecapNavigation() {
-    if (aftermath?.recapDraft) storeEncounterAftermathRecap(campaignId, encounterId, aftermath.recapDraft);
+    if (me && aftermath?.recapDraft) storeEncounterAftermathRecap(me.user.id, campaignId, encounterId, aftermath.recapDraft);
   }
 
   async function handleApplyXp(isMilestone = false) {

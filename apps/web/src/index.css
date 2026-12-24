@@ -3762,6 +3762,8 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   z-index: 20;
 }
 .cf-vtt-header-spacer { flex: 1 1 auto; }
+/* Groups everything but the turn buttons for the phone layout; not a box on a computer. */
+.cf-vtt-header-info { display: contents; }
 
 .cf-vtt-title {
   display: flex;
@@ -4303,44 +4305,76 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
    of covering it — a full-bleed overlay would hide the map with no way to keep
    both in view, which is the one thing this screen exists to do. */
 @media (max-width: 900px) {
-  .cf-vtt { --cf-vtt-rail-width: 50px; }
-  /* The header carries the whole DM control set and wraps hard at phone width — left
-     alone it grew past the viewport and pushed the side panel off the bottom of the
-     screen entirely. Cap it and let it scroll. */
-  /* The header stays at 40vh on a phone. Tightening it to 22vh starved the map instead —
-     the pan drill at 375px stopped registering — so the guarantee that the body is never
-     squeezed to nothing comes from its `minmax(96px, 1fr)` floor and from both of these
-     rows scrolling, not from making the header small enough to be sure. */
-  /* The scroller lives HERE, not on the base rule: at phone width the header genuinely
-     cannot fit (see the note above — tightening it starved the map instead), so it is
-     capped and scrolls. On desktop it simply wraps, because a 54px control bar you have
-     to scroll to reach "End" is the worse trade. */
-  .cf-vtt-header {
-    max-height: 40vh;
-    overflow-y: auto;
+  /* One scroller for the whole fight. Header, map and panel used to split the screen into
+     three small scrollers; on a phone there was not enough height to go round, so "End" sat
+     below the fold of the header and the map got 15px in portrait and none in landscape. Now
+     every part has its real height and the fight scrolls. The page behind it still does not. */
+  .cf-vtt {
+    --cf-vtt-rail-width: 50px;
+    display: block;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    /* Keeps what the keyboard or a jump brings into view clear of the pinned turn buttons. */
+    scroll-padding-top: 120px;
   }
-  .cf-vtt-banners {
-    max-height: 20vh;
+  /* Unwrapped so the turn buttons can stay pinned for the whole fight, not just the header. */
+  .cf-vtt-header { display: contents; }
+  .cf-vtt-header-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    background: var(--color-surface);
   }
+  .cf-vtt-title-text { white-space: normal; overflow-wrap: anywhere; }
+  .cf-vtt-actions {
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--color-divider);
+    background: var(--cf-vtt-chrome);
+  }
+  .cf-vtt-actions--pinned {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+  }
+  /* The pause button has to stay at hand. Below 768px the app's top bar has it;
+     from there up it is in this header, which scrolls away. */
+  @media (min-width: 768px) {
+    .cf-vtt:has(.cf-pause-table) :is(.cf-vtt-header-info, .cf-vtt-actions) { padding-inline-end: 200px; }
+    html:not(.cf-vtt-chrome-overflow) .cf-vtt .cf-pause-table {
+      position: fixed;
+      top: calc(var(--cf-immersive-chrome-inset, 0px) + 10px);
+      inset-inline-end: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+      z-index: 16;
+      background: color-mix(in srgb, var(--color-danger, #b3261e) 14%, var(--color-surface));
+    }
+  }
+  /* Opens from the edge of its pill: beside the stopwatch it ran off a 320px screen. */
+  .cf-vtt-meta { position: relative; }
+  .cf-vtt-meta .cf-turn-timer-control { position: static; }
+  .cf-vtt-meta .cf-turn-timer-control-menu { inset-inline-start: 0; top: 100%; }
+  .cf-vtt-banners { max-height: none; }
 
   .cf-vtt-body { flex-direction: column; }
-  /* Nothing overlays the board at phone width: the canvas and the turn bar stack, so a
-     drag that starts at the middle of the map reaches the map and not the strip.
-     `min-height: 0` on BOTH halves, so they always split whatever the row gives them
-     rather than one of them growing to its content and evicting the other — each scrolls
-     internally instead. */
-  .cf-vtt-main {
-    flex: 1 1 45%;
-    min-height: 0;
+  /* Nothing overlays the board at phone width: the canvas, the turn bar and the Roll button
+     stack, so a drag that starts at the middle of the map reaches the map and not the strip,
+     and no button sits on top of another. */
+  .cf-vtt .cf-vtt-main {
+    flex: none;
     display: flex;
     flex-direction: column;
+    overflow: visible;
   }
-  .cf-vtt-map {
+  .cf-vtt .cf-vtt-map {
     position: relative;
     inset: auto;
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: none;
+    overflow: visible;
   }
+  .cf-vtt-canvas-empty { position: static; padding: var(--space-4); }
+  /* No map means no tool rail, so the setup form gets the width kept free for it. */
+  .cf-vtt .cf-vtt-map--empty { padding: 0 !important; }
   .cf-vtt-strip {
     position: static;
     flex: none;
@@ -4352,52 +4386,56 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
     align-self: flex-start;
     margin-bottom: var(--space-1);
   }
+  .cf-vtt .cf-vtt-fab {
+    position: static;
+    align-self: flex-end;
+    flex: none;
+    margin: 0 var(--space-3) var(--space-3);
+  }
+  .cf-vtt .cf-vtt-tray {
+    position: relative;
+    inset: auto;
+    flex: none;
+    width: auto;
+    max-height: min(520px, 70dvh);
+    margin: 0 var(--space-3) var(--space-3);
+  }
+  /* As tall as the screen below the pinned buttons, so scrolled to the end the panel fills
+     the phone with its tabs still in reach, and scrolls its own long lists from there. */
   .cf-vtt-panel {
     width: auto;
-    flex: 1 1 55%;
-    min-height: 0;
+    flex: none;
+    height: max(240px, calc(100dvh - var(--cf-immersive-chrome-inset, 0px) - 120px));
     border-left: 0;
     border-top: 1px solid var(--color-divider);
   }
+  /* At its top edge a drag carries on to the fight, or there is no way back up to the map.
+     Positioned, so screen-reader-only text far down a list scrolls with that list; it would
+     otherwise count towards the fight's own height and leave a blank screen below the panel. */
+  .cf-vtt-panel-body { position: relative; overscroll-behavior: auto; }
+  /* Pinned, a player's own card covered the turn controls under it, "End my turn" included. */
+  .cf-vtt-panel-body .cf-player-vitals { position: static; }
+  .cf-vtt-panel-body [data-testid='monster-hp-display-control'] { flex-wrap: wrap; }
   .cf-vtt-panel-reopen {
-    top: auto;
-    bottom: 0;
-    right: var(--space-3);
+    position: static;
+    align-self: flex-end;
+    flex: none;
     transform: none;
     width: 96px;
-    height: 26px;
+    height: 44px;
+    margin: 0 var(--space-3) var(--space-3);
     border-right: 1px solid var(--color-divider);
-    border-bottom: 0;
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
-  }
-  /* Same canvas-aware clamp as the wide layout, at this layout's smaller clearance. The
-     scrolling map column below is only a descendant of `.cf-vtt-main`, which still clips
-     — so a short landscape canvas put the whole 46px button above its top edge, with the
-     page scroll-locked and the dice tray behind it unreachable. */
-  .cf-vtt-fab { bottom: min(96px, max(8px, calc(100% - 54px))); }
-  /* Phone canvases are far too short for a fixed-height popover: pin the tray to both
-     edges of the canvas instead, so its height is whatever fits and its own scroller
-     handles the rest. */
-  .cf-vtt-tray {
-    top: var(--space-2);
-    /* Pinned to both edges, so the 150px reserve below is also the tray's HEIGHT budget:
-       on a canvas shorter than top + 150 the scroll viewport collapsed to a sliver and the
-       now-reachable Roll button opened something with no usable dice controls. Give the
-       reserve up as the canvas runs out, same as the wide variants. */
-    bottom: min(150px, max(8px, calc(100% - 96px)));
-    max-height: none;
-    width: min(320px, calc(100% - var(--cf-vtt-rail-width) - 2 * var(--space-3)));
+    border-radius: var(--radius-md);
   }
   /* Phone-width canvases are too small to float chrome over: a 340px aside on a
-     ~325px canvas blankets the map, so the surface is not even hoverable. Below this
-     width the map column goes back to scrolling, with the secondary chrome in flow
-     under the board rather than on top of it. */
-  .cf-vtt-map { overflow-y: auto; }
+     ~325px canvas blankets the map, so the surface is not even hoverable. The secondary
+     chrome sits in flow under the board rather than on top of it. */
   .cf-vtt-map .cf-vtt-map-aside,
   .cf-vtt-map .cf-vtt-map-tray,
   .cf-vtt-map [data-testid='map-viewport-toolbar'] {
     position: static;
     width: auto;
+    max-width: none;
     max-height: none;
     overflow: visible;
     backdrop-filter: none;
@@ -4416,6 +4454,23 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
     flex: 0 0 auto !important;
     min-height: 220px !important;
   }
+}
+
+/* Shown only while a prompt waits in a panel that is scrolled off a phone's screen. The delay
+   lets a prompt the viewer just asked for scroll into view without this flashing up. */
+.cf-vtt-prompt-below {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  z-index: 16;
+  animation: cf-turn-beat-enter 0.2s 0.4s both;
+}
+/* A button is see-through by default, also while pressed. This one lies over the map. */
+.cf-vtt .btn.btn-primary.cf-vtt-prompt-below {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
 }
 
 /* A term chip and its `?` disclosure read as one control (issue #518).
@@ -4445,6 +4500,7 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   .cf-vtt-panel,
   .cf-vtt-strip,
   .cf-vtt-fab,
+  .cf-vtt-prompt-below,
   .cf-vtt-tray { display: none !important; }
 }
 
