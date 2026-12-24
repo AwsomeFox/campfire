@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -92,8 +93,9 @@ interface AppProcess {
 
 /**
  * Spawns `node dist/main.js` on a freshly-allocated free port, with the given
- * env overlaid on a minimal base env, waits for /healthz to respond 200, and
- * returns a handle for making requests against it and tearing it down.
+ * env overlaid on a minimal base env, waits for the child itself to report that
+ * it is listening and for /healthz to respond 200, and returns a handle for
+ * making requests against it and tearing it down.
  *
  * `envOverrides` may be a plain object, or a function of the allocated port
  * (needed for OIDC_REDIRECT_URI, which must match this app instance's own
@@ -102,7 +104,8 @@ interface AppProcess {
  * Port allocation races under parallel Jest workers (`maxWorkers > 1`): the
  * probe socket must be closed before the child can bind, so another suite can
  * claim the same ephemeral port. We close immediately before spawn and retry
- * on EADDRINUSE.
+ * on EADDRINUSE. A 200 from /healthz alone does not prove the child has the
+ * port: every other suite's test app answers it too (issue #2280).
  */
 async function spawnApp(
   envOverrides: Record<string, string | undefined> | ((port: number) => Record<string, string | undefined>),
@@ -198,7 +201,9 @@ async function spawnAppOnce(
 
   type ExitInfo = { code: number | null; signal: NodeJS.Signals | null };
   const exitState: { current: ExitInfo | null } = { current: null };
-  child.once('exit', (code, signal) => {
+  // 'close', not 'exit': by then all output has been read, so an EADDRINUSE message
+  // is never missing from the error that spawnApp's retry looks at.
+  child.once('close', (code, signal) => {
     exitState.current = { code, signal };
   });
 
@@ -247,14 +252,18 @@ async function spawnAppOnce(
           `child process exited before becoming ready (code=${exitState.current.code}, signal=${exitState.current.signal}).\n--- captured output ---\n${readOutput()}`,
         );
       }
-      try {
-        const res = await fetch(`${baseUrl}/healthz`);
-        if (res.status === 200) {
-          ready = true;
-          break;
+      // main.ts prints this only after its own bind succeeded. Until then, whoever
+      // answers on this port is another worker's server, so do not even ask.
+      if (readOutput().includes(`Campfire API listening on port ${port}`)) {
+        try {
+          const res = await fetch(`${baseUrl}/healthz`);
+          if (res.status === 200) {
+            ready = true;
+            break;
+          }
+        } catch {
+          // Not answering yet — keep polling.
         }
-      } catch {
-        // Not listening yet — keep polling.
       }
       await new Promise((r) => setTimeout(r, CHILD_POLL_INTERVAL_MS));
     }
@@ -475,6 +484,39 @@ describe('OIDC login (e2e, fake IdP, real child-process app)', () => {
       const app = liveApps.pop()!;
       await app.kill();
     }
+  });
+
+  describe('spawnApp readiness (issue #2280)', () => {
+    it('does not take another test server that grabbed the port for the app it started', async () => {
+      // Another worker's server: it answers /healthz like any Campfire app, but is not the child.
+      const strangerRequests: string[] = [];
+      const stranger = createHttpServer((req, res) => {
+        strangerRequests.push(req.url ?? '');
+        res.end('ok');
+      });
+      // If a real parallel worker beat us to the port, that is the same situation.
+      stranger.on('error', () => undefined);
+      let strangerPort: number | undefined;
+      try {
+        // spawnApp calls this after freeing the port and before starting the child, which is
+        // exactly the window in which a parallel worker can take it.
+        const app = await bootApp((port) => {
+          if (strangerPort === undefined) {
+            strangerPort = port;
+            stranger.listen(port);
+          }
+          return oidcEnvFor(idp)(port);
+        });
+
+        expect(strangerRequests).toEqual([]);
+        expect(app.baseUrl).not.toBe(`http://127.0.0.1:${strangerPort}`);
+        const authorizeUrl = await startOidcLogin(new CookieAgent(app.baseUrl));
+        expect(authorizeUrl.origin).toBe(idp.issuer);
+      } finally {
+        stranger.closeAllConnections();
+        await new Promise((resolve) => stranger.close(resolve));
+      }
+    });
   });
 
   describe('AuthStatus.oidcEnabled', () => {
