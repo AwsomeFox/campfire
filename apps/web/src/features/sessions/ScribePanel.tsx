@@ -223,7 +223,7 @@ export function ScribePanel({ campaignId, isDm }: { campaignId: number; isDm: bo
         setOutcome({
           kind: 'error',
           text: job.detail || 'The scribe is not available right now.',
-          href: `/c/${campaignId}/settings`,
+          href: `/c/${campaignId}/settings#ai-dm`,
           hrefLabel: 'Open AI DM settings',
         });
         return;

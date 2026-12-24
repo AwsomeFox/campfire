@@ -236,8 +236,10 @@ export default function CampaignSettingsPage() {
     );
   }
 
-  const selectedSection = settingsSectionForHash(location.hash) ?? (!location.hash ? 'campaign' : null);
-  const selectedDescriptor = SETTINGS_SECTIONS.find((section) => section.id === selectedSection);
+  // Only this section is shown, so an address that names none opens the first one.
+  const sectionForHash = settingsSectionForHash(location.hash);
+  const selectedDescriptor = SETTINGS_SECTIONS.find((section) => section.id === sectionForHash) ?? SETTINGS_SECTIONS[0];
+  const selectedSection = selectedDescriptor.id;
 
   return (
     <div ref={pageRef} className="settings-page">
@@ -255,9 +257,7 @@ export default function CampaignSettingsPage() {
           <div className="settings-page__content">
             <details ref={compactNavigationRef} className="settings-compact-nav">
               <summary>
-                {t('settings.jumpTo')}: {selectedDescriptor
-                  ? t(`${selectedDescriptor.translationKey}.label`)
-                  : t('settings.navigationHeading')}
+                {t('settings.jumpTo')}: {t(`${selectedDescriptor.translationKey}.label`)}
               </summary>
               <SettingsNavigation
                 selectedSection={selectedSection}
@@ -398,7 +398,7 @@ function SettingsNavigation({
   currentUrl,
   onNavigate,
 }: {
-  selectedSection: SettingsSectionId | null;
+  selectedSection: SettingsSectionId;
   currentUrl: string;
   onNavigate?: () => void;
 }) {
@@ -429,6 +429,7 @@ function SettingsNavigation({
   );
 }
 
+/** Every section stays mounted, so text typed in one is still there after looking at another. */
 function SettingsCategory({
   id,
   selected,
@@ -448,6 +449,7 @@ function SettingsCategory({
       id={id}
       className="settings-category settings-anchor"
       data-selected={selected}
+      hidden={!selected}
       aria-labelledby={headingId}
       tabIndex={-1}
     >
@@ -1857,7 +1859,7 @@ function RuleSystemCard({
         <div className="flex-1" />
         {isAdmin && (
           <Link
-            to={adminRulesHref(`/c/${campaignId}/settings`)}
+            to={adminRulesHref(`/c/${campaignId}/settings#rule-system`)}
             className="btn btn-secondary"
             style={{ fontSize: 12.5 }}
           >
@@ -2045,7 +2047,7 @@ function RuleSystemCard({
           {isAdmin ? (
             <>
               {' '}Install one from{' '}
-              <Link to={adminRulesHref(`/c/${campaignId}/settings`)} style={{ color: 'var(--color-text)', textDecoration: 'underline' }}>
+              <Link to={adminRulesHref(`/c/${campaignId}/settings#rule-system`)} style={{ color: 'var(--color-text)', textDecoration: 'underline' }}>
                 Server admin → Rule systems
               </Link>
               .

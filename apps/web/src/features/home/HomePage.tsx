@@ -568,7 +568,7 @@ export function HomePage() {
   }
 
   function onChooseCampaign(event: { preventDefault(): void }): void {
-    if (!confirmDiscardUnsavedWork()) event.preventDefault();
+    if (!confirmDiscardUnsavedWork(t('common.leaveUnsaved.campaign'))) event.preventDefault();
   }
 
   async function onCampaignCreated(c: Campaign) {
