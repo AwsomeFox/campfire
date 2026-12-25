@@ -384,9 +384,9 @@ const ATTACK_OPENING = new RegExp(
 const NEXT_DAMAGE = new RegExp(`^(?:,? (?:plus|and) )?(${DAMAGE})`, 'i');
 /** ", or 8 (1d10 + 3) slashing damage if used with two hands": the attack's other option, never added to the first. */
 const OTHER_OPTION = new RegExp(`^(?: in melee)?,? or (?:half damage|${DAMAGE}(?: plus ${DAMAGE})*) ${CONDITION}`, 'i');
-/** SRD 5.1: "DC 18 Dexterity saving throw, taking 54 (12d8) acid damage on a failed save, or half as much damage on a successful one". */
+/** SRD 5.1: "DC 18 Dexterity saving throw[ against this magic], taking 54 (12d8) acid damage on a failed save, or half as much damage on a successful one". */
 const SAVE_FOR_HALF = new RegExp(
-  `\\bDC (\\d+) ${ABILITY} sav(?:e|ing throw),? taking (${DAMAGE}(?: (?:plus|and) ${DAMAGE})*) on a fail(?:ed save|ed saving throw|ure),? (?:or|and) (?:taking )?half(?: as much| the)?(?: damage)? on a success`,
+  `\\bDC (\\d+) ${ABILITY} sav(?:e|ing throw)(?: against (?:this )?\\w+)?,? taking (${DAMAGE}(?: (?:plus|and) ${DAMAGE})*) on a fail(?:ed save|ed saving throw|ure),? (?:or|and) (?:taking )?half(?: as much| the)?(?: damage)? on a success`,
   'i',
 );
 /** SRD 5.2: "Dexterity Saving Throw: DC 18, each creature in ... Failure: 54 (12d8) Acid damage. Success: Half damage." */

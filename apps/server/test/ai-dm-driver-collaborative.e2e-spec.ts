@@ -148,6 +148,22 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
     expect((await session(campaignId)).state).toBe('collaborative');
   });
 
+  it('survives a change of the AI mode: coming back does not silently restore full autonomy', async () => {
+    const campaignId = await armed('Mode Change Keeps Approval');
+    await setCollab(campaignId, true);
+    for (const mode of ['off', 'co_dm'] as const) {
+      expect((await h.configureSeat(campaignId, { mode })).status).toBe(200);
+      expect((await h.configureSeat(campaignId, { mode: 'driver' })).status).toBe(200);
+      expect(await session(campaignId)).toMatchObject({ collaborative: true, state: 'collaborative' });
+    }
+    h.script(
+      { text: '', toolCalls: [{ id: 'c1', name: 'update_character_hp', arguments: { characterId: 1, delta: -7 } }] },
+      { text: 'It staggers.' },
+    );
+    expect((await h.sendMessage(campaignId, { input: 'I hit it' })).status).toBe(201);
+    expect(await pending(campaignId)).toHaveLength(1);
+  });
+
   it('keeps deferring while the seat is stuck, even though the ladder slot shows the stuck state', async () => {
     const campaignId = await armed('Stuck Keeps Mode');
     await setCollab(campaignId, true);
@@ -450,19 +466,47 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
       expect(await pending(campaignId)).toHaveLength(0);
     });
 
-    it('still runs loot that was approved after the 30 minutes', async () => {
-      const campaignId = await armed('Late Loot');
-      await setCollab(campaignId, true);
+    const fight = async (campaignId: number): Promise<void> => {
       const { id } = await made(`campaigns/${campaignId}/encounters`, { name: 'Short fight' });
       await made(`encounters/${id}/combatants`, { kind: 'monster', name: 'Rat', hpMax: 1 });
       await made(`encounters/${id}/roll-initiative`);
       await made(`encounters/${id}/start`);
       await made(`encounters/${id}/end`);
+    };
+
+    it('still runs loot that was approved after the 30 minutes', async () => {
+      const campaignId = await armed('Late Loot');
+      await setCollab(campaignId, true);
+      await fight(campaignId);
       expect(await ask(campaignId, 'adjust_treasury', { campaignId, delta: { gp: 7 } })).toMatchObject({ pendingConfirmation: true });
       await db().update(encounters).set({ endedAt: new Date(Date.now() - 31 * 60_000).toISOString() });
       const answer = await approve(campaignId, (await pending(campaignId))[0].id);
       expect(answer.result).toMatchObject({ isError: false });
       expect((await api('get', `campaigns/${campaignId}/treasury`)).body.gp).toBe(7);
+    });
+
+    it('still runs what waited because of the mode when it is off again and another fight has ended (#2303)', async () => {
+      const campaignId = await armed('Loot After Switching Off');
+      await setCollab(campaignId, true);
+      await fight(campaignId);
+      expect(await ask(campaignId, 'adjust_treasury', { campaignId, delta: { gp: 7 } })).toMatchObject({ pendingConfirmation: true });
+      await setCollab(campaignId, false);
+      await fight(campaignId);
+      const answer = await approve(campaignId, (await pending(campaignId))[0].id);
+      expect(answer.result).toMatchObject({ isError: false });
+      expect((await api('get', `campaigns/${campaignId}/treasury`)).body.gp).toBe(7);
+    });
+
+    it('still refuses what waited without the mode once another fight has ended, also when the mode is on by then', async () => {
+      const campaignId = await armed('Window Rule');
+      const mira = await made(`campaigns/${campaignId}/characters`, { name: 'Mira' });
+      await fight(campaignId);
+      expect(await ask(campaignId, 'level_up_character', { characterId: mira.id })).toMatchObject({ pendingConfirmation: true });
+      await setCollab(campaignId, true);
+      await fight(campaignId);
+      const answer = await approve(campaignId, (await pending(campaignId))[0].id);
+      expect(answer.result).toMatchObject({ isError: true, text: expect.stringContaining('no longer active') });
+      expect((await api('get', `characters/${mira.id}`)).body.level).toBe(mira.level);
     });
   });
 });

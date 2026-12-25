@@ -41,10 +41,13 @@ export function ToolConfirmationsPanel({
   isDm,
   /** Character/combatant rows the page already loaded, for name resolution. */
   knownEntities,
+  onNotDone,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
   knownEntities?: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined>;
+  /** For a page that removes this panel once nothing waits: it then says itself that a change failed. */
+  onNotDone?: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -61,9 +64,14 @@ export function ToolConfirmationsPanel({
       if (campaignId === undefined) return;
       setBusyId(confirmationId);
       setError(null);
+      onNotDone?.(null);
       try {
-        await api.post(`${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`, { action, confirmationId });
-        announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
+        const { result } = await api.post<{ result?: { isError: boolean } }>(
+          `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
+          { action, confirmationId },
+        );
+        if (result?.isError) (onNotDone ?? setError)(t('table.confirmations.notDone'));
+        else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
         setError(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
       } finally {
@@ -71,13 +79,15 @@ export function ToolConfirmationsPanel({
         invalidateAiDmToolConfirmations(queryClient, campaignId);
       }
     },
-    [announce, campaignId, queryClient, t],
+    [announce, campaignId, onNotDone, queryClient, t],
   );
 
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
-  if (!isDm || !pending || pending.length === 0) return null;
+  if (!isDm || !pending) return null;
+  // The last change left the list because it failed: that still has to be said.
+  if (pending.length === 0) return error ? <ErrorNote message={error} /> : null;
 
   return (
     <section
