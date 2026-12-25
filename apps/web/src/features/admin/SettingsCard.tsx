@@ -106,7 +106,7 @@ export function SettingsCard({ settings, onChange }: { settings: ServerSettings 
               <p>{confirmDisableLocal.reason}</p>
               <p>
                 Turning off username/password sign-in for non-admins makes OIDC the only login path for those users.
-                Run <strong>Admin → Auth → Test login (end-to-end)</strong> successfully first, or confirm you
+                Run <strong>Admin → Sign-in → Test login (end-to-end)</strong> successfully first, or confirm you
                 understand the lockout risk.
               </p>
             </div>

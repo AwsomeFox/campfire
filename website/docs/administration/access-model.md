@@ -77,7 +77,7 @@ Campfire is built so the operator and the storyteller stay distinct:
 How players get accounts is the server admin's choice:
 
 1. **Admin-created accounts** — the admin creates each account under
-   *Admin → Users* and tells the DM the usernames. Simplest, fully controlled.
+   *Admin → People and sign-in → Users* and tells the DM the usernames. Simplest, fully controlled.
 2. **DM invites _(recommended for most tables)_** — the DM generates an invite
    link or join code for their campaign and shares it. A player follows it,
    creates their account, and lands in the campaign with the role the DM chose —
@@ -109,4 +109,4 @@ How players get accounts is the server admin's choice:
   `actorRole: admin`, while a campaign-scoped action carries the actor's campaign
   role (`dm`/`player`/`viewer`). An admin acting inside a campaign they're a
   member of is recorded by their campaign role there — server power is not story
-  access. See [Audit](server.md#audit-admin-audit).
+  access. See [Audit](server.md#audit-admin-data-audit-log).

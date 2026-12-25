@@ -104,8 +104,8 @@ who hits them. Grouped by theme:
 - ✅ **Backup & restore** — WAL-safe whole-server backup (`VACUUM INTO` + uploads) and restore over the API, plus opt-in scheduled on-disk backups (`BACKUP_SCHEDULE_ENABLED`) — see [Backups & upgrades](../administration/operations.md)
 - ✅ **In-app OIDC config & test** — configure OIDC from **Admin → OIDC single sign-on** with a **Test connection** check, alongside (and overridable by) env vars
 - ✅ **Admin observability** — a server-admin metrics snapshot on the **Admin overview** (`/admin`): entity counts, on-disk DB size, uptime, running version, and recent activity
-- ✅ **Server-wide audit** — a server-admin audit trail at **Admin → Audit** (`/admin/audit`) of admin actions not tied to any one campaign, alongside the existing per-campaign audit
-- ✅ **Storage management** — a server-admin storage console at **Admin → Storage** (`/admin/storage`): total upload bytes, a per-campaign breakdown with **quotas** and over-quota flags (uploads past a cap are rejected with `413`), the real on-disk total, and an orphan summary (rows-without-file, files-without-row) for cleanup
+- ✅ **Server-wide audit** — a server-admin audit trail at **Admin → Data → Audit log** (`/admin/audit`) of admin actions not tied to any one campaign, alongside the existing per-campaign audit
+- ✅ **Storage management** — a server-admin storage console at **Admin → Data → Storage and backups** (`/admin/storage`): total upload bytes, a per-campaign breakdown with **quotas** and over-quota flags (uploads past a cap are rejected with `413`), the real on-disk total, and an orphan summary (rows-without-file, files-without-row) for cleanup
 
 **Security hardening** — ✅ shipped in the latest release
 

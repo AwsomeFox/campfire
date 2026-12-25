@@ -195,7 +195,7 @@ an operator hands an AI agent is no longer secretly root.
   optional character links, and records identifier/role-only repair history in
   `membership_integrity_repairs`.
 
-Server admins can inspect **Admin → Users → Campaign authority integrity** or
+Server admins can inspect **Admin → People and sign-in → Users → Campaign authority integrity** or
 `GET /admin/membership-integrity`. The report contains only campaign id/name,
 usable/disabled DM counts, and migration repair metadata — never campaign
 entities or DM-secret fields, and it grants no implicit campaign role. If a

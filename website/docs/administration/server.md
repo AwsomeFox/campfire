@@ -1,20 +1,24 @@
 # Server administration
 
 What the **server admin** does to keep Campfire running — distinct from running a
-game (see [Admin vs DM](access-model.md)). The **Admin** area is a set of **sidebar
-pages**, visible only to server admins:
+game (see [Admin vs DM](access-model.md)). The **Admin** area is visible
+only to server admins. Its menu has four places. On a computer the place you are in
+lists its pages in the sidebar. On a phone, choose the place in the account menu; a
+line of links above the page leads to its other pages.
 
-| Page | Path | What's there |
-|---|---|---|
-| **Overview** | `/admin` | A metrics snapshot — entity counts, on-disk DB size, uptime, running version, recent activity — and links to the pages below |
-| **Users** | `/admin/users` | Create, reset, disable, delete accounts; diagnose/recover campaign DM authority |
-| **Rule packs** | `/admin/rules` | Install/remove shared compendium content |
-| **AI** | `/admin/ai` | The AI Dungeon Master console (kill switch, token cap, provider health) |
-| **Authentication** | `/admin/auth` | Local-login toggle, self-service signup, OIDC/SSO |
-| **Storage** | `/admin/storage` | Upload usage, per-campaign quotas, orphan cleanup |
-| **Audit** | `/admin/audit` | Server-wide admin-action audit trail |
+| Place | Page | Path | What's there |
+|---|---|---|---|
+| **Overview** | **Overview** | `/admin` | A metrics snapshot — entity counts, on-disk DB size, uptime, running version, recent activity — and links to the pages below |
+| | **Campaigns** | `/admin/campaigns` | Every campaign on the server (operational data only) and changes to many at once |
+| | **Reports** | `/admin/reports` | Reports that a campaign's own DMs can't handle |
+| **People and sign-in** | **Users** | `/admin/users` | Create, reset, disable, delete accounts; diagnose/recover campaign DM authority |
+| | **Sign-in** | `/admin/auth` | Local-login toggle, self-service signup, OIDC/SSO |
+| **Rules and AI** | **Rule packs** | `/admin/rules` | Install/remove shared compendium content |
+| | **AI console** | `/admin/ai` | The AI Dungeon Master console (kill switch, token cap, provider health) |
+| **Data** | **Storage and backups** | `/admin/storage` | Upload usage, per-campaign quotas, orphan cleanup, backups |
+| | **Audit log** | `/admin/audit` | Server-wide admin-action audit trail |
 
-## Accounts (Admin → Users)
+## Accounts (Admin → People and sign-in → Users)
 
 - **Create** a user — username, display name, starting password, and server role
   (admin or user).
@@ -33,7 +37,7 @@ pages**, visible only to server admins:
 _(Accounts also get created when someone accepts a DM **invite link**, or — if you
 enable it — when someone signs themselves up. See [Admin vs DM](access-model.md).)_
 
-## Sign-in & registration (Admin → Authentication)
+## Sign-in & registration (Admin → People and sign-in → Sign-in)
 
 - **Allow username/password sign-in** — toggle local login for non-admins. Admins can
   always sign in locally, so you can't lock yourself out.
@@ -43,19 +47,19 @@ enable it — when someone signs themselves up. See [Admin vs DM](access-model.m
   DM invite links.
 - **OIDC / SSO** — configure single sign-on here too; see [Authentication](authentication.md).
 
-## Rule packs (Admin → Rule packs)
+## Rule packs (Admin → Rules and AI → Rule packs)
 
 Install and remove the shared compendium content, from a **per-source picker** (D&D 5e,
 Pathfinder 2e, Open Legend live; Pathfinder 1e, Starfinder, 13th Age, OSR from a mirror
 URL or upload) — see [The compendium](../guides/compendium.md).
 
-## AI (Admin → AI)
+## AI (Admin → Rules and AI → AI console)
 
 The **AI Dungeon Master console**: a **kill switch** (the server-wide experimental
 flag), a **server-wide token cap**, and a **provider health** check. The AI DM is
 experimental and off until enabled here — see [What an AI can do](../ai/capabilities.md).
 
-## Storage (Admin → Storage)
+## Storage (Admin → Data → Storage and backups)
 
 Total upload bytes, a per-campaign breakdown with **quotas** and over-quota flags, the
 real on-disk total, and an orphan summary (rows-without-file, files-without-row) for
@@ -110,7 +114,7 @@ which re-plans the ladder from the current source bytes; that is also the fix fo
 derivative left **stale** by a restore that replaced an image in place. Nothing
 about a failed ladder blocks viewing, uploading, exporting or backups.
 
-## Audit (Admin → Audit)
+## Audit (Admin → Data → Audit log)
 
 A server-wide trail of admin actions not tied to any one campaign (account creation,
 settings changes, pack installs), alongside the existing per-campaign audit.

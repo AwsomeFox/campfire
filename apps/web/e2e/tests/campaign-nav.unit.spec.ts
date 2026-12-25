@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { TFunction } from 'i18next';
 import {
   buildAccountNavItems,
+  buildAdminNavGroups,
   buildCampaignNavGroups,
   flattenNavGroups,
   isActiveNavPath,
@@ -125,5 +126,28 @@ test.describe('campaign menu places (#2300)', () => {
     expect(isActiveNavPath('/c/5/quests', '/c/5', 5)).toBe(false);
     expect(isActiveNavPath('/c/5/quests', '/c/5/quests', 5)).toBe(true);
     expect(isActiveNavPath('/c/5/quests/3', '/c/5/quests', 5)).toBe(true);
+  });
+});
+
+test.describe('server admin menu places (#2358)', () => {
+  const groups = buildAdminNavGroups(t);
+
+  test('four places hold the nine pages, each with the address it had', () => {
+    expect(groups.map((g) => [g.key, g.items.map((i) => i.to)])).toEqual([
+      ['admin-overview', ['/admin', '/admin/campaigns', '/admin/reports']],
+      ['admin-people', ['/admin/users', '/admin/auth']],
+      ['admin-rules-ai', ['/admin/rules', '/admin/ai']],
+      ['admin-data', ['/admin/storage', '/admin/audit']],
+    ]);
+  });
+
+  test('knows the place of every page', () => {
+    for (const group of groups) {
+      for (const item of group.items) {
+        expect(navPlaceForPath(groups, item.to!)?.key, item.to).toBe(group.key);
+        expect(group.items.filter((i) => isActiveNavPath(item.to!, i.to)), item.to).toEqual([item]);
+      }
+    }
+    expect(navPlaceForPath(groups, '/admin/unknown')).toBeUndefined();
   });
 });

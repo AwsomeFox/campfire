@@ -4,6 +4,8 @@
  * the current place and shows its pages. On a phone the tab bar has six targets — Home, Play (or
  * the Live shortcut), Party, World, Journal, and More — the strip above the page lists the
  * current place's pages, and the More sheet holds Review, Settings and the account.
+ * The server admin pages have four places of their own (issue #2358), shown by the same sidebar
+ * and strip. They have no tab bar, so on a phone the account menu links to the places.
  * Mirrors the Nocturne app shell in design/claude-design/Campfire.dc.html
  * (the block starting at the `inApp` sc-if, just above "Dashboard").
  * Campaign-scoped nav only renders inside /c/:campaignId routes.
@@ -59,6 +61,7 @@ import { PauseTableButton, SafetyHoldBar } from '../components/SafetyHoldBar';
 import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet } from '../lib/proposalsBadgeBus';
 import {
   buildAccountNavItems,
+  buildAdminNavGroups,
   buildCampaignNavGroups,
   isActiveNavPath,
   navGroupsForMoreSheet,
@@ -519,15 +522,16 @@ function SidebarNavButton({
 
 /** One line per place; the place you are in also lists its pages (issue #2300). */
 function SidebarPlaces({
+  label,
   groups,
   openPlace,
   isActivePath,
 }: {
+  label: string;
   groups: NavGroup[];
   openPlace: NavGroup | undefined;
   isActivePath: (to?: string) => boolean;
 }) {
-  const { t } = useTranslation();
   const openPlaceRef = useRef<HTMLDivElement>(null);
   // In a low window the place that folds up can push the new one out of the menu's view. Its size
   // also changes later: a page can join it, and turning a phone makes the hidden menu appear.
@@ -539,7 +543,7 @@ function SidebarPlaces({
     return () => observer.disconnect();
   }, [openPlace?.key]);
   return (
-    <nav className="flex flex-col gap-0.5" aria-label={t('nav.campaignMenu')}>
+    <nav className="flex flex-col gap-0.5" aria-label={label}>
       {groups.map((group) => {
         const open = group === openPlace;
         return (
@@ -987,9 +991,10 @@ function LayoutContent() {
   );
 
   const accountNavItems = campaignId !== undefined ? buildAccountNavItems(t, campaignId, { isDm }) : [];
-  const openPlace = campaignId !== undefined
-    ? navPlaceForPath(campaignNavGroups, location.pathname, campaignId)
-    : undefined;
+  // The server admin pages are not part of a campaign and have places of their own (issue #2358).
+  const onAdminRoute = location.pathname.startsWith('/admin');
+  const adminNavGroups = isAdmin && onAdminRoute ? buildAdminNavGroups(t) : [];
+  const openPlace = navPlaceForPath([...campaignNavGroups, ...adminNavGroups], location.pathname, campaignId);
   const phoneBarPlaces = navGroupsForPhoneBar(campaignNavGroups);
   // During a fight the Live button leads to the fight alone, so it is current only there. The other
   // pages of Play are then in the More sheet, and More is marked for them as for Review and Settings.
@@ -1001,25 +1006,6 @@ function LayoutContent() {
   // No strip on the two pages that need the whole window: the fight page would cover it, and on a
   // small phone it would push the AI table's message box off the screen. Play leads to its strip.
   const onFullWindowPage = /^\/c\/\d+\/(encounters\/.|table$)/.test(location.pathname);
-
-  // Server admin console is on any /admin* route (issue #350) — mirrors the
-  // campaign dmNav pattern above so the sidebar shows a "Server admin" section
-  // with sub-page links instead of the flat single entry used everywhere else.
-  const onAdminRoute = location.pathname.startsWith('/admin');
-
-  const adminNav: NavItem[] = isAdmin
-    ? [
-        { key: 'admin-overview', label: t('nav.adminOverview'), to: '/admin' },
-        { key: 'admin-users', label: t('nav.adminUsers'), to: '/admin/users' },
-        { key: 'admin-campaigns', label: t('nav.adminCampaigns'), to: '/admin/campaigns' },
-        { key: 'admin-rules', label: t('nav.adminRules'), to: '/admin/rules' },
-        { key: 'admin-ai', label: t('nav.adminAi'), to: '/admin/ai' },
-        { key: 'admin-auth', label: t('nav.adminAuth'), to: '/admin/auth' },
-        { key: 'admin-storage', label: t('nav.adminStorage'), to: '/admin/storage' },
-        { key: 'admin-reports', label: t('nav.adminReports'), to: '/admin/reports' },
-        { key: 'admin-audit', label: t('nav.adminAudit'), to: '/admin/audit' },
-      ]
-    : [];
 
   const isActivePath = (to?: string) => isActiveNavPath(location.pathname, to, campaignId);
 
@@ -1090,19 +1076,25 @@ function LayoutContent() {
           )}
 
           {campaignId !== undefined && (
-            <SidebarPlaces groups={campaignNavGroups} openPlace={openPlace} isActivePath={isActivePath} />
+            <SidebarPlaces
+              label={t('nav.campaignMenu')}
+              groups={campaignNavGroups}
+              openPlace={openPlace}
+              isActivePath={isActivePath}
+            />
           )}
 
-          {onAdminRoute && isAdmin && (
+          {adminNavGroups.length > 0 && (
             <>
               <div className="text-muted text-[10.5px] uppercase tracking-wide pt-3 pb-1 px-2.5">
                 {t('nav.serverAdmin')}
               </div>
-              <nav className="flex flex-col gap-0.5">
-                {adminNav.map((item) => (
-                  <SidebarNavButton key={item.key} item={item} active={isActivePath(item.to)} />
-                ))}
-              </nav>
+              <SidebarPlaces
+                label={t('nav.serverAdmin')}
+                groups={adminNavGroups}
+                openPlace={openPlace}
+                isActivePath={isActivePath}
+              />
             </>
           )}
 
@@ -1217,8 +1209,8 @@ function LayoutContent() {
               {menuOpen && (
                 <UserMenu
                   isAdmin={isAdmin}
-                  adminNav={adminNav}
-                  onAdminRoute={onAdminRoute}
+                  adminPlaces={adminNavGroups}
+                  openPlace={openPlace}
                   displayName={displayName}
                   onLogout={onLogout}
                   onClose={() => setMenuOpen(false)}
@@ -1622,16 +1614,17 @@ function MoreSheetItem({
 
 function UserMenu({
   isAdmin,
-  adminNav,
-  onAdminRoute,
+  adminPlaces,
+  openPlace,
   displayName,
   onLogout,
   onClose,
   onChangePassword,
 }: {
   isAdmin: boolean;
-  adminNav: NavItem[];
-  onAdminRoute: boolean;
+  /** The places of the server admin pages while one of them is open, else empty. */
+  adminPlaces: NavGroup[];
+  openPlace: NavGroup | undefined;
   displayName: string;
   onLogout: () => void;
   onClose: () => void;
@@ -1645,25 +1638,24 @@ function UserMenu({
       ref={menuRef}
       role="menu"
       aria-label="Account menu"
-      density="compact" elev="md" className="absolute right-0 top-11 w-56 p-2 space-y-1 text-sm z-40"
+      density="compact" elev="md" className="absolute end-0 top-11 w-56 p-2 space-y-1 text-sm z-40"
       style={{ gap: 2 }}
     >
       <p className="px-2 py-1 text-xs text-muted truncate">{displayName}</p>
-      {isAdmin && onAdminRoute ? (
-        // Mobile topbar equivalent of the desktop sidebar's "Server admin"
-        // section (issue #350) — this dropdown is the only nav surface on
-        // mobile for /admin* routes, since the bottom tabbar/More sheet only
-        // render inside a campaign.
-        adminNav.map((item) => (
+      {adminPlaces.length > 0 ? (
+        // The admin pages have no bottom bar, so a phone changes place here. As in the bar, a
+        // place opens its first page, and the strip above the page lists the others.
+        adminPlaces.map((place) => (
           <Link
-            key={item.key}
-            to={item.to!}
+            key={place.key}
+            to={place.items[0].to!}
             role="menuitem"
+            aria-current={place === openPlace ? 'true' : undefined}
             className="block px-2 py-1.5 rounded-md"
-            style={{ color: 'var(--color-text)' }}
+            style={{ color: place === openPlace ? 'var(--color-accent)' : 'var(--color-text)' }}
             onClick={onClose}
           >
-            {item.label}
+            {place.label}
           </Link>
         ))
       ) : (

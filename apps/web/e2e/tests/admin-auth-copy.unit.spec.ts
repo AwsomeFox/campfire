@@ -50,8 +50,8 @@ test.describe('Admin auth settings copy — local login & OIDC (#447)', () => {
     const oidcCard = readFileSync(OIDC_CARD, 'utf8');
     const docs = authDocsSource();
 
-    // Docs: OIDC is configured from Admin → Auth and needs end-to-end testing first.
-    expect(docs).toMatch(/Admin → Auth → OIDC single sign-on/);
+    // Docs: OIDC is configured from Admin → People and sign-in → Sign-in and needs end-to-end testing first.
+    expect(docs).toMatch(/Admin → People and sign-in → Sign-in → OIDC single sign-on/);
     expect(docs).toMatch(/Test login \(end-to-end\)/);
     expect(card).toMatch(/Test login \(end-to-end\)/);
 
