@@ -132,20 +132,7 @@ test.describe('encounter AI driver panel parity with /table (issue #2193)', () =
   // silently lose either. These guards pin the wiring to the shared helpers so neither capability
   // can quietly regress, and so a future "consolidate the two surfaces" change cannot delete the
   // shared seam without turning this red.
-  test('EncounterAiDriverPanel wires the UndoSnackbar commit-undo lever on the same path as /table', () => {
-    const panel = readFileSync(PANEL, 'utf8');
-    // The same shared lever helper AiTablePage uses — not a reimplementation.
-    expect(panel).toMatch(/nextUndoLeverState/);
-    // The snackbar is gated on a freshly-armed commit, rendered for a DM, and wired to the same
-    // /ai-dm/undo POST path (onUndoAiAction) the persistent header button uses.
-    expect(panel).toMatch(/DriverLastUndoableCommit/);
-    expect(panel).toMatch(/isDm && undoSnackbar && \(/);
-    expect(panel).toMatch(/<UndoSnackbar[\s\S]*onUndo=\{onUndoAiAction\}/);
-    expect(panel).toMatch(/onExpire=\{\(\) => setUndoSnackbar\(null\)\}/);
-    // Dismiss on success and on a 404 (already reversed) — the authority is the server.
-    expect(panel).toMatch(/outcome\.dismissSnackbar\) setUndoSnackbar\(null\)/);
-  });
-
+  // The undo is played on both pages in test/component/AiUndoSnackbar.spec.tsx.
   test('EncounterAiDriverPanel wires the transcript privacy toggle on the same device grant as /table', () => {
     const panel = readFileSync(PANEL, 'utf8');
     // The grant is per-user-per-device and shared with /table: read and written through the same
