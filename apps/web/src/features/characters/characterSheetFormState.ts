@@ -14,7 +14,11 @@ export type CharacterSheetDraft = {
   ac: string;
   speed: string;
   hpMax: string;
-  status: CharacterStatus;
+  /**
+   * The status the person picked; null while they left it alone. Not the sheet's own status:
+   * restoring unsaved text would send that back after it changed on the server (issue #2323).
+   */
+  chosenStatus: CharacterStatus | null;
   stats: Record<string, string>;
 };
 
@@ -33,7 +37,7 @@ export function characterSheetDraftFrom(character: Character, adapter: RuleSyste
     ac: character.ac != null ? String(character.ac) : '',
     speed: character.speed != null ? String(character.speed) : '',
     hpMax: String(character.hpMax),
-    status: character.status,
+    chosenStatus: null,
     stats,
   };
 }
@@ -52,7 +56,7 @@ export function characterSheetDraftsEqual(a: CharacterSheetDraft, b: CharacterSh
     a.ac === b.ac &&
     a.speed === b.speed &&
     a.hpMax === b.hpMax &&
-    a.status === b.status &&
+    a.chosenStatus === b.chosenStatus &&
     recordsEqual(a.stats, b.stats)
   );
 }
@@ -81,7 +85,7 @@ export function normalizeRestoredDraft(restored: Partial<CharacterSheetDraft>): 
     ac: restored.ac ?? '',
     speed: restored.speed ?? '',
     hpMax: restored.hpMax ?? '',
-    status: restored.status ?? 'active',
+    chosenStatus: restored.chosenStatus ?? null,
     stats: { ...restored.stats },
   };
 }
@@ -95,7 +99,7 @@ export function snapshotCharacterSheetDraft(input: {
   ac: string;
   speed: string;
   hpMax: string;
-  status: CharacterStatus;
+  chosenStatus: CharacterStatus | null;
   stats: Record<string, string>;
 }): CharacterSheetDraft {
   return {
@@ -107,7 +111,7 @@ export function snapshotCharacterSheetDraft(input: {
     ac: input.ac,
     speed: input.speed,
     hpMax: input.hpMax,
-    status: input.status,
+    chosenStatus: input.chosenStatus,
     stats: { ...input.stats },
   };
 }

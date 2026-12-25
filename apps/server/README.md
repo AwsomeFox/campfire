@@ -202,8 +202,9 @@ entities or DM-secret fields, and it grants no implicit campaign role. If a
 legacy database is already orphaned, `POST /admin/membership-integrity/repair-dm`
 (`{campaignId,userId}`) can assign an existing enabled account, but only while
 the campaign has zero usable DMs. MCP exposes the same operations as
-`get_membership_integrity` and `repair_campaign_dm`; PAT callers need an
-explicitly admin-enabled token.
+`get_membership_integrity` and `repair_campaign_dm`. A PAT needs to be
+explicitly admin-enabled to read the report, and no token may do the repair: it
+makes someone a DM, which only a signed-in person may do.
 
 Deleting a user cascades to their `user_sessions` and `campaign_members`
 rows; their notes/characters are left as-is (`Character.ownerUserId` is a
@@ -268,7 +269,11 @@ free-text string, not a FK).
   Campfire as an AI agent" below.
 - `GET /settings`, `PATCH /settings` — admin only.
 - `GET/POST/PATCH/DELETE /campaigns/:id/members[/:memberId]` — dm for
-  writes, any member for read.
+  writes, any member for read. Giving someone the dm role, here, through a
+  guest grant or through an admin route, needs a signed-in person: every token
+  gets a 403. So does enabling the disabled account of a dm. A guest grant ends
+  with the seat it was given to, and when the account is disabled; it does not
+  come back when the user is added again.
 
 ### OIDC / SSO login
 
@@ -546,9 +551,10 @@ see `modules/mcp/mcp-rest-parity.ts` for the issue #683 parity matrix.
   returns the stored result, while a different resolution conflicts).
 - **Write — proposals & membership:** `approve_proposal` (dm),
   `reject_proposal` (dm), `add_member`/`update_member`/`remove_member` (dm;
-  refuses to demote/remove the campaign's last enabled dm), plus
-  `get_membership_integrity`/`repair_campaign_dm` (server-admin authority
-  diagnostics/recovery; no campaign-secret access).
+  refuses to demote/remove the campaign's last enabled dm; a token may not make
+  anyone dm), plus `get_membership_integrity`/`repair_campaign_dm` (server-admin
+  authority diagnostics/recovery; no campaign-secret access; the repair needs a
+  session).
 - **Write — compendium:** `install_rule_pack` (**server admin**, not just
   campaign dm — checked via `hasServerAdminPower(user)`, matching the REST
   `@ServerRoles('admin')` gate on `POST /rules/packs/install`. A PAT only
@@ -655,7 +661,8 @@ feed the vendor-neutral provider factory (`modules/ai-dm/providers`,
 
 The **API key is encrypted at rest** (AES-256-GCM, `common/crypto.ts`
 `encryptSecret`/`decryptSecret`) and is **write-only**: `PUT` accepts `apiKey`
-(omit to keep, a value to set/rotate, `""` to clear), but no read/export/audit/log
+(omit to keep, a value to set/rotate, `""` to clear; keeping it is refused with a 400
+when the provider type or `baseUrl` changes), but no read/export/audit/log
 ever returns it — a read exposes only `configured: true` + `keyLast4`. The key is
 decrypted **in-process only** by `AiProviderConfigService.resolveEffectiveConfig`
 (the effective-config resolver `#312` consumes) and handed straight to

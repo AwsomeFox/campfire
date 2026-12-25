@@ -1,4 +1,6 @@
 import {
+  ARCHMAGE_ADAPTER_ID,
+  CombatantInitiativeBreakdown,
   Dnd5eAdapter,
   DND5E_HP_MODEL,
   LEGENDARY_ACTION_SLOT,
@@ -1970,4 +1972,48 @@ export function deriveEncounterRosterWarnings(
   }
 
   return warnings;
+}
+
+export function isArchmageAdapter(adapter: RuleSystemAdapter): boolean {
+  return adapter.id === ARCHMAGE_ADAPTER_ID;
+}
+
+function adapterLevelInitiativeBonus(adapter: RuleSystemAdapter, level: number): number {
+  const fn = (adapter as RuleSystemAdapter & { levelInitiativeBonus?: (level: number) => number }).levelInitiativeBonus;
+  return typeof fn === 'function' ? fn.call(adapter, level) : 0;
+}
+
+export function initiativeFormula(
+  die: number,
+  terms: Array<{ label: string; value: number }>,
+  roll: number | null = null,
+  total: number | null = null,
+): string {
+  const dieText = roll === null ? `d${die}` : `d${die} ${roll}`;
+  const termText = terms.map((t) => `${t.label} ${t.value >= 0 ? '+' : ''}${t.value}`).join(' ');
+  const totalText = total === null ? '' : ` = ${total}`;
+  return `${dieText}${termText ? ` ${termText}` : ''}${totalText}`.trim();
+}
+
+export function characterInitiativeBreakdown(
+  adapter: RuleSystemAdapter,
+  stats: Record<string, number>,
+  level: number,
+): CombatantInitiativeBreakdown {
+  const base = adapter.initiativeModifier(stats, 'score', level);
+  const terms = isArchmageAdapter(adapter)
+    ? [
+        { label: 'DEX', value: base },
+        { label: 'level', value: adapterLevelInitiativeBonus(adapter, level) },
+      ]
+    : [{ label: 'initiative', value: base }];
+  const modifier = terms.reduce((sum, t) => sum + t.value, 0);
+  return CombatantInitiativeBreakdown.parse({
+    die: adapter.initiativeDie > 0 ? adapter.initiativeDie : 20,
+    roll: null,
+    modifier,
+    total: null,
+    terms,
+    formula: initiativeFormula(adapter.initiativeDie > 0 ? adapter.initiativeDie : 20, terms),
+  });
 }

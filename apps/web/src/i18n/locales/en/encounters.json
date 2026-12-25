@@ -66,6 +66,12 @@
     },
     "generate": "Generate encounter",
     "quickFight": "Quick fight",
+    "leftOut": {
+      "notice": "Not in this fight: {{names}}",
+      "draftName": "{{name}} (draft)",
+      "add": "Add to the fight",
+      "dismiss": "Leave out"
+    },
     "addWholeParty": "Add whole party ({{count}})",
     "newEncounter": "+ New encounter",
     "notFound": "Encounter not found",
