@@ -1,0 +1,5 @@
+{
+  "screen": {
+    "sceneNotSent": "{{scene}} did not reach the other screens. They may still show the scene before."
+  }
+}

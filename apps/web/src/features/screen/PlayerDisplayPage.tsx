@@ -27,7 +27,6 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type {
-  CampaignSummary,
   CastSafetyState,
   CastSummary,
   Encounter,
@@ -80,6 +79,7 @@ import {
   type PlayerDisplayFetchers,
   type PlayerDisplayProjection,
 } from './playerDisplayLoad';
+import { useSceneSender } from './useSceneSender';
 import { useWakeLock } from './useWakeLock';
 import { loginHrefWithReturn } from '../../lib/safeInternalPath';
 import { CAST_DISPLAY_CHANNEL, CAST_WINDOW_NAME, type CastDisplayStatus } from './castWindow';
@@ -187,7 +187,7 @@ function fullscreenFailure(action: 'enter' | 'exit', error: unknown): string {
 function authenticatedDisplayFetchers(campaignId: number): PlayerDisplayFetchers {
   return {
     getSummary: (_campaignId, signal) =>
-      api.get<CampaignSummary>(`${API}/campaigns/${campaignId}/player-display/summary`, { signal }),
+      api.get<CastSummary>(`${API}/campaigns/${campaignId}/player-display/summary`, { signal }),
     getRunningEncounters: (_campaignId, signal) =>
       api.get<Encounter[]>(`${API}/campaigns/${campaignId}/player-display/encounters?status=running`, { signal }),
     getEncounter: (encounterId, signal) =>
@@ -260,9 +260,9 @@ export default function PlayerDisplayPage() {
   const [exitPending, setExitPending] = useState(false);
   /** Producer opt-in: show dead/retired/inactive PCs under Party with status labels (#824). */
   const [includeAlumni, setIncludeAlumni] = useState(false);
-  /** Active broadcast scene (issue #823) — the DM cockpit selects it; the public
-   * stage follows. Seeded from a prior selection so a reload/second tab lands on
-   * the same scene. */
+  /** Active broadcast scene (issue #823) — the DM cockpit selects it; every display,
+   * the DM's own included, shows it once the server has it (issue #2345). Seeded from a
+   * prior selection so a reload/second tab lands on the same scene. */
   const [scene, setScene] = useState<SceneId>(() =>
     Number.isFinite(cid) ? readStoredScene(cid) ?? DEFAULT_SCENE : DEFAULT_SCENE,
   );
@@ -532,6 +532,8 @@ export default function PlayerDisplayPage() {
             setScene(event.scene);
             if (Number.isFinite(cid)) writeStoredScene(cid, event.scene);
           }
+          // A summary that is still on its way may carry the scene before; this replaces it.
+          void load();
           return;
         }
         if (
@@ -561,20 +563,35 @@ export default function PlayerDisplayPage() {
     if (Number.isFinite(cid)) setScene(readStoredScene(cid) ?? DEFAULT_SCENE);
   }, [cid]);
 
-  // A cast link has no event stream, so its summary carries the scene the DM picked last (issue
-  // #2315). This runs only when that value CHANGES: a cast window in the DM's own browser already
-  // followed the storage event below, and a summary that was still on its way must not undo that.
-  // For the same reason the value is not stored: that would send it back to the DM's own tab.
+  const { send: selectScene, serverHas, sending: sendingScene, notSent: sceneNotSent } = useSceneSender(
+    cid,
+    useCallback(
+      (arrived: SceneId | null) => {
+        if (arrived) {
+          setScene(arrived);
+          writeStoredScene(cid, arrived);
+        }
+        // What the server has now: a scene can arrive although its answer was lost.
+        void load();
+      },
+      [cid, load],
+    ),
+  );
+
+  // Every summary carries the scene the DM picked last (issue #2315): a cast link has no event
+  // stream, and a signed-in display can miss an event. A display that hears of a scene in a faster
+  // way loads again, so that an older summary still on its way cannot bring the scene before back.
   // A layout effect, so that a reload never paints another scene first.
-  const castScene = isCastMode ? summary?.displayScene ?? null : null;
   useLayoutEffect(() => {
-    if (castScene) setScene(castScene);
-  }, [castScene]);
+    if (!summary?.displayScene) return;
+    setScene(summary.displayScene);
+    serverHas(summary.displayScene);
+  }, [summary, serverHas]);
 
   // Cross-tab producer control: a private DM cockpit tab writes the scene to
-  // localStorage; a separate public display tab (mirrored TV / OBS source on the
-  // same origin) follows via the standard `storage` event. Same-tab selection
-  // just updates React state below — the write does not echo back to its own tab.
+  // localStorage once the server has it; a separate public display tab (mirrored TV / OBS source on the
+  // same origin) follows via the standard `storage` event. The write does not echo
+  // back to its own tab.
   useEffect(() => {
     if (!Number.isFinite(cid) || typeof window === 'undefined') return;
     const key = sceneStorageKey(cid);
@@ -582,28 +599,16 @@ export default function PlayerDisplayPage() {
       if (event.key !== key) return;
       if (isSceneId(event.newValue)) setScene(event.newValue);
       else setScene(DEFAULT_SCENE);
+      void load();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [cid]);
+  }, [cid, load]);
 
   // A fresh scene starts on its anchor page (current actor for Initiative).
   useEffect(() => {
     setSceneTick(0);
   }, [scene]);
-
-  const selectScene = useCallback(
-    (next: SceneId) => {
-      setScene(next);
-      if (Number.isFinite(cid)) {
-        writeStoredScene(cid, next);
-        void api.post(`${API}/campaigns/${cid}/cast-sessions/scene`, { scene: next }).catch(() => {
-          // ignore errors, fallback to local storage
-        });
-      }
-    },
-    [cid],
-  );
 
   // Player-safe scene projection — derived once so the stage render and the
   // auto-rotate decision below agree on what is on screen (issue #823).
@@ -996,11 +1001,11 @@ export default function PlayerDisplayPage() {
   const displayedFullscreenNotice = fullscreenSupported
     ? fullscreenNotice
     : ({ kind: 'info', message: FULLSCREEN_UNSUPPORTED } satisfies FullscreenNotice);
-  const keepControlsVisible = controlsVisible || displayedFullscreenNotice != null;
+  const keepControlsVisible = controlsVisible || displayedFullscreenNotice != null || sceneNotSent != null;
   // Auto-hidden controls must leave the sequential focus / a11y tree until a
   // keyboard or pointer reveal — opacity alone left Exit/Fullscreen tabbable
-  // while invisible (issue #595). Fullscreen notices force visibility so
-  // recovery guidance stays reachable.
+  // while invisible (issue #595). Fullscreen notices and a scene that was not
+  // sent force visibility so recovery guidance stays reachable.
   useLayoutEffect(() => {
     const node = controlsRef.current;
     if (!node) return;
@@ -1088,7 +1093,8 @@ export default function PlayerDisplayPage() {
                 className={`btn btn-ghost cf-scene-btn${scene === id ? ' active' : ''}`}
                 data-testid={`cf-scene-btn-${id}`}
                 aria-pressed={scene === id}
-                onClick={() => selectScene(id)}
+                aria-busy={sendingScene === id}
+                onClick={() => void selectScene(id)}
               >
                 {SCENE_LABEL[id]}
               </button>
@@ -1135,6 +1141,14 @@ export default function PlayerDisplayPage() {
             )}
           </div>
         </div>
+      )}
+      {role === 'dm' && sceneNotSent && (
+        <p className="cf-screen-fullscreen-notice error" role="alert" data-testid="cf-scene-not-sent">
+          {t('screen.sceneNotSent', { scene: SCENE_LABEL[sceneNotSent] })}{' '}
+          <button type="button" className="btn btn-primary" onClick={() => void selectScene(sceneNotSent)}>
+            {t('common.retry')}
+          </button>
+        </p>
       )}
       {displayedFullscreenNotice && (
         <p
@@ -2025,6 +2039,7 @@ const SCREEN_CSS = `
   background: color-mix(in srgb, var(--color-accent) 20%, transparent);
   color: var(--color-accent-2);
 }
+.cf-screen .cf-scene-btn[aria-busy="true"] { opacity: 0.6; }
 .cf-screen .cf-cockpit .btn:focus-visible {
   outline: 3px solid var(--color-accent-2, var(--color-accent));
   outline-offset: 3px;
@@ -2050,6 +2065,7 @@ const SCREEN_CSS = `
   border-color: color-mix(in srgb, var(--color-danger) 58%, transparent);
   color: #fff;
 }
+.cf-screen .cf-screen-fullscreen-notice .btn { display: block; margin-top: 8px; }
 .cf-screen .cf-screen-wakelock-notice {
   margin: 8px 0 0 auto;
   width: fit-content;

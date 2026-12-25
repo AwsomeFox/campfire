@@ -7975,8 +7975,8 @@ export const CampaignSummary = z.object({
 export type CampaignSummary = z.infer<typeof CampaignSummary>;
 
 /**
- * What a cast link gets from `GET /cast/:token/summary`: the viewer's summary, plus the scene the
- * DM picked last (issue #2315). Null when no scene was picked since the server started.
+ * What every player display gets, signed in or with a cast link: the viewer's summary, plus the
+ * scene the DM picked last (issue #2315). Null when no scene was picked since the server started.
  */
 export const CastSummary = CampaignSummary.extend({ displayScene: PlayerDisplayScene.nullable() });
 export type CastSummary = z.infer<typeof CastSummary>;
