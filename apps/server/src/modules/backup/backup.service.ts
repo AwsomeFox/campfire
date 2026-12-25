@@ -9,6 +9,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  InternalServerErrorException,
   Logger,
   ServiceUnavailableException,
   type OnApplicationBootstrap,
@@ -23,7 +24,7 @@ import {
   MAX_KEY_ENVELOPE_BYTES,
   MAX_MANIFEST_BYTES,
 } from './backup-archive-reader';
-import { DB_HOLDER, DbHolder, dbFilePath, resolveDataDir } from '../../db/db.module';
+import { DB_HOLDER, DbHolder, dbFilePath, getRecordedAppVersion, resolveDataDir } from '../../db/db.module';
 import { decryptSecret } from '../../common/crypto';
 import { AiProviderConfigService } from '../ai-provider-config/ai-provider-config.service';
 import { nowIso } from '../../common/time';
@@ -53,6 +54,7 @@ import {
   BACKUP_ORPHAN_LIST_CAP,
   CURRENT_SCHEMA_REVISION,
   DB_ENTRY,
+  assertBackupNotNewer,
   manifestToInspectView,
   parseBackupManifest,
   serializeBackupManifest,
@@ -72,6 +74,7 @@ import {
 } from './backup-key-envelope';
 import {
   applyRestoredState,
+  type RestoreApplyResult,
   type RestoreProgressPhase,
 } from './backup-restore-apply';
 
@@ -1612,6 +1615,7 @@ export class BackupService implements OnApplicationBootstrap {
           if (integrity !== 'ok' || !hasUsers) {
             throw new BadRequestException('Invalid backup archive — database failed validation');
           }
+          assertBackupNotNewer(getRecordedAppVersion(probe));
         } finally {
           probe.close();
         }
@@ -1740,6 +1744,7 @@ export class BackupService implements OnApplicationBootstrap {
           if (integrity !== 'ok' || !hasUsers) {
             throw new BadRequestException('Invalid backup archive — database failed validation');
           }
+          assertBackupNotNewer(getRecordedAppVersion(probe));
         } finally {
           probe.close();
         }
@@ -1821,22 +1826,37 @@ export class BackupService implements OnApplicationBootstrap {
       // cancellation at the last boundary before closing the live database so
       // an abort during staging cannot cross into the atomic replacement.
       assertRestoreNotCancelled(options?.signal);
-      let applyPhases: RestoreProgressPhase[] = [];
-      this.holder.withDatabaseClosed((dataDir) => {
-        options?.onProgress?.('quiescing');
-        progressPhases.push('quiescing');
-        const applied = applyRestoredState({
-          dataDir,
-          stagedDbPath,
-          stagedUploadsDir,
-          restoredKeyBytes,
-          aiKeyfileName: AI_KEYFILE_NAME,
-          envKeyManaged: envSetOnHost,
-          onProgress: options?.onProgress,
+      let applied = undefined as RestoreApplyResult | undefined;
+      try {
+        this.holder.withDatabaseClosed((dataDir) => {
+          options?.onProgress?.('quiescing');
+          progressPhases.push('quiescing');
+          applied = applyRestoredState({
+            dataDir,
+            stagedDbPath,
+            stagedUploadsDir,
+            restoredKeyBytes,
+            aiKeyfileName: AI_KEYFILE_NAME,
+            envKeyManaged: envSetOnHost,
+            onProgress: options?.onProgress,
+          });
+          return applied.undo;
         });
-        applyPhases = applied.phases;
-      });
-      progressPhases.push(...applyPhases);
+      } catch (err) {
+        // #2305: the files were swapped but the restored database could not be opened
+        // or migrated. An open handle means the earlier data is back and being served.
+        if (applied && this.holder.raw.open) {
+          throw new InternalServerErrorException(
+            'The database in this backup could not be opened, so the restore was undone. ' +
+              'The server is running with the data it had before. The server log has the reason.',
+            { cause: err },
+          );
+        }
+        throw err;
+      }
+      // Only now is the restored database really open and migrated.
+      applied?.finish();
+      progressPhases.push(...(applied?.phases ?? []));
 
       // A backup may have been cut while an upload was between its SQLite
       // reservation and final commit. The restored DB is already reopened here;
