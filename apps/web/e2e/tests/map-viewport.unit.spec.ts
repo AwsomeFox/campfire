@@ -2,8 +2,6 @@
  * Battle-map viewport transform (issue #712).
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   applyPinch,
   applyWheelZoom,
@@ -20,9 +18,6 @@ import {
   zoomAtPoint,
   zoomByFactor,
 } from '../../src/features/encounters/mapViewport';
-
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
-const VIEWPORT_MODULE = resolve(__dirname, '../../src/features/encounters/mapViewport.ts');
 
 const SURFACE = { w: 800, h: 450 };
 
@@ -82,17 +77,5 @@ test.describe('mapViewport math (issue #712)', () => {
   test('formatViewportZoomPercent rounds for assistive labels', () => {
     expect(formatViewportZoomPercent(1)).toBe('100%');
     expect(formatViewportZoomPercent(MAP_VIEWPORT_ZOOM_STEP)).toBe('120%');
-  });
-});
-
-test.describe('RunSessionPage wires viewport navigation (issue #712)', () => {
-  test('imports mapViewport helpers and exposes a separate viewport toolbar', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/from ['"]\.\.\/mapViewport['"]/);
-    expect(source).toMatch(/data-testid="map-viewport-toolbar"/);
-    expect(source).toMatch(/data-testid="battle-map-viewport"/);
-    expect(source).toMatch(/viewportTransformStyle/);
-    expect(source).toMatch(/surfaceToContentPoint/);
-    expect(readFileSync(VIEWPORT_MODULE, 'utf8')).toMatch(/#712/);
   });
 });

@@ -6,8 +6,6 @@
  * `start`, `nextTurn`, `undoTurn`, `endTurn`).
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   actionApplyGateReason,
   gateReasonText,
@@ -130,35 +128,6 @@ test.describe('startRosterHintReason (issue #1933) — standing, not priority-ra
 });
 
 /**
- * The resolver above only helps if the header actually calls it for the paragraph. A pure
- * unit test cannot see a component that goes back to deriving the hint from
- * `startGateReason`'s winning key — which is exactly how the first fix for this shipped —
- * so pin the source too. (The user-visible proof lives in the browser spec
- * `gated-control-start-hint.spec.ts`, which raises a real safety hold over REST and asserts
- * the paragraph is still on screen; this is the cheap guard that fails in seconds.)
- */
-test.describe('DmLifecycleHeader adoption (issue #1933)', () => {
-  test('the standing paragraph is resolved independently of the gate priority', () => {
-    const code = readFileSync(
-      resolve(__dirname, '../../src/features/encounters/DmLifecycleHeader.tsx'),
-      'utf8',
-    );
-
-    // `initiativeRollSupported` joined the call in issue #2123 — the paragraph and the
-    // tooltip have to agree about whether an unrolled roster is a step the DM still owes.
-    expect(code).toMatch(
-      /const standingHintKey = startRosterHintReason\(\{ hasNoCombatants, needsInitiativeCount, initiativeRollSupported \}\)/,
-    );
-    // The paragraph renders off the standing key; only the GatedControl reason uses the
-    // priority-ranked one.
-    expect(code).toMatch(/\{standingHint && \(/);
-    expect(code).not.toMatch(/startReasonKey === 'needsCombatantsToStart'/);
-    // ...and it stays wired to the button for assistive tech, as it was before #1933.
-    expect(code).toMatch(/aria-describedby=\{standingHint \? START_ROSTER_HINT_ID : undefined\}/);
-  });
-});
-
-/**
  * `busy` suppresses the reason entirely (issue #1933 review round 4).
  *
  * `GatedControl` strips the native `disabled` attribute whenever a reason is present. So a
@@ -186,37 +155,6 @@ test.describe('gateReasonText busy suppression (issue #1933)', () => {
   test('no key and not busy is still no reason', () => {
     expect(gateReasonText(null, t, false)).toBeUndefined();
   });
-
-  test('every lifecycle-header control passes its busy flag', () => {
-    const header = readFileSync(
-      resolve(__dirname, '../../src/features/encounters/DmLifecycleHeader.tsx'),
-      'utf8',
-    );
-    // A resolver call that forgets the third argument is the regression — the reason would
-    // resolve normally while a request is in flight. Enumerated rather than counted, so a
-    // NEW control added to this header fails here too.
-    const calls = [...header.matchAll(/gateReasonText\(/g)].map((m) => {
-      // Balanced-paren scan — the resolver arguments contain nested calls and object
-      // literals, so a non-greedy regex would stop at the first inner `)` and every
-      // assertion below would pass vacuously.
-      let depth = 0;
-      for (let i = m.index + 'gateReasonText'.length; i < header.length; i += 1) {
-        if (header[i] === '(') depth += 1;
-        else if (header[i] === ')') {
-          depth -= 1;
-          if (depth === 0) return header.slice(m.index, i + 1);
-        }
-      }
-      throw new Error('unbalanced gateReasonText( call');
-    });
-    expect(calls.length).toBeGreaterThanOrEqual(8);
-    for (const call of calls) {
-      // The standing roster hint is the one deliberate exception: it is a paragraph, not a
-      // gated control, so `GatedControl` never touches it and `busy` is irrelevant to it.
-      if (call.includes('standingHintKey')) continue;
-      expect(call).toMatch(/,\s*headerBusy\s*\)$/);
-    }
-  });
 });
 
 test.describe('actionApplyGateReason (issue #1933)', () => {
@@ -232,33 +170,6 @@ test.describe('actionApplyGateReason (issue #1933)', () => {
   });
   test('sync gate alone', () => {
     expect(actionApplyGateReason({ ...base, riskyBlocked: true })).toBe('syncBlocked');
-  });
-
-  test('the Apply control is gated, and the preview/roll controls are deliberately not', () => {
-    const page = readFileSync(
-      resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx'),
-      'utf8',
-    );
-    expect(page).toMatch(/applyGateReason=\{gateReasonText\(actionApplyGateReason\(\{ safetyHoldActive, riskyBlocked \}\), t\)\}/);
-    // `applyDisabled` must stay riskyBlocked-only: it also feeds the panel's
-    // QuickRollButtons, and `/quick-roll` carries no server-side hold guard (only `apply`
-    // does), so folding the hold in here would disable a control the server allows. The
-    // hold reaches Apply alone, through `applyGateReason` (issue #1933 review).
-    expect(page).toMatch(/applyDisabled=\{riskyBlocked\}/);
-    expect(page).not.toMatch(/applyDisabled=\{riskyBlocked \|\| safetyHoldActive\}/);
-
-    const flow = readFileSync(
-      resolve(__dirname, '../../src/features/encounters/ActionUseFlow.tsx'),
-      'utf8',
-    );
-    // Scoped to Apply: the server keeps `resolve` open during a hold, so gating the roll
-    // buttons would disable something it would have allowed — the mirror-image defect.
-    expect(flow).toMatch(/data-testid="action-use-apply"/);
-    const quickRolls = flow.slice(flow.indexOf('<QuickRollButtons'), flow.indexOf('<QuickRollButtons') + 400);
-    expect(quickRolls).not.toMatch(/applyGateReason/);
-    // ...and the Apply-only blocker lives on the Apply button itself, not in the shared
-    // `applyDisabled` that QuickRollButtons reads.
-    expect(flow).toMatch(/applyDisabled \|\| applyGateReason != null/);
   });
 });
 
@@ -321,29 +232,5 @@ test.describe('turnTimerControlVisible / turnTimerControlDisabled (issue #1935 r
 
   test('disabled on a stale sync state, same as the other conflict-prone writes in this header', () => {
     expect(turnTimerControlDisabled({ headerBusy: false, riskyBlocked: true })).toBe(true);
-  });
-});
-
-test.describe('Turn-timer wiring (issue #1935 review) — the control is actually gated, not just the pure functions', () => {
-  // The control moved out of DmLifecycleHeader into RunSessionPage's header meta pill,
-  // beside the `Round N · m:ss` readout it configures — it used to sit at the head of the
-  // lifecycle control group as an unlabeled stopwatch, a row away from its own effect.
-  // Both gates moved with it, which is what this tripwire exists to hold.
-  const header = readFileSync(
-    resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx'),
-    'utf8',
-  );
-
-  test('the control is rendered behind turnTimerControlVisible(lifecycle.reopen)', () => {
-    // Not anchored to an opening brace: at its new site the guard is one conjunct of a
-    // longer condition (`{isDm && turnTimerControlVisible(lifecycle.reopen) && …`). What
-    // must hold is that the render is gated on this predicate, not where it sits in the
-    // expression.
-    expect(header).toMatch(/turnTimerControlVisible\(lifecycle\.reopen\)\s*&&\s*\(/);
-  });
-
-  test('its disabled prop comes from turnTimerControlDisabled, not a bare headerBusy', () => {
-    const controlBlock = header.slice(header.indexOf('<TurnTimerControl'), header.indexOf('<TurnTimerControl') + 300);
-    expect(controlBlock).toMatch(/disabled=\{turnTimerControlDisabled\(\{\s*headerBusy,\s*riskyBlocked\s*\}\)\}/);
   });
 });

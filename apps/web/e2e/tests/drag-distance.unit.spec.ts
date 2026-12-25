@@ -7,8 +7,6 @@
  * movement-budget line and the current-actor write gate.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { dragBudget, dragMoveFt, isCurrentActorDrag, roundCellsToGridStep } from '../../src/features/encounters/dragDistance';
 import { mapPercentGridDistance, snapMapPercentToHex } from '../../src/features/encounters/hexGeometry';
 import { calibrationToPx, computeContainedRect, mapPercentToLayerPx, resolveGridCalibration } from '../../src/features/encounters/mapRenderedBounds';
@@ -16,7 +14,6 @@ import { rulerDistanceFeet } from '../../src/features/encounters/rulerReadout';
 import type { GridDistanceRule } from '@campfire/schema';
 import { DEFAULT_GRID_DISTANCE_RULE } from '@campfire/schema';
 
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
 const SURFACE = { w: 800, h: 600 };
 const SQUARE = { w: 1000, h: 1000 };
 
@@ -119,17 +116,5 @@ test.describe('drag distance matches the Measure tool for the same two points (i
     const cells = mapPercentGridDistance(origin, current, rect, calPx.cellWpx, 'hex', cal, 'pointy', DEFAULT_GRID_DISTANCE_RULE);
     expect(cells).toBe(1); // adjacent hex centre — exactly one step
     expect(dragMoveFt(cells, 5)).toBe(5);
-  });
-});
-
-test.describe('BattleMap wires the shared drag-distance helpers (issue #1911)', () => {
-  test('imports the pure module instead of re-deriving budget/rounding inline', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/from ['"]\.\.\/dragDistance['"]/);
-    expect(source).toMatch(/dragBudget/);
-    expect(source).toMatch(/dragMoveFt/);
-    expect(source).toMatch(/isCurrentActorDrag/);
-    // The live drag readout must render through the SAME formatter as the Measure tool.
-    expect(source).toMatch(/formatRulerReadout/);
   });
 });

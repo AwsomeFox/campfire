@@ -1,6 +1,7 @@
 /**
- * The bar that puts a damage roll on its targets: who an area reaches (#626), and that the
- * keyboard gets to it (#476). Replaced checks of the source text (#2327).
+ * The bar that puts a damage roll on its targets: who an area reaches (#626), that the keyboard
+ * gets to it (#476), and that damage rules (type, half on a save, critical) exist only where the
+ * rule system has them. Replaced checks of the source text (#2327).
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { AoeTemplate, Combatant } from '@campfire/schema';
 import '../../src/i18n';
 import { ApplyDamageBar, type ApplyDamageBarProps } from '../../src/features/encounters/map/BattleMap';
 import { installBrowserStubs } from './support/browserStubs';
+import { combatant } from './support/fight';
 
 const target = (id: number, name: string, tokenX: number) =>
   Combatant.parse({
@@ -48,6 +50,19 @@ function bar(props: Partial<ApplyDamageBarProps> = {}) {
 beforeAll(installBrowserStubs);
 afterEach(cleanup);
 
+function renderBar(overrides: Partial<ApplyDamageBarProps> = {}) {
+  const onApply = vi.fn();
+  render(
+    <ApplyDamageBar
+      amount={9} label="Longsword" diceTotal={6} ruleSystem="dnd5e" targets={[combatant()]}
+      onApply={onApply} onApplyToAll={vi.fn()} onDismiss={vi.fn()} {...overrides}
+    />,
+  );
+  return { onApply, apply: () => fireEvent.click(screen.getByRole('button', { name: /Goblin/ })) };
+}
+
+const critical = () => screen.getByRole('button', { name: /^Critical/ }) as HTMLButtonElement;
+
 describe('ApplyDamageBar', () => {
   test('an area gives its damage to those inside it, halved for who made the save', () => {
     const { onApplyToAll } = bar();
@@ -86,5 +101,34 @@ describe('ApplyDamageBar', () => {
     } finally {
       HTMLElement.prototype.focus = focus;
     }
+  });
+
+  test('sends the chosen damage rules with the damage', () => {
+    const { onApply, apply } = renderBar();
+    fireEvent.change(screen.getByLabelText('Save outcome'), { target: { value: 'half' } });
+    fireEvent.click(critical());
+    apply();
+    expect(onApply).toHaveBeenCalledWith(101, -9, expect.objectContaining({ saveOutcome: 'half', isCrit: true, damageDice: 6 }));
+  });
+
+  test('has no critical without a breakdown of the dice', () => {
+    renderBar({ diceTotal: undefined });
+    expect(critical().disabled).toBe(true);
+  });
+
+  test('healing carries no damage rules', () => {
+    const { onApply, apply } = renderBar();
+    fireEvent.click(critical());
+    fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
+    expect(screen.queryByLabelText('Damage modifiers')).toBeNull();
+    apply();
+    expect(onApply).toHaveBeenCalledWith(101, 9, {});
+  });
+
+  test('a system without these rules shows none and sends none', () => {
+    const { onApply, apply } = renderBar({ ruleSystem: 'open-legend' });
+    expect(screen.queryByLabelText('Damage modifiers')).toBeNull();
+    apply();
+    expect(onApply).toHaveBeenCalledWith(101, -9, {});
   });
 });
