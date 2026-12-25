@@ -521,6 +521,21 @@ export default function PlayerDisplayPage() {
     setMapPings((prev) => prev.filter((p) => p.key !== key));
   }, []);
 
+  const { send: selectScene, serverHas, sending: sendingScene, notSent: sceneNotSent } = useSceneSender(
+    cid,
+    useCallback(
+      (arrived: SceneId | null) => {
+        if (arrived) {
+          setScene(arrived);
+          writeStoredScene(cid, arrived);
+        }
+        // What the server has now: a scene can arrive although its answer was lost.
+        void load();
+      },
+      [cid, load],
+    ),
+  );
+
   // Snappy combat updates: refetch the moment the DM starts/advances/ends an encounter.
   // Poll + SSE share the same sequencer, so overlapping bursts cannot reorder commits.
   // Ping events render locally without a full refetch (issue #484).
@@ -530,6 +545,7 @@ export default function PlayerDisplayPage() {
         if (event.type === 'player-display-scene') {
           if (isSceneId(event.scene)) {
             setScene(event.scene);
+            serverHas(event.scene);
             if (Number.isFinite(cid)) writeStoredScene(cid, event.scene);
           }
           // A summary that is still on its way may carry the scene before; this replaces it.
@@ -550,7 +566,7 @@ export default function PlayerDisplayPage() {
         if (event.type === 'encounter.turn_changed') return;
         void load();
       },
-      [load, addMapPing],
+      [cid, load, addMapPing, serverHas],
     ),
     onReconnect: useCallback(() => void load(), [load]),
     onStatusChange: useCallback((status: CampaignEventsStatus) => setEventStatus(status), []),
@@ -562,21 +578,6 @@ export default function PlayerDisplayPage() {
   useEffect(() => {
     if (Number.isFinite(cid)) setScene(readStoredScene(cid) ?? DEFAULT_SCENE);
   }, [cid]);
-
-  const { send: selectScene, serverHas, sending: sendingScene, notSent: sceneNotSent } = useSceneSender(
-    cid,
-    useCallback(
-      (arrived: SceneId | null) => {
-        if (arrived) {
-          setScene(arrived);
-          writeStoredScene(cid, arrived);
-        }
-        // What the server has now: a scene can arrive although its answer was lost.
-        void load();
-      },
-      [cid, load],
-    ),
-  );
 
   // Every summary carries the scene the DM picked last (issue #2315): a cast link has no event
   // stream, and a signed-in display can miss an event. A display that hears of a scene in a faster

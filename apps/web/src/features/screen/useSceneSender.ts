@@ -18,7 +18,7 @@ type SceneSend = { campaignId: number; scene: SceneId; failed: boolean };
 export function useSceneSender(campaignId: number, onAnswer: (arrived: SceneId | null) => void) {
   const [state, setState] = useState<SceneSend | null>(null);
   // A queue for each campaign. After leaving, it still sends the last press but changes no page.
-  const queue = useMemo(() => ({ campaignId, next: null as SceneId | null, busy: false, left: false }), [campaignId]);
+  const queue = useMemo(() => ({ campaignId, next: null as SceneId | null, sending: null as SceneId | null, left: false }), [campaignId]);
   useLayoutEffect(() => {
     queue.left = false;
     return () => {
@@ -31,11 +31,12 @@ export function useSceneSender(campaignId: number, onAnswer: (arrived: SceneId |
   const send = useCallback(
     async (scene: SceneId) => {
       setState({ campaignId: queue.campaignId, scene, failed: false });
-      queue.next = scene;
-      if (queue.busy) return;
-      queue.busy = true;
+      // Pressing again for the scene that is on its way must not start the wait over.
+      queue.next = scene === queue.sending ? null : scene;
+      if (queue.sending) return;
       while (queue.next) {
         const sent: SceneId = queue.next;
+        queue.sending = sent;
         queue.next = null;
         let failed = false;
         try {
@@ -49,7 +50,7 @@ export function useSceneSender(campaignId: number, onAnswer: (arrived: SceneId |
         if (!queue.next) setState(failed ? { campaignId: queue.campaignId, scene: sent, failed } : null);
         onAnswerRef.current(failed ? null : sent);
       }
-      queue.busy = false;
+      queue.sending = null;
     },
     [queue],
   );

@@ -129,6 +129,23 @@ describe('a scene the DM picks', () => {
     expect(waiting).toEqual([]);
   });
 
+  test('that is pressed again and again while the server is silent is still reported after the first wait', async () => {
+    await open();
+    press('blackout');
+    press('blackout');
+    await answer((request) => request.reject());
+    expect(notice()).not.toBeNull();
+    expect(sent()).toEqual(['blackout']);
+
+    // Going back to the scene that is on its way also drops the one picked in between.
+    press('party');
+    press('quests');
+    press('party');
+    await answer((request) => request.resolve());
+    expect(sent()).toEqual(['blackout', 'party']);
+    expect(shown()).toBe('party');
+  });
+
   test('is shown when it reached the server and only the answer was lost', async () => {
     await open();
     press('blackout');
@@ -166,5 +183,10 @@ describe('a scene the DM picks', () => {
     await act(async () => late(before));
     expect([shown(), marked()]).toEqual(['quests', ['Quests']]);
     expect(notice()).not.toBeNull();
+
+    // The scene of the notice did arrive after all: the notice must not contradict the mark.
+    mocks.get.mockImplementation(() => new Promise(() => {}));
+    await act(async () => handlers.onEvent!({ type: 'player-display-scene', campaignId: 7, scene: 'blackout' } as never));
+    expect([marked(), notice()]).toEqual([['Blackout'], null]);
   });
 });
