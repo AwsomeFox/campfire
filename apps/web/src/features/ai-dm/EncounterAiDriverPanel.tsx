@@ -112,6 +112,12 @@ export function EncounterAiDriverPanel({
   // that pre-existed when the DM opened the dock doesn't pop a stale undo; only actions armed
   // after mount pop. Sticky once set.
   const undoLeverSeededRef = useRef(false);
+  // The campaign on screen, so that an undo that answers after a switch changes and says nothing.
+  const undoCampaignRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    undoCampaignRef.current = campaignId;
+    return () => { undoCampaignRef.current = null; };
+  }, [campaignId]);
   // #573 — the explicit device grant for this viewer. Default false (the server is
   // authoritative and refetched on every load), re-read when identity settles or changes.
   const [rememberTranscript, setRememberTranscript] = useState(false);
@@ -389,18 +395,18 @@ export function EncounterAiDriverPanel({
     }
   }
 
+  /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function onUndoAiAction() {
     setUndoBusy(true);
     setUndoError(null);
     const owner = composerOwnerRef.current;
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
-      if (composerOwnerRef.current === owner) {
-        // Dismiss the transient snackbar on success; the server cleared the lever, and the
-        // session refetch drops `lastUndoableCommit` so the persistent header button follows.
-        setUndoSnackbar(null);
-        invalidateAiDm(queryClient, campaignId);
-      }
+      // Dismiss the transient snackbar on success; the server cleared the lever, and the
+      // session refetch drops `lastUndoableCommit` so the persistent header button follows.
+      invalidateAiDm(queryClient, campaignId);
+      if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
+      setUndoSnackbar(null);
     } catch (err) {
       const outcome = resolveUndoPostError(
         err instanceof ApiError ? err.status : undefined,
@@ -408,9 +414,10 @@ export function EncounterAiDriverPanel({
       );
       // A 404 (already reversed / superseded) dismisses the snackbar — the server is the
       // authority, so the session is refetched too. Any other failure leaves it up.
-      if (composerOwnerRef.current === owner && outcome.dismissSnackbar) setUndoSnackbar(null);
-      if (composerOwnerRef.current === owner && outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
+      if (undoCampaignRef.current === campaignId && outcome.dismissSnackbar) setUndoSnackbar(null);
+      if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
       if (composerOwnerRef.current === owner && outcome.errorMessage) setUndoError(outcome.errorMessage);
+      throw err;
     } finally {
       if (composerOwnerRef.current === owner) setUndoBusy(false);
     }
@@ -599,7 +606,7 @@ export function EncounterAiDriverPanel({
               <Btn
                 density="xs"
                 ghost
-                onClick={() => void onUndoAiAction()}
+                onClick={() => void onUndoAiAction().catch(() => { /* shown as undoError */ })}
                 disabled={undoBusy}
                 title={t('table.undoAiAction')}
               >
@@ -806,6 +813,7 @@ export function EncounterAiDriverPanel({
           gate so a DM can undo immediately even with the dock collapsed. */}
       {isDm && undoSnackbar && (
         <UndoSnackbar
+          key={undoSnackbar.chainId}
           message={t('table.undoAiSnackbar', { action: undoSnackbar.actionName || t('table.undoAiAction') })}
           onUndo={onUndoAiAction}
           onExpire={() => setUndoSnackbar(null)}

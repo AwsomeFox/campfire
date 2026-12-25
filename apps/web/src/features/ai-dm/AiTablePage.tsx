@@ -217,6 +217,12 @@ export default function AiTablePage() {
   // pre-existed when the DM (re)opened the table (prior visit, or react-query cache rehydration)
   // doesn't pop a stale undo; only actions armed after mount pop. Sticky once set.
   const undoLeverSeededRef = useRef(false);
+  // The campaign on screen, so that an undo that answers after a switch changes and says nothing.
+  const undoCampaignRef = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    undoCampaignRef.current = campaignId;
+    return () => { undoCampaignRef.current = undefined; };
+  }, [campaignId]);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [takeoverError, setTakeoverError] = useState<string | null>(null);
@@ -948,15 +954,17 @@ export default function AiTablePage() {
     // would be absorbed as already-seen (no snackbar) — #1501 review.
   }, [campaignId, session?.lastUndoableCommit, sessionQuery.isFetched]);
 
+  /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function undoAiAction(): Promise<void> {
     if (campaignId === undefined) return;
     setUndoBusy(true);
     setUndoError(null);
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
+      invalidateAiDm(queryClient, campaignId);
+      if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
       setUndoSnackbar(null);
       setToolsOpen(false);
-      invalidateAiDm(queryClient, campaignId);
     } catch (err) {
       // A 404 means the server has nothing left to undo (already reversed or superseded) — it is
       // the authority, so the cached session MUST be refetched or the header control keeps offering
@@ -967,11 +975,13 @@ export default function AiTablePage() {
         err instanceof ApiError ? err.status : undefined,
         translateApiError(err, t) || t('table.undoAiFailed'),
       );
-      if (outcome.dismissSnackbar) setUndoSnackbar(null);
+      const onScreen = undoCampaignRef.current === campaignId;
+      if (onScreen && outcome.dismissSnackbar) setUndoSnackbar(null);
       if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
-      if (outcome.errorMessage) setUndoError(outcome.errorMessage);
+      if (onScreen && outcome.errorMessage) setUndoError(outcome.errorMessage);
+      throw err;
     } finally {
-      setUndoBusy(false);
+      if (undoCampaignRef.current === campaignId) setUndoBusy(false);
     }
   }
 
@@ -1476,7 +1486,7 @@ export default function AiTablePage() {
                     </Btn>
                   )}
                   {isDm && session?.lastUndoableCommit && (
-                    <Btn ghost onClick={() => void undoAiAction()} disabled={undoBusy}>
+                    <Btn ghost onClick={() => void undoAiAction().catch(() => { /* shown as undoError */ })} disabled={undoBusy}>
                       {t('table.undoAiAction')}
                     </Btn>
                   )}
@@ -1563,6 +1573,7 @@ export default function AiTablePage() {
           reversible action. The button behind More covers the case where this dismisses. */}
       {isDm && undoSnackbar && (
         <UndoSnackbar
+          key={undoSnackbar.chainId}
           message={t('table.undoAiSnackbar', { action: undoSnackbar.actionName || t('table.undoAiAction') })}
           onUndo={undoAiAction}
           onExpire={() => setUndoSnackbar(null)}
