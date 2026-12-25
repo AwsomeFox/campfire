@@ -226,14 +226,14 @@ export default function InventoryPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
+    <div className="max-w-5xl cf-page space-y-4 pb-20 md:pb-10">
       <PageHeader
         title={t('inventory.title')}
         primaryAction={

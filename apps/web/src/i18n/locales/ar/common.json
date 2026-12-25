@@ -7,6 +7,8 @@
     "close": "Close",
     "loading": "جارٍ التحميل…",
     "saving": "جارٍ الحفظ…",
+    "deleting": "جارٍ الحذف…",
+    "select": "اختيار",
     "retry": "إعادة المحاولة",
     "undated": "Undated",
     "moreActions": "More actions",

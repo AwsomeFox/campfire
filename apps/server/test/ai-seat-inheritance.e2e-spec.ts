@@ -44,6 +44,7 @@ describe('ai-dm server-wide seat defaults (#1070, e2e)', () => {
 
     expect(seat.body.instructions).toContain('House rule');
     expect(seat.body.tokenBudget).toBe(250_000);
+    expect(seat.body.budgetRemaining).toBe(250_000); // Nothing is used yet (#2325).
     expect(seat.body.actionQueueDepth).toBe(4);
 
     // The DM can see the inherited budget BEFORE the seat is enabled — enabling is the act
@@ -67,6 +68,35 @@ describe('ai-dm server-wide seat defaults (#1070, e2e)', () => {
     expect(seat.body.proactiveSettings.enabled).toBe(false);
     expect(seat.body.inheritedFields).not.toContain('enabled');
     expect(seat.body.inheritedFields).not.toContain('proactiveSettings');
+  });
+
+  it('a default of Driver leaves the AI off, and any limit can be saved before a provider works (#2325)', async () => {
+    await setDefaults({ mode: 'driver', instructions: '', tokenBudget: 50_000, actionQueueDepth: 8 });
+    const campaignId = await h.createCampaign('Default Driver');
+    const put = (body: Record<string, unknown>) =>
+      request(h.server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send(body);
+
+    // The seat and the readiness list are what every screen and MCP read; both say off.
+    const seat = await h.getSeat(campaignId);
+    expect(seat.body).toMatchObject({ mode: 'off', enabled: false, tokenBudget: 50_000 });
+    expect(seat.body.inheritedFields).toEqual(['tokenBudget']);
+    const readiness = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/readiness`).set(dm);
+    expect(readiness.body.mode).toBe('off');
+
+    for (const tokenBudget of [60_000, 70_000, 0, 80_000]) {
+      const saved = await put({ tokenBudget });
+      expect([tokenBudget, saved.status]).toEqual([tokenBudget, 200]);
+      expect(saved.body).toMatchObject({ mode: 'off', enabled: false, tokenBudget });
+    }
+
+    // Switching Driver on still needs a provider, whichever way it is asked for.
+    expect((await put({ mode: 'driver' })).status).toBe(409);
+    expect((await put({ enabled: true })).status).toBe(409);
+    expect((await h.getSeat(campaignId)).body).toMatchObject({ mode: 'off', enabled: false });
+
+    await h.configureProvider(campaignId);
+    expect((await put({ mode: 'driver' })).body).toMatchObject({ mode: 'driver', enabled: true, tokenBudget: 80_000 });
+    expect((await put({ tokenBudget: 0 })).status).toBe(409);
   });
 
   it('inheritance is LIVE — changing the default moves an un-configured campaign', async () => {

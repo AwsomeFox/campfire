@@ -93,6 +93,8 @@ export const AiDmPendingToolConfirmation = AiDmToolConfirmation.extend({
    * was queued against (#1781 / #1495).
    */
   aftermathGrantWindow: z.object({ encounterId: z.number().int(), endedAt: z.string() }).optional(),
+  /** Internal: the lines in the story that say this change waits (#2309). */
+  transcriptEventIds: z.array(z.string()).optional(),
   /** Internal: queued while a DM had asked to approve every change (#2303). */
   everyChangeWaited: z.boolean().optional(),
   /**

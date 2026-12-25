@@ -19,7 +19,7 @@ import {
   AuditEntryRow,
   auditEntryToCsvRow,
 } from './campaignAuditDisplay';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 type AuditFilters = {
   action: string;
@@ -261,7 +261,7 @@ export default function CampaignAuditPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
@@ -269,7 +269,7 @@ export default function CampaignAuditPage() {
 
   if (!isDm) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <Card className="text-center space-y-1">
           <p className="flex justify-center text-[var(--color-neutral-400)]">
             <GameIcon slug="padlock" size={28} reserveSpace />
@@ -281,15 +281,12 @@ export default function CampaignAuditPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
-      <div className="flex flex-wrap items-center gap-3 justify-between">
-        <h1 className="flex items-center gap-2 text-xl font-extrabold text-white m-0">
-          <GameIcon slug="scroll-unfurled" size={UI_ICON_SIZE.md} /> Audit log
-        </h1>
-        <Link to={`/c/${cid}/members`} className="text-[11px] text-secondary hover:text-white">
+    <div className="max-w-4xl cf-page space-y-4 pb-20 md:pb-10">
+      <PageHeader title={t('nav.auditLog')}>
+        <Link to={`/c/${cid}/members`} className="ml-auto text-[11px] text-secondary hover:text-white">
           ← Members
         </Link>
-      </div>
+      </PageHeader>
 
       <Card className="space-y-1 border-amber-500/30 bg-amber-500/5">
         <p className="text-xs font-semibold text-amber-200 m-0">Audit retention disclosure</p>

@@ -25,7 +25,7 @@
         "serverCap": "Server-wide token cap",
         "provider": "Provider and credential",
         "model": "Executable model",
-        "mode": "Operating mode",
+        "mode": "Who runs the game",
         "budget": "Budget available",
         "writeMode": "Write mode",
         "rulesContent": "Rules and table content",
@@ -37,36 +37,37 @@
         "fallback": "Fix this",
         "serverFlag": "Open AI console",
         "serverCap": "Open AI console",
-        "provider": "Configure provider",
-        "model": "Choose an allowed model",
+        "provider": "Set up a provider",
+        "model": "Choose another model",
         "mode": "Choose a mode",
         "budget": "Set a budget",
         "writeMode": "Use a direct-write session",
         "rulesContent": "Open session zero",
-        "supportConsent": "Review support consent",
+        "supportConsent": "Open support notes",
         "secretPolicy": "Review provider privacy",
-        "driverTools": "Choose a tool-calling provider"
+        "driverTools": "Choose another provider"
       },
       "checkDetails": {
         "serverFlag": {
           "on": "The server-wide AI switch is on.",
-          "offAdmin": "Turn on the server-wide AI switch before promoting AI actions.",
-          "offMember": "A server admin must enable experimental AI before this campaign can run AI actions."
+          "offAdmin": "AI is switched off on this server. Turn it on in the AI console.",
+          "offMember": "AI is switched off on this server. A server admin has to turn it on."
         },
         "serverCap": {
           "none": "No server-wide AI token cap is set.",
           "within": "{{total}} / {{cap}} server-wide tokens used.",
-          "reached": "The server-wide AI token cap is reached ({{total}}/{{cap}}). A server admin must raise it or reset usage."
+          "reached": "The AI limit of the whole server is used up ({{total}} of {{cap}} tokens). A server admin must raise it or reset usage."
         },
         "provider": {
           "ready": "Using {{providerType}} / {{model}} from {{source}} with {{credentialSource}} credentials.",
-          "noCredential": "A provider is configured, but no usable credential is available.",
-          "unconfigured": "No server-side provider is configured, so Campfire uses its built-in no-op scaffold and Driver cannot run. Configure a campaign provider or ask a server admin to set a server default."
+          "noCredential": "An AI provider is chosen, but it has no key that can be used.",
+          "unconfigured": "No AI provider is set up, so the AI can't answer.",
+          "noServerCredential": "The server's AI provider has no key that can be used."
         },
         "model": {
           "allowed": "Execution model {{model}} passes the server allowlist.",
           "selected": "Model {{model}} is selected.",
-          "choose": "Choose the model that will execute AI requests.",
+          "choose": "Choose the model the AI should use.",
           "rejected": "{{reason}}"
         },
         "mode": {
@@ -85,18 +86,18 @@
         },
         "rulesContent": {
           "present": "Session-zero safety, house-rule, or tone guidance is available to the AI.",
-          "missing": "Add session-zero lines, veils, safety tools, house rules, or tone guidance so AI output has table boundaries."
+          "missing": "The AI has no limits, safety tools or house rules from your table yet."
         },
         "supportConsent": {
           "none": "No participant support notes are on file.",
-          "counts": "{{consented}} of {{total}} support notes allow AI use; {{tableConsented}} can influence public narration."
+          "counts": "The AI may use {{consented}} of {{total}} support notes; {{tableConsented}} may shape what the whole table reads."
         },
         "secretPolicy": {
           "body": "Provider keys stay write-only/redacted, participant support text is opt-in for AI, and Driver uses player-scoped reads unless a DM-approved secret is explicitly needed."
         },
         "driverTools": {
           "ok": "{{providerType}} supports tool calls for live Driver play.",
-          "missing": "Driver requires a provider with tool-calling support."
+          "missing": "To run the game, the AI needs a provider that can use tools."
         }
       },
       "steps": {
@@ -132,7 +133,13 @@
         }
       },
       "costTokens": "Plan for up to {{tokens}} tokens (about {{prompt}} prompt + {{completion}} completion).",
-      "costTokensTotal": "Plan for up to {{tokens}} tokens per turn."
+      "costTokensTotal": "Plan for up to {{tokens}} tokens per turn.",
+      "providerRepair": {
+        "changeOwn": "Change this campaign's provider",
+        "askAdmin": "Only a server admin can repair this. You can send this request:",
+        "request": "Please set up a working AI provider, with its key and model (Server admin → AI console), so I can use the AI in my campaign.",
+        "useOwn": "Or use a provider of your own for this campaign"
+      }
     },
     "runCost": {
       "label": "Estimated next AI turn:",
@@ -153,7 +160,7 @@
     },
     "transparency": {
       "title": "What the AI sees and does",
-      "body": "The AI DM is given this campaign's summary and its session-zero charter — never any other campaign's data. If you configure an external AI provider, that context is sent to the endpoint you chose; see the AI privacy notice in provider settings for the full list and retention terms. The two modes have different authority. Co-DM asks: it only drafts proposals, and a human DM must approve every one before anything changes — the AI never writes to canon directly. Driver acts: the AI holds the DM seat and runs the session itself — narrating, rolling dice, applying HP and conditions, and resolving live play within the budget you set. Canon edits (new NPCs, quests, locations) still become proposals for DM review. In Driver mode the DM and the table can pause the AI or take the seat back at any time from the running encounter."
+      "body": "The AI DM gets this campaign's summary and its session-zero charter — never another campaign's data. With an external AI provider, that is sent to the provider; the AI privacy notice in the AI settings lists it. Co-DM only drafts proposals, and a human DM must approve each one. Driver acts as the DM itself — narrating, rolling dice, applying HP and conditions, within the budget — but canon edits (new NPCs, quests, locations) still become proposals. The DM and the table can pause the AI or take the seat back at any time from the running encounter."
     },
     "paths": {
       "title": "Choose the right AI path",
@@ -220,7 +227,7 @@
         "modelNotPriced": "No price is on file for this provider and model. A server admin can add one in the AI console.",
         "customEndpointNotPriced": "This campaign uses a custom endpoint, and a model name behind a proxy or self-hosted server does not imply the vendor’s price. A server admin can add a price for this endpoint in the AI console.",
         "noProvider": "No provider and model are configured yet, so there is nothing to price.",
-        "providerUnresolved": "This campaign’s AI provider is configured but could not be resolved, so there is nothing to price. See the Executable model check above for the reason — a stored key that can no longer be decrypted after the server’s AI_CONFIG_KEY changed is the usual cause.",
+        "providerUnresolved": "This campaign’s AI provider is set up but could not be used, so there is nothing to price. The usual cause is a stored key that can no longer be decrypted after the server’s AI_CONFIG_KEY changed.",
         "generic": "No price is on file for this configuration."
       },
       "scopePerTurn": "per AI turn, estimated",

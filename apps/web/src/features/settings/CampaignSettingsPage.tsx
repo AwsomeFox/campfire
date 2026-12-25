@@ -70,7 +70,7 @@ import {
   RouteBoundLoadSequencer,
 } from '../../lib/routeBoundRecord';
 import { useUnsavedWork } from '../../lib/useUnsavedWork';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { useSaveFeedback } from '../../components/SaveFeedback';
 
 export default function CampaignSettingsPage() {
@@ -217,7 +217,7 @@ export default function CampaignSettingsPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -225,8 +225,8 @@ export default function CampaignSettingsPage() {
 
   if (!isDm) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5 space-y-3">
-        <PageTitle>{t('settings.title')}</PageTitle>
+      <div className="max-w-4xl cf-page space-y-3">
+        <PageHeader title={t('settings.title')} />
         <Card className="text-center space-y-1">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
           <p style={{ fontSize: 13, color: 'var(--color-neutral-300)', fontWeight: 600 }}>DM only</p>
@@ -242,8 +242,8 @@ export default function CampaignSettingsPage() {
   const selectedSection = selectedDescriptor.id;
 
   return (
-    <div ref={pageRef} className="settings-page">
-      <PageTitle>{t('settings.title')}</PageTitle>
+    <div ref={pageRef} className="cf-page settings-page">
+      <PageHeader title={t('settings.title')} />
 
       {campaign && settingsReady ? (
         <div className="settings-page__layout">

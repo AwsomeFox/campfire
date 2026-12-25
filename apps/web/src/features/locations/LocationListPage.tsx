@@ -156,7 +156,7 @@ export default function LocationListPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -164,7 +164,7 @@ export default function LocationListPage() {
 
   if (loading && locations.length === 0 && !error) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <Card>
           <Skeleton lines={5} />
         </Card>
@@ -174,20 +174,15 @@ export default function LocationListPage() {
 
   if (error && locations.length === 0) {
     return (
-      <div className="max-w-7xl mx-auto px-4 mt-5">
+      <div className="max-w-7xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
-      {/* No outer Card. This page used to nest its whole grid inside one, with the header
-          in `variant="card"` to match — cards inside a card, a shell none of the other list
-          pages (Quests, Sessions, Encounters, Inventory, Party, Library) use. The `card`
-          PageHeader variant is retained for headers that genuinely do sit inside a card. */}
+    <div className="max-w-7xl cf-page space-y-5 pb-20 md:pb-10">
       <PageHeader
-        icon={<GameIcon slug="world" size={UI_ICON_SIZE.md} />}
         title={t('nav.world')}
         subtitle={t('locations.locationsSub')}
         secondaryActions={secondaryActions}

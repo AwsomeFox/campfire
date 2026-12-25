@@ -31,7 +31,7 @@ import { AudienceField, audienceToHidden, type AudienceValue } from '../../compo
 import { VisibleToPlayersBar } from '../../components/VisibleToPlayersBar';
 import { GameIcon } from '../../components/GameIcon';
 import { entityTargetProps } from '../../lib/entityLinks';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { StaleWriteConflict, type ConflictField } from '../../components/StaleWriteConflict';
 import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -409,7 +409,7 @@ export default function TimelinePage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -417,7 +417,7 @@ export default function TimelinePage() {
 
   if (forbidden) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <EmptyState icon="padlock" title="You don't have access to this campaign" />
       </div>
     );
@@ -426,12 +426,11 @@ export default function TimelinePage() {
   const nextSortIndex = events.length ? Math.max(...events.map((e) => e.sortIndex)) + 10 : 10;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <PageTitle>{t('nav.timeline')}</PageTitle>
-        <div style={{ flex: 1 }} />
-        {canDmWrite && !creating && (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+    <div className="max-w-4xl cf-page pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <PageHeader
+        title={t('nav.timeline')}
+        primaryAction={canDmWrite && !creating ? (
+          <>
             <DraftWithAiButton
               campaignId={cid}
               target="timeline_event"
@@ -445,13 +444,12 @@ export default function TimelinePage() {
                 setCreating(true);
                 setActionError(null);
               }}
-              style={{ fontSize: 13 }}
             >
               + New event
             </Btn>
-          </div>
-        )}
-      </div>
+          </>
+        ) : undefined}
+      />
 
       {actionError && <ErrorNote message={actionError} />}
       {error && <ErrorNote message={error} onRetry={load} />}

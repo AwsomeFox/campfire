@@ -89,11 +89,12 @@ export function ToolConfirmationsPanel({
       setBusyId(confirmation.id);
       forget(confirmation.id);
       try {
-        const { result } = await api.post<{ result?: { isError: boolean } }>(
+        const { confirmation: answered, result } = await api.post<{ confirmation: AiDmToolConfirmation | null; result?: { isError: boolean } }>(
           `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
           { action, confirmationId: confirmation.id },
         );
-        if (result?.isError) fail(t('table.confirmations.notDone'));
+        // The story says "result unknown" when nobody can tell, so this must not say "failed" (#2309).
+        if (result?.isError) fail(t(answered?.mayHaveHappened ? 'table.confirmations.mayHaveHappened' : 'table.confirmations.notDone'));
         else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
         // A code means that Campfire itself answered, not a proxy in front of it. After any other

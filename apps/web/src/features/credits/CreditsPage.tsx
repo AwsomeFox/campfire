@@ -26,6 +26,7 @@ import {
   ICON_SOURCE_NAME,
   ICON_SOURCE_URL,
 } from '../../lib/icons';
+import { PageHeader } from '../../components/PageHeader';
 
 // A few representative slugs to show the set at a glance (fall back silently if
 // any are ever renamed — GameIcon renders nothing for an unknown slug).
@@ -36,16 +37,16 @@ const SAMPLE_SLUGS = [
 
 export default function CreditsPage() {
   return (
-    <div className="max-w-3xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
+    <div className="max-w-3xl cf-page space-y-4 pb-20 md:pb-10">
       <div>
         <Link to="/" className="text-xs text-[var(--color-neutral-500)] hover:underline">
           ← Home
         </Link>
-        <h1 className="text-2xl font-extrabold text-white leading-tight mt-2">Credits &amp; attributions</h1>
-        <p className="text-sm text-[var(--color-neutral-400)] mt-1">
-          Open-licensed content bundled with Campfire, and the artists to thank for it.
-        </p>
       </div>
+      <PageHeader
+        title="Credits & attributions"
+        subtitle="Open-licensed content bundled with Campfire, and the artists to thank for it."
+      />
 
       <Card className="space-y-4">
         <div className="flex items-center gap-3 flex-wrap">

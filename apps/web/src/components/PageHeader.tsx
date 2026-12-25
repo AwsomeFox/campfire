@@ -1,15 +1,7 @@
 /**
- * Responsive page header (issue #707, #1714).
- *
- * List/hub screens used to pack the title and several compact actions into a
- * single non-wrapping row, overriding the design-system 44px touch target
- * (`!min-h-0 !py-1.5`). This shared header:
- *  - keeps the title and primary action visible, using the canonical display font
- *    (`--font-display` and `--font-display-weight`) aligned with `<PageTitle>` (#1714)
- *  - stacks the action row under the title on narrow viewports / high zoom
- *  - moves secondary actions into an accessible overflow menu below the
- *    stacking breakpoint, while showing them inline on wider layouts
- *  - never shrinks primary/secondary controls below 44×44 CSS px
+ * The header of every page (issues #707, #1714, #2324): one title style, one
+ * height, and actions of at least 44×44 CSS px. On narrow screens / high zoom the
+ * actions wrap below the title and secondary actions move into an overflow menu.
  */
 import {
   useEffect,
@@ -23,6 +15,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useDialog } from './useDialog';
+import { PageTitle } from './PageTitle';
 import { Card, Btn } from './ui';
 
 export type PageHeaderSecondaryAction = {
@@ -31,6 +24,8 @@ export type PageHeaderSecondaryAction = {
   label: string;
   onClick?: () => void;
   href?: string;
+  disabled?: boolean;
+  testId?: string;
   /** Prefer a ghost (secondary) look for the wide inline control. Default true. */
   ghost?: boolean;
   /** Dialog/popover disclosure wiring when the action opens a modal (e.g. Draft with AI). */
@@ -41,8 +36,12 @@ export type PageHeaderSecondaryAction = {
 
 export type PageHeaderProps = {
   title: ReactNode;
-  /** Optional muted trailing text after the title (e.g. "· Locations"). */
+  /** Muted line under the title. */
   subtitle?: ReactNode;
+  /** Chips, help buttons and compact controls that share the row with the title. */
+  children?: ReactNode;
+  /** Portrait or emblem. It comes after the title, so every title starts at the same edge. */
+  picture?: ReactNode;
   /** Always-visible primary CTA (create / add). Must meet 44×44 when interactive. */
   primaryAction?: ReactNode;
   /**
@@ -50,44 +49,37 @@ export type PageHeaderProps = {
    * into an accessible overflow menu on narrow layouts / high zoom.
    */
   secondaryActions?: readonly PageHeaderSecondaryAction[];
-  /**
-   * Heading level. List hubs use h1; card-embedded headers (World tabs) may use
-   * h1 as well since they are the page's sole heading.
-   */
-  headingLevel?: 'h1' | 'h2';
-  /** Card-style bottom border used by World list cards. */
-  variant?: 'page' | 'card';
-  className?: string;
-  /** Optional leading icon rendered inside the title. */
-  icon?: ReactNode;
+  /** For `aria-labelledby` on the surrounding section. */
+  titleId?: string;
+  /** For pages that move focus back to the title themselves. */
+  titleRef?: RefObject<HTMLHeadingElement>;
 };
 
 export function PageHeader({
   title,
   subtitle,
+  children,
+  picture,
   primaryAction,
   secondaryActions = [],
-  headingLevel = 'h1',
-  variant = 'page',
-  className = '',
-  icon,
+  titleId,
+  titleRef,
 }: PageHeaderProps) {
-  const Heading = headingLevel;
   const hasSecondary = secondaryActions.length > 0;
   const hasActions = Boolean(primaryAction) || hasSecondary;
 
   return (
-    <header
-      className={`cf-page-header cf-page-header--${variant} ${className}`.trim()}
-      data-testid="page-header"
-    >
-      <Heading className="cf-page-header__title">
-        {icon ? <span className="cf-page-header__icon" aria-hidden="true">{icon}</span> : null}
-        <span className="cf-page-header__title-text">{title}</span>
-        {subtitle != null && subtitle !== false ? (
-          <span className="cf-page-header__subtitle">{subtitle}</span>
-        ) : null}
-      </Heading>
+    <header className="cf-page-header" data-testid="page-header">
+      <div className="cf-page-header__heading">
+        <div className="cf-page-header__title-row">
+          <PageTitle ref={titleRef} id={titleId} tabIndex={titleRef ? -1 : undefined}>
+            {title}
+          </PageTitle>
+          {children}
+        </div>
+        {subtitle ? <p className="cf-page-header__subtitle">{subtitle}</p> : null}
+      </div>
+      {picture}
 
       {hasActions && (
         <div className="cf-page-header__actions">
@@ -136,6 +128,8 @@ function SecondaryInline({ action }: { action: PageHeaderSecondaryAction }) {
       type="button"
       className="cf-page-header__action"
       onClick={action.onClick}
+      disabled={action.disabled}
+      data-testid={action.testId}
       {...secondaryAriaProps(action)}
     >
       {action.label}
@@ -313,6 +307,7 @@ function OverflowMenuPanel({
             type="button"
             role="menuitem"
             className="cf-page-header__menuitem"
+            disabled={action.disabled}
             onClick={() => {
               onDismissWithoutFocus();
               action.onClick?.();

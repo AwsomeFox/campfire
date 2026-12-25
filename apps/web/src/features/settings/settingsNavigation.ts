@@ -24,9 +24,9 @@ const HASH_SECTION: Readonly<Record<string, SettingsSectionId>> = {
   'rule-system': 'gameplay-rules',
   ai: 'ai',
   'ai-dm': 'ai',
-  'ai-dm-readiness': 'ai',
   'ai-dm-mode': 'ai',
   'ai-dm-narration-language': 'ai',
+  'ai-dm-connection': 'ai',
   'ai-dm-provider': 'ai',
   'ai-provider-privacy': 'ai',
   'ai-dm-budget': 'ai',
@@ -46,7 +46,9 @@ export function settingsHashTarget(hash: string): string | null {
   try {
     const target = decodeURIComponent(hash.slice(1));
     // The setup guide linked here before #2269; no card has this id.
-    return target === 'campaign-rules' ? 'rule-system' : target;
+    if (target === 'campaign-rules') return 'rule-system';
+    // The list of setup steps, which the first rows of the AI card replace (#2325).
+    return target === 'ai-dm-readiness' ? 'ai-dm' : target;
   } catch {
     return null;
   }

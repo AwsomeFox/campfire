@@ -6,7 +6,8 @@
  * its own stream connection.
  */
 import { Link } from 'react-router-dom';
-import type { ToolChip } from './toolActivity';
+import { useTranslation } from 'react-i18next';
+import { toolActivityText, type ToolChip } from './toolActivity';
 import { chipIconSlug, chipVariantColor } from './chipEmoji';
 import { GameIcon } from '../../components/GameIcon';
 import { prefersReducedMotion } from '../../lib/prefersReducedMotion';
@@ -44,12 +45,13 @@ export function AiDmPresenceTag({ turnActive }: { turnActive: boolean }) {
 
 /** One resolved tool-activity line: icon, label, optional deep-link, relative time. */
 export function AiDmToolActivityRow({ chip, at }: { chip: ToolChip; at: number }) {
+  const { t } = useTranslation();
   useTimeTick();
   const color = chipVariantColor(chip.variant);
   const content = (
     <span className="flex items-center gap-2" style={{ fontSize: 12, color: color ?? 'var(--color-neutral-300)' }}>
       <span aria-hidden="true" className="flex"><GameIcon slug={chipIconSlug(chip.icon)} size={UI_ICON_SIZE.xs} /></span>
-      <span className="min-w-0 truncate">The AI DM {chip.label.toLowerCase()}</span>
+      <span className="min-w-0 truncate">{toolActivityText(chip, t)}</span>
       <span className="shrink-0" style={{ fontSize: 10.5, color: 'var(--color-text-secondary)' }}>
         {timeAgo(at)}
       </span>

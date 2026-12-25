@@ -70,6 +70,16 @@
     "increaseQtyAria": "Increase {{name}} quantity",
     "moveAria": "Move {{name}}",
     "deleteAria": "حذف {{name}}",
+    "deleteConfirmTitle": "هل تريد حذف العنصر؟",
+    "deleteConfirmBody": "سيُنقل {{name}} (×{{qty}}) إلى سلة المهملات. يمكن استعادته منها إلى أن يُحذف نهائيًا.",
+    "deleteConfirmConsequence": "المالك: {{owner}}",
+    "showTrash": "عرض سلة المهملات",
+    "hideTrash": "إخفاء سلة المهملات",
+    "trashTitle": "سلة المهملات",
+    "trashEmpty": "سلة المهملات فارغة.",
+    "trashedOwner": "المالك: {{owner}}",
+    "restore": "استعادة",
+    "restoreAria": "استعادة {{name}}",
     "characterSheet": {
       "partyStashLink": "View party stash",
       "emptyHint": "Nothing on {{name}}'s person yet."
@@ -80,6 +90,7 @@
       "adjustTreasury": "Couldn't adjust the treasury.",
       "updateItem": "تعذّر التحديث the item.",
       "deleteItem": "تعذّر الحذف the item.",
+      "restoreItem": "تعذّرت استعادة العنصر.",
       "addItem": "تعذّر الإضافة the item."
     },
     "fields": {

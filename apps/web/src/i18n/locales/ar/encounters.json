@@ -158,6 +158,12 @@
       "applyAction": "Couldn't apply that action.",
       "loadAftermath": "Couldn't load the aftermath workflow.",
       "dismissAftermath": "Couldn't defer the aftermath panel.",
+      "applyXp": "تعذّر منح نقاط الخبرة.",
+      "transferLoot": "تعذّر توزيع الغنائم.",
+      "updateQuest": "تعذّر تحديث المهمة.",
+      "updateBeat": "تعذّر تحديث حدث القصة.",
+      "addTimeline": "تعذّرت الإضافة إلى الخط الزمني.",
+      "applyUnconfirmed": "انقطع الاتصال، لذلك لم تتأكد النتيجة. تم تحديث حالة المواجهة.",
       "spellSlot": "تعذّر تحديث فتحة التعويذة."
     },
     "aftermath": {

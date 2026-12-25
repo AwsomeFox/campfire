@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { sql } from 'drizzle-orm';
+import type { AiDmTranscriptEvent } from '@campfire/schema';
 import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-harness';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { campaignMembers, users } from '../src/db/schema';
@@ -72,6 +73,12 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
       waiting: async (): Promise<Entry[]> => (await api('get', `campaigns/${campaignId}/ai-dm/tool-confirmations`)).body,
       answer,
       approve: async (id: string) => expect((await answer(id)).body.result).toMatchObject({ isError: false }),
+      /** What the story says became of each change that had to wait, oldest first (#2309). */
+      story: async (): Promise<unknown[]> =>
+        ((await api('get', `campaigns/${campaignId}/ai-dm/transcript`, undefined, player)).body.items as AiDmTranscriptEvent[])
+          .filter((e) => e.payload.pendingConfirmation)
+          .sort((a, b) => a.seq - b.seq)
+          .map((e) => e.payload.outcome),
       hp: async (): Promise<number> => (await api('get', `characters/${mira.id}`)).body.hpCurrent,
       audit: async (action: string): Promise<Array<{ actor: string; detail: string }>> =>
         (await h.getAudit(campaignId)).body.filter((e: { action: string }) => e.action === `ai-dm.driver.confirmation.${action}`),
@@ -190,6 +197,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
 
     expect(await t.hp()).toBe(87);
     expect(await t.waiting()).toEqual([{ ...first, mayHaveHappened: true }, second]);
+    expect(await t.story()).toEqual(['unknown', 'waiting']);
     const again = await t.answer(first.id);
     expect(again.status).toBe(409);
     expect(again.body.message).toContain('may already have happened');
@@ -210,6 +218,8 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect((await t.answer(first.id, 'reject')).status).toBe(201);
     expect(await t.waiting()).toEqual([]);
     expect(await t.audit('dismissed')).toHaveLength(1);
+    // Dismissing it does not claim that it was rejected.
+    expect(await t.story()).toEqual(['unknown', 'applied']);
     expect(await t.hp()).toBe(83);
   });
 
@@ -223,8 +233,10 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
       await real(...args);
       throw new Error('disk gone');
     });
-    expect((await t.answer(entry.id)).body.result.isError).toBe(true);
+    const { body } = await t.answer(entry.id);
+    expect(body).toMatchObject({ confirmation: { mayHaveHappened: true }, result: { isError: true } });
     expect(await t.waiting()).toEqual([{ ...entry, mayHaveHappened: true }]);
+    expect(await t.story()).toEqual(['unknown']);
     expect((await t.answer(entry.id)).status).toBe(409);
     expect(await t.hp()).toBe(87);
   });
@@ -241,6 +253,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect([...(await t.audit('rejected')), ...(await t.audit('approved'))]).toEqual([]);
     spaceAgain();
     expect(await t.waiting()).toEqual(entries);
+    expect(await t.story()).toEqual(['waiting', 'waiting']);
     for (const { id } of entries) expect((await t.answer(id, action)).status).toBe(201);
     await restart();
     expect(await t.waiting()).toEqual([]);
@@ -416,6 +429,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect((await api('put', `campaigns/${t.campaignId}/ai-dm`, seat)).status).toBe(200);
 
     expect(await t.waiting()).toEqual([]);
+    expect(await t.story()).toEqual(['failed', 'failed']);
     const closed = await t.audit('closed');
     expect(closed).toHaveLength(2);
     for (const entry of entries) expect(closed.some((row) => row.detail.includes(entry.id) && row.actor.includes('ai-eval-dm'))).toBe(true);
@@ -492,6 +506,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     });
     expect((await t.answer(hit.id)).body.result.isError).toBe(true);
     expect(await t.waiting()).toEqual([]);
+    expect(await t.story()).toEqual(['failed', 'unknown']);
     expect((await t.audit('closed')).map((row) => row.detail.includes('it may have happened before'))).toEqual(
       expect.arrayContaining([true, false]),
     );
@@ -522,6 +537,23 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     await whileRolling(t, attack, () => switchOff(t));
     expect(await t.waiting()).toEqual([]);
     expect(await t.audit('queued')).toEqual([]);
+    expect(chains(encounterId)).toEqual([0]);
+  });
+
+  it('adds nothing when the seat is disabled while the fight of the change is being looked up (#2309)', async () => {
+    const t = await table();
+    const { encounterId, attack } = await goblin(t);
+    type Lookup = { resolveToolResourceIdentity: (...args: unknown[]) => Promise<unknown> };
+    const driver = h.ctx.app.get(AiDriverService) as unknown as Lookup;
+    const real = driver.resolveToolResourceIdentity.bind(driver);
+    jest.spyOn(driver, 'resolveToolResourceIdentity').mockImplementationOnce(async (...args) => {
+      const found = await real(...args);
+      seatRow(t, false);
+      return found;
+    });
+    await t.ai(attack);
+    expect(await t.audit('queued')).toEqual([]);
+    expect(await t.story()).toEqual([]);
     expect(chains(encounterId)).toEqual([0]);
   });
 

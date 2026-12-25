@@ -10,8 +10,7 @@ const INDEX_CSS = resolve(__dirname, '../../src/index.css');
 
 test('PageHeader title uses canonical display typeface and weight tokens (issue #1714)', () => {
   const css = readFileSync(INDEX_CSS, 'utf8');
-  expect(css).toMatch(/\.cf-page-header__title\s*\{[\s\S]*?font-family:\s*var\(--font-display\)/s);
-  expect(css).toMatch(/\.cf-page-header__title\s*\{[\s\S]*?font-weight:\s*var\(--font-display-weight\)/s);
-  expect(css).toMatch(/\.cf-page-header__title\s*\{[\s\S]*?letter-spacing:\s*-0\.02em/s);
-  expect(css).toMatch(/\.cf-page-header--card\s+\.cf-page-header__title\s*\{[\s\S]*?font-weight:\s*var\(--font-display-weight\)/s);
+  expect(css).toMatch(/\.cf-page-title\s*\{[^}]*font-family:\s*var\(--font-display\)/s);
+  expect(css).toMatch(/\.cf-page-title\s*\{[^}]*font-weight:\s*var\(--font-display-weight\)/s);
+  expect(css).toMatch(/\.cf-page-title\s*\{[^}]*letter-spacing:\s*-0\.02em/s);
 });

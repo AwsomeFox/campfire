@@ -37,7 +37,7 @@ import {
   SESSION_ZERO_SUPPORT_LABEL,
 } from '../../components/formFieldLabels';
 import { Card, Skeleton, ErrorNote, EmptyState, Btn } from '../../components/ui';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { TermHelp } from '../../components/TermHelp';
 import { StaleWriteConflict, type ConflictField } from '../../components/StaleWriteConflict';
 import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
@@ -296,7 +296,7 @@ export default function SessionZeroPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
@@ -304,24 +304,26 @@ export default function SessionZeroPage() {
 
   if (forbidden) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <EmptyState icon="padlock" title={t('sessions.accessDenied')} />
       </div>
     );
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <PageTitle>{t('sessionZero.title')}</PageTitle>
+    <div className="max-w-4xl cf-page pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <PageHeader
+        title={t('sessionZero.title')}
+        primaryAction={
+          canDmWrite && !editing && !loading ? (
+            <Btn onClick={startEdit}>
+              Edit charter
+            </Btn>
+          ) : undefined
+        }
+      >
         <TermHelp termId="sessionZero" />
-        <div style={{ flex: 1 }} />
-        {canDmWrite && !editing && !loading && (
-          <Btn onClick={startEdit} style={{ fontSize: 13 }}>
-            Edit charter
-          </Btn>
-        )}
-      </div>
+      </PageHeader>
 
       <p className="text-muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
         The table's shared agreement on content and safety — lines &amp; veils, the safety tools you'll use, house

@@ -220,6 +220,14 @@
     "systemApprovalOn": "A DM now approves every change the AI wants to make.",
     "systemApprovalOff": "Most of the AI's changes happen at once again.",
     "systemInfo": "State: {{state}}",
+    "change": {
+      "waiting": "waits for a DM",
+      "applied": "approved and made",
+      "rejected": "rejected",
+      "failed": "failed",
+      "unknown": "result unknown",
+      "asked": "The AI DM asked for approval: {{action}}"
+    },
 
     "offTitle": "The AI DM is off",
     "offHint": "No AI is running this table. The DM can switch on Driver mode (the AI acts directly as the DM) or Co-DM mode (the AI only proposes) in settings.",

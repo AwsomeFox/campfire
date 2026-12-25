@@ -50,6 +50,7 @@ import {
   useTableSafety,
   useAiDmSession,
   invalidateAiDm,
+  invalidateEncounter,
   invalidateTableSafety,
   invalidateAiDmToolConfirmations,
   type AiDmSession,
@@ -63,6 +64,7 @@ import { ApprovalSwitch, useApprovalSwitch } from './ApprovalSwitch';
 import { aiRunsGame } from './aiRunsGame';
 import {
   transcriptReducer,
+  catchUpSeq,
   clearTranscript,
   loadTranscript,
   newClientRef,
@@ -189,8 +191,8 @@ export default function AiTablePage() {
    */
   const lastSeqRef = useRef(0);
   useEffect(() => {
-    lastSeqRef.current = transcript.lastSeq ?? 0;
-  }, [transcript.lastSeq]);
+    lastSeqRef.current = catchUpSeq(transcript);
+  }, [transcript]);
 
   // `streaming` is the table-wide composer lock: true between turn.start and turn.end.
   // It is driven purely by SSE events, so every client's composer locks in lockstep.
@@ -249,6 +251,10 @@ export default function AiTablePage() {
     queryKey: campaignId !== undefined ? queryKeys.campaignEncounters(campaignId) : ['encounters', 'disabled'],
     queryFn: () => api.get<Encounter[]>(`${API}/campaigns/${campaignId}/encounters`),
     enabled: campaignId !== undefined && isDriver,
+    // #2309: someone coming back from the fight page must not see the state they left.
+    staleTime: 0,
+    // A hidden fight sends no events, so ask. Only a DM ever has one in this list.
+    refetchInterval: (query) => query.state.data?.some((e) => e.hidden && e.status !== 'ended') ? 5_000 : false,
   });
   const activeEncounter = encountersQuery.data?.find((e) => e.status === 'running');
   // The way back to the fight someone came from, which may not have started yet. Looked up in the
@@ -263,7 +269,14 @@ export default function AiTablePage() {
     queryKey: activeEncounterId !== undefined ? queryKeys.encounter(activeEncounterId) : ['encounter', 'disabled'],
     queryFn: () => api.get<EncounterWithCombatants>(`${API}/encounters/${activeEncounterId}`),
     enabled: activeEncounterId !== undefined,
+    staleTime: 0,
+    refetchInterval: activeEncounter?.hidden ? 5_000 : false,
   });
+  /** Whose turn it is, and whether there is a fight at all, as the server has it now. */
+  const refetchFight = (encounterId = activeEncounterId) => {
+    if (campaignId !== undefined) void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
+    if (encounterId !== undefined) invalidateEncounter(queryClient, encounterId);
+  };
   /**
    * #1558 — the id → name map the confirmation summaries resolve against.
    *
@@ -543,7 +556,14 @@ export default function AiTablePage() {
         // approval emits a tool-confirmation frame — not a tool/state frame — so the session
         // invalidation those paths drive never fires, and useAiDmSession has no poll. Refetch the
         // session on approval so the just-armed "undo the AI's last action" control appears.
-        if (event.action === 'approved') invalidateAiDm(queryClient, campaignId);
+        if (event.action === 'approved') {
+          invalidateAiDm(queryClient, campaignId);
+          // A hidden fight sends no event of its own.
+          refetchFight();
+        }
+      } else if (event.type === 'encounter.updated' || event.type === 'encounter.deleted') {
+        // #2309: someone acted on the fight page. A change of turn always sends `updated` as well.
+        refetchFight(event.encounterId);
       } else if (
         event.type === 'state' ||
         event.type === 'stuck' ||
@@ -578,7 +598,7 @@ export default function AiTablePage() {
       invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
+      refetchFight();
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignParty(campaignId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignCharacters(campaignId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignMap(campaignId) });
@@ -594,7 +614,7 @@ export default function AiTablePage() {
       invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
+      refetchFight();
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignParty(campaignId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignCharacters(campaignId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignMap(campaignId) });
@@ -1324,6 +1344,7 @@ export default function AiTablePage() {
         {narrationLogMirror.map((addition) => (
           <p key={addition.id}>
             {formatNarrationLogAddition(addition, {
+              formatOutcome: (outcome) => t(`table.change.${outcome}`),
               // Same localized copy as the visible transcript (not English fallback).
               // Tool additions use their own spoken text (not system/info, which ignores `text`).
               formatSystem: (a) =>

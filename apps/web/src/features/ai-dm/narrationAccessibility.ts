@@ -13,7 +13,7 @@
  * Pure helpers only — no React — so unit specs can pin the boundary/cursor
  * behaviour without a browser (mirrors `combatLogAccessibility.ts`).
  */
-import { dmEntryText, type DmEntry, type SystemEntry, type TranscriptEntry } from './transcript';
+import { dmEntryText, type DmEntry, type SystemEntry, type ToolEntry, type TranscriptEntry } from './transcript';
 
 /** Live-region props for the narration log mirror (acceptance criteria). */
 export const NARRATION_LOG_LIVE_REGION = {
@@ -68,6 +68,7 @@ export type NarrationLogAddition =
       name?: string;
       isError?: boolean;
       proposed?: boolean;
+      outcome?: ToolEntry['outcome'];
       encounterId?: number;
       at?: string;
     };
@@ -87,11 +88,16 @@ export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
   return false;
 }
 
+/** A change that waited is read out again once it is decided (#2309); anything else only once. */
+function announceId(entry: TranscriptEntry): string {
+  return entry.kind === 'tool' && entry.outcome ? `${entry.id}:${entry.outcome}` : entry.id;
+}
+
 /** Ids of finished entries currently safe to announce. */
 export function announceableEntryIds(entries: readonly TranscriptEntry[]): Set<string> {
   const ids = new Set<string>();
   for (const entry of entries) {
-    if (isAnnounceableEntry(entry)) ids.add(entry.id);
+    if (isAnnounceableEntry(entry)) ids.add(announceId(entry));
   }
   return ids;
 }
@@ -137,12 +143,13 @@ function toAddition(entry: TranscriptEntry): NarrationLogAddition | null {
   }
   if (entry.kind === 'tool') {
     return {
-      id: entry.id,
+      id: announceId(entry),
       kind: 'tool',
       text: narrationToolLabel(entry),
       name: entry.name,
       isError: entry.isError,
       proposed: entry.proposed,
+      outcome: entry.outcome,
       encounterId: entry.encounterId,
       at: entry.at,
     };
@@ -167,8 +174,9 @@ export function silenceNarrationLogBaseline(
   const seenEntryIds = new Set<string>();
   for (const entry of entries) {
     if (!isAnnounceableEntry(entry)) continue;
-    if (exceptIds?.has(entry.id)) continue;
-    seenEntryIds.add(entry.id);
+    // The fight page's panel notes plain entry ids.
+    if (exceptIds?.has(entry.id) || exceptIds?.has(announceId(entry))) continue;
+    seenEntryIds.add(announceId(entry));
   }
   return { seenEntryIds };
 }
@@ -224,11 +232,11 @@ export function advanceNarrationLog(
 
   for (const entry of entries) {
     if (!isAnnounceableEntry(entry)) continue;
-    if (cursor && !seenEntryIds.has(entry.id)) {
+    if (cursor && !seenEntryIds.has(announceId(entry))) {
       const addition = toAddition(entry);
       if (addition) additions.push(addition);
     }
-    seenEntryIds.add(entry.id);
+    seenEntryIds.add(announceId(entry));
   }
 
   return { cursor: cursor ?? { seenEntryIds }, additions };
@@ -241,6 +249,8 @@ export type NarrationLogFormatters = {
    * When omitted, an English fallback is used (unit tests / non-i18n callers).
    */
   formatSystem?: (addition: Extract<NarrationLogAddition, { kind: 'system' }>) => string;
+  /** The same words as on screen for what became of a change that waited (#2309). */
+  formatOutcome?: (outcome: NonNullable<ToolEntry['outcome']>) => string;
 };
 
 /** Concise spoken form for a log addition (English fallback unless formatters provided). */
@@ -255,7 +265,11 @@ export function formatNarrationLogAddition(
       : addition.memberName;
     return `${who}: ${addition.text}`;
   }
-  if (addition.kind === 'tool') return addition.text;
+  if (addition.kind === 'tool') {
+    return addition.outcome
+      ? `${addition.text} · ${formatters?.formatOutcome?.(addition.outcome) ?? addition.outcome}`
+      : addition.text;
+  }
   if (addition.kind === 'system') {
     if (formatters?.formatSystem) return formatters.formatSystem(addition);
     // English fallback for tests — production UI must pass formatSystem (systemText + t).

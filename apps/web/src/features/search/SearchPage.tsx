@@ -15,6 +15,7 @@ import { Card, EmptyState, ErrorNote, Skeleton, TextInput } from '../../componen
 import { GameIcon } from '../../components/GameIcon';
 import { ENTITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
 import { searchResultHref } from '../../lib/entityLinks';
+import { PageHeader } from '../../components/PageHeader';
 
 const typeLabel: Record<SearchResult['type'], string> = {
   quest: 'Quests',
@@ -153,8 +154,8 @@ export default function SearchPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 mt-6 space-y-4">
-      <h1 className="text-xl font-semibold text-white">Search</h1>
+    <div className="max-w-3xl cf-page space-y-4">
+      <PageHeader title="Search" />
       <form
         onSubmit={(e) => {
           e.preventDefault();
