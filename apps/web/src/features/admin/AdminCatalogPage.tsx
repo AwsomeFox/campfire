@@ -27,8 +27,7 @@ import type {
 import { api, API, translateApiError } from '../../lib/api';
 import { isImeComposing } from '../../lib/compositionSafeSubmit';
 import { Btn, Card, Chip, ErrorNote, EmptyState, Skeleton, TextInput } from '../../components/ui';
-import { GameIcon } from '../../components/GameIcon';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { RequireServerAdmin } from './RequireServerAdmin';
 import {
   CATALOG_PAGE_SIZE,
@@ -50,7 +49,6 @@ import {
   type BulkArgs,
   type CatalogFilters,
 } from './adminCatalogState';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 function shortDate(iso: string | null): string {
   if (!iso) return '—';
@@ -585,31 +583,20 @@ function AdminCatalog() {
 
   if (loading && !page) {
     return (
-      <div className="max-w-6xl mx-auto px-4 mt-5 space-y-5">
-        <Card>
-          <Skeleton lines={6} />
-        </Card>
-      </div>
+      <Card>
+        <Skeleton lines={6} />
+      </Card>
     );
   }
 
   if (error && !page) {
-    return (
-      <div className="max-w-6xl mx-auto px-4 mt-5">
-        <ErrorNote message={error} onRetry={load} />
-      </div>
-    );
+    return <ErrorNote message={error} onRetry={load} />;
   }
 
   const total = page?.total ?? 0;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
-      <PageTitle className="flex items-center gap-2 text-xl text-white">
-        <GameIcon slug="scroll-quill" size={UI_ICON_SIZE.md} aria-hidden /> {t('admin.catalog.title')}
-      </PageTitle>
-      <p className="text-xs text-secondary">{t('admin.catalog.subtitle')}</p>
-
+    <div className="space-y-5">
       {error && <ErrorNote message={error} onRetry={load} />}
 
       <Card className="space-y-3">
@@ -994,16 +981,17 @@ function AdminCatalog() {
 }
 
 export default function AdminCatalogPage() {
-  useTranslation();
+  const { t } = useTranslation();
   return (
     <RequireServerAdmin>
-      <div className="max-w-6xl mx-auto px-4 mt-5">
+      <div className="max-w-6xl cf-page space-y-5 pb-20 md:pb-10">
+        <PageHeader title={t('admin.catalog.title')} subtitle={t('admin.catalog.subtitle')} />
         {/* #1585 — surfaced above the catalog itself: an operator landing on this page
             should see whether anything is waiting on a DM's decision without having to
             scroll past the filters and the campaign table first. */}
         <ExportRequestsQueueCard />
+        <AdminCatalog />
       </div>
-      <AdminCatalog />
     </RequireServerAdmin>
   );
 }

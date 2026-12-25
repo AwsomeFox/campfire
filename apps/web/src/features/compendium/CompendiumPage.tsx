@@ -20,7 +20,7 @@ import { GameIcon } from '../../components/GameIcon';
 import { ruleEntryIconSlug } from '../../lib/ruleEntryIcon';
 import { useCampaign, useCampaigns } from '../../app/CampaignContext';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { TermHelp } from '../../components/TermHelp';
 import {
   COMPENDIUM_CLEAR_FILTERS_LABEL,
@@ -386,7 +386,7 @@ export default function CompendiumPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
@@ -395,18 +395,13 @@ export default function CompendiumPage() {
   const showStale = loading && results !== null && results.length > 0;
 
   return (
-    <div className="w-full mx-auto px-5 pt-7 pb-12 flex flex-col gap-3.5" style={{ maxWidth: 760 }}>
-      <div className="flex items-start gap-2.5 flex-wrap">
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div className="flex items-center gap-2 flex-wrap">
-            <PageTitle>{t('compendium.title')}</PageTitle>
-            <TermHelp termId="compendium" />
-          </div>
-          <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
-            Everything from your installed rule systems — searchable, and one tap from play.
-          </p>
-        </div>
-      </div>
+    <div className="cf-page pb-12 flex flex-col gap-3.5" style={{ maxWidth: 760 }}>
+      <PageHeader
+        title={t('compendium.title')}
+        subtitle="Everything from your installed rule systems — searchable, and one tap from play."
+      >
+        <TermHelp termId="compendium" />
+      </PageHeader>
 
       <div className="flex flex-col gap-1.5">
         <div className="flex gap-2 flex-wrap">

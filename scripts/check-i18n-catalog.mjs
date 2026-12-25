@@ -23,6 +23,8 @@
  *    (`translation`). Checks 1-5 all inspect catalogs; a component that asks for a namespace
  *    that was never registered still passes every one of them while every `t()` call in it
  *    silently returns its English default forever — this is the only check that catches that.
+ * 7. Every key written out in a `t('...')` call or a `fallbackKey: '...'` must exist in the English
+ *    catalog (issue #2324). A missing one shows its code name, such as `inventory.showTrash`.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -396,6 +398,30 @@ function checkUseTranslationNamespaceArgument() {
 }
 
 /**
+ * Keys written out in `t('...')` calls and `fallbackKey: '...'` options that the catalog does not
+ * have (issue #2324). Keys built at run time are not checked.
+ * @param {string} src
+ * @param {Record<string, unknown>} catalog
+ * @returns {string[]}
+ */
+export function findMissingKeys(src, catalog) {
+  const has = (/** @type {string} */ key) =>
+    key.split('.').reduce((/** @type {any} */ node, part) => node?.[part], catalog) !== undefined;
+  return [...src.matchAll(/(?:\bt\(\s*|\bfallbackKey:\s*)(['"])([\w.:-]+)\1/g)]
+    .map((match) => match[2])
+    .filter((key) => !has(key) && !has(`${key}_other`));
+}
+
+function checkMissingKeys() {
+  const catalog = loadMergedLocale(enDir);
+  return walkSourceFiles(join(root, 'apps/web/src'), ['.ts', '.tsx']).flatMap((file) =>
+    findMissingKeys(readFileSync(file, 'utf8'), catalog).map(
+      (key) => `${file.slice(root.length + 1)}: "${key}" is not in locales/en, so people would see this code name`,
+    ),
+  );
+}
+
+/**
  * Non-Latin script detectors, keyed by locale directory name. Presence of a character in the
  * locale's script is a reasonable "this was actually translated" signal for a non-Latin script;
  * it is NOT a reasonable signal for a Latin-script target locale (a correct French translation
@@ -594,6 +620,7 @@ function main() {
   const translationRatchetErrors = checkTranslationRatchet();
   const emptyValueErrors = checkEmptyValues();
   const namespaceErrors = checkUseTranslationNamespaceArgument();
+  const missingKeyErrors = checkMissingKeys();
   const errors = [
     ...parityErrors,
     ...surfaceErrors,
@@ -601,6 +628,7 @@ function main() {
     ...translationRatchetErrors,
     ...emptyValueErrors,
     ...namespaceErrors,
+    ...missingKeyErrors,
   ];
 
   if (errors.length > 0) {

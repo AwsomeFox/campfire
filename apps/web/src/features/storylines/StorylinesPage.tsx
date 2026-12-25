@@ -37,7 +37,7 @@ import { GameIcon } from '../../components/GameIcon';
 import { entityDomId, entityTargetProps, entityHref } from '../../lib/entityLinks';
 import { Markdown } from '../../components/Markdown';
 import { DraftWithAiButton } from '../ai-dm/DraftWithAiButton';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { TermHelp } from '../../components/TermHelp';
 import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
 import { useUnsavedWork } from '../../lib/useUnsavedWork';
@@ -352,7 +352,7 @@ export default function StorylinesPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -360,16 +360,15 @@ export default function StorylinesPage() {
 
   if (forbidden) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <EmptyState icon="padlock" title="Storylines are DM-only" hint="Only the DM can plan story arcs." />
       </div>
     );
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
-        <PageTitle>{t('nav.storylines')}</PageTitle>
+    <div className="max-w-4xl cf-page pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <PageHeader title={t('nav.storylines')}>
         <TermHelp termId="storylines" />
         <span className="tag tag-outline" style={{ fontSize: 10 }}>
           DM only
@@ -387,7 +386,7 @@ export default function StorylinesPage() {
           disabled={disableHeaderDraft}
           disabledTitle="Use the per-arc Draft beat with AI button once you have story arcs."
         />
-      </div>
+      </PageHeader>
 
       <p className="text-muted" style={{ margin: '-6px 0 0', fontSize: 12 }}>
         Plan future beats with branching options. Arcs group ordered beats; each beat can branch to next beats via

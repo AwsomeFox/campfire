@@ -158,6 +158,12 @@
       "applyAction": "Couldn't apply that action.",
       "loadAftermath": "Couldn't load the aftermath workflow.",
       "dismissAftermath": "Couldn't defer the aftermath panel.",
+      "applyXp": "Couldn't award the XP.",
+      "transferLoot": "Couldn't hand out the loot.",
+      "updateQuest": "Couldn't update the quest.",
+      "updateBeat": "Couldn't update the story beat.",
+      "addTimeline": "Couldn't add this to the timeline.",
+      "applyUnconfirmed": "Outcome unconfirmed due to a network error. Encounter state refreshed.",
       "spellSlot": "Couldn't update the spell slot."
     },
     "aftermath": {

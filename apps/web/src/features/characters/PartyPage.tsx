@@ -154,7 +154,7 @@ export default function PartyPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -171,7 +171,7 @@ export default function PartyPage() {
       : [];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
+    <div className="max-w-5xl cf-page space-y-4 pb-20 md:pb-10">
       <PageHeader
         title={t('nav.party')}
         secondaryActions={secondaryActions}

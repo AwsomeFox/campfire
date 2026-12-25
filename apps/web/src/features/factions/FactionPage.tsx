@@ -43,6 +43,7 @@ import {
   standingVariant,
 } from './standing';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 export default function FactionPage() {
   const { t } = useTranslation();
@@ -235,7 +236,7 @@ export default function FactionPage() {
 
   if (!Number.isFinite(cid) || !Number.isFinite(id)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message="No faction selected." />
       </div>
     );
@@ -243,7 +244,7 @@ export default function FactionPage() {
 
   if (loading && !faction) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <Card>
           <Skeleton lines={6} />
         </Card>
@@ -253,7 +254,7 @@ export default function FactionPage() {
 
   if (notFound && !faction) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <NotFoundState title="Faction not found" backTo={`/c/${cid}/factions`} backLabel="← Back to factions" />
       </div>
     );
@@ -261,7 +262,7 @@ export default function FactionPage() {
 
   if (error && !faction) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
@@ -278,7 +279,7 @@ export default function FactionPage() {
   });
 
   return (
-    <div className="max-w-5xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10" {...entityTargetProps('faction', faction.id)}>
+    <div className="max-w-5xl cf-page space-y-4 pb-20 md:pb-10" {...entityTargetProps('faction', faction.id)}>
       <DetailPageWayfinding
         campaignId={cid}
         defaultPath={`/c/${cid}/factions`}
@@ -304,8 +305,10 @@ export default function FactionPage() {
 
       {!editing && (
         <>
-          <div className="flex items-center gap-3 flex-wrap">
-            {canDmWrite ? (
+          <PageHeader
+            title={faction.name}
+            subtitle={faction.kind}
+            picture={canDmWrite ? (
               <div className="flex items-center gap-2">
                 <ImageUpload
                   campaignId={cid}
@@ -335,10 +338,7 @@ export default function FactionPage() {
                 {initials(faction.name)}
               </div>
             )}
-            <div className="min-w-0">
-              <h1 className="text-2xl font-extrabold text-white leading-tight break-words">{faction.name}</h1>
-              {faction.kind && <p className="text-sm text-slate-400 break-words">{faction.kind}</p>}
-            </div>
+          >
             <Chip variant={standingVariant(faction.standing)}>
               {formatStandingChip(faction.standing, faction.reputation, t)}
             </Chip>
@@ -364,7 +364,7 @@ export default function FactionPage() {
                 </Btn>
               </div>
             )}
-          </div>
+          </PageHeader>
 
           <div className="grid grid-cols-1 md:grid-cols-[1fr_320px] gap-4 items-start">
             <div className="space-y-4 min-w-0">

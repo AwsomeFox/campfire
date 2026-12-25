@@ -29,6 +29,7 @@ import {
 } from '../../lib/scheduleNotificationCopy';
 import { useNotifications } from './NotificationsBell';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 function typeIcon(type: Notification['type']): string {
   switch (type) {
@@ -388,26 +389,17 @@ export default function NotificationsPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4" style={{ borderColor: 'var(--color-divider)' }}>
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2" style={{ fontFamily: 'var(--font-heading)' }}>
-            <GameIcon slug="ringing-bell" size={26} />
-            Notification Center
-          </h1>
-          <p className="text-xs text-[var(--color-neutral-400)] mt-1">
-            Manage, filter, and paginate notifications across all your campaigns.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {globalUnreadCount > 0 && (
-            <span className="tag tag-accent text-xs font-semibold px-2.5 py-1">
-              {globalUnreadCount} unread total
-            </span>
-          )}
-        </div>
-      </div>
+    <div className="max-w-4xl cf-page space-y-6">
+      <PageHeader
+        title="Notification Center"
+        subtitle="Manage, filter, and paginate notifications across all your campaigns."
+      >
+        {globalUnreadCount > 0 && (
+          <span className="tag tag-accent text-xs font-semibold px-2.5 py-1">
+            {globalUnreadCount} unread total
+          </span>
+        )}
+      </PageHeader>
 
       {/* Filter Toolbar */}
       <Card className="p-4 space-y-3">

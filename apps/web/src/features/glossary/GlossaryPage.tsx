@@ -2,7 +2,7 @@ import { Card } from '../../components/ui';
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import {
   GLOSSARY_TERM_IDS,
   GLOSSARY_TERMS,
@@ -29,13 +29,8 @@ export default function GlossaryPage() {
   }, [location.hash]);
 
   return (
-    <div className="w-full mx-auto px-5 pt-7 pb-20 md:pb-12 flex flex-col gap-4" style={{ maxWidth: 860 }}>
-      <div>
-        <PageTitle>{t('glossary.title')}</PageTitle>
-        <p className="text-muted text-sm m-0" style={{ maxWidth: 680 }}>
-          {t('glossary.intro')}
-        </p>
-      </div>
+    <div className="cf-page pb-20 md:pb-12 flex flex-col gap-4" style={{ maxWidth: 860 }}>
+      <PageHeader title={t('glossary.title')} subtitle={t('glossary.intro')} />
 
       <div className="grid gap-3">
         {GLOSSARY_TERM_IDS.map((termId) => {

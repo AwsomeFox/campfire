@@ -2715,10 +2715,10 @@ export const BattleMap = memo(function BattleMap({
             >
               <span>
                 {mapDerivatives.error
-                  ? t('encounters:map.derivatives.failed')
+                  ? t('encounters.map.derivatives.failed')
                   : mapDerivatives.processing
-                    ? t('encounters:map.derivatives.processing')
-                    : t('encounters:map.derivatives.stale')}
+                    ? t('encounters.map.derivatives.processing')
+                    : t('encounters.map.derivatives.stale')}
               </span>
               {effectiveCanDmWrite && (mapDerivatives.error || mapDerivatives.stale) && (
                 <button
@@ -2727,7 +2727,7 @@ export const BattleMap = memo(function BattleMap({
                   disabled={mapDerivatives.retrying}
                   onClick={() => void mapDerivatives.retry()}
                 >
-                  {mapDerivatives.retrying ? t('encounters:map.derivatives.retrying') : t('encounters:map.derivatives.retry')}
+                  {mapDerivatives.retrying ? t('encounters.map.derivatives.retrying') : t('encounters.map.derivatives.retry')}
                 </button>
               )}
             </div>

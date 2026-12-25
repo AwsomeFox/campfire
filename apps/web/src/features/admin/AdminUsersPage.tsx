@@ -15,11 +15,9 @@ import { UsersCard } from './UsersCard';
 import { ResetRequestsCard } from './ResetRequestsCard';
 import { SettingsCard } from './SettingsCard';
 import { CampaignGovernanceCard } from './CampaignGovernanceCard';
-import { GameIcon } from '../../components/GameIcon';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { MembershipIntegrityCard } from './MembershipIntegrityCard';
 import { RosterImportCard } from './RosterImportCard';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 function AdminUsers() {
   const { t } = useTranslation();
@@ -51,7 +49,7 @@ function AdminUsers() {
 
   if (loading && !users) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5 space-y-5">
+      <div className="max-w-4xl cf-page space-y-5">
         <Card>
           <Skeleton lines={4} />
         </Card>
@@ -64,17 +62,15 @@ function AdminUsers() {
 
   if (error && !users) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
-      <PageTitle className="flex items-center gap-2 text-xl text-white">
-        <GameIcon slug="person" size={UI_ICON_SIZE.md} aria-hidden /> {t('nav.adminUsers')}
-      </PageTitle>
+    <div className="max-w-4xl cf-page space-y-5 pb-20 md:pb-10">
+      <PageHeader title={t('nav.adminUsers')} />
       {error && <ErrorNote message={error} onRetry={load} />}
       <UsersCard users={users ?? []} onChange={load} />
       <RosterImportCard />

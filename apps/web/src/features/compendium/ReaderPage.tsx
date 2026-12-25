@@ -24,7 +24,7 @@ import { ruleEntryIconSlug } from '../../lib/ruleEntryIcon';
 import { useCampaign } from '../../app/CampaignContext';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useAuth } from '../../app/auth';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import {
   COMPENDIUM_SOURCE_COPIED_LABEL,
   COMPENDIUM_SOURCE_COPY_LABEL,
@@ -168,7 +168,7 @@ export default function ReaderPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
@@ -179,18 +179,59 @@ export default function ReaderPage() {
   const showsFacts = !showsStatblock && hasEntryFacts(entry?.dataJson);
 
   return (
-    <div className="w-full mx-auto px-5 pt-7 pb-12 flex flex-col gap-3.5" style={{ maxWidth: 900 }}>
+    <div className="cf-page pb-12 flex flex-col gap-3.5" style={{ maxWidth: 900 }}>
       <div className="flex items-center gap-2.5 flex-wrap">
         <button className="btn btn-ghost" style={{ fontSize: 13 }} onClick={() => navigate(`/c/${id}/compendium`)}>
           ← {t('nav.compendium')}
         </button>
-        {!entry && <PageTitle style={{ margin: 0, fontSize: 17 }}>{t('compendium.readerTitle')}</PageTitle>}
         {pack && (
           <span className="tag tag-accent-2" style={{ fontSize: 9.5 }}>
             {pack.name}{(entry?.license || pack.license) ? ` · ${entry?.license || pack.license}` : ''}
           </span>
         )}
       </div>
+
+      {entry ? (
+        <PageHeader
+          title={entry.name}
+          // Statblock-title glyph (issue #305): the DM's override, else the
+          // type/school-derived default. Decorative — the heading names the entry.
+          picture={
+            <span aria-hidden="true" style={{ display: 'flex', color: 'var(--color-accent)' }}>
+              <GameIcon slug={ruleEntryIconSlug(entry)} size={30} />
+            </span>
+          }
+        >
+          <span className="tag tag-neutral" style={{ fontSize: 9.5 }}>{entry.type}</span>
+          {entry.type === 'item' && canPlayerWrite && <Btn density="xs" className="text-xs" onClick={() => setAcquiring(true)}>Add to inventory</Btn>}
+          {isDm && canDmWrite && (
+            <span className="flex items-center gap-1.5" style={{ marginLeft: 'auto' }}>
+              <Btn density="xs" ghost className="text-xs" disabled={savingIcon} onClick={() => setPickingIcon(true)}>
+                {savingIcon ? 'Saving…' : entry.iconSlug ? 'Change icon' : 'Set icon'}
+              </Btn>
+              {entry.iconSlug && (
+                <Btn density="xs" ghost className="text-xs" disabled={savingIcon} onClick={() => saveIcon('')}>
+                  Reset
+                </Btn>
+              )}
+            </span>
+          )}
+          {entry.type === 'monster' && !entry.campaignId && isDm && canDmWrite && (
+            <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}>
+              {campaign && pack && !rulePackFitsCampaign(pack, campaign) ? (
+                <span className="text-muted text-xs">{campaign.ruleSystem ? t('compendium.libraryCopy.wrongSystem', { pack: pack.name }) : t('compendium.libraryCopy.noSystem')}</span>
+              ) : (
+                <Btn density="xs" ghost className="text-xs" disabled={acting} onClick={copyToLibrary}>
+                  Copy into my library
+                </Btn>
+              )}
+            </span>
+          )}
+          {entry.campaignId && <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={() => { const parsed = (() => { try { return JSON.parse(entry.dataJson ?? '{}') as Record<string, unknown>; } catch { return {}; } })(); setEditBody(entry.body); setEditName(entry.name); setEditSummary(entry.summary); setEditSlug(entry.slug); setEditType(entry.type); setEditRights(entry.rightsStatus); setEditLicense(entry.license); setEditAttribution(entry.attribution); setEditAuthor(entry.author); setEditSourceUrl(entry.sourceUrl); setEditDataJson(entry.dataJson ?? '{}'); setEditStructured(Object.fromEntries(Object.entries(parsed).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))); setEditing(true); }}>{isDm && canDmWrite ? 'Edit' : 'Propose edit'}</Btn>{isDm && canDmWrite && <><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={duplicateHomebrew}>Duplicate</Btn><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={archiveHomebrew}>Archive</Btn><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={showRevisions}>Revisions</Btn></>}</span>}
+        </PageHeader>
+      ) : (
+        <PageHeader title={t('compendium.readerTitle')} />
+      )}
 
       {loading ? (
         <Card>
@@ -202,43 +243,6 @@ export default function ReaderPage() {
         <ErrorNote message={t('compendium.notFound')} />
       ) : (
         <Card density="compact" elev="sm" style={{ minWidth: 0, padding: '22px 26px', gap: 12 }}>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {/* Statblock-title glyph (issue #305): the DM's override, else the
-                type/school-derived default. Decorative — the heading names the entry. */}
-            <span
-              aria-hidden="true"
-              style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, color: 'var(--color-accent)' }}
-            >
-              <GameIcon slug={ruleEntryIconSlug(entry)} size={30} />
-            </span>
-            <PageTitle style={{ margin: 0 }}>{entry.name}</PageTitle>
-            <span className="tag tag-neutral" style={{ fontSize: 9.5 }}>{entry.type}</span>
-            {entry.type === 'item' && canPlayerWrite && <Btn density="xs" className="text-xs" onClick={() => setAcquiring(true)}>Add to inventory</Btn>}
-            {isDm && canDmWrite && (
-              <span className="flex items-center gap-1.5" style={{ marginLeft: 'auto' }}>
-                <Btn density="xs" ghost className="text-xs" disabled={savingIcon} onClick={() => setPickingIcon(true)}>
-                  {savingIcon ? 'Saving…' : entry.iconSlug ? 'Change icon' : 'Set icon'}
-                </Btn>
-                {entry.iconSlug && (
-                  <Btn density="xs" ghost className="text-xs" disabled={savingIcon} onClick={() => saveIcon('')}>
-                    Reset
-                  </Btn>
-                )}
-              </span>
-            )}
-            {entry.type === 'monster' && !entry.campaignId && isDm && canDmWrite && (
-              <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}>
-                {campaign && pack && !rulePackFitsCampaign(pack, campaign) ? (
-                  <span className="text-muted text-xs">{campaign.ruleSystem ? t('compendium.libraryCopy.wrongSystem', { pack: pack.name }) : t('compendium.libraryCopy.noSystem')}</span>
-                ) : (
-                  <Btn density="xs" ghost className="text-xs" disabled={acting} onClick={copyToLibrary}>
-                    Copy into my library
-                  </Btn>
-                )}
-              </span>
-            )}
-            {entry.campaignId && <span className="flex gap-1.5" style={{ marginLeft: 'auto' }}><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={() => { const parsed = (() => { try { return JSON.parse(entry.dataJson ?? '{}') as Record<string, unknown>; } catch { return {}; } })(); setEditBody(entry.body); setEditName(entry.name); setEditSummary(entry.summary); setEditSlug(entry.slug); setEditType(entry.type); setEditRights(entry.rightsStatus); setEditLicense(entry.license); setEditAttribution(entry.attribution); setEditAuthor(entry.author); setEditSourceUrl(entry.sourceUrl); setEditDataJson(entry.dataJson ?? '{}'); setEditStructured(Object.fromEntries(Object.entries(parsed).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))); setEditing(true); }}>{isDm && canDmWrite ? 'Edit' : 'Propose edit'}</Btn>{isDm && canDmWrite && <><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={duplicateHomebrew}>Duplicate</Btn><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={archiveHomebrew}>Archive</Btn><Btn density="xs" ghost className="text-xs" disabled={acting} onClick={showRevisions}>Revisions</Btn></>}</span>}
-          </div>
           {iconError && <ErrorNote message={iconError} />}
           {actionError && <ErrorNote message={actionError} />}
           {copied && (

@@ -70,6 +70,16 @@
     "increaseQtyAria": "Increase {{name}} quantity",
     "moveAria": "Move {{name}}",
     "deleteAria": "Delete {{name}}",
+    "deleteConfirmTitle": "Delete item?",
+    "deleteConfirmBody": "This will move {{name}} (×{{qty}}) to the Trash. It can be restored from there until it is purged.",
+    "deleteConfirmConsequence": "Owner: {{owner}}",
+    "showTrash": "Show trash",
+    "hideTrash": "Hide trash",
+    "trashTitle": "Trash",
+    "trashEmpty": "Trash is empty.",
+    "trashedOwner": "Owner: {{owner}}",
+    "restore": "Restore",
+    "restoreAria": "Restore {{name}}",
     "characterSheet": {
       "partyStashLink": "View party stash",
       "emptyHint": "Nothing on {{name}}'s person yet."
@@ -80,6 +90,7 @@
       "adjustTreasury": "Couldn't adjust the treasury.",
       "updateItem": "Couldn't update the item.",
       "deleteItem": "Couldn't delete the item.",
+      "restoreItem": "Couldn't restore the item.",
       "addItem": "Couldn't add the item."
     },
     "fields": {
