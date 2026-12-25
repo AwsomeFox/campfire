@@ -1,9 +1,8 @@
 /**
- * AoE template hit-testing for apply-damage multi-target (issue #626).
+ * AoE template hit-testing for apply-damage multi-target (issue #626). The bar that uses it is
+ * in test/component/ApplyDamageBar.spec.tsx.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { AoeTemplate, TokenSize } from '@campfire/schema';
 import {
   aoePolygonVertices,
@@ -14,8 +13,6 @@ import {
   type AoeHitTestContext,
 } from '../../src/features/encounters/aoeHitTest';
 import { resolveGridCalibration } from '../../src/features/encounters/mapRenderedBounds';
-
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
 
 const CTX: AoeHitTestContext = { gridSize: 10, gridScale: 5, mapRect: DEFAULT_AOE_MAP_RECT };
 
@@ -174,7 +171,7 @@ test.describe('combatantsInAoe', () => {
   });
 });
 
-test.describe('aoePolygonVertices parity with RunSessionPage', () => {
+test.describe('aoePolygonVertices', () => {
   test('cone vertices form a triangle with the origin as one vertex', () => {
     const verts = aoePolygonVertices('cone', 100, 200, 150, 0, 50);
     expect(verts).toHaveLength(3);
@@ -186,24 +183,5 @@ test.describe('aoePolygonVertices parity with RunSessionPage', () => {
     expect(verts).toHaveLength(4);
     expect(pointInPolygon(0, 100, verts)).toBe(true);
     expect(pointInPolygon(100, 100, verts)).toBe(false);
-  });
-});
-
-test.describe('RunSessionPage wiring (issue #626)', () => {
-  test('ApplyDamageBar uses combatantsInAoe and exposes per-template AoE buttons', () => {
-    const source = [
-      readFileSync(BATTLE_MAP, 'utf8'),
-      readFileSync(resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx'), 'utf8'),
-    ].join('\n');
-    expect(source).toMatch(/from ['"]\.\.\/aoeHitTest['"]/);
-    expect(source).toMatch(/combatantsInAoe/);
-    expect(source).toMatch(/apply-damage-aoe-/);
-    expect(source).toMatch(/onApplyToAll/);
-    expect(source).toMatch(/applyHpDeltaBulk/);
-    expect(source).toMatch(/aoe-save-outcome-/);
-    expect(source).toMatch(/buildAoeDamageApplications/);
-    expect(source).toMatch(/aoeTemplates=/);
-    expect(source).toMatch(/onAoeHitLayoutChange/);
-    expect(source).toMatch(/aoeHitLayout/);
   });
 });

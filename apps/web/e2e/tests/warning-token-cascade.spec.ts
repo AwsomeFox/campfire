@@ -4,8 +4,8 @@ import { renderCssFixture } from '../lib/computedStyle';
 /**
  * Computed-cascade verification for the semantic-warning token migration (#2161).
  *
- * `warning-token-migration.unit.spec.ts` proves the SOURCE references
- * `var(--color-warning)` at each migrated site. It cannot prove the browser
+ * `warning-token-migration.unit.spec.ts` keeps the raw amber classes out of
+ * the SOURCE. It cannot prove the browser
  * actually PAINTS that color — this codebase's `index.css`/`nocturne.css` are
  * imported unlayered, while every Tailwind utility (including arbitrary-value
  * ones like `border-[var(--color-warning)]/30`) lives inside `@layer

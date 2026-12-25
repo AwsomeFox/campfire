@@ -1,14 +1,10 @@
 /**
- * Player Display battle-map projection (issue #484).
+ * What the Player Display leaves out of a fight (issue #484). The screen itself is in
+ * player-display-battle-map.spec.ts.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { AoeTemplate, Combatant, EncounterWithCombatants } from '@campfire/schema';
 import { safeEncounterForCast } from '../../src/features/screen/playerSafe';
-
-const PLAYER_DISPLAY_PAGE = resolve(__dirname, '../../src/features/screen/PlayerDisplayPage.tsx');
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
 
 function combatant(partial: Partial<Combatant> & Pick<Combatant, 'id' | 'name'>): Combatant {
   return {
@@ -50,22 +46,6 @@ function encounter(partial: Partial<EncounterWithCombatants>): EncounterWithComb
 }
 
 test.describe('Player Display battle map (issue #484)', () => {
-  test('PlayerDisplayPage mounts BattleMap in cast projection on the map scene', () => {
-    const source = readFileSync(PLAYER_DISPLAY_PAGE, 'utf8');
-    expect(source).toContain("projection=\"cast\"");
-    expect(source).toContain('safeEncounterForCast');
-    expect(source).toContain("from '../encounters/RunSessionPage'");
-  });
-
-  test('BattleMap exports a cast projection mode for the table-facing surface', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    // Issue #1917: BattleMap is now React.memo-wrapped (`export const BattleMap = memo(...)`)
-    // rather than a plain function declaration.
-    expect(source).toContain("export const BattleMap = memo(function BattleMap(");
-    expect(source).toContain("projection?: 'session' | 'cast'");
-    expect(source).toContain("data-testid={isCast ? 'cf-cast-battle-map' : 'battle-map'}");
-  });
-
   test('safeEncounterForCast redacts fog-hidden tokens and unrevealed AoE', () => {
     const fog = { enabled: true, revealed: [{ x: 60, y: 60, w: 40, h: 40 }] };
     const aoe: AoeTemplate[] = [
