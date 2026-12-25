@@ -167,6 +167,43 @@ test.each([
   expect(screen.queryByRole('button', { name: choice })).toBeNull();
 });
 
+test.each([
+  ['the inventory', <InventoryPage />, '/c/1/inventory', 'Add to inventory'],
+  ['the reading page', <ReaderPage />, '/c/1/compendium/42', 'Add'],
+])('on %s, neither the item nor its owner can change while the answer is awaited', async (_where, page, path, add) => {
+  const { server, orders } = await open(page, path);
+  let answer = () => {};
+  const answered = new Promise<void>((done) => { answer = done; });
+  server.routes['POST /campaigns/1/inventory/from-compendium'] = async () => {
+    await answered;
+    return refusal(409, { message: 'there', code: 'INVENTORY_COMPENDIUM_DUPLICATE' });
+  };
+  if (path.endsWith('inventory')) {
+    fireEvent.click(await screen.findByRole('button', { name: 'From compendium…' }));
+    fireEvent.click(await screen.findByText('Silk rope'));
+  } else {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
+  }
+  const dialog = within(screen.getByRole('dialog'));
+  const controls = [
+    dialog.getByRole('button', { name: add }), dialog.getByLabelText('Owner'),
+    ...dialog.getAllByRole('button', { name: 'Cancel' }).slice(-1),
+    ...(path.endsWith('inventory') ? [dialog.getByPlaceholderText('Search compendium items…'), dialog.getByText('Silk rope', { selector: 'p' }).closest('button')!] : []),
+  ];
+  const fixed = () => controls.map((control) => control.hasAttribute('disabled'));
+  expect(fixed()).not.toContain(true);
+  fireEvent.click(dialog.getByRole('button', { name: add }));
+  await waitFor(() => expect(orders()).toHaveLength(1));
+  expect(fixed()).not.toContain(false);
+  if (!path.endsWith('inventory')) {
+    // No other way out either, or the choice would greet the next visit.
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.mouseDown(document.querySelector('[data-overlay="dialog"]')!);
+  }
+  answer();
+  expect(await dialog.findByRole('button', { name: /^Increment/ })).toBeTruthy();
+});
+
 test('somebody who only watches cannot take anything', async () => {
   await open(<ReaderPage />, '/c/1/compendium/42', 'viewer');
   await screen.findByRole('heading', { name: 'Silk rope' });

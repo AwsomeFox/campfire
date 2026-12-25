@@ -1213,6 +1213,8 @@ export function CompendiumItemPickerModal({
           <TextInput
             type="text"
             value={query}
+            // The answer that is awaited is about this item and this owner, so neither changes meanwhile.
+            disabled={submitting}
             onChange={(e) => {
               setQuery(e.target.value);
               setSelectedEntry(null);
@@ -1245,6 +1247,7 @@ export function CompendiumItemPickerModal({
                   <li key={entry.id} className="py-2">
                     <button
                       type="button"
+                      disabled={submitting}
                       onClick={() => {
                         setSelectedEntry(entry);
                         setDuplicatePrompt(false);
@@ -1315,6 +1318,7 @@ export function CompendiumItemPickerModal({
                     as="select"
                     label={t('inventory.fields.owner.label')}
                     value={owner}
+                    disabled={submitting}
                     onChange={(e) => setOwner(e.target.value)}
                   >
                     <option value="party">{t('inventory.partyStash')}</option>
