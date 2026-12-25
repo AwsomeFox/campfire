@@ -272,6 +272,9 @@ test.describe('sensitive / allowlist policy (#730)', () => {
     // The progress of a rules download must come from the server, never from the cache (#2322).
     expect(matchNetworkOnlyApi(req('/api/v1/rules/packs/install-jobs'))).toBe(true);
     expect(matchApiJsonCache(req('/api/v1/rules/packs/install-jobs'))).toBe(false);
+    // The admin rules page polls one job and relies on the cache during a short network loss.
+    expect(matchNetworkOnlyApi(req('/api/v1/rules/packs/install-jobs/abc'))).toBe(false);
+    expect(matchApiJsonCache(req('/api/v1/rules/packs/install-jobs/abc'))).toBe(true);
     expect(matchApiJsonCache(req('/api/v1/shared/recaps/abc'))).toBe(false);
     expect(matchApiJsonCache(req('/api/v1/users/4/tokens'))).toBe(false);
   });

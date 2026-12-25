@@ -160,6 +160,53 @@ test('a start that the server refuses says so and can be repeated', async () => 
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+test('a start whose answer was lost shows why the server could not finish the download', async () => {
+  await openWizard();
+  post.mockImplementationOnce(async () => {
+    jobs = [job('open5e')];
+    throw new TypeError('Failed to fetch');
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Install the rules' }));
+  await wait(0);
+  jobs = [{ ...jobs[0]!, status: 'failed', error: 'Open5e answered 503' }];
+  await wait(1_000);
+  expect(screen.getByRole('alert').textContent).toMatch(FAILED);
+  expect(screen.getByRole('alert').textContent).toContain('The server said: Open5e answered 503');
+});
+
+test('the reason is also shown when the download failed before the wizard saw it run', async () => {
+  jobs = [job('open5e', { id: 'old', status: 'failed', error: 'old' })];
+  await openWizard();
+  expect(screen.queryByRole('alert')).toBeNull();
+  post.mockImplementationOnce(async () => {
+    jobs = [job('open5e', { status: 'failed', error: 'Open5e answered 503' }), ...jobs];
+    online = false;
+    throw new TypeError('Failed to fetch');
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Install the rules' }));
+  await wait(0);
+  expect(screen.getByText(LOST)).toBeTruthy();
+  online = true;
+  await wait(1_000);
+  expect(screen.getByRole('alert').textContent).toContain('The server said: Open5e answered 503');
+
+  // The next start is refused: that is the news now, not the failure before it.
+  post.mockRejectedValueOnce(new Error('No'));
+  fireEvent.click(screen.getByRole('button', { name: 'Install the rules' }));
+  await wait(0);
+  expect(screen.getByRole('alert').textContent).toMatch(/did not confirm the install.*\(No\)/);
+});
+
+test('rules of a completed download are used although the offline cache still has the old pack list', async () => {
+  await openWizard();
+  fireEvent.click(screen.getByRole('button', { name: 'Install the rules' }));
+  await wait(0);
+  jobs = [{ ...jobs[0]!, status: 'completed', pack: pack('open5e-srd', 'Open5e SRD') }];
+  await wait(1_000);
+  expect(radio('Open5e SRD').getAttribute('aria-checked')).toBe('true');
+  expect(screen.queryByRole('button', { name: 'Install the rules' })).toBeNull();
+});
+
 test('"Create without the rules" uses rules that have arrived in the meantime', async () => {
   await openWizard();
   packs = [pack('open5e-srd', 'Open5e SRD')];

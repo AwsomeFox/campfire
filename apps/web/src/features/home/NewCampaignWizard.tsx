@@ -523,7 +523,7 @@ function InstallRules({
   game: RuleSystemMeta;
   /** All games that are being downloaded now, this one included. */
   downloading: RuleSystemMeta[];
-  /** The latest job for this game that ran while the wizard was open. */
+  /** The latest job for this game since the wizard was opened or Install was pressed. */
   job: RulePackInstallJob | null;
   /** Why the server did not confirm the start, or null. */
   startError: string | null;
@@ -536,7 +536,7 @@ function InstallRules({
   const running = downloading.includes(game);
   const otherGame = running ? undefined : downloading[0];
   const blocked = downloading.length > 0;
-  const failed = !running && startError === null && (job?.status === 'failed' || job?.status === 'cancelled');
+  const failed = !running && (job?.status === 'failed' || job?.status === 'cancelled');
   const activeJob = job && isUnfinished(job) ? job : null;
   const total = activeJob?.totalSections ?? 0;
   const progressText = total
@@ -579,7 +579,8 @@ function InstallRules({
           )}
         </div>
       )}
-      {startError !== null && !running && !connectionLost && (
+      {/* Once the job list shows the download, the job says how it went. */}
+      {startError !== null && !running && !job && !connectionLost && (
         <p role="alert" style={{ margin: 0, color: '#f87171', overflowWrap: 'anywhere' }}>
           {t('home.wizard.installNotConfirmed', { message: startError })}
         </p>

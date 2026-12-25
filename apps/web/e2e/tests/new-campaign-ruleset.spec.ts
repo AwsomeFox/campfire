@@ -17,10 +17,16 @@ async function routeEmptyRulePacks(page: Page) {
   });
 }
 
+/** The wizard moves the focus to the step heading one frame after the step opens: wait for it before using keys. */
+async function goToRulesetStep(page: Page) {
+  await page.getByRole('button', { name: /Next: rule system/ }).click();
+  await expect(page.getByRole('heading', { name: 'Rule system', exact: true })).toBeFocused();
+}
+
 async function openRulesetStep(page: Page, campaignName: string) {
   await page.goto('/?newCampaign=1');
   await page.getByLabel('Name').fill(campaignName);
-  await page.getByRole('button', { name: /Next: rule system/ }).click();
+  await goToRulesetStep(page);
   await expect(page.getByRole('radio', { name: /None \/ homebrew/ })).toBeVisible();
 }
 
@@ -164,7 +170,7 @@ test.describe('Installing the rules in the wizard (#2322)', () => {
 
         await page.getByRole('button', { name: '← Back' }).click();
         await expect(page.getByLabel('Name')).toHaveValue(campaignName);
-        await page.getByRole('button', { name: /Next: rule system/ }).click();
+        await goToRulesetStep(page);
 
         url = source.baseUrl;
         await install.press('Enter');

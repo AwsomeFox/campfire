@@ -164,8 +164,9 @@ export function matchNetworkOnlyApi({ url, request }: WorkboxMatchOptions): bool
   if (path.startsWith('/api/v1/notifications')) return true;
   if (path.startsWith('/api/v1/mcp')) return true;
 
-  // Progress of a running rules download: an old answer would hide a lost connection.
-  if (path.startsWith('/api/v1/rules/packs/install-jobs')) return true;
+  // The list of rules downloads: an old answer would hide a lost connection. Only the list: the
+  // admin rules page asks for a single job, and the cache carries it over a short network loss.
+  if (path === '/api/v1/rules/packs/install-jobs') return true;
 
   // Capability-token URLs (shared recaps, ICS feeds, invites, Player Display cast
   // sessions) — #730 / #547. Cast responses carry the capability in the URL and are
@@ -250,7 +251,7 @@ export function matchApiJsonCache({ url, request }: WorkboxMatchOptions): boolea
   if (path.startsWith('/api/v1/users/')) return false;
   if (path.startsWith('/api/v1/notifications')) return false;
   if (path.startsWith('/api/v1/mcp')) return false;
-  if (path.startsWith('/api/v1/rules/packs/install-jobs')) return false;
+  if (path === '/api/v1/rules/packs/install-jobs') return false;
   if (path.startsWith('/api/v1/shared/')) return false;
   if (path.startsWith('/api/v1/calendar/')) return false;
   if (path.startsWith('/api/v1/cast/')) return false;

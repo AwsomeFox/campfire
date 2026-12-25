@@ -17,21 +17,29 @@ export function isUnfinished(job: RulePackInstallJob): boolean {
 export function useServerRules(canInstall: boolean) {
   /** null until the server has answered once. */
   const [packs, setPacks] = useState<RulePack[] | null>(null);
-  /** Newest first: every unfinished job, and those that ended while this hook was watching. */
+  /** Newest first: every unfinished job, and those that ended since opening or since the last install(). */
   const [jobs, setJobs] = useState<RulePackInstallJob[]>([]);
   /** Why the last look failed; null when the server answered. */
   const [lookError, setLookError] = useState<string | null>(null);
   const lastLook = useRef(0);
+  /** Jobs that had ended before that: old news. null until the next look. */
+  const oldJobs = useRef<string[] | null>(null);
 
   const look = useCallback(async () => {
     const turn = ++lastLook.current;
     try {
-      // Jobs first: the pack of a job that has ended is then surely in the list read after it.
+      // Jobs first: a pack that arrives in between is then in the list read after it.
       const allJobs = canInstall ? await api.get<RulePackInstallJob[]>(`${API}/rules/packs/install-jobs`) : [];
-      const installed = await api.get<RulePack[]>(`${API}/rules/packs`);
+      const installed = [...(await api.get<RulePack[]>(`${API}/rules/packs`))];
+      // The offline cache may answer for the pack list, but never for the job list. A completed
+      // job carries its pack for as long as that is installed.
+      for (const { pack } of allJobs) {
+        if (pack && !installed.some((known) => known.slug === pack.slug)) installed.push(pack);
+      }
+      const old = (oldJobs.current ??= allJobs.filter((job) => !isUnfinished(job)).map((job) => job.id));
       if (turn === lastLook.current) {
         setPacks(installed);
-        setJobs((watched) => allJobs.filter((job) => isUnfinished(job) || watched.some((w) => w.id === job.id)));
+        setJobs(allJobs.filter((job) => !old.includes(job.id)));
         setLookError(null);
       }
       return { packs: installed, jobs: allJobs };
@@ -69,6 +77,8 @@ export function useServerRules(canInstall: boolean) {
   /** Starts the download, unless the rules are there by now or are already being downloaded. */
   const install = useCallback(
     async (game: RuleSystemMeta) => {
+      oldJobs.current = null; // from here on only this attempt counts
+      setJobs([]);
       const now = await look();
       if (now.packs.some((pack) => pack.slug === game.packSlug)) return;
       if (now.jobs.some((job) => isUnfinished(job) && job.source === game.source)) return;
@@ -79,7 +89,8 @@ export function useServerRules(canInstall: boolean) {
         setJobs((watched) => [job, ...watched]);
       } catch (err) {
         // Only the answer may be lost: the job list tells whether the download runs.
-        look().catch(() => undefined);
+        // Ask it before reporting, so that a running download is not called unconfirmed.
+        await look().catch(() => undefined);
         throw err;
       }
     },
