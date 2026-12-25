@@ -166,6 +166,7 @@ fake.get = async (path: string) => {
 function writes(method: Write['method'], path: string): Write[] {
   return (fake.writes as Write[]).filter((w) => w.method === method && w.path.endsWith(path));
 }
+const hpWrites = () => (fake.writes as Write[]).filter((w) => w.method === 'patch' && /\/combatants\/\d+$/.test(w.path));
 const readsOf = (path: string) => server.reads.filter((read) => read.endsWith(path)).length;
 
 async function emit(play: (handlers: StreamHandlers) => void) {
@@ -374,7 +375,6 @@ describe('HP buttons while the server has not answered yet', () => {
 
 describe('while the turn is moving on', () => {
   const nextTurn = () => screen.getByTestId('encounter-header-next-turn');
-  const hpWrites = () => (fake.writes as Write[]).filter((w) => w.method === 'patch' && /\/combatants\/\d+$/.test(w.path));
 
   test('a double press on "Next turn" sends one request', async () => {
     await openFight();
@@ -439,7 +439,8 @@ describe('while the turn is moving on', () => {
   });
 });
 
-test('damage for everybody in an area shows at once, one badge each, and a refusal takes it back from all', async () => {
+/** Damage is rolled for an area with the goblin and the wolf in it. Returns the button that applies it to both. */
+async function fireballRolled() {
   serverSaved(GOBLIN, { tokenX: 50, tokenY: 50 });
   serverSaved(WOLF, { tokenX: 55, tokenY: 50 });
   serverSaved(ARIA, { tokenX: 5, tokenY: 5 });
@@ -448,8 +449,27 @@ test('damage for everybody in an area shows at once, one badge each, and a refus
   await openFight();
   mapLoaded();
   act(() => fake.damageRolled!(8, 'Fireball'));
+  return screen.findByTestId('apply-damage-aoe-fireball');
+}
 
-  fireEvent.click(await screen.findByTestId('apply-damage-aoe-fireball'));
+test('a double press on the damage button for an area sends one request per target', async () => {
+  const applyToAll = await fireballRolled();
+  act(() => {
+    applyToAll.click();
+    applyToAll.click();
+  });
+  for (const id of [GOBLIN, WOLF]) {
+    await waitFor(() => expect(writes('patch', `/combatants/${id}`)).not.toHaveLength(0));
+    await answer(writes('patch', `/combatants/${id}`)[0]!, { ok: combatant(id, 'Hit', { hpCurrent: 12 }) });
+  }
+  // The offer goes away once every target is answered, so a second round would have left by now.
+  await waitFor(() => expect(screen.queryByTestId('apply-damage-aoe-fireball')).toBeNull());
+  expect([GOBLIN, WOLF].map((id) => writes('patch', `/combatants/${id}`).length)).toEqual([1, 1]);
+  expect(hpWrites()).toHaveLength(2);
+});
+
+test('damage for everybody in an area shows at once, one badge each, and a refusal takes it back from all', async () => {
+  fireEvent.click(await fireballRolled());
   await waitFor(() => expect([ARIA, GOBLIN, WOLF].map(shownHp)).toEqual(['20', '12', '12']));
   expect([ARIA, GOBLIN, WOLF].map((id) => badges(id, 'damage'))).toEqual([0, 1, 1]);
   expect(isOff(screen.getByTestId('encounter-header-next-turn'))).toBe(true);
