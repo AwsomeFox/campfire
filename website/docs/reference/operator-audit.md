@@ -69,14 +69,14 @@ since landed.)
 | Step | State | Notes |
 |---|---|---|
 | Install it | ✅ | One image, one volume; first visit creates the admin account |
-| Create player/DM accounts | ✅ | Admin → Users one at a time, **or** let DMs bring their own via invite links, **or** flip on the **self-service signup** toggle. (Still no bulk import) |
-| Turn on SSO | ✅ | Configure OIDC from **Admin → OIDC single sign-on** with a **Test connection** check — no restart — or via env vars; env values win and are badged in the UI |
-| Recover a forgotten password | 🟡 | Users can file a self-service request; since there's no mail transport I approve it and relay a one-time reset code (or still reset directly from Admin → Users) |
+| Create player/DM accounts | ✅ | Admin → People and sign-in → Users one at a time, **or** let DMs bring their own via invite links, **or** flip on the **self-service signup** toggle. (Still no bulk import) |
+| Turn on SSO | ✅ | Configure OIDC from **Admin → People and sign-in → Sign-in → OIDC single sign-on** with a **Test connection** check — no restart — or via env vars; env values win and are badged in the UI |
+| Recover a forgotten password | 🟡 | Users can file a self-service request; since there's no mail transport I approve it and relay a one-time reset code (or still reset directly from Admin → People and sign-in → Users) |
 | Install rule content | ✅ | A **per-source picker**: D&D 5e (Open5e), Pathfinder 2e and Open Legend live in one click; Pathfinder 1e, Starfinder, 13th Age and OSR from a mirror URL or upload — installed as a **non-blocking background job** with per-section progress; a **DM can self-serve** (uninstall stays admin-only) |
 | Back up the server | ✅ | Copy `/data`, **or** pull a WAL-safe whole-server archive (DB via `VACUUM INTO` + all uploads) from `GET /api/v1/backup`, restore it with `POST /api/v1/backup/restore`, and optionally schedule on-disk backups (`BACKUP_SCHEDULE_ENABLED`). Per-campaign JSON/Markdown export also exists |
 | See how the server is doing | ✅ | The **Admin overview** (`/admin`) shows a metrics snapshot — entity counts, on-disk DB size, uptime, running version, and recent activity |
-| Audit admin actions | ✅ | A **server-wide audit** (**Admin → Audit**, `/admin/audit`) of admin actions not tied to a campaign — account creation, settings changes, pack installs — alongside the per-campaign log. The same page discloses audit retention (default 365 days, auto-prune off unless enabled), supports dry-run counts, legal hold, archive-before-prune, backup freshness checks, and last-job status. |
-| Manage storage | ✅ | A **storage console** (**Admin → Storage**, `/admin/storage`): total upload bytes, per-campaign **quotas** with over-quota flags, the real on-disk total, and an orphan summary for cleanup |
+| Audit admin actions | ✅ | A **server-wide audit** (**Admin → Data → Audit log**, `/admin/audit`) of admin actions not tied to a campaign — account creation, settings changes, pack installs — alongside the per-campaign log. The same page discloses audit retention (default 365 days, auto-prune off unless enabled), supports dry-run counts, legal hold, archive-before-prune, backup freshness checks, and last-job status. |
+| Manage storage | ✅ | A **storage console** (**Admin → Data → Storage and backups**, `/admin/storage`): total upload bytes, per-campaign **quotas** with over-quota flags, the real on-disk total, and an orphan summary for cleanup |
 | Review who has API/AI tokens | ✅ | Users manage their own tokens, and an admin can **list and revoke** another user's tokens (and mint one on their behalf) |
 | Upgrade | ✅ | Bump the image tag; migrations auto-run and are idempotent; `/data` carries across |
 | Keep admin power separate from campaign secrets | ✅ | A server admin holds no implicit campaign role — DM secrets (and the campaign list itself) require an actual membership; server power ≠ story access |

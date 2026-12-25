@@ -136,8 +136,8 @@ const PATH_SEGMENT_TITLES: Record<string, string> = {
   users: 'Users',
   rules: 'Rule packs',
   ai: 'AI console',
-  auth: 'Auth',
-  storage: 'Storage',
+  auth: 'Sign-in',
+  storage: 'Storage and backups',
   new: 'New',
 };
 
