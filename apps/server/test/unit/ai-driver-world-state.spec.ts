@@ -198,7 +198,7 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
       listForCampaign: jest.fn(async () => []),
     };
     const characters = {
-      getOrThrow: jest.fn(),
+      listForCampaign: jest.fn(async () => []),
     };
     const campaigns = {
       getOrThrow: jest.fn(async () => ({ id: CAMPAIGN, narrationLanguage: campaignLanguage })),
@@ -269,8 +269,10 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
         }),
       },
       list_encounters: { text: '[{"id":7,"name":"Ambush","status":"running"}]' },
-      get_party: { text: '[{"id":1,"name":"Aria","hp":12,"conditions":["poisoned"]}]' },
     });
+    (svc as any).characters.listForCampaign = jest.fn(async () => [
+      { id: 1, name: 'Aria', hpCurrent: 12, hpMax: 12, conditions: ['poisoned'] },
+    ]);
 
     const prompt = await assemble(svc);
 
@@ -285,10 +287,9 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
     expect(prompt).toContain('Market Square');
     expect(prompt).toContain('"dangerLevel":"moderate"');
 
-    // Parallel world-state reads still happen (calendar + encounters + party).
+    // Parallel world-state reads still happen (calendar + encounters).
     expect(call).toHaveBeenCalledWith('get_calendar', { campaignId: CAMPAIGN });
     expect(call).toHaveBeenCalledWith('list_encounters', { campaignId: CAMPAIGN, status: 'running' });
-    expect(call).toHaveBeenCalledWith('get_party', { campaignId: CAMPAIGN });
   });
 
   it('fences player-authored party and member fields without changing DM steering', async () => {
@@ -298,18 +299,13 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
       get_session_zero: { text: '{"lines":[]}' },
       get_calendar: { text: '[]' },
       list_encounters: { text: '[]' },
-      get_party: { text: JSON.stringify([{ name: injection, notes: injection }]) },
     });
     (svc as any).members.listForCampaign = jest.fn(async () => [
-      { role: 'player', displayName: injection, username: 'player', characterId: 7 },
+      { userId: 1, role: 'player', displayName: injection, username: 'player' },
     ]);
-    (svc as any).characters.getOrThrow = jest.fn(async () => ({
-      name: injection,
-      level: 3,
-      className: 'Rogue',
-      hpCurrent: 10,
-      hpMax: 10,
-    }));
+    (svc as any).characters.listForCampaign = jest.fn(async () => [
+      { id: 7, ownerUserId: '1', name: injection, level: 3, className: 'Rogue', hpCurrent: 10, hpMax: 10, status: 'active' },
+    ]);
 
     const prompt = await (svc as any).assembleSystemPrompt(CAMPAIGN, { instructions: 'Only the DM steers this seat.' });
 
@@ -335,7 +331,6 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
       get_session_zero: { text: '{"lines":[]}' },
       get_calendar: { text: '[]' },
       list_encounters: { text: '[]' },
-      get_party: { text: '[]' },
     });
     const ledger = new RetrievalLedger();
 
@@ -360,7 +355,6 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
       get_session_zero: { text: '{"lines":[]}' },
       get_calendar: { text: '[]' },
       list_encounters: { text: '[]' },
-      get_party: { text: '[]' },
     });
     const ledger = new RetrievalLedger();
 
@@ -387,7 +381,6 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
         }),
       },
       list_encounters: { text: '[]' },
-      get_party: { text: '[]' },
     });
 
     const prompt = await assemble(svc);
@@ -406,7 +399,6 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
         get_session_zero: { text: '{"lines":[]}' },
         get_calendar: { text: '[]', isError: true },
         list_encounters: { text: '[]' },
-        get_party: { text: '[]' },
       },
       'fr',
     );
@@ -423,7 +415,6 @@ describe('AiDriverService.assembleSystemPrompt (#1048)', () => {
         get_session_zero: { text: '{"lines":[]}' },
         get_calendar: { text: '[]', isError: true },
         list_encounters: { text: '[]' },
-        get_party: { text: '[]' },
       },
       'en',
     );

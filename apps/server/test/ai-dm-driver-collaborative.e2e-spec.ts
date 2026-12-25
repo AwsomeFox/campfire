@@ -423,11 +423,11 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
       h.script({ text: 'Both are ready.' });
       await h.sendMessage(campaignId, { input: 'Is it ready?' });
       // Only what the model was sent may be used here.
-      const notes = h.mock.received[0].messages.map((m) => m.content ?? '').find((c) => c.includes('Approved by the DM')) ?? '';
+      const notes = h.mock.received[0].messages.map((m) => m.content ?? '').find((c) => c.includes('What became of the changes')) ?? '';
       expect(notes).not.toContain('stopped early');
       const idIn = (tool: string, key: string): number =>
-        Number(new RegExp(`- ${tool}: done[^]*?\\W${key}\\W+(\\d+)`).exec(notes)?.[1]);
-      const encounterId = idIn('create_encounter', 'id');
+        Number(new RegExp(`- ${tool}: approved by the DM, and done[^]*?\\W${key}\\W+(\\d+)`).exec(notes)?.[1]);
+      const encounterId = idIn('create_encounter', 'encounterId');
       const mapAttachmentId = idIn('generate_map', 'attachmentId');
       expect(await ask(campaignId, 'update_encounter', { encounterId, mapAttachmentId })).toMatchObject({ pendingConfirmation: true });
       expect((await approve(campaignId, (await pending(campaignId))[0].id)).result.isError).toBe(false);
