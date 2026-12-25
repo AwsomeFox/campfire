@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { Campaign, Character, Combatant, EncounterWithCombatants, defaultCombatantStatblock } from '@campfire/schema';
 import '../../src/i18n';
 
@@ -77,12 +77,18 @@ function LivePanel(props: PanelProps) {
   );
 }
 
+/** Where the app itself has gone. A plain link, which loads the app again, does not change this. */
+function Address() {
+  return <p>Now at {useLocation().pathname}</p>;
+}
+
 async function openPanel(props: PanelProps = {}) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
         <CampaignProvider>
           <LivePanel {...props} />
+          <Address />
         </CampaignProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -291,5 +297,11 @@ describe('rests', () => {
     expect((await screen.findAllByRole('button', { name: 'Short Rest' })).length).toBe(2);
     expect(screen.getByText('Tor')).toBeTruthy();
     expect(screen.getByTestId('resource-tracker-party-rest-link').getAttribute('href')).toBe('/c/7/party');
+  });
+
+  test('the link to the party rest opens that page without loading the whole app again', async () => {
+    await openPanel();
+    fireEvent.click(screen.getByTestId('resource-tracker-party-rest-link'));
+    expect(await screen.findByText('Now at /c/7/party')).toBeTruthy();
   });
 });
