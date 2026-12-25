@@ -452,7 +452,7 @@ async function fireballRolled() {
   return screen.findByTestId('apply-damage-aoe-fireball');
 }
 
-test('a double press on the damage button for an area sends one request per target', async () => {
+test('pressing the damage button for an area again before the server has answered sends nothing more', async () => {
   const applyToAll = await fireballRolled();
   act(() => {
     applyToAll.click();
@@ -460,6 +460,8 @@ test('a double press on the damage button for an area sends one request per targ
   });
   for (const id of [GOBLIN, WOLF]) {
     await waitFor(() => expect(writes('patch', `/combatants/${id}`)).not.toHaveLength(0));
+    // A press while the server has yet to answer, for all targets or for the last one.
+    act(() => applyToAll.click());
     await answer(writes('patch', `/combatants/${id}`)[0]!, { ok: combatant(id, 'Hit', { hpCurrent: 12 }) });
   }
   // The offer goes away once every target is answered, so a second round would have left by now.
