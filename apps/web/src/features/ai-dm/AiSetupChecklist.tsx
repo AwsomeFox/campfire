@@ -188,6 +188,8 @@ function checkStep(t: TFunction, check: AiDmReadinessCheck, readiness: AiDmReadi
   // once it has a key, one whose model is refused.
   const serverProviderFails = !check.ok && readiness.provider.source !== 'campaign' &&
     (check.key === 'provider' || (check.key === 'model' && readiness.provider.ready));
+  // Without a provider there is no model or tool use to repair yet; the provider step comes first.
+  const needsProvider = !check.ok && !readiness.provider.configured && (check.key === 'model' || check.key === 'driverTools');
   const detailKey = serverProviderFails && check.detailKey === 'provider.noCredential'
     ? 'provider.noServerCredential'
     : check.detailKey;
@@ -197,8 +199,8 @@ function checkStep(t: TFunction, check: AiDmReadinessCheck, readiness: AiDmReadi
     title: t(`aiOnboarding.checklist.checkTitles.${check.key}`, { defaultValue: check.title }),
     body: checkBody(t, check, detailKey),
     done: check.status === 'unknown' ? null : check.ok,
-    actor: serverProviderFails ? 'admin' : check.actor,
-    fix: check.fixHref && !check.ok
+    actor: serverProviderFails || needsProvider ? 'admin' : check.actor,
+    fix: check.fixHref && !check.ok && !needsProvider
       ? {
           label: t(`aiOnboarding.checklist.fixLabels.${check.key}`, {
             defaultValue: t('aiOnboarding.checklist.fixLabels.fallback'),

@@ -97,7 +97,7 @@
         },
         "driverTools": {
           "ok": "{{providerType}} supports tool calls for live Driver play.",
-          "missing": "This provider can't use tools, so the AI can't run the game."
+          "missing": "To run the game, the AI needs a provider that can use tools."
         }
       },
       "steps": {

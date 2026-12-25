@@ -48,7 +48,7 @@ import { AI_DM_BUDGET_INPUT_ID, AI_DM_BUDGET_SECTION_ID } from './aiDmBudgetIds'
 import { AI_DM_STYLE_SECTION_ID, aiDmStyleSelectId } from './aiDmStyleIds';
 import { AI_DM_COMPREHENSION_SECTION_ID, aiDmComprehensionSelectId } from './aiDmComprehensionIds';
 import { ProviderForm } from './ProviderForm';
-import { queryKeys } from '../../lib/query';
+import { invalidateAiDm, queryKeys } from '../../lib/query';
 import { useAuth } from '../../app/auth';
 import { AiCheckNote, AiCheckWarning, AiTransparencyNote, ProviderRepair } from '../ai-dm/AiSetupChecklist';
 import { aiRunsGame } from '../ai-dm/aiRunsGame';
@@ -97,14 +97,6 @@ const INHERITED_FIELD_LABEL: Record<string, string> = {
   actionQueueDepth: 'action queue depth',
 };
 
-/**
- * Who runs the game right now. A campaign can carry a mode while its seat is not switched on, for
- * example one that follows the server's defaults (#1070); the AI refuses every request then.
- */
-function activeMode(seat: AiDmSeat): AiDmMode {
-  return seat.enabled ? seat.mode : 'off';
-}
-
 export default function AiDmCard({
   campaignId,
   campaign,
@@ -124,9 +116,8 @@ export default function AiDmCard({
     queryFn: () => api.get<AiDmReadiness>(`${API}/campaigns/${campaignId}/ai-dm/readiness`),
   });
   const readiness = readinessQuery.data ?? null;
-  const refreshReadiness = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.aiDmReadiness(campaignId) });
-  }, [queryClient, campaignId]);
+  // The seat is read again too: the menu and the AI table page show whether the AI is on.
+  const refreshAi = useCallback(() => invalidateAiDm(queryClient, campaignId), [queryClient, campaignId]);
   const [seat, setSeat] = useState<AiDmSeat | null>(null);
   const [providerSaves, setProviderSaves] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -166,9 +157,6 @@ export default function AiDmCard({
 
   if (!seat) return null;
 
-  const mode = activeMode(seat);
-  // A server default for the mode switches nothing on, so the notice does not name it.
-  const inheritedFields = seat.inheritedFields.filter((field) => field !== 'mode');
   const committedTokens = seat.tokensUsed + seat.tokensReserved + seat.tokensUnknown;
   const rulesCheck = failedCheck(readiness, 'rulesContent');
   const consentCheck = failedCheck(readiness, 'supportConsent');
@@ -190,12 +178,12 @@ export default function AiDmCard({
         decision, not discovered after it. Saving anything here detaches this campaign, seeded
         from what it is inheriting now, so nothing it currently shows will silently change.
       */}
-      {inheritedFields.length > 0 && (
+      {seat.inheritedFields.length > 0 && (
         <p className="cf-inset p-3 text-muted" style={{ margin: 0, fontSize: 11.5 }} data-testid="ai-dm-inherited-notice">
           <Trans
             i18nKey="settings.aiDm.inheritedNotice"
             values={{
-              fields: inheritedFields
+              fields: seat.inheritedFields
                 .map((f) => t(`settings.aiDm.inheritedFieldLabels.${f}`, { defaultValue: INHERITED_FIELD_LABEL[f] ?? f }))
                 .join(', '),
             }}
@@ -204,14 +192,14 @@ export default function AiDmCard({
         </p>
       )}
 
-      <ModeSection campaignId={campaignId} seat={seat} onChanged={(s) => { setSeat(s); refreshReadiness(); }} />
+      <ModeSection campaignId={campaignId} seat={seat} onChanged={(s) => { setSeat(s); refreshAi(); }} />
       <ConnectionSection
         key={providerSaves} // A test result belongs to the provider that was tested, not to the next one.
         campaignId={campaignId}
-        mode={mode}
+        mode={seat.mode}
         readiness={readiness}
         failed={readinessQuery.isError}
-        onRetry={refreshReadiness}
+        onRetry={refreshAi}
         isAdmin={isAdmin}
       />
       <BudgetSection
@@ -220,7 +208,7 @@ export default function AiDmCard({
         usagePct={usagePct}
         readiness={readiness}
         isAdmin={isAdmin}
-        onChanged={(s) => { setSeat(s); refreshReadiness(); }}
+        onChanged={(s) => { setSeat(s); refreshAi(); }}
       />
       {rulesCheck && <AiCheckNote check={rulesCheck} />}
       {consentCheck && <AiCheckNote check={consentCheck} />}
@@ -249,7 +237,7 @@ export default function AiDmCard({
         <ProviderForm
           basePath={`/campaigns/${campaignId}/ai-provider`}
           scope="campaign"
-          onChanged={() => { setProviderSaves((n) => n + 1); refreshReadiness(); }}
+          onChanged={() => { setProviderSaves((n) => n + 1); refreshAi(); }}
         />
       </Fold>
     </Card>
@@ -385,10 +373,8 @@ function ModeSection({
   const { t } = useTranslation();
   const [saving, setSaving] = useState<AiDmMode | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const current = activeMode(seat);
-
   async function pick(mode: AiDmMode) {
-    if (mode === current || saving) return;
+    if (mode === seat.mode || saving) return;
     setSaving(mode);
     setError(null);
     try {
@@ -418,7 +404,7 @@ function ModeSection({
                 id={inputId}
                 type="radio"
                 name="ai-dm-mode"
-                checked={current === m.value}
+                checked={seat.mode === m.value}
                 disabled={!!saving}
                 onChange={() => void pick(m.value)}
                 style={{ marginTop: 2 }}
@@ -478,13 +464,15 @@ function ConnectionSection({
 }) {
   const { t } = useTranslation();
   const [testing, setTesting] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  // What the provider last answered. It counts until the provider answers again.
+  const [answer, setAnswer] = useState<{ outcome: 'ok' | 'noTools' | 'failed'; reason?: string } | null>(null);
+  const [notReached, setNotReached] = useState(false);
   const provider = readiness?.provider;
 
   async function test() {
     if (!provider?.providerType || !provider.model) return;
     setTesting(true);
-    setResult((last) => last && { ...last, text: '' }); // A failed test counts until the next one is done.
+    setNotReached(false);
     try {
       const basePath = `${API}/campaigns/${campaignId}/ai-provider`;
       // A campaign key must be tried at the campaign's own address, which only this read has.
@@ -494,12 +482,13 @@ function ConnectionSection({
         model: provider.model,
         ...(own?.baseUrl ? { baseUrl: own.baseUrl } : {}),
       });
-      if (!r.ok) setResult({ ok: false, text: t('settings.aiDm.connection.testFailed', { reason: r.error ?? '' }) });
-      else if (r.actions === 'failed') {
-        setResult({ ok: false, text: `${t('settings.providerForm.actionsFailed')}. ${t('settings.providerForm.actionsFailedHelp')}` });
-      } else setResult({ ok: true, text: t('settings.aiDm.connection.testOk') });
+      if (!r.ok) setAnswer({ outcome: 'failed', reason: r.error ?? '' });
+      else setAnswer({ outcome: r.actions === 'failed' ? 'noTools' : 'ok' });
     } catch (err) {
-      setResult({ ok: false, text: t('settings.aiDm.connection.testFailed', { reason: err instanceof ApiError ? err.message : '' }) });
+      // Campfire refuses what is set up here, such as the model, with a 400. Anything else (offline,
+      // too many tests in a minute) says nothing about the provider.
+      if (err instanceof ApiError && err.status === 400) setAnswer({ outcome: 'failed', reason: err.message });
+      else setNotReached(true);
     } finally {
       setTesting(false);
     }
@@ -509,7 +498,15 @@ function ConnectionSection({
     CONNECTION_CHECKS.map((key) => failedCheck(readiness, key)).find(Boolean) ??
     (mode === 'driver' ? failedCheck(readiness, 'driverTools') : undefined);
 
-  const testFailed = result?.ok === false;
+  // Only Driver needs tools; in Co-DM the AI just writes proposals.
+  const testFailed = answer?.outcome === 'failed' || (answer?.outcome === 'noTools' && mode === 'driver');
+  const answerText = answer && {
+    ok: t('settings.aiDm.connection.testOk'),
+    noTools: mode === 'driver'
+      ? `${t('settings.providerForm.actionsFailed')}. ${t('settings.providerForm.actionsFailedHelp')}`
+      : t('settings.aiDm.connection.testOkNoTools'),
+    failed: t('settings.aiDm.connection.testFailed', { reason: answer.reason }),
+  }[answer.outcome];
   const source = provider?.source === 'campaign' ? 'Campaign' : 'Server';
 
   return (
@@ -536,8 +533,8 @@ function ConnectionSection({
               {testing ? t('settings.aiDm.connection.testing') : t('settings.aiDm.connection.test')}
             </button>
           </div>
-          <p role="status" className="text-sm" style={{ margin: 0, color: result?.ok ? 'var(--color-accent)' : '#f87171' }}>
-            {result?.text}
+          <p role="status" className="text-sm" style={{ margin: 0, color: notReached ? undefined : testFailed ? '#f87171' : 'var(--color-accent)' }}>
+            {!testing && (notReached ? t('settings.aiDm.connection.testNotReached') : answerText)}
           </p>
           {testFailed && <ProviderRepair readiness={readiness} isAdmin={isAdmin} />}
         </>
@@ -606,7 +603,7 @@ function BudgetSection({
         {t('settings.aiDm.budget.body')}
         {readiness && ` ${t('settings.aiDm.budget.perTurn', { tokens: formatNumber(readiness.estimatedCost.estimatedTotalTokens) })}`}
       </p>
-      {activeMode(seat) !== 'off' && seat.budgetRemaining <= 0 && (
+      {seat.mode !== 'off' && seat.budgetRemaining <= 0 && (
         <p className="cf-inset p-3 text-xs" style={{ margin: 0 }} data-testid="ai-budget-empty">
           {t('settings.aiDm.budget.empty')}
         </p>

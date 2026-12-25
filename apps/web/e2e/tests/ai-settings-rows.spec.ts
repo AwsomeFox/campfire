@@ -100,7 +100,7 @@ test('Tab reaches every fold, and what is in an open one', async ({ page }) => {
   await expect(page.locator('#ai-dm-instructions-input')).toBeFocused();
 });
 
-test("a campaign that follows the server's defaults shows the AI as off, and one press switches it on with the limit shown", async ({ browser, page }) => {
+for (const defaultMode of ['co_dm', 'driver'] as const) test(`a campaign that follows a server default of ${defaultMode} shows the AI as off, and one press switches it on with the limit shown`, async ({ browser, page }) => {
   const adminContext = await browser.newContext({ storageState: stateFor('admin') });
   const admin = adminContext.request;
   const read = async (path: string) => (await admin.get(path)).json();
@@ -109,8 +109,15 @@ test("a campaign that follows the server's defaults shows the AI as off, and one
   let campaignId: number | undefined;
   try {
     expect((await admin.patch('/api/v1/settings', { data: { experimentalAiDm: true } })).ok()).toBe(true);
-    expect((await admin.put('/api/v1/settings/ai-seat-defaults', { data: { ...defaults, mode: 'co_dm', tokenBudget: 50_000 } })).ok()).toBe(true);
+    expect((await admin.put('/api/v1/settings/ai-seat-defaults', { data: { ...defaults, mode: defaultMode, tokenBudget: 50_000 } })).ok()).toBe(true);
     campaignId = (await (await page.request.post('/api/v1/campaigns', { data: { name: 'Follows the defaults' } })).json()).id as number;
+
+    // The AI table page says the same, and has the setup steps.
+    await page.goto(`/c/${campaignId}/table`);
+    await expect(page.getByText('The AI DM is off')).toBeVisible();
+    const tools = page.getByRole('listitem').filter({ hasText: 'Driver tool capability' });
+    await expect(tools).toContainText('the AI needs a provider that can use tools');
+    await expect(tools.getByRole('link')).toHaveCount(0); // The provider step above comes first.
 
     await page.goto(`/c/${campaignId}/settings#ai-dm`);
     const mode = page.locator('#ai-dm-mode');
@@ -120,6 +127,14 @@ test("a campaign that follows the server's defaults shows the AI as off, and one
     await expect(page.getByTestId('ai-budget-empty')).toHaveCount(0);
     await expect(page.getByTestId('ai-dm-inherited-notice')).toContainText('token budget');
     await expect(page.getByTestId('ai-dm-inherited-notice')).not.toContainText('who runs the game');
+
+    // No provider works yet, and still a limit can be saved, more than once.
+    for (const limit of ['60000', '50000']) {
+      await page.getByLabel('Token budget').fill(limit);
+      await page.getByRole('button', { name: 'Save budget' }).click();
+      await expect(page.locator('#ai-dm-budget')).toContainText(`${Number(limit).toLocaleString('en-US')} left`);
+      await expect(mode.getByRole('radio', { name: /^Off/ })).toBeChecked();
+    }
 
     const coDm = mode.locator('#ai-dm-mode-co_dm');
     await coDm.click();
@@ -239,4 +254,57 @@ test("when the server's provider fails the test, a DM reads what to ask the serv
   await connection.getByRole('button', { name: 'Test connection' }).click();
   await expect(connection).toContainText('Not ready: openai / a-model, from the server.');
   await expect(connection.getByRole('button', { name: 'Copy request' })).toBeVisible();
+});
+
+test('a provider without tools is ready for Co-DM, and not for Driver', async ({ page }) => {
+  await withProvider(page, { ready: true, source: 'server' });
+  let mode: AiDmSeat['mode'] = 'co_dm';
+  await page.route(`**/api/v1/campaigns/${seed().campaignId}/ai-dm`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), mode, enabled: true } });
+  });
+  await page.route(`**/api/v1/campaigns/${seed().campaignId}/ai-provider/test`, (route) =>
+    route.fulfill({ status: 201, json: { ok: true, actions: 'failed', error: null } }));
+
+  const connection = page.locator('#ai-dm-connection');
+  await page.goto(`/c/${seed().campaignId}/settings#ai-dm`);
+  await connection.getByRole('button', { name: 'Test connection' }).click();
+  await expect(connection.getByRole('status')).toContainText('The connection works for Co-DM.');
+  await expect(connection).toContainText('Ready: openai / a-model, from the server.');
+  await expect(connection.getByRole('button', { name: 'Copy request' })).toHaveCount(0);
+
+  mode = 'driver';
+  await page.reload();
+  await connection.getByRole('button', { name: 'Test connection' }).click();
+  await expect(connection.getByRole('status')).toContainText("Connected, but actions don't work");
+  await expect(connection).toContainText('Not ready: openai / a-model, from the server.');
+  await expect(connection.getByRole('button', { name: 'Copy request' })).toBeVisible();
+});
+
+test('a test that does not reach the provider says to try again, and keeps what is known', async ({ page }) => {
+  await withProvider(page, { ready: true, source: 'server' });
+  const address = `**/api/v1/campaigns/${seed().campaignId}/ai-provider/test`;
+  const connection = page.locator('#ai-dm-connection');
+  const status = connection.getByRole('status');
+  const tryIt = connection.getByRole('button', { name: 'Test connection' });
+  await page.goto(`/c/${seed().campaignId}/settings#ai-dm`);
+
+  await page.route(address, (route) => route.abort());
+  await tryIt.click();
+  await expect(status).toHaveText("The test didn't reach the provider. Try again in a minute.");
+  await expect(connection).toContainText('Ready: openai / a-model');
+  await expect(connection.getByRole('button', { name: 'Copy request' })).toHaveCount(0);
+
+  await page.unroute(address);
+  await page.route(address, (route) => route.fulfill({ status: 429, json: { message: 'ThrottlerException: Too Many Requests' } }));
+  await tryIt.click();
+  await expect(status).toHaveText("The test didn't reach the provider. Try again in a minute.");
+  await expect(connection).toContainText('Ready: openai / a-model');
+
+  // What the server refuses is not repaired by waiting.
+  await page.unroute(address);
+  await page.route(address, (route) => route.fulfill({ status: 400, json: { message: 'This model is not allowed.' } }));
+  await tryIt.click();
+  await expect(status).toHaveText('The test failed. This model is not allowed.');
+  await expect(connection).toContainText('Not ready: openai / a-model');
 });

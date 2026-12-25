@@ -9426,7 +9426,7 @@ export const AI_DM_COMPREHENSION_PROFILE_AXES = [
 // One AI-DM "seat" per campaign (created lazily on first configure/read).
 export const AiDmSeat = z.object({
   campaignId: Id,
-  mode: AiDmMode.default('off'), // operating mode: off / co_dm / driver (issue #311)
+  mode: AiDmMode.default('off'), // operating mode: off / co_dm / driver (issue #311); always off while not enabled
   enabled: z.boolean().default(false), // per-campaign on/off (in addition to the server flag)
   model: z.string().max(120).default(''), // informational label of the model/agent occupying the seat
   instructions: z.string().max(20_000).default(''), // the DM persona / house rules the connected agent should follow

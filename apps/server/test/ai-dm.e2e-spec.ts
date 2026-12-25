@@ -146,8 +146,15 @@ describe('ai-dm (e2e)', () => {
       .set(dm)
       .send({ enabled: false, mode: 'co_dm' });
     expect(explicit.status).toBe(200);
-    expect(explicit.body.mode).toBe('co_dm');
     expect(explicit.body.enabled).toBe(false);
+    expect(explicit.body.mode).toBe('off'); // not switched on is off, for every reader (#2325)
+
+    // The chosen mode is kept for when the seat is switched on.
+    const switchedOn = await request(server)
+      .put(`/api/v1/campaigns/${campaignId}/ai-dm`)
+      .set(dm)
+      .send({ enabled: true });
+    expect(switchedOn.body).toMatchObject({ enabled: true, mode: 'co_dm' });
 
     // Reset to the pristine default so later cases start from off/disabled.
     await request(server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send({ mode: 'off' });

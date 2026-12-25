@@ -94,7 +94,9 @@ function budgetRemainingFor(seat: {
 function toDomain(row: typeof aiDmSeats.$inferSelect): AiDmSeat {
   return {
     campaignId: row.campaignId,
-    mode: (row.mode as AiDmMode) ?? 'off',
+    // A seat that is not switched on is off, whatever mode its row keeps for when it is (#2325).
+    // Every reader (settings, AI table, readiness, MCP) then says the same.
+    mode: row.enabled ? ((row.mode as AiDmMode) ?? 'off') : 'off',
     enabled: row.enabled,
     model: row.model,
     instructions: row.instructions,
@@ -141,7 +143,7 @@ function defaultSeat(campaignId: number, defaults?: AiDmSeatDefaults): AiDmSeat 
   const ts = nowIso();
   return {
     campaignId,
-    mode: defaults?.mode ?? 'off',
+    mode: 'off', // follows from `enabled`; the default mode is used once the seat is switched on
     enabled: false, // never inherited: switching a seat on is a human's decision (#1070)
     model: '',
     instructions: defaults?.instructions ?? '',
@@ -179,7 +181,8 @@ function defaultSeat(campaignId: number, defaults?: AiDmSeatDefaults): AiDmSeat 
 /** Which server defaults actually differ from the built-in fallbacks (#1070). */
 function inheritedFieldsFor(defaults: AiDmSeatDefaults): string[] {
   const fallback = AiDmSeatDefaults.parse({});
-  return AI_DM_SEAT_INHERITED_FIELDS.filter((field) => defaults[field] !== fallback[field]);
+  // A default mode changes nothing that this seat shows while it is off.
+  return AI_DM_SEAT_INHERITED_FIELDS.filter((field) => field !== 'mode' && defaults[field] !== fallback[field]);
 }
 
 /**
@@ -1053,18 +1056,8 @@ export class AiDmService implements OnApplicationBootstrap {
     await this.assertExperimentalEnabled();
     const ts = nowIso();
     const existing = await this.findRow(campaignId);
-    const current = existing ? toDomain(existing) : defaultSeat(campaignId);
-
-    // The mode/budget that WILL be in effect after this update (omitted => unchanged).
-    const resultingMode: AiDmMode = input.mode ?? current.mode;
-    const resultingTokenBudget = input.tokenBudget ?? current.tokenBudget;
-    // Re-validate the driver preconditions only when this write actually touches the
-    // mode or the budget — so editing e.g. `instructions` on an already-driver seat is
-    // never blocked by a later provider/budget change, but selecting Driver (or lowering
-    // the budget while in Driver) is.
-    if (resultingMode === 'driver' && (input.mode !== undefined || input.tokenBudget !== undefined)) {
-      await this.assertDriverAllowed(campaignId, resultingTokenBudget);
-    }
+    const defaults = await this.getSeatDefaults();
+    const current = existing ? toDomain(existing) : defaultSeat(campaignId, defaults);
 
     // `enabled` is the legacy per-seat turn-gate; `mode` (off/co-dm/driver) is the operating
     // control the UI actually exposes. Keep them consistent: choosing any active mode enables
@@ -1078,19 +1071,30 @@ export class AiDmService implements OnApplicationBootstrap {
           ? input.mode !== 'off'
           : undefined;
 
+    // The mode the row will keep (omitted => unchanged). It only counts while the seat is on.
+    const storedMode = (existing?.mode ?? defaults.mode) as AiDmMode;
+    const nextMode: AiDmMode = input.mode ?? storedMode;
+    const driverOn = nextMode === 'driver' && (nextEnabled ?? current.enabled);
+    // Re-validate the driver preconditions only when this write actually touches the
+    // switch or the budget — so editing e.g. `instructions` on an already-driver seat is
+    // never blocked by a later provider/budget change, but switching Driver on (or lowering
+    // the budget while it is on) is. While the AI is off, any budget can be saved (#2325).
+    if (driverOn && (nextEnabled !== undefined || input.tokenBudget !== undefined)) {
+      await this.assertDriverAllowed(campaignId, input.tokenBudget ?? current.tokenBudget);
+    }
+
     if (!existing) {
-      // #1070: seed the new row from the server defaults for every field this call did not
-      // specify. Detaching is whole-seat, so without seeding the act of saving ONE field
+      // #1070: `current` seeds the new row from the server defaults for every field this call
+      // did not specify. Detaching is whole-seat, so without seeding the act of saving ONE field
       // would silently revert the others to the built-in zeros the DM never chose.
-      const base = defaultSeat(campaignId, await this.getSeatDefaults());
       await this.db.insert(aiDmSeats).values({
         campaignId,
-        mode: input.mode ?? base.mode,
-        enabled: nextEnabled ?? base.enabled,
-        model: input.model ?? base.model,
-        instructions: input.instructions ?? base.instructions,
-        tokenBudget: input.tokenBudget ?? base.tokenBudget,
-        actionQueueDepth: input.actionQueueDepth ?? base.actionQueueDepth,
+        mode: nextMode,
+        enabled: nextEnabled ?? current.enabled,
+        model: input.model ?? current.model,
+        instructions: input.instructions ?? current.instructions,
+        tokenBudget: input.tokenBudget ?? current.tokenBudget,
+        actionQueueDepth: input.actionQueueDepth ?? current.actionQueueDepth,
         tokensUsed: 0,
         tokensReserved: 0,
         tokensRefunded: 0,
@@ -1100,9 +1104,9 @@ export class AiDmService implements OnApplicationBootstrap {
         lastTurnAt: null,
         createdAt: ts,
         updatedAt: ts,
-        proactiveSettings: (input.proactiveSettings ?? base.proactiveSettings) as any,
-        stylePresets: (input.stylePresets ?? base.stylePresets) as any,
-        comprehensionProfile: (input.comprehensionProfile ?? base.comprehensionProfile) as any,
+        proactiveSettings: (input.proactiveSettings ?? current.proactiveSettings) as any,
+        stylePresets: (input.stylePresets ?? current.stylePresets) as any,
+        comprehensionProfile: (input.comprehensionProfile ?? current.comprehensionProfile) as any,
       });
     } else {
       await this.db
@@ -1137,7 +1141,7 @@ export class AiDmService implements OnApplicationBootstrap {
     // Leaving Driver must drop the live in-memory session (status/state/actingDm/vote/stuck).
     // Otherwise a driver→off→driver cycle can strand the seat behind a human_control handback
     // the DM has no reason to perform (#1071).
-    if (current.mode === 'driver' && resultingMode !== 'driver') {
+    if (storedMode === 'driver' && nextMode !== 'driver') {
       this.driverSessionTeardown?.(campaignId);
     }
 

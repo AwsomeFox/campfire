@@ -97,6 +97,8 @@
         "test": "Test connection",
         "testing": "Testing…",
         "testOk": "The connection works.",
+        "testOkNoTools": "The connection works for Co-DM. Tools don't work with this model, so the AI can't run the game as Driver.",
+        "testNotReached": "The test didn't reach the provider. Try again in a minute.",
         "testFailed": "The test failed. {{reason}}"
       },
       "budget": {

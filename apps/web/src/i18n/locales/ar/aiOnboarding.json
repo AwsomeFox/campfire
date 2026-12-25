@@ -97,7 +97,7 @@
         },
         "driverTools": {
           "ok": "{{providerType}} supports tool calls for live Driver play.",
-          "missing": "لا يستطيع هذا المزوّد استخدام الأدوات، لذا لا يمكن للذكاء الاصطناعي إدارة اللعبة."
+          "missing": "لكي يدير الذكاء الاصطناعي اللعبة، يلزم مزوّد يستطيع استخدام الأدوات."
         }
       },
       "steps": {
