@@ -114,7 +114,7 @@ for (const defaultMode of ['co_dm', 'driver'] as const) test(`a campaign that fo
 
     // The AI table page says the same, and has the setup steps.
     await page.goto(`/c/${campaignId}/table`);
-    await expect(page.getByText('The AI DM is off')).toBeVisible();
+    await expect(page.getByText('The AI DM is off', { exact: true })).toBeVisible();
     const tools = page.getByRole('listitem').filter({ hasText: 'Driver tool capability' });
     await expect(tools).toContainText('the AI needs a provider that can use tools');
     await expect(tools.getByRole('link')).toHaveCount(0); // The provider step above comes first.
