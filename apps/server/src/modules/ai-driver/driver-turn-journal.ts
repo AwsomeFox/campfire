@@ -192,7 +192,7 @@ export function noteProposalAnswers(
     if (!record || record.status === 'pending') continue;
     step.outcome = record.status === 'approved' ? 'applied' : record.status === 'rejected' ? 'rejected' : 'failed';
     // Until now this was the proposal as it was filed.
-    step.result = record.note ? summarizeForJournal(`Note from the DM: ${record.note}`) : null;
+    step.result = record.note ? `Note from the DM: ${record.note}` : null;
     if (step.outcome === 'applied' && record.action === 'create' && record.entityId !== null) {
       step.created = { [record.entityType === 'rule_entry' ? 'entryId' : `${record.entityType}Id`]: record.entityId };
     }
@@ -475,7 +475,10 @@ export function renderDriverChangeAccount(
     if (step.created) about.created = step.created;
     // Left out where it would only repeat the arguments.
     const plain = step.proposalId ? step.outcome === 'proposed' : step.created || step.outcome === 'rejected';
-    if (step.result && !plain) about[step.outcome === 'failed' ? 'reason' : 'result'] = short(step.result);
+    if (step.result && !plain) {
+      // A DM's note is told whole: the AI has no other way to read it.
+      about[step.outcome === 'failed' ? 'reason' : 'result'] = step.proposalId ? step.result : short(step.result);
+    }
     return `- ${step.tool}: ${ANSWER_TEXT[step.outcome]}.\n${wrapUntrusted(JSON.stringify(about))}`;
   };
 
@@ -486,7 +489,8 @@ export function renderDriverChangeAccount(
   }
   if (waiting.length > 0) out.push('Still waiting. These have NOT happened:', ...waiting.map(line));
   if (proposed.length > MAX_ACCOUNT_PROPOSALS) {
-    out.push(`${proposed.length - MAX_ACCOUNT_PROPOSALS} older proposals are waiting too.`);
+    // Not every older proposal is followed.
+    out.push(`At least ${proposed.length - MAX_ACCOUNT_PROPOSALS} older proposals are waiting too.`);
   }
   out.push('Never send an approved or a waiting change again. Never tell something as real that did not happen.');
   if (shown.some((step) => step.proposalId && step.outcome === 'applied')) {
