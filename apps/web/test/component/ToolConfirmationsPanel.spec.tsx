@@ -13,6 +13,8 @@ vi.mock('../../src/lib/api', async (original) => ({
 }));
 
 import { AnnounceProvider } from '../../src/components/Announcer';
+import { ApiError } from '../../src/lib/api';
+import { invalidateAiDmToolConfirmations } from '../../src/lib/query';
 import { ToolConfirmationsPanel, type ConfirmationFailure } from '../../src/features/ai-dm/ToolConfirmationsPanel';
 
 const waiting: AiDmToolConfirmation = {
@@ -27,15 +29,24 @@ function Panel() {
   return (
     <>
       <button type="button" onClick={() => setCampaignId(8)}>Other campaign</button>
+      <textarea aria-label="Message" />
       <ToolConfirmationsPanel campaignId={campaignId} isDm failures={failures} onFailures={setFailures} />
     </>
   );
 }
 
+let client: QueryClient;
+/** Another DM answered, so the live signal makes the page read the list again. */
+async function listBecomes(entries: AiDmToolConfirmation[]) {
+  mocks.get.mockResolvedValue(entries);
+  await act(async () => invalidateAiDmToolConfirmations(client, 7));
+}
+
 function show(entries: AiDmToolConfirmation[]) {
   mocks.get.mockResolvedValue(entries);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <AnnounceProvider><Panel /></AnnounceProvider>
     </QueryClientProvider>,
   );
@@ -134,6 +145,63 @@ describe('changes that wait for the DM', () => {
     fireEvent.click(approve);
     await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmation-row')).toBeNull());
     expect(screen.getByTestId('error-note').textContent).toMatch(/may or may not have gone through.*Check the game/);
+  });
+
+  test('a refusal goes away with its change when another DM answers that, and does not scroll (#2292)', async () => {
+    mocks.post.mockRejectedValue(new ApiError(409, 'Nothing was changed: the fight is over. Reject it.', [], 'conflict'));
+    show([waiting]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/Nothing was changed.*End the encounter/);
+    screen.getByRole('textbox', { name: 'Message' }).focus();
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await listBecomes([]);
+    await waitFor(() => expect(screen.queryByTestId('error-note')).toBeNull());
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  test('a failure whose change leaves later does not scroll while the DM types (#2292)', async () => {
+    mocks.post.mockRejectedValue(new TypeError('Failed to fetch'));
+    show([waiting]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await screen.findByTestId('error-note');
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    screen.getByRole('textbox', { name: 'Message' }).focus();
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await listBecomes([]);
+    await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmation-row')).toBeNull());
+    expect(screen.getByTestId('error-note').textContent).toMatch(/may or may not have gone through/);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  test('that somebody has answered it already stays to be read (#2292)', async () => {
+    mocks.post.mockRejectedValue(new ApiError(400, 'Somebody may have answered it already.', [], 'bad_request'));
+    show([waiting]);
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    mocks.get.mockResolvedValue([]);
+    fireEvent.click(approve);
+    await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmation-row')).toBeNull());
+    expect(screen.getByTestId('error-note').textContent).toMatch(/Somebody may have answered it already/);
+  });
+
+  test('dismissing a change that may have happened says when that failed (#2292)', async () => {
+    mocks.post.mockRejectedValue(new ApiError(503, 'Nothing was changed: your answer could not be saved. Try again.', [], 'service_unavailable'));
+    show([{ ...waiting, mayHaveHappened: true }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/your answer could not be saved/);
+    expect(screen.getByText(/may already have happened/)).toBeTruthy();
+  });
+
+  test.each([
+    ['a proxy', 502, 'Bad Gateway', undefined],
+    ['a proxy', 503, 'Service Unavailable', undefined],
+    ['a crash', 500, 'Internal server error', 'internal_error'],
+  ])('an answer from %s (%i) says that the change may have gone through (#2292)', async (_from, status, text, code) => {
+    mocks.post.mockRejectedValue(new ApiError(status, text, [], code));
+    show([waiting]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    const note = await screen.findByTestId('error-note');
+    expect(note.textContent).toMatch(/may or may not have gone through.*Check the game/);
+    expect(note.textContent).not.toContain(text);
   });
 
   test('a late failure does not show in the campaign that the DM opened meanwhile (#2303)', async () => {

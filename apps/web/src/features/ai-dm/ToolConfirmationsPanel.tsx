@@ -12,7 +12,15 @@ import { useAnnounce } from '../../components/Announcer';
 import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirmationSummary';
 
 /** An answer that did not work, and the change it was for. It can come after the DM went to another campaign. */
-export type ConfirmationFailure = { campaignId: number; confirmation: AiDmToolConfirmation; message: string; change: string };
+export type ConfirmationFailure = {
+  campaignId: number;
+  confirmation: AiDmToolConfirmation;
+  action: 'approve' | 'reject';
+  message: string;
+  change: string;
+  /** The server said that nothing was changed and the change still waits. Out of date once it does not. */
+  refused: boolean;
+};
 
 /**
  * Pending AI tool confirmations, on the AI Table (issue #1558).
@@ -75,7 +83,9 @@ export function ToolConfirmationsPanel({
   const resolve = useCallback(
     async (confirmation: AiDmToolConfirmation, action: 'approve' | 'reject', change: string) => {
       if (campaignId === undefined) return;
-      const fail = (message: string) => onFailures((all) => [...all, { campaignId, confirmation, message, change }]);
+      const fail = (message: string, refused = false) => (
+        onFailures((all) => [...all, { campaignId, confirmation, action, message, change, refused }])
+      );
       setBusyId(confirmation.id);
       forget(confirmation.id);
       try {
@@ -86,7 +96,14 @@ export function ToolConfirmationsPanel({
         if (result?.isError) fail(t('table.confirmations.notDone'));
         else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
-        fail(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
+        // A code means that Campfire itself answered, not a proxy in front of it. After any other
+        // answer, and after a crash (500), the change may have been made all the same.
+        if (err instanceof ApiError && err.code && (err.status < 500 || err.status === 503)) {
+          // 400: it does not wait any more, for example because another DM answered it.
+          fail(err.message, err.status !== 400);
+        } else {
+          fail(t('table.confirmations.failed'));
+        }
       } finally {
         setBusyId(null);
         invalidateAiDmToolConfirmations(queryClient, campaignId);
@@ -99,7 +116,9 @@ export function ToolConfirmationsPanel({
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
   const waiting = pending ?? [];
-  const failed = failures.filter((failure) => failure.campaignId === campaignId);
+  const failed = failures.filter((failure) => (
+    failure.campaignId === campaignId && (!failure.refused || waiting.some((c) => c.id === failure.confirmation.id))
+  ));
   if (!isDm || (waiting.length === 0 && failed.length === 0)) return null;
 
   // A change that has left the list keeps its place while its failure is there to read.
@@ -180,11 +199,13 @@ function ConfirmationRow({
   const uncertain = confirmation.mayHaveHappened === true;
 
   // In the place of the change it is about, because that is where the DM is looking: several wait at
-  // once, and the list scrolls. The change leaving the list can move it, so it is shown again then.
+  // once, and the list scrolls. The change leaving the list can move it, so it is shown again then,
+  // unless the DM has gone on to type somewhere.
   const noteRef = useRef<HTMLDivElement>(null);
+  useEffect(() => noteRef.current?.scrollIntoView({ block: 'nearest' }), [failure]);
   useEffect(() => {
-    if (failure) noteRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [failure, waits]);
+    if (!waits && !document.activeElement?.matches('input, textarea')) noteRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [waits]);
   // The key keeps it one element when the change leaves the list, so it is read out only once.
   const note = failure && (
     <div key="failure" ref={noteRef}>
@@ -198,8 +219,9 @@ function ConfirmationRow({
       <p className="text-sm m-0" id={`${rowId}-headline`}>
         {summary.headline}
       </p>
-      {/* That says all there is to know, whatever became of the answer. */}
-      {uncertain ? <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p> : note}
+      {/* That says all there is to know about an approval, whatever became of the answer. */}
+      {uncertain && <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p>}
+      {(!uncertain || failure?.action === 'reject') && note}
       {/* Straight after what they decide: wherever this is cut off, nobody sees one without the
           other. */}
       <div className="flex gap-1.5 cf-ai-table__need">
