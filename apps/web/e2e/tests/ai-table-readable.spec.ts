@@ -1024,8 +1024,38 @@ test.describe('AI table under a finger', () => {
     await expect(jump).toBeVisible();
     await touch('touchStart', on);
     await touch('touchEnd');
-    await expect(jump).toHaveCount(0);
+    // A new swipe right after the tap belongs to the reader.
+    const { x, y } = (await story(page).boundingBox())!;
+    await touch('touchStart', { x: x + 40, y: y + 40 });
+    for (let dy = 25; dy <= 250; dy += 25) await touch('touchMove', { x: x + 40, y: y + 40 + dy });
+    await touch('touchEnd');
+    await page.waitForTimeout(1000);
+    expect(await distance(page)).toBeGreaterThan(100);
+    await expect(jump).toBeVisible();
+    // Left alone, the tap has done its work.
+    await touch('touchStart', on);
+    await touch('touchEnd');
     await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+    await expect(jump).toHaveCount(0);
+  });
+
+  test('a scroll that no hand made works again a few seconds after Jump to latest', async ({ page }) => {
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    await openTable(page, campaignId);
+    const jump = page.getByTestId('transcript-jump-latest');
+    await story(page).focus();
+    await page.keyboard.press('Home');
+    await expect(jump).toBeVisible();
+    await jump.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+    await page.waitForTimeout(5500);
+    // As a screen reader does when it moves to an older line.
+    await story(page).evaluate((el) => { el.scrollTop = 0; });
+    await expect(jump).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await story(page).evaluate((el) => el.scrollTop)).toBe(0);
   });
 
   test('a tap on Jump to latest while the story rolls never presses the link that comes under it', async ({ page }) => {
@@ -1055,7 +1085,14 @@ test.describe('AI table under a finger', () => {
         await page.waitForTimeout(16);
       }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await jump.tap();
+      const box = (await jump.boundingBox())!;
+      const on = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await page.touchscreen.tap(on.x, on.y);
+      // An impatient second one, that ends after the button would have gone.
+      await page.waitForTimeout(500);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [on] });
+      await page.waitForTimeout(300);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(jump, `tap ${i}`).toHaveCount(0);
       await expect.poll(() => distance(page), `tap ${i}`).toBeLessThanOrEqual(2);
       await page.waitForTimeout(400);
@@ -1071,12 +1108,12 @@ test.describe('AI table under a finger', () => {
     const jump = page.getByTestId('transcript-jump-latest');
     await story(page).evaluate((el) => { el.scrollTop = 0; });
     await jump.scrollIntoViewIfNeeded();
+    // Down, so that the page has somewhere to go wherever it stands: back towards its top.
+    await page.evaluate(() => window.scrollBy(0, 30));
     const box = (await jump.boundingBox())!;
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
     const cdp = await page.context().newCDPSession(page);
-    // Down, so that the page has somewhere to go wherever it stands: back towards its top.
-    await page.evaluate(() => window.scrollBy(0, 30));
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y - 10 }] });
     for (let dy = 10; dy <= 60; dy += 10) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 10 + dy }] });

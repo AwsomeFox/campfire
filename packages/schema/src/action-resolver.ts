@@ -819,7 +819,14 @@ export const ActionResolveRequest = z.object({
    * reject a mismatch instead of silently resolving whatever now sits at that index/name.
    */
   expectedSpec: ActionSpec.optional(),
-  targetIds: z.array(z.number().int()).max(50).default([]),
+  targetIds: z
+    .array(z.number().int())
+    .max(50)
+    .default([])
+    .describe(
+      'Combatant ids the action affects. targets.count 0 means an area (a breath, a burst): list everyone in it, any number up to 50. ' +
+        'Its damage is rolled once for all of them. With an empty list nobody rolls a save or is hurt, but applying the action still uses it up.',
+    ),
   commit: z.boolean().default(false),
   rollMode: z.enum(['normal', 'advantage', 'disadvantage', 'crit']).optional(),
 });
@@ -1234,6 +1241,21 @@ export function isResolvableSpec(spec: ActionSpec | null | undefined): boolean {
 }
 
 /**
+ * Whether resolving the action can change anything: some outcome has damage, healing, temporary hit
+ * points or a condition. Imported text can name a save whose consequences could not be read (#2308).
+ */
+export function hasAutomaticEffect(spec: ActionSpec): boolean {
+  return Object.values(spec.outcomes).some(
+    (branch) =>
+      !!branch &&
+      (branch.damage.some((part) => part.formula.trim() !== '' || part.flat > 0) ||
+        branch.healing.trim() !== '' ||
+        branch.tempHp.trim() !== '' ||
+        branch.effects.some((effect) => effect.condition !== '')),
+  );
+}
+
+/**
  * Parse damage text (e.g. "1d8+3 slashing", "2d6 fire + 1d4 cold", "5 fire") into typed {@link DamagePart}s (issue #1930).
  * Preserves the invariant that `formula` contains dice ONLY (e.g. "1d8") and `flat` contains the modifier (e.g. 3).
  */
@@ -1370,20 +1392,30 @@ export function inferActionSpecFromText(
  * question the data can answer. `flat` may be negative (a damage penalty); the per-part total
  * is floored at 0 so a penalty larger than the roll deals nothing rather than healing the
  * target. Uses the injected roller so the math is deterministic under test.
+ *
+ * `areaDice` holds the dice of one area action. Pass the same map for each of its targets: dice that
+ * were rolled for one target then count for the others too, also when their outcomes differ.
  */
 export function rollBranchDamage(
   branch: OutcomeBranch,
   roll: ActionRollFn,
-  opts: { critical?: boolean; criticalRule?: CriticalDamageRule } = {},
+  opts: { critical?: boolean; criticalRule?: CriticalDamageRule; areaDice?: Map<string, number> } = {},
 ): { parts: { type: string; amount: number }[] } {
   const rule = opts.criticalRule ?? 'double-dice';
   const parts: { type: string; amount: number }[] = [];
   for (const part of branch.damage) {
+    const rollPart = (extra: string): number => {
+      // The count keeps two equal parts of one branch ("2d6 fire" twice) apart.
+      const key = [part.type, part.formula, parts.filter((p) => p.type === part.type).length, extra].join('|');
+      const total = opts.areaDice?.get(key) ?? roll(part.formula).total;
+      opts.areaDice?.set(key, total);
+      return total;
+    };
     let dice = 0;
     if (part.formula.trim() !== '') {
-      dice += roll(part.formula).total;
+      dice += rollPart('');
       // 5e: the crit buys an extra set of DICE only; the modifier is still added once below.
-      if (opts.critical && rule === 'double-dice') dice += roll(part.formula).total;
+      if (opts.critical && rule === 'double-dice') dice += rollPart('critical');
     }
     let amount = dice + part.flat;
     // PF2e/SF2e: double everything, modifiers and penalties included, AFTER summing.

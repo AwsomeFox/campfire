@@ -17,7 +17,7 @@
  * are out of scope for this card's localization.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation, Trans } from 'react-i18next';
 import { formatNumber, formatDateTime } from '../../lib/format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -51,6 +51,7 @@ import { ProviderForm } from './ProviderForm';
 import { queryKeys } from '../../lib/query';
 import { useAuth } from '../../app/auth';
 import { AiCheckNote, AiCheckWarning, AiTransparencyNote, ProviderRepair } from '../ai-dm/AiSetupChecklist';
+import { aiRunsGame } from '../ai-dm/aiRunsGame';
 import { CostDisclosure } from '../ai-dm/CostDisclosure';
 import { formatUsdRange } from '../ai-dm/costEstimate';
 import { TermHelp } from '../../components/TermHelp';
@@ -442,6 +443,12 @@ function ModeSection({
           );
         })}
       </div>
+      {aiRunsGame(seat) && (
+        <p className="text-muted m-0 mt-2" style={{ fontSize: 11.5 }}>
+          {t('settings.aiDm.mode.approvalHint')}{' '}
+          <Link to={`/c/${campaignId}/table`}>{t('settings.aiDm.mode.approvalLink')}</Link>
+        </p>
+      )}
       {error && <p className="text-sm" style={{ color: '#f87171' }}>{error}</p>}
     </Section>
   );

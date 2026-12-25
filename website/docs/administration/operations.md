@@ -36,9 +36,11 @@ server-admin session or API token):
   keyfile envelope, also pass `keyPassphrase` with the passphrase used when the
   backup was created. **Destructive**: it validates the archive, then replaces the
   live database and uploads and re-opens the DB in place.
-  A malformed or foreign archive is rejected (`400`) with the running server left
-  untouched, and the whole thing is gated behind server-admin plus the explicit
-  `confirm` token so it can't fire by accident.
+  A malformed or foreign archive, or one made by a newer Campfire version, is
+  rejected (`400`) with the running server left untouched. If the restored database
+  cannot be opened, the earlier database and uploads are put back. The whole thing
+  is gated behind server-admin plus the explicit `confirm` token so it can't fire by
+  accident.
 
 - **`POST /api/v1/backup/inspect`** — multipart upload with the archive as field
   `file`. **Non-destructive**: parses `manifest.json` and lists upload paths so
@@ -98,6 +100,44 @@ same validation as restore and changes nothing.
 Cancelling a restore is honoured up to the moment the live database and uploads are
 replaced; a cancellation observed before that boundary tears down staging and leaves the
 install untouched.
+
+### Data left over from an interrupted restore
+
+While a restore runs, the data from before it is kept in a folder named
+`.restore-rollback-…` in `DATA_DIR`. It is removed when the restore has succeeded or has
+been undone. If the server is killed during a restore, or an undo fails, the folder stays.
+
+**How to recognise it.** At every start, Campfire writes one warning to the log with the
+path of each such folder and what is in it: the earlier database (`db/campfire.db`), the
+earlier uploads (`uploads`) and, if the restore was replacing it, the earlier AI key
+(`ai-config.key`). The warning also appears when the start then fails, for example because
+`campfire.db` is missing. When an undo fails, the error in the log names the folder too.
+Campfire never uses or deletes the folder on its own.
+
+If the server does start, it may be running on the restored database while some of its
+images or its AI key are missing. Check that before you decide which data to keep.
+
+**How to put the earlier data back.**
+
+1. Stop the server.
+2. Move `campfire.db`, and `campfire.db-wal` and `campfire.db-shm` if they exist, out of
+   `DATA_DIR` to a place of your own. Do not leave the old `-wal` or `-shm` file behind: it
+   does not belong to the earlier database.
+3. Move everything in the folder's `db` directory into `DATA_DIR`.
+4. If the folder has `uploads`, move the current `DATA_DIR/uploads` away and put that one in
+   its place. Do the same with `ai-config.key`. Leave alone whatever the folder does not
+   have: there was none before, the restore had not replaced it, or it is already back.
+5. Start the server and check your campaigns and images.
+
+If the folder has no `db/campfire.db`, do not put anything back from it. The server was
+killed before the restore had replaced anything, or after it or its undo was complete, while
+the folder was being deleted. What is left in it can be incomplete.
+
+**When to delete it.** Delete the folder once the server runs with the data you want,
+whether that is the restored or the earlier data, and you have a fresh backup. It takes as
+much space as the data it holds, and it can contain the AI key, so do not keep or share it
+without need. Files and folders in `DATA_DIR` with `.incoming-` in their name are unfinished
+copies of the backup from the same restore; with the server stopped, they can be deleted too.
 
 ### Temporary disk capacity
 
