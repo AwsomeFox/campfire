@@ -92,26 +92,15 @@ test.describe('Design-system visual geometry (#674)', () => {
       expect(radius).toBeGreaterThanOrEqual(8);
     });
 
-    test('mobile AI onboarding hint keeps default-density card', async ({ page, request }) => {
-      await page.addInitScript(() => {
-        try {
-          for (let i = localStorage.length - 1; i >= 0; i -= 1) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith('cf.aiOnboarding.dismissed.')) localStorage.removeItem(key);
-          }
-        } catch {
-          /* non-fatal */
-        }
-      });
-      const campaign = await firstCampaign(request);
+    test('mobile setup card keeps default-density card', async ({ page, request }) => {
+      const campaign = await json<Campaign>(
+        await request.post('/api/v1/campaigns', { data: { name: `E2E674 Setup ${Date.now()}` } }),
+        'create a campaign that still needs setup',
+      );
       await page.setViewportSize(MOBILE);
       await page.goto(`/c/${campaign.id}`);
-      await json<unknown>(
-        await request.put(`/api/v1/campaigns/${campaign.id}/ai-dm`, { data: { mode: 'off' } }),
-        'force seat off',
-      );
       const card = page.locator('section.cf-card.cf-density-default', {
-        has: page.getByText('Try the AI Dungeon Master', { exact: true }),
+        has: page.getByRole('heading', { name: 'Get your table ready', exact: true }),
       });
       await expect(card).toBeVisible();
       const box = await card.boundingBox();

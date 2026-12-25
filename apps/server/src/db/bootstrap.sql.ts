@@ -187,6 +187,8 @@ CREATE TABLE IF NOT EXISTS characters (
   xp INTEGER NOT NULL DEFAULT 0,
   background TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'active',
+  -- Issue #2323: 1 when someone chose draft on purpose; finishing the sheet then keeps it.
+  draft_held INTEGER NOT NULL DEFAULT 0,
   stats TEXT NOT NULL DEFAULT '{}',
   ac INTEGER,
   eac INTEGER,

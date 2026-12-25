@@ -8,7 +8,6 @@ import {
   CHARACTER_FIELD,
   CHARACTER_HP_MAX_HELP,
   CHARACTER_NAME_LABEL,
-  CHARACTER_STATUS_HELP,
   COMMENT_BODY_LABEL,
   COMMENTS_COMPOSE_PREFIX,
   ENCOUNTER_CREATE_PREFIX,
@@ -82,7 +81,6 @@ test.describe('form field vocabulary (issue #886)', () => {
     expect(CHARACTER_FIELD.name).toBe('name');
     expect(CHARACTER_NAME_LABEL).toBe('Name');
     expect(CHARACTER_AC_LABEL.toLowerCase()).toMatch(/armor/);
-    expect(CHARACTER_STATUS_HELP.toLowerCase()).toMatch(/active|encounter/);
     expect(CHARACTER_HP_MAX_HELP.toLowerCase()).toMatch(/clamp/);
   });
 

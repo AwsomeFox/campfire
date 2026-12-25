@@ -7,6 +7,7 @@ import type {
   CastSession,
   CastSessionCreated,
   CastSessionMutationResult,
+  CastSummary,
   CampaignSummary,
   Encounter,
   EncounterWithCombatants,
@@ -25,7 +26,7 @@ import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignEventsService } from '../events/campaign-events.service';
 import { CastService } from './cast.service';
-import { CastSessionCreateDto, CastSessionExitDto } from './cast.dto';
+import { CastSessionCreateDto, CastSessionExitDto, PlayerDisplaySceneSetDto } from './cast.dto';
 
 /**
  * The exit-PIN check runs a full scrypt verify on an UNauthenticated route against
@@ -113,14 +114,19 @@ export class CampaignCastSessionsController {
 
   @Post('scene')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Broadcast a new scene to all player displays', description: 'DM or co-DM role required.' })
+  @ApiOperation({
+    summary: 'Broadcast a new scene to all player displays',
+    description: 'DM or co-DM role required. Signed-in displays get it at once, cast links with their next summary.',
+  })
   @ApiResponse({ status: 200, description: 'Broadcasted.' })
+  @ApiResponse({ status: 400, description: 'Unknown scene.' })
   async broadcastScene(
     @Param('campaignId', ParseIntPipe) campaignId: number,
-    @Body('scene') scene: string,
+    @Body() { scene }: PlayerDisplaySceneSetDto,
     @CurrentUser() user: RequestUser,
   ): Promise<void> {
     await this.access.requireRole(user, campaignId, 'dm');
+    this.cast.setDisplayScene(campaignId, scene);
     this.events.emit({ type: 'player-display-scene', campaignId, scene });
   }
 }
@@ -241,10 +247,10 @@ export class PublicCastController {
   @Get('summary')
   @ApiOperation({
     summary: 'Read the server-redacted cast campaign summary',
-    description: 'Public capability endpoint. Always returns a viewer-safe projection; invalid, revoked, expired, archived, and deleted sessions 404 uniformly.',
+    description: 'Public capability endpoint. Always returns a viewer-safe projection, plus the scene the DM picked last (null when none was picked since the server started); invalid, revoked, expired, archived, and deleted sessions 404 uniformly.',
   })
   @ApiResponse({ status: 200, description: 'Viewer-safe campaign summary.' })
-  async summary(@Param('token') token: string): Promise<CampaignSummary> {
+  async summary(@Param('token') token: string): Promise<CastSummary> {
     return this.cast.summary(token);
   }
 

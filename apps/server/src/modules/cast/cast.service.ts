@@ -6,9 +6,11 @@ import type {
   CastSessionCreate,
   CastSessionCreated,
   CastSessionMutationResult,
+  CastSummary,
   CampaignSummary,
   Encounter,
   EncounterWithCombatants,
+  PlayerDisplayScene,
   Role,
 } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
@@ -76,6 +78,12 @@ function normalizeFutureExpiry(expiresAt: string): string {
 
 @Injectable()
 export class CastService {
+  /**
+   * The scene the DM picked last, per campaign (issue #2315). Only in memory: after a restart a
+   * cast link gets null and keeps the scene it shows, until the DM picks one again.
+   */
+  private readonly displayScenes = new Map<number, PlayerDisplayScene>();
+
   constructor(
     @Inject(DB) private readonly db: DrizzleDb,
     private readonly audit: AuditService,
@@ -228,9 +236,15 @@ export class CastService {
     return updated ?? row;
   }
 
-  async summary(token: string): Promise<CampaignSummary> {
+  /** Callers must establish the DM role first. */
+  setDisplayScene(campaignId: number, scene: PlayerDisplayScene): void {
+    this.displayScenes.set(campaignId, scene);
+  }
+
+  async summary(token: string): Promise<CastSummary> {
     const cast = this.resolveActive(token);
-    return this.campaignsService.summary(cast.campaignId, CAST_VIEWER_USER, CAST_VIEWER_ROLE);
+    const summary = await this.campaignsService.summary(cast.campaignId, CAST_VIEWER_USER, CAST_VIEWER_ROLE);
+    return { ...summary, displayScene: this.displayScenes.get(cast.campaignId) ?? null };
   }
 
   async runningEncounters(token: string): Promise<Encounter[]> {
