@@ -15,6 +15,7 @@ import type {
 } from '@campfire/schema';
 import { ServerRoles } from '../../common/decorators/server-roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OrganizedPlayFeature } from '../../common/optional-features';
 import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { OrganizedPlayService } from './organized-play.service';
@@ -68,6 +69,7 @@ function parseOptionalId(raw: string | undefined, name: string): number | undefi
 }
 
 @ApiTags('sessions')
+@OrganizedPlayFeature
 @Controller('organized-play')
 export class OrganizedPlayController {
   constructor(
@@ -326,6 +328,7 @@ export class OrganizedPlayController {
  * the campaign they belong to and reuse the ordinary campaign role checks.
  */
 @ApiTags('sessions')
+@OrganizedPlayFeature
 @Controller('campaigns/:campaignId/series')
 export class CampaignSeriesController {
   constructor(

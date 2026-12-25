@@ -9,10 +9,10 @@
  * This module turns Cast into a FIXED presentation surface driven by a producer
  * (the DM). It owns the *pure* pieces that a screen-free unit suite can exercise
  * without mounting React or a browser:
- *   - the set of producer-selectable scenes + their labels;
+ *   - the labels of the producer-selectable scenes;
  *   - persistence/validation of the active scene (so a private DM cockpit tab and
- *     a public display tab stay in lockstep via a `storage` event — no server
- *     round-trip, no schema change);
+ *     a public display tab stay in lockstep via a `storage` event); a cast link
+ *     on another device gets the scene from the server instead (issue #2315);
  *   - deterministic paging / rotation math for large initiative orders and long
  *     lists, so off-screen actors are surfaced by paging rather than silently
  *     truncated.
@@ -22,17 +22,12 @@
  * test) and the same inputs always produce the same window.
  */
 
-/** The producer-selectable broadcast scenes (issue #823). Order = cockpit order. */
-export const SCENE_IDS = [
-  'map',
-  'initiative',
-  'party',
-  'quests',
-  'intermission',
-  'blackout',
-] as const;
+import { PlayerDisplayScene } from '@campfire/schema';
 
-export type SceneId = (typeof SCENE_IDS)[number];
+/** The producer-selectable broadcast scenes (issue #823). Order = cockpit order. */
+export const SCENE_IDS = PlayerDisplayScene.options;
+
+export type SceneId = PlayerDisplayScene;
 
 /** Human labels for the DM cockpit scene picker. */
 export const SCENE_LABEL: Record<SceneId, string> = {

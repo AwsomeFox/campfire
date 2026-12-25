@@ -1380,6 +1380,7 @@ describe('campaign export/import — organized-play decoration is dropped, not c
   ] as const;
 
   beforeAll(async () => {
+    process.env.LEGACY_FEATURES_ENABLED = '1';
     ctx = await createTestAppNoDevAuth();
     const server = ctx.app.getHttpServer();
     dmAgent = request.agent(server);

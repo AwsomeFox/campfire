@@ -66,6 +66,12 @@
     },
     "generate": "Generate encounter",
     "quickFight": "Quick fight",
+    "leftOut": {
+      "notice": "ليسوا في هذه المعركة: {{names}}",
+      "draftName": "{{name}} (مسودة)",
+      "add": "أضفهم إلى المعركة",
+      "dismiss": "اتركهم خارجها"
+    },
     "addWholeParty": "Add whole party ({{count}})",
     "newEncounter": "+ New encounter",
     "notFound": "Encounter not found",
@@ -90,8 +96,8 @@
       "title": "لا توجد مواجهات بعد",
       "hintDm": "Start one when combat kicks off.",
       "hintPlayer": "The DM hasn't started one yet.",
-      "sampleFight": "Try a sample fight",
-      "sampleFightLoading": "Seeding…",
+      "sampleFight": "جرّب قتالًا تجريبيًا",
+      "sampleFightLoading": "جارٍ التجهيز…",
       "noCombatants": "No combatants yet",
       "noCombatantsHintDmActive": "Add the party from the Party tab, then enemies.",
       "noCombatantsHintDmNoParty": "Add combatants below — this campaign has no active party to auto-add.",
@@ -137,7 +143,7 @@
     "errors": {
       "load": "تعذّر تحميل encounters.",
       "create": "تعذّر الإنشاء the encounter.",
-      "sampleFight": "Couldn't seed the sample fight.",
+      "sampleFight": "تعذّر إنشاء القتال التجريبي.",
       "preview": "Couldn't build a preview.",
       "commit": "Couldn't commit the encounter.",
       "loadEncounter": "تعذّر تحميل this encounter.",
@@ -407,10 +413,14 @@
       }
     },
     "actionFlow": {
+      "noAutomaticEffect": "ليس لهذا الإجراء أي تأثير تلقائي. يجب على مدير اللعبة قراءة نصه وتحديد ما يحدث.",
+      "nobodyChosen": "لم يتم اختيار أي هدف. سيُستخدم الإجراء دون أن يتأثر به أحد.",
       "noTargets": "No legal targets.",
       "systemMathNotice": "تمت التسوية بحسابات لم تُدقَّق لنظام قواعدك — تحقّق من النتيجة."
     },
     "groupAction": {
+      "noAutomaticEffect": "ليس لهذا الإجراء أي تأثير تلقائي لدى {{names, list}}. يجب على مدير اللعبة قراءة نصه وتحديد ما يحدث.",
+      "nobodyChosen": "لم يتم اختيار أي هدف لـ {{names, list}}. سيُستخدم الإجراء دون أن يتأثر به أحد.",
       "heading": "{{actorName}} · {{actionName}} · المجموعة",
       "regionLabel": "تنفيذ {{actionName}} للمجموعة",
       "dismissLabel": "إلغاء الإجراء الجماعي",

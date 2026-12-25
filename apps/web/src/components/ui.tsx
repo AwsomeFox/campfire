@@ -515,6 +515,7 @@ export function ErrorNote({
   message,
   onRetry,
   onDismiss,
+  dismissLabel = 'Dismiss',
   pending = false,
   context,
   density = 'default',
@@ -523,6 +524,7 @@ export function ErrorNote({
   onRetry?: () => void | Promise<void>;
   /** Optional dismiss — used when the error is stale and no longer actionable (#430). */
   onDismiss?: () => void;
+  dismissLabel?: string;
   /** Keeps Retry visible but disabled while the loader/mutation is in flight. */
   pending?: boolean;
   /** Light secondary context (e.g. relative time) shown after the message. */
@@ -563,7 +565,7 @@ export function ErrorNote({
           onClick={onDismiss}
           className="ml-2 font-semibold text-[var(--color-neutral-500)] hover:underline"
         >
-          Dismiss
+          {dismissLabel}
         </button>
       )}
     </div>

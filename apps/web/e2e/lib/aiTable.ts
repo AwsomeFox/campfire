@@ -7,7 +7,11 @@
  */
 import { type Page } from '@playwright/test';
 
-export type AiTableState = 'empty' | 'long' | 'paused' | 'stopped' | 'approval' | 'human' | 'takeover' | 'vote';
+export type AiTableState = 'empty' | 'long' | 'paused' | 'stopped' | 'approval' | 'human' | 'takeover' | 'vote'
+  /** A turn runs at this moment. */
+  | 'turn'
+  /** Every change waits for a DM. */
+  | 'collaborative';
 
 const AT = '2026-12-20T10:00:00.000Z';
 
@@ -15,9 +19,11 @@ function sessionFor(campaignId: number, states: AiTableState[]) {
   const has = (state: AiTableState) => states.includes(state);
   const base = {
     campaignId,
-    status: 'idle',
-    state: 'running',
+    // As on the server: `status` says whether a turn runs, `state` whether the AI is held up.
+    status: has('turn') ? 'running' : 'idle',
+    state: has('collaborative') ? 'collaborative' : 'running',
     phase: 'active',
+    collaborative: has('collaborative'),
     scene: 'The drowned chapel, an hour before dawn',
     lastNarration: null,
     lastTurnAt: null,
@@ -234,6 +240,12 @@ export async function liveStory(page: Page, campaignId: number) {
             record('tool', { name: n % 20 === 0 ? 'add_note' : 'roll_dice', isError: false, proposed: false });
           }, everyMs);
         },
+        listeners: () => feeds.size,
+        drop: () => {
+          window.clearInterval(timer);
+          for (const feed of feeds) feed.close();
+          feeds.clear();
+        },
         stop: () => {
           window.clearInterval(timer);
           say({ type: 'turn.end', stopReason: 'end_turn', steps: 1, tokensUsed: 10, budgetRemaining: 1000 });
@@ -242,7 +254,7 @@ export async function liveStory(page: Page, campaignId: number) {
     });
   }, campaignId);
   type Story = {
-    __story: { say(event: Record<string, unknown>): void; start(ms: number, tools: boolean): void; stop(): void };
+    __story: { say(event: Record<string, unknown>): void; start(ms: number, tools: boolean): void; stop(): void; listeners(): number; drop(): void };
   };
   return {
     /** Anything else the server would tell the page. */
@@ -255,6 +267,16 @@ export async function liveStory(page: Page, campaignId: number) {
     },
     async stop() {
       await page.evaluate(() => (window as unknown as Story).__story.stop());
+    },
+    /** The connection breaks, in the middle of a turn too, and the page makes a new one. */
+    async reconnect() {
+      const before = await page.evaluate(() => {
+        const story = (window as unknown as Story).__story;
+        const listeners = story.listeners();
+        story.drop();
+        return listeners;
+      });
+      await page.waitForFunction((n) => (window as unknown as Story).__story.listeners() >= n, before);
     },
   };
 }

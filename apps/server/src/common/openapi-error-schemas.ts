@@ -100,6 +100,15 @@ export const ERROR_RESPONSE_SCHEMA = {
 export const ERROR_RESPONSE_SCHEMA_NAME = 'ErrorResponse';
 export const FIELD_ERROR_SCHEMA_NAME = 'FieldError';
 
+/**
+ * The body of every error response. registerErrorSchemas() leaves a response that a
+ * controller declares itself alone, so such a declaration has to name this body too.
+ */
+export const ERROR_RESPONSE_CONTENT = {
+  'application/json': { schema: { $ref: `#/components/schemas/${ERROR_RESPONSE_SCHEMA_NAME}` } },
+  'application/problem+json': { schema: { $ref: `#/components/schemas/${ERROR_RESPONSE_SCHEMA_NAME}` } },
+};
+
 /** The HTTP status codes that get an automatic default ErrorResponse response. */
 const DEFAULT_ERROR_STATUSES = [400, 401, 403, 404, 409, 413, 422, 429, 500] as const;
 
@@ -144,14 +153,7 @@ export function registerErrorSchemas(document: {
         if (operation.responses[key] === undefined) {
           operation.responses[key] = {
             description: errorDescription(status),
-            content: {
-              'application/json': {
-                schema: { $ref: `#/components/schemas/${ERROR_RESPONSE_SCHEMA_NAME}` },
-              },
-              'application/problem+json': {
-                schema: { $ref: `#/components/schemas/${ERROR_RESPONSE_SCHEMA_NAME}` },
-              },
-            },
+            content: ERROR_RESPONSE_CONTENT,
           };
         }
       }

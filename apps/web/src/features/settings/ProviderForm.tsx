@@ -8,13 +8,15 @@
  * Both scopes speak the identical REST shape (GET redacted view · PUT write ·
  * DELETE · POST /test), so the whole load/save/test/remove flow lives here once
  * instead of being duplicated. The API key is WRITE-ONLY: a stored key shows only as
- * "configured" + its last 4 chars; the input is blank-keeps / value-sets-or-rotates,
+ * "configured" + its last 4 chars; the input is blank-keeps / value-sets-or-rotates
+ * (the server refuses blank-keeps once the provider type or address has changed),
  * and the plaintext is never retained in state after a save.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AI_EXTERNAL_PROVIDER_PRIVACY,
+  sameAiProviderDestination,
   type AiProviderConfigType,
   type AiProviderConfigView,
   type AiProviderTestRequest,
@@ -317,6 +319,9 @@ export function ProviderForm({
     return <p className="text-sm" style={{ color: '#f87171' }}>{loadError}</p>;
   }
 
+  // The server only reuses a stored key for the provider and address it was saved with.
+  const keyNeededAgain = !!provider?.configured && !sameAiProviderDestination(provider, { providerType, baseUrl });
+
   const hint =
     scope === 'server'
       ? provider?.configured
@@ -371,7 +376,7 @@ export function ProviderForm({
             Credential: {provider ? credentialLabel[provider.credentialSource] : 'provider not configured'}
           </span>
         </div>
-        <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>{hint}</p>
+        {!keyNeededAgain && <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>{hint}</p>}
         <div className="flex gap-2 flex-wrap">
           <div className="field" style={{ maxWidth: 160 }}>
             <label htmlFor={`ai-provider-type-${scope}`}>Provider</label>
@@ -436,7 +441,12 @@ export function ProviderForm({
         </div>
         <div className="field">
           <label htmlFor={`ai-provider-key-${scope}`}>
-            API key {provider?.configured ? '(set — blank keeps it)' : '(write-only)'}
+            API key{' '}
+            {keyNeededAgain
+              ? t('settings.providerForm.keyNeededAgainLabel')
+              : provider?.configured
+                ? '(set — blank keeps it)'
+                : '(write-only)'}
           </label>
           <input
             id={`ai-provider-key-${scope}`}
@@ -447,11 +457,17 @@ export function ProviderForm({
             value={apiKey}
             disabled={saving || clearing || removing}
             onChange={(e) => editDraft('apiKey', e.target.value)}
-            placeholder={provider?.configured ? '•••• (unchanged)' : 'Paste a key to set it'}
+            placeholder={provider?.configured && !keyNeededAgain ? '•••• (unchanged)' : 'Paste a key to set it'}
           />
-          <p id={`ai-provider-key-help-${scope}`} className="text-muted" style={{ margin: '3px 0 0', fontSize: 11 }}>
-            For testing and saving, blank reuses this scope&apos;s stored key or its permitted environment/server
-            fallback. A value tests or saves that new key.
+          <p
+            id={`ai-provider-key-help-${scope}`}
+            aria-live="polite"
+            className={keyNeededAgain ? undefined : 'text-muted'}
+            style={{ margin: '3px 0 0', fontSize: 11, ...(keyNeededAgain ? { color: '#fbbf24' } : {}) }}
+          >
+            {keyNeededAgain
+              ? t('settings.providerForm.keyNeededAgain')
+              : "For testing and saving, blank reuses this scope's stored key or its permitted environment/server fallback. A value tests or saves that new key."}
           </p>
         </div>
         <p className="text-muted" style={{ margin: 0, fontSize: 11 }}>
