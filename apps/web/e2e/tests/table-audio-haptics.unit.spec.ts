@@ -1,26 +1,10 @@
 /**
- * Table audio & haptics (issue #1920) — pure-logic + wiring pins.
- *
- * This repo's fast unit tier (playwright.unit.config.ts) is pure Node with no
- * DOM, so — mirroring ui-icons.unit.spec.ts / monster-hp-display-control.unit.spec.ts —
- * this suite pins the feature three ways:
- *  1. The pure, deterministic cue-parameter functions (gainForLevel, tumbleTaps,
- *     critCueTones, fumbleCueTones, turnChimeTones, settleCueTones) and the pure
- *     haptics-capability/gating functions (canVibrate, shouldVibrate).
- *  2. `TableAudioEngine`'s gesture-gating and preference-gating, exercised
- *     against a plain-object fake implementing `MinimalAudioContext` — no real
- *     Web Audio or DOM involved, so this runs in pure Node.
- *  3. Source-text scans proving RollResultToastContext.tsx, TurnWorkspace.tsx,
- *     and PreferencesPage.tsx actually call into this module at the documented
- *     hook points, rather than the module existing unused. These scans prove
- *     ONLY that the call text is present and roughly where expected — they do
- *     not execute the component, so they cannot catch a wiring mistake that
- *     still contains the right substring (e.g. a call gated by the wrong
- *     variable). Behavioral coverage stops at (1) and (2) above.
+ * Table audio & haptics (issue #1920): the pure functions that shape a cue and decide whether to
+ * vibrate, and `TableAudioEngine` against a plain-object fake of the audio context. When the
+ * app plays which cue is in test/component: RollFeedback.spec.tsx for rolls and the
+ * preference, RunSessionPage.liveFight.spec.tsx for your turn.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   canVibrate,
   critCueTones,
@@ -41,10 +25,6 @@ import {
   type MinimalOscillatorNode,
 } from '../../src/lib/tableAudio';
 import { DICE_ROLL_MIN_TUMBLE_MS } from '../../src/components/DiceRollOverlay';
-
-const ROLL_CONTEXT_FILE = resolve(__dirname, '../../src/components/RollResultToastContext.tsx');
-const TURN_WORKSPACE_FILE = resolve(__dirname, '../../src/features/encounters/TurnWorkspace.tsx');
-const PREFERENCES_PAGE_FILE = resolve(__dirname, '../../src/features/preferences/PreferencesPage.tsx');
 
 test.describe('gainForLevel (issue #1920)', () => {
   test("'off' is exactly zero", () => {
@@ -397,65 +377,6 @@ test.describe('TableAudioEngine — gesture gating (issue #1920 acceptance crite
   });
 });
 
-test.describe('RollResultToastContext wiring (issue #1920, source-text scan — structural, not behavioral)', () => {
-  const text = readFileSync(ROLL_CONTEXT_FILE, 'utf8');
-
-  test('the gesture-unlock effect is the only call site of tableAudioEngine.unlock()', () => {
-    const unlockCalls = text.match(/tableAudioEngine\.unlock\(\)/g) ?? [];
-    expect(unlockCalls).toHaveLength(1);
-    expect(text).toContain("window.addEventListener('pointerdown', handleGesture, { once: true });");
-    expect(text).toContain("window.addEventListener('keydown', handleGesture, { once: true });");
-  });
-
-  test('beginRollAnimation plays the tumble cue before the reduced-motion early return', () => {
-    // The call is now multi-line (it passes a compressed window on the reduced-motion
-    // path — Devin review on PR #2050), and the early return reads the hoisted
-    // `reducedMotion` const rather than calling prefersReducedMotion() inline. The
-    // INVARIANT is unchanged and is what this asserts: the cue is played before the
-    // return, so audio still fires when the overlay is skipped.
-    const tumbleIdx = text.indexOf('tableAudioEngine.playTumble(');
-    const reducedMotionIdx = text.indexOf('if (reducedMotion) return;');
-    expect(tumbleIdx).toBeGreaterThan(-1);
-    expect(reducedMotionIdx).toBeGreaterThan(-1);
-    expect(tumbleIdx).toBeLessThan(reducedMotionIdx);
-  });
-
-  test('applyToast (the settle moment) routes the cue through d20Flavor and fires the settle vibration', () => {
-    expect(text).toContain('tableAudioEngine.playSettleCue(d20Flavor(r), tableAudioLevel);');
-    expect(text).toContain('vibrateIfEnabled(SETTLE_VIBRATION_PATTERN, tableAudioLevel, prefersReducedMotion());');
-  });
-});
-
-test.describe('TurnWorkspace wiring (issue #1920, source-text scan — structural, not behavioral)', () => {
-  const text = readFileSync(TURN_WORKSPACE_FILE, 'utf8');
-
-  test('the your-turn effect plays the chime and vibrates with the your-turn pattern', () => {
-    expect(text).toContain('tableAudioEngine.playTurnChime(tableAudioLevel);');
-    expect(text).toContain('vibrateIfEnabled(YOUR_TURN_VIBRATION_PATTERN, tableAudioLevel, prefersReducedMotion());');
-  });
-
-  test('the chime effect dedupes on encounter+actor+round, guarding against re-firing on an unrelated re-render', () => {
-    expect(text).toContain('const key = `your-turn:${encounterId}:${currentId}:${turnRound}`;');
-    expect(text).toContain('if (lastTurnCueKeyRef.current === key) return;');
-  });
-});
-
-test.describe('PreferencesPage wiring (issue #1920, source-text scan — structural, not behavioral)', () => {
-  const text = readFileSync(PREFERENCES_PAGE_FILE, 'utf8');
-
-  test('the tableAudio control PATCHes /me/preferences with the selected level, immediately (like diceTheme)', () => {
-    expect(text).toContain("await api.patch<User>(`${API}/me/preferences`, { tableAudio: level });");
-    expect(text).toContain('id="prefs-table-audio"');
-    expect(text).toContain('onChange={(e) => selectTableAudioLevel(e.target.value as TableAudioLevel)}');
-  });
-
-  test('the four levels are all offered as options', () => {
-    for (const level of ['off', 'low', 'medium', 'high']) {
-      expect(text).toContain(`<option value="${level}">`);
-    }
-  });
-});
-
 test.describe('reduced-motion clatter window (issue #1920, Devin review on PR #2050)', () => {
   test('every tap finishes inside the compressed window when the overlay is skipped', () => {
     // The default window is the OVERLAY's tumble duration. With reduced motion the
@@ -473,15 +394,6 @@ test.describe('reduced-motion clatter window (issue #1920, Devin review on PR #2
   test('the default window is still the full overlay duration — the animated path is unchanged', () => {
     const taps = tumbleTaps('high', () => 0.9);
     expect(taps.some((t) => t.offsetMs > DICE_ROLL_REDUCED_MOTION_TUMBLE_MS)).toBe(true);
-  });
-
-  test('RollResultToastContext passes the compressed window on the reduced-motion path only', () => {
-    const src = readFileSync(
-      resolve(__dirname, '../../src/components/RollResultToastContext.tsx'),
-      'utf8',
-    );
-    expect(src).toContain('DICE_ROLL_REDUCED_MOTION_TUMBLE_MS');
-    expect(src).toMatch(/reducedMotion \? DICE_ROLL_REDUCED_MOTION_TUMBLE_MS : undefined/);
   });
 });
 

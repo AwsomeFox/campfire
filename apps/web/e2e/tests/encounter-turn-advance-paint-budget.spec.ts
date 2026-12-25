@@ -96,8 +96,8 @@ import { PNG_16_9, seed, stateFor, restoreSeedEncounter } from './seed';
  * catastrophic-regression backstop ONLY (an accidentally quadratic/exponential effect, a
  * synchronous blocking call, a runaway loop — the kind of defect that turns "a bit slower" into
  * "visibly hung"). Detecting a memo-boundary regression of any single component is entirely the
- * job of the behavioural/source-assertion containment guards (`GridOverlay.memoBoundary.spec.tsx`,
- * `BattleMap.dragContainment.spec.tsx`, `encounter-render-containment.unit.spec.ts`) — this
+ * job of the component tests that count renders (`GridOverlay.memoBoundary.spec.tsx`,
+ * `BattleMap.dragContainment.spec.tsx`) — this
  * probe cannot do that job, at any budget, at this fixture size.
  */
 

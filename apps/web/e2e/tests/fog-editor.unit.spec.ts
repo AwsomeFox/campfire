@@ -1,8 +1,7 @@
 /**
- * Fog editor UI pins (issue #472) — undo, erase, per-region editing.
+ * How local fog changes and the server's fog go together (issue #472). The tools themselves are
+ * in test/component/BattleMap.keyboardAndFog.spec.tsx, the queue in RunSessionPage.liveFight.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
   isAdjacentDuplicateEncounterPatch,
@@ -11,34 +10,7 @@ import {
 } from '../../src/features/encounters/encounterPatchQueue';
 import { pendingFogForEncounter, reconcileFogSyncState } from '../../src/features/encounters/fogSyncState';
 
-const RUN_SESSION = resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx');
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
-const FOG_GRID = resolve(__dirname, '../../src/features/encounters/fogGridReveal.ts');
-
 test.describe('fog editor (issue #472)', () => {
-  test('RunSessionPage wires erase, select, undo, and region editing', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/modeBtn\('erase'/);
-    expect(source).toMatch(/modeBtn\('select'/);
-    expect(source).toMatch(/map-fog-undo/);
-    expect(source).toMatch(/eraseFogRegion/);
-    expect(source).toMatch(/hitTestFogRegion/);
-    expect(source).toMatch(/FogUndoStack/);
-    expect(source).toMatch(/selectedFogRegionId/);
-    expect(source).toMatch(/map-fog-region-selected/);
-  });
-
-  test('grid cell reveal helper exists for room-style reveals', () => {
-    const source = readFileSync(FOG_GRID, 'utf8');
-    expect(source).toMatch(/gridCellRevealRect/);
-  });
-
-  test('keyboard help mentions fog undo and erase tools', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/Ctrl\+Z.*fog|fog.*undo/i);
-    expect(source).toMatch(/Erase|erase/);
-  });
-
   test('a stale poll cannot reset fog undo/drag state while its PATCH is pending', () => {
     const local = { enabled: true, revealed: [{ id: 'local', x: 10, y: 10, w: 20, h: 20 }] };
     const staleServer = { enabled: true, revealed: [] };
@@ -93,18 +65,5 @@ test.describe('fog editor (issue #472)', () => {
     // must still use R0 if A later loses its stale-write race; otherwise B would overwrite
     // the remote fog with A+B.
     expect(observedEncounterPatchRevision(pending, 1, 'R1')).toBe('R0');
-  });
-
-  test('RunSessionPage binds deferred writes to their source encounter and absorbs a failed queue link', () => {
-    const source = readFileSync(RUN_SESSION, 'utf8');
-    expect(source).toContain('const queuedEncounterId = eid;');
-    expect(source).toContain('const mutateQueuedPatch = setMap.mutateAsync;');
-    expect(source).not.toContain('mutateMapRef');
-    expect(source).toContain('encounters/${encounterId}');
-    expect(source).toMatch(/await mutateQueuedPatch\(\{ encounterId: queuedEncounterId,/);
-    expect(source).toMatch(/\.then\(async \(\) =>[\s\S]*?\.catch\(\(\) => undefined\);/);
-    expect(source).toContain('pendingFogForEncounter(pendingFog, eid)');
-    expect(source).toMatch(/if \(!variables\.defaultAttemptKey\) \{\s*setEncounterPatchConflict/);
-    expect(source).toMatch(/queryFn: async \(\{ signal \}\) =>[\s\S]*?api\.get<EncounterWithCombatants>\([\s\S]*?\{ signal \}\)[\s\S]*?reconcileEncounterPatchResponse/);
   });
 });

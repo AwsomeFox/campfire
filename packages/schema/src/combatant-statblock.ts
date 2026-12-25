@@ -568,6 +568,8 @@ const COPIED_MAPPED_FIELDS = new Set([
   'hitPoints',
   'abilityScores',
   'abilityRepresentation',
+  // These are also in abilityScores, where they are reported.
+  'abilityBonuses',
   'actions',
   'reactions',
   'legendaryActions',
