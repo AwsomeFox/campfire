@@ -2,7 +2,6 @@ export const CAMPAIGN_ONBOARDING_KEY_PREFIX = 'cf.campaignOnboarding';
 
 export interface CampaignOnboardingPrefs {
   skipped: boolean;
-  checklistOpen: boolean;
   soloMode: boolean;
 }
 
@@ -13,7 +12,6 @@ export interface StorageLike {
 
 export const DEFAULT_CAMPAIGN_ONBOARDING_PREFS: CampaignOnboardingPrefs = {
   skipped: false,
-  checklistOpen: false,
   soloMode: false,
 };
 
@@ -26,7 +24,6 @@ export function normalizeCampaignOnboardingPrefs(value: unknown): CampaignOnboar
   const raw = value as Partial<Record<keyof CampaignOnboardingPrefs, unknown>>;
   return {
     skipped: raw.skipped === true,
-    checklistOpen: raw.checklistOpen === true,
     soloMode: raw.soloMode === true,
   };
 }

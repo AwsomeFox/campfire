@@ -89,7 +89,7 @@ describe('UsersService unit tests', () => {
     const updated = await usersService.update(created.id, {
       displayName: 'Charles',
       serverRole: 'admin',
-    });
+    }, { id: '1', name: 'Admin', serverRole: 'admin' });
     expect(updated.displayName).toBe('Charles');
     expect(updated.serverRole).toBe('admin');
 

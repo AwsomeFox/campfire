@@ -206,20 +206,20 @@ jobs:
   # Unit-only server coverage. It starts immediately and instruments every
   # production source file, but executes only test/unit/**/*.spec.ts. Integration
   # and server e2e suites run without instrumentation in `server-tests`.
-  coverage:
-    # Raised from 15 (issue #2021). `npm run test:cov` had grown to ~14m30-14m50 on its
-    # own, before this job's checkout/setup/restore/schema-build, so the budget was being
-    # exhausted by a suite that PASSED: one run logged
-    # "208 passed, 208 total / 2561 passed / Time: 867.859 s" and was killed anyway.
-    #
-    # A timeout kill surfaces as `cancelled`, and the aggregate `ci` job explains a
-    # cancelled dependency as "a newer push cancelled this run" — so the failure pointed
-    # at the wrong cause and invited a re-push, which just rolled the dice again.
-    #
-    # This buys headroom; it does not address the growth. Sharding test:cov the way
-    # server-tests is already sharded is the durable fix — see #2021.
-    timeout-minutes: 25
+  #
+  # Split over several machines (issue #2330). A part sees only its own specs, so
+  # it checks no limits; the `coverage` job below joins the parts and does. To
+  # change the number of parts, change only the matrix.
+  coverage-parts:
+    name: coverage-parts (${{ matrix.shard }}/${{ strategy.job-total }})
+    timeout-minutes: 15
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    outputs:
+      total: ${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -241,6 +241,8 @@ jobs:
       # Jest's default cache lives under /tmp and disappears with the runner.
       # Use a rolling key: restore the newest compatible transform cache, then
       # save this commit's updated entries without relying on mutable caches.
+      # The parts share one key on purpose: each instruments all of src, so their
+      # caches are nearly the same, and the first part to finish saves it.
       - name: Cache Jest unit transforms
         uses: actions/cache@v4
         with:
@@ -249,7 +251,63 @@ jobs:
           restore-keys: |
             jest-unit-24x-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('package-lock.json', 'apps/server/jest*.config.js', 'apps/server/tsconfig.jest.json') }}-
       - run: npm run build -w packages/schema
-      - run: npm run test:cov
+      - name: Run unit specs with coverage (part ${{ matrix.shard }}/${{ strategy.job-total }})
+        run: >-
+          npm run test:cov -w apps/server --
+          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          --coverageReporters=json
+          --coverageThreshold='{}'
+      - name: Upload partial coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-part-${{ matrix.shard }}
+          path: apps/server/coverage/coverage-final.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  # Joins the parts and checks the limits of jest.unit.config.js on the result.
+  # This name is a required check, and GitHub counts a skipped required check as
+  # passed. So the job always runs, and is red unless every part succeeded.
+  coverage:
+    needs: coverage-parts
+    if: always()
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every part
+        if: needs.coverage-parts.result != 'success'
+        run: |
+          echo "::error::coverage-parts: ${{ needs.coverage-parts.result }}"
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - name: Restore node_modules
+        id: modcache
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+          key: node-modules-24x-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('package-lock.json') }}
+      - name: Install
+        if: steps.modcache.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Download partial coverage
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-part-*
+          path: coverage-parts
+      # Names every part, so a missing one fails instead of being left out.
+      - name: Join the parts and check the limits
+        working-directory: apps/server
+        env:
+          PARTS: ${{ needs.coverage-parts.outputs.total }}
+        run: node test/merge-coverage.cjs $(seq -f "$GITHUB_WORKSPACE/coverage-parts/coverage-part-%g/coverage-final.json" "$PARTS")
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
@@ -265,30 +323,18 @@ jobs:
   # server-performance.yml instead, so shared-runner variance cannot block an
   # unrelated PR.
   server-tests:
-    name: server-tests (${{ matrix.shard }}/4)
+    name: server-tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: build
-    # Raised from 10. Every shard had grown to sit against the old 600s wall —
-    # five consecutive main runs gave per-shard means of 555/556/559/548s with
-    # maxima of 599/585/595/579s. It then tipped over on a PR (run 31349552016,
-    # job 93337932912): the test step ran 584s, all 51 suites and 893 tests
-    # passed, and the ~18s of checkout/restore/download around it pushed the job
-    # to 607s, so a green suite was killed 3 seconds after printing its summary.
-    #
-    # Like `coverage` above, a timeout kill surfaces as `cancelled`, which the
-    # aggregate `ci` job explains as "a newer push cancelled this run" — the
-    # failure points at the wrong cause and invites a pointless re-push.
-    #
-    # Deliberately not rebalanced: the four shard means span 11s and the maxima
-    # span 20s, so the split is already even and moving specs between shards
-    # would buy nothing. The cost is fixed per-shard setup plus a suite total
-    # that has simply grown; the durable fix is a fifth shard or faster suites,
-    # not a redistribution.
+    # A timeout kill surfaces as `cancelled`, which the aggregate `ci` job
+    # explains as "a newer push cancelled this run". Keep well below this limit:
+    # when the slowest part takes longer than the slowest e2e-web shard, add a
+    # part to the matrix. Nothing else needs to change.
     timeout-minutes: 15
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -312,7 +358,7 @@ jobs:
         with:
           name: dist
           path: .
-      # Each shard gets its own cache path/key so four concurrent jobs can save
+      # Each shard gets its own cache path/key so concurrent jobs can save
       # useful transforms instead of racing on one immutable Actions cache.
       - name: Cache Jest server transforms
         uses: actions/cache@v4
@@ -321,10 +367,10 @@ jobs:
           key: jest-server-${{ matrix.shard }}-24x-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('package-lock.json', 'apps/server/jest.config.js', 'apps/server/tsconfig.jest.json') }}-${{ github.sha }}
           restore-keys: |
             jest-server-${{ matrix.shard }}-24x-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('package-lock.json', 'apps/server/jest.config.js', 'apps/server/tsconfig.jest.json') }}-
-      - name: Run server tests (shard ${{ matrix.shard }}/4)
+      - name: Run server tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         env:
           JEST_CACHE_DIR: ${{ github.workspace }}/apps/server/.cache/jest/server-${{ matrix.shard }}
-        run: npm run test:server:ci -w apps/server -- --shard=${{ matrix.shard }}/4
+        run: npm run test:server:ci -w apps/server -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Web unit tier (issue #1574): apps/web/e2e/tests/*.unit.spec.ts — 157 pure-logic specs
   # that the default Playwright config `testIgnore`s and that, until now, NO npm script and

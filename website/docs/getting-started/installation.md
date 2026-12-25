@@ -69,6 +69,7 @@ documented in [Authentication](../administration/authentication.md).
 | `TZ` | `UTC` | Timezone for timestamps |
 | `ORIGIN` | *(unset)* | Only needed if you split the SPA onto a different origin; leave unset for the single-image deployment |
 | `API_DOCS` | *(unset)* | API docs (`/api/docs`, `/api/openapi.json`) are off in production by default; set `1` to enable them (or `0` to force them off) |
+| `LEGACY_FEATURES_ENABLED` | *(unset)* | Set to `1` to turn on [packaged campaign modules and organized play](../administration/operations.md#campaign-modules-and-organized-play), which are off by default |
 
 **Reverse proxy & rate limiting**
 

@@ -341,6 +341,23 @@ describe('Issue #682 — OpenAPI error schema publication (e2e)', () => {
       expect(typeof four13!.description).toBe('string');
     }
   });
+
+  it.each([
+    ['campaign modules', /^\/api\/v1\/(campaigns\/\{campaignId\}\/modules|module-updates)(\/|$)/],
+    ['organized play', /^\/api\/v1\/(campaigns\/\{campaignId\}\/series|organized-play)(\/|$)/],
+  ])('the 403 of every %s route says it can be off and keeps the ErrorResponse body (issue #2321)', (name, routes) => {
+    const operations = Object.entries(spec.paths!)
+      .filter(([path]) => routes.test(path))
+      .flatMap(([, methods]) => Object.values(methods));
+    expect(operations.length).toBeGreaterThan(0);
+    const schema = { $ref: '#/components/schemas/ErrorResponse' };
+    for (const operation of operations) {
+      expect(operation.responses?.['403']).toEqual({
+        description: expect.stringContaining(`this feature (${name}) is turned off`),
+        content: { 'application/json': { schema }, 'application/problem+json': { schema } },
+      });
+    }
+  });
 });
 
 describe('Issue #682 — bare-app filter wiring (filter is what shapes the response)', () => {
