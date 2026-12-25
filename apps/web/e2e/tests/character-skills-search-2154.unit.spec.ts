@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   ruleSystemAdapter,
@@ -10,60 +8,9 @@ import {
 } from '@campfire/schema';
 
 /**
- * Issue #2154 — the character sheet's Skills card has a search box, mirroring the
- * encounter card's (`CharacterStatCard`) skill search: the same shared
- * `filterCheckCatalog`, the same `data-testid="check-search"`, so a long skill list
- * narrows as the user types.
- *
- * The sheet's `SkillsCard` (a private function in `CharacterPage.tsx`) previously
- * rendered every skill in the adapter's catalog unconditionally — no search, no filter.
- * These tests guard the wiring (source-scan, in the established character-sheet
- * unit-spec convention used by `character-print-controls.unit.spec.ts`) AND the filter
- * behavior itself on the real 5e catalog the card renders (the exact pipeline
- * `SkillsCard` builds: `checkCatalogForAdapter` → `sortCheckCatalog` → skill filter →
- * `filterCheckCatalog`).
+ * Issue #2154: the filter behind the search box of the character sheet's Skills card, on the real
+ * 5e list. The box itself: test/component/CharacterPage.spec.tsx.
  */
-
-const characterPagePath = resolve(__dirname, '../../src/features/characters/CharacterPage.tsx');
-
-test.describe('SkillsCard search wiring (#2154)', () => {
-  // Slice out just the SkillsCard function so the assertions can't be satisfied by the
-  // encounter card's identical pattern elsewhere in the same file. The start/end markers
-  // are validated explicitly below: if either ever moves or is renamed, the slice collapses
-  // to '' (so the wiring assertions fail loudly) instead of silently swallowing the rest of
-  // the file via `slice(start, -1)` — the exact weakening the #2154 review flagged.
-  const code = readFileSync(characterPagePath, 'utf8');
-  const startIndex = code.indexOf('function SkillsCard(');
-  const endIndex = code.indexOf('function WeaponTrainingCard(');
-  const skillsCard = startIndex >= 0 && endIndex > startIndex ? code.slice(startIndex, endIndex) : '';
-
-  test('locates the SkillsCard source slice (markers found and ordered)', () => {
-    expect(startIndex).toBeGreaterThanOrEqual(0);
-    expect(endIndex).toBeGreaterThanOrEqual(0);
-    expect(endIndex).toBeGreaterThan(startIndex);
-  });
-
-  test('renders a check-search input with the encounter-card parity attributes', () => {
-    expect(skillsCard).toContain('data-testid="check-search"');
-    expect(skillsCard).toContain('type="search"');
-    expect(skillsCard).toContain('placeholder="Search skills…"');
-  });
-
-  test('filters through the shared filterCheckCatalog, not a reimplementation', () => {
-    expect(skillsCard).toContain('filterCheckCatalog');
-  });
-
-  test('renders the filtered list (skills.map), not the unconditional catalog', () => {
-    expect(skillsCard).toMatch(/skills\.map\(/);
-    // The old unconditional render must be gone — if it returns, the search box narrows
-    // a list the user never sees.
-    expect(skillsCard).not.toMatch(/skillChecks\.map\(/);
-  });
-
-  test('shows an empty-state message for a non-matching query (parity with CharacterStatCard)', () => {
-    expect(skillsCard).toContain('No skills match');
-  });
-});
 
 test.describe('filterCheckCatalog narrows a long skill list as you type (#2154)', () => {
   // The exact catalog `SkillsCard` builds for a 5e character: every skill, proficient

@@ -8,13 +8,7 @@
  * megabytes of markdown through a single render.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { CARD_EXCERPT_MAX, cardExcerpt } from '../../src/lib/cardExcerpt';
-
-const ROOT = resolve(__dirname, '../../src');
-const questList = readFileSync(resolve(ROOT, 'features/quests/QuestListPage.tsx'), 'utf8');
-const npcList = readFileSync(resolve(ROOT, 'features/npcs/NpcListPage.tsx'), 'utf8');
 
 test.describe('list card excerpts (bounded before render)', () => {
   test('a field-limit body is cut to the preview bound, not merely clamped', () => {
@@ -47,14 +41,5 @@ test.describe('list card excerpts (bounded before render)', () => {
     const out = cardExcerpt(body);
     expect(out.endsWith('…')).toBe(true);
     expect(out.replace('…', '').trimEnd()).toMatch(/alpha$/);
-  });
-
-  test('both list cards render the bounded excerpt, never the raw body', () => {
-    for (const [name, source] of [['quest', questList], ['npc', npcList]] as const) {
-      expect(source, `${name} list should import the helper`).toContain('cardExcerpt');
-      // The raw body must not be handed to the preview or to a title attribute.
-      expect(source).not.toMatch(/title=\{(q|npc)\.body\}/);
-      expect(source).not.toMatch(/cf-card-excerpt[^>]*>\s*\{\s*(q|npc)\.body\s*\}/s);
-    }
   });
 });

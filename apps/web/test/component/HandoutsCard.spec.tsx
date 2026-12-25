@@ -1,0 +1,111 @@
+/** What a handout says about itself, and how the DM corrects it. */
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { Attachment, type Role } from '@campfire/schema';
+import '../../src/i18n';
+import { HandoutsCard } from '../../src/features/dashboard/HandoutsCard';
+import { AsMember, campaign, installBrowserStubs, refusal, renderInApp, stubServer, type Route } from './support/fight';
+
+beforeAll(() => {
+  installBrowserStubs();
+  URL.createObjectURL ??= () => 'blob:preview';
+  URL.revokeObjectURL ??= () => {};
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function handout(overrides: Partial<Attachment> = {}): Attachment {
+  return Attachment.parse({
+    id: 5, campaignId: 1, uploaderUserId: '1', kind: 'image', filename: 'scan-0042.png', mime: 'image/png', size: 10,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...overrides,
+  });
+}
+
+async function open(role: Role, handouts: Attachment[], routes: Record<string, Route> = {}) {
+  const server = stubServer({ 'GET /campaigns': () => [campaign()], 'GET /campaigns/1/attachments': () => handouts, ...routes });
+  renderInApp(<AsMember role={role}><HandoutsCard campaignId={1} /></AsMember>);
+  await screen.findByText(handouts[0]?.title || handouts[0]?.filename || /No handouts/);
+  return server;
+}
+
+const letter = handout({
+  title: 'The letter', altText: 'A torn letter', caption: 'Found in the mill', attribution: 'By Ilse', license: 'CC-BY-4.0',
+  sourceUrl: 'https://art.example/letter',
+});
+
+test('a handout shows its title, its caption and where it comes from, and names its links', async () => {
+  await open('player', [letter, handout({ id: 6, filename: 'rules.pdf', mime: 'application/pdf', creator: 'Jonas', license: 'CC0' })]);
+  expect(screen.getByAltText('A torn letter')).toBeTruthy();
+  expect(screen.getByText('Found in the mill')).toBeTruthy();
+  const source = screen.getByRole<HTMLAnchorElement>('link', { name: 'Source' });
+  expect(source.href).toBe('https://art.example/letter');
+  expect(source.parentElement?.textContent).toBe('By Ilse · CC-BY-4.0 · Source');
+  expect(screen.getByText('Jonas · CC0')).toBeTruthy();
+  for (const name of ['View The letter', 'Download The letter', 'View rules.pdf', 'Download rules.pdf']) {
+    expect(screen.getByRole('link', { name })).toBeTruthy();
+  }
+  expect(screen.getByRole('button', { name: 'Print The letter' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Print rules.pdf' })).toBeNull();
+});
+
+test('a picture without a description is described by its title, else by its file name', async () => {
+  await open('player', [handout({ title: 'The map' }), handout({ id: 6 })]);
+  expect(screen.getByAltText('The map')).toBeTruthy();
+  expect(screen.getByAltText('scan-0042.png')).toBeTruthy();
+});
+
+test.each([
+  ['a player', 'player', 'active'],
+  ['the DM of a finished campaign', 'dm', 'completed'],
+] as const)('%s cannot change, hide or upload a handout', async (_who, role, status) => {
+  await open(role, [letter], { 'GET /campaigns': () => [campaign({ status })] });
+  expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Reveal|Hide)$/ })).toBeNull();
+  expect(screen.queryByText('Handout details (optional)')).toBeNull();
+  expect(document.querySelector('input[type="file"]')).toBeNull();
+});
+
+test('when somebody else changed the handout, the DM is told, keeps the typed text and can save it on top', async () => {
+  const saves = [refusal(409), letter];
+  const handouts = [letter];
+  const server = await open('dm', handouts, { 'PATCH /attachments/5/metadata': () => saves.shift() });
+  fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Edit handout details' }));
+  const caption = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Caption' });
+  expect(caption.value).toBe('Found in the mill');
+  fireEvent.change(caption, { target: { value: 'Found in the cellar' } });
+
+  handouts[0] = { ...letter, updatedAt: '2026-01-02T00:00:00.000Z' };
+  let answer = () => {};
+  const reloaded = new Promise<void>((done) => { answer = done; });
+  server.routes['GET /campaigns/1/attachments'] = async () => { await reloaded; return handouts; };
+  fireEvent.click(dialog.getByRole('button', { name: 'Save details' }));
+  expect(await screen.findByText(/^This handout changed elsewhere\./)).toBeTruthy();
+  answer();
+  await waitFor(() => expect(server.to('GET', '/campaigns/1/attachments')).toHaveLength(2));
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Save details' }).hasAttribute('disabled')).toBe(false));
+  expect(caption.value).toBe('Found in the cellar');
+  fireEvent.click(dialog.getByRole('button', { name: 'Save details' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(server.to('PATCH', '/attachments/5/metadata').map(({ body }) => body)).toEqual([
+    expect.objectContaining({ title: 'The letter', caption: 'Found in the cellar', updatedAt: letter.updatedAt }),
+    expect.objectContaining({ title: 'The letter', caption: 'Found in the cellar', updatedAt: '2026-01-02T00:00:00.000Z' }),
+  ]);
+});
+
+test('the details typed before an upload are sent with the file', async () => {
+  await open('dm', [letter]);
+  const send = vi.spyOn(globalThis, 'fetch');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Title', hidden: true }), { target: { value: 'Seal' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'License', hidden: true }), { target: { value: 'CC0' } });
+  const file = new File(['x'], 'seal.png', { type: 'image/png' });
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+
+  await waitFor(() => expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+  const [url, init] = send.mock.calls.find(([, sent]) => sent?.method === 'POST')!;
+  expect(String(url)).toMatch(/\/campaigns\/1\/attachments$/);
+  expect(Object.fromEntries(init!.body as FormData)).toEqual({ kind: 'image', title: 'Seal', license: 'CC0', file: expect.any(File) });
+});
