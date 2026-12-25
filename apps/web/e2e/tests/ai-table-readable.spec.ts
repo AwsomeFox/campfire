@@ -198,6 +198,36 @@ for (const role of ['dm', 'player'] as const) {
   });
 }
 
+test.describe('all changes of one AI turn (#2366)', () => {
+  test.use({ storageState: stateFor('dm') });
+
+  test('are on screen with their two buttons; the message box is at most a scroll away', async ({ page }) => {
+    test.slow();
+    const { campaignId } = seed();
+    await mockAiTable(page, campaignId, ['long', 'whole-turn']);
+    // A phone on its side as well.
+    for (const { width, height, keyboard } of [...SIZES, { width: 740, height: 360, keyboard: 0 }]) {
+      if (keyboard) continue;
+      const at = `${width}x${height}`;
+      await page.setViewportSize({ width, height });
+      await openTable(page, campaignId);
+      const lines = page.getByTestId('ai-tool-confirmation-row');
+      await expect(lines).toHaveCount(4);
+      for (const line of await lines.all()) await expectReadable(line, `${at}: a change`);
+      for (const name of ['Approve all', 'Reject all', 'Say why not']) await expectPressable(button(page, name), `${at}: ${name}`);
+      const { seen, windowPx } = await seenHeight(story(page));
+      // On its side the phone has room for the decision only.
+      expect(seen / windowPx, `${at}: share of the window the story shows`).toBeGreaterThanOrEqual(height < 500 ? 0 : 1 / 4);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expectPressable(composer(page).getByRole('textbox', { name: 'Your action' }), `${at}: message box`);
+      await expectPressable(button(page, 'Send'), `${at}: Send`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), at)
+        .toBeLessThanOrEqual(0);
+    }
+    assertAxeClean(await createAxeBuilder(page).include('.cf-ai-table').analyze());
+  });
+});
+
 for (const role of ['dm', 'player'] as const) {
   test.describe(`the whole table is paused, ${role}`, () => {
     test.use({ storageState: stateFor(role) });

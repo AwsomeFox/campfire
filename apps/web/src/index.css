@@ -2390,13 +2390,15 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 .cf-ai-table__alerts h2 { font-size: var(--type-control); }
 /* The changes one AI turn asked for (#2366), also in the fight's own AI panel: a line each, and one
    answer for all of them. */
-.cf-ai-table__turn {
-  padding: 8px;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-md);
+.cf-ai-table__turn > h3 { font-size: 0.75rem; }
+.cf-ai-table__turns > :not(:first-child):is(.cf-ai-table__turn, .cf-ai-table__turn + *) {
+  padding-top: 10px;
+  border-top: 2px solid var(--color-divider);
 }
 .cf-ai-table__turn > ul { gap: 0; margin-block: 2px 8px; }
 .cf-ai-table__turn > ul > li { border-bottom: 1px solid var(--color-divider); }
+/* A list of changes needs the room more than the sentence above it. */
+.cf-ai-table__alerts :has(> .cf-ai-table__turns > .cf-ai-table__turn) > .cf-ai-table__waiting-hint { order: 1; }
 .cf-ai-table__line {
   display: flex;
   align-items: center;
@@ -2418,10 +2420,10 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 [aria-expanded='true'] > .cf-ai-table__line-mark { transform: translateY(2px) rotate(-135deg); }
 [dir='rtl'] [aria-expanded='true'] > .cf-ai-table__line-mark { transform: translateY(2px) rotate(135deg); }
 .cf-ai-table__line[aria-expanded='true'] ~ :last-child { margin-bottom: 8px; }
-.cf-ai-table__all > .cf-btn { flex: 1 1 8rem; max-width: 16rem; }
+.cf-ai-table__all > .cf-btn { flex: 1 1 calc(50% - 3px); max-width: 16rem; }
 .cf-ai-table__why {
   min-height: 28px;
-  padding: 0 6px;
+  padding: 0 2px;
   color: var(--cf-dim);
   text-decoration: underline;
 }
@@ -2562,6 +2564,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   }
   .cf-ai-table__alerts .cf-ai-table__waiting-title ~ .cf-ai-table__turns > :first-child > h3,
   .cf-ai-table__alerts .cf-ai-table__waiting-title ~ .cf-ai-table__turns > :first-child > ul:first-child > :first-child > :first-child { padding-inline-end: 40px; }
+  .cf-ai-table__alerts .cf-ai-table__waiting-title ~ .cf-ai-table__turns > :first-child > h3 { min-height: 22px; }
   /* The way to the fight moves to More while something waits, or the pause banner takes the room. */
   .cf-ai-table:has([data-waiting]) .cf-ai-table__bar > .cf-ai-table__fight,
   :root:has(.cf-safety-banner) .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
@@ -2599,6 +2602,8 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     margin: 0;
   }
   .cf-ai-table__need > :first-child { flex: none; max-width: 100%; }
+  .cf-ai-table__turn > ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+  .cf-ai-table__turn > ul > li:has([aria-expanded='true'], [data-testid='error-note']) { grid-column: 1 / -1; }
 }
 @media (max-height: 599px) {
   .cf-ai-table__composer textarea {

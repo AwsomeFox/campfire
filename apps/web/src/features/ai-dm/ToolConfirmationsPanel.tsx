@@ -262,7 +262,7 @@ function Turn({
           {t('table.confirmations.turn', { total: open.length, turn: changes[0].turnNumber })}
         </h3>
       )}
-      <ul key="changes" className="flex flex-col gap-2 list-none p-0 m-0">
+      <ul className="flex flex-col gap-2 list-none p-0 m-0">
         {changes.map((c) => (
           <ConfirmationRow
             key={c.id}
@@ -320,49 +320,47 @@ function Answer({
   const { t } = useTranslation();
   const density = large ? 'default' : 'compact';
   return (
-    <>
-      {!dismissOnly && reason !== null && <ReasonField value={reason} disabled={disabled} onChange={onReason} />}
-      {/* Straight after what they decide: wherever this is cut off, nobody sees one without the
-          other. */}
-      <div className={`flex flex-wrap items-center gap-1.5 cf-ai-table__need${large ? ' cf-ai-table__all' : ''}`}>
-        {!dismissOnly && (
-          <Btn
-            density={density}
-            busy={busyWith === 'approve'}
-            disabled={disabled}
-            aria-describedby={describedBy}
-            onClick={() => onAnswer('approve')}
-            data-testid={large ? 'ai-tool-confirmation-approve-all' : 'ai-tool-confirmation-approve'}
-          >
-            {t(large ? 'table.confirmations.approveAll' : 'table.confirmations.approve')}
-          </Btn>
-        )}
+    // Straight after what they decide: wherever this is cut off, nobody sees one without the other.
+    <div className={`flex flex-wrap items-center gap-1.5 cf-ai-table__need${large ? ' cf-ai-table__all' : ''}`}>
+      {!dismissOnly && (
         <Btn
-          ghost
-          danger
           density={density}
-          busy={busyWith === 'reject'}
+          busy={busyWith === 'approve'}
           disabled={disabled}
           aria-describedby={describedBy}
-          onClick={() => onAnswer('reject')}
-          data-testid={large ? 'ai-tool-confirmation-reject-all' : 'ai-tool-confirmation-reject'}
+          onClick={() => onAnswer('approve')}
+          data-testid={large ? 'ai-tool-confirmation-approve-all' : 'ai-tool-confirmation-approve'}
         >
-          {t(dismissOnly ? 'table.confirmations.dismiss' : large ? 'table.confirmations.rejectAll' : 'table.confirmations.reject')}
+          {t(large ? 'table.confirmations.approveAll' : 'table.confirmations.approve')}
         </Btn>
-        {!dismissOnly && reason === null && (
-          <Btn
-            unstyled
-            className="cf-ai-table__why text-xs"
-            disabled={disabled}
-            aria-describedby={describedBy}
-            onClick={() => onReason('')}
-            data-testid="ai-tool-confirmation-why"
-          >
-            {t('table.confirmations.sayWhy')}
-          </Btn>
-        )}
-      </div>
-    </>
+      )}
+      <Btn
+        ghost
+        danger
+        density={density}
+        busy={busyWith === 'reject'}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onClick={() => onAnswer('reject')}
+        data-testid={large ? 'ai-tool-confirmation-reject-all' : 'ai-tool-confirmation-reject'}
+      >
+        {t(dismissOnly ? 'table.confirmations.dismiss' : large ? 'table.confirmations.rejectAll' : 'table.confirmations.reject')}
+      </Btn>
+      {!dismissOnly && reason === null && (
+        <Btn
+          unstyled
+          className="cf-ai-table__why text-xs"
+          disabled={disabled}
+          aria-describedby={describedBy}
+          onClick={() => onReason('')}
+          data-testid="ai-tool-confirmation-why"
+        >
+          {t('table.confirmations.sayWhy')}
+        </Btn>
+      )}
+      {/* Below the buttons, so that a phone's keyboard does not cover them. */}
+      {!dismissOnly && reason !== null && <ReasonField value={reason} disabled={disabled} onChange={onReason} />}
+    </div>
   );
 }
 
@@ -375,7 +373,7 @@ function ReasonField({ value, disabled, onChange }: { value: string; disabled: b
     if (document.activeElement === document.body) ref.current?.focus();
   }, []);
   return (
-    <label className="flex flex-col gap-1 text-xs text-muted mt-1">
+    <label className="flex flex-col gap-1 w-full text-xs text-muted">
       {t('table.confirmations.why')}
       <TextInput ref={ref} density="compact" maxLength={500} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
     </label>
