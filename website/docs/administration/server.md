@@ -11,8 +11,8 @@ line of links above the page leads to its other pages.
 | **Overview** | **Overview** | `/admin` | A metrics snapshot — entity counts, on-disk DB size, uptime, running version, recent activity — and links to the pages below |
 | | **Campaigns** | `/admin/campaigns` | Every campaign on the server (operational data only) and changes to many at once |
 | | **Reports** | `/admin/reports` | Reports that a campaign's own DMs can't handle |
-| **People and sign-in** | **Users** | `/admin/users` | Create, reset, disable, delete accounts; diagnose/recover campaign DM authority |
-| | **Sign-in** | `/admin/auth` | Local-login toggle, self-service signup, OIDC/SSO |
+| **People and sign-in** | **Users** | `/admin/users` | Create, reset, disable, delete accounts; diagnose/recover campaign DM authority; local-login and self-service signup toggles |
+| | **Sign-in** | `/admin/auth` | OIDC/SSO, API tokens |
 | **Rules and AI** | **Rule packs** | `/admin/rules` | Install/remove shared compendium content |
 | | **AI console** | `/admin/ai` | The AI Dungeon Master console (kill switch, token cap, provider health) |
 | **Data** | **Storage and backups** | `/admin/storage` | Upload usage, per-campaign quotas, orphan cleanup, backups |
@@ -37,7 +37,9 @@ line of links above the page leads to its other pages.
 _(Accounts also get created when someone accepts a DM **invite link**, or — if you
 enable it — when someone signs themselves up. See [Admin vs DM](access-model.md).)_
 
-## Sign-in & registration (Admin → People and sign-in → Sign-in)
+## Sign-in & registration (Admin → People and sign-in)
+
+On the **Users** page, under **Server settings**:
 
 - **Allow username/password sign-in** — toggle local login for non-admins. Admins can
   always sign in locally, so you can't lock yourself out.
@@ -45,7 +47,10 @@ enable it — when someone signs themselves up. See [Admin vs DM](access-model.m
   who can reach the server can create their own account (which then has to be added to
   campaigns). Leave it off if you'd rather gate accounts behind admin-created logins or
   DM invite links.
-- **OIDC / SSO** — configure single sign-on here too; see [Authentication](authentication.md).
+
+On the **Sign-in** page:
+
+- **OIDC / SSO** — configure single sign-on; see [Authentication](authentication.md).
 
 ## Rule packs (Admin → Rules and AI → Rule packs)
 

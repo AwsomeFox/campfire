@@ -75,7 +75,7 @@ export function SettingsCard({ settings, onChange }: { settings: ServerSettings 
         This toggle controls whether non-admin users can sign in with username/password. Optional OIDC/SSO is
         configured on{' '}
         <Link to="/admin/auth" className="underline hover:text-white">
-          Auth
+          Sign-in
         </Link>
         . When off, non-admins must use OIDC/SSO — ensure OIDC is enabled and run a successful{' '}
         <Link to="/admin/auth" className="underline hover:text-white">
