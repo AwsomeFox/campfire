@@ -175,8 +175,8 @@ export function NewCampaignWizard({
         </button>
       </header>
       <section
-        className="w-full mx-auto flex flex-col gap-4"
-        style={{ maxWidth: 560, padding: '28px 20px 48px' }}
+        className="w-full cf-page pb-12 flex flex-col gap-4"
+        style={{ maxWidth: 560 }}
         aria-labelledby="new-campaign-title"
       >
         <PageHeader

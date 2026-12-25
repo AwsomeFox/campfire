@@ -415,7 +415,7 @@ export default function CharacterPage() {
   }
 
   return (
-    <div className="cf-character-sheet-root reading-surface max-w-5xl xl:max-w-[80rem] 2xl:max-w-[100rem] cf-page space-y-4 pb-20 md:pb-10" {...entityTargetProps('character', character.id)}>
+    <div className="cf-character-sheet-root reading-surface max-w-7xl cf-page space-y-4 pb-20 md:pb-10" {...entityTargetProps('character', character.id)}>
       <div className="cf-print-hide">
         <DetailPageWayfinding
           campaignId={cid}

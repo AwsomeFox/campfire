@@ -127,6 +127,7 @@ test.describe('responsive page headers', () => {
         '', '/quests', '/npcs', '/party', '/inventory', '/sessions', '/timeline', '/session-zero',
         '/storylines', '/encounters', '/compendium', '/library', '/notes', '/members', '/audit',
         '/proposals', '/moderation', '/search', '/settings', '/trash', `/quests/${navigation.questId}`,
+        `/characters/${navigation.characterId}`,
       ].map((path) => `/c/${campaignId}${path}`);
       // Home and account pages have no side menu, so on a computer they form a group of their own.
       const first: Record<string, unknown> = {};
@@ -147,9 +148,33 @@ test.describe('responsive page headers', () => {
           return el.getBoundingClientRect().bottom - Math.max(...bottoms);
         });
         expect(slack, `${path} empty space under the title`).toBeLessThan(16);
+        // No page is pushed against the far edge on a computer.
+        const gaps = await page.locator('main .cf-page').evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const main = el.closest('main')!.getBoundingClientRect();
+          return { start: box.left - main.left, end: main.right - box.right };
+        });
+        expect(gaps.end, `${path} space at the far edge`).toBeGreaterThanOrEqual(gaps.start - 1);
       }
+
+      // "New campaign" opens over Home and starts at the same edge.
+      await page.goto('/');
+      await page.getByRole('button', { name: /New campaign/ }).click();
+      const title = page.getByRole('heading', { name: 'New campaign', level: 1 });
+      await expect(title).toBeVisible();
+      expect(await title.evaluate((h1) => Math.round(h1.getBoundingClientRect().left))).toBe(
+        (first.other as { left: number }).left,
+      );
     });
   }
+
+  test('Library rows fit on a 375px phone', async ({ page }) => {
+    const { campaignId } = seed();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`/c/${campaignId}/library`);
+    await expect(page.getByRole('button', { name: 'Save template' }).first()).toBeVisible();
+    await assertNoHorizontalOverflow(page, 375);
+  });
 
   test('wide Party header shows secondary inline and hides overflow', async ({ page }) => {
     const { campaignId } = seed();
