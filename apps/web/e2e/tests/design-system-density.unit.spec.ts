@@ -312,11 +312,14 @@ test.describe('Design-system density (#674, #1683)', () => {
     expect(home).toMatch(/function CampaignTile[\s\S]*<Card[\s\S]*density="compact"/);
     expect(home).toMatch(/<Card key=\{c\.id\} density="compact" elev="sm"/);
 
-    const ai = READ(join(ROOT, 'features/ai-dm/AiSetupChecklist.tsx'));
-    expect(ai).toMatch(/<Card density="default">/);
-    expect(ai).toMatch(/<Btn[^>]*density="compact"/);
-    expect(ai).not.toMatch(/cf-card p-/);
-    expect(ai).not.toMatch(/cf-btn[^"'\n]*!min-h-0/);
+    // The AI hint on Home became part of the setup card (#2301).
+    const setup = READ(join(ROOT, 'features/dashboard/CampaignOnboardingCard.tsx'));
+    expect(setup).toMatch(/<Card density="default" /);
+    expect(setup).toMatch(/<Btn[^>]*density="compact"/);
+    for (const source of [setup, READ(join(ROOT, 'features/ai-dm/AiSetupChecklist.tsx'))]) {
+      expect(source).not.toMatch(/cf-card p-/);
+      expect(source).not.toMatch(/cf-btn[^"'\n]*!min-h-0/);
+    }
   });
 
   test('sites from issue #1722 use density="xs" or cf-density-xs instead of inline minHeight: 0', () => {

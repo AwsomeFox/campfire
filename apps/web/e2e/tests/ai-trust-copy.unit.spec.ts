@@ -32,6 +32,7 @@ import { AI_DM_MODE_CAPABILITIES } from '@campfire/schema';
 import { MODES as AI_DM_CARD_MODES } from '../../src/features/settings/AiDmCard';
 import { FEATURES as LOGIN_FEATURES } from '../../src/features/auth/LoginPage';
 import aiOnboarding from '../../src/i18n/locales/en/aiOnboarding.json';
+import campaignOnboarding from '../../src/i18n/locales/en/campaignOnboarding.json';
 import settingsAr from '../../src/i18n/locales/ar/settings.json';
 import settingsEn from '../../src/i18n/locales/en/settings.json';
 import table from '../../src/i18n/locales/en/table.json';
@@ -95,9 +96,10 @@ const TRUST_SURFACES: ReadonlyArray<{ name: string; text: string; mentionsBoth: 
     mentionsBoth: false,
   },
   {
-    name: 'dashboard hint',
-    text: ai.dashboard.hintBody,
-    mentionsBoth: true,
+    // One line on Home that names neither mode; the settings it leads to explain both (#2301).
+    name: 'setup card AI line',
+    text: `${campaignOnboarding.campaignOnboarding.ai.body} ${campaignOnboarding.campaignOnboarding.ai.action}`,
+    mentionsBoth: false,
   },
   {
     name: 'gate seatDisabled',

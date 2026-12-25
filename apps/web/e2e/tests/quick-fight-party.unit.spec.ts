@@ -33,7 +33,7 @@ test.describe('cold start to roll for initiative optimization (issue #1477)', ()
   });
 
   test('AddCombatantPanel provides an Add whole party bulk button in the Party tab', () => {
-    expect(addCombatantPanel).toMatch(/addAllFromParty/);
+    expect(addCombatantPanel).toMatch(/addFromParty\(available\)/);
     expect(addCombatantPanel).toMatch(/data-testid="add-whole-party-button"/);
     expect(locale.encounters?.addWholeParty).toBe('Add whole party ({{count}})');
   });

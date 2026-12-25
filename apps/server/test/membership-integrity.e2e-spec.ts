@@ -249,10 +249,23 @@ describe('membership integrity (#849, real SQLite, REST + MCP)', () => {
     const report = parseTool(reportResult) as { campaigns: Array<{ campaignId: number; repairRequired: boolean }> };
     expect(report.campaigns).toContainEqual(expect.objectContaining({ campaignId, repairRequired: true }));
 
-    const repair = await adminClient.callTool({
-      name: 'repair_campaign_dm',
-      arguments: { campaignId, userId: primaryDmId },
-    });
+    // Reading the report is open to an admin token. The repair makes someone a DM, which
+    // takes a signed-in admin.
+    const args = { name: 'repair_campaign_dm', arguments: { campaignId, userId: primaryDmId } };
+    const byToken = await adminClient.callTool(args);
+    expect(toolStatus(byToken)).toBe(403);
+    expect(JSON.stringify(byToken.content)).toContain('Only a person signed in to Campfire may make someone a DM');
+
+    const signedIn = await request(baseUrl)
+      .post('/api/v1/auth/login')
+      .send({ username: 'integrity-admin', password: 'integrity-admin-password' });
+    const Cookie = (signedIn.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+    const sessionClient = new Client({ name: 'membership-integrity-session', version: '0.0.1' });
+    await sessionClient.connect(
+      new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { requestInit: { headers: { Cookie } } }),
+    );
+    clients.push(sessionClient);
+    const repair = await sessionClient.callTool(args);
     expect(toolStatus(repair)).toBe(200);
     expect(parseTool(repair)).toEqual(expect.objectContaining({ usableDmCount: 1, repairRequired: false }));
   });
