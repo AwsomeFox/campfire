@@ -1,10 +1,11 @@
-/** Equipping an item from an inventory row, and replacing the item that holds the slot. */
+/** An inventory row: equipping it, the combat action it grants, and the compendium entry it came from. */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { CharacterAction, InventoryItem } from '@campfire/schema';
+import { MemoryRouter } from 'react-router-dom';
+import { CharacterAction, CompendiumSnapshot, InventoryItem } from '@campfire/schema';
 import '../../src/i18n';
 import { ItemRow } from '../../src/features/inventory/inventoryShared';
-import { refusal, stubServer } from './support/fight';
+import { attackSpec, refusal, stubServer } from './support/fight';
 
 afterEach(() => {
   cleanup();
@@ -28,7 +29,11 @@ function item(overrides: Partial<InventoryItem> = {}): InventoryItem {
 
 function renderRow(row: InventoryItem, editable = true) {
   const onChanged = vi.fn();
-  render(<ItemRow item={row} editable={editable} characters={[{ id: 7, name: 'Aria' }]} writableOwners={[]} onChanged={onChanged} />);
+  render(
+    <MemoryRouter>
+      <ItemRow item={row} editable={editable} characters={[{ id: 7, name: 'Aria' }]} writableOwners={[]} onChanged={onChanged} />
+    </MemoryRouter>,
+  );
   return onChanged;
 }
 
@@ -128,5 +133,111 @@ describe('replacing the item that holds the slot', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Replace Old club' }).hasAttribute('disabled')).toBe(false));
     expect(screen.getByRole('button', { name: 'Equip' }).hasAttribute('disabled')).toBe(false);
+  });
+});
+
+describe('the combat action of an item', () => {
+  const slash = CharacterAction.parse({ name: 'Slash', kind: 'melee', toHit: '+5', damage: '1d8+3 slashing', spec: attackSpec() });
+  const sword = (overrides: Partial<InventoryItem> = {}) => item({ equipped: true, equipSlot: 'Main hand', equippedAction: slash, equippedActionSource: 'manual', ...overrides });
+  const type = (label: string, value: string) => fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save action' }));
+
+  test.each([
+    ['an item in the party stash', { ownerType: 'party', characterId: null, equipped: false, equippedAction: null }, true],
+    ['somebody who may only read', {}, false],
+  ] as const)('there is no editor for %s', (_who, overrides, editable) => {
+    renderRow(sword(overrides), editable);
+    expect(screen.queryByTestId('inventory-edit-action-btn')).toBeNull();
+  });
+
+  test('new numbers are saved without the old dice, a new name keeps them', async () => {
+    const server = stubServer({ 'PATCH /inventory/5': ({ body }) => sword(body as Partial<InventoryItem>) });
+    renderRow(sword());
+    const edit = async () => fireEvent.click(await screen.findByRole('button', { name: 'Edit the combat action Longsword grants' }));
+    const last = () => (server.sent.at(-1)?.body as { equippedAction: CharacterAction }).equippedAction;
+
+    await edit();
+    type('Name', ' Big slash ');
+    save();
+    await waitFor(() => expect(screen.getByTestId('inventory-grants-action').textContent).toContain('Big slash'));
+    expect(last()).toMatchObject({ name: 'Big slash', toHit: '+5', damage: '1d8+3 slashing', spec: slash.spec });
+
+    for (const [label, value] of [['To hit', '+6'], ['Damage', '1d8+4 slashing']] as const) {
+      const sent = server.sent.length;
+      await edit();
+      type(label, value);
+      save();
+      await waitFor(() => expect(server.sent).toHaveLength(sent + 1));
+      expect(Object.values(last())).toContain(value);
+      expect(last().spec).toBeUndefined();
+      await screen.findByTestId('inventory-edit-action-btn');
+      cleanup();
+      renderRow(sword());
+    }
+  });
+
+  test('an action without a name is not saved', async () => {
+    const server = stubServer({});
+    renderRow(item());
+    fireEvent.click(screen.getByRole('button', { name: 'Add a combat action for Longsword' }));
+    type('Name', '  ');
+    save();
+    expect(await screen.findByText('The action needs a name.')).toBeTruthy();
+    expect(server.sent).toEqual([]);
+  });
+
+  test('an action that the server worked out says so, and has nothing to reset', () => {
+    renderRow(sword({ equippedActionSource: 'derived' }));
+    expect(screen.getByText('Auto-derived')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('inventory-edit-action-btn'));
+    expect(screen.queryByRole('button', { name: 'Reset to auto-derived' })).toBeNull();
+  });
+
+  test('an action that a person wrote can be reset', async () => {
+    const server = stubServer({ 'PATCH /inventory/5': () => sword({ equippedActionSource: 'derived' }) });
+    renderRow(sword());
+    expect(screen.queryByText('Auto-derived')).toBeNull();
+    fireEvent.click(screen.getByTestId('inventory-edit-action-btn'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to auto-derived' }));
+    expect(await screen.findByText('Auto-derived')).toBeTruthy();
+    expect(server.sent.map(({ body }) => body)).toEqual([{ equippedAction: null }]);
+  });
+});
+
+describe('an item from the compendium', () => {
+  const linked = (compendiumState: InventoryItem['compendiumState']) => item({
+    ruleEntryId: 42,
+    compendiumState,
+    compendiumSnapshot: CompendiumSnapshot.parse({ slug: 'longsword', name: 'Longsword', type: 'item', body: 'A knightly blade.', source: 'SRD 5.1', license: 'CC-BY-4.0' }),
+  });
+
+  test('tells where it comes from, what the book says, and leads there', () => {
+    renderRow(linked('linked'), false);
+    const source = screen.getByTestId('compendium-inventory-source');
+    expect(source.textContent).toContain('SRD 5.1 · CC-BY-4.0');
+    expect(source.textContent).toContain('A knightly blade.');
+    expect(screen.getByRole('link', { name: 'Open in Compendium' }).getAttribute('href')).toBe('/c/1/compendium/42');
+    expect(screen.queryByRole('button', { name: 'Detach' })).toBeNull();
+  });
+
+  test.each([
+    ['Refresh source', 'linked_updated', 'refresh', 'linked'],
+    ['Keep local', 'linked_updated', 'overridden', 'overridden'],
+    ['Detach', 'linked', 'detached', 'detached'],
+  ] as const)('"%s" asks the server and shows the new state', async (name, before, path, after) => {
+    const server = stubServer({ [`POST /inventory/5/compendium/${path}`]: () => linked(after) });
+    renderRow(linked(before));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(screen.getByTestId('compendium-inventory-source').firstElementChild?.textContent).toBe(after));
+    expect(server.sent).toHaveLength(1);
+  });
+
+  test('only a changed entry can be refreshed, and a detached item has no link any more', () => {
+    renderRow(linked('linked'));
+    expect(screen.queryByRole('button', { name: 'Refresh source' })).toBeNull();
+    cleanup();
+    renderRow(linked('detached'));
+    expect(screen.queryByRole('link', { name: 'Open in Compendium' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Detach' })).toBeNull();
   });
 });
