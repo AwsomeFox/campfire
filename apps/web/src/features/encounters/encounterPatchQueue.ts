@@ -7,6 +7,18 @@ export type QueuedEncounterPatch = {
   previousValues?: Record<string, unknown>;
 };
 
+/** Stable serialization for suppressing an equivalent encounter PATCH while it is in flight. */
+export function encounterPatchKey(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(encounterPatchKey).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${encounterPatchKey(entry)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
 /** Only an immediately repeated pending body is redundant; undo/redo may revisit an older one. */
 export function isAdjacentDuplicateEncounterPatch(
   pending: Iterable<QueuedEncounterPatch>,

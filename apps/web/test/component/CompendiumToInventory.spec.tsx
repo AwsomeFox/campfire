@@ -111,6 +111,99 @@ test('while reading an item, one adds it to a character and then sees the invent
   expect(orders()).toEqual([{ ruleEntryId: 42, ownerType: 'character', characterId: 7, qty: 2, notes: '', duplicateMode: 'confirm' }]);
 });
 
+test.each([['Increment existing', 'increment'], ['Create separate', 'separate']])(
+  'while reading an item that is there already, it is only added after "%s"', async (choice, duplicateMode) => {
+    const { server, orders } = await open(<ReaderPage />, '/c/1/compendium/42');
+    server.routes['POST /campaigns/1/inventory/from-compendium'] = () => refusal(409, { message: 'there', code: 'INVENTORY_COMPENDIUM_DUPLICATE' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '2' } });
+    expect(screen.queryByRole('button', { name: choice })).toBeNull();
+    press('Add');
+    const answer = await screen.findByRole('button', { name: choice });
+    expect(screen.getByRole('alert').textContent).toContain('That item is already here.');
+    server.routes['POST /campaigns/1/inventory/from-compendium'] = () => taken;
+    fireEvent.click(answer);
+    expect(await screen.findByRole('heading', { name: 'Inventory' })).toBeTruthy();
+    expect(orders()).toEqual([
+      expect.objectContaining({ ruleEntryId: 42, qty: 2, duplicateMode: 'confirm' }),
+      expect.objectContaining({ ruleEntryId: 42, qty: 2, duplicateMode }),
+    ]);
+  },
+);
+
+test('while reading an item that is there already, cancelling or another owner takes the choice away', async () => {
+  const { server, orders } = await open(<ReaderPage />, '/c/1/compendium/42');
+  server.routes['POST /campaigns/1/inventory/from-compendium'] = () => refusal(409, { message: 'there', code: 'INVENTORY_COMPENDIUM_DUPLICATE' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
+  press('Add');
+  await screen.findByRole('button', { name: 'Increment existing' });
+  press('Cancel');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  press('Add to inventory');
+  expect(screen.queryByRole('button', { name: 'Increment existing' })).toBeNull();
+  press('Add');
+  await screen.findByRole('button', { name: 'Increment existing' });
+  await screen.findByRole('option', { name: 'Aria' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Owner' }), { target: { value: '7' } });
+  expect(screen.queryByRole('button', { name: 'Increment existing' })).toBeNull();
+  expect(orders()).toEqual([expect.objectContaining({ duplicateMode: 'confirm' }), expect.objectContaining({ duplicateMode: 'confirm' })]);
+});
+
+test.each([
+  ['the inventory', <InventoryPage />, '/c/1/inventory', 'Increment quantity'],
+  ['the reading page', <ReaderPage />, '/c/1/compendium/42', 'Increment existing'],
+])('on %s, another refusal shows its reason and offers no choice', async (_where, page, path, choice) => {
+  const { server } = await open(page, path);
+  server.routes['POST /campaigns/1/inventory/from-compendium'] = () => refusal(409, { message: 'Try again in a moment', code: 'conflict' });
+  if (path.endsWith('inventory')) {
+    fireEvent.click(await screen.findByRole('button', { name: 'From compendium…' }));
+    fireEvent.click(await screen.findByText('Silk rope'));
+    press('Add to inventory');
+  } else {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
+    press('Add');
+  }
+  expect((await screen.findByRole('alert')).textContent).toContain('Try again in a moment');
+  expect(screen.queryByRole('button', { name: choice })).toBeNull();
+});
+
+test.each([
+  ['the inventory', <InventoryPage />, '/c/1/inventory', 'Add to inventory'],
+  ['the reading page', <ReaderPage />, '/c/1/compendium/42', 'Add'],
+])('on %s, neither the item nor its owner can change while the answer is awaited', async (_where, page, path, add) => {
+  const { server, orders } = await open(page, path);
+  let answer = () => {};
+  const answered = new Promise<void>((done) => { answer = done; });
+  server.routes['POST /campaigns/1/inventory/from-compendium'] = async () => {
+    await answered;
+    return refusal(409, { message: 'there', code: 'INVENTORY_COMPENDIUM_DUPLICATE' });
+  };
+  if (path.endsWith('inventory')) {
+    fireEvent.click(await screen.findByRole('button', { name: 'From compendium…' }));
+    fireEvent.click(await screen.findByText('Silk rope'));
+  } else {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
+  }
+  const dialog = within(screen.getByRole('dialog'));
+  const controls = [
+    dialog.getByRole('button', { name: add }), dialog.getByLabelText('Owner'),
+    ...dialog.getAllByRole('button', { name: 'Cancel' }).slice(-1),
+    ...(path.endsWith('inventory') ? [dialog.getByPlaceholderText('Search compendium items…'), dialog.getByText('Silk rope', { selector: 'p' }).closest('button')!] : []),
+  ];
+  const fixed = () => controls.map((control) => control.hasAttribute('disabled'));
+  expect(fixed()).not.toContain(true);
+  fireEvent.click(dialog.getByRole('button', { name: add }));
+  await waitFor(() => expect(orders()).toHaveLength(1));
+  expect(fixed()).not.toContain(false);
+  if (!path.endsWith('inventory')) {
+    // No other way out either, or the choice would greet the next visit.
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.mouseDown(document.querySelector('[data-overlay="dialog"]')!);
+  }
+  answer();
+  expect(await dialog.findByRole('button', { name: /^Increment/ })).toBeTruthy();
+});
+
 test('somebody who only watches cannot take anything', async () => {
   await open(<ReaderPage />, '/c/1/compendium/42', 'viewer');
   await screen.findByRole('heading', { name: 'Silk rope' });

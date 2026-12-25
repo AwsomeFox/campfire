@@ -56,6 +56,7 @@ export default function ReaderPage() {
   const [iconError, setIconError] = useState<string | null>(null);
   const [acquiring, setAcquiring] = useState(false);
   const [acquireError, setAcquireError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [owners, setOwners] = useState<Character[]>([]);
   const [ownerId, setOwnerId] = useState('party');
   const [qty, setQty] = useState('1');
@@ -156,13 +157,15 @@ export default function ReaderPage() {
 
   async function acquire(duplicateMode: 'confirm' | 'increment' | 'separate' = 'confirm') {
     if (!entry) return;
+    setAdding(true);
     try {
       setAcquireError(null);
       await api.post(`${API}/campaigns/${id}/inventory/from-compendium`, { ruleEntryId: entry.id, ownerType: ownerId === 'party' ? 'party' : 'character', characterId: ownerId === 'party' ? null : Number(ownerId), qty: Math.max(1, Number(qty) || 1), notes, duplicateMode });
       setAcquiring(false); navigate(`/c/${id}/inventory`);
     } catch (err) {
-      const code = err instanceof Error && 'body' in err ? (err as any).body?.code : '';
-      setAcquireError(code === 'INVENTORY_COMPENDIUM_DUPLICATE' ? 'That item is already here. Choose increment or create a separate copy.' : translateApiError(err, t, { fallbackKey: 'inventory.errors.load' }));
+      setAcquireError(err instanceof ApiError && err.code === 'INVENTORY_COMPENDIUM_DUPLICATE' ? 'That item is already here. Choose increment or create a separate copy.' : translateApiError(err, t, { fallbackKey: 'inventory.errors.load' }));
+    } finally {
+      setAdding(false);
     }
   }
 
@@ -315,11 +318,12 @@ export default function ReaderPage() {
           qty={qty}
           notes={notes}
           acquireError={acquireError}
-          onOwnerIdChange={setOwnerId}
+          adding={adding}
+          onOwnerIdChange={(value) => { setOwnerId(value); setAcquireError(null); }}
           onQtyChange={setQty}
           onNotesChange={setNotes}
           onAcquire={(mode) => void acquire(mode)}
-          onClose={() => setAcquiring(false)}
+          onClose={() => { setAcquiring(false); setAcquireError(null); }}
         />
       )}
     </div>
@@ -361,6 +365,7 @@ function AcquireInventoryDialog({
   qty,
   notes,
   acquireError,
+  adding,
   onOwnerIdChange,
   onQtyChange,
   onNotesChange,
@@ -374,19 +379,21 @@ function AcquireInventoryDialog({
   qty: string;
   notes: string;
   acquireError: string | null;
+  /** While the server's answer is awaited, the owner stays and the dialog stays open: the answer is about both. */
+  adding: boolean;
   onOwnerIdChange: (value: string) => void;
   onQtyChange: (value: string) => void;
   onNotesChange: (value: string) => void;
   onAcquire: (mode?: 'confirm' | 'increment' | 'separate') => void;
   onClose: () => void;
 }) {
-  const dialogRef = useDialog<HTMLDivElement>({ onClose, inertBackground: true });
+  const dialogRef = useDialog<HTMLDivElement>({ onClose, disabled: adding, inertBackground: true });
   return createPortal(
     <div
       className="dialog-backdrop"
       data-overlay="dialog"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!adding && e.target === e.currentTarget) onClose();
       }}
     >
       <div
@@ -398,19 +405,19 @@ function AcquireInventoryDialog({
         onMouseDown={(e) => e.stopPropagation()}
       >
         <h2 id={titleId} className="dialog-title">Add {entryName} to inventory</h2>
-        <label>Owner <select value={ownerId} onChange={(e) => onOwnerIdChange(e.target.value)}><option value="party">Party stash</option>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>
+        <label>Owner <select value={ownerId} disabled={adding} onChange={(e) => onOwnerIdChange(e.target.value)}><option value="party">Party stash</option>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>
         <label>Quantity <input value={qty} type="number" min="1" onChange={(e) => onQtyChange(e.target.value)} /></label>
         <label>Notes <textarea value={notes} onChange={(e) => onNotesChange(e.target.value)} /></label>
         {acquireError && <ErrorNote message={acquireError} />}
         <div className="flex gap-2 flex-wrap">
-          <Btn onClick={() => onAcquire()}>Add</Btn>
+          <Btn busy={adding} onClick={() => onAcquire()}>Add</Btn>
           {acquireError?.startsWith('That item') && (
             <>
               <Btn ghost onClick={() => onAcquire('increment')}>Increment existing</Btn>
               <Btn ghost onClick={() => onAcquire('separate')}>Create separate</Btn>
             </>
           )}
-          <Btn ghost onClick={onClose}>Cancel</Btn>
+          <Btn ghost disabled={adding} onClick={onClose}>Cancel</Btn>
         </div>
       </div>
     </div>,
