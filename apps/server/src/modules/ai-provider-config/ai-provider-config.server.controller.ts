@@ -40,10 +40,12 @@ export class AiProviderServerConfigController {
   @ApiOperation({
     summary: 'Set the server-default AI provider config',
     description:
-      'Server-admin only. `apiKey` is write-only (omit to keep, value to set/rotate, "" to clear). `allowedModels`, ' +
+      'Server-admin only. `apiKey` is write-only (omit to keep, value to set/rotate, "" to clear). A stored key cannot be ' +
+      'kept when `providerType` or `baseUrl` changes: send it again (else 400). `allowedModels`, ' +
       'when non-empty, restricts which models a per-campaign override may select.',
   })
   @ApiResponse({ status: 200, description: 'The updated (redacted) config.' })
+  @ApiResponse({ status: 400, description: 'The stored key must be sent again.' })
   put(@Body() body: AiProviderConfigUpdateDto, @CurrentUser() user: RequestUser) {
     return this.configs.putServer(body, user);
   }
@@ -67,12 +69,13 @@ export class AiProviderServerConfigController {
     description:
       'Server-admin only (#1052). Same body as the primary; `apiKey` is write-only (omit to keep, value to ' +
       'set/rotate, "" to clear). The fallback is a fully independent config — its own key, base URL, and provider ' +
-      'type — so the credential it stores is only ever sent to the endpoint stored alongside it (#373). ' +
+      'type — so the credential it stores is only ever sent to the endpoint stored alongside it (#373), and has to be sent ' +
+      'again (else 400) when that provider type or base URL changes. ' +
       '`allowedModels` is ignored here: the allowlist is one server-wide policy owned by the primary row, and the ' +
       'fallback model is VALIDATED against it rather than able to extend it.',
   })
   @ApiResponse({ status: 200, description: 'The updated (redacted) fallback config.' })
-  @ApiResponse({ status: 400, description: 'The model is not in the server admin allowlist.' })
+  @ApiResponse({ status: 400, description: 'The model is not in the server admin allowlist, or the stored key must be sent again.' })
   putFallback(@Body() body: AiProviderConfigUpdateDto, @CurrentUser() user: RequestUser) {
     return this.configs.putServerFallback(body, user);
   }

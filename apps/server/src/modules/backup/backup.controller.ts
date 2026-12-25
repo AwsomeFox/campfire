@@ -381,7 +381,7 @@ export class BackupController {
       'Server-admin only. Parses manifest.json and lists upload paths without restoring or modifying the live server.',
   })
   @ApiResponse({ status: 200, description: 'Manifest metadata and upload listing.' })
-  @ApiResponse({ status: 400, description: 'Malformed or invalid archive.' })
+  @ApiResponse({ status: 400, description: 'Malformed or invalid archive, or one made by a newer Campfire.' })
   @ApiResponse({ status: 403, description: 'Not a server admin.' })
   @UseInterceptors(FileInterceptor('file', { storage: uploadStorage, limits: { fileSize: MAX_RESTORE_BYTES } }))
   async inspect(
@@ -407,12 +407,13 @@ export class BackupController {
     description:
       `Server-admin only. DESTRUCTIVE — replaces the entire database and uploads with the contents of the uploaded archive. ` +
       `The multipart body must include the archive as field "file" and a field "confirm" equal to "${RESTORE_CONFIRM_TOKEN}". ` +
-      `The archive is fully validated before anything is overwritten; a malformed archive is rejected (400) with the server untouched. ` +
+      `The archive is fully validated before anything is overwritten; a malformed archive, or one made by a newer Campfire, is rejected (400) with the server untouched. ` +
+      `If the restored database cannot be opened, the earlier data is put back (500). ` +
       `When the archive carries an encrypted AI keyfile envelope (issue #496), pass "keyPassphrase" with the passphrase used when the ` +
       `backup was cut so stored provider credentials remain decryptable after restore. Wrong passphrase → 400, server untouched.`,
   })
   @ApiResponse({ status: 200, description: 'Restore applied. Returns a summary of what was restored.' })
-  @ApiResponse({ status: 400, description: 'Missing/invalid confirmation token, or malformed/invalid archive.' })
+  @ApiResponse({ status: 400, description: 'Missing/invalid confirmation token, a malformed/invalid archive, or one made by a newer Campfire.' })
   @ApiResponse({ status: 403, description: 'Not a server admin.' })
   @UseInterceptors(FileInterceptor('file', { storage: uploadStorage, limits: { fileSize: MAX_RESTORE_BYTES } }))
   async restore(

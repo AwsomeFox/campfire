@@ -26,6 +26,7 @@ import {
   resolveAttackForAdapter,
   resolverImplementsSystemMath,
   halveDamage,
+  hasAutomaticEffect,
   inferActionSpecFromText,
   isResolvableSpec,
   listRuleSystemAdapters,
@@ -432,6 +433,45 @@ describe('rollBranchDamage — the crit rule comes from the system (#1053)', () 
   });
 });
 
+describe('rollBranchDamage — one area action rolls its dice once (#2308)', () => {
+  /** Every roll gives another total: 1, 2, 3, … */
+  const area = (outcomes: object) => {
+    let last = 0;
+    const roll: ActionRollFn = () => ({ total: ++last, rolls: [last] });
+    const spec = ActionSpec.parse({ mode: 'save', outcomes });
+    const areaDice = new Map<string, number>();
+    return (key: 'success' | 'failure' | 'critFailure', opts: Parameters<typeof rollBranchDamage>[2] = {}) =>
+      rollBranchDamage(pickOutcomeBranch(spec, key)!, roll, { ...opts, areaDice }).parts.map((p) => p.amount);
+  };
+  const fire = { formula: '2d6', type: 'fire' };
+
+  it('gives every target the same dice, and two equal parts their own', () => {
+    const roll = area({ failure: { damage: [fire, fire, { formula: '2d6', type: 'cold' }] } });
+    expect(roll('failure')).toEqual([1, 2, 3]);
+    expect(roll('failure')).toEqual([1, 2, 3]);
+  });
+  it('an outcome with the same dice shares them; one with other dice has one roll of its own', () => {
+    const roll = area({
+      failure: { damage: [fire, { formula: '2d6', type: 'cold' }] },
+      success: { damage: [{ formula: '2d6', type: 'cold' }], halfDamage: true },
+      critFailure: { damage: [{ formula: '4d6', type: 'fire' }] },
+    });
+    expect(roll('failure')).toEqual([1, 2]);
+    expect(roll('success')).toEqual([2]);
+    expect(roll('critFailure')).toEqual([3]);
+    expect(roll('critFailure')).toEqual([3]);
+  });
+  it('a critical failure doubles the shared roll (PF2e), or adds one shared set of extra dice', () => {
+    const doubled = area({ failure: { damage: [{ ...fire, flat: 3 }] } });
+    expect(doubled('failure')).toEqual([4]);
+    expect(doubled('critFailure', { critical: true, criticalRule: 'double-total' })).toEqual([8]);
+    const extra = area({ failure: { damage: [{ ...fire, flat: 3 }] } });
+    expect(extra('critFailure', { critical: true })).toEqual([6]); // 1 + 2 + 3
+    expect(extra('failure')).toEqual([4]);
+    expect(extra('critFailure', { critical: true })).toEqual([6]);
+  });
+});
+
 describe('applyDamageModifiers — half on save + resistance', () => {
   it('half damage on a successful save', () => {
     expect(applyDamageModifiers(9, 'fire', NO_DEFENSES, { half: true })).toEqual({ final: 4, applied: 'halved' });
@@ -455,6 +495,21 @@ describe('applyDamageModifiers — half on save + resistance', () => {
   it('resistance match is case-insensitive', () => {
     expect(applyDamageModifiers(8, 'Fire', { resistances: ['FIRE'], vulnerabilities: [], immunities: [] }).applied).toBe('resistant');
   });
+});
+
+describe('hasAutomaticEffect — an action whose consequences are not known (#2308)', () => {
+  const has = (outcomes: object) => hasAutomaticEffect(ActionSpec.parse({ mode: 'save', outcomes }));
+  it('is false when no outcome changes anything', () => {
+    expect(has({})).toBe(false);
+    expect(has({ failure: { text: 'It may not speak.', effects: [{ condition: '' }] }, success: { halfDamage: true } })).toBe(false);
+  });
+  it.each([
+    ['dice', { damage: [{ formula: '6d6' }] }],
+    ['fixed damage', { damage: [{ flat: 5 }] }],
+    ['healing', { healing: '1d4' }],
+    ['temporary hit points', { tempHp: '5' }],
+    ['a condition', { effects: [{ condition: 'frightened' }] }],
+  ])('is true for %s', (_what, failure) => expect(has({ failure })).toBe(true));
 });
 
 describe('isResolvableSpec — fallback gate (no silent math)', () => {

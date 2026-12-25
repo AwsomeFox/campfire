@@ -6,7 +6,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { APP_VERSION } from '../common/build-metadata';
 import { BOOTSTRAP_SQL, CAMPAIGN_MODULES_DDL, CAMPAIGN_SEARCH_FTS_SQL, RULE_ENTRIES_FTS_SQL } from './bootstrap.sql';
 import { warnCampaignSearchFtsUnavailable } from './campaign-search-fts-mode';
-import { assertDataMount } from './boot-guard';
+import { assertDataMount, warnAboutRestoreLeftovers } from './boot-guard';
 import * as schema from './schema';
 
 // Re-export the boot-guard surface (issue #721) so callers and tests import it
@@ -615,6 +615,25 @@ function migrateCharactersTableForDefenses2156(sqlite: Database.Database): void 
   if (!columns.some((c) => c.name === 'immunities')) {
     sqlite.exec("ALTER TABLE characters ADD COLUMN immunities TEXT NOT NULL DEFAULT '[]'");
   }
+}
+
+/**
+ * Migration for issue #2323: `characters.draft_held`. No character changes status
+ * because of the update.
+ *
+ * Until now a draft kept 0 current hit points when its first maximum was filled in. Such a draft
+ * can now become active by itself, so it is set to full here; nobody chose that 0. A downed
+ * character has a death state and is left alone.
+ */
+function migrateCharactersTableForDraftHeld2323(sqlite: Database.Database): void {
+  const columns = sqlite.prepare('PRAGMA table_info(characters)').all() as Array<{ name: string }>;
+  if (columns.length === 0) return; // fresh DB — BOOTSTRAP_SQL below creates it correctly.
+  if (columns.some((c) => c.name === 'draft_held')) return;
+  sqlite.exec(`
+    ALTER TABLE characters ADD COLUMN draft_held INTEGER NOT NULL DEFAULT 0;
+    UPDATE characters SET hp_current = hp_max
+      WHERE status = 'draft' AND hp_current = 0 AND hp_max > 0 AND death_state = 'none';
+  `);
 }
 
 /**
@@ -5871,6 +5890,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0190_characters_defenses_2156', run: migrateCharactersTableForDefenses2156 },
   { name: '0191_clear_defaulted_statblock_ac_2228', run: migrateClearDefaultedStatblockAc2228 },
   { name: '0192_ai_driver_last_turn_actions_2232', run: migrateAiDriverLastTurnActions2232 },
+  { name: '0193_characters_draft_held_2323', run: migrateCharactersTableForDraftHeld2323 },
 ];
 
 /**
@@ -5908,10 +5928,12 @@ function ensureDbMetaTable(sqlite: Database.Database): void {
 /**
  * Read the recorded app version from `__db_meta`, or null when no row exists yet
  * (a DB created before issue #726, or a genuinely fresh DB on the first boot that
- * records it). Exported for tests.
+ * records it). Only reads, so a backup's database can be asked through a read-only
+ * handle before a restore (issue #2305).
  */
 export function getRecordedAppVersion(sqlite: Database.Database): string | null {
-  ensureDbMetaTable(sqlite);
+  const hasMeta = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__db_meta'").get();
+  if (!hasMeta) return null;
   const row = sqlite
     .prepare("SELECT value FROM __db_meta WHERE key = 'app_version'")
     .get() as { value: string } | undefined;
@@ -5945,6 +5967,15 @@ export function compareAppVersions(a: string, b: string): number {
 }
 
 /**
+ * The one downgrade rule: is this recorded version newer than the running binary?
+ * Shared by the start guard below and the backup inspect/restore checks (issue
+ * #2305), so a restore never accepts a database the next start would refuse.
+ */
+export function isNewerThanRunningApp(recorded: string | null): recorded is string {
+  return recorded !== null && compareAppVersions(recorded, APP_VERSION) > 0;
+}
+
+/**
  * Issue #726: refuse to boot when the database was last migrated by a NEWER app
  * version than this running binary. Migrations only ever move the schema forward,
  * so an older binary running against a newer-shaped schema would silently read/
@@ -5957,8 +5988,7 @@ export function compareAppVersions(a: string, b: string): number {
  */
 function assertDbVersionCompatible(sqlite: Database.Database): void {
   const recorded = getRecordedAppVersion(sqlite);
-  if (recorded === null) return;
-  if (compareAppVersions(recorded, APP_VERSION) > 0) {
+  if (isNewerThanRunningApp(recorded)) {
     throw new Error(
       `Database was last migrated by Campfire v${recorded}, which is NEWER than this ` +
         `running binary (v${APP_VERSION}). Migrations only ever move the schema forward, ` +
@@ -6046,6 +6076,19 @@ export function openDatabase(dataDir: string): {
   assertDataMount(dataDir, dbFilePath(dataDir));
 
   const sqlite = new Database(dbFilePath(dataDir));
+  try {
+    return prepareDatabase(sqlite);
+  } catch (err) {
+    // A failed restore puts the earlier files back under this same path (issue
+    // #2305). A handle left open here would later checkpoint and delete the `-wal`
+    // beside THAT database, so it has to be closed before the error leaves.
+    sqlite.close();
+    throw err;
+  }
+}
+
+/** Check, migrate and wrap a freshly opened handle — see {@link openDatabase}. */
+function prepareDatabase(sqlite: Database.Database): ReturnType<typeof openDatabase> {
   sqlite.pragma('journal_mode = WAL');
 
   // Issue #726: BEFORE migrating, refuse to boot if the DB was last migrated by a
@@ -6114,7 +6157,9 @@ export class DbHolder implements OnApplicationShutdown {
   readonly proxy: DrizzleDb;
 
   constructor() {
-    const opened = openDatabase(resolveDataDir());
+    const dataDir = resolveDataDir();
+    warnAboutRestoreLeftovers(dataDir);
+    const opened = openDatabase(dataDir);
     this.sqlite = opened.sqlite;
     this.orm = opened.orm;
     this.ftsAvailable = opened.ftsAvailable;
@@ -6174,25 +6219,44 @@ export class DbHolder implements OnApplicationShutdown {
   }
 
   /**
-   * Close the live SQLite handle, run `mutate` (which may replace the DB file
-   * on disk — used by a whole-server restore), then re-open. The re-open runs
-   * even if `mutate` throws, so the app is never left without a database. All
-   * `@Inject(DB)` consumers keep their proxy and transparently see the new one.
+   * Close the live SQLite handle, run `mutate` (which replaces the DB file on
+   * disk — used by a whole-server restore), then re-open and migrate. `mutate`
+   * returns how to undo itself: when the new file cannot be opened, the undo runs
+   * and the earlier database is opened again before the error is thrown (issue
+   * #2305). The re-open also runs if `mutate` throws, so the app is not left
+   * without a database. All `@Inject(DB)` consumers keep their proxy and
+   * transparently see the current one.
    */
-  withDatabaseClosed(mutate: (dataDir: string) => void): void {
+  withDatabaseClosed(mutate: (dataDir: string) => () => void): void {
     const dataDir = resolveDataDir();
     try {
       this.sqlite.close();
     } catch {
       // best-effort — proceed to swap the file regardless.
     }
+    let undo: () => void;
     try {
-      mutate(dataDir);
-    } finally {
-      const opened = openDatabase(dataDir);
-      this.sqlite = opened.sqlite;
-      this.orm = opened.orm;
+      undo = mutate(dataDir);
+    } catch (err) {
+      this.open(dataDir);
+      throw err;
     }
+    try {
+      this.open(dataDir);
+    } catch (err) {
+      this.logger.error(
+        `Opening the replaced database failed — putting the earlier one back: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      undo();
+      this.open(dataDir);
+      throw err;
+    }
+  }
+
+  private open(dataDir: string): void {
+    const opened = openDatabase(dataDir);
+    this.sqlite = opened.sqlite;
+    this.orm = opened.orm;
   }
 }
 

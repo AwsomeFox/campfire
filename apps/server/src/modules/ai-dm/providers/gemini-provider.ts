@@ -121,7 +121,11 @@ export class GeminiProvider implements AiProvider {
   private generateUrl(model: string, stream: boolean): string {
     const m = model || this.opts.model;
     const action = stream ? 'streamGenerateContent' : 'generateContent';
-    return `${this.baseUrl}/models/${m}:${action}${stream ? '?alt=sse' : ''}`;
+    // The model is part of the address here. It must not lead the key away from the saved one.
+    if (m.split(/[\\/]/).some((part) => part === '.' || part === '..')) {
+      throw new AiProviderError('invalid_request', `${this.name}: this is not a valid model name`, { provider: this.name });
+    }
+    return `${this.baseUrl}/models/${m.split('/').map(encodeURIComponent).join('/')}:${action}${stream ? '?alt=sse' : ''}`;
   }
 
   private buildBody(req: AiGenerateRequest): Record<string, unknown> {

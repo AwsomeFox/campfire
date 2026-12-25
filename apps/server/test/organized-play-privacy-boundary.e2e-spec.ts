@@ -34,6 +34,7 @@ describe('organized play privacy boundary (e2e, real cookie sessions)', () => {
   const window = { from: '2099-08-01T00:00:00Z', to: '2099-09-01T00:00:00Z' };
 
   beforeAll(async () => {
+    process.env.LEGACY_FEATURES_ENABLED = '1';
     ctx = await createTestAppNoDevAuth();
     const server = ctx.app.getHttpServer();
 

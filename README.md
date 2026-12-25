@@ -165,6 +165,7 @@ running on 8080 — maps to the container's internal 8080).
 | `AI_PROVIDER_BASEURL_ALLOW_HOSTS` | *(unset)* | Optional comma-separated hostname allowlist for provider `baseUrl` |
 | `AI_PROVIDER_BASEURL_DENY_HOSTS` | *(unset)* | Optional comma-separated hostname denylist for provider `baseUrl` |
 | `TZ` | *(unset, UTC)* | Container timezone, e.g. `America/Denver` — affects displayed session/log timestamps |
+| `LEGACY_FEATURES_ENABLED` | *(unset)* | Set to `1` to turn on two features that no page of the app uses: packaged campaign modules and organized play (venues, rooms, recurring series). Off by default. A server that already holds data of one of them keeps that one on without this setting |
 | `BACKUP_SCHEDULE_ENABLED` | *(unset)* | Set to `1` to enable periodic on-disk backups (see **Backup & restore** below). Off by default |
 | `BACKUP_INTERVAL_HOURS` | `24` | Hours between scheduled backups (only when `BACKUP_SCHEDULE_ENABLED=1`) |
 | `BACKUP_DIR` | `$DATA_DIR/backups` | Where scheduled backup archives are written (only when `BACKUP_SCHEDULE_ENABLED=1`) |
@@ -212,8 +213,10 @@ so copying that volume is still the simplest backup. On top of that, Campfire ex
 - **`POST /api/v1/backup/restore`** (multipart: `file` = the archive, `confirm` = `RESTORE`)
   — **destructive**: validates the archive, then replaces the live database and uploads
   and re-opens the DB in place. Gated hard behind server-admin *and* the explicit
-  `confirm` token; a malformed/foreign archive is rejected (400) with the server left
-  untouched (the running DB is never closed until the archive passes validation).
+  `confirm` token; a malformed/foreign archive, or one made by a newer Campfire, is
+  rejected (400) with the server left untouched (the running DB is never closed until the
+  archive passes validation). If the restored database cannot be opened, the earlier
+  database and uploads are put back.
 
 Archive creation and restore use streaming and disk staging: the server serializes archive work so only one archive
 operation runs at a time, streams downloads rather than holding the finished ZIP in process memory, and stages a
