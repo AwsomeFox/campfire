@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import request from 'supertest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -213,6 +214,9 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
       });
     }
 
+    const approval = async (id: number) =>
+      (await person.get(`/api/v1/campaigns/${id}/ai-dm/session`).expect(200)).body.collaborative as boolean;
+
     it.each(['full', 'template'])('by a %s clone', async (mode) => {
       const copy = await send(`/api/v1/campaigns/${campaignId}/clone`).send({ mode }).expect(201);
       await expectSeat(copy.body.id);
@@ -230,7 +234,23 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
     it('by an import', async () => {
       const doc = (await person.get(`/api/v1/campaigns/${campaignId}/export?format=json`).expect(200)).body;
       expect(doc.aiSeat).toMatchObject({ mode: 'driver', enabled: true });
-      await expectSeat((await send('/api/v1/campaigns/import').send(doc).expect(201)).body.id);
+      const importDoc = async (aiSeat: object) =>
+        (await send('/api/v1/campaigns/import').send({ ...doc, aiSeat }).expect(201)).body.id as number;
+      const copyId = await importDoc(doc.aiSeat);
+      await expectSeat(copyId);
+      expect(await approval(copyId)).toBe(true);
+
+      await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
+      const without = (await person.get(`/api/v1/campaigns/${campaignId}/export?format=json`).expect(200)).body;
+      expect(await approval(await importDoc(without.aiSeat))).toBe(false);
+
+      // Exports from v0.17.0 and before do not say. An AI that was running the game then asks first.
+      const { collaborative, ...older } = doc.aiSeat;
+      expect(collaborative).toBe(true);
+      expect(await approval(await importDoc(older))).toBe(true);
+      expect(await approval(await importDoc({ ...older, collaborative: 'no' }))).toBe(true);
+      expect(await approval(await importDoc({ ...older, mode: 'co_dm' }))).toBe(false);
+      expect(await approval(await importDoc({ ...older, enabled: false }))).toBe(false);
     });
 
     it('by an archive import', async () => {
@@ -243,10 +263,13 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
           res.on('end', () => done(null, Buffer.concat(chunks)));
         })
         .expect(200);
+      const readme = await (await JSZip.loadAsync(zip.body as Buffer)).file('ai.md')?.async('string');
+      expect(readme).toContain('- A DM approves every change: yes');
       const copy = await send('/api/v1/campaigns/import/archive')
         .attach('file', zip.body as Buffer, { filename: 'export.zip', contentType: 'application/zip' })
         .expect(201);
       await expectSeat(copy.body.id);
+      expect(await approval(copy.body.id)).toBe(true);
     });
   });
 

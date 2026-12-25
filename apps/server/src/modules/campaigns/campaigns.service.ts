@@ -117,7 +117,13 @@ import { ATTACHMENT_STATE_COMMITTED } from '../attachments/attachment.constants'
 import { sanitizeAttachmentFilename } from '../attachments/filename';
 import { APP_VERSION } from '../../common/build-metadata';
 import { CURRENT_SCHEMA_REVISION } from '../backup/backup-manifest';
-import { copiedAiSeatSwitch, freshAiSeatCounters, portableAiSeat, readPortableAiSeat } from '../ai-dm/ai-seat-portability';
+import {
+  copiedAiSeatSwitch,
+  freshAiSeatCounters,
+  portableAiSeat,
+  readImportedApproval,
+  readPortableAiSeat,
+} from '../ai-dm/ai-seat-portability';
 import { AiDmService } from '../ai-dm/ai-dm.service';
 import { readConditionInstances, sheetConditionWriteSetFromInstances, sheetConditionWriteSetFromNames } from '../../common/conditions';
 import {
@@ -4047,23 +4053,27 @@ export class CampaignsService {
 
       // AI seat + scribe config (issue #1078): restore from export with counters zeroed.
       if (aiSeatSrc && Object.keys(aiSeatSrc).length > 0) {
+        // #1049: same classification as clone/export, but read through coercers — this side
+        // parses untrusted JSON from an uploaded archive, not a typed row.
+        const seat = readPortableAiSeat(aiSeatSrc as Record<string, unknown>, {
+          str,
+          boolOf,
+          intOr,
+          // An illegal block falls back to defaults rather than failing the whole archive —
+          // but never silently, or the operator has no way to know their style was dropped.
+          warn: (field, detail) => importLog.warn(`campaign ${cid}: ${detail} (${field})`),
+        });
         tx.insert(aiDmSeats).values({
           campaignId: cid,
-          // #1049: same classification as clone/export, but read through coercers — this side
-          // parses untrusted JSON from an uploaded archive, not a typed row.
-          ...readPortableAiSeat(aiSeatSrc as Record<string, unknown>, {
-            str,
-            boolOf,
-            intOr,
-            // An illegal block falls back to defaults rather than failing the whole archive —
-            // but never silently, or the operator has no way to know their style was dropped.
-            warn: (field, detail) => importLog.warn(`campaign ${cid}: ${detail} (${field})`),
-          }),
+          ...seat,
           ...copiedAiSeatSwitch(user),
           ...freshAiSeatCounters(),
           createdAt: ts,
           updatedAt: ts,
         }).run();
+        if (readImportedApproval(aiSeatSrc as Record<string, unknown>, seat)) {
+          tx.insert(aiDriverControlState).values({ campaignId: cid, collaborative: true, updatedAt: ts }).run();
+        }
       }
       if (aiScribeConfigSrc && Object.keys(aiScribeConfigSrc).length > 0) {
         tx.insert(aiScribeConfigs).values({
