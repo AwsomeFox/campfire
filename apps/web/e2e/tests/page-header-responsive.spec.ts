@@ -168,12 +168,18 @@ test.describe('responsive page headers', () => {
     });
   }
 
-  test('Library rows fit on a 375px phone', async ({ page }) => {
+  test('Library rows fit on phones, all with the buttons below the name', async ({ page }) => {
     const { campaignId } = seed();
-    await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(`/c/${campaignId}/library`);
-    await expect(page.getByRole('button', { name: 'Save template' }).first()).toBeVisible();
-    await assertNoHorizontalOverflow(page, 375);
+    const buttons = page.getByRole('button', { name: 'Save template' });
+    await expect(buttons.first()).toBeVisible();
+    for (const width of [320, 375, 430]) {
+      await page.setViewportSize({ width, height: 812 });
+      await assertNoHorizontalOverflow(page, width);
+      const beside = await buttons.evaluateAll((all) =>
+        all.filter((b) => b.getBoundingClientRect().top < b.closest('span')!.previousElementSibling!.getBoundingClientRect().bottom).length);
+      expect(beside, `rows with the buttons beside the name at ${width}px`).toBe(0);
+    }
   });
 
   test('wide Party header shows secondary inline and hides overflow', async ({ page }) => {
