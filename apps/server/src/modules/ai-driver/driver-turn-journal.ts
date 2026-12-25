@@ -30,6 +30,8 @@ export interface DriverTurnStep {
   args: string;
   /** Bounded, redacted result. */
   result: string | null;
+  /** Why the DM rejected this change, in the DM's own words (#2366). */
+  note?: string;
   confirmationId?: string;
   /** The proposal this step filed; its answer is read from there (#2310). */
   proposalId?: number;
@@ -368,6 +370,7 @@ export function renderDriverRecoverySection(
           JSON.stringify({
             arguments: step.args,
             result: step.result,
+            ...(step.note ? { noteFromDm: step.note } : {}),
             // Results are shortened, and the AI needs this id to undo its own action.
             ...(step.chainId && step.outcome === 'applied' ? { chainId: step.chainId } : {}),
           }),
@@ -466,6 +469,7 @@ export function renderDriverChangeAccount(
       // A DM's note is told whole: the AI has no other way to read it.
       about[step.outcome === 'failed' ? 'reason' : 'result'] = step.proposalId ? step.result : short(step.result);
     }
+    if (step.note) about.noteFromDm = step.note;
     return `- ${step.tool}: ${ANSWER_TEXT[step.outcome]}.\n${wrapUntrusted(JSON.stringify(about))}`;
   };
 
@@ -482,6 +486,9 @@ export function renderDriverChangeAccount(
   out.push('Never send an approved or a waiting change again. Never tell something as real that did not happen.');
   if (shown.some((step) => step.proposalId && step.outcome === 'applied')) {
     out.push('The DM may have edited a proposal before approving it.');
+  }
+  if (shown.some((step) => step.note)) {
+    out.push('noteFromDm says why the DM rejected a change. Take it into account before you ask for something like it.');
   }
   if (shown.some((step) => step.outcome === 'unknown')) {
     out.push('Where a result is unknown, read the current state to see whether it happened.');
@@ -578,6 +585,7 @@ export function parseDriverTurnJournal(
         proposalId: Number.isInteger(s.proposalId) ? s.proposalId : undefined,
         args: typeof s.args === 'string' ? s.args : '',
         result: typeof s.result === 'string' ? s.result : null,
+        note: typeof s.note === 'string' ? s.note : undefined,
         chainId: typeof s.chainId === 'string' ? s.chainId : undefined,
         created: isIdMap(s.created) ? s.created : undefined,
         told: s.told && Object.hasOwn(OUTCOMES, s.told) ? s.told : undefined,

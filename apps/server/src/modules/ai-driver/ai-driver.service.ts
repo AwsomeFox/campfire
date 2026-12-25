@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { buildMcpEnvelope } from '../../common/api-error.envelope';
 import { aiSeatId, auditActor, roleAtLeast, type RequestUser } from '../../common/user.types';
@@ -18,7 +18,7 @@ import { ActionResolverService } from '../encounters/action-resolver.service';
 import { MembersService } from '../membership/members.service';
 import { CharactersService } from '../characters/characters.service';
 import { TableSafetyService } from '../safety/table-safety.service';
-import type { AiDmChangeOutcome, AiDmSeat, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
+import type { AiDmChangeOutcome, AiDmSeat, AiDmToolConfirmationsAnswer, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
 import {
   AI_DM_PROMPT_HISTORY_MAX_DIGEST,
   AI_DM_PROMPT_HISTORY_MAX_MESSAGES,
@@ -1236,6 +1236,8 @@ interface HydratedControlState {
 
 /** Why changes that waited were closed without a DM's answer (#2292). */
 const SWITCHED_OFF = 'the AI DM was switched off or changed its mode';
+
+const NOT_WAITING = 'This change does not wait for an answer any more. Somebody may have answered it already.';
 
 /** The synthetic actor for recovery notifications: no human triggered a restart. */
 const RECOVERY_ACTOR: RequestUser = { id: 'ai-dm-recovery', name: 'Campfire', serverRole: 'user' };
@@ -4812,7 +4814,8 @@ export class AiDriverService {
     resetDriverTurnCounters(session);
     // #572: one correlation id for everything this turn persists, so a client rebuilding
     // scrollback from REST groups the same rows into the same DM bubble the live stream did.
-    this.currentTurnIds.set(campaignId, randomUUID());
+    const turnId = randomUUID();
+    this.currentTurnIds.set(campaignId, turnId);
     this.stream.emit({
       type: 'turn.start',
       campaignId,
@@ -5517,6 +5520,7 @@ export class AiDriverService {
           executed,
           ledger,
           recovery,
+          turnId,
           opts.lifecycle !== undefined,
         );
         if (authorityStop) {
@@ -6291,6 +6295,7 @@ export class AiDriverService {
     ledger: RetrievalLedger,
     /** #2232 — steps already taken for this message, and where this attempt records its own. */
     recovery: DriverTurnRecovery,
+    turnId: string,
     /**
      * #1043 — true when this turn is a lifecycle transition (greeting / wrap-up), whose mutating
      * tools were withheld from the schema. Re-checked here for the same reason every other
@@ -6532,6 +6537,7 @@ export class AiDriverService {
           actor,
           triggeredBy.id,
           everyChangeWaits,
+          turnId,
           rolled?.waiting,
         );
         // Saves the new entry together with its step.
@@ -6581,12 +6587,15 @@ export class AiDriverService {
         // or who is on the encounter screen. A notification is the only channel that reaches them
         // there, and `ai_dm_alert` is the right type: its category is `security`, which is
         // always-on and never deferred into a digest, and its deep link already points at
-        // /c/:id/table, which is where the panel that resolves this lives.
-        void this.notifyDms(
-          campaignId,
-          'The AI DM is waiting on you',
-          `${call.name} needs your approval before it runs. Open the AI Table to approve or reject it.`,
-        );
+        // /c/:id/table, which is where the panel that resolves this lives. One for the whole turn:
+        // the DM answers its changes together (#2366).
+        if (executed.filter((done) => done.pendingConfirmation).length === 1) {
+          void this.notifyDms(
+            campaignId,
+            'The AI DM is waiting on you',
+            'It wants to change the game and needs your approval. Open the AI Table to approve or reject what it asks for.',
+          );
+        }
         this.stream.emit({
           type: 'tool-confirmation',
           campaignId,
@@ -7163,6 +7172,7 @@ export class AiDriverService {
     actor: string,
     triggeredBy: string,
     everyChangeWaited: boolean,
+    turnId: string,
     waiting?: RolledAction['waiting'],
   ): AiDmPendingToolConfirmation {
     // Some providers restart their call ids in every reply, so two different changes can share one.
@@ -7179,6 +7189,7 @@ export class AiDriverService {
       actor,
       triggeredBy,
       turnNumber: session.turnCount,
+      turnId,
       everyChangeWaited,
       ...waiting,
       ...(session.aftermathGrantWindow
@@ -7587,12 +7598,11 @@ export class AiDriverService {
     session: AiDmSessionState,
     dropped: AiDmPendingToolConfirmation,
     step: DriverTurnStep | undefined,
-    outcome: DriverTurnStep['outcome'],
-    reason?: string,
+    answer: Pick<DriverTurnStep, 'outcome'> & Partial<DriverTurnStep>,
   ): void {
-    const before = { list: session.pendingToolConfirmations, step: { ...step } };
+    const before = { list: session.pendingToolConfirmations, step: { note: undefined, ...step } };
     this.removeConfirmation(session, dropped);
-    if (step && !dropped.mayHaveHappened) Object.assign(step, { outcome, ...(reason ? { result: reason } : {}) });
+    if (step && !dropped.mayHaveHappened) Object.assign(step, answer);
     if (this.persistControlState(session)) return;
     session.pendingToolConfirmations = before.list;
     if (step) Object.assign(step, before.step);
@@ -7617,6 +7627,8 @@ export class AiDriverService {
     confirmationId: string,
     action: 'approve' | 'reject',
     role: Role = 'dm',
+    /** Why it is rejected. The AI is told; players never see it (#2366). */
+    reason?: string,
   ): Promise<{ confirmation: AiDmPendingToolConfirmation | null; result?: { isError: boolean; text: string } }> {
     if (role !== 'dm') {
       throw new ForbiddenException('Only a DM may resolve AI DM tool confirmations.');
@@ -7624,7 +7636,7 @@ export class AiDriverService {
     const session = this.ensureSession(campaignId);
     const find = (): AiDmPendingToolConfirmation => {
       const found = this.listed(session).find((entry) => entry.id === confirmationId);
-      if (!found) throw new BadRequestException('This change does not wait for an answer any more. Somebody may have answered it already.');
+      if (!found) throw new BadRequestException(NOT_WAITING);
       return found;
     };
     const pending = find();
@@ -7632,7 +7644,7 @@ export class AiDriverService {
     const step = this.stepForConfirmation(campaignId, confirmationId);
 
     if (action === 'reject') {
-      this.dropConfirmation(session, pending, step, 'rejected');
+      this.dropConfirmation(session, pending, step, { outcome: 'rejected', note: reason });
       // Dismissing one that may have happened does not tell the table more than it knew.
       if (!pending.mayHaveHappened) this.setChangeOutcome(campaignId, pending, 'rejected');
       this.releaseRetainedActionChain(pending);
@@ -7689,7 +7701,7 @@ export class AiDriverService {
     if (misfit) await this.refuseApproval(campaignId, granter, pending, misfit);
 
     const block = async (code: string, text: string) => {
-      this.dropConfirmation(session, pending, step, 'failed', text);
+      this.dropConfirmation(session, pending, step, { outcome: 'failed', result: text });
       this.setChangeOutcome(campaignId, pending, 'failed');
       this.releaseRetainedActionChain(pending);
       await this.audit.log({
@@ -7844,6 +7856,49 @@ export class AiDriverService {
       tool: pending.tool,
     });
     return { confirmation: pending, result: { isError: res.isError, text: res.text } };
+  }
+
+  /**
+   * Answer several waiting changes at once, as a rule those of one AI turn (#2366). Only the changes
+   * that are named: the AI may ask for more while the DM decides. Each goes through
+   * {@link resolveToolConfirmation}, in the order the AI asked for them.
+   *
+   * A later change often builds on an earlier one, so approving stops at the first that cannot be made,
+   * and makes nothing when the list is not the one the DM saw any more. Rejecting takes whatever still
+   * waits. A change that may have happened is left alone: somebody has to check it first.
+   */
+  async resolveToolConfirmations(
+    campaignId: number,
+    granter: RequestUser,
+    confirmationIds: readonly string[],
+    action: 'approve' | 'reject',
+    role: Role = 'dm',
+    reason?: string,
+  ): Promise<AiDmToolConfirmationsAnswer> {
+    const named = (): AiDmPendingToolConfirmation[] =>
+      this.listPendingToolConfirmations(campaignId).filter((entry) => confirmationIds.includes(entry.id));
+    const entries = named();
+    const gone = confirmationIds.find((id) => !entries.some((entry) => entry.id === id));
+    const answered: string[] = [];
+    let failed: AiDmToolConfirmationsAnswer['failed'] =
+      gone === undefined
+        ? null
+        : { confirmationId: gone, outcome: 'gone', message: action === 'approve' ? `${NOT_WAITING} Nothing was approved.` : NOT_WAITING };
+
+    for (const { id, mayHaveHappened } of entries) {
+      if (failed && action === 'approve') break;
+      if (mayHaveHappened) continue;
+      try {
+        const { confirmation, result } = await this.resolveToolConfirmation(campaignId, granter, id, action, role, reason);
+        if (!result?.isError) answered.push(id);
+        else failed = { confirmationId: id, outcome: confirmation?.mayHaveHappened ? 'unknown' : 'failed', message: toolErrorMessage(result.text) };
+      } catch (err) {
+        // Anything else is a crash, and is answered as one.
+        if (!(err instanceof HttpException)) throw err;
+        failed = { confirmationId: id, outcome: named().some((entry) => entry.id === id) ? 'waiting' : 'gone', message: err.message };
+      }
+    }
+    return { answered, failed, waiting: named().map((entry) => entry.id) };
   }
 
   /** Tell the DM why an approval changed nothing. The entry keeps waiting (#2275). */

@@ -9537,6 +9537,12 @@ export const AiDmToolConfirmation = z.object({
   triggeredBy: z.string(),
   turnNumber: z.number().int().nonnegative(),
   /**
+   * The AI turn that asked for this change, so that a DM can answer the whole turn at once (#2366).
+   * `turnNumber` cannot say that: a turn that the server did not live to finish leaves its number to
+   * the next one. Changes queued by an older version have none.
+   */
+  turnId: z.string().optional(),
+  /**
    * The exact result an approval applies, in words: who acts, on whom, what was rolled, the damage
    * and conditions (#2275). Written by the server from the stored roll. Only for attacks and other
    * actions that are rolled before they wait. It names hidden creatures, so never show it to players.
@@ -9550,6 +9556,31 @@ export const AiDmToolConfirmation = z.object({
   mayHaveHappened: z.boolean().optional(),
 });
 export type AiDmToolConfirmation = z.infer<typeof AiDmToolConfirmation>;
+
+/**
+ * What became of one answer to several waiting changes (#2366), from
+ * `POST /campaigns/:id/ai-dm/tool-confirmations`.
+ */
+export const AiDmToolConfirmationsAnswer = z.object({
+  /** The changes that were made (approve) or turned down (reject), in the order the AI asked for them. */
+  answered: z.array(z.string()),
+  /** The change that could not be answered. Approving stops at it. */
+  failed: z
+    .object({
+      confirmationId: z.string(),
+      /** Why, for the DM. */
+      message: z.string(),
+      /**
+       * `waiting`: nothing was changed and it still waits. `failed`: it did not happen and is off the
+       * list. `unknown`: it may have happened. `gone`: it did not wait any more.
+       */
+      outcome: z.enum(['waiting', 'failed', 'unknown', 'gone']),
+    })
+    .nullable(),
+  /** The named changes that are still on the list. */
+  waiting: z.array(z.string()),
+});
+export type AiDmToolConfirmationsAnswer = z.infer<typeof AiDmToolConfirmationsAnswer>;
 
 /**
  * The AI DM seat's most recent committed action a DM can still reverse (#1501). The model has

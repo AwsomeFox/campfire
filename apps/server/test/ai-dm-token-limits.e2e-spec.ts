@@ -92,10 +92,14 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
     const read = await request(h.server).get(at('/tool-confirmations')).set(tokens[scope]);
     expect([read.status, read.body.length]).toEqual([200, 1]);
     for (const action of ['approve', 'reject']) {
-      const res = await post(scope, '/tool-confirmation', { action, confirmationId });
-      expect(await hp()).toBe(20);
-      expect([action, res.status]).toEqual([action, 403]);
-      expect(message(res)).toMatch(scope === 'direct' ? PERSON_ONLY : NO_DIRECT_WRITE);
+      for (const res of [
+        await post(scope, '/tool-confirmation', { action, confirmationId }),
+        await post(scope, '/tool-confirmations', { action, confirmationIds: [confirmationId] }),
+      ]) {
+        expect(await hp()).toBe(20);
+        expect([action, res.status]).toEqual([action, 403]);
+        expect(message(res)).toMatch(scope === 'direct' ? PERSON_ONLY : NO_DIRECT_WRITE);
+      }
     }
 
     expect(await waiting()).toHaveLength(1);

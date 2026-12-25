@@ -85,7 +85,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
       .from(notificationsTable)
       .where(and(eq(notificationsTable.campaignId, campaignId), eq(notificationsTable.type, 'ai_dm_alert')));
     expect(rows.map((r) => r.userId)).toEqual([dmUserId]);
-    expect(String(rows[0].body)).toContain('begin_encounter');
+    expect(String(rows[0].body)).toContain('needs your approval');
     // Not the players. The queue is a DM-only read, and a notification nobody but the DM can act
     // on would both leak that surface and train the table to ignore the bell.
     expect(rows.some((r) => r.userId === playerUserId)).toBe(false);
