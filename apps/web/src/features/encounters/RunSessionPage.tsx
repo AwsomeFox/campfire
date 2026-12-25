@@ -73,7 +73,7 @@ import { useMapObjectsApi, type MapObjectPlacementArm } from './mapObjectsApi';
 import { shouldRevealInitiative } from './initiativeReveal';
 import { CheckRequestPanel, GroupCheckBoard } from './CheckRequests';
 import { EncounterQuickWhisperPanel } from './EncounterQuickWhisperPanel';
-import { ActionUsePanel, legalTargets } from './ActionUseFlow';
+import { ActionUsePanel, legalTargets, maxTargets } from './ActionUseFlow';
 import { StartHiddenQuestion, type StartHiddenAnswer } from './StartHiddenQuestion';
 import { LeftOutCharacters } from './LeftOutCharacters';
 import { addCharactersToFight, charactersLeftOut } from './charactersInFight';
@@ -2464,22 +2464,20 @@ export default function RunSessionPage() {
     setActionTargetIds((previous) => {
       if (!pendingActionUse || actionTargetsDeclared) return previous;
       if (previous.includes(id)) return previous.filter((targetId) => targetId !== id);
-      const max = pendingActionUse.spec.targets.count > 0 ? pendingActionUse.spec.targets.count : 50;
-      return previous.length >= max ? previous : [...previous, id];
+      return previous.length >= maxTargets(pendingActionUse.spec) ? previous : [...previous, id];
     });
   }, [pendingActionUse, actionTargetsDeclared]);
-  const actionLegalTargetIds = useMemo(() => pendingActionUse && pendingActionUse.spec.targets.count > 0
+  const actionLegalTargetIds = useMemo(() => pendingActionUse
     ? legalTargets(encounter?.combatants ?? [], pendingActionUse.combatantId, pendingActionUse.spec.targets.allow).map((combatant) => combatant.id)
     : [], [encounter?.combatants, pendingActionUse]);
   const actionTargetsAtCapacity = !!pendingActionUse
-    && pendingActionUse.spec.targets.count > 0
-    && actionTargetIds.length >= pendingActionUse.spec.targets.count;
+    && actionTargetIds.length >= maxTargets(pendingActionUse.spec);
 
   // Issue #1917: hoisted out of BattleMap's `targeting` JSX prop, which built a fresh object
   // literal on every render regardless of whether any of its fields actually changed.
   const battleMapTargeting = useMemo(
     () =>
-      pendingActionUse && pendingActionUse.spec.targets.count > 0
+      pendingActionUse
         ? {
             actorId: pendingActionUse.combatantId,
             legalIds: actionLegalTargetIds,
@@ -5615,7 +5613,7 @@ export default function RunSessionPage() {
                           : undefined
                       }
                       onRemove={() => setConfirmRemoveCombatantId(c.id)}
-                      targeting={pendingActionUse && pendingActionUse.spec.targets.count > 0 ? { legal: actionLegalTargetIds.includes(c.id), selected: actionTargetIds.includes(c.id), declared: actionTargetsDeclared, atCapacity: actionTargetsAtCapacity, onToggle: () => toggleActionTarget(c.id) } : null}
+                      targeting={pendingActionUse ? { legal: actionLegalTargetIds.includes(c.id), selected: actionTargetIds.includes(c.id), declared: actionTargetsDeclared, atCapacity: actionTargetsAtCapacity, onToggle: () => toggleActionTarget(c.id) } : null}
                     />
                   ))
                 )}
