@@ -6668,25 +6668,22 @@ function statedAbilityModifier(
 }
 
 /**
- * How the entry's abilities were read when the creature's own copy was saved. For a while,
- * Pathfinder 2e and Starfinder 2e entries with d20 scores were read as modifiers, so a score of 18
- * was copied as 10 + 2 x 18 = 46. A copy where more abilities still have that value than the
- * entry's own score is compared with the old reading, so its printed saves stay as they were.
+ * How to read one ability of the entry when it is compared with the creature's own copy. For a
+ * while, Pathfinder 2e and Starfinder 2e entries with d20 scores were read as modifiers, so a score
+ * of 18 was copied as 10 + 2 x 18 = 46. An ability that holds that value or more is compared with
+ * the old reading, so the printed save stays as it was until the DM corrects the score.
  */
 function copiedAbilityRepresentation(
   adapter: RuleSystemAdapter,
   own: Record<string, number> | undefined,
   mapped: MonsterStatblockData,
+  ability: string,
 ): AbilityRepresentation {
   const representation = mapped.abilityRepresentation;
   if (representation !== 'score' || (adapter.id !== PF2E_ADAPTER_ID && adapter.id !== SF2E_ADAPTER_ID)) return representation;
-  let older = 0;
-  for (const [name, score] of Object.entries(creatureCheckModifierMap(mapped.abilityScores))) {
-    const copied = own?.[creatureAbilityLabel(name)];
-    if (copied === 10 + 2 * score) older += 1;
-    else if (copied === score) older -= 1;
-  }
-  return older > 0 ? 'modifier' : 'score';
+  const copied = statedAbilityModifier(adapter, own, 'modifier', ability);
+  const score = statedAbilityModifier(adapter, mapped.abilityScores, 'modifier', ability);
+  return score !== null && copied !== null && copied >= 10 + 2 * score ? 'modifier' : 'score';
 }
 
 /**
@@ -6702,12 +6699,11 @@ function creatureSaveModifierMap(
   if (adapter.hasTargetNumberSaves) return {};
   const known = creatureAbilityKeys(adapter);
   const own = ownCreatureAbilityScores(creature, mapped);
-  const representation = copiedAbilityRepresentation(adapter, own, mapped);
   return Object.fromEntries(
     Object.entries(printedCreatureSaves(creature.data)).map(([key, printed]) => {
       const ability = creatureSaveAbility(known, key);
       const now = known.has(ability) ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, ability) : null;
-      const original = statedAbilityModifier(adapter, mapped.abilityScores, representation, ability);
+      const original = statedAbilityModifier(adapter, mapped.abilityScores, copiedAbilityRepresentation(adapter, own, mapped, ability), ability);
       return [key, now === null || original === null ? printed : printed + now - original];
     }),
   );

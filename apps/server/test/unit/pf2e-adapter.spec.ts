@@ -356,6 +356,12 @@ describe('Pf2eAdapter — statblock mapping', () => {
       }
     });
 
+    it('follows each ability that the DM corrects in such a copy, whatever the others hold', () => {
+      expect(reflex({ STR: 26, DEX: 18, WIS: 42 })).toBe(10);
+      expect(reflex({ STR: 26, DEX: 20, WIS: 42 })).toBe(11);
+      expect(reflex({ STR: 8, DEX: 46, WIS: 16 })).toBe(10); // only Dexterity still holds the old value
+    });
+
     it('moves with the ability for a new copy', () => {
       expect(reflex({ STR: 8, DEX: 18, WIS: 16 })).toBe(10);
       expect(reflex({ STR: 8, DEX: 20, WIS: 16 })).toBe(11);
