@@ -15,11 +15,7 @@ import { PNG_16_9, seed, stateFor, restoreSeedEncounter } from './seed';
  * byte-identical DOM because React only touches the DOM when a value actually differs) commit
  * the exact same DOM either way. A MutationObserver watches the DOM, so it structurally cannot
  * tell those two cases apart — #2079 measured, by hand, that both probes below stay green with
- * `memo()` removed from `GridOverlay` entirely. The unit-tier source assertion
- * (`encounter-render-containment.unit.spec.ts`) catches `memo()` being deleted from the
- * source, but is equally blind to `memo()` staying in the source while failing to actually
- * bail on an unstable prop — which is exactly what shipped on `main` for the whole life of PR
- * #2078, fixed only in the #2083 follow-up. The one guard that actually exercises what a memo
+ * `memo()` removed from `GridOverlay` entirely. The one guard that actually exercises what a memo
  * boundary controls (render-function invocation, not DOM output) is the component-tier
  * behavioural test in `apps/web/test/component/GridOverlay.memoBoundary.spec.tsx` — see its
  * header for the full explanation and for `BattleMap.dragContainment.spec.tsx`'s stage-3

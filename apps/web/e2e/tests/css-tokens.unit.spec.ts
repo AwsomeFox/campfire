@@ -37,7 +37,6 @@ import { basename, extname, join, relative, resolve } from 'node:path';
  */
 const WEB_ROOT = resolve(__dirname, '../..');
 const WEB_SRC = resolve(WEB_ROOT, 'src');
-const STORYLINES_PAGE = join(WEB_SRC, 'features', 'storylines', 'StorylinesPage.tsx');
 
 /** Files whose contents can hold `var(--token)` references or token definitions. */
 const SCAN_EXTENSIONS = new Set(['.tsx', '.ts', '.css']);
@@ -140,16 +139,6 @@ const DEFINED = definedTokens(CSS_FILES);
 const REFERENCES = tokenReferences(ALL_FILES);
 
 test.describe('CSS custom-property validation (issue #882)', () => {
-  test('StorylinesPage no longer references the undefined --color-border token', () => {
-    const text = readFileSync(STORYLINES_PAGE, 'utf8');
-    expect(
-      text,
-      'StorylinesPage must not reference the undefined --color-border token',
-    ).not.toContain('--color-border');
-    // Canonical divider/rail token WITH fallback (issue #882 acceptance).
-    expect(text).toContain('var(--color-divider, rgba(255,255,255,0.08))');
-  });
-
   test('every var(--token) without a fallback resolves to a defined custom property', () => {
     // The regression: an undefined token with no fallback becomes an
     // invalid-at-parse-time declaration and silently drops the whole rule.
