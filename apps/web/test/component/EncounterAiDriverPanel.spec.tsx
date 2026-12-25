@@ -330,6 +330,11 @@ describe('controls of the DM', () => {
     await waitFor(() => expect(lastingButton()).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(api.to('POST', '/campaigns/1/ai-dm/undo')).toHaveLength(1);
+
+    // The old message is really gone: the next action of the AI is offered again.
+    api.routes['GET /campaigns/1/ai-dm/session'] = () => ({ ...session, lastUndoableCommit: commit('next', 'Shield') });
+    await liveStream.send({ type: 'state' });
+    expect((await screen.findByTestId('undo-snackbar')).textContent).toContain('The AI applied Shield.');
   });
 
   test('a failed undo is reported and can be tried again', async () => {
