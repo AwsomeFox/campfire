@@ -4,7 +4,6 @@ import {
   AiDriverService,
   recordDriverUndoableCommit,
 } from '../../src/modules/ai-driver/ai-driver.service';
-import { pendingConfirmationKey } from '../../src/modules/ai-driver/driver-tool-policy';
 import { ActionResolverService } from '../../src/modules/encounters/action-resolver.service';
 import type { RequestUser } from '../../src/common/user.types';
 
@@ -239,13 +238,14 @@ describe('ai-driver undo lever — armed on a DM-APPROVED action (collaborative 
     const audit = { log: jest.fn(async () => undefined) };
     const stream = { emit: jest.fn() };
     const mcpCall = jest.fn(callImpl);
-    const mcpTools = { buildToolset: () => ({ call: mcpCall }) };
+    const applyAction = { name: 'apply_action', mutating: true, proposalCapable: false };
+    const mcpTools = { buildToolset: () => ({ call: mcpCall, get: () => applyAction }) };
     const encounters = {
       listForCampaign: jest.fn(async () => []),
       appendActiveEncounterNote: jest.fn(async () => undefined),
     };
     const driver = new AiDriverService(
-      { registerDriverSessionTeardown: jest.fn() } as unknown as Ctor[0],
+      { registerDriverSessionTeardown: jest.fn(), isExperimentalEnabled: async () => true } as unknown as Ctor[0],
       mcpTools as unknown as Ctor[1],
       audit as unknown as Ctor[2],
       stream as unknown as Ctor[3],
@@ -271,7 +271,7 @@ describe('ai-driver undo lever — armed on a DM-APPROVED action (collaborative 
       driver as unknown as { ensureSession: (id: number) => import('../../src/modules/ai-driver/ai-driver.service').AiDmSessionState }
     ).ensureSession(campaignId);
     session.pendingToolConfirmations = {
-      [pendingConfirmationKey('apply_action', toolCallId)]: {
+      [confirmationId]: {
         id: confirmationId,
         tool: 'apply_action',
         toolCallId,
