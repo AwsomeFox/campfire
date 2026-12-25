@@ -12192,7 +12192,7 @@ export type EncounterCommitMap = z.infer<typeof EncounterCommitMap>;
 /**
  * Request body for POST /campaigns/:id/encounters/commit (issue #412) and the commit_encounter
  * MCP tool. Commits a tuned roster to a real encounter in ONE atomic transaction. `idempotencyKey`
- * makes a retried commit a no-op that returns the SAME encounter (never a duplicate). The
+ * makes a retried commit return the SAME encounter until the server restarts. The
  * encounter defaults hidden + preparing (DM prep, #262). Links/map/grid/token placement are all
  * applied inside the same transaction — either everything lands or nothing does.
  */

@@ -65,8 +65,8 @@ const ONLY_ADDS: ReadonlySet<string> = new Set<McpToolName>([
 ]);
 
 /**
- * A second identical call changes nothing more, or is refused. New lines in the audit log or
- * the revision history and a newer "last changed" time do not count. Tools with a `propose`
+ * A second identical call changes nothing more, or is refused. New lines in the audit log, the
+ * revision history or the evidence kept for a report, and a newer "last changed" time, do not count. Tools with a `propose`
  * argument never belong here: each call can file one more proposal. Nor do tools that remember
  * the first call in memory only, such as `commit_encounter`: a restart forgets it.
  * `mcp-tool-labels.e2e-spec.ts` calls the tools in this list, then repeats the call on a second server.
