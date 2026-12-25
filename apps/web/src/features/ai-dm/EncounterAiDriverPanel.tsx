@@ -116,7 +116,6 @@ export function EncounterAiDriverPanel({
   const undoCampaignRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     undoCampaignRef.current = campaignId;
-    return () => { undoCampaignRef.current = null; };
   }, [campaignId]);
   // #573 — the explicit device grant for this viewer. Default false (the server is
   // authoritative and refetched on every load), re-read when identity settles or changes.
@@ -397,6 +396,10 @@ export function EncounterAiDriverPanel({
 
   /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function onUndoAiAction() {
+    if (undoBusy) throw new Error('Another undo is still running.');
+    // A newer action's message can appear while this runs; only the one shown now may close.
+    const closing = undoSnackbar?.chainId;
+    const closeMessage = () => setUndoSnackbar((shown) => (shown?.chainId === closing ? null : shown));
     setUndoBusy(true);
     setUndoError(null);
     const owner = composerOwnerRef.current;
@@ -406,7 +409,7 @@ export function EncounterAiDriverPanel({
       // session refetch drops `lastUndoableCommit` so the persistent header button follows.
       invalidateAiDm(queryClient, campaignId);
       if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
-      setUndoSnackbar(null);
+      closeMessage();
     } catch (err) {
       const outcome = resolveUndoPostError(
         err instanceof ApiError ? err.status : undefined,
@@ -414,7 +417,7 @@ export function EncounterAiDriverPanel({
       );
       // A 404 (already reversed / superseded) dismisses the snackbar — the server is the
       // authority, so the session is refetched too. Any other failure leaves it up.
-      if (undoCampaignRef.current === campaignId && outcome.dismissSnackbar) setUndoSnackbar(null);
+      if (undoCampaignRef.current === campaignId && outcome.dismissSnackbar) closeMessage();
       if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
       if (composerOwnerRef.current === owner && outcome.errorMessage) setUndoError(outcome.errorMessage);
       throw err;

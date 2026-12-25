@@ -110,7 +110,10 @@ describe.each([['AI table', AiTablePage], ['fight', FightPage]] as const)('undo 
         <AnnounceProvider>
           <MemoryRouter initialEntries={['/c/7']}>
             <Nav />
-            <Routes><Route path="/c/:campaignId" element={<Page />} /></Routes>
+            <Routes>
+              <Route path="/c/:campaignId" element={<Page />} />
+              <Route path="/c/:campaignId/quests" element={null} />
+            </Routes>
           </MemoryRouter>
         </AnnounceProvider>
       </QueryClientProvider>,
@@ -126,7 +129,7 @@ describe.each([['AI table', AiTablePage], ['fight', FightPage]] as const)('undo 
     expect(said()).toBe('');
     await reply('success');
     expect(bar()).toBeNull();
-    expect(said()).toBe(REVERSED);
+    await waitFor(() => expect(said()).toBe(REVERSED));
   });
 
   test('a refusal keeps the message without a claim, shows the reason once, and a retry can succeed', async () => {
@@ -142,7 +145,7 @@ describe.each([['AI table', AiTablePage], ['fight', FightPage]] as const)('undo 
     expect(screen.queryByText(REFUSED)).toBeNull();
     await reply('success');
     expect(bar()).toBeNull();
-    expect(said()).toBe(REVERSED);
+    await waitFor(() => expect(said()).toBe(REVERSED));
   });
 
   test('an action that was already undone removes the message without a claim or an error', async () => {
@@ -160,6 +163,26 @@ describe.each([['AI table', AiTablePage], ['fight', FightPage]] as const)('undo 
     await waitFor(() => expect(bar()?.textContent).toContain('The AI applied Shield.'));
     expect(bar()?.textContent).not.toContain('Restore failed');
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+  });
+
+  test.each(['success', 404] as const)('an answer (%s) leaves the message of a newer action alone, and only one undo runs at a time', async (outcome) => {
+    await press('Undo');
+    await arm(7, 'chain-2', 'Shield');
+    await waitFor(() => expect(bar()?.textContent).toContain('The AI applied Shield.'));
+    await press('Undo');
+    expect(undoPosts()).toHaveLength(1);
+    expect(bar()?.textContent).toContain('Restore failed. Try again or dismiss.');
+    await reply(outcome);
+    expect(bar()).not.toBeNull();
+    await press('Retry');
+    expect(undoPosts()).toHaveLength(2);
+  });
+
+  test('success is said also when the DM has opened another page of the campaign', async () => {
+    await press('Undo');
+    await act(async () => go('/c/7/quests'));
+    await reply('success');
+    await waitFor(() => expect(said()).toBe(REVERSED));
   });
 
   test.each(['success', 404, 500] as const)('an answer (%s) that comes after a switch changes and says nothing in the other campaign', async (outcome) => {

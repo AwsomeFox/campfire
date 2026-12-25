@@ -221,7 +221,6 @@ export default function AiTablePage() {
   const undoCampaignRef = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     undoCampaignRef.current = campaignId;
-    return () => { undoCampaignRef.current = undefined; };
   }, [campaignId]);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
@@ -957,13 +956,17 @@ export default function AiTablePage() {
   /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function undoAiAction(): Promise<void> {
     if (campaignId === undefined) return;
+    if (undoBusy) throw new Error('Another undo is still running.');
+    // A newer action's message can appear while this runs; only the one shown now may close.
+    const closing = undoSnackbar?.chainId;
+    const closeMessage = () => setUndoSnackbar((shown) => (shown?.chainId === closing ? null : shown));
     setUndoBusy(true);
     setUndoError(null);
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
       invalidateAiDm(queryClient, campaignId);
       if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
-      setUndoSnackbar(null);
+      closeMessage();
       setToolsOpen(false);
     } catch (err) {
       // A 404 means the server has nothing left to undo (already reversed or superseded) — it is
@@ -976,7 +979,7 @@ export default function AiTablePage() {
         translateApiError(err, t) || t('table.undoAiFailed'),
       );
       const onScreen = undoCampaignRef.current === campaignId;
-      if (onScreen && outcome.dismissSnackbar) setUndoSnackbar(null);
+      if (onScreen && outcome.dismissSnackbar) closeMessage();
       if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
       if (onScreen && outcome.errorMessage) setUndoError(outcome.errorMessage);
       throw err;

@@ -18,7 +18,6 @@ import { api, API } from '../../lib/api';
 import { Btn, Card, ErrorNote, Skeleton } from '../../components/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
-import { useAnnounce } from '../../components/Announcer';
 import { GameIcon } from '../../components/GameIcon';
 import { notificationHref } from '../../lib/entityLinks';
 import { timeAgo, useFormattingLocale, useTimeFormat, useTimeTick } from '../../lib/format';
@@ -115,7 +114,6 @@ export default function NotificationsPage() {
   const params = useParams<{ campaignId?: string }>();
   const campaignIdFromParams = parseCampaignIdParam(params.campaignId);
   const navigate = useNavigate();
-  const announce = useAnnounce();
   const formattingLocale = useFormattingLocale();
   const timeFormat = useTimeFormat();
   const { campaigns } = useCampaigns();
@@ -352,19 +350,12 @@ export default function NotificationsPage() {
 
   const handleUndo = async () => {
     if (!pendingUndo) return;
-    const { ids } = pendingUndo;
-    setPendingUndo(null);
     // markUnreadBulk swallows network/server errors and returns
-    // { updated: 0, updatedIds: [] } on failure. Announcing "Restored
-    // unread status." unconditionally would lie on an offline failure
-    // (issue #1534): the rows were never restored. Announce only when the
-    // server confirms the write.
-    const res = await markUnreadBulk({ ids });
-    if (res.updated > 0) {
-      announce('Restored unread status.');
-    } else {
-      announce('Could not restore unread status.');
-    }
+    // { updated: 0, updatedIds: [] } on failure (issue #1534). Rejecting keeps
+    // the message open with a retry instead of a claim that it worked.
+    const res = await markUnreadBulk({ ids: pendingUndo.ids });
+    if (res.updated === 0) throw new Error('Could not restore unread status.');
+    setPendingUndo((shown) => (shown === pendingUndo ? null : shown));
     await fetchNotifications();
   };
 
