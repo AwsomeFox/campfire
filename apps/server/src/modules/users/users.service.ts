@@ -45,8 +45,10 @@ import {
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { nextUpdatedAt } from '../../common/stale-write';
+import { assertMayGiveDmRole } from '../../common/proposed.util';
 import { hashPassword } from '../../common/crypto';
 import { AuditService } from '../audit/audit.service';
+import { revokeOpenGuestDmGrantsTx } from '../membership/guest-dm-grants';
 import { auditActor, auditActorRole, type RequestUser } from '../../common/user.types';
 
 type UserCreateInput = z.infer<typeof UserCreate>;
@@ -403,7 +405,7 @@ export class UsersService {
     return toDomain(row);
   }
 
-  async update(id: number, input: UserUpdateInput): Promise<User> {
+  async update(id: number, input: UserUpdateInput, actor: RequestUser): Promise<User> {
     return this.db.transaction((tx) => {
       const existing = tx.select().from(users).where(eq(users.id, id)).limit(1).get();
       if (!existing) throw new NotFoundException(`User ${id} not found`);
@@ -427,6 +429,24 @@ export class UsersService {
           .set({ controllerUserId: null })
           .where(eq(combatants.controllerUserId, id))
           .run();
+      }
+      if (input.disabled === false && existing.disabled) {
+        // Enabling a DM's account gives it the DM role back.
+        const dmSeat = tx
+          .select({ id: campaignMembers.id })
+          .from(campaignMembers)
+          .where(and(eq(campaignMembers.userId, id), eq(campaignMembers.role, 'dm')))
+          .limit(1)
+          .get();
+        if (dmSeat) assertMayGiveDmRole(actor);
+      }
+      if (input.disabled !== undefined && input.disabled !== existing.disabled) {
+        // Also on enabling: the account may have been disabled before this was revoked there.
+        revokeOpenGuestDmGrantsTx(tx, this.audit, { userId: id }, {
+          actor: auditActor(actor),
+          actorRole: auditActorRole(actor),
+          reason: input.disabled ? 'account_disabled' : 'account_enabled',
+        });
       }
 
       const update: Partial<typeof users.$inferInsert> = { updatedAt: nowIso() };
@@ -530,6 +550,11 @@ export class UsersService {
         .where(eq(participantSupportPreferences.ownerUserId, String(id)))
         .run();
       tx.delete(campaignMembers).where(eq(campaignMembers.userId, id)).run();
+      revokeOpenGuestDmGrantsTx(tx, this.audit, { userId: id }, {
+        actor: auditActor(actor),
+        actorRole: auditActorRole(actor),
+        reason: 'account_deleted',
+      });
       // Issue #1902 rework (round 15, codex P2 sweep): per character, not one shared
       // `nowIso()` for every character this deleted account owned (potentially across
       // multiple campaigns) — restructured from a single bulk UPDATE into a
@@ -632,6 +657,7 @@ export class UsersService {
    * the calling server admin a member unless they explicitly select themselves.
    */
   async repairCampaignDm(input: CampaignDmRepairInput, actor: RequestUser): Promise<MembershipIntegrityCampaign> {
+    assertMayGiveDmRole(actor);
     this.db.transaction((tx) => {
       const campaign = tx.select({ id: campaigns.id }).from(campaigns).where(eq(campaigns.id, input.campaignId)).limit(1).get();
       if (!campaign) throw new NotFoundException(`Campaign ${input.campaignId} not found`);

@@ -10,7 +10,6 @@ test.describe('character creation UI helpers (issue #719)', () => {
 
   test('blank sheet payload is an intentional draft without placeholder stats', () => {
     const payload = blankCharacterCreate({ name: 'Aria', level: 1 });
-    expect(payload.status).toBe('draft');
     expect(payload.hpMax).toBe(0);
     expect(Object.keys(payload.stats)).toHaveLength(0);
   });

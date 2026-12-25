@@ -34,6 +34,7 @@ describe('organized play privacy (e2e, real cookie sessions)', () => {
   const BOOKED_END = '2099-05-05T22:00:00.000Z';
 
   beforeAll(async () => {
+    process.env.LEGACY_FEATURES_ENABLED = '1';
     ctx = await createTestAppNoDevAuth();
     const server = ctx.app.getHttpServer();
 
