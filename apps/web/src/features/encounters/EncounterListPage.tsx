@@ -32,6 +32,7 @@ import {
   ENCOUNTER_NAME_PLACEHOLDER,
 } from './postCreateGuidance';
 import { GenerateEncounterWizard } from './GenerateEncounterWizard';
+import { useSampleFight } from './useSampleFight';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 function encounterStatusLabel(status: EncounterStatus, t: ReturnType<typeof useTranslation>['t']): string {
@@ -76,21 +77,7 @@ export default function EncounterListPage() {
   const fetchGeneration = useRef(0);
   const [creating, setCreating] = useState(() => searchParams.get('action') === 'new');
   const [quickFightLoading, setQuickFightLoading] = useState(false);
-  const [sampleFightLoading, setSampleFightLoading] = useState(false);
-
-  // Issue #1932: one-click seeded demo — 4 pregens, 4 monsters, and a generated map,
-  // composed server-side from the same write paths a DM would use manually.
-  const handleSampleFight = useCallback(async () => {
-    setSampleFightLoading(true);
-    setError(null);
-    try {
-      const result = await api.post<{ encounterId: number }>(`${API}/campaigns/${id}/sample-encounter`);
-      navigate(`/c/${id}/encounters/${result.encounterId}`);
-    } catch (err) {
-      setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.sampleFight' }));
-      setSampleFightLoading(false);
-    }
-  }, [id, navigate, t]);
+  const { start: handleSampleFight, loading: sampleFightLoading } = useSampleFight(id, setError);
 
   const handleQuickFight = useCallback(async () => {
     setQuickFightLoading(true);
