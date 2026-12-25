@@ -18,11 +18,9 @@
  * behind an `if (...)`, the same defect class as #1484.
  *
  * This file now asserts only on elements the real component tree produced.
- * The AI-DM presence pulse and the map-ping marker are inline-styled (not
- * class-based) and are pinned at the source level instead, in
- * reduced-motion.unit.spec.ts — a live DOM trigger for either needs an active
- * AI-DM turn or a revealed map ping, disproportionate setup for what the
- * universal override already covers structurally (also pinned there).
+ * The AI-DM presence pulse is inline-styled (not class-based); it is in
+ * test/component/ReducedMotionStatus.spec.tsx, because a live one needs an
+ * active AI-DM turn.
  */
 import { expect, test } from '@playwright/test';
 import { hpDeltaLabel } from '../../src/features/characters/characterSheetA11y';

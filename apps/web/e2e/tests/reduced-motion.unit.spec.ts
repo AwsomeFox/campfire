@@ -1,9 +1,10 @@
 /**
  * Reduced-motion policy contracts (issue #594).
  *
- * Source-level pins so the global CSS + JS gates cannot quietly regress to the
- * old named-class-only block. Computed-style coverage lives in
- * reduced-motion.spec.ts (Playwright media emulation against the live SPA).
+ * Source-level pins so the global CSS cannot quietly regress to the old
+ * named-class-only block. Computed-style coverage lives in
+ * reduced-motion.spec.ts (Playwright media emulation against the live SPA), and
+ * the words that stay when motion is off in test/component/ReducedMotionStatus.spec.tsx.
  */
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -12,12 +13,6 @@ import { prefersReducedMotion, scrollBehavior } from '../../src/lib/prefersReduc
 
 const ROOT = resolve(__dirname, '../../src');
 const INDEX_CSS = resolve(ROOT, 'index.css');
-const AI_CHIP = resolve(ROOT, 'features/ai-dm/AiDmActivityChip.tsx');
-const AUTHED = resolve(ROOT, 'app/AuthedLayout.tsx');
-const UI = resolve(ROOT, 'components/ui.tsx');
-const NOTES = resolve(ROOT, 'features/notes/MyNotesPage.tsx');
-const SETTINGS = resolve(ROOT, 'features/settings/CampaignSettingsPage.tsx');
-const RUN_SESSION = resolve(ROOT, 'features/encounters/RunSessionPage.tsx');
 
 test.describe('prefersReducedMotion helper (issue #594)', () => {
   test('maps reduce → auto scroll and no-reduce → smooth', () => {
@@ -82,37 +77,5 @@ test.describe('global reduced-motion CSS policy (issue #594)', () => {
     ]) {
       expect(reduceBlock, `${cls} must remain disabled under reduce`).toContain(cls);
     }
-  });
-});
-
-test.describe('component gates keep non-motion feedback (issue #594)', () => {
-  test('AI presence pulse is gated and text status remains', () => {
-    const src = readFileSync(AI_CHIP, 'utf8');
-    expect(src).toMatch(/prefersReducedMotion/);
-    expect(src).toMatch(/turnActive && !prefersReducedMotion\(\)/);
-    expect(src).toContain("AI DM is acting…");
-    expect(src).toContain('AI DM is at the table');
-    expect(src).toContain('data-ai-dm-active');
-  });
-
-  test('auth splash and skeleton expose status text when pulse is frozen', () => {
-    const splash = readFileSync(AUTHED, 'utf8');
-    expect(splash).toMatch(/role="status"/);
-    expect(splash).toMatch(/Loading…/);
-    expect(splash).toMatch(/data-testid="auth-splash"/);
-
-    const ui = readFileSync(UI, 'utf8');
-    expect(ui).toMatch(/SKELETON_TEST_IDS/);
-    expect(ui).toMatch(/data-testid=\{testId\}/);
-    expect(ui).toMatch(/role="status"/);
-    expect(ui).toMatch(/Loading…/);
-    expect(ui).toMatch(/animate-pulse/);
-  });
-
-  test('smooth auto-scroll call sites use scrollBehavior()', () => {
-    expect(readFileSync(NOTES, 'utf8')).toMatch(/scrollBehavior\(\)/);
-    expect(readFileSync(SETTINGS, 'utf8')).toMatch(/scrollBehavior\(\)/);
-    expect(readFileSync(RUN_SESSION, 'utf8')).toMatch(/scrollBehavior\(\)/);
-    expect(readFileSync(SETTINGS, 'utf8')).not.toMatch(/prefers-reduced-motion: reduce'\)\.matches/);
   });
 });

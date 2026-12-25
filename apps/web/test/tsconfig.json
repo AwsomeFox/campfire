@@ -9,6 +9,7 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["node"]
   },
   "include": ["**/*.ts", "**/*.tsx", "../vitest.config.ts", "../src/vite-env.d.ts"]
