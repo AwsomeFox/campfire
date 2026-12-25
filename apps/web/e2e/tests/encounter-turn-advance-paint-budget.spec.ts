@@ -97,7 +97,7 @@ import { PNG_16_9, seed, stateFor, restoreSeedEncounter } from './seed';
  * synchronous blocking call, a runaway loop — the kind of defect that turns "a bit slower" into
  * "visibly hung"). Detecting a memo-boundary regression of any single component is entirely the
  * job of the component tests that count renders (`GridOverlay.memoBoundary.spec.tsx`,
- * `BattleMap.dragContainment.spec.tsx`, `RunSessionPage.liveFight.spec.tsx`) — this
+ * `BattleMap.dragContainment.spec.tsx`) — this
  * probe cannot do that job, at any budget, at this fixture size.
  */
 

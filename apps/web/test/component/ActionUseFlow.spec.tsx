@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ActionResolveResult, ActionSpec } from '@campfire/schema';
+import { ActionSpec, type ActionResolveResult } from '@campfire/schema';
 import '../../src/i18n';
 import { deferred, installBrowserStubs } from './support/browserStubs';
 
@@ -20,12 +20,7 @@ import { ActionUsePanel } from '../../src/features/encounters/ActionUseFlow';
 import { ApiError } from '../../src/lib/api';
 import { queryKeys } from '../../src/lib/query';
 
-const spec = {
-  mode: 'attack',
-  cost: { slot: 'action', count: 1 },
-  range: { range: '', shape: '', size: '' },
-  targets: { count: 0, allow: 'any' },
-} as unknown as ActionSpec;
+const spec = ActionSpec.parse({ mode: 'attack', targets: { count: 0, allow: 'any' } });
 const preview = {
   chainId: 'chain-1',
   policy: 'auto',
