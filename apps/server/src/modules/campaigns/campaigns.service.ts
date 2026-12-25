@@ -117,7 +117,7 @@ import { ATTACHMENT_STATE_COMMITTED } from '../attachments/attachment.constants'
 import { sanitizeAttachmentFilename } from '../attachments/filename';
 import { APP_VERSION } from '../../common/build-metadata';
 import { CURRENT_SCHEMA_REVISION } from '../backup/backup-manifest';
-import { freshAiSeatCounters, portableAiSeat, readPortableAiSeat } from '../ai-dm/ai-seat-portability';
+import { copiedAiSeatSwitch, freshAiSeatCounters, portableAiSeat, readPortableAiSeat } from '../ai-dm/ai-seat-portability';
 import { AiDmService } from '../ai-dm/ai-dm.service';
 import { readConditionInstances, sheetConditionWriteSetFromInstances, sheetConditionWriteSetFromNames } from '../../common/conditions';
 import {
@@ -1889,9 +1889,14 @@ export class CampaignsService {
       : [];
 
     // AI seat + scribe config (issue #1078): read up front with the other bulk reads.
-    const [[aiSeatRow], [aiScribeConfigRow]] = await Promise.all([
+    const [[aiSeatRow], [aiScribeConfigRow], [aiApprovalRow]] = await Promise.all([
       this.db.select().from(aiDmSeats).where(eq(aiDmSeats.campaignId, id)).limit(1),
       this.db.select().from(aiScribeConfigs).where(eq(aiScribeConfigs.campaignId, id)).limit(1),
+      this.db
+        .select({ on: aiDriverControlState.collaborative })
+        .from(aiDriverControlState)
+        .where(eq(aiDriverControlState.campaignId, id))
+        .limit(1),
     ]);
 
     // Issue #524/#435: portrait and map attachments referenced by characters,
@@ -2707,10 +2712,16 @@ export class CampaignsService {
           // than left to column defaults so "this clone starts its own accounting" is a stated
           // decision, not an accident of which fields the insert happened to omit.
           ...portableAiSeat(aiSeatRow),
+          ...copiedAiSeatSwitch(user),
           ...freshAiSeatCounters(),
           createdAt: ts,
           updatedAt: ts,
         }).run();
+      }
+      // Approval lives with the live session, not the seat. Without this the copy would run
+      // with approval off although the source asked a person first.
+      if (aiApprovalRow?.on) {
+        tx.insert(aiDriverControlState).values({ campaignId: cloneId, collaborative: true, updatedAt: ts }).run();
       }
       if (aiScribeConfigRow) {
         tx.insert(aiScribeConfigs).values({
@@ -4048,6 +4059,7 @@ export class CampaignsService {
             // but never silently, or the operator has no way to know their style was dropped.
             warn: (field, detail) => importLog.warn(`campaign ${cid}: ${detail} (${field})`),
           }),
+          ...copiedAiSeatSwitch(user),
           ...freshAiSeatCounters(),
           createdAt: ts,
           updatedAt: ts,

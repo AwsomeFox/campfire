@@ -182,11 +182,13 @@ describe('ai-provider-config (e2e)', () => {
   });
 
   it('test-connection through a mock provider succeeds and never echoes a credential', async () => {
-    // Point the server default at the mock provider (no network, no key needed).
+    // Point the server default at the mock provider (no network, no key needed). The key stored
+    // above belongs to another provider type, so leaving it out would be refused.
     await request(server)
       .put('/api/v1/settings/ai-provider')
       .set(dm)
-      .send({ providerType: 'mock', model: 'mock-model' });
+      .send({ providerType: 'mock', model: 'mock-model', apiKey: '' })
+      .expect(200);
     const res = await request(server)
       .post('/api/v1/settings/ai-provider/test')
       .set(dm)

@@ -4,6 +4,7 @@ import type { GuestDmGrantScope, Role } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
 import { campaignGuestDmGrants, campaignMembers } from '../../db/schema';
 import { minRole, type RequestUser } from '../../common/user.types';
+import { grantBelongsToPresentSeat } from './guest-dm-grants';
 
 /**
  * Resolves a user's effective role within a specific campaign.
@@ -109,6 +110,7 @@ export class RoleResolver {
     const grants = await this.db
       .select({ scopes: campaignGuestDmGrants.scopes })
       .from(campaignGuestDmGrants)
+      .innerJoin(campaignMembers, grantBelongsToPresentSeat)
       .where(
         and(
           eq(campaignGuestDmGrants.campaignId, campaignId),
@@ -166,13 +168,7 @@ export class RoleResolver {
     const grantRows = await this.db
       .select({ campaignId: campaignGuestDmGrants.campaignId, scopes: campaignGuestDmGrants.scopes })
       .from(campaignGuestDmGrants)
-      .innerJoin(
-        campaignMembers,
-        and(
-          eq(campaignMembers.campaignId, campaignGuestDmGrants.campaignId),
-          eq(campaignMembers.userId, campaignGuestDmGrants.granteeUserId),
-        ),
-      )
+      .innerJoin(campaignMembers, grantBelongsToPresentSeat)
       .where(
         and(
           eq(campaignGuestDmGrants.granteeUserId, numericId),

@@ -54,10 +54,11 @@ export class AiDmController {
     summary: 'Configure the AI Dungeon Master seat',
     description:
       'dm role required, and the server-wide experimental flag (ServerSettings.experimentalAiDm) must be on (else 403). ' +
-      'Sets enabled / model / instructions / tokenBudget; omitted fields are left unchanged.',
+      'Sets enabled / model / instructions / tokenBudget; omitted fields are left unchanged. ' +
+      '`mode` and `enabled` may only be sent by a person signed in to Campfire, not with a token (else 403).',
   })
   @ApiResponse({ status: 200, description: 'The updated seat.' })
-  @ApiResponse({ status: 403, description: 'Not a dm, or the experimental feature is disabled server-wide.' })
+  @ApiResponse({ status: 403, description: 'Not a dm, the experimental feature is disabled server-wide, or a token sent mode or enabled.' })
   async configure(@Param('id', ParseIntPipe) id: number, @Body() body: AiDmSeatUpdateDto, @CurrentUser() user: RequestUser) {
     await this.access.requireRole(user, id, 'dm');
     return this.aiDm.configure(id, body, user);

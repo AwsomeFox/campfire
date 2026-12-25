@@ -35,6 +35,7 @@ import type {
 import { DB, type DrizzleDb } from '../../db/db.module';
 import { aiDmSeats, aiDmUsageHistory, settings } from '../../db/schema';
 import { nowIso } from '../../common/time';
+import { assertSignedInPerson } from '../../common/proposed.util';
 import { auditActor, type RequestUser } from '../../common/user.types';
 import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
@@ -1049,6 +1050,8 @@ export class AiDmService implements OnApplicationBootstrap {
 
   /** Configure the seat (dm only). Gated on the server experimental flag. Upserts; omitted fields are left unchanged. */
   async configure(campaignId: number, input: AiDmSeatUpdateInput, user: RequestUser): Promise<AiDmSeat> {
+    // Who runs the game is a person's choice; `enabled` is the same switch by its older name.
+    if (input.mode !== undefined || input.enabled !== undefined) assertSignedInPerson(user);
     await this.assertExperimentalEnabled();
     const ts = nowIso();
     const existing = await this.findRow(campaignId);
