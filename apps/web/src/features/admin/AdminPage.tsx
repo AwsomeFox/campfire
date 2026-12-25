@@ -17,8 +17,8 @@ import { useTranslation } from 'react-i18next';
  *   /admin/storage — StorageCard, BackupCard
  *   /admin/reports — reports a campaign's own DMs can't handle
  *   /admin/audit   — AuditLogCard (full log)
- * See router.tsx for the route registrations and Layout.tsx for the sidebar
- * "Server admin" section that links between them.
+ * See router.tsx for the route registrations and `buildAdminNavGroups` for the four
+ * places (issue #2358) that the menu and the links on this page share.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -32,6 +32,7 @@ import { GameIcon } from '../../components/GameIcon';
 import { ActorRoleBadge } from './ActorRoleBadge';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
+import { buildAdminNavGroups } from '../../app/campaignNav';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -45,16 +46,17 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
 }
 
-const QUICK_LINKS: Array<{ to: string; icon: string; label: string; hint: string }> = [
-  { to: '/admin/users', icon: 'person', label: 'Users', hint: 'Accounts, password resets, sign-in settings' },
-  { to: '/admin/campaigns', icon: 'scroll-quill', label: 'Campaigns', hint: 'Metadata catalog & bulk lifecycle controls' },
-  { to: '/admin/rules', icon: 'spell-book', label: 'Rule packs', hint: 'Install and manage rule packs' },
-  { to: '/admin/ai', icon: 'robot-golem', label: 'AI console', hint: 'AI provider configuration & usage' },
-  { to: '/admin/auth', icon: 'padlock', label: 'Auth', hint: 'OIDC/SSO & API tokens' },
-  { to: '/admin/storage', icon: 'database', label: 'Storage', hint: 'Quotas, cleanup & backup export' },
-  { to: '/admin/reports', icon: 'scales', label: 'Reports', hint: 'Reports a campaign\'s own DMs can\'t handle' },
-  { to: '/admin/audit', icon: 'scroll-unfurled', label: 'Audit log', hint: 'Full server-wide admin history' },
-];
+/** Icon and hint for each page the overview links to; names and grouping come from the menu. */
+const PAGE_HINTS: Record<string, { icon: string; hintKey: string }> = {
+  'admin-campaigns': { icon: 'scroll-quill', hintKey: 'admin.overview.campaignsHint' },
+  'admin-reports': { icon: 'scales', hintKey: 'admin.overview.reportsHint' },
+  'admin-users': { icon: 'person', hintKey: 'admin.overview.usersHint' },
+  'admin-auth': { icon: 'padlock', hintKey: 'admin.overview.authHint' },
+  'admin-rules': { icon: 'spell-book', hintKey: 'admin.overview.rulesHint' },
+  'admin-ai': { icon: 'robot-golem', hintKey: 'admin.overview.aiHint' },
+  'admin-storage': { icon: 'database', hintKey: 'admin.overview.storageHint' },
+  'admin-audit': { icon: 'scroll-unfurled', hintKey: 'admin.overview.auditHint' },
+};
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -160,34 +162,37 @@ function RecentAuditCard() {
 }
 
 function QuickLinksCard() {
+  const { t } = useTranslation();
   return (
-    <Card className="space-y-3">
-      <h2 className="font-bold text-white text-sm border-b border-slate-700 pb-2">Admin sections</h2>
-      <div className="grid sm:grid-cols-2 gap-2">
-        {QUICK_LINKS.map((l) => (
-          <Link
-            key={l.to}
-            to={l.to}
-            className="cf-inset cf-card-hover p-3 flex items-start gap-2.5"
-          >
-            <span className="leading-none text-[var(--color-accent)]"><GameIcon slug={l.icon} size={UI_ICON_SIZE.md} /></span>
-            <span>
-              <span className="block text-sm font-semibold text-white">{l.label}</span>
-              <span className="block text-[11px] text-secondary">{l.hint}</span>
-            </span>
-          </Link>
-        ))}
-      </div>
+    <Card className="space-y-4">
+      <h2 className="font-bold text-white text-sm border-b border-slate-700 pb-2">{t('admin.overview.pagesHeading')}</h2>
+      {buildAdminNavGroups(t).map((place) => (
+        <section key={place.key} className="space-y-2" aria-labelledby={`${place.key}-pages`}>
+          <p id={`${place.key}-pages`} className="text-[10px] font-bold text-secondary uppercase tracking-widest">{place.label}</p>
+          <div className="grid sm:grid-cols-2 gap-2">
+            {place.items.filter((item) => item.to !== '/admin').map((item) => (
+              <Link key={item.key} to={item.to!} className="cf-inset cf-card-hover p-3 flex items-start gap-2.5">
+                <span className="leading-none text-[var(--color-accent)]"><GameIcon slug={PAGE_HINTS[item.key].icon} size={UI_ICON_SIZE.md} /></span>
+                <span>
+                  <span className="block text-sm font-semibold text-white">{item.label}</span>
+                  <span className="block text-[11px] text-secondary">{t(PAGE_HINTS[item.key].hintKey)}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
     </Card>
   );
 }
 
 function AdminOverview() {
+  const { t } = useTranslation();
   return (
     <div className="max-w-4xl cf-page space-y-5 pb-20 md:pb-10">
-      <PageHeader title="Server admin" />
+      <PageHeader title={t('nav.serverAdmin')} />
       <MetricsCard />
-      <div className="grid md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <StorageSummaryCard />
         <RecentAuditCard />
       </div>

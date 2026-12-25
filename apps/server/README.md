@@ -195,7 +195,7 @@ an operator hands an AI agent is no longer secretly root.
   optional character links, and records identifier/role-only repair history in
   `membership_integrity_repairs`.
 
-Server admins can inspect **Admin → Users → Campaign authority integrity** or
+Server admins can inspect **Admin → People and sign-in → Users → Campaign authority integrity** or
 `GET /admin/membership-integrity`. The report contains only campaign id/name,
 usable/disabled DM counts, and migration repair metadata — never campaign
 entities or DM-secret fields, and it grants no implicit campaign role. If a
@@ -1365,7 +1365,7 @@ available CPU cores, with each suite isolated to its own temporary SQLite direct
   promoted, which matches "promote subquests" read literally (one level, not
   a recursive re-parent of the whole subtree).
 - **Rule packs are server-wide, gated by `@ServerRoles('admin')`, not by any
-  campaign's `dm` role.** The design's "Server admin → Rule systems" screen
+  campaign's `dm` role.** The design's "Server admin → Rule packs" screen
   (not a per-campaign settings screen) and the task's explicit "SERVER ADMIN
   only" both point the same way — a campaign's `dm` cannot install/uninstall
   packs for the whole server, only a server admin can. Reads (`GET

@@ -5,7 +5,7 @@ items, and conditions — that a DM can look up and drop straight into play.
 
 ## Installing content
 
-Rule packs install under **Admin → Rule packs** (`/admin/rules`), which has a
+Rule packs install under **Admin → Rules and AI → Rule packs** (`/admin/rules`), which has a
 **per-source picker**: choose a system, tick the sections you want, and install.
 Installing is open to a **server admin _or_ the DM of any campaign** — packs are
 server-wide, so a DM setting up their table can add content without a server-admin
