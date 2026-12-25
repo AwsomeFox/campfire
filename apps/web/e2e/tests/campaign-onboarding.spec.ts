@@ -123,9 +123,10 @@ test.describe('campaign setup card (#507, #2301)', () => {
     await page.context().close();
   });
 
-  test('a character made in the form counts as added and the card asks to finish the sheet', async ({ browser }) => {
+  test('a blank character counts as added and the card asks to finish the sheet', async ({ browser }) => {
     const page = await openHome(browser);
     await page.getByTestId('campaign-onboarding-card').getByRole('link', { name: 'Add a character' }).click();
+    await page.getByRole('radio', { name: 'Blank sheet' }).check();
     await page.getByLabel('Character name').fill('Wren');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('link', { name: 'Wren' }).first()).toBeVisible();
