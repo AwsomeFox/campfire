@@ -36,8 +36,8 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
   const [editing, setEditing] = useState<Attachment | null>(null);
   const [draft, setDraft] = useState<MetadataDraft>(blankMetadata);
   const [savingMetadata, setSavingMetadata] = useState(false);
-  // Shown inside the editor, not on the card behind it, and not cleared by load().
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // Shown in the open dialog, not on the card behind it, and not cleared by load().
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [uploadMetadata, setUploadMetadata] = useState<MetadataDraft>(blankMetadata);
   // Concurrent load()/Retry callers share one promise so `await load()` never
   // resolves before the in-flight attachments fetch settles (#691).
@@ -79,12 +79,14 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
   async function commitVisibilityToggle(a: Attachment): Promise<boolean> {
     setBusyId(a.id);
     setError(null);
+    setDialogError(null);
     try {
       await api.post(`${API}/attachments/${a.id}/${a.hidden ? 'reveal' : 'hide'}`);
       await load();
       return true;
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't update the handout.");
+      // Only revealing asks first, so only then is a dialog open.
+      (a.hidden ? setDialogError : setError)(err instanceof ApiError ? err.message : "Couldn't update the handout.");
       return false;
     } finally {
       setBusyId(null);
@@ -94,6 +96,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
   function toggleReveal(a: Attachment) {
     if (a.hidden) {
       setPendingReveal(a);
+      setDialogError(null);
       return;
     }
     void commitVisibilityToggle(a);
@@ -101,12 +104,12 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
 
   async function saveMetadata() {
     if (!editing) return;
-    setSavingMetadata(true); setSaveError(null);
+    setSavingMetadata(true); setDialogError(null);
     try {
       await api.patch(`${API}/attachments/${editing.id}/metadata`, { ...draft, updatedAt: editing.updatedAt });
       setEditing(null); await load();
     } catch (err) {
-      setSaveError(err instanceof ApiError && err.status === 409 ? 'This handout changed elsewhere. Your text is still here; save again to replace the other version.' : err instanceof ApiError ? err.message : "Couldn't save handout metadata.");
+      setDialogError(err instanceof ApiError && err.status === 409 ? 'This handout changed elsewhere. Your text is still here; save again to replace the other version.' : err instanceof ApiError ? err.message : "Couldn't save handout metadata.");
       if (err instanceof ApiError && err.status === 409) {
         // Refresh the open editor's updatedAt (and row) so Retry can succeed;
         // keep the local draft so the DM can review their pending edits.
@@ -119,6 +122,8 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
 
   // Players/viewers don't manage portraits here — only shared visual handouts.
   const visible = (items ?? []).filter((a) => (isDm ? true : a.kind !== 'portrait'));
+
+  const dialogErrorNote = dialogError && <ErrorNote message={dialogError} onDismiss={() => setDialogError(null)} />;
 
   return (
     <Card density="compact" elev="sm" data-testid="dashboard-handouts" style={{ padding: 0, overflow: 'hidden' }}>
@@ -248,7 +253,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
                 </div>
                 {canDmWrite && (
                   <div className="flex items-center gap-1.5 flex-wrap" style={{ marginInlineStart: 'auto' }}>
-                    <Btn density="xs" ghost className="text-[11px]" onClick={() => { setEditing(a); setDraft(draftFor(a)); setSaveError(null); }}>Edit details</Btn>
+                    <Btn density="xs" ghost className="text-[11px]" onClick={() => { setEditing(a); setDraft(draftFor(a)); setDialogError(null); }}>Edit details</Btn>
                     <Btn
                       density="xs"
                       ghost
@@ -301,6 +306,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
               </p>
             </div>
           }
+          error={dialogErrorNote}
           confirmLabel="Reveal raw file"
           pendingLabel="Revealing…"
           busy={busyId === pendingReveal.id}
@@ -313,12 +319,8 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
       {editing && (
         <ConfirmDialog
           title="Edit handout details"
-          body={
-            <>
-              <MetadataFields value={draft} onChange={setDraft} />
-              {saveError && <ErrorNote message={saveError} onDismiss={() => setSaveError(null)} />}
-            </>
-          }
+          body={<MetadataFields value={draft} onChange={setDraft} />}
+          error={dialogErrorNote}
           confirmLabel="Save details"
           pendingLabel="Saving…"
           busy={savingMetadata}

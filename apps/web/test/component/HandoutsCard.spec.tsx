@@ -128,6 +128,25 @@ test('the DM can close the message, and a later edit starts without it', async (
   expect(screen.queryByText(/^This handout changed elsewhere\./)).toBeNull();
 });
 
+test('when a handout cannot be revealed, the open question says why; when it cannot be hidden, the card does', async () => {
+  const gone = () => refusal(404, { message: 'Attachment not found' });
+  await open('dm', [handout({ hidden: true }), handout({ id: 6, filename: 'map.png', hidden: false })], {
+    'POST /attachments/5/reveal': gone, 'POST /attachments/6/hide': gone,
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Reveal' }));
+  const question = within(screen.getByRole('dialog', { name: 'Reveal raw handout?' }));
+  fireEvent.click(question.getByRole('button', { name: 'Reveal raw file' }));
+  expect(await question.findByText('Attachment not found')).toBeTruthy();
+  fireEvent.click(question.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByText('Attachment not found')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reveal' }));
+  expect(screen.queryByText('Attachment not found')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+  expect(await screen.findByText('Attachment not found')).toBeTruthy();
+});
+
 test('the details typed before an upload are sent with the file', async () => {
   await open('dm', [letter]);
   const send = vi.spyOn(globalThis, 'fetch');
