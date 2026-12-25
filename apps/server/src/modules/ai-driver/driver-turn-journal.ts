@@ -31,6 +31,8 @@ export interface DriverTurnStep {
   /** Bounded, redacted result. */
   result: string | null;
   confirmationId?: string;
+  /** The proposal this step filed; its answer is read from there (#2310). */
+  proposalId?: number;
   /** Undo chain of an action commit, or the chain an `undo_action` step took back. */
   chainId?: string;
   /** Id of what an approved change created, taken from its result (#2310). */
@@ -118,9 +120,15 @@ export function unknownDriverTurnJournal(): DriverTurnJournal {
   return { ...newDriverTurnJournal(), complete: false, finished: true };
 }
 
-/** Every change that had to wait for a DM, oldest first. */
+/** Every change that had to wait for a DM, as an approval or as a proposal, oldest first. */
 function confirmedSteps(journal: DriverTurnJournal): DriverTurnStep[] {
-  return [...new Set([...journal.changes, ...journal.earlier, ...journal.steps])].filter((step) => step.confirmationId);
+  return [...new Set([...journal.changes, ...journal.earlier, ...journal.steps])].filter(
+    (step) => step.confirmationId || step.proposalId,
+  );
+}
+
+function isWaiting(step: DriverTurnStep): boolean {
+  return step.outcome === 'pending' || step.outcome === 'proposed';
 }
 
 /** The step of a change that waited for a DM, while it is still being kept track of. */
@@ -131,7 +139,7 @@ export function findConfirmedStep(journal: DriverTurnJournal, confirmationId: st
 /** What the AI must still be told, and what it may read, whatever becomes of the message (#2310). */
 function carriedOver(previous: DriverTurnJournal): Pick<DriverTurnJournal, 'changes' | 'createdEncounterIds'> {
   return {
-    changes: confirmedSteps(previous).filter((step) => step.outcome === 'pending' || step.outcome !== step.told),
+    changes: confirmedSteps(previous).filter((step) => isWaiting(step) || step.outcome !== step.told),
     createdEncounterIds: previous.createdEncounterIds,
   };
 }
@@ -159,6 +167,49 @@ const MAX_CREATED_ENCOUNTERS = 50;
 export function noteCreatedEncounter(journal: DriverTurnJournal, encounterId: number): void {
   if (journal.createdEncounterIds.includes(encounterId)) return;
   journal.createdEncounterIds = [...journal.createdEncounterIds, encounterId].slice(-MAX_CREATED_ENCOUNTERS);
+}
+
+/** How many unanswered proposals of earlier messages are followed; the newest are kept. */
+const MAX_FOLLOWED_PROPOSALS = 50;
+
+/** What the proposals table says about one proposal. */
+export interface DriverProposalRecord {
+  status: string;
+  action: string;
+  entityType: string;
+  entityId: number | null;
+  note: string;
+}
+
+/** Take over what became of the proposals the AI filed (#2310). */
+export function noteProposalAnswers(
+  journal: DriverTurnJournal,
+  lookup: (proposalId: number) => DriverProposalRecord | undefined,
+): void {
+  for (const step of confirmedSteps(journal)) {
+    if (step.outcome !== 'proposed' || !step.proposalId) continue;
+    const record = lookup(step.proposalId);
+    if (!record || record.status === 'pending') continue;
+    step.outcome = record.status === 'approved' ? 'applied' : record.status === 'rejected' ? 'rejected' : 'failed';
+    // Until now this was the proposal as it was filed.
+    step.result = record.note ? summarizeForJournal(`Note from the DM: ${record.note}`) : null;
+    if (step.outcome === 'applied' && record.action === 'create' && record.entityId !== null) {
+      step.created = { [record.entityType === 'rule_entry' ? 'entryId' : `${record.entityType}Id`]: record.entityId };
+    }
+  }
+  const dropped = new Set(journal.changes.filter((step) => step.outcome === 'proposed').slice(0, -MAX_FOLLOWED_PROPOSALS));
+  if (dropped.size > 0) journal.changes = journal.changes.filter((step) => !dropped.has(step));
+}
+
+/** The id of the proposal a call filed. Some tools answer with the proposal itself. */
+export function proposalIdFrom(resultText: string): number | undefined {
+  try {
+    const result = JSON.parse(resultText) as { id?: unknown; proposal?: { id?: unknown } } | null;
+    const id = result?.proposal ? result.proposal.id : result?.id;
+    return typeof id === 'number' ? id : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The turn ended normally: whatever was left open before it is settled. */
@@ -382,11 +433,15 @@ export function renderDriverRecoverySection(
 /** The most answered changes in one account; the others follow with the next message. */
 const MAX_ACCOUNT_ANSWERS = 20;
 
+/** The most unanswered proposals in one account; they can wait for days. */
+const MAX_ACCOUNT_PROPOSALS = 10;
+
 /** The longest piece of text in one line of the account. */
 const MAX_ACCOUNT_TEXT = 240;
 
 const ANSWER_TEXT: Record<DriverStepOutcome, string> = {
   ...OUTCOME_TEXT,
+  proposed: 'a proposal the DM has not answered yet',
   applied: 'approved by the DM, and done',
   undone: 'approved by the DM and done, then undone by someone. Leave it undone',
   reversed: 'approved by the DM and done, then taken back by you',
@@ -404,10 +459,11 @@ export function renderDriverChangeAccount(
   wrapUntrusted: (input: string) => string,
 ): { text: string; listed: Map<DriverTurnStep, DriverStepOutcome> } {
   const all = confirmedSteps(journal);
-  const waiting = all.filter((step) => step.outcome === 'pending');
+  const proposed = all.filter((step) => step.outcome === 'proposed');
+  const waiting = [...all.filter((step) => step.outcome === 'pending'), ...proposed.slice(-MAX_ACCOUNT_PROPOSALS)];
   // A repeat of a message is told again what that message was told at first.
   const answered = all.filter(
-    (step) => step.outcome !== 'pending' && (step.outcome !== step.told || journal.changes.includes(step)),
+    (step) => !isWaiting(step) && (step.outcome !== step.told || journal.changes.includes(step)),
   );
   const shown = answered.slice(0, MAX_ACCOUNT_ANSWERS);
   const listed = new Map([...shown, ...waiting].map((step) => [step, step.outcome]));
@@ -417,7 +473,9 @@ export function renderDriverChangeAccount(
   const line = (step: DriverTurnStep): string => {
     const about: Record<string, unknown> = { arguments: short(step.args) };
     if (step.created) about.created = step.created;
-    else if (step.result && step.outcome !== 'rejected') about[step.outcome === 'failed' ? 'reason' : 'result'] = short(step.result);
+    // Left out where it would only repeat the arguments.
+    const plain = step.proposalId ? step.outcome === 'proposed' : step.created || step.outcome === 'rejected';
+    if (step.result && !plain) about[step.outcome === 'failed' ? 'reason' : 'result'] = short(step.result);
     return `- ${step.tool}: ${ANSWER_TEXT[step.outcome]}.\n${wrapUntrusted(JSON.stringify(about))}`;
   };
 
@@ -427,7 +485,13 @@ export function renderDriverChangeAccount(
     out.push(`${answered.length - shown.length} more have been answered. You are told about them next time.`);
   }
   if (waiting.length > 0) out.push('Still waiting. These have NOT happened:', ...waiting.map(line));
+  if (proposed.length > MAX_ACCOUNT_PROPOSALS) {
+    out.push(`${proposed.length - MAX_ACCOUNT_PROPOSALS} older proposals are waiting too.`);
+  }
   out.push('Never send an approved or a waiting change again. Never tell something as real that did not happen.');
+  if (shown.some((step) => step.proposalId && step.outcome === 'applied')) {
+    out.push('The DM may have edited a proposal before approving it.');
+  }
   if (shown.some((step) => step.outcome === 'unknown')) {
     out.push('Where a result is unknown, read the current state to see whether it happened.');
   }
@@ -452,8 +516,13 @@ const CREATED_ID: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** The id of what a call created, or undefined when it created nothing with an id. */
-export function createdIdFrom(tool: string, resultText: string): Record<string, number> | undefined {
-  const name = CREATED_ID.get(tool);
+export function createdIdFrom(
+  tool: string,
+  resultText: string,
+  args: Record<string, unknown> = {},
+): Record<string, number> | undefined {
+  // Adding several creatures at once answers with the first of them only.
+  const name = tool === 'add_combatant' && Number(args.count) > 1 ? 'firstCombatantId' : CREATED_ID.get(tool);
   if (!name) return undefined;
   try {
     const result = JSON.parse(resultText) as { id?: unknown; attachmentId?: unknown; encounter?: { id?: unknown } } | null;
@@ -515,6 +584,7 @@ export function parseDriverTurnJournal(
       return steps.map((s) => ({
         ...s,
         confirmationId: typeof s.confirmationId === 'string' ? s.confirmationId : undefined,
+        proposalId: Number.isInteger(s.proposalId) ? s.proposalId : undefined,
         args: typeof s.args === 'string' ? s.args : '',
         result: typeof s.result === 'string' ? s.result : null,
         chainId: typeof s.chainId === 'string' ? s.chainId : undefined,
@@ -526,7 +596,11 @@ export function parseDriverTurnJournal(
     const steps = read(value.steps);
     const earlier = read(value.earlier);
     const sameChange = (change: DriverTurnStep): DriverTurnStep =>
-      [...earlier, ...steps].find((s) => s.confirmationId !== undefined && s.confirmationId === change.confirmationId) ?? change;
+      [...earlier, ...steps].find(
+        (s) =>
+          (s.confirmationId !== undefined && s.confirmationId === change.confirmationId) ||
+          (s.proposalId !== undefined && s.proposalId === change.proposalId),
+      ) ?? change;
     const changes = read(value.changes).map(sameChange);
     const createdEncounterIds = Array.isArray(value.createdEncounterIds)
       ? value.createdEncounterIds.filter((id) => Number.isInteger(id))

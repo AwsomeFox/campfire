@@ -111,6 +111,46 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(await t.account()).toBe('');
     });
 
+    it('include proposals: what waits, what was approved with its id, and what was rejected and why', async () => {
+      const t = await table();
+      const { campaignId } = t;
+      await t.ai([
+        ['upsert_npc', { campaignId, name: 'Old Sela' }],
+        ['create_quest', { campaignId, title: 'Find the bell' }],
+        ['add_session_recap', { campaignId, recap: 'They crossed the marsh.' }],
+      ]);
+      expect((await t.account()).match(/^- \w+: a proposal the DM has not answered yet\./gm)).toHaveLength(3);
+
+      const filed: Array<{ id: number; entityType: string }> = (await api('get', `campaigns/${campaignId}/proposals`)).body;
+      const idOf = (type: string) => filed.find((p) => p.entityType === type)!.id;
+      const { entityId } = await made(`proposals/${idOf('npc')}/approve`);
+      await made(`proposals/${idOf('quest')}/reject`, { note: 'The bell comes later.' });
+      await restart();
+
+      expect(await t.account(OUTAGE)).toContain('Old Sela');
+      const parts = (await t.account()).split('\n- ').slice(1);
+      expect(parts).toHaveLength(3);
+      expect(parts[0]).toMatch(/^upsert_npc: approved by the DM, and done\.[^]*Old Sela/);
+      expect(parts[0]).toContain(`"created":{"npcId":${entityId}}`);
+      expect(parts[1]).toMatch(/^create_quest: rejected by the DM\. It did not happen\.[^]*Find the bell[^]*The bell comes later\./);
+      expect(parts[2]).toMatch(/^add_session_recap: a proposal the DM has not answered yet\.[^]*crossed the marsh/);
+      // Each answer is told once.
+      const next = await t.account();
+      expect(next.match(/^- /gm)).toHaveLength(1);
+      expect(next).toContain('crossed the marsh');
+    });
+
+    it('say that an id is only the first one when several creatures were added', async () => {
+      const t = await table();
+      const { id: encounterId } = await made(`campaigns/${t.campaignId}/encounters`, { name: 'Raid' });
+      await t.ai([['add_combatant', { encounterId, kind: 'monster', name: 'Goblin', hpMax: 7, count: 3 }]]);
+      await t.answer((await t.waiting())[0].id, 'approve');
+      const { combatants } = (await api('get', `encounters/${encounterId}`)).body as { combatants: Array<{ id: number; name: string }> };
+      expect(combatants.filter((c) => c.name.startsWith('Goblin'))).toHaveLength(3);
+      const first = combatants.find((c) => c.name === 'Goblin 1')!;
+      expect(await t.account()).toContain(`"created":{"firstCombatantId":${first.id}}`);
+    });
+
     it('are told again when the turn failed, also after a restart, and to a retry of the message', async () => {
       const t = await table();
       await t.ai([t.hit(-1)]);
@@ -223,6 +263,25 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(h.mock.received[0].system).toContain('"name":"Prepared","status":"running"');
       // Reading it gives no right to rewrite the DM's fight.
       expect((await t.ai([['update_encounter', { encounterId, name: 'Mine' }]])).body.toolCalls).toEqual([expect.objectContaining({ isError: true })]);
+    });
+
+    it('that runs stays in the list when the AI has prepared many newer ones', async () => {
+      const t = await table({ coDm: false });
+      const { id: encounterId } = await made(`campaigns/${t.campaignId}/encounters`, { name: 'The real fight', hidden: true });
+      const foe = await made(`encounters/${encounterId}/combatants`, { kind: 'monster', name: SECRET, hpMax: 40 });
+      const { combatants } = (await api('get', `encounters/${encounterId}`)).body as { combatants: Array<{ id: number }> };
+      expect(combatants.map((c) => c.id)).toContain(foe.id);
+      for (const c of combatants) await api('patch', `encounters/${encounterId}/combatants/${c.id}`, { initiative: 10 });
+      await made(`encounters/${encounterId}/start`);
+      const prepare = (from: number): Call[] =>
+        Array.from({ length: 5 }, (_, n) => ['create_encounter', { campaignId: t.campaignId, name: `Later ${from + n}` }]);
+      await t.ai(prepare(0));
+      await t.ai(prepare(5));
+      await t.ai([]);
+      const { system } = h.mock.received[0];
+      expect(system).toContain('"name":"The real fight","status":"running"');
+      expect(system).toContain('"name":"Later 9"');
+      expect(system).not.toContain('"name":"Later 0"');
     });
 
     it('of another campaign stays closed', async () => {

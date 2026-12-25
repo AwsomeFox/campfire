@@ -5,6 +5,7 @@ import {
   newDriverTurnJournal,
   nextDriverTurnJournal,
   noteAccountTold,
+  noteProposalAnswers,
   parseDriverTurnJournal,
   renderDriverChangeAccount,
   renderDriverRecoverySection,
@@ -140,6 +141,22 @@ describe('the account of answered changes (#2310)', () => {
     expect(numbers(second.text)).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
     noteAccountTold(second.listed);
     expect(numbers(account(nextDriverTurnJournal({ ...journal, finished: true })).text)).toEqual([30]);
+  });
+
+  it('lists only the newest unanswered proposals, and still tells the answer to an older one', () => {
+    const steps = Array.from({ length: 60 }, (_, n) => ({
+      ...change(n, 'proposed', '{"proposal":{"status":"pending"}}'),
+      confirmationId: undefined,
+      proposalId: n + 1,
+    }));
+    const journal = nextDriverTurnJournal({ ...newDriverTurnJournal(), finished: true, steps });
+    const reply = { action: 'update', entityType: 'quest', entityId: 4, note: '' };
+    noteProposalAnswers(journal, (id) => ({ ...reply, status: id === 1 ? 'rejected' : 'pending' }));
+    expect(journal.changes).toHaveLength(51);
+    const { text } = account(parseDriverTurnJournal(JSON.stringify(journal)));
+    expect(numbers(text)).toEqual([0, ...Array.from({ length: 10 }, (_, n) => 50 + n)]);
+    expect(text).toContain('40 older proposals are waiting too');
+    expect(text).not.toContain('pending');
   });
 
   it('says nothing about steps that no DM had to answer', () => {

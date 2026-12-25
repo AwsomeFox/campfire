@@ -392,7 +392,8 @@ then says whether it was approved and made, rejected, or failed, or that its res
 never shows players the details.
 
 **The AI hears your answer with the next message**: what was approved, with the ids of what was made,
-what was rejected or failed, and what still waits. A restart in between does not lose it.
+what was rejected or failed, and what still waits. Proposals for your world are part of it, with the
+note you wrote. A restart in between does not lose it.
 
 **If you are not on the running encounter, you still get told.** A pending action raises a notification for
 the campaign's DMs, which is delivered immediately and cannot be muted or batched into a digest.

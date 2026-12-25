@@ -6,7 +6,7 @@ import { auditActor, roleAtLeast, type RequestUser } from '../../common/user.typ
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns } from '../../db/schema';
+import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns, proposals } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService, excerpt } from '../notifications/notifications.service';
 import { AiDmService, type AiDmTokenReservation } from '../ai-dm/ai-dm.service';
@@ -139,7 +139,9 @@ import {
   noteAccountTold,
   noteCreatedEncounter,
   notePreview,
+  noteProposalAnswers,
   parseDriverTurnJournal,
+  proposalIdFrom,
   renderDriverChangeAccount,
   renderDriverRecoverySection,
   repeatedStepResult,
@@ -4701,6 +4703,7 @@ export class AiDriverService {
 
     // #2310: goes right before the message, so that the AI answers it knowing which changes are real.
     this.refreshUndoneSteps(recovery.journal);
+    this.refreshProposedSteps(recovery.journal);
     const account = renderDriverChangeAccount(recovery.journal, wrapUntrustedPromptData);
 
     // Untrusted-input hardening (#317): fence + neutralize the player message so it reads as
@@ -6644,6 +6647,7 @@ export class AiDriverService {
         // A roll made under a one-time secret approval (#1314) must not outlive that approval.
         step.result = failure || approvedSecret ? null : summarizeForJournal(redactSecretsFromToolResult(raw.text));
         if (!failure) step.chainId ??= undoChainIdFrom(raw.text);
+        if (!failure && proposed) step.proposalId = proposalIdFrom(raw.text);
         this.persistControlState(session);
       }
       if (preview && !failure) notePreview(recovery, args, raw.text);
@@ -6877,6 +6881,11 @@ export class AiDriverService {
   /** Recognise actions someone has undone since they were applied (#2232). */
   private refreshUndoneSteps(journal: DriverTurnJournal): void {
     markUndoneSteps(journal, (chainId) => this.actionResolver?.isChainUndone(chainId) ?? false);
+  }
+
+  /** Read how the DM answered the proposals the AI filed (#2310). */
+  private refreshProposedSteps(journal: DriverTurnJournal): void {
+    noteProposalAnswers(journal, (id) => this.db?.select().from(proposals).where(eq(proposals.id, id)).get());
   }
 
   /** The step a queued approval belongs to, while its message is still being kept track of (#2232). */
@@ -7619,7 +7628,7 @@ export class AiDriverService {
         : outcome === 'failed'
           ? excerpt(toolErrorMessage(failure.text), 240)
           : null;
-      if (!failure) step.created = createdIdFrom(runTool, res.text);
+      if (!failure) step.created = createdIdFrom(runTool, res.text, executionArgs);
       // An undo has no chain id in its result; the step already holds the one it took back.
       if (!failure) step.chainId ??= undoChainIdFrom(res.text);
     }
@@ -8462,13 +8471,14 @@ export class AiDriverService {
     return parts.join('\n\n');
   }
 
-  /** The newest hidden encounters the AI may read, so it still knows their ids after a restart (#2310). */
+  /** The hidden encounters the AI may read, running ones and then the newest, so it still knows their ids after a restart (#2310). */
   private async hiddenFightsForPrompt(campaignId: number): Promise<string | null> {
     try {
       const created = this.turnJournals.get(campaignId)?.createdEncounterIds ?? [];
       const fights = (await this.encounters.listForCampaign(campaignId, undefined, 'dm'))
         .filter((e) => e.hidden && (e.status === 'running' || (e.status === 'preparing' && created.includes(e.id))))
-        .sort((a, b) => a.id - b.id)
+        // A running fight is never the one that is left out.
+        .sort((a, b) => Number(a.status === 'running') - Number(b.status === 'running') || a.id - b.id)
         .slice(-MAX_HIDDEN_FIGHTS_IN_PROMPT)
         .map(({ id, name, status }) => ({ id, name, status }));
       return fights.length > 0 ? JSON.stringify(fights) : null;
