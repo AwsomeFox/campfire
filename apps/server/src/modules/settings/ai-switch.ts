@@ -10,7 +10,7 @@ import type { SettingsService } from './settings.service';
  * read from the database each time — never cache the answer across an await.
  */
 export const AI_OFF_MESSAGE =
-  'AI is turned off on this server (it is experimental and off by default). A server admin can turn it on under Admin → AI, or via PATCH /settings {experimentalAiDm:true}.';
+  'AI is turned off on this server (it is experimental and off by default). A server admin can turn it on under Admin → AI console, or via PATCH /settings {experimentalAiDm:true}.';
 
 /** Narrowed on purpose: the check needs nothing else, and tests can supply a plain double. */
 export type AiSwitchSettings = Pick<SettingsService, 'getAll'>;

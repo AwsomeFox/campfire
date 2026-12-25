@@ -2053,12 +2053,12 @@ function RuleSystemCard({
             <>
               {' '}Install one from{' '}
               <Link to={adminRulesHref(`/c/${campaignId}/settings#rule-system`)} style={{ color: 'var(--color-text)', textDecoration: 'underline' }}>
-                Server admin → Rule systems
+                Server admin → Rule packs
               </Link>
               .
             </>
           ) : (
-            ' Ask a server admin to install one from Server admin → Rule systems.'
+            ' Ask a server admin to install one from Server admin → Rule packs.'
           )}
         </p>
       )}

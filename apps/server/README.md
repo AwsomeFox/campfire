@@ -1365,7 +1365,7 @@ available CPU cores, with each suite isolated to its own temporary SQLite direct
   promoted, which matches "promote subquests" read literally (one level, not
   a recursive re-parent of the whole subtree).
 - **Rule packs are server-wide, gated by `@ServerRoles('admin')`, not by any
-  campaign's `dm` role.** The design's "Server admin → Rule systems" screen
+  campaign's `dm` role.** The design's "Server admin → Rule packs" screen
   (not a per-campaign settings screen) and the task's explicit "SERVER ADMIN
   only" both point the same way — a campaign's `dm` cannot install/uninstall
   packs for the whole server, only a server admin can. Reads (`GET
