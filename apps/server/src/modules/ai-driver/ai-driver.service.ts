@@ -8763,7 +8763,6 @@ function scrubDmSecret(value: unknown): unknown {
 /** The most hidden encounters listed in one prompt. */
 const MAX_HIDDEN_FIGHTS_IN_PROMPT = 10;
 
-/** Follows what the AI reads of an encounter that is still hidden from the players (#2310). */
 /**
  * What a tool does for the AI seat, where that differs from what it does for a person's AI app
  * (#1022, #2311). `everyChangeWaits`: a DM approves each change, so the AI shows no fight itself.
@@ -8800,6 +8799,7 @@ function driverToolDescription(name: string, description: string, everyChangeWai
   }
 }
 
+/** Follows what the AI reads of an encounter that is still hidden from the players (#2310). */
 const HIDDEN_FIGHT_REMINDER =
   '[SYSTEM: The players cannot see this encounter. What it holds is for you alone: tell them only ' +
   'what their characters notice in the scene.]';
