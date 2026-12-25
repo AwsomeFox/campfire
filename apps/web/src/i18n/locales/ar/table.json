@@ -209,7 +209,7 @@
     "systemApprovalOff": "عادت معظم تغييرات الذكاء الاصطناعي تحدث فورًا.",
     "systemInfo": "State: {{state}}",
     "change": {
-      "waiting": "بانتظار موافقة مدير اللعبة",
+      "waiting": "بانتظار موافقة سيد اللعبة",
       "applied": "تمت الموافقة والتنفيذ",
       "rejected": "رُفض",
       "failed": "فشل",
