@@ -34,14 +34,9 @@
  *     REJECTED write now flags the draft so the next `external` refresh can re-seed
  *     `baseStatblock` — a real conflict is savable again without a page reload.
  *
- * TODO(#2033): the source-scan tests below (`commitStatblock`'s wiring and the
- * effects around it) are the first candidates to convert to actually RENDERING
- * `CombatantRow` once #2025's component-render harness lands, rather than
- * pattern-matching its source text. Convert deliberately rather than losing the
- * coverage in a future refactor that just deletes the now-stale string match.
+ * How `CombatantRow` uses this state machine (when it sends, waits and retries) is covered by
+ * `test/component/CombatantRow.edits.spec.tsx`.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { defaultCombatantStatblock } from '@campfire/schema';
 import {
@@ -51,52 +46,8 @@ import {
   type StatblockDraftState,
 } from '../../src/features/encounters/combat/combatantStatblockDraft';
 
-const ROW = resolve(__dirname, '../../src/features/encounters/combat/CombatantRow.tsx');
-
 const base = defaultCombatantStatblock();
 const withNotes = (notes: string) => ({ ...base, notes });
-
-/**
- * Extract a balanced `{ ... }` block starting at the first `{` at or after `fromIndex`,
- * inclusive of both braces (issue #1992 review, Kilo finding 5). A fixed-indentation
- * `indexOf('\n  }', start)` slice — the previous approach — silently mis-extracts on any
- * reformatting or a differently-indented nested block, and a source-scan test that starts
- * checking the wrong text without failing loudly is worse than one with no coverage at all.
- * Counting raw `{`/`}` characters is sufficient for the small, English-comment-only
- * functions these tests inspect (no stray brace inside a string/comment in this file).
- */
-function extractBalancedBlock(src: string, fromIndex: number): string {
-  const openIdx = src.indexOf('{', fromIndex);
-  if (openIdx === -1) throw new Error(`no opening brace found at or after index ${fromIndex}`);
-  let depth = 0;
-  for (let i = openIdx; i < src.length; i++) {
-    if (src[i] === '{') depth++;
-    else if (src[i] === '}') {
-      depth -= 1;
-      if (depth === 0) return src.slice(fromIndex, i + 1);
-    }
-  }
-  throw new Error('unbalanced braces: reached end of file before depth returned to 0');
-}
-
-/** `extractBalancedBlock`, anchored at a function's exact signature text. */
-function extractFunctionSource(src: string, signature: string): string {
-  const start = src.indexOf(signature);
-  if (start === -1) throw new Error(`could not find ${JSON.stringify(signature)} in source`);
-  return extractBalancedBlock(src, start);
-}
-
-/**
- * The body of the FIRST `useEffect(() => { ... }` found after a unique anchor comment,
- * balanced by brace count (not a fixed-length slice) — Kilo finding 5 applies equally here.
- */
-function extractEffectAfter(src: string, anchorComment: string): string {
-  const anchor = src.indexOf(anchorComment);
-  if (anchor === -1) throw new Error(`could not find anchor comment ${JSON.stringify(anchorComment)}`);
-  const effectStart = src.indexOf('useEffect(() => {', anchor);
-  if (effectStart === -1) throw new Error('no useEffect(() => { found after the anchor comment');
-  return extractBalancedBlock(src, effectStart);
-}
 
 test.describe('combatantStatblockDraft — issue #1992', () => {
   test('nothing to commit when the draft has not been edited', () => {
@@ -333,8 +284,8 @@ test.describe('combatantStatblockDraft — issue #1992', () => {
     });
   });
 
-  // Round 8 (Devin, defense in depth) — with commits now fully serialized per row (see the
-  // component-wiring test below), two of THIS client's own writes can no longer overlap, so
+  // Round 8 (Devin, defense in depth) — with commits now fully serialized per row (see
+  // CombatantRow.edits.spec.tsx), two of THIS client's own writes can no longer overlap, so
   // this exact sequence is no longer reachable through `CombatantRow.commitStatblock`. The
   // reducer still guards it directly: an out-of-order confirmation (an EARLIER revision's
   // response arriving AFTER a LATER one already advanced the base) must not regress
@@ -360,120 +311,6 @@ test.describe('combatantStatblockDraft — issue #1992', () => {
     expect(state.baseRevision).toBe(2);
   });
 
-  // Coordinator review (#2027) — the reducer tests above prove the STATE MACHINE is correct
-  // in isolation; they do not prove `CombatantRow.commitStatblock` actually calls it that way.
-  // This asserts the component wiring itself: `accepted` is dispatched only from inside the
-  // awaited outcome, carrying the revision and statblock that were actually sent — not
-  // unconditionally right after firing the write (the exact shape of the round-1 defect).
-  test("CombatantRow's commitStatblock dispatches 'accepted' only from a confirmed, awaited outcome, carrying the sent revision and statblock", () => {
-    const src = readFileSync(ROW, 'utf8');
-    const commitStatblockFn = extractFunctionSource(src, "function commitStatblock(trigger: 'explicit' | 'automatic') {");
-
-    // The write result is captured and awaited via .then — not fired and forgotten.
-    expect(commitStatblockFn).toMatch(/const result = onPatchCombatant\?\.\(/);
-    expect(commitStatblockFn).toMatch(/result\.then\(/);
-    // `accepted` is dispatched INSIDE that .then callback, conditioned on the outcome, and
-    // carries patch.revision and patch.statblock (exactly what THIS call sent) — never as a
-    // bare statement right after the onPatchCombatant call (the round-1 defective shape),
-    // and never a hardcoded revision or a value re-read from current state.
-    const thenIndex = commitStatblockFn.indexOf('.then(');
-    const acceptedIndex = commitStatblockFn.indexOf("type: 'accepted'");
-    expect(acceptedIndex).toBeGreaterThan(thenIndex);
-    expect(commitStatblockFn).toMatch(
-      /if \(outcome\.ok\) dispatchStatblockDraft\(\{ type: 'accepted', revision: patch\.revision, statblock: patch\.statblock \}\);/,
-    );
-    // Guards against the round-1 defective shape directly: dispatching accepted as the very
-    // next statement after firing the write (no await, no outcome check) must NOT be present.
-    expect(commitStatblockFn).not.toMatch(/onPatchCombatant\?\.\([^;]*\);\s*dispatchStatblockDraft\(\{ type: 'accepted'/);
-  });
-
-  // Round 8 (Devin) — a blur immediately followed by refocus-edit-blur inside one
-  // round-trip (or a blur immediately followed by an unmount) must both defer to ANY
-  // outstanding write, not merely one for the SAME revision — the round-2 shape this
-  // replaces let a genuinely NEWER revision send immediately, carrying the same stale
-  // `expectedStatblock` as the write still in flight, which is exactly the self-conflict
-  // bug this round closes. The in-flight slot is released once the outstanding write
-  // settles (success OR failure), never permanently.
-  test('commitStatblock defers ANY commit while another is already in flight for this row, regardless of revision', () => {
-    const src = readFileSync(ROW, 'utf8');
-    const commitStatblockFn = extractFunctionSource(src, "function commitStatblock(trigger: 'explicit' | 'automatic') {");
-
-    expect(commitStatblockFn).toMatch(/if \(inFlightRef\.current\) return;/);
-    expect(commitStatblockFn).toMatch(/inFlightRef\.current = true;/);
-    // The skip check must run BEFORE this call claims the in-flight slot — reversing the
-    // order would make every call skip itself.
-    const skipIndex = commitStatblockFn.indexOf('if (inFlightRef.current) return;');
-    const claimIndex = commitStatblockFn.indexOf('inFlightRef.current = true;');
-    expect(skipIndex).toBeGreaterThan(-1);
-    expect(claimIndex).toBeGreaterThan(skipIndex);
-    // The in-flight flag is released once the outstanding write settles (success or
-    // failure) — otherwise a rejected or accepted write would permanently block any
-    // FUTURE resend for this row.
-    expect(commitStatblockFn).toMatch(/inFlightRef\.current = false;/);
-    // The round-2 per-revision dedupe (which explicitly let a NEWER revision through) must
-    // be gone — this exact string would only reappear via a revert of round 8's fix.
-    expect(commitStatblockFn).not.toMatch(/inFlightRevisionRef/);
-
-    const ref = readFileSync(ROW, 'utf8');
-    expect(ref).toMatch(/const inFlightRef = useRef\(false\);/);
-  });
-
-  // Round 9 (Devin, finding 2) — `onPatchCombatant`'s type permits an absent callback or a
-  // `void` return, in which case there is no promise to release the in-flight slot. The
-  // flag must only ever be claimed AFTER confirming a real, thenable result exists —
-  // claiming it first (as round 8 did) and relying on `result?.then` to release it left the
-  // flag stuck `true` forever whenever the callback doesn't return a promise.
-  test('commitStatblock only claims the in-flight slot when onPatchCombatant actually returns a promise', () => {
-    const src = readFileSync(ROW, 'utf8');
-    const commitStatblockFn = extractFunctionSource(src, "function commitStatblock(trigger: 'explicit' | 'automatic') {");
-
-    // The result is captured, checked for existence, and ONLY THEN claims the slot — never
-    // the other way around.
-    const resultIndex = commitStatblockFn.indexOf('const result = onPatchCombatant?.(');
-    const guardIndex = commitStatblockFn.indexOf('if (!result) return;');
-    const claimIndex = commitStatblockFn.indexOf('inFlightRef.current = true;');
-    expect(resultIndex).toBeGreaterThan(-1);
-    expect(guardIndex).toBeGreaterThan(resultIndex);
-    expect(claimIndex).toBeGreaterThan(guardIndex);
-    // `.then` is called unconditionally on `result` (no `?.`) — only reachable once the
-    // guard above has already ruled out `undefined`/`void`, so this is not a silent no-op.
-    expect(commitStatblockFn).toMatch(/result\.then\(/);
-    expect(commitStatblockFn).not.toMatch(/result\?\.then\(/);
-  });
-
-  // Round 9 (Devin, finding 1) — the recovery path round 8 added (`external` re-seeding
-  // `baseStatblock` after a rejection) was only ever meant to unblock an EXPLICIT save, not
-  // to let an AUTOMATIC flush silently resend the user's stale, already-rejected draft the
-  // instant the base catches up to a genuine other writer's content. `commitStatblock` must
-  // refuse an automatic trigger while `awaitingReedit` is set, and this must be enforced in
-  // commitStatblock itself (the one place all three flush paths — blur, unmount, sync-gate
-  // lift — go through), not duplicated per call site.
-  test('commitStatblock refuses an AUTOMATIC trigger while awaitingReedit is set, but always allows an explicit one', () => {
-    const src = readFileSync(ROW, 'utf8');
-    const commitStatblockFn = extractFunctionSource(src, "function commitStatblock(trigger: 'explicit' | 'automatic') {");
-
-    expect(commitStatblockFn).toMatch(
-      /if \(statblockDraftState\.awaitingReedit && trigger !== 'explicit'\) return;/,
-    );
-    // This gate must run BEFORE the write is ever sent.
-    const gateIndex = commitStatblockFn.indexOf("if (statblockDraftState.awaitingReedit && trigger !== 'explicit') return;");
-    const sendIndex = commitStatblockFn.indexOf('onPatchCombatant?.(');
-    expect(gateIndex).toBeGreaterThan(-1);
-    expect(sendIndex).toBeGreaterThan(gateIndex);
-
-    // The signature takes an explicit trigger — there is no default that could let a call
-    // site silently fall back to "allowed".
-    expect(src).toMatch(/function commitStatblock\(trigger: 'explicit' \| 'automatic'\) \{/);
-
-    // The three automatic flush call sites all pass 'automatic'; the blur handler (the one
-    // genuine user action) passes 'explicit'. If any automatic path stopped passing
-    // 'automatic' explicitly, this would catch it (a bare `commitStatblockRef.current();`
-    // with no argument would be a TypeScript error, but confirm the actual source too).
-    const automaticCallCount = (src.match(/commitStatblockRef\.current\('automatic'\)/g) ?? []).length;
-    expect(automaticCallCount).toBe(3); // baseRevision auto-flush, unmount flush, sync-gate-lift flush
-    expect(src).toMatch(/commitStatblock\('explicit'\)/);
-  });
-
   // Round 9 (Devin, finding 1) — the real sequence the finding describes, at the reducer
   // level: a save is rejected, the settle-triggered refetch delivers the OTHER writer's
   // content and rebases the base (round 8's recovery path) — `awaitingReedit` must turn
@@ -483,7 +320,7 @@ test.describe('combatantStatblockDraft — issue #1992', () => {
   // genuine edit happens. This is deliberately a reducer-only test, not a re-implementation
   // of `commitStatblock`'s send/no-send decision — that decision (an AUTOMATIC trigger
   // must refuse to send while this flag is true; an EXPLICIT one always may) is pinned
-  // separately, against the REAL source, by the preceding source-scan test; a hand-rolled
+  // separately, on the rendered row, by CombatantRow.edits.spec.tsx; a hand-rolled
   // copy of that same conditional here would just be restating it, not verifying it.
   test('awaitingReedit turns on exactly at the round-8 rebase and clears on a genuine edit, across the real sequence', () => {
     let state = initialStatblockDraftState(base);
@@ -504,8 +341,8 @@ test.describe('combatantStatblockDraft — issue #1992', () => {
     expect(state.draft).toEqual(withNotes('my edit, about to be rejected'));
     expect(state.awaitingReedit).toBe(true);
     // The content is fully ready to send (a real `statblockPatchForCommit` call proves
-    // this, since `commitStatblock` calls this same function) — it is ONLY the source-scan-
-    // verified trigger gate in `commitStatblock` that must refuse an automatic send here.
+    // this, since `commitStatblock` calls this same function) — it is ONLY the
+    // trigger gate in `commitStatblock` that must refuse an automatic send here.
     expect(statblockPatchForCommit(state)).toEqual({
       statblock: withNotes('my edit, about to be rejected'),
       expectedStatblock: withNotes('a genuine other writer already changed this'),
@@ -521,29 +358,6 @@ test.describe('combatantStatblockDraft — issue #1992', () => {
     // hatch the module doc describes, alongside an explicit trigger.
     state = statblockDraftReducer(state, { type: 'edit', statblock: withNotes('a further edit after the rebase') });
     expect(state.awaitingReedit).toBe(false);
-  });
-
-  // Round 8 (Devin) — the other half of serialization: once the outstanding write is
-  // CONFIRMED ACCEPTED, a newer edit queued behind it (still `dirty`) must be flushed
-  // automatically, rebased on the base that acceptance just confirmed — this is what
-  // makes "two rapid commits within one round-trip both succeed" true end to end, not
-  // merely "the second one doesn't corrupt anything." The flush must be keyed off
-  // `baseRevision` (only `accepted` advances it) and gated on nothing still being in
-  // flight — never keyed off a rejection, which must NOT auto-resend (see the dedicated
-  // rejection-recovery test above for why).
-  test('commitStatblock auto-flushes a queued newer edit once (and only once) the outstanding write is accepted', () => {
-    const src = readFileSync(ROW, 'utf8');
-    const flushEffect = extractEffectAfter(src, 'Issue #1992 review (Devin, round 8): once an outstanding write is CONFIRMED ACCEPTED');
-
-    expect(flushEffect).toMatch(/if \(statblockDraftState\.dirty && !inFlightRef\.current\) \{/);
-    // Round 9: this flush is explicitly marked AUTOMATIC (see the awaitingReedit tests
-    // above for why the distinction matters) — not a bare, ambiguous call.
-    expect(flushEffect).toMatch(/commitStatblockRef\.current\('automatic'\);/);
-    // The effect's dependency array is exactly `[statblockDraftState.baseRevision]` — not
-    // `dirty` and not the whole draft state — so it does not re-fire on every keystroke or
-    // on a rejection, only on the specific event that means "a write of ours just landed".
-    const src2 = readFileSync(ROW, 'utf8');
-    expect(src2).toMatch(/\}, \[statblockDraftState\.baseRevision\]\);/);
   });
 
   // Round 8 (Devin) — end-to-end model of "two rapid commits within one round-trip both
@@ -576,7 +390,7 @@ test.describe('combatantStatblockDraft — issue #1992', () => {
     expect(state.dirty).toBe(true);
     expect(state.baseStatblock).toEqual(withNotes('commit A'));
 
-    // The auto-flush effect (keyed on `baseRevision`, asserted by source scan above) now
+    // The auto-flush effect (keyed on `baseRevision`, covered by CombatantRow.edits.spec.tsx) now
     // sends B — this is the actual PATCH `commitStatblock` would construct at this point.
     const patchB = statblockPatchForCommit(state)!;
     expect(patchB).toEqual({ statblock: withNotes('commit B'), expectedStatblock: withNotes('commit A'), revision: 2 });
@@ -590,53 +404,5 @@ test.describe('combatantStatblockDraft — issue #1992', () => {
     state = statblockDraftReducer(state, { type: 'accepted', revision: patchB.revision, statblock: patchB.statblock });
     expect(state.dirty).toBe(false);
     expect(state.baseStatblock).toEqual(withNotes('commit B'));
-  });
-
-  // Review round 2 (Copilot) — every other write control in this file is disabled while
-  // `syncBlocked`; the statblock save-on-blur was not. It must skip sending (not drop the
-  // draft) while blocked, and flush automatically once the gate lifts rather than stranding
-  // the edit until the user happens to touch the field again.
-  test('commitStatblock is gated by syncBlocked and flushes automatically once the gate lifts', () => {
-    const src = readFileSync(ROW, 'utf8');
-    const commitStatblockFn = extractFunctionSource(src, "function commitStatblock(trigger: 'explicit' | 'automatic') {");
-
-    // Gated early, before anything is sent or claimed as in-flight — and the draft/`dirty`
-    // are untouched by returning here (no dispatch on this path).
-    expect(commitStatblockFn).toMatch(/if \(syncBlocked\) return;/);
-    const syncBlockedIndex = commitStatblockFn.indexOf('if (syncBlocked) return;');
-    const sendIndex = commitStatblockFn.indexOf('onPatchCombatant?.(');
-    expect(syncBlockedIndex).toBeGreaterThan(-1);
-    expect(sendIndex).toBeGreaterThan(syncBlockedIndex);
-
-    // A dedicated effect flushes a pending draft on the blocked -> clear transition only
-    // (not on mount, not while it stays blocked or stays clear).
-    const unblockEffect = extractEffectAfter(src, 'Issue #1992 review (Copilot): once the sync gate LIFTS');
-    expect(unblockEffect).toMatch(/if \(wasSyncBlockedRef\.current && !syncBlocked\) \{/);
-    // Round 9: AUTOMATIC, not a bare call — see the awaitingReedit tests above.
-    expect(unblockEffect).toMatch(/commitStatblockRef\.current\('automatic'\);/);
-    expect(src).toMatch(/const wasSyncBlockedRef = useRef\(syncBlocked\);/);
-  });
-
-  // Coordinator review (#2027) — an edit queued just before switching away (e.g. encounter
-  // navigation, which swaps every CombatantRow's `key` and unmounts the old encounter's
-  // rows) must not be silently LOST. Save-on-blur has no timer/queue to leak across that
-  // switch (see the module doc), but nothing fires `commitStatblock` at all unless
-  // something explicitly does — this asserts that wiring exists: an unmount effect flushes
-  // one last attempt via an always-latest ref (not a stale mount-time closure, which would
-  // otherwise send a stale draft/base pair against a stale onPatchCombatant callback).
-  test('CombatantRow flushes a pending statblock edit on unmount via an always-latest ref', () => {
-    const src = readFileSync(ROW, 'utf8');
-    expect(src).toMatch(/const commitStatblockRef = useRef\(commitStatblock\);/);
-    expect(src).toMatch(/commitStatblockRef\.current = commitStatblock;/);
-    // Isolate the specific unmount-flush effect by its anchor comment, brace-balanced rather
-    // than a fixed-length slice (Kilo finding 5).
-    const unmountEffect = extractEffectAfter(src, 'Issue #1992 review: flush one last save attempt on unmount');
-    // The cleanup calls the REF, not `commitStatblock` directly — a direct call in a
-    // `useEffect(() => { return () => commitStatblock(); }, [])` cleanup would close over the
-    // function instance from the render that registered the effect (empty deps means it never
-    // re-registers), which is stale by the time of an eventual unmount.
-    expect(unmountEffect).toMatch(/return \(\) => \{/);
-    // Round 9: AUTOMATIC, not a bare call — see the awaitingReedit tests above.
-    expect(unmountEffect).toMatch(/commitStatblockRef\.current\('automatic'\);/);
   });
 });

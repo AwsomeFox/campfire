@@ -1,87 +1,123 @@
 import { expect, test } from '@playwright/test';
 import type { TFunction } from 'i18next';
 import {
+  buildAccountNavItems,
   buildCampaignNavGroups,
   flattenNavGroups,
   isActiveNavPath,
-  MOBILE_TAB_BAR_KEYS,
   navGroupsForMoreSheet,
+  navGroupsForPhoneBar,
+  navPlaceForPath,
 } from '../../src/app/campaignNav';
 
 const t = ((key: string) => key) as TFunction;
 
-test.describe('campaign nav IA (#643)', () => {
-  test('groups routes into Play, Prepare, World, Records, Manage', () => {
-    const groups = buildCampaignNavGroups(t, 42, {
-      isDm: true, canCast: true,
-      inboxCount: 2,
-      pendingProposals: 1,
-      trashCount: 3,
+const build = (isDm: boolean, extra: Partial<Parameters<typeof buildCampaignNavGroups>[2]> = {}) =>
+  buildCampaignNavGroups(t, 42, {
+    isDm, canCast: isDm, inboxCount: 0, pendingProposals: 0, trashCount: 0, ...extra,
+  });
+const asTable = (groups: ReturnType<typeof build>) =>
+  Object.fromEntries(groups.map((g) => [g.key, g.items.map((i) => i.key)]));
+
+test.describe('campaign menu places (#2300)', () => {
+  test('a DM has seven places, a player or viewer the first five', () => {
+    const dm = build(true);
+    expect(dm.map((g) => g.key)).toEqual(['home', 'play', 'party', 'world', 'journal', 'review', 'settings']);
+    expect(asTable(dm)).toEqual({
+      home: ['dashboard', 'session-zero'],
+      play: ['encounters', 'screen', 'compendium'],
+      party: ['party', 'inventory'],
+      world: ['quests', 'world', 'npcs', 'factions', 'storylines'],
+      journal: ['sessions', 'timeline', 'notes'],
+      review: ['proposals', 'inbox', 'moderation'],
+      settings: ['settings', 'members', 'audit', 'trash', 'library'],
     });
-    expect(groups.map((g) => g.key)).toEqual(['play', 'prepare', 'world', 'records', 'manage']);
-    expect(groups.find((g) => g.key === 'play')?.items.map((i) => i.key)).toEqual([
-      'dashboard',
-      'party',
-      'inventory',
-      'encounters',
-      'screen',
-      'notes',
-    ]);
-    expect(groups.find((g) => g.key === 'manage')?.items.map((i) => i.key)).toEqual([
-      'settings',
-      'inbox',
-      'proposals',
-      'trash',
-      'members',
-      // Moderation (issue #597 — block, mute, direct silence) sits with the other
-      // per-campaign administration entries, above the audit log.
-      'moderation',
-      'audit',
-    ]);
+    expect(buildAccountNavItems(t, 42, { isDm: true })).toEqual([]);
+
+    const member = build(false);
+    expect(member.map((g) => g.key)).toEqual(['home', 'play', 'party', 'world', 'journal']);
+    expect(asTable(member)).toEqual({
+      home: ['dashboard', 'session-zero'],
+      play: ['encounters', 'compendium'],
+      party: ['party', 'inventory'],
+      world: ['quests', 'world', 'npcs', 'factions'],
+      journal: ['sessions', 'timeline', 'notes', 'proposals'],
+    });
+  });
+
+  test('every address the old menu offered is still offered exactly once', () => {
+    const everyone = ['', '/party', '/inventory', '/encounters', '/table', '/notes', '/quests', '/session-zero',
+      '/compendium', '/locations', '/npcs', '/factions', '/sessions', '/timeline', '/proposals', '/moderation', '/members'];
+    const dmOnly = ['/screen?from=/c/42/encounters', '/storylines', '/library', '/settings', '/inbox', '/trash', '/audit'];
+    const offered = (isDm: boolean) =>
+      [...flattenNavGroups(build(isDm, { aiRunsGame: true })), ...buildAccountNavItems(t, 42, { isDm })]
+        .map((i) => i.to).sort();
+    const at = (paths: string[]) => paths.map((p) => `/c/42${p}`).sort();
+    expect(offered(true)).toEqual(at([...everyone, ...dmOnly]));
+    // The Library is the one link a player loses; its address still works.
+    expect(offered(false)).toEqual(at(everyone));
   });
 
   test('links the AI table for every role, and only while the AI runs the game', () => {
     for (const isDm of [true, false]) {
-      const opts = { isDm, canCast: isDm, inboxCount: 0, pendingProposals: 0, trashCount: 0 };
-      const keys = (aiRunsGame: boolean) =>
-        flattenNavGroups(navGroupsForMoreSheet(buildCampaignNavGroups(t, 42, { ...opts, aiRunsGame }))).map((i) => i.key);
-      expect(keys(true)).toContain('ai-table');
-      expect(keys(false)).not.toContain('ai-table');
+      const play = (aiRunsGame: boolean) => asTable(build(isDm, { aiRunsGame })).play;
+      expect(play(true)).toContain('ai-table');
+      expect(play(false)).not.toContain('ai-table');
     }
   });
 
-  test('player Manage group exposes my proposals and your data', () => {
-    const groups = buildCampaignNavGroups(t, 7, {
-      isDm: false, canCast: false,
-      inboxCount: 0,
-      pendingProposals: 0,
-      trashCount: 0,
-    });
-    const manage = groups.find((g) => g.key === 'manage');
-    expect(manage?.items).toEqual([
-      { key: 'proposals', label: 'nav.myProposals', to: '/c/7/proposals', termId: 'proposals' },
+  test('a non-DM finds my proposals in Journal, and my reports and your data with the account', () => {
+    const journal = build(false).find((g) => g.key === 'journal');
+    expect(journal?.items).toContainEqual(
+      { key: 'proposals', label: 'nav.myProposals', to: '/c/42/proposals', termId: 'proposals' },
+    );
+    expect(buildAccountNavItems(t, 42, { isDm: false })).toEqual([
       // A player reaches the same route as "My reports" (issue #597) — their own
       // block/mute list, not the DM's moderation queue.
-      { key: 'moderation', label: 'nav.myReports', to: '/c/7/moderation' },
-      { key: 'membership', label: 'nav.yourData', to: '/c/7/members' },
+      { key: 'moderation', label: 'nav.myReports', to: '/c/42/moderation' },
+      { key: 'membership', label: 'nav.yourData', to: '/c/42/members' },
     ]);
-    expect(groups.find((g) => g.key === 'prepare')?.items.some((i) => i.key === 'storylines')).toBe(false);
   });
 
-  test('More sheet omits tab-bar duplicates', () => {
-    const groups = buildCampaignNavGroups(t, 1, {
-      isDm: true, canCast: true,
-      inboxCount: 0,
-      pendingProposals: 0,
-      trashCount: 0,
-    });
-    const more = navGroupsForMoreSheet(groups);
-    const keys = flattenNavGroups(more).map((i) => i.key);
-    for (const tabKey of MOBILE_TAB_BAR_KEYS) {
-      expect(keys).not.toContain(tabKey);
+  test('Review counts proposals and inbox items; only the Trash link counts trash', () => {
+    const groups = build(true, { inboxCount: 2, pendingProposals: 1, trashCount: 5 });
+    expect(groups.filter((g) => g.badge).map((g) => [g.key, g.badge])).toEqual([['review', 3]]);
+    expect(flattenNavGroups(groups).filter((i) => i.badge).map((i) => [i.key, i.badge])).toEqual([
+      ['proposals', 1], ['inbox', 2], ['trash', 5],
+    ]);
+  });
+
+  test('every place is in the phone bar or in the More sheet, never in both', () => {
+    for (const isDm of [true, false]) {
+      const groups = build(isDm);
+      const bar = navGroupsForPhoneBar(groups);
+      const more = navGroupsForMoreSheet(groups, { liveFight: false });
+      expect(bar.map((g) => g.key)).toEqual(['home', 'play', 'party', 'world', 'journal']);
+      expect(more.map((g) => g.key)).toEqual(isDm ? ['review', 'settings'] : []);
+      expect([...bar, ...more]).toEqual(groups);
+      // Live takes the slot of Play during a fight.
+      expect(navGroupsForMoreSheet(groups, { liveFight: true }).map((g) => g.key))
+        .toEqual(isDm ? ['play', 'review', 'settings'] : ['play']);
     }
-    expect(keys).toContain('members');
-    expect(keys).toContain('inventory');
+  });
+
+  test('knows the place of every page', () => {
+    const place = (isDm: boolean, path: string) => navPlaceForPath(build(isDm), path, 42)?.key;
+    for (const isDm of [true, false]) {
+      for (const group of build(isDm)) {
+        for (const item of group.items.filter((i) => i.key !== 'screen')) {
+          expect(place(isDm, item.to!), item.to).toBe(group.key);
+          if (item.key !== 'dashboard') expect(place(isDm, `${item.to}/3`), `${item.to}/3`).toBe(group.key);
+        }
+      }
+      expect(place(isDm, '/c/42/characters/3')).toBe('party');
+      // The AI table keeps its place when the AI does not run the game and the menu has no link to it.
+      expect(place(isDm, '/c/42/table')).toBe('play');
+      expect(place(isDm, '/c/42/search')).toBeUndefined();
+      expect(place(isDm, '/c/42/notifications')).toBeUndefined();
+    }
+    expect(place(false, '/c/42/library')).toBeUndefined();
+    expect(place(false, '/c/42/members')).toBeUndefined();
   });
 
   test('isActiveNavPath marks dashboard exactly and children by prefix', () => {

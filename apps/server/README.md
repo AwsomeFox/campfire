@@ -550,7 +550,8 @@ see `modules/mcp/mcp-rest-parity.ts` for the issue #683 parity matrix.
   `resolve_inbox_item` (dm; terminal payload is idempotent — an identical retry
   returns the stored result, while a different resolution conflicts).
 - **Write — proposals & membership:** `approve_proposal` (dm),
-  `reject_proposal` (dm), `add_member`/`update_member`/`remove_member` (dm;
+  `reject_proposal` (dm), `add_member`/`update_member`/`remove_member` (dm, except
+  that any member may leave by removing their own seat;
   refuses to demote/remove the campaign's last enabled dm; a token may not make
   anyone dm), plus `get_membership_integrity`/`repair_campaign_dm` (server-admin
   authority diagnostics/recovery; no campaign-secret access; the repair needs a
@@ -621,6 +622,15 @@ see `modules/mcp/mcp-rest-parity.ts` for the issue #683 parity matrix.
    order needs) and go straight to `begin_encounter`, which requires no
    initiative for such a system. `get_campaign_summary` reports the campaign's
    `ruleSystem`, so an agent can tell which loop it is in before it starts.
+
+**Labels** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) come
+from `modules/mcp/mcp-tool-labels.ts` and mean what the MCP specification says.
+Registering with `tool` or `writeTool` decides read or write. A write tool counts as
+destructive and not safe to repeat unless it is in the list `ONLY_ADDS` or
+`SAFE_TO_REPEAT`. `test/mcp-tool-labels.e2e-spec.ts` fails when a read-only tool writes to
+the database, and when a tool that is safe to repeat changes something when the same call goes to a
+second server, as after a restart; a tool added to `SAFE_TO_REPEAT` needs a call in that test. A lookup must not
+create rows. The labels are hints and never replace an access check.
 
 **Argument validation & errors:**
 

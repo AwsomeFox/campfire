@@ -141,8 +141,8 @@ export class CampaignEncountersController {
     description:
       'dm role + write mode required. Atomically creates the encounter with its combatants and optional ' +
       'location/quest/session links, battle map/grid, and token placement in ONE transaction — never a partial ' +
-      'encounter or duplicate combatants. IDEMPOTENT: a retry with the same `idempotencyKey` returns the SAME ' +
-      'encounter. Created hidden + `preparing` by default (DM prep, #262). Audits source, inputs, roster, and manual edits.',
+      'encounter or duplicate combatants. A retry with the same `idempotencyKey` returns the SAME ' +
+      'encounter until the server restarts. Created hidden + `preparing` by default (DM prep, #262). Audits source, inputs, roster, and manual edits.',
   })
   @ApiResponse({ status: 201, description: '{ encounter, idempotent }. idempotent=true when a prior commit with this key was replayed.' })
   @ApiResponse({ status: 400, description: 'A roster creature/link/map is invalid (refresh the preview).' })
