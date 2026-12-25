@@ -2023,7 +2023,7 @@ export const inventoryQtyIdempotency = sqliteTable('inventory_qty_idempotency', 
   createdAt: text('created_at').notNull(),
 });
 
-// Party treasury — one coin-totals row per campaign, created lazily on first read/write.
+// Party treasury — one coin-totals row per campaign, created by the first change.
 export const partyTreasury = sqliteTable('party_treasury', {
   campaignId: integer('campaign_id').primaryKey(),
   cp: integer('cp').notNull().default(0),
@@ -2088,12 +2088,13 @@ export const aiDriverControlState = sqliteTable('ai_driver_control_state', {
   /** The recovery shape last announced to the table — suppresses re-announcing a steady state. */
   announcedRecovery: text('announced_recovery'),
   /**
-   * #1042 — JSON map of unconsumed secret-read approvals (#557) and queued confirm-policy tool
-   * calls (#474). Persisted to be REVOKED loudly on the next boot, never to be restored: both
-   * are grants of authority made to a room whose composition the server cannot re-verify after
-   * a restart. Hydration audits each, signals the table, and clears the column.
+   * #1042 — JSON map of unconsumed secret-read approvals (#557). Persisted to be REVOKED loudly on
+   * the next boot, never to be restored: each is a grant of authority made to a room whose
+   * composition the server cannot re-verify after a restart. Hydration audits each, signals the
+   * table, and clears the column.
    */
   secretReadApprovals: text('secret_read_approvals'),
+  /** JSON map of the changes that wait for a DM (#474). Restored after a restart (#2292). */
   pendingToolConfirmations: text('pending_tool_confirmations'),
   /** #1043 — session lifecycle phase: greeting | active | wrap_up | ended. Defaults to 'active'. */
   phase: text('phase').notNull().default('active'),
@@ -2319,8 +2320,7 @@ export const combatants = sqliteTable('combatants', {
   conditions: text('conditions').notNull().default('[]'),
   ruleEntryId: integer('rule_entry_id'), // optional link to compendium rule_entries (monster statblock)
   sortOrder: integer('sort_order').notNull().default(0),
-  // Issue #1923 review finding 1: DM manual-reorder override. Nullable; set on every
-  // combatant row by EncountersService.reorderCombatant on a running encounter. See
+  // DM manual-reorder override. Nullable; set by EncountersService.reorderCombatant. See
   // @campfire/schema's Combatant.manualOrder doc for why this exists — a pure sortOrder
   // rewrite is not enough to hold a drag within a tie once the adapter tiebreak compares
   // initMod before sortOrder. Added by migration on older DBs (see

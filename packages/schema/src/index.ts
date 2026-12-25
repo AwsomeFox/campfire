@@ -9542,6 +9542,12 @@ export const AiDmToolConfirmation = z.object({
    * actions that are rolled before they wait. It names hidden creatures, so never show it to players.
    */
   summary: z.string().optional(),
+  /**
+   * An approval of this change was cut short, for example because the server stopped, so it may
+   * already have happened (#2292). It never runs again: the DM checks the game and dismisses it
+   * with `reject`.
+   */
+  mayHaveHappened: z.boolean().optional(),
 });
 export type AiDmToolConfirmation = z.infer<typeof AiDmToolConfirmation>;
 
@@ -12192,7 +12198,7 @@ export type EncounterCommitMap = z.infer<typeof EncounterCommitMap>;
 /**
  * Request body for POST /campaigns/:id/encounters/commit (issue #412) and the commit_encounter
  * MCP tool. Commits a tuned roster to a real encounter in ONE atomic transaction. `idempotencyKey`
- * makes a retried commit a no-op that returns the SAME encounter (never a duplicate). The
+ * makes a retried commit return the SAME encounter until the server restarts. The
  * encounter defaults hidden + preparing (DM prep, #262). Links/map/grid/token placement are all
  * applied inside the same transaction — either everything lands or nothing does.
  */
@@ -12452,42 +12458,15 @@ export const Combatant = z.object({
   conditions: z.array(z.string().max(40)).default([]),
   ruleEntryId: Id.nullable().default(null),
   sortOrder: z.number().int().default(0),
-  // DM manual-reorder override (issue #1923 review finding 1; narrowed by #2084 finding
-  // 1; corrected to whole-tie-group scope by #2095 review — Devin, Codex, and Copilot
-  // independently). This exists because a running encounter's `sortCombatants` orders by
-  // initiative, and an adapter's `initiativeTiebreak` (e.g. 5e's
-  // `initModDescThenSortOrderAsc`) compares `initMod` BEFORE `sortOrder` — a pure
-  // `sortOrder` rewrite is silently discarded by the adapter tiebreak whenever the tied
-  // combatants have different `initMod` (different DEX).
+  // Set when the DM placed this combatant by hand (`reorderCombatant`); null otherwise. A tie
+  // on initiative that includes a placed combatant keeps list order (`sortOrder`), because an
+  // adapter's `initiativeTiebreak` may compare `initMod` first and undo the DM's order. Every
+  // other tie belongs to the adapter, so this is never set on the whole roster (issue #2084).
   //
-  // Set by `reorderCombatant` on EVERY row that shares the moved combatant's landing
-  // (possibly just-reassigned) initiative value — its full tie group as it exists in the
-  // newly computed order, all in one consistent `orderedIds` index space from that same
-  // pass — never the whole roster, and NOT merely the rows the drag's own start/end
-  // positions happened to cross. An earlier version stamped every combatant on every
-  // drag, which meant one reorder disabled `adapter.initiativeTiebreak` for the entire
-  // encounter, including ties the DM never touched; while `preparing` (before most rows
-  // have a rolled initiative) that also meant the stamp encoded add order rather than DM
-  // intent. A narrower revision then stamped only the moved combatant plus whichever
-  // OTHER tie-group members the drag physically crossed — but `sortCombatants` puts ANY
-  // stamped row ahead of ANY unstamped one within a tie (see below), with no regard for
-  // whether that specific row was crossed, so a partial stamp did not merely fail to help
-  // the untouched members — it actively sank them below the touched ones, an order the DM
-  // never asked for. Stamping the WHOLE landing group closes that: a tie group nobody
-  // dragged into stays entirely null so it keeps falling through to the adapter. Never
-  // stamped for a null-initiative row — an unrolled tie is decided by `sortOrder` alone
-  // (see `sortCombatants`'s own null/null branch and the `preparing` sort), so a stamp
-  // there would outlive the roll and could wrongly decide a REAL tie later by insertion
-  // order instead of the adapter.
-  //
-  // Cleared back to null whenever a combatant's OWN `initiative` value changes outside
-  // this same reorder (a DM PATCH, or an overwrite re-roll) — the tie it was placed in no
-  // longer exists once its number moves.
-  //
-  // `sortCombatants` consults this ahead of the adapter tiebreak whenever EITHER side has
-  // a value: a stamped row always precedes an unstamped one, which keeps the comparator a
-  // total order when a tie mixes stamped and unstamped rows (see that function's own
-  // comment for the non-transitive cycle this prevents).
+  // While preparing only the moved combatant is marked, rolled or not, and later rolls keep
+  // the mark (issue #2102). During the fight the whole tie it lands in is marked, and the mark
+  // is cleared when that combatant's own number changes outside a reorder. If a combatant that
+  // has or had a mark joins the tie on turn, the ones already in it are marked, to stay in order.
   manualOrder: z.number().int().nullable().default(null),
   // Battle-map token position (issue #39): 0–100 percent overlay on the encounter's
   // map image, mirroring location.mapX/mapY. null = not yet placed on the map.
@@ -14005,7 +13984,6 @@ export const CampaignEvent = z.discriminatedUnion('type', [
     campaignId: Id,
     voteExpired: z.boolean(),
     approvalsRevoked: z.number().int(),
-    confirmationsDiscarded: z.number().int(),
     at: IsoDate,
   }),
   z.object({ type: z.literal('transcript.reset'), campaignId: Id, at: IsoDate }),

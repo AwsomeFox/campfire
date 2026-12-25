@@ -2522,7 +2522,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .cf-ai-table__alerts [data-testid='ai-tool-confirmation-row']:first-child > p:first-child { padding-inline-end: 40px; }
+  .cf-ai-table__alerts .cf-ai-table__waiting-title ~ ul > :first-child > :first-child { padding-inline-end: 40px; }
   /* The way to the fight moves to More while something waits, or the pause banner takes the room. */
   .cf-ai-table:has([data-waiting]) .cf-ai-table__bar > .cf-ai-table__fight,
   :root:has(.cf-safety-banner) .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
@@ -2559,7 +2559,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     flex: 0 1 auto;
     margin: 0;
   }
-  .cf-ai-table__need > :first-child { flex: none; }
+  .cf-ai-table__need > :first-child { flex: none; max-width: 100%; }
 }
 @media (max-height: 599px) {
   .cf-ai-table__composer textarea {

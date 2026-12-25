@@ -220,6 +220,15 @@ export function copiedAiSeatSwitch(user: RequestUser): Partial<Pick<PortableAiSe
   return user.tokenContext ? { mode: 'off', enabled: false } : {};
 }
 
+/**
+ * Whether an imported campaign starts with approval of every change on (#2348). The export holds
+ * the switch as `collaborative` beside the seat fields. Exports from v0.17.0 and before do not
+ * hold it, so an AI that was running the game asks first until a DM decides otherwise.
+ */
+export function readImportedApproval(src: Record<string, unknown>, seat: Pick<PortableAiSeat, 'mode' | 'enabled'>): boolean {
+  return typeof src.collaborative === 'boolean' ? src.collaborative : seat.enabled && seat.mode === 'driver';
+}
+
 /** Coercion helpers for the IMPORT path, which reads untrusted JSON rather than a typed row. */
 interface ImportCoercers {
   str(value: unknown, fallback?: string): string;
