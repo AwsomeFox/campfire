@@ -4360,11 +4360,16 @@ export class McpToolsService {
       server,
       user,
       'remove_member',
-      'DM only: remove a campaign member. Cannot remove the campaign\'s last dm.',
+      'Remove a campaign member (dm only), or leave the campaign yourself: any member may give their own memberId, also ' +
+        'when the campaign is archived. Cannot remove the campaign\'s last dm.',
       { campaignId: CampaignIdArg, memberId: Id.describe('Member id — from list_members') },
       async ({ campaignId, memberId }) => {
-        await this.access.requireCampaignPermission(user, campaignId as number, 'membership_admin');
-        await this.members.remove(campaignId as number, memberId as number, user);
+        // Same rule as DELETE /campaigns/:id/members/:memberId: leaving needs only membership.
+        await this.access.requireMember(user, campaignId as number);
+        const target = await this.members.getRowOrThrow(campaignId as number, memberId as number);
+        const selfLeave = String(target.userId) === user.id;
+        if (!selfLeave) await this.access.requireCampaignPermission(user, campaignId as number, 'membership_admin');
+        await this.members.remove(campaignId as number, memberId as number, user, { selfLeave });
         return { ok: true, memberId };
       },
     );

@@ -550,7 +550,8 @@ see `modules/mcp/mcp-rest-parity.ts` for the issue #683 parity matrix.
   `resolve_inbox_item` (dm; terminal payload is idempotent — an identical retry
   returns the stored result, while a different resolution conflicts).
 - **Write — proposals & membership:** `approve_proposal` (dm),
-  `reject_proposal` (dm), `add_member`/`update_member`/`remove_member` (dm;
+  `reject_proposal` (dm), `add_member`/`update_member`/`remove_member` (dm, except
+  that any member may leave by removing their own seat;
   refuses to demote/remove the campaign's last enabled dm; a token may not make
   anyone dm), plus `get_membership_integrity`/`repair_campaign_dm` (server-admin
   authority diagnostics/recovery; no campaign-secret access; the repair needs a
