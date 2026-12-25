@@ -313,6 +313,8 @@ describe('controls of the DM', () => {
     return api;
   }
 
+  const lastingButton = () => screen.queryByRole('button', { name: "Undo the AI's last action" });
+
   test.each<[string, ServerRoute]>([
     ['is undone with one press', () => ({})],
     ['that is already undone needs no more', () => refusal(404)],
@@ -320,8 +322,13 @@ describe('controls of the DM', () => {
     const api = await aiActs('dm', undo);
     const offer = await screen.findByTestId('undo-snackbar');
     expect(offer.textContent).toContain('The AI applied Lightning.');
+    expect(lastingButton()).not.toBeNull();
+    // From now on the server has nothing left to undo.
+    api.routes['GET /campaigns/1/ai-dm/session'] = () => session;
     fireEvent.click(within(offer).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByTestId('undo-snackbar')).toBeNull());
+    await waitFor(() => expect(lastingButton()).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(api.to('POST', '/campaigns/1/ai-dm/undo')).toHaveLength(1);
   });
 
@@ -330,7 +337,7 @@ describe('controls of the DM', () => {
     const offer = await screen.findByTestId('undo-snackbar');
     fireEvent.click(within(offer).getByRole('button', { name: 'Undo' }));
     expect((await screen.findByRole('alert')).textContent).not.toBe('');
-    const again = screen.getByRole('button', { name: "Undo the AI's last action" });
+    const again = lastingButton()!;
     await waitFor(() => expect(again.hasAttribute('disabled')).toBe(false));
     fireEvent.click(again);
     await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/undo')).toHaveLength(2));
