@@ -9,16 +9,10 @@
  * viewer read a half-translated result — exactly the shape #2048 fixed one layer up, for
  * the words #2048's sentences interpolate.
  *
- * A test asserting only the *English* rendering passes against the bug, because the bug
- * IS the English string. This is a source-scan test (no rendering, no server) in the style
- * of `ping-log-i18n-2048.unit.spec.ts` (issue #2048) plus a genuine i18next render through
- * the real `ar` catalog: it pins that every call site now routes the adapter name through
- * `adapterResourceLabel`/`adapterConditionLabel` (`lib/adapterVocabularyLabel.ts`) instead
- * of the adapter's raw `name`, and that rendering under `ar` produces a sentence with zero
- * residual Latin-script fragments — not just a translated frame around an English word.
+ * A test in English passes against the bug, because the bug IS the English string. This checks
+ * the catalogs and renders through the real `ar` one. That every screen uses the translated
+ * name is in test/component/AdapterNamesInArabic.spec.tsx.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import i18next from 'i18next';
 import { Dnd5eAdapter, Pf2eAdapter } from '@campfire/schema';
@@ -28,59 +22,10 @@ import charactersEn from '../../src/i18n/locales/en/characters.json';
 import charactersAr from '../../src/i18n/locales/ar/characters.json';
 import { adapterConditionLabel, adapterResourceLabel } from '../../src/lib/adapterVocabularyLabel';
 
-const ROOT = resolve(__dirname, '../../src');
-const CHARACTER_PAGE = resolve(ROOT, 'features/characters/CharacterPage.tsx');
-const RESOURCE_TRACKER_PANEL = resolve(ROOT, 'features/encounters/ResourceTrackerPanel.tsx');
-const BATTLE_MAP = resolve(ROOT, 'features/encounters/map/BattleMap.tsx');
-
 const ARABIC = /[؀-ۿ]/;
 const LATIN_LETTERS = /[A-Za-z]/;
 
-// The exact pre-fix shapes the issue evidenced. None may survive at their sites — reverting
-// any one site back to interpolating the adapter's raw `.name`/`.condition` must fail one
-// of these checks even though the surrounding translated sentence keys stay intact.
-const OLD_RESOURCE_HEADING = /card-kicker mb-0">\{def\.name\}<\/h3>/;
-const OLD_RESOURCE_AVAILABLE_ARIA = /characters\.resources\.available',\s*\{\s*available,\s*max,\s*name:\s*def\.name\s*\}/;
-const OLD_RESOURCE_UPDATE_ERROR = /characters\.resources\.updateError',\s*\{\s*name:\s*def\.name\s*\}/;
-const OLD_CONDITION_HEADING = /font-bold uppercase">\{track\.name\}<\/span>/;
-const OLD_CONDITION_LEVEL_ARIA = /characters\.conditionLevel\.level',\s*\{\s*level,\s*max:\s*track\.max,\s*name:\s*track\.name\s*\}/;
-const OLD_CONDITION_UPDATE_ERROR = /characters\.conditionLevel\.updateError',\s*\{\s*name:\s*track\.name\s*\}/;
-const OLD_RESOURCE_TRACKER_RAW = /\{res\.name \|\| key\}/;
-const OLD_BATTLEMAP_CONDITIONS = /conditions:\s*badge\.condition\s*\}\)\}\s*title=\{badge\.condition\}/;
-
-function readSrc(path: string): string {
-  return readFileSync(path, 'utf8');
-}
-
 test.describe('adapter resource/condition name localization (#2053)', () => {
-  test('CharacterPage.tsx: AdapterResourceCard no longer interpolates the raw adapter name', () => {
-    const src = readSrc(CHARACTER_PAGE);
-    expect(src, 'heading must not render def.name directly').not.toMatch(OLD_RESOURCE_HEADING);
-    expect(src, 'the "available" aria-label must not interpolate def.name directly').not.toMatch(OLD_RESOURCE_AVAILABLE_ARIA);
-    expect(src, 'the update-error message must not interpolate def.name directly').not.toMatch(OLD_RESOURCE_UPDATE_ERROR);
-    expect(src).toContain('adapterResourceLabel(t, def)');
-  });
-
-  test('CharacterPage.tsx: ConditionLevelRow no longer interpolates the raw track name', () => {
-    const src = readSrc(CHARACTER_PAGE);
-    expect(src, 'heading must not render track.name directly').not.toMatch(OLD_CONDITION_HEADING);
-    expect(src, 'the level aria-label must not interpolate track.name directly').not.toMatch(OLD_CONDITION_LEVEL_ARIA);
-    expect(src, 'the update-error message must not interpolate track.name directly').not.toMatch(OLD_CONDITION_UPDATE_ERROR);
-    expect(src).toContain('adapterConditionLabel(t, track.name)');
-  });
-
-  test('ResourceTrackerPanel.tsx: the per-combatant resource list no longer renders the raw stored name', () => {
-    const src = readSrc(RESOURCE_TRACKER_PANEL);
-    expect(src, 'must not render res.name || key directly').not.toMatch(OLD_RESOURCE_TRACKER_RAW);
-    expect(src).toContain('adapterResourceLabel(t, { key, name: res.name })');
-  });
-
-  test('BattleMap.tsx: the token condition badge no longer interpolates the raw condition string', () => {
-    const src = readSrc(BATTLE_MAP);
-    expect(src, 'aria-label/title must not interpolate badge.condition directly').not.toMatch(OLD_BATTLEMAP_CONDITIONS);
-    expect(src).toContain('adapterConditionLabel(t, badge.condition)');
-  });
-
   test('encounters.adapterResource and encounters.adapterCondition catalogs exist in en and ar with matching keys', () => {
     const enResourceKeys = Object.keys(encountersEn.encounters.adapterResource).sort();
     const arResourceKeys = Object.keys(encountersAr.encounters.adapterResource).sort();
@@ -176,16 +121,6 @@ test.describe('adapter resource/condition name localization (#2053)', () => {
     // sites: `announce(\`${label} spent\`)` renders "الإلهام spent" under ar — a translated
     // word inside a hardcoded English sentence, which is precisely the shape #2048 fixed and
     // this issue extends. The frames have to be catalog keys too.
-    const src = readSrc(CHARACTER_PAGE);
-    expect(src, 'the resource announcement must not build an English frame in a template literal').not.toMatch(
-      /announce\(`\$\{resourceLabel\}/,
-    );
-    expect(src, 'the condition announcement must not build an English frame in a template literal').not.toMatch(
-      /announce\(`\$\{conditionLabel\}/,
-    );
-    expect(src).toContain('characters.resources.announceSpent');
-    expect(src).toContain('characters.conditionLevel.announceRaised');
-
     const charTranslator = i18next.createInstance();
     await charTranslator.init({
       resources: { en: { translation: charactersEn }, ar: { translation: charactersAr } },

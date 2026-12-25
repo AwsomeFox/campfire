@@ -51,6 +51,37 @@ test.describe('Encounter accessibility (#476)', () => {
     expect(axe.violations).toEqual([]);
   });
 
+  test('map tools and tokens show where the keyboard is', async ({ page }) => {
+    await openSeedEncounter(page);
+    const { encounterId, bossId } = seed();
+    const api = `/api/v1/encounters/${encounterId}`;
+    const fight = (await (await page.request.get(api)).json()) as {
+      combatants: Array<{ id: number; tokenX: number | null; tokenY: number | null }>;
+    };
+    const { tokenX, tokenY } = fight.combatants.find((combatant) => combatant.id === bossId)!;
+    const ring = (target: import('@playwright/test').Locator) =>
+      target.evaluate((element) => {
+        const { outlineStyle, outlineWidth } = getComputedStyle(element);
+        return outlineStyle === 'none' ? 0 : Number.parseFloat(outlineWidth);
+      });
+    try {
+      const placed = await page.request.patch(`${api}/combatants/${bossId}`, { data: { tokenX: 50, tokenY: 50 } });
+      expect(placed.ok()).toBe(true);
+      await page.reload();
+      for (const target of [page.getByTestId('map-tool-move'), page.getByTestId(`map-token-${bossId}`)]) {
+        await expect(target).toBeVisible();
+        // A key press makes the focus a keyboard focus, which is when a ring is shown.
+        await page.keyboard.press('Tab');
+        await target.focus();
+        expect(await ring(target)).toBeGreaterThanOrEqual(2);
+        await target.blur();
+        expect(await ring(target)).toBe(0);
+      }
+    } finally {
+      await page.request.patch(`${api}/combatants/${bossId}`, { data: { tokenX, tokenY } });
+    }
+  });
+
   test('Add Combatant tabs expose tablist semantics and keyboard navigation', async ({ page }) => {
     await openSeedEncounter(page);
 

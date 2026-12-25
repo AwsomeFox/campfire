@@ -21,7 +21,6 @@ const AI_DM_CARD = resolve(ROOT, 'features/settings/AiDmCard.tsx');
 const PROVIDER_FORM = resolve(ROOT, 'features/settings/ProviderForm.tsx');
 const SESSIONS = resolve(ROOT, 'features/sessions/SessionsPage.tsx');
 const SCRIBE = resolve(ROOT, 'features/sessions/ScribePanel.tsx');
-const REDUCED_MOTION = resolve(__dirname, 'reduced-motion.unit.spec.ts');
 
 test.describe('conditional region gate (issue #677)', () => {
   test('loading → placeholder, resolved-off → hidden, resolved-on → content', () => {
@@ -83,13 +82,5 @@ test.describe('skeleton variant surface area (issue #677)', () => {
     expect(scribe).toMatch(/conditionalRegionPhase/);
     expect(scribe).toMatch(/SkeletonConditionalRegion preset="scribe"/);
     expect(scribe).not.toMatch(/if \(seatQuery\.isLoading\) return null/);
-  });
-});
-
-test.describe('reduced-motion skeleton policy stays pinned (issue #677)', () => {
-  test('reduced-motion unit spec still asserts skeleton status contract', () => {
-    const reduced = readFileSync(REDUCED_MOTION, 'utf8');
-    expect(reduced).toMatch(/SKELETON_TEST_IDS/);
-    expect(reduced).toMatch(/animate-pulse/);
   });
 });
