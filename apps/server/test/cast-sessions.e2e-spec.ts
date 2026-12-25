@@ -460,7 +460,7 @@ describe('Player Display cast sessions (e2e)', () => {
     expect((await request(server).get(safetyPath)).status).toBe(404);
   });
 
-  it('gives a cast link the scene the DM picked last, and nothing else new (#2315)', async () => {
+  it('gives every display the scene the DM picked last, and nothing else new (#2315, #2345)', async () => {
     const server = ctx.app.getHttpServer();
     const mint = async (id: number) =>
       (await request(server).post(`/api/v1/campaigns/${id}/cast-sessions`).set(dm).send({ expiresAt: futureExpiry() })).body as {
@@ -480,17 +480,23 @@ describe('Player Display cast sessions (e2e)', () => {
     for (const { token } of [tv, phone]) expect((await summary(token)).body.displayScene).toBe('map');
     expect((await summary(otherTv.token)).body.displayScene).toBeNull();
 
-    // Apart from the scene it is exactly the summary a signed-in display gets, for every scene.
-    const signedIn = (await request(server).get(`/api/v1/campaigns/${campaignId}/player-display/summary`).set(player)).body;
-    expect(signedIn).not.toHaveProperty('displayScene');
+    // Apart from the scene it is exactly the summary a viewer gets, and a signed-in display gets the
+    // same, for every scene.
+    const signedIn = async (id: number) =>
+      (await request(server).get(`/api/v1/campaigns/${id}/player-display/summary`).set(dm)).body;
+    expect((await signedIn(other)).displayScene).toBeNull();
+    const viewer = { 'x-dev-role': 'viewer', 'x-dev-user': 'cast-viewer' };
+    const plain = (await request(server).get(`/api/v1/campaigns/${campaignId}/summary`).set(viewer)).body;
+    expect(plain).not.toHaveProperty('displayScene');
     for (const scene of ['initiative', 'party', 'quests', 'intermission', 'blackout', 'map']) {
       expect((await pick(dm, { scene })).status).toBe(200);
-      expect((await summary(tv.token)).body).toEqual({ ...signedIn, displayScene: scene });
+      expect((await summary(tv.token)).body).toEqual({ ...plain, displayScene: scene });
+      expect(await signedIn(campaignId)).toEqual({ ...plain, displayScene: scene });
     }
 
     // Only a DM may pick, only a known scene, and a refused pick changes nothing.
     expect((await pick(player, { scene: 'blackout' })).status).toBe(403);
-    expect((await pick({ 'x-dev-role': 'viewer', 'x-dev-user': 'cast-viewer' }, { scene: 'blackout' })).status).toBe(403);
+    expect((await pick(viewer, { scene: 'blackout' })).status).toBe(403);
     expect((await pick({ Authorization: `Bearer ${tv.token}` }, { scene: 'blackout' })).status).toBe(403);
     expect((await pick(dm, { scene: 'dm-notes' })).status).toBe(400);
     expect((await pick(dm, {})).status).toBe(400);

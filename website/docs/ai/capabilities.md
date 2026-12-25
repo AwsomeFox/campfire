@@ -211,9 +211,10 @@ review the figures, and save them; only then do they become live pricing, and th
 entry records that it came from the reference list along with the date that list was
 verified, so staleness stays visible.
 
-The estimate or the disclosure appears **before you switch a campaign to Driver mode**,
-in the setup checklist directly above the mode selector, and again beside the token
-budget field as you type a number.
+In a campaign's AI settings, the estimate or the disclosure is in the third row,
+**Spending limit**, below the choice of who runs the game and the connection. It follows
+the number you type, before you save it. While the AI is off, the setup steps on the AI
+table page show the estimate for one turn.
 
 ### The shipped provider still makes no vendor call
 
@@ -383,6 +384,10 @@ an id rather than a name.
 narrating, so the scene keeps moving. That is what makes several waiting actions the normal case
 rather than an unusual one — under collaborative handoff everything the AI does in a turn waits —
 and why the panel is a list.
+
+**The story shows what became of it.** The line of a waiting action says so to the whole table, and
+then says whether it was approved and made, rejected, or failed, or that its result is unknown. It
+never shows players the details.
 
 **If you are not on the running encounter, you still get told.** A pending action raises a notification for
 the campaign's DMs, which is delivered immediately and cannot be muted or batched into a digest.

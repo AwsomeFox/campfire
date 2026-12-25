@@ -39,6 +39,8 @@ test.describe('campaign settings navigation model', () => {
     expect(settingsSectionForHash('#campaign-rules')).toBe('gameplay-rules');
     expect(settingsHashTarget('#campaign-rules')).toBe('rule-system');
     expect(settingsSectionForHash('#ai-dm')).toBe('ai');
+    // The setup steps are gone; their address opens the card.
+    expect(settingsHashTarget('#ai-dm-readiness')).toBe('ai-dm');
     expect(settingsSectionForHash('#ai-dm-mode')).toBe('ai');
     expect(settingsSectionForHash('#ai-dm-provider')).toBe('ai');
     // The provider form links to its own privacy notice.

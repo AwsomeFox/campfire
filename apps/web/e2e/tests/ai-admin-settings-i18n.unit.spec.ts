@@ -77,7 +77,7 @@ test.describe('AiDmCard / AiConsoleCard / AiPricingEditor localization (#1579)',
   test('the ar values for the new AiDmCard keys are genuine Arabic, not English placeholders', () => {
     const samples = [
       settingsAr.settings.aiDm.title,
-      settingsAr.settings.aiDm.intro,
+      settingsAr.settings.aiDm.connection.readyServer,
       settingsAr.settings.aiDm.budget.sectionTitle,
       settingsAr.settings.aiDm.modeOptions.driver.blurb,
       settingsAr.settings.aiDm.instructions.body,
@@ -89,10 +89,9 @@ test.describe('AiDmCard / AiConsoleCard / AiPricingEditor localization (#1579)',
     expect(settingsAr.settings.aiDm.title).not.toBe(settingsEn.settings.aiDm.title);
   });
 
-  test('the ar values for the narration-language and credential-source labels are genuine Arabic, not English placeholders', () => {
+  test('the ar values for the narration-language labels are genuine Arabic, not English placeholders', () => {
     const narrationOptions = settingsAr.settings.aiDm.narrationLanguage.options as Record<string, string>;
-    const credentialLabels = settingsAr.settings.aiDm.provider.credentialSourceLabels as Record<string, string>;
-    const samples = [...Object.values(narrationOptions), ...Object.values(credentialLabels)];
+    const samples = Object.values(narrationOptions);
     expect(samples.length).toBeGreaterThan(0);
     for (const value of samples) {
       expect(value, `expected Arabic script in: ${value}`).toMatch(ARABIC);

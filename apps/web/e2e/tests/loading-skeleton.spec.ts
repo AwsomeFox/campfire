@@ -45,10 +45,6 @@ test.describe('loading skeleton slow-network surfaces (issue #677)', () => {
       await aiDmGate;
       await route.continue();
     });
-    await page.route(`**/api/v1/campaigns/${campaignId}/ai-provider/effective`, async (route) => {
-      await aiDmGate;
-      await route.continue();
-    });
 
     await page.goto(`/c/${campaignId}/settings#ai-dm`);
     const cardSkeleton = page.locator('[data-testid="skeleton-card"] [role="status"]');

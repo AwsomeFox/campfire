@@ -95,7 +95,7 @@ import { useAiDmLiveActivity } from '../ai-dm/useAiDmLiveActivity';
 import { useAiRunsGame } from '../ai-dm/aiRunsGame';
 import { EncounterAiDriverPanel } from '../ai-dm/EncounterAiDriverPanel';
 import { AiDmPresenceTag, AiDmToolActivityRow } from '../ai-dm/AiDmActivityChip';
-import { resolveToolActivity, toolResource } from '../ai-dm/toolActivity';
+import { resolveToolActivity, toolActivityText, toolResource } from '../ai-dm/toolActivity';
 import { useEncounterPresence } from './useEncounterPresence';
 import { EncounterPresenceIndicator } from './EncounterPresenceIndicator';
 import { GameIcon } from '../../components/GameIcon';
@@ -969,12 +969,12 @@ export default function RunSessionPage() {
     const chip = resolveToolActivity(event, { campaignId: cid, encounterId: eid });
     const key = ++toastSeq.current;
     setAiToasts((prev) => [...prev, { key, chip, at: activity.at }].slice(-3));
-    announce(`The AI DM ${chip.label.toLowerCase()}.`, {
+    announce(`${toolActivityText(chip, t)}.`, {
       dedupeKey: `ai-dm-tool:${cid}:${eventKey}`,
     });
     const timer = setTimeout(() => setAiToasts((prev) => prev.filter((t) => t.key !== key)), 8000);
     return () => clearTimeout(timer);
-  }, [liveActivity.encounterActivity, cid, eid, announce]);
+  }, [liveActivity.encounterActivity, cid, eid, announce, t]);
 
   // Issue #430: structured so Refresh/dismiss/navigation can clear stale banners
   // without relying solely on the Retry path. Passive SSE/poll must not wipe it.

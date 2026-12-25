@@ -65,13 +65,8 @@ export function EntitySecrecyControls({
           message={t('secrecy.revealSuccessUndo')}
           successMessage={t('secrecy.revealUndoSuccess')}
           onUndo={async () => {
-            try {
-              await onUndoReveal();
-              setPendingUndo(false);
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : t('secrecy.revealFailed');
-              announce(msg, { assertive: true });
-            }
+            await onUndoReveal();
+            setPendingUndo(false);
           }}
           onExpire={() => setPendingUndo(false)}
         />

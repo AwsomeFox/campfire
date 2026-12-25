@@ -21,13 +21,11 @@ import { resolve } from 'node:path';
 
 const QUERY = resolve(__dirname, '../../src/lib/query.ts');
 const READING_PREFS = resolve(__dirname, '../../src/app/readingPreferences.ts');
-const NOTIF_PAGE = resolve(__dirname, '../../src/features/notifications/NotificationsPage.tsx');
 const PREFS_PAGE = resolve(__dirname, '../../src/features/preferences/PreferencesPage.tsx');
 const INDEX_CSS = resolve(__dirname, '../../src/index.css');
 
 const QUERY_SOURCE = readFileSync(QUERY, 'utf8');
 const READING_PREFS_SOURCE = readFileSync(READING_PREFS, 'utf8');
-const NOTIF_PAGE_SOURCE = readFileSync(NOTIF_PAGE, 'utf8');
 const PREFS_PAGE_SOURCE = readFileSync(PREFS_PAGE, 'utf8');
 const INDEX_CSS_SOURCE = readFileSync(INDEX_CSS, 'utf8');
 
@@ -48,19 +46,6 @@ test.describe('Offline mutations fail fast (#1534 part 1)', () => {
 });
 
 test.describe('Error-swallowing callers announce success only on real success (#1534 part 1)', () => {
-  test('NotificationsPage handleUndo announces conditionally on the write result', () => {
-    // The undo handler must branch on the bulk-result, not announce
-    // "Restored unread status." unconditionally — markUnreadBulk swallows
-    // network/server failures and returns { updated: 0 } offline.
-    const handleUndoStart = NOTIF_PAGE_SOURCE.indexOf('const handleUndo');
-    expect(handleUndoStart).toBeGreaterThan(-1);
-    const handleUndoBlock = NOTIF_PAGE_SOURCE.slice(handleUndoStart, handleUndoStart + 900);
-    expect(handleUndoBlock).toContain('markUnreadBulk');
-    expect(handleUndoBlock).toMatch(/res\.updated\s*>\s*0|updated\s*>\s*0/);
-    // The success message is reached only inside the success branch.
-    expect(handleUndoBlock).toContain("Could not restore unread status.");
-  });
-
   test('PreferencesPage selectDiceTheme reverts optimistic state on failure, but not over a newer selection', () => {
     // The dice-theme picker optimistically sets local state before the await;
     // on failure it must roll the control back to the prior theme rather than

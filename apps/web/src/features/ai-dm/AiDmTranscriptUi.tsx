@@ -113,7 +113,7 @@ export function TranscriptRow({
         style={{ color: tone, borderColor: 'var(--color-divider)' }}
       >
         <span className="flex"><GameIcon slug={RESOURCE_ICON[chip.resource]} size={UI_ICON_SIZE.xs} /></span>
-        <span>{chip.label}</span>
+        <span>{entry.outcome ? `${chip.label} · ${t(`table.change.${entry.outcome}`)}` : chip.label}</span>
       </span>
     );
     return (

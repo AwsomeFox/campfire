@@ -70,7 +70,7 @@ since landed.)
 |---|---|---|
 | Install it | ✅ | One image, one volume; first visit creates the admin account |
 | Create player/DM accounts | ✅ | Admin → People and sign-in → Users one at a time, **or** let DMs bring their own via invite links, **or** flip on the **self-service signup** toggle. (Still no bulk import) |
-| Turn on SSO | ✅ | Configure OIDC from **Admin → OIDC single sign-on** with a **Test connection** check — no restart — or via env vars; env values win and are badged in the UI |
+| Turn on SSO | ✅ | Configure OIDC from **Admin → People and sign-in → Sign-in → OIDC single sign-on** with a **Test connection** check — no restart — or via env vars; env values win and are badged in the UI |
 | Recover a forgotten password | 🟡 | Users can file a self-service request; since there's no mail transport I approve it and relay a one-time reset code (or still reset directly from Admin → People and sign-in → Users) |
 | Install rule content | ✅ | A **per-source picker**: D&D 5e (Open5e), Pathfinder 2e and Open Legend live in one click; Pathfinder 1e, Starfinder, 13th Age and OSR from a mirror URL or upload — installed as a **non-blocking background job** with per-section progress; a **DM can self-serve** (uninstall stays admin-only) |
 | Back up the server | ✅ | Copy `/data`, **or** pull a WAL-safe whole-server archive (DB via `VACUUM INTO` + all uploads) from `GET /api/v1/backup`, restore it with `POST /api/v1/backup/restore`, and optionally schedule on-disk backups (`BACKUP_SCHEDULE_ENABLED`). Per-campaign JSON/Markdown export also exists |

@@ -7975,8 +7975,8 @@ export const CampaignSummary = z.object({
 export type CampaignSummary = z.infer<typeof CampaignSummary>;
 
 /**
- * What a cast link gets from `GET /cast/:token/summary`: the viewer's summary, plus the scene the
- * DM picked last (issue #2315). Null when no scene was picked since the server started.
+ * What every player display gets, signed in or with a cast link: the viewer's summary, plus the
+ * scene the DM picked last (issue #2315). Null when no scene was picked since the server started.
  */
 export const CastSummary = CampaignSummary.extend({ displayScene: PlayerDisplayScene.nullable() });
 export type CastSummary = z.infer<typeof CastSummary>;
@@ -9470,7 +9470,7 @@ export const AI_DM_COMPREHENSION_PROFILE_AXES = [
 // One AI-DM "seat" per campaign (created lazily on first configure/read).
 export const AiDmSeat = z.object({
   campaignId: Id,
-  mode: AiDmMode.default('off'), // operating mode: off / co_dm / driver (issue #311)
+  mode: AiDmMode.default('off'), // operating mode: off / co_dm / driver (issue #311); always off while not enabled
   enabled: z.boolean().default(false), // per-campaign on/off (in addition to the server flag)
   model: z.string().max(120).default(''), // informational label of the model/agent occupying the seat
   instructions: z.string().max(20_000).default(''), // the DM persona / house rules the connected agent should follow
@@ -9738,6 +9738,13 @@ export const AiDmTranscriptEventKind = z.enum([
   'control',         // seat control changed: pause, takeover, handback, state
 ]);
 export type AiDmTranscriptEventKind = z.infer<typeof AiDmTranscriptEventKind>;
+
+/**
+ * What became of a change that waited for a DM (#2309): `payload.outcome` of its `tool` event.
+ * Every member reads it, so it says no more than this one word. Calls that ran at once have none.
+ */
+export const AiDmChangeOutcome = z.enum(['waiting', 'applied', 'rejected', 'failed', 'unknown']);
+export type AiDmChangeOutcome = z.infer<typeof AiDmChangeOutcome>;
 
 /**
  * Row-level role redaction for a transcript event, enforced server-side at BOTH the
