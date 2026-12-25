@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { buildMcpEnvelope } from '../../common/api-error.envelope';
-import { auditActor, roleAtLeast, type RequestUser } from '../../common/user.types';
+import { aiSeatId, auditActor, roleAtLeast, type RequestUser } from '../../common/user.types';
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { DB, type DrizzleDb } from '../../db/db.module';
@@ -139,7 +139,6 @@ import {
   markUndoneSteps,
   nextDriverTurnJournal,
   noteAccountTold,
-  noteCreatedEncounter,
   notePreview,
   noteProposalAnswers,
   parseDriverTurnJournal,
@@ -316,11 +315,13 @@ export interface AiDmExecutedTool {
   pendingConfirmation?: boolean;
   /** Encounter mutated by this call, when known from validated args/results (#825). */
   encounterId?: number;
+  /** Internal: whether players could not see that encounter. Never leaves the server; see the interceptor. */
+  encounterHidden?: boolean;
 }
 
 /** Narrow resource identity to the fields persisted on a turn's executed-tool summary. */
-function pickExecutedIdentity(identity: ToolResourceIdentity): Pick<AiDmExecutedTool, 'encounterId'> {
-  return identity.encounterId !== undefined ? { encounterId: identity.encounterId } : {};
+function pickExecutedIdentity(identity: ToolResourceIdentity): Pick<AiDmExecutedTool, 'encounterId' | 'encounterHidden'> {
+  return identity.encounterId !== undefined ? { encounterId: identity.encounterId, encounterHidden: identity.encounterHidden } : {};
 }
 
 /**
@@ -1330,8 +1331,8 @@ export function buildGroundingPreamble(
         // #2311 — alone at the table, the AI runs its own fights from start to end.
         '  until begin_encounter starts them and shows them to the players in the same step; you cannot show one',
         '  in any other way. When the fight is over, call end_encounter. You may also start and end a fight that',
-        '  players can already see. A hidden fight that a person prepared waits for the DM: say that the DM has to',
-        '  approve the next step, and nothing about the fight. Before the start never tell players an encounter is hidden',
+        '  players can already see. A hidden fight that a person prepared or changed waits for the DM: say that the DM',
+        '  has to approve the next step, and nothing about the fight. Before the start never tell players an encounter is hidden',
       ]),
   '  or describe a roster you have only prepped. You may rename or re-link an encounter YOU created this',
   '  session; encounters the human DM prepared are theirs — ask them rather than editing.',
@@ -1701,6 +1702,7 @@ export const DRIVER_GUARDED_LIVE_PLAY_TOOLS: ReadonlySet<string> = new Set([
   'generate_ai_map',
   'refine_ai_map',
   'create_encounter',
+  'commit_encounter',
   'update_encounter',
   'adjust_treasury',
   'add_inventory_item',
@@ -1725,8 +1727,8 @@ export const DRIVER_GUARDED_LIVE_PLAY_TOOLS: ReadonlySet<string> = new Set([
  *    end a fight without a DM depends on the fight itself, which the policy looks at too (#2311,
  *    {@link EncountersService.aiMayRunFight});
  *  - it commits reversible, narrowly-scoped mechanical state that the profile/undo machinery
- *    already governs, with no economy or disclosure blast radius of its own (commit_encounter,
- *    next_turn, set_escalation_die, add_combatant, update_combatant, resolve_action,
+ *    already governs, with no economy or disclosure blast radius of its own (next_turn,
+ *    set_escalation_die, add_combatant, update_combatant, resolve_action,
  *    apply_action, undo_action, undo_remove_combatant, update_character_hp, set_character_conditions,
  *    adjust_spell_slots, adjust_combatant_resource, award_xp, level_up_character, long_rest,
  *    short_rest);
@@ -1747,7 +1749,6 @@ export const DRIVER_UNGUARDED_LIVE_PLAY_TOOLS: ReadonlySet<string> = new Set([
   'roll_creature_check',
   'request_check',
   'resolve_check_request',
-  'commit_encounter',
   'begin_encounter',
   'end_encounter',
   'next_turn',
@@ -1906,6 +1907,25 @@ export const DRIVER_LIVE_PLAY_TOOL_ARG_RULES: Readonly<Record<string, DriverLive
     allowed: new Set(['campaignId', 'name', 'locationId', 'questId', 'sessionId', 'hidden']),
     forbidden: new Set(),
   },
+  'commit_encounter': {
+    allowed: new Set([
+      'campaignId',
+      'idempotencyKey',
+      'name',
+      'targetBand',
+      'party',
+      'roster',
+      'locationId',
+      'questId',
+      'sessionId',
+      'hidden',
+      'map',
+      'tokens',
+      'source',
+      'manualEdits',
+    ]),
+    forbidden: new Set(),
+  },
   'update_encounter': {
     allowed: new Set([
       ...DRIVER_UPDATE_ENCOUNTER_VTT_FIELDS,
@@ -2035,7 +2055,8 @@ export function recordDriverUndoableCommit(
  * honest going forward.
  *  - generate_map / generate_ai_map / refine_ai_map: bounded to
  *    {@link DRIVER_GENERATE_MAP_BUDGET_PER_TURN} per turn.
- *  - create_encounter: `hidden` is stripped (always DM-only prep on creation).
+ *  - create_encounter / commit_encounter: `hidden` is stripped (always DM-only prep on creation);
+ *    a committed map must be session-generated.
  *  - update_encounter: VTT fields only, or authoring fields on the seat's OWN creations;
  *    `hidden` and `monsterHpDisplay` are refused outright; mapAttachmentId must be null
  *    (detach/undo) or a session-generated map id.
@@ -2057,8 +2078,20 @@ export function guardDriverLivePlayArgs(
   session: Pick<
     AiDmSessionState,
     'driverGeneratedMapIds' | 'generateMapCallsThisTurn' | 'driverAuthoredEncounterIds' | 'aftermathGrantWindow' | 'pendingToolConfirmations'
-  >,
+  > &
+    Partial<Pick<AiDmSessionState, 'collaborative'>>,
 ): DriverLivePlayArgGuardResult {
+  /** A battle map the AI links must be one it generated: any other may be a DM's secret (#488). */
+  const foreignMap = (mapId: unknown): Extract<DriverLivePlayArgGuardResult, { ok: false }> | null =>
+    (session.driverGeneratedMapIds ?? []).includes(Number(mapId))
+      ? null
+      : {
+          ok: false,
+          code: 'forbidden_map_link',
+          message:
+            'The driver may only link mapAttachmentId to a map it generated this session. ' +
+            (toolName === 'commit_encounter' ? 'Leave map out to go without one.' : 'Pass null to detach.'),
+        };
   // Both the procedural (#306) and genuine-AI (#410) map generators share one per-turn
   // budget so an autonomous seat cannot burn provider/image cost by spamming generation.
   if (toolName === 'generate_map' || toolName === 'generate_ai_map' || toolName === 'refine_ai_map') {
@@ -2089,8 +2122,8 @@ export function guardDriverLivePlayArgs(
   // `hidden:false` call (which would just teach the model to retry), the field is DROPPED and
   // creation proceeds — `resolveCreateHidden(undefined)` in EncountersService then applies the
   // private-by-default rule, so the outcome is identical to the model having omitted it.
-  if (toolName === 'create_encounter') {
-    const rule = DRIVER_LIVE_PLAY_TOOL_ARG_RULES.create_encounter!;
+  if (toolName === 'create_encounter' || toolName === 'commit_encounter') {
+    const rule = DRIVER_LIVE_PLAY_TOOL_ARG_RULES[toolName]!;
     const unknown = unknownArgKeys(args, rule);
     if (unknown.length > 0) {
       return {
@@ -2100,6 +2133,10 @@ export function guardDriverLivePlayArgs(
           'The driver may set name, location, quest, and session links on a new encounter. ' +
           `Rejected: ${unknown.join(', ')}.`,
       };
+    }
+    if (args.map !== undefined && args.map !== null) {
+      const refusal = foreignMap((args.map as { mapAttachmentId?: unknown }).mapAttachmentId);
+      if (refusal) return refusal;
     }
     // `hidden` is dropped rather than refused: the resulting args are indistinguishable from the
     // model having omitted it, so EncountersService's private-by-default rule (#754) applies.
@@ -2122,7 +2159,11 @@ export function guardDriverLivePlayArgs(
         code: 'forbidden_encounter_reveal',
         message:
           'The driver may not change an encounter\'s hidden state. Revealing an encounter discloses its roster ' +
-          'and difficulty to players and must be done by the human DM.',
+          'and difficulty to players' +
+          (session.collaborative
+            ? ' and must be done by the human DM.'
+            : '. begin_encounter shows a fight you created to players when it starts. Any other hidden encounter ' +
+              'must be shown by the human DM.'),
       };
     }
     if ('mapAlignment' in args) {
@@ -2191,16 +2232,8 @@ export function guardDriverLivePlayArgs(
       }
     }
     if ('mapAttachmentId' in args && args.mapAttachmentId !== null && args.mapAttachmentId !== undefined) {
-      const id = Number(args.mapAttachmentId);
-      const allowed = session.driverGeneratedMapIds ?? [];
-      if (!Number.isFinite(id) || !allowed.includes(id)) {
-        return {
-          ok: false,
-          code: 'forbidden_map_link',
-          message:
-            'The driver may only link mapAttachmentId to a map it generated this session, or pass null to detach.',
-        };
-      }
+      const refusal = foreignMap(args.mapAttachmentId);
+      if (refusal) return refusal;
     }
     return { ok: true, args: filterAllowedArgs(args, rule.allowed) };
   }
@@ -4223,12 +4256,11 @@ export class AiDriverService {
     campaignId: number,
     tool: string,
     args: Record<string, unknown>,
-    seat: RequestUser,
   ): Promise<DriverToolPolicyContext['fight']> {
     if (!DRIVER_FIGHT_TOOLS.has(tool)) return undefined;
     const row = await this.encounters.getRowOrThrow(Number(args.encounterId)).catch(() => null);
     if (!row || row.campaignId !== campaignId) return undefined;
-    return this.encounters.aiMayRunFight(row, seat) ? 'alone' : 'ask_dm';
+    return this.encounters.aiMayRunFight(row) ? 'alone' : 'ask_dm';
   }
 
   private policyForTool(
@@ -4304,13 +4336,13 @@ export class AiDriverService {
    */
   private seatPrincipal(campaignId: number): RequestUser {
     return {
-      id: `ai-dm-seat:${campaignId}`,
+      id: aiSeatId(campaignId),
       name: 'AI Dungeon Master',
       serverRole: 'user',
       devRole: 'dm',
       tokenContext: {
         tokenId: 0,
-        name: `ai-dm-seat:${campaignId}`,
+        name: aiSeatId(campaignId),
         scope: 'dm',
         writeScope: 'direct',
         campaignId,
@@ -4335,13 +4367,13 @@ export class AiDriverService {
    */
   private contextPrincipal(campaignId: number): RequestUser {
     return {
-      id: `ai-dm-seat:${campaignId}`,
+      id: aiSeatId(campaignId),
       name: 'AI Dungeon Master',
       serverRole: 'user',
       devRole: 'player',
       tokenContext: {
         tokenId: 0,
-        name: `ai-dm-seat:${campaignId}`,
+        name: aiSeatId(campaignId),
         scope: 'player',
         writeScope: 'none',
         campaignId,
@@ -4667,14 +4699,7 @@ export class AiDriverService {
       })
       .map((t) => ({
         name: t.name,
-        description:
-          t.name === 'update_encounter'
-            ? 'DM only: adjust battle-map VTT overlays for ANY encounter — fog, grid config, AoE templates, and ' +
-              'mapAttachmentId (session-generated maps only; null detaches). You may ALSO set name and the ' +
-              'location/quest/session links, but only on an encounter YOU created this session (issue #1022) — the ' +
-              "DM's own prepared encounters are theirs, so ask them instead of editing. `hidden` is never available " +
-              'to the driver seat: revealing an encounter shows its roster and difficulty to players and is the DM\'s call.'
-            : t.description,
+        description: driverToolDescription(t.name, t.description, session.collaborative),
         parameters: t.inputSchema,
       }));
     let toolSchemas = offeredTools();
@@ -6312,7 +6337,7 @@ export class AiDriverService {
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
       // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
-      const fight = await this.fightForPolicy(campaignId, call.name, call.arguments ?? {}, seatPrincipal);
+      const fight = await this.fightForPolicy(campaignId, call.name, call.arguments ?? {});
       const everyChangeWaits = session.collaborative;
       const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, fight) : null;
       const runsFightAlone = DRIVER_FIGHT_TOOLS.has(call.name) && policyDecision?.policy === 'auto';
@@ -6628,7 +6653,7 @@ export class AiDriverService {
       const hiddenFight =
         !useSeatPrincipal &&
         ENCOUNTER_READ_TOOLS.has(call.name) &&
-        (await this.runsHiddenEncounter(campaignId, recovery.journal, args.encounterId));
+        (await this.runsHiddenEncounter(campaignId, args.encounterId));
       if (hiddenFight) useSeatPrincipal = true;
       // #1314: the roll response includes the private catalog modifier/breakdown, so a
       // guessed check id must not bypass the combatant-scoped approval required to list it.
@@ -6690,13 +6715,16 @@ export class AiDriverService {
       // step is still known as "may have happened" and a retry will not blindly repeat it.
       const step = changes ? this.recordStep(session, recovery.journal, call.name, stepKey, args, 'unknown') : null;
       const raw = await toolset.call(call.name, args);
-      const failure = raw.isError
+      if (!raw.isError) raw.text = await this.fightForAi(campaignId, call.name, args, raw.text, contextToolset);
+      const inTheWay = raw.isError ? await this.fightInTheWay(campaignId, raw.text) : null;
+      if (inTheWay?.needsDm) this.tellDmsFightIsInTheWay(campaignId, inTheWay.encounterId);
+      const failure = inTheWay ?? (raw.isError
         ? describeDriverActionError(raw.text, {
             dmScoped: useSeatPrincipal,
             mutating: tool?.mutating === true,
             argNames: toolArgNames(tool, args),
           })
-        : null;
+        : null);
       const res = failure ? { text: failure.text, isError: true } : raw;
       if (step) {
         step.outcome = failure ? (failure.outcomeUnknown ? 'unknown' : 'failed') : proposed ? 'proposed' : 'applied';
@@ -6850,15 +6878,12 @@ export class AiDriverService {
       this.persistControlState(session);
       return;
     }
-    const encounterId = createdIdFrom(tool, resultText)?.encounterId;
-    if (encounterId !== undefined) {
-      noteCreatedEncounter(this.turnJournalFor(session.campaignId), encounterId);
-      this.persistControlState(session);
-    }
-    if (!['generate_map', 'create_encounter', 'resolve_action', 'apply_action'].includes(tool)) return;
+    // Unlocks the authoring fields of update_encounter for this encounter (#1022).
+    const createdId = createdIdFrom(tool, resultText)?.encounterId;
+    if (createdId !== undefined) recordDriverAuthoredEncounter(session, createdId);
+    if (!['generate_map', 'resolve_action', 'apply_action'].includes(tool)) return;
     let result: {
       attachmentId?: unknown;
-      id?: unknown;
       undoToken?: { chainId?: unknown; actionName?: unknown; actorCombatantId?: unknown } | null;
     };
     try {
@@ -6867,11 +6892,8 @@ export class AiDriverService {
       return; // Not JSON: nothing to remember.
     }
     if (tool === 'generate_map') {
-      // Only maps the seat generated may be linked by update_encounter (#488).
+      // Only maps the seat generated may be linked by update_encounter and commit_encounter (#488).
       if (typeof result.attachmentId === 'number') recordDriverGeneratedMap(session, result.attachmentId);
-    } else if (tool === 'create_encounter') {
-      // Unlocks the authoring fields of update_encounter for this encounter (#1022).
-      if (typeof result.id === 'number') recordDriverAuthoredEncounter(session, result.id);
     } else {
       // #1501 — the last reversible action, so a DM can undo it. A preview has no undo token.
       const token = result.undoToken;
@@ -6892,14 +6914,74 @@ export class AiDriverService {
    * Whether this is an encounter hidden from the players that the AI created or that runs now (#2310).
    * Only the AI's own reads ask this. It gives no right to change anything.
    */
-  private async runsHiddenEncounter(campaignId: number, journal: DriverTurnJournal, encounterId: unknown): Promise<boolean> {
+  private async runsHiddenEncounter(campaignId: number, encounterId: unknown): Promise<boolean> {
     if (typeof encounterId !== 'number') return false;
     try {
       const row = await this.encounters.getRowOrThrow(encounterId);
-      return row.campaignId === campaignId && row.hidden && (row.status === 'running' || journal.createdEncounterIds.includes(row.id));
+      return (
+        row.campaignId === campaignId &&
+        row.hidden &&
+        (row.status === 'running' || this.encounters.createdByAi(campaignId, [row.id]).has(row.id))
+      );
     } catch {
       return false;
     }
+  }
+
+  /**
+   * What starting or ending a fight tells the AI (#2311): once players can see the fight, what they
+   * see of it. The answer to a DM's call would also hold hidden identities and exact numbers.
+   */
+  private async fightForAi(
+    campaignId: number,
+    tool: string,
+    args: Record<string, unknown>,
+    text: string,
+    contextToolset: DriverToolset,
+  ): Promise<string> {
+    if (!DRIVER_FIGHT_TOOLS.has(tool) || (await this.runsHiddenEncounter(campaignId, args.encounterId))) return text;
+    const seen = await contextToolset.call('get_encounter', { encounterId: args.encounterId });
+    return seen.isError ? JSON.stringify({ id: args.encounterId, done: true }) : seen.text;
+  }
+
+  /**
+   * What the AI is told when a fight cannot start because another one runs, or null for any other
+   * error (#2311). The error itself names the other fight, which the AI may have no right to read.
+   */
+  private async fightInTheWay(
+    campaignId: number,
+    errorText: string,
+  ): Promise<{ text: string; outcomeUnknown: false; needsDm: boolean; encounterId: number } | null> {
+    if (!errorText.includes('"ENCOUNTER_ALREADY_RUNNING"')) return null;
+    const [running] = await this.encounters.listForCampaign(campaignId, 'running', 'dm');
+    if (!running) return null;
+    const encounterId = running.id;
+    const needsDm = !this.encounters.aiMayRunFight(await this.encounters.getRowOrThrow(encounterId));
+    const message = needsDm
+      ? 'Nothing has started. Another fight is still running that players cannot see, and only a DM can end it or show ' +
+        'it. The DM has been told. Do not try again before the DM has acted. You may tell the players: "The DM has to ' +
+        'act before this fight can begin." Say nothing about the other fight.'
+      : `Nothing has started. Encounter ${encounterId} is still running. When that fight is over, call end_encounter for ` +
+        'it, and then begin this one.';
+    return {
+      text: JSON.stringify({ error: { status: 409, code: needsDm ? 'needs_dm' : 'encounter_already_running', message } }),
+      outcomeUnknown: false,
+      needsDm,
+      encounterId,
+    };
+  }
+
+  /** The fight in the way that the DMs of a campaign were last told about, so a retry does not repeat it. */
+  private readonly fightInTheWayTold = new Map<number, number>();
+
+  private tellDmsFightIsInTheWay(campaignId: number, encounterId: number): void {
+    if (this.fightInTheWayTold.get(campaignId) === encounterId) return;
+    this.fightInTheWayTold.set(campaignId, encounterId);
+    void this.notifyDms(
+      campaignId,
+      'The AI DM is waiting on you',
+      'It cannot start its fight, because another fight that players cannot see is still running. End that fight or show it to the players.',
+    );
   }
 
   /** The journal of the message that would be replayed now (#2232). */
@@ -7644,7 +7726,7 @@ export class AiDriverService {
       // The one-map-per-turn limit was spent when the call was queued. That the AI made this map or
       // this encounter itself was checked then too, and the session forgets it in a restart (#2292).
       generateMapCallsThisTurn: 0,
-      driverGeneratedMapIds: [Number(baseArgs.mapAttachmentId)],
+      driverGeneratedMapIds: [baseArgs, (baseArgs.map ?? {}) as Record<string, unknown>].map((a) => Number(a.mapAttachmentId)),
       driverAuthoredEncounterIds: [Number(baseArgs.encounterId)],
     });
     if (!recheck.ok) return block(recheck.code, recheck.message);
@@ -7665,8 +7747,19 @@ export class AiDriverService {
     const executionArgs = recheck.args;
     const res = await seatToolset.call(runTool, executionArgs);
     const failure = res.isError
-      ? describeDriverActionError(res.text, { dmScoped: true, mutating: true, argNames: new Set() })
+      ? ((await this.fightInTheWay(campaignId, res.text)) ??
+        describeDriverActionError(res.text, { dmScoped: true, mutating: true, argNames: new Set() }))
       : null;
+    // The DM gets the whole answer, the AI what it may see.
+    const toldToAi = failure
+      ? ''
+      : await this.fightForAi(
+          campaignId,
+          runTool,
+          executionArgs,
+          res.text,
+          this.mcpTools.buildToolset(this.contextPrincipal(campaignId)),
+        );
     // A change that failed does not wait on a seat that was switched off meanwhile.
     const switchedOff = failure !== null && (session.detached || !this.seatDrives(campaignId));
     delete pending.applying;
@@ -7686,7 +7779,7 @@ export class AiDriverService {
     if (step) {
       step.outcome = outcome;
       step.result = !failure
-        ? (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(res.text)))
+        ? (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(toldToAi)))
         : outcome === 'failed'
           ? excerpt(toolErrorMessage(failure.text), 240)
           : null;
@@ -8536,9 +8629,10 @@ export class AiDriverService {
   /** The hidden encounters the AI may read, running ones and then the newest, so it still knows their ids after a restart (#2310). */
   private async hiddenFightsForPrompt(campaignId: number): Promise<string | null> {
     try {
-      const created = this.turnJournals.get(campaignId)?.createdEncounterIds ?? [];
-      const fights = (await this.encounters.listForCampaign(campaignId, undefined, 'dm'))
-        .filter((e) => e.hidden && (e.status === 'running' || (e.status === 'preparing' && created.includes(e.id))))
+      const hidden = (await this.encounters.listForCampaign(campaignId, undefined, 'dm')).filter((e) => e.hidden);
+      const created = this.encounters.createdByAi(campaignId, hidden.map((e) => e.id));
+      const fights = hidden
+        .filter((e) => e.status === 'running' || (e.status === 'preparing' && created.has(e.id)))
         // A running fight is never the one that is left out.
         .sort((a, b) => Number(a.status === 'running') - Number(b.status === 'running') || a.id - b.id)
         .slice(-MAX_HIDDEN_FIGHTS_IN_PROMPT)
@@ -8670,6 +8764,42 @@ function scrubDmSecret(value: unknown): unknown {
 const MAX_HIDDEN_FIGHTS_IN_PROMPT = 10;
 
 /** Follows what the AI reads of an encounter that is still hidden from the players (#2310). */
+/**
+ * What a tool does for the AI seat, where that differs from what it does for a person's AI app
+ * (#1022, #2311). `everyChangeWaits`: a DM approves each change, so the AI shows no fight itself.
+ */
+function driverToolDescription(name: string, description: string, everyChangeWaits: boolean): string {
+  switch (name) {
+    case 'update_encounter':
+      return (
+        'DM only: adjust battle-map VTT overlays for ANY encounter — fog, grid config, AoE templates, and ' +
+        'mapAttachmentId (session-generated maps only; null detaches). You may ALSO set name and the ' +
+        'location/quest/session links, but only on an encounter YOU created this session (issue #1022) — the ' +
+        "DM's own prepared encounters are theirs, so ask them instead of editing. `hidden` is never available " +
+        'to the driver seat: ' +
+        (everyChangeWaits
+          ? "showing an encounter to players is the DM's call."
+          : "begin_encounter shows your own fight when it starts, and showing any other encounter is the DM's call.")
+      );
+    case 'create_encounter':
+    case 'commit_encounter':
+      return (
+        `${description} For you \`hidden\` has no effect: the encounter is hidden from players until ` +
+        (everyChangeWaits ? 'the DM shows it.' : 'begin_encounter starts it.') +
+        (name === 'commit_encounter' ? ' `map` takes only a map you generated this session.' : '')
+      );
+    case 'begin_encounter':
+      return (
+        `${description} ` +
+        (everyChangeWaits
+          ? 'The DM approves this first. Starting a hidden fight does not show it to players; the DM does that.'
+          : 'Starting a hidden fight that you created also shows it to players. One that a person prepared or changed waits for the DM.')
+      );
+    default:
+      return description;
+  }
+}
+
 const HIDDEN_FIGHT_REMINDER =
   '[SYSTEM: The players cannot see this encounter. What it holds is for you alone: tell them only ' +
   'what their characters notice in the scene.]';

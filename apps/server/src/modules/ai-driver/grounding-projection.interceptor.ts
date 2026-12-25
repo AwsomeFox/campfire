@@ -3,6 +3,7 @@ import { Observable, concatMap, from, of } from 'rxjs';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { projectGroundingVerdictForRole, type GroundingVerdict } from './driver-grounding';
 import type { RequestUser } from '../../common/user.types';
+import type { AiDmExecutedTool } from './ai-driver.service';
 
 // ── HTTP response boundary brand (#1639) ─────────────────────────────────────────────
 //
@@ -112,17 +113,19 @@ export class GroundingProjectionInterceptor implements NestInterceptor {
     return next.handle().pipe(
       concatMap((body) => {
         const verdict = extractVerdict(body);
-        // Nothing shaped like a turn verdict — every other response passes through untouched,
+        const toolCalls = extractToolCalls(body);
+        // Nothing shaped like a turn result — every other response passes through untouched,
         // including every SSE frame and GET /ai-dm/grounding, whose array its handler projects.
-        if (verdict === null) return of(body);
-        return from(this.projectBody(body as Record<string, unknown>, verdict, campaignId, user));
+        if (verdict === null && toolCalls === null) return of(body);
+        return from(this.projectBody(body as Record<string, unknown>, verdict, toolCalls, campaignId, user));
       }),
     );
   }
 
   private async projectBody(
     body: Record<string, unknown>,
-    verdict: GroundingVerdict,
+    verdict: GroundingVerdict | null,
+    toolCalls: AiDmExecutedTool[] | null,
     campaignId: number,
     user: RequestUser | undefined,
   ): Promise<unknown> {
@@ -135,8 +138,24 @@ export class GroundingProjectionInterceptor implements NestInterceptor {
         role = 'viewer';
       }
     }
-    return { ...body, grounding: projectGroundingVerdictForRole(verdict, role) };
+    return {
+      ...body,
+      ...(verdict ? { grounding: projectGroundingVerdictForRole(verdict, role) } : {}),
+      ...(toolCalls ? { toolCalls: toolCalls.map((call) => projectToolCall(call, role)) } : {}),
+    };
   }
+}
+
+/** One executed call as this reader may see it, like the live `tool` event (#825). */
+function projectToolCall({ encounterHidden, encounterId, ...call }: AiDmExecutedTool, role: string): AiDmExecutedTool {
+  return encounterId === undefined || (encounterHidden !== false && role !== 'dm') ? call : { ...call, encounterId };
+}
+
+/** The calls a turn result lists, or null when the body is something else. */
+function extractToolCalls(body: unknown): AiDmExecutedTool[] | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+  const { narration, toolCalls } = body as { narration?: unknown; toolCalls?: unknown };
+  return typeof narration === 'string' && Array.isArray(toolCalls) ? (toolCalls as AiDmExecutedTool[]) : null;
 }
 
 /** The response body's grounding verdict, or null when the body does not carry one. */

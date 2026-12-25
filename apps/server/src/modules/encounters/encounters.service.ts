@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, forwardRef, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
@@ -32,7 +32,7 @@ import { RollsService } from '../rolls/rolls.service';
 import { AuditService } from '../audit/audit.service';
 import { CampaignEventsService } from '../events/campaign-events.service';
 import { RevisionsService } from '../revisions/revisions.service';
-import { auditActor, roleAtLeast } from '../../common/user.types';
+import { aiSeatId, auditActor, roleAtLeast } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { NotificationsService, type NotificationEvent } from '../notifications/notifications.service';
 import { ActionResolverService } from './action-resolver.service';
@@ -185,6 +185,9 @@ type RollRequestInput = z.infer<typeof RollRequest>;
 type ActionRollRequestInput = z.infer<typeof ActionRollRequest>;
 type ManualRollRequestInput = z.infer<typeof ManualRollRequest>;
 type SyncDb = DrizzleDb | Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
+
+/** How the activity log says which encounter a removed combatant was in. */
+const removedFrom = (encounterId: number): string => ` (encounter ${encounterId})`;
 
 /** What the activity log says about a fight the AI ended without a DM; also read back (#2311). */
 const ENDED_BY_AI_ALONE = 'Ended by the AI without a DM';
@@ -2626,6 +2629,18 @@ export class EncountersService {
           .where(eq(combatants.encounterId, encounterId))
           .run();
       }
+      // In the same transaction, so the AI never starts a fight on a change it cannot see (#2311).
+      if (rowsChanged > 0) {
+        this.audit.logInTx(tx, {
+          actor: auditActor(user),
+          actorRole: role,
+          action: 'encounter.update',
+          entityType: 'encounter',
+          entityId: encounterId,
+          campaignId: encounterRow.campaignId,
+          detail: JSON.stringify(input),
+        });
+      }
       return result;
     });
     const rowsChanged = (result as unknown as { changes?: number }).changes ?? 0;
@@ -2672,16 +2687,6 @@ export class EncountersService {
         await this.attachmentsService.setHidden(effectiveMapId, true, user, role);
       }
     }
-
-    await this.audit.log({
-      actor: auditActor(user),
-      actorRole: role,
-      action: 'encounter.update',
-      entityType: 'encounter',
-      entityId: encounterId,
-      campaignId: encounterRow.campaignId,
-      detail: JSON.stringify(input),
-    });
 
     // Use post-update visibility so a reveal (hidden → false) still notifies players.
     const nextHidden = input.hidden !== undefined ? input.hidden : encounterRow.hidden;
@@ -6366,7 +6371,7 @@ export class EncountersService {
       staticUpdate.controllerUserId !== undefined ||
       defenseOrStatblockChanged ||
       hpMaxChanged;
-    if (changedNonHp) {
+    if (changedNonHp || this.isUnseenFightOfAi(encounterRow)) {
       await this.audit.log({
         actor: auditActor(user),
         actorRole: role,
@@ -7050,7 +7055,7 @@ export class EncountersService {
         expiresAt,
         createdAt: now,
       }).run();
-      this.audit.logInTx(tx, { actor: auditActor(user), actorRole: role, action: 'encounter.combatant.remove', entityType: 'combatant', entityId: combatantId, campaignId: freshEncounter.campaignId, detail: snapshot.name });
+      this.audit.logInTx(tx, { actor: auditActor(user), actorRole: role, action: 'encounter.combatant.remove', entityType: 'combatant', entityId: combatantId, campaignId: freshEncounter.campaignId, detail: `${snapshot.name}${removedFrom(encounterId)}` });
       emittedEncounter = freshEncounter;
     });
 
@@ -8151,42 +8156,76 @@ export class EncountersService {
   }
 
   /**
-   * Whether the AI game master may start or end this fight without asking a DM (#2311): players can
-   * already see it, or the AI created it. Who created a fight is read from the activity log, which
-   * survives a restart; without that entry the answer is no. The AI's own fight also needs a DM once
-   * a person has hidden it or put their own map on it, because starting a fight shows both.
+   * Which of these encounters the AI game master created, each with the id of the activity-log entry
+   * that says so (#2310, #2311). This is the one answer to that question: the log survives a restart,
+   * and an encounter whose entry is gone counts as somebody else's.
    */
-  aiMayRunFight(row: typeof encounters.$inferSelect, seat: RequestUser, db: SyncDb = this.db): boolean {
+  createdByAi(campaignId: number, encounterIds: number[], db: SyncDb = this.db): Map<number, number> {
+    if (encounterIds.length === 0) return new Map();
+    const entries = db
+      .select({ id: auditLog.id, encounterId: auditLog.entityId })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.campaignId, campaignId),
+          eq(auditLog.entityType, 'encounter'),
+          inArray(auditLog.entityId, encounterIds),
+          inArray(auditLog.action, ['encounter.create', 'encounter.generate.commit']),
+          eq(auditLog.actor, `token:${aiSeatId(campaignId)}`),
+        ),
+      )
+      .all();
+    return new Map(entries.map((entry) => [entry.encounterId!, entry.id]));
+  }
+
+  /**
+   * Whether the AI game master may start or end this fight without asking a DM (#2311): players can
+   * already see it, or the AI created it and nobody else has changed it since. Every change to an
+   * encounter or to a combatant in it is in the activity log. The log loses its oldest entries first,
+   * so once a change is gone, the entry of the creation is gone too and the answer is no.
+   */
+  aiMayRunFight(row: typeof encounters.$inferSelect, db: SyncDb = this.db): boolean {
     if (!row.hidden) return true;
-    const seatActor = auditActor(seat);
-    const log = db
-      .select({ actor: auditLog.actor, action: auditLog.action, detail: auditLog.detail })
+    const created = this.createdByAi(row.campaignId, [row.id], db).get(row.id);
+    if (created === undefined) return false;
+    const seat = aiSeatId(row.campaignId);
+    const roster = db.select({ id: combatants.id }).from(combatants).where(eq(combatants.encounterId, row.id));
+    const changedByOthers = db
+      .select({ id: auditLog.id })
       .from(auditLog)
       .where(
         and(
           eq(auditLog.campaignId, row.campaignId),
-          eq(auditLog.entityType, 'encounter'),
-          eq(auditLog.entityId, row.id),
-          inArray(auditLog.action, ['encounter.create', 'encounter.generate.commit', 'encounter.update']),
+          gt(auditLog.id, created),
+          ne(auditLog.actor, `token:${seat}`),
+          or(
+            and(eq(auditLog.entityType, 'encounter'), eq(auditLog.entityId, row.id)),
+            and(eq(auditLog.entityType, 'combatant'), inArray(auditLog.entityId, roster)),
+            // A removed combatant is no longer in the roster.
+            and(eq(auditLog.action, 'encounter.combatant.remove'), like(auditLog.detail, `%${removedFrom(row.id)}`)),
+          ),
         ),
       )
-      .all();
-    if (!log.some((entry) => entry.action !== 'encounter.update' && entry.actor === seatActor)) return false;
-    if (log.some((entry) => entry.action === 'encounter.update' && entry.actor !== seatActor && entry.detail.includes('"hidden":true'))) {
-      return false;
-    }
+      .limit(1)
+      .get();
+    if (changedByOthers) return false;
     if (row.mapAttachmentId === null) return true;
     const map = db
       .select({ uploaderUserId: attachments.uploaderUserId })
       .from(attachments)
       .where(eq(attachments.id, row.mapAttachmentId))
       .get();
-    return map?.uploaderUserId === seat.id;
+    return map?.uploaderUserId === seat;
+  }
+
+  /** Whether changes here decide if the AI may show the fight, so even small ones are logged (#2311). */
+  private isUnseenFightOfAi(row: typeof encounters.$inferSelect): boolean {
+    return row.hidden && row.status === 'preparing' && this.createdByAi(row.campaignId, [row.id]).size > 0;
   }
 
   /** Stop a step the AI takes alone if the fight has become one that needs a DM since it was checked (#2311). */
   private assertAiMayRunFight(row: typeof encounters.$inferSelect, user: RequestUser, tx: SyncDb): void {
-    if (user.runsFightAlone && !this.aiMayRunFight(row, user, tx)) {
+    if (user.runsFightAlone && !this.aiMayRunFight(row, tx)) {
       throw new ForbiddenException('This fight was just changed and now needs a DM, so nothing happened.');
     }
   }
@@ -8401,19 +8440,33 @@ export class EncountersService {
       getNotifyUserId()
         .then((targetUserId) => {
           if (targetUserId !== null && targetUserId !== '') {
-            this.notifications.notifyUser(targetUserId, campaignId, user, {
-              type: 'encounter_turn',
-              title: 'Your turn!',
-              body: `It's ${this.maskHiddenIdentity(first).name}'s turn in '${encounterRow.name}'.`,
-              entityType: 'encounter',
-              entityId: encounterId,
-            }).catch(() => {});
+            this.notifyTurn(targetUserId, { ...encounterRow, hidden: snapshot.hidden }, first, user).catch(() => {});
           }
         })
         .catch(() => {});
     }
 
     return snapshot;
+  }
+
+  /** Tell a member that it is their turn, in a fight they can see. */
+  private async notifyTurn(
+    userId: string | number,
+    encounter: typeof encounters.$inferSelect,
+    combatant: Combatant,
+    actor: RequestUser,
+  ): Promise<void> {
+    if (encounter.hidden && (await this.notifications.memberRoles(encounter.campaignId)).get(Number(userId)) !== 'dm') return;
+    // Never the hidden name, not even to a DM: a player-scoped token of theirs reads
+    // the same stored text. The fight itself shows a DM who it is.
+    const { name } = this.maskHiddenIdentity(combatant);
+    await this.notifications.notifyUser(userId, encounter.campaignId, actor, {
+      type: 'encounter_turn',
+      title: 'Your turn!',
+      body: `It's ${name}'s turn in '${encounter.name}'.`,
+      entityType: 'encounter',
+      entityId: encounter.id,
+    });
   }
 
   /**
@@ -9031,16 +9084,7 @@ export class EncountersService {
       getNotifyUserId()
         .then((targetUserId) => {
           if (targetUserId !== null && targetUserId !== '') {
-            // Never the hidden name, not even to a DM: a player-scoped token of theirs reads
-            // the same stored text. The fight itself shows a DM who it is.
-            const { name } = this.maskHiddenIdentity(combatantToDomain(newCurrentRow));
-            this.notifications.notifyUser(targetUserId, encounterRow.campaignId, user, {
-              type: 'encounter_turn',
-              title: 'Your turn!',
-              body: `It's ${name}'s turn in '${encounterRow.name}'.`,
-              entityType: 'encounter',
-              entityId: encounterId,
-            }).catch(() => {});
+            this.notifyTurn(targetUserId, encounterRow, combatantToDomain(newCurrentRow), user).catch(() => {});
           }
         })
         .catch(() => {});
@@ -9939,6 +9983,17 @@ export class EncountersService {
         .returning()
         .all();
       row = updated;
+      if (this.isUnseenFightOfAi(encounterRow)) {
+        this.audit.logInTx(tx, {
+          actor: auditActor(user),
+          actorRole: role,
+          action: 'encounter.combatant.update',
+          entityType: 'combatant',
+          entityId: combatantId,
+          campaignId: encounterRow.campaignId,
+          detail: JSON.stringify(patch),
+        });
+      }
       if (encounterRow.status === 'running') {
         const currentEnc = tx.select({ updatedAt: encounters.updatedAt }).from(encounters).where(eq(encounters.id, encounterId)).get();
         tx.update(encounters)

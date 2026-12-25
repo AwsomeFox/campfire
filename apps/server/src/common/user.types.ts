@@ -121,6 +121,11 @@ export function auditActor(user: RequestUser): string {
   return user.tokenContext ? `token:${user.tokenContext.name}` : user.id;
 }
 
+/** The id of the AI game master of a campaign, which is also the token name it acts under. */
+export function aiSeatId(campaignId: number): string {
+  return `ai-dm-seat:${campaignId}`;
+}
+
 /**
  * Audit-log actor ROLE for a SERVER-scoped admin action (issue #526): `'admin'`
  * when the actor currently holds real server-admin power (the same test

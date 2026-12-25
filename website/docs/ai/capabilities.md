@@ -108,13 +108,18 @@ its changes ([collaborative handoff](#collaborative-handoff-the-ai-narrates-you-
 
 | The fight | You approve nothing | You approve every change |
 | --- | --- | --- |
-| The AI created it | The AI starts it, which also shows it to players, and ends it | Starting and ending wait for you, and it stays hidden until you reveal it |
+| The AI created it, and nobody else changed it | The AI starts it, which also shows it to players, and ends it | Starting and ending wait for you, and it stays hidden until you reveal it |
 | Players can already see it, whoever prepared it | The AI starts and ends it | Starting and ending wait for you |
-| You prepared it and it is hidden | Starting and ending wait for you. The AI does not tell players which fight it is | Starting and ending wait for you |
+| It is hidden, and you prepared or changed it | Starting and ending wait for you. The AI does not tell players which fight it is | Starting and ending wait for you |
 
 Campfire looks in the campaign's activity log to see who created a fight, so this
-also works after a server restart. If the log no longer says so, or if you hid the AI's
-fight again or put your own map on it, the AI asks you.
+also works after a server restart. If the log no longer says so, or if you changed the AI's
+hidden fight in any way (its name, map, creatures, hit points, tokens or initiative), the AI
+asks you before it shows it.
+
+Only one fight can run at a time. While a hidden fight runs that the AI may not end, it cannot
+start its own. It then tells the players that the DM has to act, and you get a notification.
+End that fight or show it to the players.
 
 This is a **direct** capability rather than a proposal, and that is deliberate. A
 proposal is a draft that does not exist until you approve it — the AI's very next
@@ -129,7 +134,8 @@ the model nicely:
 - **Every encounter the AI creates begins as DM-only prep.** Its roster and
   difficulty stay withheld from players until the AI starts it as described above, or
   until **you** reveal it from the encounter list. Starting and showing are one step, and
-  the AI cannot set `hidden` when it calls `create_encounter` or `update_encounter`. This
+  the AI cannot set `hidden` when it calls `create_encounter`, `commit_encounter` or
+  `update_encounter`. This
   matters because the Driver takes its instructions from player chat: without the limit,
   "what are we about to fight?" would be a way to make the AI publish what is prepared.
   Creatures that are hidden inside a fight stay hidden after the start, and players see

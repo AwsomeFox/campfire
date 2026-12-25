@@ -22,6 +22,7 @@ import {
 import {
   AiMapGenerationRequest,
   AiMapRefineRequest,
+  EncounterCommit,
   EncounterCreate,
   EncounterUpdate,
   GenerateMapParams,
@@ -322,6 +323,19 @@ describe('driver-tool-policy (#474)', () => {
             if (r.ok) expect(r.args.hidden).toBeUndefined();
           },
         },
+        {
+          tool: 'commit_encounter',
+          args: { idempotencyKey: 'k', roster: [], hidden: false },
+          assert: (r) => {
+            expect(r.ok).toBe(true);
+            if (r.ok) expect(r.args.hidden).toBeUndefined();
+          },
+        },
+        {
+          tool: 'commit_encounter',
+          args: { idempotencyKey: 'k', roster: [], map: { mapAttachmentId: 5 } },
+          assert: (r) => expect(r).toMatchObject({ ok: false, code: 'forbidden_map_link' }),
+        },
         { tool: 'update_encounter', args: { encounterId: 1, hidden: true }, assert: (r) => expect(r.ok).toBe(false) },
         // Issue #1925: the monster-HP display dial is the same class of table-secrecy decision
         // as `hidden` — the autonomous seat must not switch band/exact/hidden on its own.
@@ -339,12 +353,24 @@ describe('driver-tool-policy (#474)', () => {
       }
     });
 
+    it('#2311: says who may show an encounter, depending on whether a DM approves every change', () => {
+      const session = { driverGeneratedMapIds: [], generateMapCallsThisTurn: 0, driverAuthoredEncounterIds: [1] };
+      const refusal = (collaborative: boolean) =>
+        guardDriverLivePlayArgs('update_encounter', { encounterId: 1, hidden: false }, { ...session, collaborative });
+      expect(refusal(true)).toMatchObject({ code: 'forbidden_encounter_reveal', message: expect.stringContaining('must be done by the human DM') });
+      expect(refusal(false)).toMatchObject({
+        code: 'forbidden_encounter_reveal',
+        message: expect.stringContaining('begin_encounter shows a fight you created to players when it starts'),
+      });
+    });
+
     it('#1792: every guarded tool accounts for every field in its input schema (allow or forbid)', () => {
       const toolInputSchemaFields: Record<string, string[]> = {
         'generate_map': ['campaignId', 'encounterId', ...Object.keys(GenerateMapParams.shape)],
         'generate_ai_map': ['campaignId', 'idempotencyKey', ...Object.keys(AiMapGenerationRequest.shape)],
         'refine_ai_map': ['campaignId', 'jobId', ...Object.keys(AiMapRefineRequest.shape)],
         'create_encounter': ['campaignId', ...Object.keys(EncounterCreate.shape)],
+        'commit_encounter': ['campaignId', ...Object.keys(EncounterCommit.shape)],
         'update_encounter': ['encounterId', 'expectedUpdatedAt', ...Object.keys(EncounterUpdate.shape)],
         'adjust_treasury': ['campaignId', 'delta', 'set'],
         'add_inventory_item': ['campaignId', ...Object.keys(InventoryItemCreate.shape)],

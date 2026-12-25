@@ -4785,7 +4785,7 @@ export class McpToolsService {
       'DM only: create a new encounter (combat tracker) in a campaign, status=preparing. Auto-adds every campaign ' +
         'character as a combatant with hp from their sheet and initiative modifier from DEX. Optionally attach it to a ' +
         'location/quest/session (issue #126) so combat is tied to where/why/when it happened. Omitting hidden ' +
-        'defaults to DM-only prep (issue #754/#262): its roster + difficulty stay invisible to players until you reveal it. ' +
+        'defaults to DM-only prep (issue #754/#262): its roster + difficulty stay invisible to players until it is revealed. ' +
         'Pass hidden=false only for an intentional public create. To build a balanced fight automatically, call ' +
         'generate_encounter first (non-mutating preview), then create it here and add_combatant once per suggested line ' +
         'with its ruleEntryId + count.',

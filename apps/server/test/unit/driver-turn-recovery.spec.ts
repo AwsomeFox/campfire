@@ -175,16 +175,15 @@ describe('the account of answered changes (#2310)', () => {
 
   it('survives being stored, with one step for a change that is in two lists', () => {
     const [known, waiting] = [{ ...change(1, 'applied'), created: { encounterId: 7 } }, change(2, 'pending')];
-    const stored = { ...newDriverTurnJournal(), earlier: [known, waiting], changes: [known, waiting], createdEncounterIds: [7] };
+    const stored = { ...newDriverTurnJournal(), earlier: [known, waiting], changes: [known, waiting] };
     const read = parseDriverTurnJournal(JSON.stringify(stored), new Set(['c2']));
-    expect(read.createdEncounterIds).toEqual([7]);
     expect(read.changes.map((s) => s.outcome)).toEqual(['applied', 'pending']);
     expect(read.changes[0]).toBe(read.earlier[0]);
     expect(account(read).text).toContain('"created":{"encounterId":7}');
 
     // A journal of an older version has none of this.
-    const { changes: _changes, createdEncounterIds: _ids, ...old } = stored;
-    expect(parseDriverTurnJournal(JSON.stringify(old))).toMatchObject({ complete: true, changes: [], createdEncounterIds: [] });
+    const { changes: _changes, ...old } = stored;
+    expect(parseDriverTurnJournal(JSON.stringify(old))).toMatchObject({ complete: true, changes: [] });
   });
 });
 
