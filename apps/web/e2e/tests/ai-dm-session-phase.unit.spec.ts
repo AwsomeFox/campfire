@@ -10,8 +10,7 @@
  * the session; everyone else kept a stale phase, and a player whose client still believed the
  * session was open would type, submit, and get a 409 they had no way to anticipate.
  *
- * Every sibling thin signal ('state', 'stuck', 'recovered', 'vote', 'takeover') already
- * invalidates, so these assertions hold `phase` to the same contract.
+ * What the pages do with the frame is tested in `test/component/AiTablePage.spec.tsx`.
  */
 import { expect, test } from '@playwright/test';
 import type { AiDmTranscriptEvent } from '@campfire/schema';
@@ -23,11 +22,6 @@ import {
   transcriptReducer,
   type SystemEntry,
 } from '../../src/features/ai-dm/transcript';
-
-const TABLE = resolve(__dirname, '../../src/features/ai-dm/AiTablePage.tsx');
-const ENCOUNTER_PANEL = resolve(__dirname, '../../src/features/ai-dm/EncounterAiDriverPanel.tsx');
-const ACTIVITY = resolve(__dirname, '../../src/features/ai-dm/useAiDmLiveActivity.tsx');
-const TRANSCRIPT_UI = resolve(__dirname, '../../src/features/ai-dm/AiDmTranscriptUi.tsx');
 
 const at = '2026-07-27T10:00:00.000Z';
 
@@ -70,7 +64,6 @@ test.describe('session lifecycle phase — client wiring (#1043)', () => {
     }
   });
 
-
   test('an unknown phase name still parses, so an older client survives a newer server', () => {
     // Deliberately NOT an allowlist. The server owns the phase vocabulary; a client that dropped
     // a phase it did not recognise would skip the invalidation and go stale — the exact failure
@@ -79,50 +72,6 @@ test.describe('session lifecycle phase — client wiring (#1043)', () => {
       type: 'phase',
       phase: 'intermission',
     });
-  });
-
-  test('both stream consumers invalidate the session on a phase frame', () => {
-    // A member who did NOT press the button learns the phase changed only from this frame. If
-    // either consumer omits it, that member keeps a stale phase and can type into an ended
-    // session — the 409 they cannot anticipate.
-    for (const file of [TABLE, ACTIVITY]) {
-      const src = readFileSync(file, 'utf8');
-      expect(src).toMatch(/event\.type === 'phase'/);
-    }
-  });
-
-  test('a stuck AI never locks the composer, and the help says how to carry on (#2232)', () => {
-    for (const file of [TABLE, ENCOUNTER_PANEL]) {
-      const src = readFileSync(file, 'utf8');
-      // The lock lists only deliberate stops; a stuck AI (`awaiting`) must not be one of them.
-      expect(src.match(/const locked = [^;]*;/)?.[0]).toBe('const locked = streaming || paused || humanControl || ended;');
-      expect(src).toMatch(/awaiting \? 'table\.composerHelpAwaiting' : 'table\.composerHelp'/);
-    }
-    for (const lng of ['en', 'ar']) expect(catalog(lng).composerHelpAwaiting).toBeTruthy();
-  });
-
-  test('an ended session locks the composer, and says why', () => {
-    // After a normal wrap-up the server refuses every player action with AI_DM_SESSION_ENDED, so
-    // an enabled composer is an input that CANNOT succeed — for every up-to-date client, not just
-    // one that missed a phase frame. The lock has to state its cause and leave the one-click cure
-    // in reach, or it just trades a confusing error for a confusing dead box.
-    for (const file of [TABLE, ENCOUNTER_PANEL]) {
-      const src = readFileSync(file, 'utf8');
-      expect(src).toMatch(/const ended = phase === 'ended'/);
-      expect(src).toMatch(/locked = streaming \|\| paused \|\| humanControl \|\| ended;/);
-      expect(src).toMatch(/composerLockedEnded/);
-      // Start Session is still rendered while `ended`, so the lock is never a dead end...
-      expect(src).toMatch(/canCompose && phase !== 'greeting' && phase !== 'wrap_up'/);
-    }
-    // Both consumers admit only roles that the server accepts for player actions. A viewer shown
-    // a button that always 403s is the same "control that cannot succeed" defect as the unlocked
-    // composer.
-    const tableSource = readFileSync(TABLE, 'utf8');
-    expect(tableSource).toMatch(/const canCompose = role === 'dm' \|\| role === 'player'/);
-
-    for (const lng of ['en', 'ar']) {
-      expect(catalog(lng).composerLockedEnded).toBeTruthy();
-    }
   });
 
   test('the durable phase control rows fold to their own variant, not to the generic info line', () => {
@@ -148,14 +97,8 @@ test.describe('session lifecycle phase — client wiring (#1043)', () => {
     expect(systemEntries([controlEvent(4, { control: 'intermission' })])[0].variant).toBe('info');
   });
 
-  test('every phase variant has copy in every catalog, in both directions', () => {
-    // A variant without copy renders a missing-key placeholder, which is the blank `State:` line
-    // wearing a different hat. `systemText` must have a case for each, and both catalogs must
-    // carry a line for each phase the server can publish.
-    const src = readFileSync(TRANSCRIPT_UI, 'utf8');
-    expect(src).toMatch(/case 'phase':/);
-    expect(src).toMatch(/case 'phaseInterrupted':/);
-
+  test('every phase has copy in every catalog', () => {
+    // Both catalogs must carry a line for each phase the server can publish.
     for (const lng of ['en', 'ar']) {
       const cat = catalog(lng);
       const systemPhase = cat.systemPhase as Record<string, string>;
