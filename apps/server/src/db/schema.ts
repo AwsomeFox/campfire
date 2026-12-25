@@ -141,6 +141,8 @@ export const characters = sqliteTable('characters', {
   // auto-added to a new encounter. Nullable in older DBs pre-migration; see
   // db/db.module.ts ALTER TABLE note.
   status: text('status').notNull().default('active'),
+  // Issue #2323: someone chose 'draft' on purpose, so finishing the sheet leaves it alone.
+  draftHeld: integer('draft_held', { mode: 'boolean' }).notNull().default(false),
   stats: text('stats').notNull().default('{}'),
   ac: integer('ac'),
   eac: integer('eac'),

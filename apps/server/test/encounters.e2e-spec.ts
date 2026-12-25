@@ -21,6 +21,8 @@ import { AuditService } from '../src/modules/audit/audit.service';
 import { EncountersService } from '../src/modules/encounters/encounters.service';
 import { RollsService } from '../src/modules/rolls/rolls.service';
 import { UNKNOWN_COMBATANT_LABEL } from '../src/modules/encounters/encounters.logic';
+import { McpToolsService } from '../src/modules/mcp/mcp-tools';
+import type { RequestUser } from '../src/common/user.types';
 import { encounterOpFingerprint } from '../src/modules/encounters/encounter-idempotency';
 
 const dm = { 'x-dev-role': 'dm', 'x-dev-user': 'dm-1' };
@@ -8758,6 +8760,39 @@ describe('encounter linking, campaign-summary digest & difficulty (e2e, issues #
     expect(digest.combatantCount).toBe(4); // the four auto-added PCs
     expect(digest.downCount).toBe(0);
     expect(digest.monstersDefeated).toBe(0); // no monsters in this fight
+  });
+
+  it('the summary leaves out a deleted fight for DM and player, over REST and MCP, until it is restored (issue #2301)', async () => {
+    const server = ctx.app.getHttpServer();
+    const summaryIds = async (): Promise<number[][]> => {
+      const mcp = ctx.app.get(McpToolsService);
+      const lists: number[][] = [];
+      for (const [headers, devRole] of [[dm, 'dm'], [player, 'player']] as const) {
+        const rest = await request(server).get(`/api/v1/campaigns/${campaignId}/summary`).set(headers);
+        expect(rest.status).toBe(200);
+        const user: RequestUser = { id: `dev:${headers['x-dev-user']}`, name: headers['x-dev-user'], serverRole: 'user', devRole };
+        const tool = await mcp.buildToolset(user).call('get_campaign_summary', { campaignId });
+        expect(tool.isError).toBeFalsy();
+        for (const body of [rest.body, JSON.parse(tool.text)]) {
+          lists.push(body.encounters.map((e: { id: number }) => e.id));
+        }
+      }
+      return lists;
+    };
+    const create = async (name: string): Promise<number> =>
+      (await request(server).post(`/api/v1/campaigns/${campaignId}/encounters`).set(dm).send({ name, hidden: false })).body.id;
+    const kept = await create('Kept fight');
+    const deleted = await create('Deleted fight');
+    for (const ids of await summaryIds()) expect(ids).toEqual(expect.arrayContaining([kept, deleted]));
+
+    expect((await request(server).delete(`/api/v1/encounters/${deleted}`).set(dm)).status).toBeLessThan(300);
+    for (const ids of await summaryIds()) {
+      expect(ids).toContain(kept);
+      expect(ids).not.toContain(deleted);
+    }
+
+    expect((await request(server).post(`/api/v1/encounters/${deleted}/restore`).set(dm)).status).toBeLessThan(300);
+    for (const ids of await summaryIds()) expect(ids).toContain(deleted);
   });
 
   // Issue #625: the campaign-summary down tally used to sum EVERY combatant at 0 HP /

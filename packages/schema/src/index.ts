@@ -740,8 +740,9 @@ export const Character = z.object({
   // Lifecycle state (issue #115, #719). `active` is the only status auto-added as a combatant
   // on encounter create; draft/dead/retired/inactive PCs are kept but skipped. Editable by
   // the owning player or DM through the normal update path (and upsert_character over MCP).
+  // A draft becomes active by itself when the sheet has what a fight needs (issue #2323).
   status: CharacterStatus.default('active').describe(
-    "Lifecycle status: 'active' (default; auto-added to new encounters), 'draft' (incomplete sheet), 'dead', 'retired', or 'inactive'. Non-active PCs stay on the roster but are skipped by encounter auto-add.",
+    "Lifecycle status: 'active' (default; auto-added to new encounters), 'draft' (incomplete sheet), 'dead', 'retired', or 'inactive'. Non-active PCs stay on the roster but are skipped by encounter auto-add. A draft becomes active by itself once name, class, ability scores, armor class and maximum HP are filled in; leave status out to allow that. A character set back to 'draft' stays a draft until status is changed.",
   ),
   stats: z.record(z.string(), z.number().int()).default({}), // e.g. { STR: 8, DEX: 14 }
   ac: z.number().int().nullable().default(null),
@@ -1629,6 +1630,12 @@ export const CastSessionExit = z.object({ pin: z.string().trim().min(4).max(20) 
 export type CastSessionExit = z.infer<typeof CastSessionExit>;
 export const CastSessionMutationResult = z.object({ revoked: z.number().int().nonnegative() });
 export type CastSessionMutationResult = z.infer<typeof CastSessionMutationResult>;
+
+/** The scenes a DM can show on the Player Display, in the order of the scene picker. */
+export const PlayerDisplayScene = z.enum(['map', 'initiative', 'party', 'quests', 'intermission', 'blackout']);
+export type PlayerDisplayScene = z.infer<typeof PlayerDisplayScene>;
+export const PlayerDisplaySceneSet = z.object({ scene: PlayerDisplayScene });
+export type PlayerDisplaySceneSet = z.infer<typeof PlayerDisplaySceneSet>;
 
 /**
  * Payload served by the UNauthenticated `GET /cast/:token/safety` endpoint (issue #1908).
@@ -7923,6 +7930,13 @@ export const CampaignSummary = z.object({
 });
 export type CampaignSummary = z.infer<typeof CampaignSummary>;
 
+/**
+ * What a cast link gets from `GET /cast/:token/summary`: the viewer's summary, plus the scene the
+ * DM picked last (issue #2315). Null when no scene was picked since the server started.
+ */
+export const CastSummary = CampaignSummary.extend({ displayScene: PlayerDisplayScene.nullable() });
+export type CastSummary = z.infer<typeof CastSummary>;
+
 // ---------- auth, users, settings, membership ----------
 export const ServerRole = z.enum(['admin', 'user']);
 export type ServerRole = z.infer<typeof ServerRole>;
@@ -10281,7 +10295,8 @@ export type AiProviderParams = z.infer<typeof AiProviderParams>;
 
 // Write payload (PUT /settings/ai-provider | /campaigns/:id/ai-provider).
 // `apiKey` is WRITE-ONLY: omit to KEEP the stored key, pass a value to set/ROTATE
-// it, pass '' to CLEAR it. `allowedModels` is honored only for the SERVER scope —
+// it, pass '' to CLEAR it. Keeping it is refused when `providerType` or `baseUrl`
+// changes (see sameAiProviderDestination). `allowedModels` is honored only for the SERVER scope —
 // it is the admin model allowlist; when non-empty a campaign override's `model`
 // must be one of the listed values (enforced server-side).
 // Defense-in-depth for issue #373: a `baseUrl` override must be an absolute http(s)
@@ -10309,6 +10324,30 @@ const AiProviderBaseUrl = z
     },
     { message: 'baseUrl must be an absolute http(s) URL without embedded credentials.' },
   );
+
+/**
+ * Would a key saved for `a` go to the same place under `b`? A stored provider key may only be
+ * reused when it would; otherwise it has to be entered again.
+ *
+ * The path counts, not just the host: on a shared gateway the path picks whose account receives
+ * the request. Only the spelling of one address (letter case of the host, a default port, a
+ * trailing slash) is ignored. No address means the provider type's own one.
+ */
+export function sameAiProviderDestination(
+  a: { providerType: string; baseUrl?: string | null },
+  b: { providerType: string; baseUrl?: string | null },
+): boolean {
+  return a.providerType === b.providerType && normalizedAddress(a.baseUrl) === normalizedAddress(b.baseUrl);
+}
+
+function normalizedAddress(baseUrl: string | null | undefined): string {
+  const raw = baseUrl?.trim() ?? '';
+  try {
+    return new URL(raw).href.replace(/\/+$/, '');
+  } catch {
+    return raw;
+  }
+}
 
 export const AiProviderConfigUpdate = z.object({
   providerType: AiProviderConfigType,

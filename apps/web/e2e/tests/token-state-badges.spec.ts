@@ -113,7 +113,9 @@ test('DM and player clients render token state safely, follow SSE turns, and ret
     const cast = await browser.newContext({ serviceWorkers: 'block' });
     const castPage = await cast.newPage();
     try {
-      await castPage.addInitScript((id) => localStorage.setItem(`cf.screen.scene.${id}`, 'map'), campaignId);
+      // The DM picks the map: another test may have picked a different scene for this campaign.
+      const scene = await dm.request.post(`/api/v1/campaigns/${campaignId}/cast-sessions/scene`, { data: { scene: 'map' } });
+      expect(scene.ok()).toBeTruthy();
       await castPage.goto(`/cast/${campaignId}/${token}`);
       await expect(castPage.getByTestId(`map-token-${bossId}`)).toBeVisible();
       await expect(castPage.getByTestId(`map-token-hp-arc-${bossId}`)).toHaveAttribute('aria-label', 'Health: healthy');

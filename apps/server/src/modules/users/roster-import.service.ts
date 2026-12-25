@@ -26,6 +26,7 @@ import {
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { nextUpdatedAt } from '../../common/stale-write';
+import { assertMayGiveDmRole } from '../../common/proposed.util';
 import { generateResetCode, hashResetCode } from '../../common/crypto';
 import { AuditService } from '../audit/audit.service';
 import { auditActor, auditActorRole, type RequestUser } from '../../common/user.types';
@@ -230,6 +231,7 @@ export class RosterImportService {
           role,
           characterId: row.characterId,
           ts,
+          actor,
         });
         if (membership === 'added') membershipsAdded++;
         else if (membership === 'updated') membershipsUpdated++;
@@ -536,6 +538,7 @@ export class RosterImportService {
       role: 'dm' | 'player' | 'viewer';
       characterId: number | null | undefined;
       ts: string;
+      actor: RequestUser;
     },
   ): 'added' | 'updated' | 'skipped' {
     const user = tx.select().from(users).where(eq(users.id, input.userId)).limit(1).get();
@@ -548,6 +551,7 @@ export class RosterImportService {
       .where(and(eq(campaignMembers.campaignId, input.campaignId), eq(campaignMembers.userId, input.userId)))
       .limit(1)
       .get();
+    if (input.role === 'dm' && existing?.role !== 'dm') assertMayGiveDmRole(input.actor);
 
     if (existing) {
       const demotingUsableDm =
