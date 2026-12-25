@@ -15,7 +15,7 @@ export class AiProviderTestRequestDto extends createZodDto(AiProviderTestRequest
     maxLength: 4096,
     writeOnly: true,
     description:
-      'Candidate API key. A non-empty value is tested without being stored. Omit or send an empty string to reuse the stored/inherited credential that a blank key would use on save.',
+      'Candidate API key. A non-empty value is tested without being stored. Omit or send an empty string to reuse the stored/inherited credential that a blank key would use on save. A stored key is refused (400) when the provider type or base URL differs from the saved one.',
   })
   declare apiKey?: string;
 }
@@ -42,7 +42,7 @@ export const AI_PROVIDER_TEST_REQUEST_OPENAPI_SCHEMA: SchemaObject = {
       maxLength: 4096,
       writeOnly: true,
       description:
-        'Candidate key tested without persistence. Omit or send an empty string to reuse the stored/inherited credential permitted for this scope.',
+        'Candidate key tested without persistence. Omit or send an empty string to reuse the stored/inherited credential permitted for this scope. A stored key is refused (400) when the provider type or base URL differs from the saved one.',
     },
   },
 };

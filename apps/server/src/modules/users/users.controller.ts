@@ -39,10 +39,12 @@ export class MembershipIntegrityController {
     summary: 'Assign an enabled recovery DM to an orphaned campaign',
     description:
       'Server-admin only and allowed only while the campaign has zero enabled DMs. The target account must exist ' +
-      'and be enabled. This does not otherwise expose campaign content or grant the calling admin campaign access.',
+      'and be enabled. This does not otherwise expose campaign content or grant the calling admin campaign access. ' +
+      'Needs a signed-in admin; every token is refused.',
   })
   @ApiResponse({ status: 201, description: 'Enabled target assigned/promoted as recovery DM.' })
   @ApiResponse({ status: 400, description: 'Target account is disabled.' })
+  @ApiResponse({ status: 403, description: 'Requires server-admin power, or a token was used.' })
   @ApiResponse({ status: 404, description: 'Campaign or target account does not exist.' })
   @ApiResponse({ status: 409, description: 'Campaign already has an enabled DM; use normal membership controls.' })
   repair(@Body() body: CampaignDmRepairDto, @CurrentUser() actor: RequestUser) {
@@ -137,9 +139,10 @@ export class UsersController {
     description: 'Server-admin only. Refuses to demote/disable the last enabled admin or disable a campaign\'s last enabled DM.',
   })
   @ApiResponse({ status: 200, description: 'Updated user.' })
+  @ApiResponse({ status: 403, description: 'A token tried to enable the account of a DM: only a signed-in person may.' })
   @ApiResponse({ status: 409, description: 'Would demote/disable the last enabled admin or disable a campaign\'s last enabled DM.' })
   async update(@Param('id', ParseIntPipe) id: number, @Body() body: UserUpdateDto, @CurrentUser() actor: RequestUser) {
-    const updated = await this.users.update(id, body);
+    const updated = await this.users.update(id, body, actor);
     // #23: log the admin-meaningful transitions (role change / disable-enable),
     // naming which one fired so the trail reads at a glance.
     const changes: string[] = [];
