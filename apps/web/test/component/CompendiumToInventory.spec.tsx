@@ -44,6 +44,15 @@ async function open(page: ReactElement, path: string, role: Role = 'player') {
   await waitFor(() => expect(server.to('GET', '/campaigns').length).toBeGreaterThan(0));
   return { server, orders: () => server.to('POST', '/campaigns/1/inventory/from-compendium').map(({ body }) => body) };
 }
+/** A dialog that says the page behind it is out of reach, and keeps the Tab key inside. */
+function modal(name: string) {
+  const dialog = screen.getByRole('dialog', { name });
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  screen.getAllByRole('button', { hidden: true }).find((button) => !dialog.contains(button))!.focus();
+  fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  return within(dialog);
+}
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const sheet = <CharacterInventorySection campaignId={1} character={aria} />;
 
@@ -60,7 +69,7 @@ test.each([
   // While the form is open, the page has no such button of its own.
   fireEvent.click(await screen.findByRole('button', { name: 'From compendium…' }));
   const searches = vi.spyOn(globalThis, 'fetch');
-  const picker = within(screen.getByRole('dialog', { name: 'Add from compendium' }));
+  const picker = modal('Add from compendium');
   expect(picker.getByRole('link', { name: /Browse compendium/ }).getAttribute('href')).toBe('/c/1/compendium?type=item');
   fireEvent.change(picker.getByPlaceholderText('Search compendium items…'), { target: { value: 'silk & rope' } });
   await waitFor(() => expect(searches.mock.calls.map(([url]) => String(url))).toEqual([
@@ -93,7 +102,7 @@ test.each([['Increment quantity', 'increment'], ['Add separate copy', 'separate'
 test('while reading an item, one adds it to a character and then sees the inventory', async () => {
   const { orders } = await open(<ReaderPage />, '/c/1/compendium/42');
   fireEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Add Silk rope to inventory' }));
+  const dialog = modal('Add Silk rope to inventory');
   await dialog.findByRole('option', { name: 'Aria' });
   fireEvent.change(dialog.getByRole('combobox', { name: 'Owner' }), { target: { value: '7' } });
   fireEvent.change(dialog.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '2' } });

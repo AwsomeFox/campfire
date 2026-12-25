@@ -36,12 +36,13 @@ const letter = handout({
 });
 
 test('a handout shows its title, its caption and where it comes from, and names its links', async () => {
-  await open('player', [letter, handout({ id: 6, filename: 'rules.pdf', mime: 'application/pdf' })]);
+  await open('player', [letter, handout({ id: 6, filename: 'rules.pdf', mime: 'application/pdf', creator: 'Jonas', license: 'CC0' })]);
   expect(screen.getByAltText('A torn letter')).toBeTruthy();
   expect(screen.getByText('Found in the mill')).toBeTruthy();
   const source = screen.getByRole<HTMLAnchorElement>('link', { name: 'Source' });
   expect(source.href).toBe('https://art.example/letter');
   expect(source.parentElement?.textContent).toBe('By Ilse · CC-BY-4.0 · Source');
+  expect(screen.getByText('Jonas · CC0')).toBeTruthy();
   for (const name of ['View The letter', 'Download The letter', 'View rules.pdf', 'Download rules.pdf']) {
     expect(screen.getByRole('link', { name })).toBeTruthy();
   }
@@ -55,13 +56,18 @@ test('a picture without a description is described by its title, else by its fil
   expect(screen.getByAltText('scan-0042.png')).toBeTruthy();
 });
 
-test('a player cannot correct the details', async () => {
-  await open('player', [letter]);
+test.each([
+  ['a player', 'player', 'active'],
+  ['the DM of a finished campaign', 'dm', 'completed'],
+] as const)('%s cannot change, hide or upload a handout', async (_who, role, status) => {
+  await open(role, [letter], { 'GET /campaigns': () => [campaign({ status })] });
   expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Reveal|Hide)$/ })).toBeNull();
   expect(screen.queryByText('Handout details (optional)')).toBeNull();
+  expect(document.querySelector('input[type="file"]')).toBeNull();
 });
 
-test('when somebody else changed the handout, the DM keeps the typed text and can save it on top', async () => {
+test('when somebody else changed the handout, the DM is told, keeps the typed text and can save it on top', async () => {
   const saves = [refusal(409), letter];
   const handouts = [letter];
   const server = await open('dm', handouts, { 'PATCH /attachments/5/metadata': () => saves.shift() });
@@ -72,7 +78,12 @@ test('when somebody else changed the handout, the DM keeps the typed text and ca
   fireEvent.change(caption, { target: { value: 'Found in the cellar' } });
 
   handouts[0] = { ...letter, updatedAt: '2026-01-02T00:00:00.000Z' };
+  let answer = () => {};
+  const reloaded = new Promise<void>((done) => { answer = done; });
+  server.routes['GET /campaigns/1/attachments'] = async () => { await reloaded; return handouts; };
   fireEvent.click(dialog.getByRole('button', { name: 'Save details' }));
+  expect(await screen.findByText(/^This handout changed elsewhere\./)).toBeTruthy();
+  answer();
   await waitFor(() => expect(server.to('GET', '/campaigns/1/attachments')).toHaveLength(2));
   await waitFor(() => expect(dialog.getByRole('button', { name: 'Save details' }).hasAttribute('disabled')).toBe(false));
   expect(caption.value).toBe('Found in the cellar');

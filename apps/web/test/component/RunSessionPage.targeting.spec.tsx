@@ -4,7 +4,7 @@
  */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ActionResolveResult, Role } from '@campfire/schema';
+import { RuleEntry, type ActionResolveResult, type Role } from '@campfire/schema';
 import '../../src/i18n';
 import { installBrowserStubs } from './support/browserStubs';
 import { attackSpec, refusal, turnWorkspace, type Route } from './support/fight';
@@ -33,6 +33,11 @@ const preview: ActionResolveResult = {
   applied: false, canApply: true, policy: 'automatic', undoToken: null, chainId: 'chain-1', systemMathSupported: true, mathProfile: null,
 };
 
+const goblinEntry = RuleEntry.parse({
+  id: 42, packId: 1, slug: 'goblin', name: 'Goblin', type: 'monster', dataJson: '{"armor_class":15,"hit_points":7}',
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+});
+
 /** Aria (user 2) attacks with an action for one target; Goblin and Orc are the enemies. */
 async function openAttack(role: Role, resolve: Route = () => preview) {
   const longsword = { actionIndex: 0, name: 'Longsword', source: 'action', resolvable: true, spec: attackSpec() };
@@ -41,10 +46,11 @@ async function openAttack(role: Role, resolve: Route = () => preview) {
     encounter: fight({
       mapAttachmentId: 42,
       gridSize: 10,
-      combatants: [{ ...goblin, tokenX: 50, tokenY: 50 }, { ...aria, tokenX: 20, tokenY: 50 }, { ...orc, tokenX: 80, tokenY: 50 }],
+      combatants: [{ ...goblin, ruleEntryId: 42, tokenX: 50, tokenY: 50 }, { ...aria, tokenX: 20, tokenY: 50 }, { ...orc, tokenX: 80, tokenY: 50 }],
     }),
     routes: {
       'GET /encounters/1/map/derivatives': () => refusal(404),
+      'GET /rules/entries/42': () => goblinEntry,
       'GET /encounters/1/turn': () => turnWorkspace({ isYourTurn: role !== 'dm', suggestedActions: [longsword] }),
       'POST /encounters/1/actions/resolve': resolve,
     },
@@ -82,8 +88,11 @@ describe('on the map', () => {
   test('a player chooses with a click, Enter or Space, and takes the choice back the same way', async () => {
     await openAttack('player');
     expect(chosen()).toEqual([]);
+    // jsdom clicks through to a token that a real mouse would miss.
+    expect(token(101).style.pointerEvents).toBe('auto');
     press(101, 500);
     expect(chosen()).toEqual([101]);
+    expect(token(101).style.pointerEvents).toBe('auto');
     expect(screen.getByTestId('map-target-line-101')).toBeTruthy();
     press(101, 500);
     expect(chosen()).toEqual([]);
@@ -130,8 +139,12 @@ test('in the list, the row itself chooses too, but not what one opens or reads i
   await openAttack('dm');
   const details = [...row(101).querySelectorAll<HTMLElement>('summary, label, [data-combatant-detail]')];
   expect(details.length).toBeGreaterThan(0);
-  for (const detail of details) fireEvent.click(detail);
-  expect(chosen()).toEqual([]);
+  fireEvent.click(within(row(101)).getByRole('button', { name: 'Statblock' }));
+  details.push(await within(row(101)).findByRole('region', { name: 'Creature statblock' }));
+  for (const detail of details) {
+    fireEvent.click(detail);
+    expect(chosen()).toEqual([]);
+  }
   fireEvent.click(row(101));
   expect(chosen()).toEqual([101]);
 });

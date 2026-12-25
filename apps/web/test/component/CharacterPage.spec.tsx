@@ -1,7 +1,7 @@
 /** The character sheet: the list of skills, and what one sees when it cannot be loaded. */
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { Route as At, Routes } from 'react-router-dom';
+import { Link, Route as At, Routes } from 'react-router-dom';
 import { Character } from '@campfire/schema';
 import '../../src/i18n';
 import CharacterPage from '../../src/features/characters/CharacterPage';
@@ -26,6 +26,7 @@ function open(sheet: Route) {
   });
   renderInApp(
     <AsMember role="player" characterId={7}>
+      <Link to="/c/1/characters/8">Go to Borin</Link>
       <Routes><At path="/c/:campaignId/characters/:characterId" element={<CharacterPage />} /></Routes>
     </AsMember>,
     '/c/1/characters/7',
@@ -55,4 +56,13 @@ test('a sheet that could not be loaded is not called missing, and one can try ag
   routes['GET /characters/7'] = () => aria;
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('heading', { level: 1, name: /Aria/ })).toBeTruthy();
+});
+
+test('going on to a character that cannot be loaded does not leave the first sheet on the page', async () => {
+  const { routes } = open(() => aria);
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+  routes['GET /characters/8'] = () => refusal(500, { message: 'The server is busy.' });
+  fireEvent.click(screen.getByRole('link', { name: 'Go to Borin' }));
+  expect(await screen.findByText('The server is busy.')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: /Aria/ })).toBeNull();
 });
