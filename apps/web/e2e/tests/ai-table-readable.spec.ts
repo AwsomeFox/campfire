@@ -214,6 +214,10 @@ test.describe('all changes of one AI turn (#2366)', () => {
       const lines = page.getByTestId('ai-tool-confirmation-row');
       await expect(lines).toHaveCount(4);
       for (const line of await lines.all()) await expectReadable(line, `${at}: a change`);
+      // Large enough for a finger; the lines give a little to the story where the window is low.
+      const heightOf = async (target: Locator) => (await target.boundingBox())!.height;
+      expect(await heightOf(lines.first().getByRole('button').first()), at).toBeGreaterThanOrEqual(height < 700 ? 36 : 44);
+      expect(await heightOf(button(page, 'Say why not')), at).toBeGreaterThanOrEqual(44);
       for (const name of ['Approve all', 'Reject all', 'Say why not']) await expectPressable(button(page, name), `${at}: ${name}`);
       const { seen, windowPx } = await seenHeight(story(page));
       // On its side the phone has room for the decision only.

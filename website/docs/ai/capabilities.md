@@ -411,17 +411,22 @@ it. Names come only from what your browser already loaded, so an entity you cann
 an id rather than a name.
 
 **All changes of one AI turn can be answered at once.** They stand together, oldest first, one line
-each, with **Approve all** and **Reject all**. Open a line to answer that change by itself.
+each, with **Approve all** and **Reject all**. Open a line to answer that change by itself. For an
+attack the line names the target and the damage. "(open for more)" means that the line does not say
+everything, for example how much gold.
 
 - **Approve all** makes the changes in the order the AI asked for them. If one cannot be made, it
-  stops there and says why. The changes before it are made, and the rest keep waiting.
+  stops there and says how many were made and why it stopped. The rest keep waiting.
 - It covers only the changes on your screen. What the AI asks for meanwhile waits for its own answer.
-- If another DM has answered one of them already, nothing is approved, and you see the new list. No
-  change is ever made twice.
+  The buttons are off for a moment after the list has changed, so that a second tap does not approve
+  what has just moved under your finger.
+- If another DM has answered one of them already, or one may already have happened, nothing is
+  approved, and you see the new list. No change is ever made twice.
 - A change that may already have happened is not part of it. Check the game and dismiss it by itself.
 
 **You can say why you reject something.** Press **Say why not** and write up to 500 characters. The
-AI reads it with the next message; players never see it. Without a reason, rejecting is one press.
+AI reads it with the next message; players never see it. It goes with the next change you reject in
+that turn, or with all of them. Without a reason, rejecting is one press.
 
 **The turn does not stop while one waits.** The AI is told the action is pending and carries on
 narrating, so the scene keeps moving. That is what makes several waiting actions the normal case
@@ -438,7 +443,8 @@ world are part of it, with the note you wrote. A restart in between does not los
 
 **If you are not on the running encounter, you still get told.** The first pending action
 of an AI turn raises a notification for the campaign's DMs, which is delivered immediately and cannot
-be muted or batched into a digest. The others of that turn do not raise more.
+be muted or batched into a digest. While one of a turn waits, its others do not raise more. If you
+have answered them and the same turn then asks for another, you are told again.
 Players are not notified: they cannot act on it, and the queue is DM-only.
 
 !!! note "Waiting actions do not expire on a timer"

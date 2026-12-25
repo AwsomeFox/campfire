@@ -1238,6 +1238,7 @@ interface HydratedControlState {
 const SWITCHED_OFF = 'the AI DM was switched off or changed its mode';
 
 const NOT_WAITING = 'This change does not wait for an answer any more. Somebody may have answered it already.';
+const NOT_RUN_AGAIN = 'This change may already have happened, so it is not run again. Check the game, then dismiss it.';
 
 /** The synthetic actor for recovery notifications: no human triggered a restart. */
 const RECOVERY_ACTOR: RequestUser = { id: 'ai-dm-recovery', name: 'Campfire', serverRole: 'user' };
@@ -6587,9 +6588,10 @@ export class AiDriverService {
         // or who is on the encounter screen. A notification is the only channel that reaches them
         // there, and `ai_dm_alert` is the right type: its category is `security`, which is
         // always-on and never deferred into a digest, and its deep link already points at
-        // /c/:id/table, which is where the panel that resolves this lives. One for the whole turn:
-        // the DM answers its changes together (#2366).
-        if (executed.filter((done) => done.pendingConfirmation).length === 1) {
+        // /c/:id/table, which is where the panel that resolves this lives. One for all that wait of a
+        // turn: the DM answers them together (#2366). After an answer in the middle of the turn the
+        // DM may have left again, so the next change that waits is told.
+        if (this.waitingConfirmations(session).filter((entry) => entry.turnId === turnId).length === 1) {
           void this.notifyDms(
             campaignId,
             'The AI DM is waiting on you',
@@ -7178,6 +7180,9 @@ export class AiDriverService {
     // Some providers restart their call ids in every reply, so two different changes can share one.
     // Each gets its own entry; dropping the second would lose it silently.
     const id = `confirm-${randomUUID()}`;
+    // The order the AI asked in is read from the time, so no two have the same (#2366).
+    const last = Object.values(session.pendingToolConfirmations ?? {}).at(-1);
+    const requestedAt = new Date(Math.max(Date.now(), last ? Date.parse(last.requestedAt) + 1 : 0)).toISOString();
     const pending: AiDmPendingToolConfirmation = {
       id,
       tool: call.name,
@@ -7185,7 +7190,7 @@ export class AiDriverService {
       toolCallId: call.id,
       profile,
       policy,
-      requestedAt: nowIso(),
+      requestedAt,
       actor,
       triggeredBy,
       turnNumber: session.turnCount,
@@ -7669,7 +7674,7 @@ export class AiDriverService {
     }
 
     if (pending.mayHaveHappened) {
-      throw new ConflictException('This change may already have happened, so it is not run again. Check the game, then dismiss it.');
+      throw new ConflictException(NOT_RUN_AGAIN);
     }
 
     const seatPrincipal = this.seatPrincipal(campaignId);
@@ -7864,8 +7869,9 @@ export class AiDriverService {
    * {@link resolveToolConfirmation}, in the order the AI asked for them.
    *
    * A later change often builds on an earlier one, so approving stops at the first that cannot be made,
-   * and makes nothing when the list is not the one the DM saw any more. Rejecting takes whatever still
-   * waits. A change that may have happened is left alone: somebody has to check it first.
+   * and makes nothing when the list is not the one the DM saw any more: one was answered meanwhile, or
+   * may have happened. Rejecting takes whatever still waits, and leaves one that may have happened
+   * alone: somebody has to check it first.
    */
   async resolveToolConfirmations(
     campaignId: number,
@@ -7879,15 +7885,18 @@ export class AiDriverService {
       this.listPendingToolConfirmations(campaignId).filter((entry) => confirmationIds.includes(entry.id));
     const entries = named();
     const gone = confirmationIds.find((id) => !entries.some((entry) => entry.id === id));
+    const uncertain = action === 'approve' ? entries.find((entry) => entry.mayHaveHappened) : undefined;
     const answered: string[] = [];
-    let failed: AiDmToolConfirmationsAnswer['failed'] =
-      gone === undefined
-        ? null
-        : { confirmationId: gone, outcome: 'gone', message: action === 'approve' ? `${NOT_WAITING} Nothing was approved.` : NOT_WAITING };
+    let failed: AiDmToolConfirmationsAnswer['failed'] = null;
+    if (gone !== undefined) {
+      failed = { confirmationId: gone, outcome: 'gone', message: action === 'approve' ? `${NOT_WAITING} Nothing was approved.` : NOT_WAITING };
+    } else if (uncertain) {
+      failed = { confirmationId: uncertain.id, outcome: 'unknown', message: `${NOT_RUN_AGAIN} Nothing was approved.` };
+    }
 
     for (const { id, mayHaveHappened } of entries) {
       if (failed && action === 'approve') break;
-      if (mayHaveHappened) continue;
+      if (mayHaveHappened && action === 'reject') continue;
       try {
         const { confirmation, result } = await this.resolveToolConfirmation(campaignId, granter, id, action, role, reason);
         if (!result?.isError) answered.push(id);
@@ -7895,7 +7904,8 @@ export class AiDriverService {
       } catch (err) {
         // Anything else is a crash, and is answered as one.
         if (!(err instanceof HttpException)) throw err;
-        failed = { confirmationId: id, outcome: named().some((entry) => entry.id === id) ? 'waiting' : 'gone', message: err.message };
+        const left = named().find((entry) => entry.id === id);
+        failed = { confirmationId: id, outcome: !left ? 'gone' : left.mayHaveHappened ? 'unknown' : 'waiting', message: err.message };
       }
     }
     return { answered, failed, waiting: named().map((entry) => entry.id) };

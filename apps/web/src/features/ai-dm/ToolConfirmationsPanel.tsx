@@ -15,12 +15,17 @@ import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirm
 
 type Action = 'approve' | 'reject';
 
+/** A press on a decision counts only when the list has been the same for this long. */
+const SETTLE_MS = 700;
+
 /** An answer that did not work, and the change it was for. It can come after the DM went to another campaign. */
 export type ConfirmationFailure = {
   campaignId: number;
   confirmation: AiDmToolConfirmation;
   action: Action;
   message: string;
+  /** Set when some changes of the same answer were made before this one stopped it. */
+  progress: string;
   change: string;
   /** The server said that nothing was changed and the change still waits. Out of date once it does not. */
   refused: boolean;
@@ -48,7 +53,8 @@ export type ConfirmationFailure = {
  *
  * A TURN IS ONE DECISION (#2366). The changes of one AI turn stand together, a line each, with one
  * answer for all of them; a line opens to answer that change by itself. The request names the
- * changes on screen, so one that the AI adds meanwhile is never approved unseen.
+ * changes on screen, and a press counts only once the list has stood still for a moment, so one that
+ * the AI adds meanwhile is not approved unseen.
  *
  * WHAT IS SHOWN. A sentence per call ({@link summariseToolConfirmation}), built only from names
  * the client already holds, with the raw arguments one disclosure away — compact by default,
@@ -84,6 +90,18 @@ export function ToolConfirmationsPanel({
   const sectionRef = useRef<HTMLElement>(null);
   const hadFocus = useRef(false);
 
+  // The buttons move when the list changes. The second tap of a double tap, or a press already on its
+  // way, must not decide on something that has only just come under it (#2366).
+  const shown = pending?.map((c) => (c.mayHaveHappened ? `${c.id}?` : c.id)).join(' ');
+  const [settled, setSettled] = useState(shown);
+  if (settled === undefined && shown !== undefined) setSettled(shown);
+  useEffect(() => {
+    if (settled === shown) return;
+    const timer = setTimeout(() => setSettled(shown), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settled, shown]);
+  const moving = settled !== shown;
+
   const lookup = useMemo(() => buildToolArgNameLookup(knownEntities), [knownEntities]);
 
   const forget = useCallback(
@@ -92,11 +110,11 @@ export function ToolConfirmationsPanel({
   );
 
   const answer: AnswerFn = async (key, changes, action, reason) => {
-    if (campaignId === undefined) return;
+    if (campaignId === undefined) return false;
     const together = changes.length > 1;
     const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, lookup).headline;
-    const fail = (confirmation: AiDmToolConfirmation, change: string, message: string, refused = false) => (
-      onFailures((all) => [...all, { campaignId, confirmation, action, message, change, refused }])
+    const fail = (confirmation: AiDmToolConfirmation, change: string, message: string, refused = false, progress = '') => (
+      onFailures((all) => [...all, { campaignId, confirmation, action, message, progress, change, refused }])
     );
     const leaveList = (ids: string[]) => queryClient.setQueryData<AiDmToolConfirmation[]>(
       queryKeys.aiDmToolConfirmations(campaignId),
@@ -104,7 +122,6 @@ export function ToolConfirmationsPanel({
     );
     const ids = changes.map((c) => c.id);
     const because = action === 'reject' && reason ? { reason } : {};
-    hadFocus.current = sectionRef.current?.contains(document.activeElement) ?? false;
     setBusy(`${action} ${key}`);
     forget(ids);
     try {
@@ -120,9 +137,12 @@ export function ToolConfirmationsPanel({
           const message = failed.outcome === 'unknown'
             ? t('table.confirmations.mayHaveHappened')
             : failed.outcome === 'failed' ? `${t('table.confirmations.notDone')} ${failed.message}` : failed.message;
-          fail(stopped, nameOf(stopped), message, failed.outcome === 'waiting');
+          const progress = action === 'approve' && answered.length > 0
+            ? `${t('table.confirmations.stoppedAt', { done: answered.length, total: ids.length })} `
+            : '';
+          fail(stopped, nameOf(stopped), message, failed.outcome === 'waiting', progress);
         }
-        return;
+        return answered.length > 0;
       }
       const { confirmation: answered, result } = await api.post<{ confirmation: AiDmToolConfirmation | null; result?: { isError: boolean } }>(
         `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
@@ -132,6 +152,7 @@ export function ToolConfirmationsPanel({
       // The story says "result unknown" when nobody can tell, so this must not say "failed" (#2309).
       if (result?.isError) fail(changes[0], nameOf(changes[0]), t(answered?.mayHaveHappened ? 'table.confirmations.mayHaveHappened' : 'table.confirmations.notDone'));
       else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
+      return !result?.isError;
     } catch (err) {
       const about = together ? t('table.confirmations.turn', { total: ids.length, turn: changes[0].turnNumber }) : nameOf(changes[0]);
       // A code means that Campfire itself answered, not a proxy in front of it. After any other
@@ -142,19 +163,21 @@ export function ToolConfirmationsPanel({
       } else {
         fail(changes[0], about, t('table.confirmations.failed'));
       }
+      return false;
     } finally {
       setBusy(null);
+      setSettled('');
       invalidateAiDmToolConfirmations(queryClient, campaignId);
     }
   };
 
-  // The pressed button was disabled and may be gone, and the focus with it. The next Tab then goes on
-  // from here instead of from the top of the page.
+  // A button that had the focus can be gone: it was pressed, another DM answered, or a second change
+  // made a line of the first. The next Tab then goes on from here instead of from the top of the page.
   useEffect(() => {
-    if (busy !== null || !hadFocus.current) return;
-    hadFocus.current = false;
-    if (document.activeElement === document.body) sectionRef.current?.focus({ preventScroll: true });
-  }, [busy]);
+    if (busy !== null) return;
+    if (hadFocus.current && document.activeElement === document.body) sectionRef.current?.focus({ preventScroll: true });
+    hadFocus.current = sectionRef.current?.contains(document.activeElement) ?? false;
+  });
 
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
   // and there is nothing to render. An empty queue renders nothing at all rather than an
@@ -179,6 +202,9 @@ export function ToolConfirmationsPanel({
     <section
       ref={sectionRef}
       tabIndex={-1}
+      onFocus={() => { hadFocus.current = true; }}
+      // While an answer is on its way the browser itself takes the focus from the disabled button.
+      onBlur={(e) => { if (busy === null || e.relatedTarget) hadFocus.current = false; }}
       className={someWait ? 'cf-inset p-3 flex flex-col gap-2' : 'cf-ai-table__need'}
       aria-labelledby={someWait ? headingId : undefined}
       data-testid="ai-tool-confirmations"
@@ -210,6 +236,7 @@ export function ToolConfirmationsPanel({
             onForget={forget}
             lookup={lookup}
             busy={busy}
+            moving={moving}
             onAnswer={answer}
           />
         ))}
@@ -218,7 +245,8 @@ export function ToolConfirmationsPanel({
   );
 }
 
-type AnswerFn = (key: string, changes: AiDmToolConfirmation[], action: Action, reason: string | null) => void;
+/** True when at least one change was made or turned down. */
+type AnswerFn = (key: string, changes: AiDmToolConfirmation[], action: Action, reason: string | null) => Promise<boolean>;
 
 /** What one AI turn asked for. With one change left to decide it is just that change. */
 function Turn({
@@ -229,6 +257,7 @@ function Turn({
   onForget,
   lookup,
   busy,
+  moving,
   onAnswer,
 }: {
   turnKey: string;
@@ -239,12 +268,20 @@ function Turn({
   onForget: (ids: string[]) => void;
   lookup: Readonly<Record<number, string>>;
   busy: string | null;
+  /** The list has just changed, so a press may be meant for what stood here before. */
+  moving: boolean;
   onAnswer: AnswerFn;
 }) {
   const { t } = useTranslation();
   const titleId = useId();
-  // Held here, so that a half-typed reason survives when the AI adds a second change to the first.
+  // One for the turn: it goes with the next rejection, of one change or of all, and survives when a
+  // change is added or answered while the DM types.
   const [reason, setReason] = useState<string | null>(null);
+  const decide: AnswerFn = async (key, about, action, why) => {
+    const done = await onAnswer(key, about, action, why);
+    if (done && why !== null && action === 'reject') setReason(null);
+    return done;
+  };
   // One that may have happened has to be looked at by itself.
   const open = changes.filter((c) => !gone.includes(c) && !c.mayHaveHappened);
   const together = open.length > 1;
@@ -273,9 +310,10 @@ function Turn({
             onForget={onForget}
             lookup={lookup}
             busy={busy}
-            turnReason={reason}
-            onTurnReason={setReason}
-            onAnswer={onAnswer}
+            moving={moving}
+            reason={reason}
+            onReason={setReason}
+            onAnswer={decide}
           />
         ))}
       </ul>
@@ -285,9 +323,10 @@ function Turn({
           describedBy={titleId}
           busyWith={busy === `approve ${allKey}` ? 'approve' : busy === `reject ${allKey}` ? 'reject' : null}
           disabled={busy !== null}
+          moving={moving}
           reason={reason}
           onReason={setReason}
-          onAnswer={(action) => onAnswer(allKey, open, action, reason)}
+          onAnswer={(action) => void decide(allKey, open, action, reason)}
         />
       )}
     </div>
@@ -301,23 +340,28 @@ function Answer({
   describedBy,
   busyWith,
   disabled,
+  moving,
   reason,
   onReason,
   onAnswer,
 }: {
   /** For all changes of a turn. */
   large?: boolean;
-  /** Nothing to approve or to explain: it may have happened already. */
+  /** Nothing to approve: it may have happened already. */
   dismissOnly?: boolean;
   describedBy: string;
   busyWith: Action | null;
   disabled: boolean;
+  moving: boolean;
   /** Null until the DM asks for the field. */
   reason: string | null;
-  onReason: (reason: string) => void;
+  /** Left out where the reason is asked for elsewhere, or not at all. */
+  onReason?: (reason: string) => void;
   onAnswer: (action: Action) => void;
 }) {
   const { t } = useTranslation();
+  // Not `disabled`: that would take the focus away.
+  const decision = (action: Action) => ({ 'aria-disabled': moving || undefined, onClick: () => { if (!moving) onAnswer(action); } });
   const density = large ? 'default' : 'compact';
   return (
     // Straight after what they decide: wherever this is cut off, nobody sees one without the other.
@@ -328,7 +372,7 @@ function Answer({
           busy={busyWith === 'approve'}
           disabled={disabled}
           aria-describedby={describedBy}
-          onClick={() => onAnswer('approve')}
+          {...decision('approve')}
           data-testid={large ? 'ai-tool-confirmation-approve-all' : 'ai-tool-confirmation-approve'}
         >
           {t(large ? 'table.confirmations.approveAll' : 'table.confirmations.approve')}
@@ -341,12 +385,12 @@ function Answer({
         busy={busyWith === 'reject'}
         disabled={disabled}
         aria-describedby={describedBy}
-        onClick={() => onAnswer('reject')}
+        {...decision('reject')}
         data-testid={large ? 'ai-tool-confirmation-reject-all' : 'ai-tool-confirmation-reject'}
       >
         {t(dismissOnly ? 'table.confirmations.dismiss' : large ? 'table.confirmations.rejectAll' : 'table.confirmations.reject')}
       </Btn>
-      {!dismissOnly && reason === null && (
+      {onReason && reason === null && (
         <Btn
           unstyled
           className="cf-ai-table__why text-xs"
@@ -359,7 +403,7 @@ function Answer({
         </Btn>
       )}
       {/* Below the buttons, so that a phone's keyboard does not cover them. */}
-      {!dismissOnly && reason !== null && <ReasonField value={reason} disabled={disabled} onChange={onReason} />}
+      {onReason && reason !== null && <ReasonField value={reason} disabled={disabled} onChange={onReason} />}
     </div>
   );
 }
@@ -388,8 +432,9 @@ function ConfirmationRow({
   onForget,
   lookup,
   busy,
-  turnReason,
-  onTurnReason,
+  moving,
+  reason,
+  onReason,
   onAnswer,
 }: {
   confirmation: AiDmToolConfirmation;
@@ -401,8 +446,9 @@ function ConfirmationRow({
   onForget: (ids: string[]) => void;
   lookup: Readonly<Record<number, string>>;
   busy: string | null;
-  turnReason: string | null;
-  onTurnReason: (reason: string) => void;
+  moving: boolean;
+  reason: string | null;
+  onReason: (reason: string) => void;
   onAnswer: AnswerFn;
 }) {
   const { t } = useTranslation();
@@ -415,8 +461,6 @@ function ConfirmationRow({
   // Where an answer did not work the DM has to decide again, so that line is open.
   const [opened, setOpened] = useState<boolean | null>(null);
   const showAll = !asLine || (opened ?? failure !== undefined);
-  const [ownReason, setOwnReason] = useState<string | null>(null);
-  const [reason, setReason] = asLine ? [ownReason, setOwnReason] : [turnReason, onTurnReason];
   // Cut off while it was being applied (#2292): the server never runs it again, so there is nothing to approve.
   const uncertain = confirmation.mayHaveHappened === true;
 
@@ -431,10 +475,21 @@ function ConfirmationRow({
   // The key keeps it one element when the change leaves the list, so it is read out only once.
   const note = failure && (
     <div key="failure" ref={noteRef}>
-      <ErrorNote message={failure.message} context={failure.change} onDismiss={() => onForget([id])} />
+      <ErrorNote message={`${failure.progress}${failure.message}`} context={failure.change} onDismiss={() => onForget([id])} />
     </div>
   );
   if (!waits) return <li>{note}</li>;
+
+  // The server knows the exact result of an action that was rolled: on whom, and how much damage.
+  // Without it, a line says when there is more to see before all are approved.
+  const what = (
+    <>
+      {summary.headline}
+      {confirmation.summary
+        ? <> <span dir="auto" className="block text-xs text-muted">{confirmation.summary}</span></>
+        : asLine && summary.omittedKeys.length > 0 && <> <span className="text-xs text-muted">{t('table.confirmations.notAllShown')}</span></>}
+    </>
+  );
 
   return (
     <li className="flex flex-col gap-1" data-testid="ai-tool-confirmation-row" data-tool={confirmation.tool}>
@@ -446,16 +501,16 @@ function ConfirmationRow({
           aria-expanded={showAll}
           onClick={() => setOpened(!showAll)}
         >
-          <span className="flex-1 min-w-0">{summary.headline}</span>
+          <span className="flex-1 min-w-0">{what}</span>
           <span aria-hidden="true" className="cf-ai-table__line-mark" />
         </button>
       ) : (
         <p className="text-sm m-0" id={`${rowId}-headline`}>
-          {summary.headline}
+          {what}
         </p>
       )}
       {/* That says all there is to know about an approval, whatever became of the answer. */}
-      {uncertain && <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p>}
+      {uncertain && <p className="text-sm m-0">{failure?.progress}{t('table.confirmations.mayHaveHappened')}</p>}
       {(!uncertain || failure?.action === 'reject') && note}
       {showAll && (
         <>
@@ -464,9 +519,10 @@ function ConfirmationRow({
             describedBy={`${rowId}-headline`}
             busyWith={busy === `approve ${id}` ? 'approve' : busy === `reject ${id}` ? 'reject' : null}
             disabled={busy !== null}
+            moving={moving}
             reason={reason}
-            onReason={setReason}
-            onAnswer={(action) => onAnswer(id, [confirmation], action, uncertain ? null : reason)}
+            onReason={asLine || uncertain ? undefined : onReason}
+            onAnswer={(action) => void onAnswer(id, [confirmation], action, uncertain ? null : reason)}
           />
           {/* Provenance the DM needs to judge staleness: which turn proposed it, and when. A queued
               call from three turns ago may be about a fight that has since ended. */}

@@ -9,6 +9,7 @@ import { createAiEvalHarness, dm, player, viewer, type AiEvalHarness } from './a
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { campaignMembers, users } from '../src/db/schema';
 import { AiDmStreamService } from '../src/modules/ai-driver/ai-driver-stream.service';
+import { AiDriverService } from '../src/modules/ai-driver/ai-driver.service';
 import { CharactersService } from '../src/modules/characters/characters.service';
 
 /** #2366 — a DM answers all changes of one AI turn at once, and can say why not. */
@@ -21,6 +22,7 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
   });
   afterEach(async () => {
     jest.restoreAllMocks();
+    jest.useRealTimers();
     await h.close();
   });
 
@@ -145,10 +147,27 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
     const patch = jest.spyOn(characters(), 'patchHp').mockRejectedValueOnce(new Error('SQLITE_IOERR'));
     expect(await t.all(ids, 'approve')).toMatchObject({ answered: [], failed: { confirmationId: ids[0], outcome: 'unknown' }, waiting: ids });
     patch.mockRestore();
-    expect(await t.all(ids.slice(0, 2), 'approve')).toEqual({ answered: [ids[1]], failed: null, waiting: [ids[0]] });
+    // As from a list that is out of date: the rest may build on it, so nothing is made.
+    expect(await t.all(ids, 'approve')).toEqual({
+      answered: [],
+      failed: { confirmationId: ids[0], outcome: 'unknown', message: expect.stringMatching(/may already have happened.*Nothing was approved/) },
+      waiting: ids,
+    });
+    expect(await t.hp()).toBe(90);
+    expect(await t.all([ids[1]], 'approve')).toEqual({ answered: [ids[1]], failed: null, waiting: [] });
     expect(await t.all([ids[0], ids[2]], 'reject')).toEqual({ answered: [ids[2]], failed: null, waiting: [ids[0]] });
     expect(await t.waiting()).toEqual([expect.objectContaining({ id: ids[0], mayHaveHappened: true })]);
     expect(await t.hp()).toBe(88);
+  });
+
+  it('gives every change its own time, so that their order is never in doubt', async () => {
+    const t = await table();
+    // The clock stands still; everything else runs as always.
+    jest.useFakeTimers({ doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    await t.ai(t.hit(-1), t.hit(-2), t.hit(-4));
+    const times = (await t.waiting()).map((entry) => entry.requestedAt);
+    expect(new Set(times).size).toBe(3);
+    expect([...times].sort()).toEqual(times);
   });
 
   it('answers only what the DM named, not what the AI asked for meanwhile', async () => {
@@ -254,7 +273,7 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
     expect(account).not.toContain('Not now.');
   });
 
-  it('sends the DMs one notification for each AI turn', async () => {
+  it('sends the DMs one notification for each AI turn, and another when one waits after they have answered', async () => {
     const t = await table();
     const at = { createdAt: '2026-07-27T00:00:00.000Z', updatedAt: '2026-07-27T00:00:00.000Z' };
     const [dm1, dm2, player1] = (['dm', 'dm', 'player'] as const).map((role, i) => {
@@ -270,6 +289,19 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
     expect((await told()).sort()).toEqual([dm1, dm2].sort());
     await t.ai(t.hit(-8), t.hit(-16));
     expect((await told()).sort()).toEqual([dm1, dm1, dm2, dm2].sort());
+    // The first is answered while the AI still works on its turn, and the DM goes away again.
+    let answer: Promise<unknown> | undefined;
+    const stream = h.ctx.app.get(AiDmStreamService);
+    const sub = stream.streamFor(t.campaignId).subscribe((event) => {
+      if (event.type === 'tool-confirmation' && event.action === 'queued') {
+        answer ??= h.ctx.app.get(AiDriverService).resolveToolConfirmation(t.campaignId, { id: 'dm', name: 'dm', serverRole: 'user' }, event.confirmationId, 'reject');
+      }
+    });
+    await t.ai(t.hit(-32), t.hit(-64));
+    sub.unsubscribe();
+    await answer;
+    expect((await t.waiting()).at(-1)?.args.delta).toBe(-64);
+    expect((await told()).filter((id) => id === dm1)).toHaveLength(4);
     expect(await told()).not.toContain(player1);
   });
 

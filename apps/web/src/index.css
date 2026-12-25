@@ -2404,7 +2404,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   padding: 4px 0;
   text-align: start;
 }
@@ -2421,13 +2421,24 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 [dir='rtl'] [aria-expanded='true'] > .cf-ai-table__line-mark { transform: translateY(2px) rotate(135deg); }
 .cf-ai-table__line[aria-expanded='true'] ~ :last-child { margin-bottom: 8px; }
 .cf-ai-table__all > .cf-btn { flex: 1 1 calc(50% - 3px); max-width: 16rem; }
+/* The list has just moved, so a press does not count yet (#2366). */
+.cf-ai-table__need > .cf-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Large and well apart from "Reject", which cannot be taken back. */
 .cf-ai-table__why {
-  min-height: 28px;
-  padding: 0 2px;
+  min-height: 44px;
+  margin-inline-start: 10px;
+  padding: 0 4px;
   color: var(--cf-dim);
   text-decoration: underline;
 }
 .cf-ai-table__why:hover { color: var(--cf-ink); }
+@media (max-width: 639px) {
+  /* Here it stands below the two large buttons. */
+  .cf-ai-table__all > .cf-ai-table__why { margin-inline-start: 0; }
+}
 .cf-ai-table__fight {
   display: flex;
   align-items: center;
@@ -2577,6 +2588,10 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   .cf-ai-table__alerts { gap: 4px; }
   .cf-ai-table__also .cf-chip { min-height: 24px; }
   .cf-ai-table__alerts .cf-inset { padding-top: 6px; }
+  /* Four changes and the story share a small window. */
+  .cf-ai-table__alerts .cf-ai-table__turn > ul { margin-block: 0 4px; }
+  .cf-ai-table__alerts .cf-ai-table__line { min-height: 36px; }
+  .cf-ai-table__alerts .cf-ai-table__all > .cf-ai-table__why { margin-block-end: -8px; }
   /* The message box gives up its second line. */
   .cf-ai-table:has([data-waiting]) .cf-ai-table__composer textarea {
     min-height: 44px !important; /* over the field's inline minimum */
@@ -2601,6 +2616,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     flex: 0 1 auto;
     margin: 0;
   }
+  .cf-ai-table__alerts :has(> .cf-ai-table__need) > .cf-ai-table__all { flex: 1 0 100%; }
   .cf-ai-table__need > :first-child { flex: none; max-width: 100%; }
   .cf-ai-table__turn > ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
   .cf-ai-table__turn > ul > li:has([aria-expanded='true'], [data-testid='error-note']) { grid-column: 1 / -1; }

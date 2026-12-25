@@ -9564,7 +9564,7 @@ export type AiDmToolConfirmation = z.infer<typeof AiDmToolConfirmation>;
 export const AiDmToolConfirmationsAnswer = z.object({
   /** The changes that were made (approve) or turned down (reject), in the order the AI asked for them. */
   answered: z.array(z.string()),
-  /** The change that could not be answered. Approving stops at it. */
+  /** The change that could not be answered. Approving stops at it, or makes nothing if it was answered or may have happened before. */
   failed: z
     .object({
       confirmationId: z.string(),

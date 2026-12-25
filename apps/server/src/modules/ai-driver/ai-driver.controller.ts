@@ -642,8 +642,8 @@ export class AiDriverController {
     description:
       'DM only, signed in to Campfire (not a token). For all changes of one AI turn (the same `turnId`). ' +
       'Approving runs them one by one in the order the AI asked for them and stops at the first that cannot be made; ' +
-      'the rest keep waiting. When one of them does not wait any more, nothing is approved. ' +
-      'Rejecting takes all that still wait. An entry with `mayHaveHappened` is left alone.',
+      'the rest keep waiting. When one of them does not wait any more, or has `mayHaveHappened`, nothing is approved. ' +
+      'Rejecting takes all that still wait and leaves an entry with `mayHaveHappened` alone.',
   })
   @ApiResponse({ status: 201, description: 'What was answered, what could not be, and what still waits.' })
   @ApiResponse({ status: 403, description: 'Not a DM, or called with a token.' })

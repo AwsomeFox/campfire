@@ -52,6 +52,9 @@ function show(entries: AiDmToolConfirmation[]) {
   );
 }
 
+/** After the list has changed the buttons are off for a moment. */
+const settled = () => waitFor(() => expect(document.querySelector('[aria-disabled="true"]')).toBeNull(), { timeout: 3000 });
+
 beforeEach(() => {
   mocks.get.mockReset();
   mocks.post.mockReset();
@@ -65,7 +68,7 @@ describe('changes that wait for the DM', () => {
     mocks.post.mockResolvedValue({ confirmation: null });
     show([{ ...waiting, mayHaveHappened: true }]);
     await screen.findByText(/may already have happened/);
-    expect(screen.queryByText(/Nothing has been applied yet/)).toBeNull();
+    expect(screen.queryByText(/waiting for your decision/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.stringContaining('/ai-dm/tool-confirmation'), {
@@ -107,6 +110,7 @@ describe('changes that wait for the DM', () => {
     const items = () => within(screen.getByTestId('ai-tool-confirmations')).getAllByRole('listitem').map((li) => li.textContent);
     const answer = async (row: number) => {
       const before = left.length;
+      await settled();
       fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[row]);
       await waitFor(() => expect(screen.queryAllByTestId('ai-tool-confirmation-row')).toHaveLength(before - 1));
     };
@@ -133,6 +137,7 @@ describe('changes that wait for the DM', () => {
     expect(screen.queryByTestId('error-note')).toBeNull();
     expect(document.body.textContent).not.toMatch(/try again/i);
     mocks.get.mockResolvedValue([]);
+    await settled();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmations')).toBeNull());
   });
@@ -269,7 +274,9 @@ describe('the changes of one AI turn', () => {
     await screen.findByText('2 changes from AI turn 2');
     const items = within(screen.getByTestId('ai-tool-confirmations')).getAllByRole('listitem');
     expect(items).toHaveLength(3);
-    expect(items[0].textContent).toMatch(/That change failed\..*The fight is over\..*End the encounter/);
+    expect(items[0].textContent).toMatch(/1 of 4 changes approved\. It stopped at this one\. That change failed\..*The fight is over\..*End the encounter/);
+    // One has been made, so the card must not say that nothing was.
+    expect(screen.getByTestId('ai-tool-confirmations').textContent).not.toMatch(/Nothing has been applied/);
     await screen.findByText('1 of 4 changes approved.');
     // Nothing was sent for the rest by itself.
     expect(mocks.post).toHaveBeenCalledTimes(1);
@@ -341,6 +348,7 @@ describe('the changes of one AI turn', () => {
     await listBecomes(four.slice(0, 2));
     await screen.findByText('2 changes from AI turn 2');
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: /Why not/ }).value).toBe('Too early.');
+    await settled();
     press('Reject all');
     await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.anything(), { action: 'reject', confirmationIds: ids.slice(0, 2), reason: 'Too early.' }));
   });
@@ -360,6 +368,86 @@ describe('the changes of one AI turn', () => {
     await screen.findByText('4 changes from AI turn 2');
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['4 changes from AI turn 2', '2 changes from AI turn 3']);
     expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(1);
+  });
+
+  test('a second tap does not answer the turn that has moved into the place of the first (#2366)', async () => {
+    const next = turn('next', ['award_xp', 'next_turn'], 3);
+    answers({ answered: ids, failed: null, waiting: [] }, next);
+    show([...four, ...next]);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Approve all' }))[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Approve all' })).toHaveLength(1));
+    press('Approve all');
+    press('Reject all');
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    await settled();
+    press('Approve all');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+    expect(mocks.post.mock.calls[1][1]).toEqual({ action: 'approve', confirmationIds: next.map((c) => c.id) });
+  });
+
+  test('a change that has only just arrived is not approved by a press already on its way (#2366)', async () => {
+    show(four.slice(0, 2));
+    const approve = await screen.findByRole('button', { name: 'Approve all' });
+    approve.focus();
+    await listBecomes(four.slice(0, 3));
+    await screen.findByText('3 changes from AI turn 2');
+    expect(document.activeElement).toBe(approve);
+    fireEvent.click(approve);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  test('a line says what an attack does, and where there is more to see (#2366)', async () => {
+    const [xp, attack, gold] = turn('t', ['end_encounter', 'apply_action', 'adjust_treasury']);
+    show([
+      xp,
+      { ...attack, args: { actorCombatantId: 9, actionName: 'Fire Breath', chainId: 'x' }, summary: 'Alder · Fire Breath — Birch: failure; 14 damage' },
+      { ...gold, args: { gp: 5000 } },
+    ]);
+    await screen.findByText('3 changes from AI turn 2');
+    expect(lines()).toEqual(['End the encounter', expect.stringMatching(/Birch: failure; 14 damage$/), 'Adjust the party treasury (open for more)']);
+  });
+
+  test('a single attack says its result too (#2366)', async () => {
+    show([{ ...four[0], tool: 'apply_action', args: { actorCombatantId: 9, actionName: 'Bite' }, summary: 'Alder · Bite — Birch: 5 damage' }]);
+    await screen.findByText('Alder · Bite — Birch: 5 damage');
+  });
+
+  test('there is one reason for the turn: it goes with a change that is rejected by itself, then it is gone (#2366)', async () => {
+    answers({ confirmation: null }, four.slice(1));
+    show(four);
+    fireEvent.click(await screen.findByRole('button', { name: 'Award XP', expanded: false }));
+    press('Say why not'); // there is only one
+    fireEvent.change(screen.getByRole('textbox', { name: /Why not/ }), { target: { value: 'She has cover.' } });
+    press('Reject');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.anything(), { action: 'reject', confirmationId: ids[0], reason: 'She has cover.' }));
+    await screen.findByText('3 changes from AI turn 2');
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Why not/ })).toBeNull());
+  });
+
+  test('a reason the DM is typing stays, with the focus, when another DM answers one of two (#2366)', async () => {
+    show(four.slice(0, 2));
+    // Also when the DM has opened that change for it.
+    fireEvent.click(await screen.findByRole('button', { name: 'End the encounter', expanded: false }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Say why not' })[0]);
+    fireEvent.change(screen.getByRole('textbox', { name: /Why not/ }), { target: { value: 'She has' } });
+    await listBecomes(four.slice(1, 2));
+    await screen.findByRole('button', { name: 'Approve' });
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: /Why not/ });
+    expect(field.value).toBe('She has');
+    expect(document.activeElement).toBe(field);
+  });
+
+  test('the focus stays in the card when a second change takes the button away, and nowhere else is it taken (#2366)', async () => {
+    show(four.slice(0, 1));
+    (await screen.findByRole('button', { name: 'Approve' })).focus();
+    await listBecomes(four.slice(0, 2));
+    await screen.findByText('2 changes from AI turn 2');
+    expect(document.activeElement).toBe(screen.getByTestId('ai-tool-confirmations'));
+    screen.getByRole('textbox', { name: 'Message' }).focus();
+    screen.getByRole('textbox', { name: 'Message' }).blur();
+    await listBecomes(four);
+    await screen.findByText('4 changes from AI turn 2');
+    expect(document.activeElement).toBe(document.body);
   });
 
   test('no reply says that they may have gone through, for the turn and not for one change', async () => {
