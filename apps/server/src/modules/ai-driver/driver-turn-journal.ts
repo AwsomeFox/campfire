@@ -57,8 +57,6 @@ export interface DriverTurnJournal {
    * when this message began (#2310). A step in here can also be in `earlier`; it is then one object.
    */
   changes: DriverTurnStep[];
-  /** Encounters the AI created. It may read them while they are hidden (#2310). */
-  createdEncounterIds: number[];
 }
 
 /** The journal as one attempt sees it. */
@@ -112,7 +110,7 @@ const ANSWER_ONCE_TOOLS = new Set([
 ]);
 
 export function newDriverTurnJournal(): DriverTurnJournal {
-  return { id: randomUUID(), complete: true, finished: false, steps: [], earlier: [], changes: [], createdEncounterIds: [] };
+  return { id: randomUUID(), complete: true, finished: false, steps: [], earlier: [], changes: [] };
 }
 
 /** The journal of a message nothing is known about: it ran on a version that kept no journal. */
@@ -136,19 +134,16 @@ export function findConfirmedStep(journal: DriverTurnJournal, confirmationId: st
   return confirmedSteps(journal).find((step) => step.confirmationId === confirmationId);
 }
 
-/** What the AI must still be told, and what it may read, whatever becomes of the message (#2310). */
-function carriedOver(previous: DriverTurnJournal): Pick<DriverTurnJournal, 'changes' | 'createdEncounterIds'> {
-  return {
-    changes: confirmedSteps(previous).filter((step) => isWaiting(step) || step.outcome !== step.told),
-    createdEncounterIds: previous.createdEncounterIds,
-  };
+/** The changes the AI must still be told about, whatever becomes of the message (#2310). */
+function carriedOver(previous: DriverTurnJournal): DriverTurnStep[] {
+  return confirmedSteps(previous).filter((step) => isWaiting(step) || step.outcome !== step.told);
 }
 
 /** The journal for a new message. Steps of messages that never finished come along with it. */
 export function nextDriverTurnJournal(previous: DriverTurnJournal | undefined): DriverTurnJournal {
   const journal = newDriverTurnJournal();
   if (!previous) return journal;
-  const next = { ...journal, ...carriedOver(previous) };
+  const next = { ...journal, changes: carriedOver(previous) };
   if (previous.finished) return next;
   return { ...next, complete: previous.complete, earlier: [...previous.earlier, ...previous.steps] };
 }
@@ -156,17 +151,9 @@ export function nextDriverTurnJournal(previous: DriverTurnJournal | undefined): 
 /** What is left when the AI DM is switched off or changes its mode, or null when that is nothing (#2310). */
 export function driverJournalAfterReset(previous: DriverTurnJournal | undefined): DriverTurnJournal | null {
   if (!previous) return null;
-  const carried = carriedOver(previous);
-  if (carried.changes.length === 0 && carried.createdEncounterIds.length === 0) return null;
-  return { ...newDriverTurnJournal(), finished: true, ...carried };
-}
-
-/** How many of the newest encounters the AI created are remembered. */
-const MAX_CREATED_ENCOUNTERS = 50;
-
-export function noteCreatedEncounter(journal: DriverTurnJournal, encounterId: number): void {
-  if (journal.createdEncounterIds.includes(encounterId)) return;
-  journal.createdEncounterIds = [...journal.createdEncounterIds, encounterId].slice(-MAX_CREATED_ENCOUNTERS);
+  const changes = carriedOver(previous);
+  if (changes.length === 0) return null;
+  return { ...newDriverTurnJournal(), finished: true, changes };
 }
 
 /** How many unanswered proposals of earlier messages are followed; the newest are kept. */
@@ -606,10 +593,7 @@ export function parseDriverTurnJournal(
           (s.proposalId !== undefined && s.proposalId === change.proposalId),
       ) ?? change;
     const changes = read(value.changes).map(sameChange);
-    const createdEncounterIds = Array.isArray(value.createdEncounterIds)
-      ? value.createdEncounterIds.filter((id) => Number.isInteger(id))
-      : [];
-    return { id: value.id, complete, finished: value.finished === true, steps, earlier, changes, createdEncounterIds };
+    return { id: value.id, complete, finished: value.finished === true, steps, earlier, changes };
   } catch {
     return unreadable;
   }

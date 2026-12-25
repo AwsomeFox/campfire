@@ -62,8 +62,8 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
   it('notifies the DM — and only the DM — when a tool call starts waiting on them', async () => {
     const campaignId = await armed('Notify Pending');
     const { dmUserId, playerUserId } = await seatMembers(campaignId);
-    // begin_encounter has been confirm-policy in every profile since #474 — the exact tool
-    // #1558 names as unapprovable from the web app.
+    // begin_encounter waits for a DM unless the fight is known to be visible or the AI's own
+    // (#2311) — the exact tool #1558 names as unapprovable from the web app.
     h.script({
       text: 'Roll for initiative.',
       toolCalls: [{ id: 'c1', name: 'begin_encounter', arguments: { encounterId: 1 } }],

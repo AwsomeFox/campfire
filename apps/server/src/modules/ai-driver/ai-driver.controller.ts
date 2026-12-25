@@ -595,7 +595,8 @@ export class AiDriverController {
     description:
       'DM only, signed in to Campfire (not a token). `action:approve` executes the stored tool args under the seat principal; `action:reject` discards it, ' +
       'and is the only answer to an entry with `mayHaveHappened`. ' +
-      'Irreversible live-play tools (end_encounter, remove_combatant, award_xp, level_up_character, …) are queued during live play.',
+      'Irreversible live-play tools (remove_combatant, award_xp, level_up_character, …) are queued during live play. ' +
+      'Starting or ending a fight is queued only while a DM approves every change, or when a person prepared the fight and it is hidden.',
   })
   @ApiResponse({ status: 201, description: 'The resolved confirmation (and tool result when approved).' })
   @ApiResponse({ status: 403, description: 'Not a DM, or called with a token.' })

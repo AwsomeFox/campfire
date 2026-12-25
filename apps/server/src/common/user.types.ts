@@ -28,6 +28,12 @@ export interface RequestUser {
    * alone, so the dice log does not tell players a result nobody has approved yet.
    */
   dmOnlyRolls?: boolean;
+  /**
+   * Set ONLY on the AI-DM driver seat, for a call that starts or ends a fight without a DM (#2311).
+   * EncountersService then checks once more, while it writes, that the AI may do this to the fight,
+   * and starting a fight also shows it to players.
+   */
+  runsFightAlone?: boolean;
 }
 
 /**
@@ -113,6 +119,11 @@ export function minWriteScope(a: WriteScope, b: WriteScope): WriteScope {
 /** Audit-log / proposer actor string: `token:<name>` when acting via a PAT, else the user id. */
 export function auditActor(user: RequestUser): string {
   return user.tokenContext ? `token:${user.tokenContext.name}` : user.id;
+}
+
+/** The id of the AI game master of a campaign, which is also the token name it acts under. */
+export function aiSeatId(campaignId: number): string {
+  return `ai-dm-seat:${campaignId}`;
 }
 
 /**

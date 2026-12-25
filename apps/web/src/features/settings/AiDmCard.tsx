@@ -86,7 +86,7 @@ export const MODES: { value: AiDmMode; label: string; blurb: string }[] = [
     value: 'driver',
     label: 'Driver',
     blurb:
-      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, awards XP, moves the turns on, prepares encounters you reveal and uncovers the map, while new NPCs, quests and locations still wait as proposals for you.',
+      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared and XP for a fight the AI ended wait for you, and new NPCs, quests and locations still wait as proposals.',
   },
 ];
 

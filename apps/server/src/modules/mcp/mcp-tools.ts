@@ -2064,8 +2064,8 @@ export class McpToolsService {
         'plus optional location/quest/session links, battle map/grid, and token placement in ONE transaction — never ' +
         'a partial encounter or duplicate combatants. A retry with the same `idempotencyKey` returns the SAME encounter ' +
         'until the server restarts; if it may have restarted, look in list_encounters before retrying. Pass ' +
-        'the `roster` (plan[]) from preview_encounter. Created hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (they ' +
-        'are hidden until the DM reveals them); the co-DM should preview and let the DM confirm. Source/inputs/roster/' +
+        'the `roster` (plan[]) from preview_encounter. Created hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (' +
+        'hidden at first); the co-DM should preview and let the DM confirm. Source/inputs/roster/' +
         'manual edits are stamped into the audit trail.',
       {
         campaignId: CampaignIdArg,
@@ -4785,7 +4785,7 @@ export class McpToolsService {
       'DM only: create a new encounter (combat tracker) in a campaign, status=preparing. Auto-adds every campaign ' +
         'character as a combatant with hp from their sheet and initiative modifier from DEX. Optionally attach it to a ' +
         'location/quest/session (issue #126) so combat is tied to where/why/when it happened. Omitting hidden ' +
-        'defaults to DM-only prep (issue #754/#262): its roster + difficulty stay invisible to players until you reveal it. ' +
+        'defaults to DM-only prep (issue #754/#262): its roster + difficulty stay invisible to players until it is revealed. ' +
         'Pass hidden=false only for an intentional public create. To build a balanced fight automatically, call ' +
         'generate_encounter first (non-mutating preview), then create it here and add_combatant once per suggested line ' +
         'with its ruleEntryId + count.',

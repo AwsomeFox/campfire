@@ -53,7 +53,7 @@ export interface AiEvalHarnessOptions {
    * spec tells which provider actually served a turn.
    */
   fallback?: { model?: string; responses?: MockResponse[] };
-  /** Boot on this existing data folder, to restart the application (#2292). */
+  /** Start on this existing data folder, as a restarted server does (#2292). */
   dataDir?: string;
 }
 

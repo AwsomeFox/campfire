@@ -362,7 +362,7 @@ export class NotificationsService implements OnApplicationBootstrap {
   }
 
   /** Persist a hidden-status row only while its recipient retains the authority
-   * that made the row safe to disclose. */
+   * that made the row safe to disclose. For a notice about the encounter itself, `characterId` is 0. */
   async notifyUserIfHiddenEncounterRecipient(
     userId: number | string,
     campaignId: number,
@@ -383,7 +383,7 @@ export class NotificationsService implements OnApplicationBootstrap {
       characterId: authority.characterId,
       audience: authority.kind,
     };
-    if (!Number.isInteger(hiddenStatusContext.characterId) || hiddenStatusContext.characterId <= 0 || !Number.isInteger(encounterId) || encounterId <= 0) {
+    if (!Number.isInteger(hiddenStatusContext.characterId) || hiddenStatusContext.characterId < 0 || !Number.isInteger(encounterId) || encounterId <= 0) {
       this.logger.warn(`notifyUserIfHiddenEncounterRecipient refused malformed hidden-status context for user ${recipient} in campaign ${campaignId}`);
       return 'skipped';
     }
@@ -1209,6 +1209,24 @@ export class NotificationsService implements OnApplicationBootstrap {
     } finally {
       this.flushingDigests = false;
     }
+  }
+
+  /** Who already has a notice of this type about an encounter, written at or after `since`. */
+  recipientsOf(campaignId: number, type: NotificationType, encounterId: number, since: string): Set<number> {
+    const rows = this.db
+      .select({ userId: notifications.userId })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.campaignId, campaignId),
+          eq(notifications.type, type),
+          eq(notifications.entityType, 'encounter'),
+          eq(notifications.entityId, encounterId),
+          gte(notifications.createdAt, since),
+        ),
+      )
+      .all();
+    return new Set(rows.map((row) => row.userId));
   }
 
   /** Campaign member roles keyed by users.id — for visibility-aware fan-out (note replies). */

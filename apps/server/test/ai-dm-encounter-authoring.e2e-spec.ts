@@ -13,8 +13,8 @@ import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-h
  * have no encounter id to add monsters to. The safety therefore lives in two execution-time
  * guards, and this suite exercises both against a real server:
  *
- *   1. the seat cannot choose visibility — everything it creates is DM-only prep, and `hidden`
- *      is not writable on update at all;
+ *   1. the seat cannot choose visibility — everything it creates is DM-only prep until it starts
+ *      (#2311, see ai-dm-driver-runs-fights.e2e-spec.ts), and `hidden` is not writable on update;
  *   2. the seat may reshape only encounters IT created; the DM's own prep is untouchable.
  */
 describe('ai-dm driver — encounter authoring (#1022, e2e)', () => {
@@ -30,20 +30,6 @@ describe('ai-dm driver — encounter authoring (#1022, e2e)', () => {
   afterAll(async () => {
     await h.close();
   });
-
-  /** Approve every queued confirm-policy call (begin_encounter is confirm in every profile). */
-  async function approveAllConfirmations(campaignId: number): Promise<number> {
-    const pending = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
-    expect(pending.status).toBe(200);
-    for (const entry of pending.body as Array<{ id: string }>) {
-      const approved = await request(h.server)
-        .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
-        .set(dm)
-        .send({ action: 'approve', confirmationId: entry.id });
-      expect(approved.status).toBe(201);
-    }
-    return (pending.body as unknown[]).length;
-  }
 
   async function listEncounters(campaignId: number, as: Record<string, string>) {
     const res = await request(h.server).get(`/api/v1/campaigns/${campaignId}/encounters`).set(as);
@@ -107,10 +93,8 @@ describe('ai-dm driver — encounter authoring (#1022, e2e)', () => {
     expect(staffed.body.toolCalls).toEqual([
       expect.objectContaining({ name: 'add_combatant', isError: false }),
       expect.objectContaining({ name: 'roll_initiative', isError: false }),
-      expect.objectContaining({ name: 'begin_encounter', pendingConfirmation: true }),
+      expect.objectContaining({ name: 'begin_encounter', isError: false }),
     ]);
-
-    expect(await approveAllConfirmations(campaignId)).toBe(1);
 
     const afterStart = await listEncounters(campaignId, dm);
     expect(afterStart.find((e) => e.id === encounterId)?.status).toBe('running');

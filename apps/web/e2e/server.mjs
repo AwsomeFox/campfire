@@ -51,7 +51,7 @@ const child = spawn(process.execPath, [serverEntry], {
     // moderation block. The limiter's own behaviour is covered directly in the server
     // unit suite, so switching it off here loses no coverage.
     CAMPFIRE_AI_MAP_RATE_LIMIT_MS: '0',
-    // `ai-approval-switch.spec.ts` runs its fake AI service on this computer.
+    // `ai-approval-switch.spec.ts` and `driver-whole-fight.spec.ts` run their fake AI service on this computer.
     AI_PROVIDER_BASEURL_ALLOW_CIDRS: '127.0.0.1/32',
     // No dev-auth bypass: real sessions only (see header note).
     DEV_AUTH: '',
