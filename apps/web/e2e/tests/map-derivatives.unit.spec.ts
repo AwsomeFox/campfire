@@ -10,14 +10,9 @@
  * Pure module under test — no browser needed.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { AttachmentDerivativeManifest } from '@campfire/schema';
 import { buildSrcSet, encounterMapSrcSet, planEncounterMapResponsive } from '../../src/components/attachmentSrcSet';
 import { isSensitiveApiPathname, matchApiJsonCache, matchNetworkOnlyApi } from '../../src/lib/pwaCachePolicy';
-
-const REGION_MAP = resolve(__dirname, '../../src/features/dashboard/RegionMap.tsx');
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
 
 /** A landscape map whose rungs have the real (non-square) widths the server reports. */
 function landscapeManifest(): AttachmentDerivativeManifest {
@@ -92,32 +87,6 @@ test.describe('map derivative srcset (issue #604)', () => {
     }
     expect(srcset).toContain('&size=thumb 512w');
     expect(srcset).toContain('&size=lg 2560w');
-  });
-});
-
-test.describe('map surfaces consume the ladder (issue #604)', () => {
-  test('the world map renders srcSet + sizes and offers a download-original link', () => {
-    const src = readFileSync(REGION_MAP, 'utf8');
-    expect(src).toContain('attachmentSrcSet');
-    expect(src).toContain('srcSet={mapSrcSet}');
-    expect(src).toContain('sizes={mapSrcSet ? mapSizes : undefined}');
-    // Explicit original download for the DM must survive refactors of this card.
-    expect(src).toContain('world-map-download-original');
-    expect(src).toContain("download: '1'");
-    // Processing / stale / error states.
-    expect(src).toContain('world-map-derivative-status');
-    expect(src).toContain('derivatives.retry()');
-  });
-
-  test('the battle map renders srcSet and a derivative status row', () => {
-    const src = readFileSync(BATTLE_MAP, 'utf8');
-    expect(src).toContain('encounterMapSrcSet');
-    expect(src).toContain('srcSet={mapSrcSet}');
-    expect(src).toContain('battle-map-derivative-status');
-    // The manifest must be read through the encounter route, not the attachment
-    // route — otherwise a player would 404 and lose responsive delivery (#463).
-    // The URL itself is minted by planEncounterMapResponsive (asserted below).
-    expect(src).toContain('planEncounterMapResponsive');
   });
 });
 

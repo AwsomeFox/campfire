@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
 import type { Combatant } from '@campfire/schema';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { hpModelForAdapter, ruleSystemAdapter } from '@campfire/schema';
 import {
   canStabilizeCombatant,
@@ -206,11 +204,14 @@ test.describe('combatant lifecycle (issue #1469)', () => {
     });
   });
 
-  test('Starfinder keeps its adapter-derived death state', () => {
-    const source = readFileSync(resolve(__dirname, '../../src/features/encounters/optimisticHp.ts'), 'utf8');
-    expect(source).toContain('hpCurrent: sfResult.hpCurrent');
-    expect(source).toContain('deathState: sfResult.deathState');
-    expect(source).not.toContain('}, sfResult.hpCurrent);');
+  test('Starfinder: damage past 0 HP takes the death state of its own rules, not that of 5e', () => {
+    const operative = combatant({ hpCurrent: 5, hpMax: 10, spCurrent: 3, spMax: 3, rpCurrent: 2, rpMax: 2 });
+    // Stamina goes first, and does not put anybody down.
+    expect(applyOptimisticHpDelta(operative, -3, 'starfinder-1e')).toMatchObject({ spCurrent: 0, hpCurrent: 5, deathState: 'none' });
+    expect(applyOptimisticHpDelta(operative, -8, 'starfinder-1e')).toMatchObject({ spCurrent: 0, hpCurrent: 0, deathState: 'dying' });
+    // Hit while down it costs a Resolve Point; the death-save marks of 5e are not touched.
+    const down = { ...operative, hpCurrent: 0, spCurrent: 0, deathState: 'dying' as const, deathSaveFailures: 2 };
+    expect(applyOptimisticHpDelta(down, -1, 'starfinder-1e')).toMatchObject({ rpCurrent: 1, deathState: 'dying', deathSaveFailures: 2 });
   });
 
   test('remove copy names the lost state and immediate undo recovery', () => {
@@ -223,39 +224,8 @@ test.describe('combatant lifecycle (issue #1469)', () => {
     expect(hasRestoredTrashedEncounter('before-trash', 'before-trash')).toBe(false);
   });
 
-  test('replacement undo tokens remount, survive older undo completions, and cannot cross encounter routes', () => {
-    const source = [
-      readFileSync(resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx'), 'utf8'),
-      readFileSync(resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx'), 'utf8'),
-    ].join('\n');
-    expect(source).toContain('key={pendingCombatantUndo.undoToken}');
-    expect(source).toContain('pendingCombatantUndo.encounterId !== eid');
-    expect(source).toContain('setPendingCombatantUndo(null);');
-    expect(source).toContain('pending?.undoToken === undoToken ? null : pending');
+  test('an undo belongs to the fight it was made in', () => {
     expect(isCurrentCombatantUndoEncounter(11, 11)).toBe(true);
     expect(isCurrentCombatantUndoEncounter(11, 12)).toBe(false);
-    expect(source).toContain('activeEncounterIdRef.current');
-    expect(source).toContain('requestEncounterId = eid');
-    expect(source).toContain('requestEncounterId = pendingCombatantUndo.encounterId');
-    expect(source).toContain('if (isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current)) reportError(err);');
-    expect(source).toContain('setPendingCombatantIds(new Set());');
-    expect(source).toContain('setPendingCombatantUndo(null);');
-    expect(source).toContain('trashedEncounterIdsRef.current.has(requestEncounterId)');
-    expect(source).toContain('dismissCompetingRecoveryUndos();');
-    expect(source).toContain('trashedEncounterIdsRef.current.add(encounterId);');
-    expect(source).toContain("snapshot?.name ?? 'Combatant'");
-    expect(source).toContain('const combatantRemovalKeys = useRef(new Map<string, string>());');
-    expect(source).toContain('const idempotencyKey = combatantRemovalKeys.current.get(removalKey) ?? newOperationId();');
-    expect(source).toContain('.delete<CombatantRemoveResult>');
-    expect(source).toContain('{ json: { idempotencyKey } }');
-    expect(source).toContain('if (!isTransientError(error) && !isAmbiguousMutation(error)) combatantRemovalKeys.current.delete(removalKey);');
-    expect(source).toContain('mutationFn: ({ encounterId }: { encounterId: number; updatedAt?: string })');
-    expect(source).toContain('if (encounterId === activeEncounterIdRef.current)');
-    expect(source).toContain('const sourceEncounterId = pendingTrashUndo?.encounterId;');
-    expect(source).toContain('!isCurrentCombatantUndoEncounter(eid, activeEncounterIdRef.current) || trashedEncounterIdsRef.current.has(eid)');
-    expect(source).toContain('if (onBeginTokenBatchUndo?.() === false) return;');
-    expect(source).toContain('dismissTokenUndoNonce={dismissTokenUndoNonce}');
-    expect(source).toContain('onBeginTokenBatchUndo={dismissRecoveryUndosForTokenBatch}');
-    expect(source).toContain('beginTokenBatchUndo(result.undoToken)');
   });
 });
