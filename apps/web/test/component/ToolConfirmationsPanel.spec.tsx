@@ -1,5 +1,5 @@
 /** What the DM sees and can answer for a change that may already have happened (issue #2292). */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AiDmToolConfirmation } from '@campfire/schema';
 import { useState } from 'react';
@@ -20,9 +20,16 @@ const waiting: AiDmToolConfirmation = {
   requestedAt: '2026-01-01T00:00:00.000Z', actor: 'ai-dm-seat:7', triggeredBy: 'u1', turnNumber: 2,
 };
 
+/** As a page does: it stays, and holds the message, while the DM goes from one campaign to another. */
 function Panel() {
   const [failure, setFailure] = useState<ConfirmationFailure | null>(null);
-  return <ToolConfirmationsPanel campaignId={7} isDm failure={failure} onFailure={setFailure} />;
+  const [campaignId, setCampaignId] = useState(7);
+  return (
+    <>
+      <button type="button" onClick={() => setCampaignId(8)}>Other campaign</button>
+      <ToolConfirmationsPanel campaignId={campaignId} isDm failure={failure} onFailure={setFailure} />
+    </>
+  );
 }
 
 function show(entries: AiDmToolConfirmation[]) {
@@ -68,5 +75,17 @@ describe('changes that wait for the DM', () => {
     fireEvent.click(within(note).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/That change failed/)).toBeNull();
     expect(screen.queryAllByTestId('ai-tool-confirmation-row')).toHaveLength(left.length);
+  });
+
+  test('a late failure does not show in the campaign that the DM opened meanwhile (#2303)', async () => {
+    let fail = (_: Error) => {};
+    mocks.post.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    show([waiting]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Other campaign' }));
+    await act(async () => fail(new Error('refused')));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' }).disabled).toBe(false));
+    expect(screen.queryByTestId('error-note')).toBeNull();
   });
 });

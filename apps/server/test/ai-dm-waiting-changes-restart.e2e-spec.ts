@@ -295,6 +295,25 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect(paused).toHaveLength(seat ? 0 : 1);
   });
 
+  it('still runs what waited because a DM approves every change, after a restart, with that switched off and another fight ended (#2303)', async () => {
+    const t = await table();
+    const fight = async () => {
+      const { id } = await made(`campaigns/${t.campaignId}/encounters`, { name: 'Short fight' });
+      await made(`encounters/${id}/combatants`, { kind: 'monster', name: 'Rat', hpMax: 1 });
+      await made(`encounters/${id}/roll-initiative`);
+      await made(`encounters/${id}/start`);
+      await made(`encounters/${id}/end`);
+    };
+    await fight();
+    await t.ai(['adjust_treasury', { campaignId: t.campaignId, delta: { gp: 7 } }]);
+    await restart();
+    await api('post', `campaigns/${t.campaignId}/ai-dm/collaborative`, { enabled: false });
+    await fight();
+    const [loot] = await t.waiting();
+    await t.approve(loot.id);
+    expect((await api('get', `campaigns/${t.campaignId}/treasury`)).body.gp).toBe(7);
+  });
+
   it('checks rights and the game when the DM answers, and two answers at once count once', async () => {
     const t = await table();
     const { encounterId, attack } = await goblin(t);

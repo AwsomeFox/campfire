@@ -3425,6 +3425,7 @@ export class AiDriverService {
    * Reset the in-memory driver session to fresh idle when the seat leaves Driver mode (#1071).
    * Clears actingDm / vote / stuck / status / state (and the rest of the session snapshot) so a
    * later re-select of Driver starts clean — not stranded behind a human_control handback.
+   * Only co-DM mode stays on: nothing but a DM switching it off lets the AI change the game alone (#2303).
    * Emits a lifecycle `state` SSE so open stream clients refetch.
    *
    * Coordinates with the #381 turn lock: if a `runTurn` still owns the previous object with
@@ -3434,7 +3435,7 @@ export class AiDriverService {
    * one on the fresh idle session.
    *
    * Changes that still wait for a DM are closed, each with an audit entry (#2292). The session is
-   * loaded for that when nothing has used it since a restart.
+   * loaded for that, and for the co-DM mode in the stored row, when nothing has used it since a restart.
    */
   teardownSession(campaignId: number, by?: RequestUser): AiDmSessionState {
     const existing = this.ensureSession(campaignId, by);
@@ -3454,10 +3455,14 @@ export class AiDriverService {
       }
     }
     const fresh = this.freshSession(campaignId);
+    fresh.collaborative = existing.collaborative;
+    fresh.state = deriveLadderState(fresh.state, fresh.collaborative);
+    fresh.levers = this.leversFor(fresh);
     this.sessions.set(campaignId, fresh);
     this.lastInputs.delete(campaignId);
     this.turnJournals.delete(campaignId);
     this.deletePersistedControlState(campaignId);
+    if (fresh.collaborative) this.persistControlState(fresh);
     this.stream.emit({ type: 'state', campaignId, state: fresh.state });
     return fresh;
   }
@@ -6188,7 +6193,8 @@ export class AiDriverService {
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
       // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
-      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, session.collaborative) : null;
+      const everyChangeWaits = session.collaborative;
+      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits) : null;
 
       // (0) Tool-scoping (#317/#378/#474): default-deny at EXECUTION so a hallucinated or
       // injection-induced forbidden call never reaches a service.
@@ -6375,6 +6381,7 @@ export class AiDriverService {
           policyDecision.policy,
           actor,
           triggeredBy.id,
+          everyChangeWaits,
           rolled?.waiting,
         );
         // Saves the new entry together with its step.
@@ -6902,6 +6909,7 @@ export class AiDriverService {
     policy: DriverToolPolicyClass,
     actor: string,
     triggeredBy: string,
+    everyChangeWaited: boolean,
     waiting?: RolledAction['waiting'],
   ): AiDmPendingToolConfirmation {
     // Some providers restart their call ids in every reply, so two different changes can share one.
@@ -6918,6 +6926,7 @@ export class AiDriverService {
       actor,
       triggeredBy,
       turnNumber: session.turnCount,
+      everyChangeWaited,
       ...waiting,
       ...(session.aftermathGrantWindow
         ? {
@@ -7361,7 +7370,7 @@ export class AiDriverService {
     const session = this.ensureSession(campaignId);
     const find = (): AiDmPendingToolConfirmation => {
       const found = this.listed(session).find((entry) => entry.id === confirmationId);
-      if (!found) throw new BadRequestException(`No pending tool confirmation ${confirmationId}.`);
+      if (!found) throw new BadRequestException('This change does not wait for an answer any more. Somebody may have answered it already.');
       return found;
     };
     const pending = find();
@@ -7440,10 +7449,11 @@ export class AiDriverService {
       return { confirmation: null, result: { isError: true, text } };
     };
 
-    // In co-DM mode the approval itself is the authority, so an answer half an hour later still counts.
+    // What waited because a DM approves every change has the approval itself as its authority. It stays
+    // possible after that mode is switched off, and however late the answer comes.
     if (
       pending.aftermathGrantWindow &&
-      !session.collaborative &&
+      !pending.everyChangeWaited &&
       (latestEndedEncounter?.encounterId !== pending.aftermathGrantWindow.encounterId ||
         latestEndedEncounter.endedAt !== pending.aftermathGrantWindow.endedAt)
     ) {

@@ -412,6 +412,17 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
     expect(auditActions(restarted)).not.toContain('ai-dm.driver.control_state.recovered');
   });
 
+  it('a mode-switch teardown keeps co-DM mode and nothing else, also right after a restart (#2303)', () => {
+    const first = firstBoot();
+    first.service.setCollaborative(campaignId, true);
+    first.service.setPaused(campaignId, true);
+
+    // Nothing has used the session since the restart when the mode is changed.
+    const second = boot();
+    expect(second.service.teardownSession(campaignId)).toMatchObject({ collaborative: true, state: 'collaborative', status: 'idle' });
+    expect(boot().service.getSession(campaignId)).toMatchObject({ collaborative: true, state: 'collaborative', status: 'idle' });
+  });
+
   it('announces a steady paused seat exactly once, no matter how many restarts follow', () => {
     const first = firstBoot();
     first.service.setPaused(campaignId, true);

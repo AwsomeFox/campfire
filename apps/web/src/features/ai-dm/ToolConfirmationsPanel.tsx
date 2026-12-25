@@ -11,8 +11,8 @@ import { Btn, ErrorNote } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
 import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirmationSummary';
 
-/** What went wrong, and with which change: others may be waiting beside the message. */
-export type ConfirmationFailure = { message: string; change: string };
+/** What went wrong, and with which change: others may be waiting beside the message. An answer can come after the DM went to another campaign. */
+export type ConfirmationFailure = { campaignId: number; message: string; change: string };
 
 /**
  * Pending AI tool confirmations, on the AI Table (issue #1558).
@@ -42,7 +42,7 @@ export type ConfirmationFailure = { message: string; change: string };
 export function ToolConfirmationsPanel({
   campaignId,
   isDm,
-  failure,
+  failure: lastFailure,
   onFailure,
   /** Character/combatant rows the page already loaded, for name resolution. */
   knownEntities,
@@ -76,10 +76,11 @@ export function ToolConfirmationsPanel({
           `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
           { action, confirmationId },
         );
-        if (result?.isError) onFailure({ message: t('table.confirmations.notDone'), change });
+        if (result?.isError) onFailure({ campaignId, message: t('table.confirmations.notDone'), change });
         else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
         onFailure({
+          campaignId,
           message: err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'),
           change,
         });
@@ -95,6 +96,7 @@ export function ToolConfirmationsPanel({
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
   const waiting = pending ?? [];
+  const failure = lastFailure?.campaignId === campaignId ? lastFailure : null;
   if (!isDm || (waiting.length === 0 && !failure)) return null;
 
   const list = waiting.length > 0 && (

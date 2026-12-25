@@ -401,10 +401,14 @@
       }
     },
     "actionFlow": {
+      "noAutomaticEffect": "ليس لهذا الإجراء أي تأثير تلقائي. يجب على مدير اللعبة قراءة نصه وتحديد ما يحدث.",
+      "nobodyChosen": "لم يتم اختيار أي هدف. سيُستخدم الإجراء دون أن يتأثر به أحد.",
       "noTargets": "No legal targets.",
       "systemMathNotice": "تمت التسوية بحسابات لم تُدقَّق لنظام قواعدك — تحقّق من النتيجة."
     },
     "groupAction": {
+      "noAutomaticEffect": "ليس لهذا الإجراء أي تأثير تلقائي لدى {{names, list}}. يجب على مدير اللعبة قراءة نصه وتحديد ما يحدث.",
+      "nobodyChosen": "لم يتم اختيار أي هدف لـ {{names, list}}. سيُستخدم الإجراء دون أن يتأثر به أحد.",
       "heading": "{{actorName}} · {{actionName}} · المجموعة",
       "regionLabel": "تنفيذ {{actionName}} للمجموعة",
       "dismissLabel": "إلغاء الإجراء الجماعي",

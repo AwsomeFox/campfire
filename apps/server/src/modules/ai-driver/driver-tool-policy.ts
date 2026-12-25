@@ -87,6 +87,8 @@ export const AiDmPendingToolConfirmation = AiDmToolConfirmation.extend({
    * was queued against (#1781 / #1495).
    */
   aftermathGrantWindow: z.object({ encounterId: z.number().int(), endedAt: z.string() }).optional(),
+  /** Internal: queued while a DM had asked to approve every change (#2303). */
+  everyChangeWaited: z.boolean().optional(),
   /**
    * Internal: this DM approved it and it is running now. Saved before the change is made, so an entry
    * that still says so after a restart may or may not have happened (#2292). `approvedBy` is their
