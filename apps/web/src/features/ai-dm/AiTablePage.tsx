@@ -52,12 +52,15 @@ import {
   invalidateAiDm,
   invalidateTableSafety,
   invalidateAiDmToolConfirmations,
+  type AiDmSession,
 } from '../../lib/query';
 import type { DriverLastUndoableCommit } from '@campfire/schema';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { aiDmPauseRequest } from './aiDmPause';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
 import { ToolConfirmationsPanel } from './ToolConfirmationsPanel';
+import { ApprovalSwitch, useApprovalSwitch } from './ApprovalSwitch';
+import { aiRunsGame } from './aiRunsGame';
 import {
   transcriptReducer,
   clearTranscript,
@@ -120,6 +123,11 @@ const STATUS_VARIANT: Record<'idle' | 'narrating' | 'paused' | 'human' | 'collab
   collaborative: 'dm',
 };
 
+/** So long the button stays after a tap: a late click, or a second tap, must not press what is under it. */
+const JUMP_STAYS_AFTER_TAP_MS = 700;
+/** A swipe that still rolls when the button is pressed has stopped by then. */
+const SWIPE_ROLLS_MS = 5000;
+
 export default function AiTablePage() {
   const { t } = useTranslation();
   const params = useParams<{ campaignId: string }>();
@@ -137,6 +145,7 @@ export default function AiTablePage() {
 
   const sessionQuery = useAiDmSession(campaignId);
   const session = sessionQuery.data;
+  const approval = useApprovalSwitch(campaignId);
   const readinessQuery = useQuery({
     queryKey: campaignId !== undefined ? queryKeys.aiDmReadiness(campaignId) : ['ai-dm', 'readiness', 'disabled'],
     queryFn: () => api.get<AiDmReadiness>(`${API}/campaigns/${campaignId}/ai-dm/readiness`),
@@ -211,6 +220,7 @@ export default function AiTablePage() {
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [takeoverError, setTakeoverError] = useState<string | null>(null);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
   const [takeoverBusy, setTakeoverBusy] = useState(false);
   // The controls a table reaches for now and then, folded away so the story keeps the page.
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -470,14 +480,37 @@ export default function AiTablePage() {
     transcriptFetched,
   ]);
 
+  /** Goes up with everything that is newer than a session read still on its way. */
+  const turnNewsRef = useRef(0);
+  const setTurnRuns = (runs: boolean) => {
+    turnNewsRef.current += 1;
+    setStreaming(runs);
+  };
+  // Another table, whose turn this page knows nothing about yet.
+  useEffect(() => setTurnRuns(false), [campaignId]);
+  /**
+   * After missed events, ask whether a turn runs (#880). That is `status`: `state` is "running"
+   * for an AI that merely is not held up, and "collaborative" while every change waits for a DM.
+   */
+  const readWhetherTurnRuns = () => {
+    turnNewsRef.current += 1;
+    const asked = turnNewsRef.current;
+    const answer = (runs: boolean) => {
+      if (turnNewsRef.current === asked) setStreaming(runs);
+    };
+    api.get<AiDmSession>(`${API}/campaigns/${campaignId}/ai-dm/session`)
+      .then((fresh) => answer(fresh.status === 'running'))
+      .catch(() => answer(false));
+  };
+
   // Subscribe to the shared campaign event stream (Issue #880).
   // Opened in Driver mode. If a transport drop heals, onReconnect fetches missed events.
   useCampaignEvents(isDriver ? campaignId : undefined, {
     onEvent: (event) => {
       if (campaignId === undefined) return;
       dispatch({ type: 'stream', event });
-      if (event.type === 'turn.start') setStreaming(true);
-      else if (event.type === 'turn.end' || event.type === 'turn.error') setStreaming(false);
+      if (event.type === 'turn.start') setTurnRuns(true);
+      else if (event.type === 'turn.end' || event.type === 'turn.error') setTurnRuns(false);
       else if (event.type === 'tool') {
         invalidateForToolEvent(queryClient, event, {
           campaignId,
@@ -522,7 +555,8 @@ export default function AiTablePage() {
         // stale phase and can type into an ended session, collecting a 409 nothing warned them
         // about.
         invalidateAiDm(queryClient, campaignId);
-        if (event.type === 'state' && event.state !== 'running') setStreaming(false);
+        // `collaborative` is a running seat too: a DM may switch approval on in the middle of a turn.
+        if (event.type === 'state' && event.state !== 'running' && event.state !== 'collaborative') setTurnRuns(false);
       }
     },
     onReconnect: () => {
@@ -536,9 +570,7 @@ export default function AiTablePage() {
       // Issue #880: Reconcile local turnActive/streaming state from authoritative session state
       // upon reconnection instead of simply resetting it to false.
       invalidateAiDm(queryClient, campaignId);
-      api.get<any>(`${API}/campaigns/${campaignId}/ai-dm/session`)
-        .then((freshSession) => setStreaming(freshSession?.state === 'running'))
-        .catch(() => setStreaming(false));
+      readWhetherTurnRuns();
 
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignParty(campaignId) });
@@ -553,9 +585,7 @@ export default function AiTablePage() {
 
       // Issue #880: Same reconciliation for stream recovery
       invalidateAiDm(queryClient, campaignId);
-      api.get<any>(`${API}/campaigns/${campaignId}/ai-dm/session`)
-        .then((freshSession) => setStreaming(freshSession?.state === 'running'))
-        .catch(() => setStreaming(false));
+      readWhetherTurnRuns();
 
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignParty(campaignId) });
@@ -574,6 +604,10 @@ export default function AiTablePage() {
   // The same conditions as the early returns below: the refs exist only once the table renders.
   const tableShown = isDriver && !seatQuery.isLoading && !seatQuery.isError;
   useAiTableLayout(layoutRefs, tableShown);
+  /** The reader has moved the story by hand, so a swipe may still be rolling. */
+  const movedByHandRef = useRef(false);
+  /** "Jump to latest" was pressed after that: until this time, or the next touch, it wins. */
+  const jumpWinsUntilRef = useRef(0);
   /** One rule decides, from positions alone: see `followAfterScroll`. */
   const followRef = useRef<FeedFollow>({ follows: true, mark: 0 });
   const [followLatest, setFollowLatest] = useState(true);
@@ -610,15 +644,17 @@ export default function AiTablePage() {
     if (up && el && el.scrollTop > 0 && followRef.current.follows) setFollow({ follows: false, mark: el.scrollTop });
   }, [setFollow]);
 
+  const [jumpTappedAt, setJumpTappedAt] = useState(0);
+  useEffect(() => {
+    if (!jumpTappedAt) return;
+    const timer = window.setTimeout(() => setJumpTappedAt(0), JUMP_STAYS_AFTER_TAP_MS);
+    return () => window.clearTimeout(timer);
+  }, [jumpTappedAt]);
   const jumpToLatest = useCallback(() => {
     const el = transcriptRef.current;
     if (!el) return;
+    jumpWinsUntilRef.current = movedByHandRef.current ? performance.now() + SWIPE_ROLLS_MS : 0;
     scrollToEnd(el);
-    // A swipe that was still rolling can land one last step after this; the button outranks it.
-    window.requestAnimationFrame(() => {
-      scrollToEnd(el);
-      window.requestAnimationFrame(() => scrollToEnd(el));
-    });
   }, [scrollToEnd]);
 
   // The story's real size, not which entry changed: during a turn the text grows in a bubble that
@@ -629,6 +665,8 @@ export default function AiTablePage() {
     if (!tableShown || !el || !content) return;
     // A campaign switch must not inherit where the previous table stood.
     setFollow({ follows: true, mark: 0 });
+    movedByHandRef.current = false;
+    jumpWinsUntilRef.current = 0;
 
     let width = 0;
     /** A finger is on the story, and whether it grew under it. */
@@ -643,6 +681,9 @@ export default function AiTablePage() {
       if (max <= 1) {
         // Everything fits, so there is nothing to read back.
         setFollow({ follows: true, mark: el.scrollTop });
+      } else if (performance.now() < jumpWinsUntilRef.current) {
+        // Whatever moves it now is the swipe from before the press.
+        scrollToEnd(el);
       } else if (turned && place && !followRef.current.follows) {
         // Not the reader but the new width moved it.
         returnToPlace(el, place);
@@ -666,11 +707,20 @@ export default function AiTablePage() {
     const listening = new AbortController();
     const { signal } = listening;
     el.addEventListener('scroll', () => settle(true), { passive: true, signal });
+    // A screen reader scrolls without any of these: its jump follows no swipe, and holds nothing.
+    const byHand = ({ target }: Event) => {
+      jumpWinsUntilRef.current = 0;
+      if (el.contains(target as Node)) movedByHandRef.current = true;
+    };
+    for (const kind of ['touchstart', 'touchmove', 'pointerdown', 'wheel', 'keydown']) {
+      window.addEventListener(kind, byHand, { capture: true, passive: true, signal });
+    }
     // Under a finger the page never scrolls by itself, so even the slowest drag adds up.
     const release = () => {
       // By the next frame the page knows how far a quick swipe went.
       if (grew) window.requestAnimationFrame(() => settle(false));
       held = grew = false;
+      jumpWinsUntilRef.current = 0;
     };
     el.addEventListener('touchstart', ({ target }) => {
       held = true;
@@ -870,6 +920,7 @@ export default function AiTablePage() {
     setUndoBusy(false);
     setToolsOpen(false);
     setTakeoverError(null);
+    setApprovalError(null);
     setSceneField('');
   }, [campaignId]);
 
@@ -1047,7 +1098,7 @@ export default function AiTablePage() {
   }[statusKey];
 
   const aiHeld = tableHeld && paused;
-  const errorLines = [pauseError, undoError, lifecycleError, takeoverError].filter((line) => line !== null);
+  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approvalError, approval.problem].filter((line) => line !== null);
   const canChangePhase = canCompose && phase !== 'greeting' && phase !== 'wrap_up';
   // From the server's own lever list. It is a request, for a DM too: a DM then grants it.
   const canRequestTakeover = canCompose && !humanControl && (session?.levers ?? []).includes('request_takeover');
@@ -1075,7 +1126,9 @@ export default function AiTablePage() {
       key: 'approvals',
       label: t('table.waiting.approvals'),
       count: confirmationsQuery.data.length,
-      panel: <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} />,
+      panel: (
+        <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} onNotDone={setApprovalError} />
+      ),
     });
   }
   if (ladder && isDm && !humanControl && session.takeoverRequestedBy) {
@@ -1214,9 +1267,23 @@ export default function AiTablePage() {
             )}
           </div>
         </div>
-        {!followLatest && (
+        {(!followLatest || jumpTappedAt > 0) && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">
-            <Btn type="button" onClick={jumpToLatest} data-testid="transcript-jump-latest">
+            <Btn
+              type="button"
+              onClick={jumpToLatest}
+              // While a swipe still rolls, some browsers use up the tap to stop it and send no click.
+              onPointerDown={({ pointerType }) => {
+                // A second tap keeps the button until the finger is up again.
+                if (pointerType === 'touch') setJumpTappedAt(performance.now());
+              }}
+              onPointerUp={({ pointerType, currentTarget, clientX, clientY }) => {
+                if (pointerType !== 'touch' || !currentTarget.contains(document.elementFromPoint(clientX, clientY))) return;
+                setJumpTappedAt(performance.now());
+                jumpToLatest();
+              }}
+              data-testid="transcript-jump-latest"
+            >
               {unreadBelow > 0
                 ? t('table.jumpToLatestUnread', { count: unreadBelow })
                 : t('table.jumpToLatest')}
@@ -1374,6 +1441,7 @@ export default function AiTablePage() {
                 </div>
                 <BudgetMeter used={seat?.tokensUsed ?? 0} budget={seat?.tokenBudget ?? 0} />
               </div>
+              {isDm && aiRunsGame(seat) && <ApprovalSwitch approval={approval} />}
               {isDm && (
                 <Field
                   idPrefix={AI_TABLE_PREFIX}
