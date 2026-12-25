@@ -36,6 +36,7 @@ import {
   criticalDamageRuleForAdapter,
   hasCriticalHitsForAdapter,
   expandStatblockActions,
+  hasAutomaticEffect,
   hpModelForAdapter,
   isResolvableSpec,
   missingAbilityScore,
@@ -64,6 +65,7 @@ import {
   statblockSectionHasEntries,
   type ActionEconomySlotKind,
   type ActionRollFn,
+  type ActorAbilities,
   CharacterAction,
   equippedActionHasContent,
   type OutcomeBranch,
@@ -447,7 +449,7 @@ export class ActionResolverService {
     };
   }
 
-  /** What a target adds to a save or an ability check (character: mod, plus prof on a save only; creature: its own statblock, then its compendium entry). */
+  /** What a target adds to a save or an ability check (character: mod, plus prof on a save only; creature: see creatureModifier). */
   private targetSaveModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter, mode: 'save' | 'check'): number {
     const character = this.linkedCharacter(row);
     if (character) {
@@ -461,6 +463,11 @@ export class ActionResolverService {
       const profs = fromJsonText<string[]>(character.saveProficiencies, []).map((a) => a.toUpperCase());
       return mod + (profs.includes(key) ? this.proficiencyBonus(adapter, character.level) : 0);
     }
+    return this.creatureModifier(row, ability, adapter, mode);
+  }
+
+  /** What a creature adds for a save or an ability: its own statblock, then its compendium entry. */
+  private creatureModifier(row: typeof combatants.$inferSelect, ability: string, adapter: RuleSystemAdapter, mode: 'save' | 'check'): number {
     const abilityScores = this.inlineStatblock(row)?.abilityScores;
     return creatureSaveModifier(
       adapter,
@@ -738,32 +745,18 @@ export class ActionResolverService {
     return { key: usesKey, max, name, uses: spec.uses };
   }
 
-  /** Actor ability stats + level for the modifier/DC math (character or monster statblock). */
-  private actorStats(row: typeof combatants.$inferSelect): { stats: Record<string, number>; level: number } {
-    const inline = this.inlineStatblock(row);
-    if (inline?.abilityScores) {
-      return { stats: normalizeStats(inline.abilityScores), level: 1 };
-    }
-    const data = this.statblockData(row);
-    if (data) {
-      const encounter = this.db.select({ campaignId: encounters.campaignId }).from(encounters).where(eq(encounters.id, row.encounterId)).get();
-      if (encounter) {
-        const adapter = this.adapterForCampaign(encounter.campaignId);
-        const mapped = adapter.mapStatblock(data);
-        if (mapped.abilityScores && typeof mapped.abilityScores === 'object') {
-          const scores: Record<string, number> = {};
-          for (const [k, v] of Object.entries(mapped.abilityScores)) {
-            if (typeof v === 'number') scores[k.toUpperCase()] = v;
-          }
-          return { stats: normalizeStats(scores), level: 1 };
-        }
-      }
-    }
+  /**
+   * The abilities and the level that count for the attack bonus and the DC of a combatant's own
+   * actions. A creature uses the same rule as for its ability checks.
+   */
+  private actorStats(row: typeof combatants.$inferSelect, adapter: RuleSystemAdapter): { stats: ActorAbilities; level: number } {
     const character = this.linkedCharacter(row);
-    if (character) {
-      return { stats: normalizeStats(fromJsonText<Record<string, number>>(character.stats, {})), level: character.level };
-    }
-    return { stats: {}, level: 1 };
+    if (!character) return { stats: (ability) => this.creatureModifier(row, ability, adapter, 'check'), level: 1 };
+    // A statblock on a character's own row counts before the sheet.
+    const data = this.statblockData(row);
+    const scores = this.inlineStatblock(row)?.abilityScores ?? (data && adapter.mapStatblock(data).abilityScores);
+    if (scores) return { stats: normalizeStats(scores as Record<string, number>), level: 1 };
+    return { stats: normalizeStats(fromJsonText<Record<string, number>>(character.stats, {})), level: character.level };
   }
 
   private isCombatantControlledBy(row: typeof combatants.$inferSelect, user: RequestUser, role?: Role): boolean {
@@ -984,7 +977,7 @@ export class ActionResolverService {
       const r = rollDice(expr);
       return { total: r.total, rolls: r.rolls };
     };
-    const { stats: actorStats, level } = this.actorStats(actor);
+    const { stats: actorStats, level } = this.actorStats(actor, adapter);
     const prof = this.proficiencyBonus(adapter, level);
 
     // A non-DM reads a hidden creature's name as their encounter view shows it. The stored
@@ -995,12 +988,14 @@ export class ActionResolverService {
     const resolvedTargets: ResolvedTarget[] = [];
     const visibleTargetNames: string[] = [];
     const visibleSaveTotals: Array<number | null> = [];
+    // An area rolls its damage once for everyone in it; separate targets each get their own roll.
+    const areaDice = spec.targets.count === 0 ? new Map<string, number>() : undefined;
     for (const tid of targetIds) {
       const target = this.combatantRowOrThrow(encounterId, tid);
       this.assertTargetAllowed(spec.targets.allow, actor, target, name);
       const visibleName = nameFor(target);
       visibleTargetNames.push(visibleName);
-      const resolved = this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, visibleName, req.rollMode);
+      const resolved = this.resolveOneTarget(spec, name, adapter as unknown as ResolverAdapter, encounter, actor, actorStats, prof, roll, target, visibleName, req.rollMode, areaDice);
       resolvedTargets.push(resolved);
       // Next to the natural roll, a creature's total would tell a player its save bonus.
       visibleSaveTotals.push(target.kind === 'character' ? resolved.saveTotal : null);
@@ -1090,13 +1085,14 @@ export class ActionResolverService {
     adapter: ResolverAdapter,
     encounter: typeof encounters.$inferSelect,
     actor: typeof combatants.$inferSelect,
-    actorStats: Record<string, number>,
+    actorStats: ActorAbilities,
     prof: number,
     roll: ActionRollFn,
     target: typeof combatants.$inferSelect,
     /** The target's name as the caller may read it, for a refusal. */
     visibleName: string,
     rollMode?: 'normal' | 'advantage' | 'disadvantage' | 'crit',
+    areaDice?: Map<string, number>,
   ): ResolvedTarget {
     const base = {
       combatantId: target.id,
@@ -1231,7 +1227,7 @@ export class ActionResolverService {
       // #1053: the crit rule is the SYSTEM's, not 5e's. `criticalDamageRuleForAdapter` returns
       // 'double-dice' for any adapter that has not declared one, so 5e and every unaudited
       // system keep the behaviour they had; PF2e/SF2e now double the total as their rules say.
-      const rolled = rollBranchDamage(damageBranch, roll, { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter) });
+      const rolled = rollBranchDamage(damageBranch, roll, { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter), areaDice });
       for (const part of rolled.parts) {
         const { final, applied } = applyDamageModifiers(part.amount, part.type, defenses, { half });
         base.damage.push({ type: part.type, amount: final, applied });
@@ -1271,6 +1267,15 @@ export class ActionResolverService {
   private buildResolution(spec: ActionSpec, name: string, actor: typeof combatants.$inferSelect, targets: ResolvedTarget[]): ActionResolution {
     const playerLines = targets.map((t) => `${t.name}: ${t.playerText}`);
     const dmLines = targets.map((t) => `${t.name}: ${t.dmText}`);
+    // An area may be used with no target: say so before the action is spent.
+    if (targets.length === 0) {
+      playerLines.push('Nobody is affected.');
+      dmLines.push('nobody is affected');
+    }
+    if (!hasAutomaticEffect(spec)) {
+      playerLines.unshift('This action has no automatic effect: the DM must read its text.');
+      dmLines.unshift('no automatic effect, read the text of the action');
+    }
     return ActionResolution.parse({
       actorCombatantId: actor.id,
       actorName: actor.name,
@@ -1797,7 +1802,7 @@ export class ActionResolverService {
         : pending.row.turnVersion !== encounter.turnVersion
           ? 'This result was rolled on an earlier turn. If the action should still happen, call resolve_action again.'
           : (this.whyResultNoLongerFits({ encounterId, chainId, fits }) ?? this.whyNotPayable(encounter, pending, waiting));
-    return { summary: [resolution.dmSummary.replace(/ —$/, ''), ...notes].join('; '), fits, problem };
+    return { summary: [resolution.dmSummary, ...notes].join('; '), fits, problem };
   }
 
   /** The round of a creature's next turn; null on its own turn and outside a fight. */

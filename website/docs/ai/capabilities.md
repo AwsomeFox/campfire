@@ -40,6 +40,18 @@ An AI with a DM-scoped token can run a campaign end to end — verified end-to-e
       Write endpoints that have no proposal path (HP/XP tweaks, combat, dice,
       settings) are rejected outright for a propose-only token.
     - **Read-only** — every write is rejected.
+- **A signed-in person decides for the built-in AI DM.** Answering the changes that wait
+  in its live session, choosing its mode (Off / Co-DM / Driver) and switching approval on
+  or off need a DM who is signed in to Campfire. A token or connected app is refused.
+  A campaign that one of them clones or imports starts with the AI DM off.
+  Suggestions in the proposal queue are different: a DM token that may write directly
+  can approve those, including the ones the built-in AI DM made.
+  Propose-only and read-only tokens also cannot start its turns or work its controls.
+- **A signed-in person decides who is a DM.** A token or connected app can add players and
+  viewers, switch a member between those two, demote a DM and remove members. It cannot make
+  anyone a DM, not even for a limited time, and an admin token cannot either. Creating, cloning or
+  importing a campaign still makes the token's own user its DM. DM rights lent for a while end when
+  the member leaves or is removed, and do not come back if a token adds them again.
 - **The proposal queue.** A queue the DM approves or rejects — so an AI on a
   propose-only token can't silently rewrite canon.
 - **Audit.** Every AI action is audit-logged under the token's name.
@@ -141,6 +153,8 @@ Together these screens configure:
   the ciphertext after confirmation, preserving the provider, model, base URL,
   parameters, and allowlist. The screen then reports whether the provider is ready
   through `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, a server fallback, or no credential.
+  A stored key is only used with the provider and Base URL it was saved for. When you
+  change either one, **enter the key again** to save, test the connection, or fetch models.
   An optional **Base URL** may point at an OpenAI-compatible proxy; the server
   blocks cloud-metadata and (by default) private/loopback hosts so a campaign DM
   cannot use Test connection as an SSRF probe. To run a **local model server**
@@ -226,8 +240,15 @@ can pause and resume the seat at any time.
 ### Collaborative handoff: the AI narrates, you rule
 
 Between "the AI runs the table" and "a human takes the seat entirely" there is a middle setting.
-Turn on **collaborative handoff** (DM only) and the AI keeps narrating and keeps playing NPCs,
-but **every change to the game waits for you**:
+In **collaborative handoff** the AI keeps narrating and keeps playing NPCs, but **every change to
+the game waits for you**.
+
+A DM turns it on with **Approve every change before it happens**: open the campaign's **AI table**
+page, press **More**, and use the switch near the top. It is there only while the AI runs the game
+(Driver mode), and it is off until a DM turns it on. The status on the AI table then reads
+**DM approves**, and a line in the story tells everyone.
+
+What waits, and what does not:
 
 | Runs at once | Waits for you |
 | --- | --- |
@@ -257,8 +278,13 @@ gap in its armour", never "she hits for nine damage". Otherwise the table would 
 that never happened.
 
 The mode is sticky in the way that matters: pausing the seat, taking it over and handing it
-back, or getting stuck and recovering all leave it on, and it survives a server restart. Nothing
-except turning it off gives the AI back the authority to change the board on its own.
+back, getting stuck and recovering, or choosing another AI mode and coming back all leave it on, and
+it survives a server restart. Nothing except turning it off gives the AI back the authority to change
+the board on its own.
+
+**Turning it off does not answer what is already waiting.** Those changes are neither made nor
+cancelled; approve or reject them as before. The AI's next changes happen at once again, apart from
+the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).
 
 !!! tip "Approving the waiting actions"
     Deferred calls land in the AI's pending tool-confirmation queue, which appears at the top of

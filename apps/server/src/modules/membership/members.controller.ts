@@ -28,9 +28,10 @@ export class MembersController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Add a member to a campaign', description: 'dm role required.' })
+  @ApiOperation({ summary: 'Add a member to a campaign', description: 'dm role required. Role `dm` needs a signed-in person; a token or connected app may add players and viewers.' })
   @ApiResponse({ status: 201, description: 'Created membership.' })
   @ApiResponse({ status: 400, description: 'Target user is disabled or character link is invalid.' })
+  @ApiResponse({ status: 403, description: 'Not a dm, or a token tried to add a dm.' })
   @ApiResponse({ status: 404, description: 'Target user does not exist.' })
   async create(
     @Param('campaignId', ParseIntPipe) campaignId: number,
@@ -53,9 +54,10 @@ export class MembersController {
   @ApiOperation({
     summary: 'Grant temporary guest/co-DM authority',
     description:
-      'Membership-admin campaign permission required. Default scope grants time-bounded DM play authority but excludes membership administration and destructive campaign lifecycle actions.',
+      'Membership-admin campaign permission required. Default scope grants time-bounded DM play authority but excludes membership administration and destructive campaign lifecycle actions. Needs a signed-in person; a token or connected app is refused.',
   })
   @ApiResponse({ status: 201, description: 'Created grant.' })
+  @ApiResponse({ status: 403, description: 'No membership-admin permission, or a token was used.' })
   async createGuestDmGrant(
     @Param('campaignId', ParseIntPipe) campaignId: number,
     @Body() body: GuestDmGrantCreateDto,
@@ -111,9 +113,10 @@ export class MembersController {
   }
 
   @Patch(':memberId')
-  @ApiOperation({ summary: "Update a member's role/character link", description: 'dm role required.' })
+  @ApiOperation({ summary: "Update a member's role/character link", description: 'dm role required. Promoting to `dm` needs a signed-in person; a token or connected app may still demote members and set the other fields.' })
   @ApiResponse({ status: 200, description: 'Updated membership.' })
   @ApiResponse({ status: 400, description: 'Cannot promote a disabled account to DM, or character link is invalid.' })
+  @ApiResponse({ status: 403, description: 'Not a dm, or a token tried to promote a member to dm.' })
   @ApiResponse({ status: 409, description: 'Would demote the last enabled DM.' })
   async update(
     @Param('campaignId', ParseIntPipe) campaignId: number,

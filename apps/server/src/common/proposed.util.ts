@@ -41,6 +41,34 @@ export function requireWriteMode(user: RequestUser, proposed: unknown): boolean 
 }
 
 /**
+ * For decisions that must come from a person signed in to Campfire: answering the AI DM's
+ * waiting changes, choosing its mode, and switching approval on or off. Refuses every token,
+ * whatever its level, personal or from a connected app: an AI may be the one holding it.
+ */
+export function assertSignedInPerson(user: RequestUser): void {
+  if (user.tokenContext) {
+    throw new ForbiddenException(
+      'Only a person signed in to Campfire may do this. Tokens and connected apps cannot.',
+    );
+  }
+}
+
+/**
+ * Making someone a DM, for good or for a while, is for a signed-in person only. Otherwise a
+ * token could make an account it controls a DM and sign in with that account, and so get
+ * round {@link assertSignedInPerson}. Tokens may still add players and viewers, and demote
+ * or remove members. Creating, cloning or importing a campaign is not affected: there the
+ * token's own user becomes the DM.
+ */
+export function assertMayGiveDmRole(user: RequestUser): void {
+  if (user.tokenContext) {
+    throw new ForbiddenException(
+      'Only a person signed in to Campfire may make someone a DM. Tokens and connected apps cannot.',
+    );
+  }
+}
+
+/**
  * Guard for a write with NO proposal path (direct-only mutations: HP/XP tweaks,
  * combat, dice, campaign settings, etc.). A 'propose'-mode token can't route
  * these through review, so — like the WriteModeGuard does for the equivalent REST

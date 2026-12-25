@@ -30,6 +30,7 @@ describe('organized play (e2e)', () => {
   const api = (): ReturnType<typeof request> => request(ctx.app.getHttpServer());
 
   beforeAll(async () => {
+    process.env.LEGACY_FEATURES_ENABLED = '1';
     ctx = await createTestApp();
     const server = ctx.app.getHttpServer();
     campaignId = (await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Adventurers League' })).body.id;

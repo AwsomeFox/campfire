@@ -13,6 +13,7 @@ import {
   mapMagicItem,
   mapWeapon,
 } from '../../src/modules/rules/open5e-importer';
+import srd51 from '../fixtures/open5e-srd-5.1-creatures.json';
 import srdActions from '../fixtures/open5e-srd-actions.json';
 
 describe('Open5e creature importer', () => {
@@ -582,6 +583,14 @@ describe('Open5e damage read from the rules text (issue #2245)', () => {
     const action = imported(samples[key]);
     expect(action.savingThrow).toEqual({ dc, ability });
     expect(roll(action)).toBe(expected);
+  });
+
+  it('reads a save "against this magic", and guesses nothing when the text states no damage', () => {
+    const lich = srd51.results.find((row) => row.name === 'Lich')!;
+    const action = (name: string) => imported(lich.actions.find((a) => a.name === name));
+    expect(action('Disrupt Life').savingThrow).toEqual({ dc: 18, ability: 'Constitution' });
+    expect(roll(action('Disrupt Life'))).toBe('6d6 Necrotic');
+    expect(action('Frightening Gaze')).toMatchObject({ savingThrow: { dc: 18, ability: 'Wisdom' }, damage: [] });
   });
 
   it('sets no save damage when a success is not half, there is a choice, or the save repeats', () => {

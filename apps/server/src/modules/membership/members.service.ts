@@ -16,11 +16,13 @@ import {
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { nextUpdatedAt } from '../../common/stale-write';
+import { assertMayGiveDmRole } from '../../common/proposed.util';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CampaignEventsService } from '../events/campaign-events.service';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
+import { revokeOpenGuestDmGrantsTx } from './guest-dm-grants';
 
 type MemberCreateInput = z.infer<typeof MemberCreate>;
 type MemberUpdateInput = z.infer<typeof MemberUpdate>;
@@ -494,6 +496,8 @@ export class MembersService {
     input: GuestDmGrantCreateInput,
     actor: RequestUser,
   ): Promise<GuestDmGrant> {
+    // Every scope, not only 'dm': 'membership_admin' lets the grantee make themselves a DM.
+    assertMayGiveDmRole(actor);
     const ts = nowIso();
     const startsAt = input.startsAt ?? ts;
     const startsAtMs = new Date(startsAt).getTime();
@@ -653,6 +657,7 @@ export class MembersService {
   }
 
   async create(campaignId: number, input: MemberCreateInput, actor: RequestUser): Promise<CampaignMember> {
+    if (input.role === 'dm') assertMayGiveDmRole(actor);
     const ts = nowIso();
     let seatResolution: CharacterSeatResolution | null = null;
     let row: typeof campaignMembers.$inferSelect;
@@ -781,6 +786,8 @@ export class MembersService {
         assigneeUserId = row.member.userId;
         previousCharacterId = row.member.characterId;
         priorRole = row.member.role as CampaignMember['role'];
+
+        if (input.role === 'dm' && row.member.role !== 'dm') assertMayGiveDmRole(actor);
 
         const promotingDisabledDm = input.role === 'dm' && row.member.role !== 'dm' && row.disabled;
         if (promotingDisabledDm) {
@@ -998,6 +1005,11 @@ export class MembersService {
       tx.delete(campaignMembers)
         .where(and(eq(campaignMembers.id, memberId), eq(campaignMembers.campaignId, campaignId)))
         .run();
+      revokeOpenGuestDmGrantsTx(tx, this.audit, { userId: row.member.userId, campaignId }, {
+        actor: auditActor(actor),
+        actorRole: opts?.selfLeave ? (row.member.role as CampaignMember['role']) : 'dm',
+        reason: opts?.selfLeave ? 'member_left' : 'member_removed',
+      });
       // A support submission is participant-owned, not campaign history. Leaving
       // or removal deletes it immediately, which also revokes future model use.
       tx.delete(participantSupportPreferences)

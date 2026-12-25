@@ -153,7 +153,7 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
     }, () => setDialog(null));
 
   // Nothing to show for a healthy seat with no vote/request when the viewer can't act.
-  const healthy = canAct && !stuck && !humanControl && session.state === 'running';
+  const healthy = canAct && !stuck && !humanControl && (session.state === 'running' || session.state === 'collaborative');
   const shows = (part: WaitingSection) => section === 'all' || section === part;
   const toolbarLevers = section === 'tools'
     ? levers.filter((l) => !TABLE_BAR_LEVERS.has(l) && (stuck ? !URGENT_LEVERS.has(l) : AMBIENT_LEVERS.has(l)))

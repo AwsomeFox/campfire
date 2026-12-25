@@ -46,6 +46,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
 import { auditActor, auditActorRole, type RequestUser } from '../../common/user.types';
 import { nowIso } from '../../common/time';
+import { assertMayGiveDmRole } from '../../common/proposed.util';
 import { clampListLimit } from '../../common/cursor-pagination';
 import {
   CATALOG_CAMPAIGN_COLUMNS,
@@ -592,6 +593,7 @@ export class AdminCatalogService {
    */
   async bulk(user: RequestUser, req: CampaignCatalogBulkRequest): Promise<CampaignCatalogBulkResult> {
     this.validateBulkArgs(req);
+    await this.assertMayReassignOwner(user, req);
     const actor = auditActor(user);
     const actorRole = auditActorRole(user);
     const results: CampaignCatalogBulkItemResult[] = [];
@@ -708,6 +710,27 @@ export class AdminCatalogService {
       parts.push(`${outcome}=[${shown.join(',')}]${suffix}`);
     }
     return parts.length > 0 ? parts.join(' ') : 'targets=[]';
+  }
+
+  /**
+   * The new owner becomes a DM, which a token may not make anybody. Refused as a whole,
+   * before any campaign changes. A token may still hand ownership to someone who already
+   * is a DM of every campaign in the batch.
+   */
+  private async assertMayReassignOwner(user: RequestUser, req: CampaignCatalogBulkRequest): Promise<void> {
+    if (req.operation !== 'reassign_owner' || !user.tokenContext) return;
+    const seats = await this.db
+      .select({ campaignId: campaignMembers.campaignId })
+      .from(campaignMembers)
+      .where(
+        and(
+          inArray(campaignMembers.campaignId, req.campaignIds),
+          eq(campaignMembers.userId, req.toUserId as number),
+          eq(campaignMembers.role, 'dm'),
+        ),
+      );
+    const alreadyDm = new Set(seats.map((seat) => seat.campaignId));
+    if (req.campaignIds.some((id) => !alreadyDm.has(id))) assertMayGiveDmRole(user);
   }
 
   private validateBulkArgs(req: CampaignCatalogBulkRequest): void {

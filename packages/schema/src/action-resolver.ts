@@ -819,7 +819,14 @@ export const ActionResolveRequest = z.object({
    * reject a mismatch instead of silently resolving whatever now sits at that index/name.
    */
   expectedSpec: ActionSpec.optional(),
-  targetIds: z.array(z.number().int()).max(50).default([]),
+  targetIds: z
+    .array(z.number().int())
+    .max(50)
+    .default([])
+    .describe(
+      'Combatant ids the action affects. targets.count 0 means an area (a breath, a burst): list everyone in it, any number up to 50. ' +
+        'Its damage is rolled once for all of them. With an empty list nobody rolls a save or is hurt, but applying the action still uses it up.',
+    ),
   commit: z.boolean().default(false),
   rollMode: z.enum(['normal', 'advantage', 'disadvantage', 'crit']).optional(),
 });
@@ -1023,12 +1030,17 @@ export function missingAbilityScore(adapter: Pick<ResolverAdapter, 'abilityModif
   return adapter.abilityModifier(10) === 0 ? 10 : 0;
 }
 
-/** Read an ability score from a stats map tolerantly (uppercase-folded; a missing one adds nothing). */
-function readScore(adapter: ResolverAdapter, stats: Record<string, number> | null | undefined, ability: string): number {
-  if (!stats || !ability) return missingAbilityScore(adapter);
-  const up = ability.toUpperCase();
-  const raw = stats[up] ?? stats[ability] ?? stats[ability.toLowerCase()];
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : missingAbilityScore(adapter);
+/**
+ * The abilities of whoever acts: the scores on a character's sheet, or for a creature a function
+ * that returns its modifier, because a creature's entry may state modifiers instead of scores.
+ */
+export type ActorAbilities = Record<string, number> | ((ability: string) => number) | null | undefined;
+
+/** What the actor adds for an ability (a sheet is read uppercase-folded; a missing score adds nothing). */
+function actorAbilityModifier(adapter: ResolverAdapter, actor: ActorAbilities, ability: string): number {
+  if (typeof actor === 'function') return actor(ability);
+  const raw = actor?.[ability.toUpperCase()] ?? actor?.[ability] ?? actor?.[ability.toLowerCase()];
+  return adapter.abilityModifier(typeof raw === 'number' && Number.isFinite(raw) ? raw : missingAbilityScore(adapter));
 }
 
 /** One component of a transparent attack/DC breakdown. */
@@ -1046,7 +1058,7 @@ export interface ResolverBreakdown {
 export function computeAttackModifier(
   spec: ActionSpec,
   adapter: ResolverAdapter,
-  actorStats: Record<string, number> | null | undefined,
+  actorAbilities: ActorAbilities,
   proficiencyBonus: number,
 ): { modifier: number; breakdown: ResolverBreakdown[] } {
   const a = spec.attack;
@@ -1057,7 +1069,7 @@ export function computeAttackModifier(
   const breakdown: ResolverBreakdown[] = [];
   let modifier = 0;
   if (a.ability) {
-    const mod = adapter.abilityModifier(readScore(adapter, actorStats, a.ability));
+    const mod = actorAbilityModifier(adapter, actorAbilities, a.ability);
     modifier += mod;
     breakdown.push({ label: a.ability.toUpperCase(), value: mod });
   }
@@ -1077,7 +1089,7 @@ export function computeAttackModifier(
 export function computeSaveDc(
   source: DcSource,
   adapter: ResolverAdapter,
-  actorStats: Record<string, number> | null | undefined,
+  actorAbilities: ActorAbilities,
   proficiencyBonus: number,
 ): { dc: number | null; breakdown: ResolverBreakdown[] } {
   if (source.kind === 'fixed') {
@@ -1087,7 +1099,7 @@ export function computeSaveDc(
     const breakdown: ResolverBreakdown[] = [{ label: 'base', value: source.base }];
     let dc = source.base;
     if (source.ability) {
-      const mod = adapter.abilityModifier(readScore(adapter, actorStats, source.ability));
+      const mod = actorAbilityModifier(adapter, actorAbilities, source.ability);
       dc += mod;
       breakdown.push({ label: source.ability.toUpperCase(), value: mod });
     }
@@ -1234,6 +1246,21 @@ export function isResolvableSpec(spec: ActionSpec | null | undefined): boolean {
 }
 
 /**
+ * Whether resolving the action can change anything: some outcome has damage, healing, temporary hit
+ * points or a condition. Imported text can name a save whose consequences could not be read (#2308).
+ */
+export function hasAutomaticEffect(spec: ActionSpec): boolean {
+  return Object.values(spec.outcomes).some(
+    (branch) =>
+      !!branch &&
+      (branch.damage.some((part) => part.formula.trim() !== '' || part.flat > 0) ||
+        branch.healing.trim() !== '' ||
+        branch.tempHp.trim() !== '' ||
+        branch.effects.some((effect) => effect.condition !== '')),
+  );
+}
+
+/**
  * Parse damage text (e.g. "1d8+3 slashing", "2d6 fire + 1d4 cold", "5 fire") into typed {@link DamagePart}s (issue #1930).
  * Preserves the invariant that `formula` contains dice ONLY (e.g. "1d8") and `flat` contains the modifier (e.g. 3).
  */
@@ -1370,20 +1397,30 @@ export function inferActionSpecFromText(
  * question the data can answer. `flat` may be negative (a damage penalty); the per-part total
  * is floored at 0 so a penalty larger than the roll deals nothing rather than healing the
  * target. Uses the injected roller so the math is deterministic under test.
+ *
+ * `areaDice` holds the dice of one area action. Pass the same map for each of its targets: dice that
+ * were rolled for one target then count for the others too, also when their outcomes differ.
  */
 export function rollBranchDamage(
   branch: OutcomeBranch,
   roll: ActionRollFn,
-  opts: { critical?: boolean; criticalRule?: CriticalDamageRule } = {},
+  opts: { critical?: boolean; criticalRule?: CriticalDamageRule; areaDice?: Map<string, number> } = {},
 ): { parts: { type: string; amount: number }[] } {
   const rule = opts.criticalRule ?? 'double-dice';
   const parts: { type: string; amount: number }[] = [];
   for (const part of branch.damage) {
+    const rollPart = (extra: string): number => {
+      // The count keeps two equal parts of one branch ("2d6 fire" twice) apart.
+      const key = [part.type, part.formula, parts.filter((p) => p.type === part.type).length, extra].join('|');
+      const total = opts.areaDice?.get(key) ?? roll(part.formula).total;
+      opts.areaDice?.set(key, total);
+      return total;
+    };
     let dice = 0;
     if (part.formula.trim() !== '') {
-      dice += roll(part.formula).total;
+      dice += rollPart('');
       // 5e: the crit buys an extra set of DICE only; the modifier is still added once below.
-      if (opts.critical && rule === 'double-dice') dice += roll(part.formula).total;
+      if (opts.critical && rule === 'double-dice') dice += rollPart('critical');
     }
     let amount = dice + part.flat;
     // PF2e/SF2e: double everything, modifiers and penalties included, AFTER summing.

@@ -740,8 +740,9 @@ export const Character = z.object({
   // Lifecycle state (issue #115, #719). `active` is the only status auto-added as a combatant
   // on encounter create; draft/dead/retired/inactive PCs are kept but skipped. Editable by
   // the owning player or DM through the normal update path (and upsert_character over MCP).
+  // A draft becomes active by itself when the sheet has what a fight needs (issue #2323).
   status: CharacterStatus.default('active').describe(
-    "Lifecycle status: 'active' (default; auto-added to new encounters), 'draft' (incomplete sheet), 'dead', 'retired', or 'inactive'. Non-active PCs stay on the roster but are skipped by encounter auto-add.",
+    "Lifecycle status: 'active' (default; auto-added to new encounters), 'draft' (incomplete sheet), 'dead', 'retired', or 'inactive'. Non-active PCs stay on the roster but are skipped by encounter auto-add. A draft becomes active by itself once name, class, ability scores, armor class and maximum HP are filled in; leave status out to allow that. A character set back to 'draft' stays a draft until status is changed.",
   ),
   stats: z.record(z.string(), z.number().int()).default({}), // e.g. { STR: 8, DEX: 14 }
   ac: z.number().int().nullable().default(null),
@@ -1629,6 +1630,12 @@ export const CastSessionExit = z.object({ pin: z.string().trim().min(4).max(20) 
 export type CastSessionExit = z.infer<typeof CastSessionExit>;
 export const CastSessionMutationResult = z.object({ revoked: z.number().int().nonnegative() });
 export type CastSessionMutationResult = z.infer<typeof CastSessionMutationResult>;
+
+/** The scenes a DM can show on the Player Display, in the order of the scene picker. */
+export const PlayerDisplayScene = z.enum(['map', 'initiative', 'party', 'quests', 'intermission', 'blackout']);
+export type PlayerDisplayScene = z.infer<typeof PlayerDisplayScene>;
+export const PlayerDisplaySceneSet = z.object({ scene: PlayerDisplayScene });
+export type PlayerDisplaySceneSet = z.infer<typeof PlayerDisplaySceneSet>;
 
 /**
  * Payload served by the UNauthenticated `GET /cast/:token/safety` endpoint (issue #1908).
@@ -4500,6 +4507,8 @@ export interface MonsterStatblockData {
    * adapter's `mapStatblock` (5e → score, PF2e creatures → modifier, Open Legend → native).
    */
   abilityRepresentation: AbilityRepresentation;
+  /** Names in `abilityScores` that hold a finished bonus instead of an ability (Pathfinder 2e: Perception). */
+  abilityBonuses?: Record<string, unknown>;
   specialAbilities: unknown;
   actions: unknown;
   /** Optional action categories used by systems that distinguish them in a statblock. */
@@ -6659,10 +6668,29 @@ function statedAbilityModifier(
   representation: AbilityRepresentation | undefined,
   ability: string,
 ): number | null {
-  for (const [key, value] of Object.entries(creatureCheckModifierMap(scores))) {
-    if (creatureAbilityLabel(key) === ability) return resolveAbilityModifier(adapter, value, representation);
-  }
-  return null;
+  const values = creatureCheckModifierMap(scores);
+  // The exact name wins over another spelling of it, as in normalizeStats.
+  const key = ability in values ? ability : Object.keys(values).find((name) => creatureAbilityLabel(name) === ability);
+  return key === undefined ? null : resolveAbilityModifier(adapter, values[key], representation);
+}
+
+/**
+ * How to read one ability of the entry when it is compared with the creature's own copy. For a
+ * while, Pathfinder 2e and Starfinder 2e entries with d20 scores were read as modifiers, so a score
+ * of 18 was copied as 10 + 2 x 18 = 46. An ability that holds that value or more is compared with
+ * the old reading, so the printed save stays as it was until the DM corrects the score.
+ */
+function copiedAbilityRepresentation(
+  adapter: RuleSystemAdapter,
+  own: Record<string, number> | undefined,
+  mapped: MonsterStatblockData,
+  ability: string,
+): AbilityRepresentation {
+  const representation = mapped.abilityRepresentation;
+  if (representation !== 'score' || (adapter.id !== PF2E_ADAPTER_ID && adapter.id !== SF2E_ADAPTER_ID)) return representation;
+  const copied = statedAbilityModifier(adapter, own, 'modifier', ability);
+  const score = statedAbilityModifier(adapter, mapped.abilityScores, 'modifier', ability);
+  return score !== null && copied !== null && copied >= 10 + 2 * score ? 'modifier' : 'score';
 }
 
 /**
@@ -6682,15 +6710,16 @@ function creatureSaveModifierMap(
     Object.entries(printedCreatureSaves(creature.data)).map(([key, printed]) => {
       const ability = creatureSaveAbility(known, key);
       const now = known.has(ability) ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, ability) : null;
-      const original = statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, ability);
+      const original = statedAbilityModifier(adapter, mapped.abilityScores, copiedAbilityRepresentation(adapter, own, mapped, ability), ability);
       return [key, now === null || original === null ? printed : printed + now - original];
     }),
   );
 }
 
 /**
- * What a creature adds when an action makes it roll a save or an ability check. A save bonus
- * printed in its statblock counts before the bare ability modifier; a check uses only the ability.
+ * What a creature adds when an action makes it roll a save or an ability check, or when its own
+ * action uses one of its abilities (mode `check`). A save bonus printed in its statblock counts
+ * before the bare ability modifier; a check uses only the ability.
  * An ability the statblock does not state adds 0.
  */
 export function creatureSaveModifier(
@@ -6700,8 +6729,12 @@ export function creatureSaveModifier(
   mode: 'save' | 'check',
 ): number {
   const known = creatureAbilityKeys(adapter);
-  const wanted = creatureSaveAbility(known, ability);
   const mapped = adapter.mapStatblock(creature.data);
+  const scores = ownCreatureAbilityScores(creature, mapped);
+  // A creature can have an ability of its own under the name of a save, like Will.
+  const label = creatureAbilityLabel(ability);
+  const named = mode === 'check' && [scores, mapped.abilityScores].some((map) => statedAbilityModifier(adapter, map, undefined, label) !== null);
+  const wanted = named ? label : creatureSaveAbility(known, ability);
   // Only this system's abilities: a printed save under any other name says nothing about its bonus.
   if (mode === 'save' && known.has(wanted)) {
     for (const [key, modifier] of Object.entries(creatureSaveModifierMap(adapter, creature, mapped))) {
@@ -6709,11 +6742,16 @@ export function creatureSaveModifier(
     }
   }
   // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
-  const own = known.has(wanted) ? ownCreatureAbilityScores(creature, mapped) : undefined;
-  const modifier = own
-    ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted)
-    : statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted);
-  return modifier ?? 0;
+  const foreign = !known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted);
+  const own = foreign ? undefined : scores;
+  const stated = statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted);
+  // A statblock copied from an entry leaves out names the system does not know, like Perception.
+  if (stated !== null || (own && known.has(wanted))) return stated ?? 0;
+  return (
+    statedAbilityModifier(adapter, mapped.abilityBonuses, 'modifier', wanted) ??
+    statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted) ??
+    0
+  );
 }
 
 function creatureCheckLabel(key: string): string {
@@ -7076,6 +7114,24 @@ export const PF2E_STATBLOCK_PRESENTATION: StatblockPresentation = {
   creatureType: { full: 'Traits' },
 };
 
+/**
+ * The abilities of a Pathfinder 2e entry, and what their numbers mean. Imported creatures state
+ * modifiers under `abilityMods`; `abilityScores` holds d20 scores. The homebrew form saves its
+ * field under `abilities`, where people write either, so there the numbers decide: 14 or more is a
+ * score, and so is 10 or more when no ability is below 1, because a score never is.
+ */
+function pf2eEntryAbilities(d: Record<string, unknown>): { values: unknown; representation: AbilityRepresentation } {
+  const modifiers = d.abilityMods ?? d.ability_mods;
+  if (modifiers != null) return { values: modifiers, representation: 'modifier' };
+  if (d.abilityScores != null) return { values: d.abilityScores, representation: 'score' };
+  const numbers = Object.entries(creatureCheckModifierMap(d.abilities))
+    .filter(([name]) => ABILITY_KEYS.some((key) => key === creatureAbilityLabel(name)))
+    .map(([, value]) => value);
+  const highest = Math.max(...numbers);
+  const scores = highest >= 14 || (highest >= 10 && Math.min(...numbers) >= 1);
+  return { values: d.abilities, representation: scores ? 'score' : 'modifier' };
+}
+
 export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   id: PF2E_ADAPTER_ID,
   label: 'Pathfinder 2e',
@@ -7152,22 +7208,16 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   // concrete demonstration that action economy is adapter-defined, not the 5e four.
   actionEconomy: PF2E_ACTION_ECONOMY,
   mapStatblock(d: Record<string, unknown>): MonsterStatblockData {
-    // PF2e statblocks list ability MODIFIERS (Str +4), not scores; the importer stores them
-    // under `abilityMods`. Surface those under the seam's `abilityScores` field with
-    // `abilityRepresentation: 'modifier'`, and fold in the flat Perception modifier so
-    // initiativeModifier (above) can read it back out without a second conversion.
-    const mods = (d.abilityMods ?? d.ability_mods ?? d.abilityScores ?? d.abilities) as
-      | Record<string, unknown>
-      | undefined;
+    // Fold the flat Perception modifier into the abilities, so initiativeModifier (above) can
+    // read it back out without a second conversion.
+    const { values, representation } = pf2eEntryAbilities(d);
     const perception = d.perception ?? d.perceptionMod;
-    const abilityScores =
-      mods && typeof mods === 'object'
-        ? typeof perception === 'number'
-          ? { ...mods, perception }
-          : { ...mods }
-        : typeof perception === 'number'
-          ? { perception }
-          : undefined;
+    const abilityScores: Record<string, unknown> = {
+      ...(typeof values === 'object' ? values : {}),
+      ...(typeof perception === 'number' ? { perception } : {}),
+    };
+    // Perception is always a finished bonus here, also when the abilities are d20 scores.
+    const bonuses = Object.entries(abilityScores).filter(([name]) => name.toLowerCase() === 'perception');
     // Traits stand in for a 5e "creature type" (PF2e creatures are typed by traits). An
     // empty traits array joins to "" — treat that (and a blank string) as absent so the
     // creatureType/type fallback still applies instead of surfacing an empty label.
@@ -7181,8 +7231,9 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
       armorClass: d.ac ?? d.armorClass ?? d.armor_class,
       hitPoints: d.hp ?? d.hitPoints ?? d.hit_points,
       speed: d.speed ?? d.speeds,
-      abilityScores,
-      abilityRepresentation: 'modifier',
+      abilityScores: Object.keys(abilityScores).length > 0 ? abilityScores : undefined,
+      abilityRepresentation: representation,
+      abilityBonuses: Object.fromEntries(bonuses),
       specialAbilities: d.specialAbilities ?? d.special ?? d.abilities_special,
       actions: d.actions ?? d.attacks,
     };
@@ -7922,6 +7973,13 @@ export const CampaignSummary = z.object({
   openInboxCount: z.number().int().nonnegative(),
 });
 export type CampaignSummary = z.infer<typeof CampaignSummary>;
+
+/**
+ * What a cast link gets from `GET /cast/:token/summary`: the viewer's summary, plus the scene the
+ * DM picked last (issue #2315). Null when no scene was picked since the server started.
+ */
+export const CastSummary = CampaignSummary.extend({ displayScene: PlayerDisplayScene.nullable() });
+export type CastSummary = z.infer<typeof CastSummary>;
 
 // ---------- auth, users, settings, membership ----------
 export const ServerRole = z.enum(['admin', 'user']);
@@ -10274,7 +10332,8 @@ export type AiProviderParams = z.infer<typeof AiProviderParams>;
 
 // Write payload (PUT /settings/ai-provider | /campaigns/:id/ai-provider).
 // `apiKey` is WRITE-ONLY: omit to KEEP the stored key, pass a value to set/ROTATE
-// it, pass '' to CLEAR it. `allowedModels` is honored only for the SERVER scope —
+// it, pass '' to CLEAR it. Keeping it is refused when `providerType` or `baseUrl`
+// changes (see sameAiProviderDestination). `allowedModels` is honored only for the SERVER scope —
 // it is the admin model allowlist; when non-empty a campaign override's `model`
 // must be one of the listed values (enforced server-side).
 // Defense-in-depth for issue #373: a `baseUrl` override must be an absolute http(s)
@@ -10302,6 +10361,30 @@ const AiProviderBaseUrl = z
     },
     { message: 'baseUrl must be an absolute http(s) URL without embedded credentials.' },
   );
+
+/**
+ * Would a key saved for `a` go to the same place under `b`? A stored provider key may only be
+ * reused when it would; otherwise it has to be entered again.
+ *
+ * The path counts, not just the host: on a shared gateway the path picks whose account receives
+ * the request. Only the spelling of one address (letter case of the host, a default port, a
+ * trailing slash) is ignored. No address means the provider type's own one.
+ */
+export function sameAiProviderDestination(
+  a: { providerType: string; baseUrl?: string | null },
+  b: { providerType: string; baseUrl?: string | null },
+): boolean {
+  return a.providerType === b.providerType && normalizedAddress(a.baseUrl) === normalizedAddress(b.baseUrl);
+}
+
+function normalizedAddress(baseUrl: string | null | undefined): string {
+  const raw = baseUrl?.trim() ?? '';
+  try {
+    return new URL(raw).href.replace(/\/+$/, '');
+  } catch {
+    return raw;
+  }
+}
 
 export const AiProviderConfigUpdate = z.object({
   providerType: AiProviderConfigType,

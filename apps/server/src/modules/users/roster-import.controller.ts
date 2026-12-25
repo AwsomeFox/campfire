@@ -23,11 +23,12 @@ export class RosterImportController {
     summary: 'Dry-run or commit a bulk roster import',
     description:
       'Server-admin only. `dryRun:true` parses CSV/JSON, maps columns, validates rows, and returns per-row diagnostics plus a `batchId`. ' +
-      '`dryRun:false` commits the reviewed `rows` from the preview inside one transaction; new accounts receive expiring activation codes in the response (shown once, never audited).',
+      '`dryRun:false` commits the reviewed `rows` from the preview inside one transaction; new accounts receive expiring activation codes in the response (shown once, never audited). ' +
+      'A row that makes someone a campaign dm needs a signed-in admin: committed with a token, the whole batch is refused.',
   })
   @ApiResponse({ status: 201, description: 'Dry-run preview or commit result.' })
   @ApiResponse({ status: 400, description: 'Invalid content or commit validation failed.' })
-  @ApiResponse({ status: 403, description: 'Requires server-admin power.' })
+  @ApiResponse({ status: 403, description: 'Requires server-admin power, or a token tried to make someone a dm.' })
   @ApiResponse({ status: 409, description: 'batchId mismatch.' })
   run(@Body() body: RosterImportDto, @CurrentUser() actor: RequestUser) {
     return this.rosterImport.run(body, actor);
