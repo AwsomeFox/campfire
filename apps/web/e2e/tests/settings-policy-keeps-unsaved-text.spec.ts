@@ -44,7 +44,7 @@ test.describe('public recap sharing and public invites keep unsaved settings tex
     test(`turning ${policy.name} off and on`, async ({ page }) => {
       const saved = async () => (await (await page.request.get(`/api/v1/campaigns/${campaignId}`)).json()) as Record<string, unknown>;
 
-      await page.goto(`/c/${campaignId}/settings#ai-dm`);
+      await page.goto(`/c/${campaignId}/settings#ai-dm-instructions`);
       const instructions = page.locator('#ai-dm-instructions-input');
       await instructions.fill('Unsaved AI instructions');
       await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Campaign', exact: true }).click();

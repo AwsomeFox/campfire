@@ -1,6 +1,6 @@
 {
   "apps/web/src/i18n/locales/ar/admin.json": 54,
-  "apps/web/src/i18n/locales/ar/aiOnboarding.json": 137,
+  "apps/web/src/i18n/locales/ar/aiOnboarding.json": 103,
   "apps/web/src/i18n/locales/ar/common.json": 4,
   "apps/web/src/i18n/locales/ar/compendium.json": 7,
   "apps/web/src/i18n/locales/ar/dice.json": 119,
@@ -24,6 +24,6 @@
   "apps/web/src/i18n/locales/ar/secrecy.json": 16,
   "apps/web/src/i18n/locales/ar/sessionZero.json": 28,
   "apps/web/src/i18n/locales/ar/sessions.json": 29,
-  "apps/web/src/i18n/locales/ar/settings.json": 14,
+  "apps/web/src/i18n/locales/ar/settings.json": 13,
   "apps/web/src/i18n/locales/ar/table.json": 120
 }
