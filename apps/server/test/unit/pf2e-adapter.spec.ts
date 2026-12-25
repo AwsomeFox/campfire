@@ -9,6 +9,8 @@ import {
   Sf2eAdapter,
   SF2E_ADAPTER_ID,
   SF2E_PACK_SLUG,
+  Dnd5eAdapter,
+  creatureSaveModifier,
   ruleSystemAdapter,
   resolveAbilityModifier,
   pf2eProficiencyBonus,
@@ -307,6 +309,58 @@ describe('Pf2eAdapter — statblock mapping', () => {
     const perceptive = adapter.mapStatblock({ abilityScores: scores, perception: 6 });
     expect(adapter.initiativeModifier(perceptive.abilityScores, perceptive.abilityRepresentation)).toBe(6);
     expect(adapter.mapStatblock({ abilityMods: { strength: 4 }, abilityScores: scores })).toMatchObject({ abilityScores: { strength: 4 }, abilityRepresentation: 'modifier' });
+  });
+
+  // The homebrew form saves its Abilities field under `abilities`.
+  it.each([
+    ['score', { STR: 8, DEX: 18, WIS: 16 }],
+    ['score', { STR: 10, DEX: 12, CON: 10, INT: 3, WIS: 12, CHA: 6 }],
+    ['score', { STR: '18', DEX: '8' }],
+    ['score', { STR: 18, INT: 0 }],
+    ['modifier', { STR: 4, DEX: 3, CON: 2, INT: 1, WIS: 1, CHA: 1 }],
+    ['modifier', { STR: 12, DEX: 5, INT: -4 }],
+    ['modifier', { STR: 11, INT: 0 }],
+    ['modifier', { DEX: 4, perception: 18 }],
+  ])('reads "abilities" as %s from its numbers: %j', (representation, abilities) => {
+    for (const adapter of [Pf2eAdapter, Sf2eAdapter]) {
+      expect(adapter.mapStatblock({ abilities, perception: 20 }).abilityRepresentation).toBe(representation);
+      // A name that says what it holds counts, whatever the numbers are.
+      expect(adapter.mapStatblock({ abilityMods: abilities }).abilityRepresentation).toBe('modifier');
+      expect(adapter.mapStatblock({ abilityScores: abilities }).abilityRepresentation).toBe('score');
+    }
+  });
+
+  it.each([Pf2eAdapter, Sf2eAdapter])('$id: a Perception bonus is never a score', (adapter) => {
+    for (const data of [{ abilities: { DEX: 18 }, perception: 14 }, { abilityScores: { DEX: 18, Perception: 14 } }]) {
+      expect(creatureSaveModifier(adapter, { data }, 'perception', 'check')).toBe(14);
+      expect(creatureSaveModifier(adapter, { data }, 'DEX', 'check')).toBe(4);
+    }
+  });
+
+  it('reads Perception like the other scores where the system adds no Perception bonus', () => {
+    const data = { abilityScores: { dexterity: 18, perception: 14 } };
+    expect(creatureSaveModifier(Dnd5eAdapter, { data }, 'perception', 'check')).toBe(2);
+    expect(creatureSaveModifier(ruleSystemAdapter('basic-fantasy'), { data }, 'perception', 'check')).toBe(1);
+  });
+
+  describe.each(['abilityScores', 'abilities'])('the printed save of a creature edited in a fight, entry with scores under "%s"', (key) => {
+    const data = { [key]: { strength: 8, dexterity: 18, wisdom: 16 }, saves: { reflex: 10 } };
+    const reflex = (abilityScores: Record<string, number>, adapter = Pf2eAdapter): number =>
+      creatureSaveModifier(adapter, { data, abilityScores, abilityRepresentation: 'score' }, 'Reflex', 'save');
+
+    it('stays for a copy that was saved when the scores were read as modifiers', () => {
+      for (const adapter of [Pf2eAdapter, Sf2eAdapter]) {
+        expect(reflex({ STR: 26, DEX: 46, WIS: 42 }, adapter)).toBe(10);
+        expect(reflex({ STR: 8, DEX: 46, WIS: 42 }, adapter)).toBe(10); // Strength was corrected by hand
+        expect(reflex({ STR: 26, DEX: 48, WIS: 42 }, adapter)).toBe(11);
+      }
+    });
+
+    it('moves with the ability for a new copy', () => {
+      expect(reflex({ STR: 8, DEX: 18, WIS: 16 })).toBe(10);
+      expect(reflex({ STR: 8, DEX: 20, WIS: 16 })).toBe(11);
+      expect(reflex({ STR: 26, DEX: 20, WIS: 16 })).toBe(11); // 26 is also what an older copy holds for 8
+    });
   });
 
   it('resolves monster max HP (rounded), or null when unavailable/non-positive', () => {

@@ -60,6 +60,8 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       .returning();
     return row.id;
   };
+  const homebrew = (campaignId: number, name: string, data: object): Promise<number> =>
+    id(rest('dm', 'post', `/campaigns/${campaignId}/homebrew`, { name, slug: name.toLowerCase().replace(/ /g, '-'), type: 'monster', data }));
   const fight = async (ruleSystem: string): Promise<{ campaignId: number; encounterId: number; casterId: number }> => {
     const campaignId = await id(rest('dm', 'post', '/campaigns', { name: ruleSystem }));
     await db.update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaignId));
@@ -475,9 +477,15 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       await expectAdds(at, actor, { DEX: 5, STR: -1, WIS: 1, CHA: 0, perception: 6 });
     });
 
-    it.each(['pf2e', 'sf2e'])('%s: d20 scores in the entry are used as scores', async (system) => {
+    it.each([
+      ['pf2e', 'abilityScores', { strength: 8, dexterity: 18, wisdom: 14 }],
+      ['sf2e', 'abilityScores', { strength: 8, dexterity: 18, wisdom: 14 }],
+      // The homebrew form saves them under this key.
+      ['pf2e', 'abilities', { STR: 8, DEX: 18, WIS: 14 }],
+      ['sf2e', 'abilities', { STR: 8, DEX: 18, WIS: 14 }],
+    ])('%s: d20 scores in the entry under "%s" are used as scores', async (system, key, scores) => {
       const at = await fight(system);
-      const ruleEntryId = await entry(`Scores ${system}`, { abilityScores: { strength: 8, dexterity: 18, wisdom: 14 }, saves: { reflex: 10 }, perception: 6 });
+      const ruleEntryId = await homebrew(at.campaignId, `Scores ${key}`, { [key]: scores, saves: { reflex: 10 }, perception: 6 });
       const actor = await add(at.encounterId, { ruleEntryId });
       const expected = { DEX: 4, dexterity: 4, STR: -1, WIS: 2, CHA: 0, perception: 6 };
       await expectAdds(at, actor, expected);
@@ -491,6 +499,10 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
       expect(await scoresOf(at.encounterId, actor)).toEqual({ STR: 8, DEX: 20, WIS: 14 });
       await expectAdds(at, actor, { ...expected, DEX: 5, dexterity: 5 });
       expect(await bonuses(at, actor, 'Reflex')).toEqual([11, 11]);
+      // A copy saved while the scores were still read as modifiers keeps its printed save.
+      await db.update(combatantRows).set({ statblockJson: JSON.stringify({ ac: 16, abilityScores: { STR: 26, DEX: 46, WIS: 38 } }) }).where(eq(combatantRows.id, actor));
+      expect(await bonuses(at, actor, 'Reflex')).toEqual([10, 10]);
+      expect(await rest('dm', 'get', `/encounters/${at.encounterId}/combatants/${actor}/checks`)).toContainEqual(expect.objectContaining({ id: 'save:reflex', modifier: 10 }));
     });
 
     it('Pathfinder 1e and Starfinder: long and short ability names', async () => {

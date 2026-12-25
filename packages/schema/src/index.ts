@@ -4500,6 +4500,8 @@ export interface MonsterStatblockData {
    * adapter's `mapStatblock` (5e → score, PF2e creatures → modifier, Open Legend → native).
    */
   abilityRepresentation: AbilityRepresentation;
+  /** Names in `abilityScores` that hold a finished bonus instead of an ability (Pathfinder 2e: Perception). */
+  abilityBonuses?: Record<string, unknown>;
   specialAbilities: unknown;
   actions: unknown;
   /** Optional action categories used by systems that distinguish them in a statblock. */
@@ -6666,6 +6668,28 @@ function statedAbilityModifier(
 }
 
 /**
+ * How the entry's abilities were read when the creature's own copy was saved. For a while,
+ * Pathfinder 2e and Starfinder 2e entries with d20 scores were read as modifiers, so a score of 18
+ * was copied as 10 + 2 x 18 = 46. A copy where more abilities still have that value than the
+ * entry's own score is compared with the old reading, so its printed saves stay as they were.
+ */
+function copiedAbilityRepresentation(
+  adapter: RuleSystemAdapter,
+  own: Record<string, number> | undefined,
+  mapped: MonsterStatblockData,
+): AbilityRepresentation {
+  const representation = mapped.abilityRepresentation;
+  if (representation !== 'score' || (adapter.id !== PF2E_ADAPTER_ID && adapter.id !== SF2E_ADAPTER_ID)) return representation;
+  let older = 0;
+  for (const [name, score] of Object.entries(creatureCheckModifierMap(mapped.abilityScores))) {
+    const copied = own?.[creatureAbilityLabel(name)];
+    if (copied === 10 + 2 * score) older += 1;
+    else if (copied === score) older -= 1;
+  }
+  return older > 0 ? 'modifier' : 'score';
+}
+
+/**
  * The save bonuses a creature's entry prints. When the creature's own ability differs from the
  * entry's, the bonus moves by the difference between the two modifiers, so proficiency stays in it.
  * Empty in the systems that print target numbers, which are not bonuses.
@@ -6678,11 +6702,12 @@ function creatureSaveModifierMap(
   if (adapter.hasTargetNumberSaves) return {};
   const known = creatureAbilityKeys(adapter);
   const own = ownCreatureAbilityScores(creature, mapped);
+  const representation = copiedAbilityRepresentation(adapter, own, mapped);
   return Object.fromEntries(
     Object.entries(printedCreatureSaves(creature.data)).map(([key, printed]) => {
       const ability = creatureSaveAbility(known, key);
       const now = known.has(ability) ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, ability) : null;
-      const original = statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, ability);
+      const original = statedAbilityModifier(adapter, mapped.abilityScores, representation, ability);
       return [key, now === null || original === null ? printed : printed + now - original];
     }),
   );
@@ -6719,9 +6744,11 @@ export function creatureSaveModifier(
   const stated = statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted);
   // A statblock copied from an entry leaves out names the system does not know, like Perception.
   if (stated !== null || (own && known.has(wanted))) return stated ?? 0;
-  // Pathfinder 2e adds its Perception bonus to the abilities; it is never a score.
-  const representation = wanted === 'PERCEPTION' ? 'modifier' : mapped.abilityRepresentation;
-  return statedAbilityModifier(adapter, mapped.abilityScores, representation, wanted) ?? 0;
+  return (
+    statedAbilityModifier(adapter, mapped.abilityBonuses, 'modifier', wanted) ??
+    statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted) ??
+    0
+  );
 }
 
 function creatureCheckLabel(key: string): string {
@@ -7084,6 +7111,24 @@ export const PF2E_STATBLOCK_PRESENTATION: StatblockPresentation = {
   creatureType: { full: 'Traits' },
 };
 
+/**
+ * The abilities of a Pathfinder 2e entry, and what their numbers mean. Imported creatures state
+ * modifiers under `abilityMods`; `abilityScores` holds d20 scores. The homebrew form saves its
+ * field under `abilities`, where people write either, so there the numbers decide: 14 or more is a
+ * score, and so is 10 or more when no ability is below 1, because a score never is.
+ */
+function pf2eEntryAbilities(d: Record<string, unknown>): { values: unknown; representation: AbilityRepresentation } {
+  const modifiers = d.abilityMods ?? d.ability_mods;
+  if (modifiers != null) return { values: modifiers, representation: 'modifier' };
+  if (d.abilityScores != null) return { values: d.abilityScores, representation: 'score' };
+  const numbers = Object.entries(creatureCheckModifierMap(d.abilities))
+    .filter(([name]) => ABILITY_KEYS.some((key) => key === creatureAbilityLabel(name)))
+    .map(([, value]) => value);
+  const highest = Math.max(...numbers);
+  const scores = highest >= 14 || (highest >= 10 && Math.min(...numbers) >= 1);
+  return { values: d.abilities, representation: scores ? 'score' : 'modifier' };
+}
+
 export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   id: PF2E_ADAPTER_ID,
   label: 'Pathfinder 2e',
@@ -7160,22 +7205,16 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   // concrete demonstration that action economy is adapter-defined, not the 5e four.
   actionEconomy: PF2E_ACTION_ECONOMY,
   mapStatblock(d: Record<string, unknown>): MonsterStatblockData {
-    // PF2e statblocks list ability MODIFIERS (Str +4), not scores; the importer stores them
-    // under `abilityMods`. Surface those under the seam's `abilityScores` field with
-    // `abilityRepresentation: 'modifier'`, and fold in the flat Perception modifier so
-    // initiativeModifier (above) can read it back out without a second conversion.
-    // An entry can also hold d20 `abilityScores` instead; those stay scores.
-    const statedMods = d.abilityMods ?? d.ability_mods;
-    const mods = (statedMods ?? d.abilityScores ?? d.abilities) as Record<string, unknown> | undefined;
+    // Fold the flat Perception modifier into the abilities, so initiativeModifier (above) can
+    // read it back out without a second conversion.
+    const { values, representation } = pf2eEntryAbilities(d);
     const perception = d.perception ?? d.perceptionMod;
-    const abilityScores =
-      mods && typeof mods === 'object'
-        ? typeof perception === 'number'
-          ? { ...mods, perception }
-          : { ...mods }
-        : typeof perception === 'number'
-          ? { perception }
-          : undefined;
+    const abilityScores: Record<string, unknown> = {
+      ...(typeof values === 'object' ? values : {}),
+      ...(typeof perception === 'number' ? { perception } : {}),
+    };
+    // Perception is always a finished bonus here, also when the abilities are d20 scores.
+    const bonuses = Object.entries(abilityScores).filter(([name]) => name.toLowerCase() === 'perception');
     // Traits stand in for a 5e "creature type" (PF2e creatures are typed by traits). An
     // empty traits array joins to "" — treat that (and a blank string) as absent so the
     // creatureType/type fallback still applies instead of surfacing an empty label.
@@ -7189,8 +7228,9 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
       armorClass: d.ac ?? d.armorClass ?? d.armor_class,
       hitPoints: d.hp ?? d.hitPoints ?? d.hit_points,
       speed: d.speed ?? d.speeds,
-      abilityScores,
-      abilityRepresentation: statedMods == null && d.abilityScores != null ? 'score' : 'modifier',
+      abilityScores: Object.keys(abilityScores).length > 0 ? abilityScores : undefined,
+      abilityRepresentation: representation,
+      abilityBonuses: Object.fromEntries(bonuses),
       specialAbilities: d.specialAbilities ?? d.special ?? d.abilities_special,
       actions: d.actions ?? d.attacks,
     };
