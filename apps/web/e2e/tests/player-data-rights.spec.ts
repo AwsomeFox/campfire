@@ -39,7 +39,7 @@ for (const role of ['player', 'viewer'] as const) {
       await expect(dialog).toHaveCount(0);
     });
 
-    test('mobile More sheet lists Your data under Manage', async ({ page }) => {
+    test('mobile More sheet lists Your data with the account', async ({ page }) => {
       const { campaignId } = seed();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`/c/${campaignId}`);

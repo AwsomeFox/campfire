@@ -1,15 +1,16 @@
 /**
  * Authenticated app chrome — desktop sidebar + mobile topbar/tabbar/More sheet.
- * Mobile tab bar contract (issues #637, #1472): six primary targets — Home, Quests, Party,
- * Encounters (or Live shortcut), Notes, and More.
- * Overflow nav stays in the More sheet.
+ * The campaign menu is a short list of places (issue #2300, `campaignNav.ts`). The sidebar opens
+ * the current place and shows its pages. On a phone the tab bar has six targets — Home, Play (or
+ * the Live shortcut), Party, World, Journal, and More — the strip above the page lists the
+ * current place's pages, and the More sheet holds Review, Settings and the account.
  * Mirrors the Nocturne app shell in design/claude-design/Campfire.dc.html
  * (the block starting at the `inApp` sc-if, just above "Dashboard").
  * Campaign-scoped nav only renders inside /c/:campaignId routes.
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth';
 import { useCampaign, useCampaigns } from './CampaignContext';
@@ -56,7 +57,16 @@ import {
 import { KeyboardCommandProvider, useKeyboardCommands, useKeyboardCommandHint } from '../components/KeyboardCommandProvider';
 import { PauseTableButton, SafetyHoldBar } from '../components/SafetyHoldBar';
 import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet } from '../lib/proposalsBadgeBus';
-import { buildCampaignNavGroups, isActiveNavPath, navGroupsForMoreSheet, type NavGroup, type NavItem } from './campaignNav';
+import {
+  buildAccountNavItems,
+  buildCampaignNavGroups,
+  isActiveNavPath,
+  navGroupsForMoreSheet,
+  navGroupsForPhoneBar,
+  navPlaceForPath,
+  type NavGroup,
+  type NavItem,
+} from './campaignNav';
 import { UI_ICON_SIZE } from '../lib/uiIcons';
 import { usePublishedTopStripHeight } from './usePublishedTopStripHeight';
 import { CheckRequestPrompts } from '../features/encounters/CheckRequests';
@@ -399,12 +409,15 @@ function ArchivedProvenance({ campaignId, status }: { campaignId: number; status
 function SidebarNavButton({
   item,
   active,
+  open = false,
   onClick,
   ariaKeyshortcuts,
   title,
 }: {
   item: NavItem;
   active: boolean;
+  /** The item is a place, and its pages are listed below it. */
+  open?: boolean;
   onClick?: () => void;
   ariaKeyshortcuts?: string;
   title?: string;
@@ -420,7 +433,8 @@ function SidebarNavButton({
         className="w-[5px] h-[5px] rounded-full shrink-0"
         style={{ background: active ? 'var(--color-accent)' : 'transparent' }}
       />
-      <span className="flex-1 truncate">{item.label}</span>
+      {/* A long label beside a count wraps; two lines fit the row's 36 pixels. */}
+      <span className="flex-1 min-w-0 leading-tight break-words">{item.label}</span>
       {!!item.badge && (
         <span className="tag tag-accent" style={{ fontSize: 9 }}>
           {item.badge}
@@ -438,9 +452,11 @@ function SidebarNavButton({
     borderRadius: 'var(--radius-md)',
   } as const;
   const activeStyle = {
-    color: active ? 'var(--color-accent)' : 'var(--color-neutral-300)',
+    color: active ? 'var(--color-accent)' : open ? 'var(--color-text)' : 'var(--color-neutral-300)',
     background: active ? 'color-mix(in srgb, var(--color-accent) 9%, transparent)' : 'transparent',
+    fontWeight: open ? 600 : undefined,
   } as const;
+  const ariaCurrent = open ? 'true' : active ? 'page' : undefined;
   if (item.soon) {
     return (
       <div
@@ -480,6 +496,7 @@ function SidebarNavButton({
           className="flex items-center gap-2 px-2.5 text-sm min-w-0 flex-1"
           style={{ ...sharedStyle, ...activeStyle }}
           title={termHelpHint}
+          aria-current={ariaCurrent}
         >
           {inner}
         </Link>
@@ -493,11 +510,144 @@ function SidebarNavButton({
       onClick={onClick}
       className="flex items-center gap-2 px-2.5 text-sm"
       style={{ ...sharedStyle, ...activeStyle }}
+      aria-current={ariaCurrent}
     >
       {inner}
     </Link>
   );
 }
+
+/** One line per place; the place you are in also lists its pages (issue #2300). */
+function SidebarPlaces({
+  groups,
+  openPlace,
+  isActivePath,
+}: {
+  groups: NavGroup[];
+  openPlace: NavGroup | undefined;
+  isActivePath: (to?: string) => boolean;
+}) {
+  const { t } = useTranslation();
+  const openPlaceRef = useRef<HTMLDivElement>(null);
+  // In a low window the place that folds up can push the new one out of the menu's view. Its size
+  // also changes later: a page can join it, and turning a phone makes the hidden menu appear.
+  useEffect(() => {
+    const el = openPlaceRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => el.scrollIntoView({ block: 'nearest' }));
+    observer.observe(el); // Also reports the size it has now.
+    return () => observer.disconnect();
+  }, [openPlace?.key]);
+  return (
+    <nav className="flex flex-col gap-0.5" aria-label={t('nav.campaignMenu')}>
+      {groups.map((group) => {
+        const open = group === openPlace;
+        return (
+          <div
+            key={group.key}
+            ref={open ? openPlaceRef : undefined}
+            className={`scroll-my-2 ${group.key === 'settings' ? 'border-t mt-1.5 pt-1.5' : ''}`}
+            style={{ borderColor: 'var(--color-divider)' }}
+          >
+            <SidebarNavButton
+              item={{ key: group.key, label: group.label, to: group.items[0].to, badge: group.badge }}
+              active={false}
+              open={open}
+            />
+            {open && (
+              <div
+                role="group"
+                aria-label={group.label}
+                className="flex flex-col gap-0.5 ms-3 ps-1.5 border-s"
+                style={{ borderColor: 'var(--color-divider)' }}
+              >
+                {group.items.map((item) => (
+                  <SidebarNavButton key={item.key} item={item} active={isActivePath(item.to)} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Tells the style sheet how much of the strip is hidden at each end, so that it can mark the edge. */
+function markStripEdges(strip: HTMLElement) {
+  const { style } = strip.parentElement!; // The arrows stand outside the part that scrolls.
+  const before = Math.abs(strip.scrollLeft); // negative from right to left
+  const after = strip.scrollWidth - strip.clientWidth - before;
+  style.setProperty('--hidden-before', `${before}px`);
+  style.setProperty('--hidden-after', `${Math.max(0, after)}px`);
+}
+
+/** Phone: the pages of the place you are in, on one line that scrolls sideways (issue #2300). */
+function PlaceStrip({ place, isActivePath }: { place: NavGroup; isActivePath: (to?: string) => boolean }) {
+  const stripRef = useRef<HTMLElement>(null);
+  /** How this component last left the strip: its position, and how far it could scroll. */
+  const ownScrollRef = useRef({ left: 0, max: 0 });
+  const scrolledByHandRef = useRef(false);
+  const currentKey = place.items.find((item) => isActivePath(item.to))?.key;
+  const itemKeys = place.items.map((item) => item.key).join();
+
+  useLayoutEffect(() => {
+    scrolledByHandRef.current = false;
+  }, [place.key, currentKey]);
+
+  // Bring the current page's link into view, again whenever a count, a font or a new link changes
+  // the widths, but not once the reader has scrolled. `scrollIntoView` could move the whole page.
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const update = () => {
+      const link = strip.querySelector('[aria-current="page"]');
+      if (link && !scrolledByHandRef.current) {
+        const box = strip.getBoundingClientRect();
+        const target = link.getBoundingClientRect();
+        const clear = parseFloat(getComputedStyle(strip).scrollPaddingLeft) || 0;
+        if (target.left < box.left + clear) strip.scrollLeft += target.left - box.left - clear;
+        else if (target.right > box.right - clear) strip.scrollLeft += target.right - box.right + clear;
+      }
+      ownScrollRef.current = { left: strip.scrollLeft, max: strip.scrollWidth - strip.clientWidth };
+      markStripEdges(strip);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    for (const el of [strip, ...strip.children]) observer.observe(el);
+    return () => observer.disconnect();
+  }, [place.key, currentKey, itemKeys]);
+
+  const onScroll = (event: UIEvent<HTMLElement>) => {
+    const strip = event.currentTarget;
+    const own = ownScrollRef.current;
+    // The browser also moves the strip when its links get narrower. That is not the reader.
+    const sameWidths = strip.scrollWidth - strip.clientWidth === own.max;
+    if (sameWidths && Math.abs(strip.scrollLeft - own.left) > 1) scrolledByHandRef.current = true;
+    markStripEdges(strip);
+  };
+
+  return (
+    <div className="cf-place-strip-frame cf-print-chrome">
+      <nav ref={stripRef} className="cf-place-strip" aria-label={place.label} onScroll={onScroll}>
+        {place.items.map((item) => (
+          <Link key={item.key} to={item.to!} aria-current={item.key === currentKey ? 'page' : undefined}>
+            {item.label}
+            {!!item.badge && <span className="tag tag-accent" style={{ fontSize: 9.5 }}>{item.badge}</span>}
+          </Link>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+const PHONE_BAR_ICONS: Partial<Record<NavGroup['key'], string>> = {
+  home: 'campfire',
+  play: 'crossed-swords',
+  party: 'shield',
+  world: 'treasure-map',
+  journal: 'quill-ink',
+};
 
 export function Layout() {
   return (
@@ -820,7 +970,7 @@ function LayoutContent() {
 
   const displayName = me?.user.displayName || me?.user.username || '';
 
-  // Task-grouped campaign nav (issue #643): Play, Prepare, World, Records, Manage.
+  // The campaign's places (issue #2300): Home, Play, Party, World, Journal; Review and Settings for the DM.
   const campaignNavGroups: NavGroup[] = useMemo(
     () =>
       campaignId !== undefined
@@ -836,10 +986,21 @@ function LayoutContent() {
     [campaignId, t, role, isDm, canDmWrite, aiRunsGame, inboxCount, pendingProposals, trashCount],
   );
 
-  const moreSheetNavGroups = useMemo(
-    () => navGroupsForMoreSheet(campaignNavGroups),
-    [campaignNavGroups],
-  );
+  const accountNavItems = campaignId !== undefined ? buildAccountNavItems(t, campaignId, { isDm }) : [];
+  const openPlace = campaignId !== undefined
+    ? navPlaceForPath(campaignNavGroups, location.pathname, campaignId)
+    : undefined;
+  const phoneBarPlaces = navGroupsForPhoneBar(campaignNavGroups);
+  // During a fight the Live button leads to the fight alone, so it is current only there. The other
+  // pages of Play are then in the More sheet, and More is marked for them as for Review and Settings.
+  const liveFightPath = liveEncounter ? `/c/${campaignId}/encounters/${liveEncounter.id}` : null;
+  const currentBarPlace = phoneBarPlaces.find((place) =>
+    place.key === 'play' && liveFightPath ? location.pathname === liveFightPath : place === openPlace);
+  const moreIsCurrent = !!openPlace && !currentBarPlace;
+  const waitingForReview = campaignNavGroups.find((group) => group.key === 'review')?.badge ?? 0;
+  // No strip on the two pages that need the whole window: the fight page would cover it, and on a
+  // small phone it would push the AI table's message box off the screen. Play leads to its strip.
+  const onFullWindowPage = /^\/c\/\d+\/(encounters\/.|table$)/.test(location.pathname);
 
   // Server admin console is on any /admin* route (issue #350) — mirrors the
   // campaign dmNav pattern above so the sidebar shows a "Server admin" section
@@ -928,21 +1089,9 @@ function LayoutContent() {
             <PauseTableButton key={campaignId} campaignId={campaignId} className="mx-0.5 mb-2" />
           )}
 
-          {campaignNavGroups.map((group, index) => (
-            <div key={group.key}>
-              <div
-                className="text-muted text-[10.5px] uppercase tracking-wide pb-1 px-2.5"
-                style={{ paddingTop: index === 0 ? 0 : 12 }}
-              >
-                {group.label}
-              </div>
-              <nav className="flex flex-col gap-0.5">
-                {group.items.map((item) => (
-                  <SidebarNavButton key={item.key} item={item} active={isActivePath(item.to)} />
-                ))}
-              </nav>
-            </div>
-          ))}
+          {campaignId !== undefined && (
+            <SidebarPlaces groups={campaignNavGroups} openPlace={openPlace} isActivePath={isActivePath} />
+          )}
 
           {onAdminRoute && isAdmin && (
             <>
@@ -966,7 +1115,10 @@ function LayoutContent() {
             <span className="truncate">{displayName}</span>
             {roleLabel && <span className="tag tag-accent" style={{ fontSize: 9.5 }}>{roleLabel}</span>}
           </div>
-          <nav className="flex flex-col gap-0.5">
+          <nav className="flex flex-col gap-0.5" aria-label={t('nav.groupAccount')}>
+            {accountNavItems.map((item) => (
+              <SidebarNavButton key={item.key} item={item} active={isActivePath(item.to)} />
+            ))}
             {isAdmin && !onAdminRoute && (
               <SidebarNavButton
                 item={{ key: 'admin', label: t('nav.serverAdmin'), to: '/admin' }}
@@ -1152,6 +1304,10 @@ function LayoutContent() {
           </div>
         )}
 
+        {!desktopLayout && openPlace && openPlace.items.length > 1 && !onFullWindowPage && (
+          <PlaceStrip place={openPlace} isActivePath={isActivePath} />
+        )}
+
         <main
           ref={mainRef}
           id={MAIN_CONTENT_ID}
@@ -1170,45 +1326,41 @@ function LayoutContent() {
 
       {/* Mobile bottom tab bar */}
       {campaignId !== undefined && (
-        <nav className="cf-tabbar">
-          <NavLink to={`/c/${campaignId}`} end className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span className="ico"><GameIcon slug="campfire" size={UI_ICON_SIZE.md} /></span>Home
-          </NavLink>
-          <NavLink to={`/c/${campaignId}/quests`} className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span className="ico"><GameIcon slug="scroll-unfurled" size={UI_ICON_SIZE.md} /></span>Quests
-          </NavLink>
-          <NavLink to={`/c/${campaignId}/party`} className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span className="ico"><GameIcon slug="shield" size={UI_ICON_SIZE.md} /></span>Party
-          </NavLink>
-          {liveEncounter ? (
-            <NavLink
-              to={`/c/${campaignId}/encounters/${liveEncounter.id}`}
-              className={({ isActive }) => (isActive ? 'active' : '')}
-              data-testid="tabbar-live"
-              aria-label={t('nav.liveEncounterTab', { round: liveEncounter.round })}
-            >
-              <span className="ico cf-tabbar-live-indicator">
-                <GameIcon slug="crossed-swords" size={UI_ICON_SIZE.md} />
-              </span>
-              {t('nav.live')}
-            </NavLink>
-          ) : (
-            <NavLink
-              to={`/c/${campaignId}/encounters`}
-              className={({ isActive }) => (isActive ? 'active' : '')}
-              data-testid="tabbar-encounters"
-            >
-              <span className="ico">
-                <GameIcon slug="crossed-swords" size={UI_ICON_SIZE.md} />
-              </span>
-              {t('nav.encounters')}
-            </NavLink>
-          )}
-          <NavLink to={`/c/${campaignId}/notes`} className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span className="ico"><GameIcon slug="quill-ink" size={UI_ICON_SIZE.md} /></span>{t('nav.notes')}
-          </NavLink>
-          <button onClick={() => setMoreOpen(true)} aria-haspopup="dialog" aria-expanded={moreOpen}>
-            <span className="ico"><UIIcon name="more" size="md" /></span>{t('nav.more')}
+        <nav className="cf-tabbar" aria-label={t('nav.campaignMenu')}>
+          {phoneBarPlaces.map((place) => {
+            const current = place === currentBarPlace;
+            const live = place.key === 'play' ? liveEncounter : null;
+            return (
+              <Link
+                key={place.key}
+                to={live ? liveFightPath! : place.items[0].to!}
+                className={current ? 'active' : undefined}
+                aria-current={current ? 'true' : undefined}
+                aria-label={live ? t('nav.liveEncounterTab', { round: live.round }) : undefined}
+                data-testid={live ? 'tabbar-live' : `tabbar-${place.key}`}
+              >
+                <span className={live ? 'ico cf-tabbar-live-indicator' : 'ico'}>
+                  <GameIcon slug={PHONE_BAR_ICONS[place.key]} size={UI_ICON_SIZE.md} />
+                </span>
+                {live ? t('nav.live') : place.label}
+              </Link>
+            );
+          })}
+          <button
+            className={moreIsCurrent ? 'active' : undefined}
+            aria-current={moreIsCurrent ? 'true' : undefined}
+            onClick={() => setMoreOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+          >
+            <span className="ico cf-tabbar-more">
+              <UIIcon name="more" size="md" />
+              {waitingForReview > 0 && <span className="cf-tabbar-count" aria-hidden>{waitingForReview > 99 ? '99+' : waitingForReview}</span>}
+            </span>
+            {t('nav.more')}
+            {waitingForReview > 0 && (
+              <span className="sr-only">{` ${t('nav.waitingForReview', { count: waitingForReview })}`}</span>
+            )}
           </button>
         </nav>
       )}
@@ -1218,7 +1370,8 @@ function LayoutContent() {
         <MoreSheet
           displayName={displayName}
           roleLabel={roleLabel}
-          navGroups={moreSheetNavGroups}
+          navGroups={navGroupsForMoreSheet(campaignNavGroups, { liveFight: !!liveEncounter })}
+          accountItems={accountNavItems}
           isActivePath={isActivePath}
           adminActive={onAdminRoute}
           isAdmin={isAdmin}
@@ -1247,6 +1400,7 @@ function MoreSheet({
   displayName,
   roleLabel,
   navGroups,
+  accountItems,
   isActivePath,
   adminActive,
   isAdmin,
@@ -1259,6 +1413,7 @@ function MoreSheet({
   displayName: string;
   roleLabel: string | null;
   navGroups: NavGroup[];
+  accountItems: NavItem[];
   isActivePath: (to?: string) => boolean;
   adminActive: boolean;
   isAdmin: boolean;
@@ -1336,6 +1491,9 @@ function MoreSheet({
           <div className="text-muted uppercase tracking-wide px-2.5 pt-2 pb-1" style={{ fontSize: 10.5 }}>
             {t('nav.groupAccount')}
           </div>
+          {accountItems.map((item) => (
+            <MoreSheetItem key={item.key} item={item} active={isActivePath(item.to)} onNavigate={onClose} />
+          ))}
           {isAdmin && (
             <MoreSheetItem
               item={{ key: 'admin', label: t('nav.serverAdmin'), to: '/admin' }}

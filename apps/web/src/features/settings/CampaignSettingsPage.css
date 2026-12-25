@@ -137,15 +137,16 @@
   }
 }
 
-/* Opening a section or a card scrolls to it. Leave room for the page title and the section
-   list above it; a section's first card also has the section's heading above it. */
+/* Opening a section or a card scrolls to it. Leave room for what is above it: the page title,
+   the section list and, on a phone, the strip with the pages of Settings. A section's first card
+   also has the section's heading above it. */
 @media (max-width: 63.99rem) {
   .settings-category {
-    scroll-margin-block-start: calc(var(--app-jump-offset) + 8rem);
+    scroll-margin-block-start: calc(var(--app-jump-offset) + 8rem + var(--cf-place-strip-h));
   }
 
   .settings-category .settings-anchor {
-    scroll-margin-block-start: calc(var(--app-jump-offset) + 12rem);
+    scroll-margin-block-start: calc(var(--app-jump-offset) + 12rem + var(--cf-place-strip-h));
   }
 }
 

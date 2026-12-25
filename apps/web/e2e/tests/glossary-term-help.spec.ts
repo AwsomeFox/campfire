@@ -22,7 +22,8 @@ test.describe('glossary term help (#518) — DM', () => {
   test.use({ storageState: stateFor('dm') });
 
   test('sidebar help opens by keyboard, is announced, fits the viewport, and deep-links', async ({ page }) => {
-    await page.goto(dashboardUrl());
+    // The sidebar lists the pages of the open place only; Compendium is in Play.
+    await page.goto(`${dashboardUrl()}/encounters`);
 
     // Issue #591 — RouteChangeFocus moves keyboard focus once per initial navigation,
     // asynchronously (two animation frames after mount, via focusMainDestination in
@@ -32,7 +33,7 @@ test.describe('glossary term help (#518) — DM', () => {
     // navigation. The sidebar's term-help trigger sits outside `<main>`, so
     // `shouldPreserveFocusInsideMain` does not protect it: focusing the trigger before
     // that settle fires just gets clobbered a moment later when the effect runs.
-    // Nothing on the Dashboard route autofocuses anything else, so waiting for focus
+    // Nothing on this route autofocuses anything else, so waiting for focus
     // to leave the initial `document.body` awaits that real settle instead of racing
     // it — regardless of whether it lands on the h1 or the `<main>` fallback.
     await page.waitForFunction(() => document.activeElement !== document.body);
@@ -130,7 +131,7 @@ test.describe('glossary term help (#518) — DM', () => {
     await expect(scribeTriggers).toHaveCount(0);
 
     // A different term is unaffected — dismissal is per-term, not global.
-    await expect(page.getByTestId('term-help-trigger-compendium')).toBeVisible();
+    await expect(page.getByTestId('term-help-trigger-proposals')).toBeVisible();
   });
 
   test('dismissing the first-use help hides it and the dismissal persists', async ({ page }) => {
@@ -146,7 +147,22 @@ test.describe('glossary term help (#518) — DM', () => {
     await expect(trigger).toHaveCount(0);
 
     await page.reload();
-    await expect(page.getByTestId('term-help-trigger-compendium')).toBeVisible();
+    // The menu is back, with the entry but without its marker.
+    await expect(page.getByRole('link', { name: 'Session Zero', exact: true })).toBeVisible();
     await expect(page.getByTestId('term-help-trigger-sessionZero')).toHaveCount(0);
+    // Another term's marker is still there.
+    await page.getByRole('link', { name: 'Play', exact: true }).click();
+    await expect(page.getByTestId('term-help-trigger-compendium')).toBeVisible();
+  });
+});
+
+test.describe('glossary term help (#518) — player on a phone', () => {
+  test.use({ storageState: stateFor('player'), viewport: { width: 390, height: 844 } });
+
+  test('My proposals explains the word on the page, because the phone menu does not', async ({ page }) => {
+    await page.goto(`/c/${seed().campaignId}/proposals`);
+    await expect(page.getByRole('heading', { level: 1, name: 'My proposals', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'What does Proposals mean?' }).click();
+    await expect(page.getByTestId('term-help-panel-proposals')).toBeInViewport({ ratio: 1 });
   });
 });
