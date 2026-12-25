@@ -46,6 +46,27 @@ describe('GeminiProvider — request mapping (#1062)', () => {
     expect(body.contents).toEqual([{ role: 'user', parts: [{ text: 'The party opens the door.' }] }]);
   });
 
+  it.each(['../../../other/gw/models/x', '..\\..\\other', 'a/../../b', './x', '..'])('refuses the model name "%s" and sends nothing', async (model) => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse(response([{ text: 'Hi.' }])));
+    const p = new GeminiProvider({ apiKey: 'k', model: 'm', baseUrl: 'https://gw.test/v1/mine', fetchImpl });
+    await expect(p.generate({ ...req, model })).rejects.toMatchObject({ kind: 'invalid_request' });
+    await expect(collect(p.stream({ ...req, model }))).rejects.toMatchObject({ kind: 'invalid_request' });
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['google/gemini-2.5-pro', '/v1/mine/models/google/gemini-2.5-pro:generateContent'],
+    ['x?key=1#y', '/v1/mine/models/x%3Fkey%3D1%23y:generateContent'],
+    ['%2e%2e/%2e%2e/x', '/v1/mine/models/%252e%252e/%252e%252e/x:generateContent'],
+    ['..\t/..\n/x', '/v1/mine/models/..%09/..%0A/x:generateContent'],
+  ])('keeps the model name "%s" below the saved address', async (model, path) => {
+    const { fetchImpl, calls } = fakeFetch(jsonResponse(response([{ text: 'Hi.' }])));
+    const p = new GeminiProvider({ apiKey: 'k', model: 'm', baseUrl: 'https://gw.test/v1/mine', fetchImpl });
+    await p.generate({ ...req, model });
+    const url = new URL(calls[0].url);
+    expect([url.host, url.pathname, url.search, url.hash]).toEqual(['gw.test', path, '', '']);
+  });
+
   it('advertises tools as functionDeclarations', async () => {
     const { fetchImpl, calls } = fakeFetch(jsonResponse(response([{ text: 'ok' }])));
     const p = new GeminiProvider({ apiKey: 'k', model: 'm', fetchImpl });

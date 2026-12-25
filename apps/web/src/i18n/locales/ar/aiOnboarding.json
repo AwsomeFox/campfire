@@ -151,13 +151,6 @@
         "noData": "Best-effort per-turn estimate before sending to the provider — this campaign has no metered turns yet. The dollar range spans an all-input to an all-output split. Actual usage depends on context, tools, and model pricing."
       }
     },
-    "dashboard": {
-      "hintTitle": "Try the AI Dungeon Master",
-      "hintBody": "This campaign can run an AI co-DM (it only proposes — you approve every change) or a Driver session (the AI acts directly as the DM). A few settings turn it on.",
-      "setUp": "Set it up",
-      "hide": "Not now",
-      "dismiss": "Dismiss"
-    },
     "badge": {
       "coDm": "AI: Co-DM",
       "driver": "AI: Driver",

@@ -7,6 +7,7 @@ import { api, API, translateApiError } from '../../../lib/api';
 import { useAnnounce } from '../../../components/Announcer';
 import { Btn, Card, Skeleton, TextInput } from '../../../components/ui';
 import { CombatantStatblockEditor } from '../CombatantStatblockEditor';
+import { addCharactersToFight } from '../charactersInFight';
 
 function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -408,44 +409,15 @@ export function AddCombatantPanel({
     }
   }
 
-  async function addAllFromParty() {
-    const available = characters.filter((c) => !existingCombatantCharacterIds.has(c.id));
-    if (available.length === 0) return;
+  async function addFromParty(added: Character[]) {
     setSaving(true);
     setError(null);
     try {
-      await Promise.all(
-        available.map((character) =>
-          api.post(`${API}/encounters/${encounterId}/combatants`, {
-            kind: 'character' as CombatantKind,
-            characterId: character.id,
-            name: character.name,
-            hpMax: character.hpMax,
-          }),
-        ),
-      );
-      await onAdded();
+      await addCharactersToFight(encounterId, added);
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.addCombatant' }));
     } finally {
-      setSaving(false);
-    }
-  }
-
-  async function addFromParty(character: Character) {
-    setSaving(true);
-    setError(null);
-    try {
-      await api.post(`${API}/encounters/${encounterId}/combatants`, {
-        kind: 'character' as CombatantKind,
-        characterId: character.id,
-        name: character.name,
-        hpMax: character.hpMax,
-      });
       await onAdded();
-    } catch (err) {
-      setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.addCombatant' }));
-    } finally {
       setSaving(false);
     }
   }
@@ -767,7 +739,7 @@ export function AddCombatantPanel({
                   ghost
                   data-testid="add-whole-party-button"
                   disabled={saving}
-                  onClick={addAllFromParty}
+                  onClick={() => addFromParty(available)}
                   className="w-full text-xs mb-2"
                 >
                   {t('encounters.addWholeParty', { count: available.length })}
@@ -789,7 +761,7 @@ export function AddCombatantPanel({
                       width: '100%',
                     }}
                     disabled={saving}
-                    onClick={() => addFromParty(c)}
+                    onClick={() => addFromParty([c])}
                   >
                     <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>{c.name}</span>
                     <span className="text-muted" style={{ fontSize: 'var(--type-meta)' }}>

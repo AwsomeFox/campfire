@@ -8,8 +8,6 @@
  *   - {@link AiSetupChecklist} — a stepper that reads REAL state (the seat, the provider
  *     config, and — for admins — the server flag) and deep-links each unmet step to the
  *     exact control that fixes it, naming who can complete it (admin vs DM).
- *   - {@link AiDmDashboardOnboarding} — a dismissible dashboard nudge for DMs whose seat
- *     is still off, expanding into the same checklist.
  *   - {@link AiGateExplainer} — renders the mapped explainer + deep link for a blocked AI
  *     action (see aiGate.ts), so a gate is never a bare 403 string.
  *   - {@link AiTransparencyNote} — the player-facing "what the AI sees" paragraph, reused
@@ -17,7 +15,7 @@
  *
  * All reads already exist; this is orchestration UI only (no new endpoints).
  */
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -25,15 +23,12 @@ import { useQuery } from '@tanstack/react-query';
 import { AI_COST_BASIS_UNKNOWN, aiDmReadinessProgress, aiDmSetupComplete, type AiDmReadiness, type AiDmReadinessCheck } from '@campfire/schema';
 import { api, API } from '../../lib/api';
 import { formatNumber } from '../../lib/format';
-import { queryKeys, useAiDmSeat } from '../../lib/query';
+import { queryKeys } from '../../lib/query';
 import { classifyAiGate } from './aiGate';
 import { localizeDetailParams } from './aiReadiness';
 import { CopyControl } from '../../components/CopyControl';
-import { GameIcon } from '../../components/GameIcon';
-import { Btn, Card } from '../../components/ui';
 import { CostDisclosure } from './CostDisclosure';
 import { formatUsdRangeValue } from './costEstimate';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 /** One computed checklist step. `done: null` = state is unknown (e.g. flag, for a non-admin). */
 interface Step {
@@ -51,8 +46,8 @@ interface Step {
 }
 
 /**
- * The setup stepper. Rendered on the Table page's off/gated empty state and (collapsed)
- * on the dashboard. Reads the seat + provider config for real state; when the viewer is a
+ * The setup stepper. Rendered on the Table page's off/gated empty state and in the AI
+ * settings. Reads the seat + provider config for real state; when the viewer is a
  * server admin it also reads the server flag so step ① shows a true on/off rather than a
  * "ask your admin" note.
  */
@@ -422,90 +417,5 @@ export function AiGateExplainer({
         </Link>
       )}
     </div>
-  );
-}
-
-/**
- * Dismissible dashboard nudge (DM-only). Shows only while the seat mode is still `off`
- * — once the DM has picked a mode the seat surfaces speak for themselves. Expands into
- * the full {@link AiSetupChecklist}. Dismissal is per-campaign in localStorage.
- */
-export function AiDmDashboardOnboarding({
-  campaignId,
-  isDm,
-  isAdmin,
-}: {
-  campaignId: number;
-  isDm: boolean;
-  isAdmin: boolean;
-}) {
-  const { t } = useTranslation();
-  const storageKey = `cf.aiOnboarding.dismissed.${campaignId}`;
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(storageKey) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [expanded, setExpanded] = useState(false);
-
-  const seatQuery = useAiDmSeat(isDm ? campaignId : undefined);
-  const seat = seatQuery.data;
-
-  // Only for DMs, only while the seat is off, only until dismissed. Nothing AI-related
-  // renders otherwise (acceptance criterion: silent when off + not-DM/dismissed).
-  if (!isDm || dismissed || !seat || seat.mode !== 'off') return null;
-
-  function dismiss() {
-    try {
-      localStorage.setItem(storageKey, '1');
-    } catch {
-      /* non-fatal */
-    }
-    setDismissed(true);
-  }
-
-  return (
-    <Card density="default">
-      {!expanded ? (
-        // Mobile reflow (issue #675): below `sm` the actions used to sit in the
-        // same row as the icon + copy. Because the copy block carries `min-w-0`
-        // it would collapse to an unreadable narrow column (≈73px at 390px) while
-        // the two buttons held ≈199px. Instead we stack: icon + copy on a top row,
-        // then a full-width actions row underneath. Above `sm` the original inline
-        // row (icon + copy + actions together) is preserved so the hint stays
-        // compact on wide viewports. The copy block keeps `min-w-0` for ellipsis
-        // safety but never has to fight the buttons for width on mobile.
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-3 sm:flex-wrap">
-          <div className="flex items-start gap-3">
-            <span className="flex shrink-0 text-[var(--color-accent)]" aria-hidden>
-              <GameIcon slug="sparkles" size={UI_ICON_SIZE.md} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-bold text-[var(--color-text)]">{t('aiOnboarding.dashboard.hintTitle')}</p>
-              <p className="text-xs text-[var(--color-neutral-400)] mt-0.5">{t('aiOnboarding.dashboard.hintBody')}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 sm:shrink-0 w-full sm:w-auto sm:ml-auto">
-            <Btn type="button" density="compact" ghost className="text-xs flex-1 sm:flex-none" onClick={dismiss}>
-              {t('aiOnboarding.dashboard.hide')}
-            </Btn>
-            <Btn type="button" density="compact" className="text-xs flex-1 sm:flex-none" onClick={() => setExpanded(true)}>
-              {t('aiOnboarding.dashboard.setUp')}
-            </Btn>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex justify-end">
-            <Btn type="button" density="compact" ghost className="text-xs" onClick={dismiss}>
-              {t('aiOnboarding.dashboard.dismiss')}
-            </Btn>
-          </div>
-          <AiSetupChecklist campaignId={campaignId} isAdmin={isAdmin} />
-        </div>
-      )}
-    </Card>
   );
 }

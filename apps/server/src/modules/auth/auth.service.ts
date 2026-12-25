@@ -24,6 +24,7 @@ import { nowIso } from '../../common/time';
 import { hashPassword, verifyPassword, generateSessionToken, hashSessionToken } from '../../common/crypto';
 import { minRole, type RequestUser, type TokenContext } from '../../common/user.types';
 import { UsersService } from '../users/users.service';
+import { grantBelongsToPresentSeat } from '../membership/guest-dm-grants';
 import { SettingsService } from '../settings/settings.service';
 import { ServerMetaService } from '../server-meta/server-meta.service';
 import {
@@ -391,6 +392,7 @@ export class AuthService implements OnApplicationBootstrap {
     const activeGrants = await this.db
       .select({ campaignId: campaignGuestDmGrants.campaignId, scopes: campaignGuestDmGrants.scopes })
       .from(campaignGuestDmGrants)
+      .innerJoin(campaignMembers, grantBelongsToPresentSeat)
       .where(
         and(
           eq(campaignGuestDmGrants.granteeUserId, userId),

@@ -20,7 +20,7 @@ token. Choose a **scope** — this is the safety control:
 
 | Scope | What an AI with this token can do |
 |---|---|
-| **DM** | Full control of the campaign, including writing directly and approving proposals. Give this to your own trusted assistant. |
+| **DM** | Full control of the campaign, including writing directly and approving proposals. It cannot answer the built-in AI DM's waiting changes, change its mode or make anyone a DM. Give this to your own trusted assistant. |
 | **Player** | Scoped to one character. Writes become **proposals** the DM approves — safe for a player's helper. |
 | **Viewer** | Read-only. |
 
