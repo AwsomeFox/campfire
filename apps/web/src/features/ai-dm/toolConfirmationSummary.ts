@@ -73,6 +73,8 @@ export function summariseToolConfirmation(
   tool: string,
   args: Record<string, unknown>,
   names?: Names,
+  /** The fight on the screen; any other is named. */
+  fightOnScreen?: number,
 ): ToolConfirmationSummary {
   const keys = Object.keys(args);
   const used = new Set<string>();
@@ -82,18 +84,20 @@ export function summariseToolConfirmation(
     used.add(key);
     return args[key];
   };
+  // A creature here can have the same name as one in the fight the DM is looking at (#2371).
+  const fight = args.encounterId === fightOnScreen ? undefined : names?.encounterId?.name;
+  if (fight) take('encounterId');
   const done = (headline: string): ToolConfirmationSummary => ({
-    headline,
+    headline: fight ? say('inFight', { what: headline, fight }) : headline,
     omittedKeys: keys.filter((k) => !used.has(k)),
   });
-  /** The plain name: no argument is in it, so all of them are reported as left out. */
-  const plain = (): ToolConfirmationSummary => ({
+  /** The plain name: no argument but the fight is in it, so the others are reported as left out. */
+  const plain = (): ToolConfirmationSummary => done(
     // Unknown or future tool: name it honestly and let the raw-argument disclosure carry the
     // detail. Inventing a sentence for a shape we do not model would be a summary a DM could
     // not trust, which is worse than no summary at all.
-    headline: i18n.exists(`table.confirmations.action.${tool}`) ? say(`action.${tool}`) : tool,
-    omittedKeys: keys,
-  });
+    i18n.exists(`table.confirmations.action.${tool}`) ? say(`action.${tool}`) : tool,
+  );
 
   switch (tool) {
     case 'update_character_hp': {

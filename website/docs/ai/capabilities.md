@@ -409,7 +409,7 @@ shown as a decision rather than a function call — "Deal 7 damage to Thorne", n
 `update_character_hp` — with the full arguments one click away. Approve runs it; Reject discards
 it. A creature that Campfire cannot find is called unknown, with its number, for example "unknown
 combatant #12". When two creatures in a fight have the same name, the number and the hit points say
-which one is meant.
+which one is meant. A change in another fight than the one on your screen says in which fight it is.
 
 **All changes of one AI turn can be answered at once.** They stand together, oldest first, one line
 each, with **Approve all** and **Reject all**. Open a line to answer that change by itself. For an

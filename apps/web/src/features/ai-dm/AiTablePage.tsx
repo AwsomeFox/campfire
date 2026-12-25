@@ -1153,6 +1153,7 @@ export default function AiTablePage() {
         <ToolConfirmationsPanel
           campaignId={campaignId}
           isDm={isDm}
+          fightOnScreen={fightLinks.length === 1 ? fightLinks[0].id : undefined}
           failures={approvalFailures}
           onFailures={setApprovalFailures}
         />

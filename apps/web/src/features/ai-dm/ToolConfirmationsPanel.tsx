@@ -63,11 +63,14 @@ export type ConfirmationFailure = {
 export function ToolConfirmationsPanel({
   campaignId,
   isDm,
+  fightOnScreen,
   failures,
   onFailures,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
+  /** The one fight that the page shows, if any. A change in another fight says in which (#2371). */
+  fightOnScreen: number | undefined;
   /**
    * Answers that did not work. Each stays until the DM closes it or answers that change again. They
    * belong to the page: this panel can be gone while the list is empty or folded away, and the DM
@@ -106,7 +109,7 @@ export function ToolConfirmationsPanel({
   const answer: AnswerFn = async (key, changes, action, reason) => {
     if (campaignId === undefined) return false;
     const together = changes.length > 1;
-    const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, c.names).headline;
+    const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, c.names, fightOnScreen).headline;
     const fail = (confirmation: AiDmToolConfirmation, change: string, message: string, refused = false, progress = '') => (
       onFailures((all) => [...all, { campaignId, confirmation, action, message, progress, change, refused }])
     );
@@ -225,6 +228,7 @@ export function ToolConfirmationsPanel({
             key={key}
             turnKey={key}
             changes={changes}
+            fightOnScreen={fightOnScreen}
             gone={gone}
             failed={failed}
             onForget={forget}
@@ -245,6 +249,7 @@ type AnswerFn = (key: string, changes: AiDmToolConfirmation[], action: Action, r
 function Turn({
   turnKey,
   changes,
+  fightOnScreen,
   gone,
   failed,
   onForget,
@@ -254,6 +259,7 @@ function Turn({
 }: {
   turnKey: string;
   changes: AiDmToolConfirmation[];
+  fightOnScreen: number | undefined;
   /** Those that have left the list; of them only the failure is shown. */
   gone: AiDmToolConfirmation[];
   failed: ConfirmationFailure[];
@@ -295,6 +301,7 @@ function Turn({
           <ConfirmationRow
             key={c.id}
             confirmation={c}
+            fightOnScreen={fightOnScreen}
             waits={!gone.includes(c)}
             asLine={together && !c.mayHaveHappened}
             failure={failed.find((failure) => failure.confirmation.id === c.id)}
@@ -416,6 +423,7 @@ function ReasonField({ value, disabled, onChange }: { value: string; disabled: b
 
 function ConfirmationRow({
   confirmation,
+  fightOnScreen,
   waits,
   asLine,
   failure,
@@ -427,6 +435,7 @@ function ConfirmationRow({
   onAnswer,
 }: {
   confirmation: AiDmToolConfirmation;
+  fightOnScreen: number | undefined;
   /** False once it has left the list; then only its failure is shown. */
   waits: boolean;
   /** One line among others of its turn. It opens to answer this change by itself. */
@@ -442,8 +451,8 @@ function ConfirmationRow({
   const { t } = useTranslation();
   const { id } = confirmation;
   const summary = useMemo(
-    () => summariseToolConfirmation(confirmation.tool, confirmation.args ?? {}, confirmation.names),
-    [confirmation.tool, confirmation.args, confirmation.names],
+    () => summariseToolConfirmation(confirmation.tool, confirmation.args ?? {}, confirmation.names, fightOnScreen),
+    [confirmation.tool, confirmation.args, confirmation.names, fightOnScreen],
   );
   const rowId = useId();
   // Where an answer did not work the DM has to decide again, so that line is open.

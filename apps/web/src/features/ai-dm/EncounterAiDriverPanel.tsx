@@ -636,6 +636,7 @@ export function EncounterAiDriverPanel({
           <ToolConfirmationsPanel
             campaignId={campaignId}
             isDm={isDm}
+            fightOnScreen={encounterId}
             failures={approvalFailures}
             onFailures={setApprovalFailures}
           />

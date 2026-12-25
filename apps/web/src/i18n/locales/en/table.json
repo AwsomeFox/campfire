@@ -59,6 +59,7 @@
       "meta": "{{tool}} \u00b7 proposed on turn {{turn}}",
       "showArgs": "Show arguments",
       "showArgsMore": "Show arguments ({{count}} more not summarised)",
+      "inFight": "{{what}} · Fight: {{fight}}",
       "unknownCharacter": "unknown character #{{id}}",
       "unknownCombatant": "unknown combatant #{{id}}",
       "sameName": "{{name}} (#{{id}}, HP {{current}} of {{max}})",

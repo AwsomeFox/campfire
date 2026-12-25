@@ -93,6 +93,20 @@ test.describe('summariseToolConfirmation (#1558)', () => {
     expect(summariseToolConfirmation('award_xp', { characterId: 3, amount: 5 }).headline).toBe('Award 5 XP to unknown character #3');
   });
 
+  test('says in which fight, unless it is the one on the screen (#2371)', () => {
+    const names = { encounterId: { name: 'Cave' }, combatantId: { name: 'Goblin' } };
+    expect(summariseToolConfirmation('remove_combatant', { encounterId: 9, combatantId: 8 }, names)).toEqual({
+      headline: 'Remove Goblin from the encounter · Fight: Cave',
+      omittedKeys: [],
+    });
+    expect(summariseToolConfirmation('update_combatant', { encounterId: 9, combatantId: 8 }, names)).toEqual({
+      headline: 'Change a combatant · Fight: Cave',
+      omittedKeys: ['combatantId'],
+    });
+    const seenIn = (id: number) => summariseToolConfirmation('begin_encounter', { encounterId: 9 }, names, id).headline;
+    expect([seenIn(9), seenIn(8)]).toEqual(['Start the encounter', 'Start the encounter · Fight: Cave']);
+  });
+
   test('tells two with the same name apart (#2371)', () => {
     expect(summariseToolConfirmation('remove_combatant', { combatantId: 12 }, { combatantId: { name: 'Goblin', hp: { current: 0, max: 7 } } }).headline)
       .toBe('Remove Goblin (#12, HP 0 of 7) from the encounter');

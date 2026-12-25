@@ -7579,13 +7579,13 @@ export class AiDriverService {
   /** Pending confirm-policy tool calls awaiting DM action (#474). */
   listPendingToolConfirmations(campaignId: number): AiDmPendingToolConfirmation[] {
     return this.listed(this.ensureSession(campaignId)).map((entry) => {
-      const { storedResult: result, summary } = entry;
-      const sameName = (result && this.actionResolver?.sameNameTargets(result.encounterId, result.chainId)) ?? [];
+      const { storedResult: result } = entry;
+      const summary = result && this.actionResolver?.currentSummary(result.encounterId, result.chainId);
       return {
         ...entry,
         // As they are called now. Whoever is gone meanwhile keeps the name from when the AI asked.
         names: { ...entry.names, ...this.namesIn(campaignId, entry.args) },
-        ...(summary && sameName.length > 0 ? { summary: [summary, ...sameName].join('; ') } : {}),
+        ...(summary ? { summary } : {}),
       };
     });
   }
@@ -7593,6 +7593,7 @@ export class AiDriverService {
   /**
    * Who a change is about, for the DM who has to approve it (#2371). In every tool `characterId` is a
    * character, and `combatantId` and `actorCombatantId` are combatants of the fight in `encounterId`.
+   * The fight is named too, for a DM who is looking at another one.
    * The targets of an action are in its `summary`.
    */
   private namesIn(campaignId: number, args: Record<string, unknown>): NonNullable<AiDmToolConfirmation['names']> {
@@ -7610,6 +7611,18 @@ export class AiDriverService {
         .from(characters)
         .where(and(eq(characters.campaignId, campaignId), isNull(characters.deletedAt)))
         .all());
+    }
+    if (typeof args.encounterId === 'number') {
+      const fights = this.db
+        .select({ id: encounters.id, name: encounters.name })
+        .from(encounters)
+        .where(and(eq(encounters.campaignId, campaignId), isNull(encounters.deletedAt)))
+        .all();
+      const fight = fights.find((row) => row.id === args.encounterId);
+      if (fight) {
+        const shared = fights.some((row) => row !== fight && row.name === fight.name);
+        names.encounterId = { name: shared ? `${fight.name} (#${fight.id})` : fight.name };
+      }
     }
     if (typeof args.encounterId === 'number' && (args.combatantId ?? args.actorCombatantId) !== undefined) {
       const fighters = this.db

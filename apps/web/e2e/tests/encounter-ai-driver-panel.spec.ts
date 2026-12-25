@@ -23,6 +23,7 @@ const PENDING = [
     id: 'confirm-begin',
     tool: 'begin_encounter',
     args: { encounterId: 42 },
+    names: { encounterId: { name: 'Cave' } },
     toolCallId: 'call_begin',
     profile: 'live',
     policy: 'confirm',
@@ -110,6 +111,8 @@ test.describe('encounter panel tool confirmations (#1494)', () => {
     const row = page.getByTestId('ai-tool-confirmation-row');
     await expect(row).toHaveCount(1);
     await expect(row).toHaveAttribute('data-tool', 'begin_encounter');
+    // It is not the fight on this page (#2371).
+    await expect(row).toContainText('Start the encounter · Fight: Cave');
 
     const postPromise = page.waitForRequest(
       (req) => req.url().includes('/ai-dm/tool-confirmation') && req.method() === 'POST',
