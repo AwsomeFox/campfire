@@ -12140,6 +12140,61 @@ describe('encounters — issue #2102: equal initiative keeps the order the DM ga
     expect(await names(encounterId)).toEqual(['Low', 'High', 'Mid']);
   });
 
+  /** Removes a creature and returns the function that puts it back. */
+  async function removeForNow(encounterId: number, id: number): Promise<() => Promise<void>> {
+    const server = ctx.app.getHttpServer();
+    const removed = await request(server).delete(`/api/v1/encounters/${encounterId}/combatants/${id}`).set(dm);
+    expect(removed.status).toBe(200);
+    return async () => {
+      const undone = await request(server)
+        .post(`/api/v1/encounters/${encounterId}/combatants/undo-remove`)
+        .set(dm)
+        .send({ undoToken: removed.body.undoToken });
+      expect(undone.status).toBe(201);
+    };
+  }
+
+  it('a placed creature that is put back into the tie on turn does not move the others', async () => {
+    const encounterId = await newEncounter();
+    const boss = await add(encounterId, 'Boss', 0);
+    const low = await add(encounterId, 'Low', 0);
+    const placed = await add(encounterId, 'Placed', 0);
+    const high = await add(encounterId, 'High', 5);
+    await move(encounterId, placed, boss);
+    await setInitiative(encounterId, [boss], 25);
+    await setInitiative(encounterId, [placed], 12);
+    await setInitiative(encounterId, [low, high], 10);
+    await start(encounterId);
+    const putBack = await removeForNow(encounterId, placed);
+    await setInitiative(encounterId, [low, high], 12);
+    expect(await remainingTurns(encounterId, 1)).toEqual(['High']);
+    await putBack();
+    expect(await names(encounterId)).toEqual(['Boss', 'High', 'Low', 'Placed']);
+    expect(await remainingTurns(encounterId, 3)).toEqual(['Low', 'Placed', 'Boss']);
+  });
+
+  it('a creature that is put back after a drag gets a place of its own in the list', async () => {
+    const encounterId = await newEncounter();
+    const boss = await add(encounterId, 'Boss', 0);
+    const b = await add(encounterId, 'B', 0);
+    const a = await add(encounterId, 'A', 0); // the drag below gives B the place that A had
+    const c = await add(encounterId, 'C', 0);
+    const d = await add(encounterId, 'D', 0);
+    await setInitiative(encounterId, [boss], 25);
+    await setInitiative(encounterId, [a], 20);
+    await setInitiative(encounterId, [b, c, d], 12);
+    await start(encounterId);
+    const putBack = await removeForNow(encounterId, a);
+    await move(encounterId, d, boss);
+    await putBack();
+    expect(await names(encounterId)).toEqual(['Boss', 'A', 'D', 'B', 'C']);
+    expect(await remainingTurns(encounterId, 2)).toEqual(['A', 'D']);
+    // A correction while D has the turn: B and C still have to act.
+    await setInitiative(encounterId, [a], 12);
+    expect(await names(encounterId)).toEqual(['Boss', 'A', 'D', 'B', 'C']);
+    expect(await remainingTurns(encounterId, 2)).toEqual(['B', 'C']);
+  });
+
   it('the others keep their order when the moved creature gets another number or place', async () => {
     const server = ctx.app.getHttpServer();
     for (const leave of [
@@ -12177,6 +12232,26 @@ describe('encounters — issue #2102: equal initiative keeps the order the DM ga
     await setInitiative(copyId, (await read(copyId)).combatants.map((c) => c.id), 14);
     await start(copyId);
     expect(await names(copyId)).toEqual(['Low', 'High', 'Mid']);
+  });
+
+  it('the copy of a fight that was played follows the rule system again', async () => {
+    const encounterId = await newEncounter();
+    const low = await add(encounterId, 'Low', 0);
+    const mid = await add(encounterId, 'Mid', 1);
+    const high = await add(encounterId, 'High', 2);
+    await setInitiative(encounterId, [low], 18);
+    await setInitiative(encounterId, [mid, high], 12);
+    await start(encounterId);
+    await move(encounterId, mid, low); // marks the whole tie
+    const server = ctx.app.getHttpServer();
+    await request(server).patch(`/api/v1/encounters/${encounterId}`).set(dm).send({ name: 'Played before the clone' });
+    const cloned = await request(server).post(`/api/v1/campaigns/${campaignId}/clone`).set(dm).send({ name: 'Issue 2102 Played clone' });
+    expect(cloned.status).toBe(201);
+    const copies = await request(server).get(`/api/v1/campaigns/${cloned.body.id}/encounters`).set(dm);
+    const copyId = (copies.body as Array<{ id: number; name: string }>).find((e) => e.name === 'Played before the clone')!.id;
+    await setInitiative(copyId, (await read(copyId)).combatants.map((c) => c.id), 15);
+    await start(copyId);
+    expect(await names(copyId)).toEqual(['High', 'Mid', 'Low']);
   });
 
   it('an exported and imported campaign keeps the order', async () => {

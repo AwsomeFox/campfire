@@ -1421,6 +1421,29 @@ export class EncountersService {
     });
   }
 
+  /**
+   * The list may have been arranged anew since `restored` was removed, so its old place can be
+   * taken: two rows with one place would lose the DM's order the next time a tie is written. And
+   * a creature the DM placed switches the tie it returns to over to list order. If no other
+   * creature there was placed, the list does not hold the order on screen yet (issue #2102).
+   */
+  private fitRestoredIntoOrder(
+    tx: SyncDb,
+    encounter: typeof encounters.$inferSelect,
+    restored: typeof combatants.$inferSelect,
+    adapter: RuleSystemAdapter,
+  ): void {
+    const rows = tx.select().from(combatants).where(eq(combatants.encounterId, encounter.id)).orderBy(combatants.sortOrder, combatants.id).all();
+    if (rows.some((row) => row.id !== restored.id && row.sortOrder === restored.sortOrder)) {
+      rows.forEach((row, index) => {
+        tx.update(combatants).set({ sortOrder: index }).where(eq(combatants.id, row.id)).run();
+      });
+    }
+    const tie = rows.filter((row) => row.id !== restored.id && row.initiative === restored.initiative);
+    if (restored.manualOrder === null || tie.some((row) => row.manualOrder !== null)) return;
+    this.keepOrderOfTieOnTurn(tx, encounter, [{ ...restored, initiative: null }], adapter);
+  }
+
   private escalationEntry(
     round: number,
     value: number,
@@ -7176,6 +7199,8 @@ export class EncountersService {
           snapshot.turnState = toJsonText(restoredTurnState);
         }
         tx.insert(combatants).values(snapshot).run();
+        this.fitRestoredIntoOrder(tx, current, snapshot, adapter);
+        snapshot.sortOrder = tx.select({ sortOrder: combatants.sortOrder }).from(combatants).where(eq(combatants.id, snapshot.id)).get()!.sortOrder;
         const before = fromJsonText<{ currentCombatantId: number | null; turnIndex: number; round: number; escalationDie: number; escalationDieHistory: string | null; lairResumeCombatantId: number | null; turnPhase: EncounterTurnPhase; turnStartedAt?: string | null }>(undo.beforeEncounterJson, { currentCombatantId: null, turnIndex: 0, round: 1, escalationDie: 0, escalationDieHistory: null, lairResumeCombatantId: null, turnPhase: 'combatant' });
         const after = fromJsonText<{ currentCombatantId: number | null; turnIndex: number; round: number; escalationDie: number; escalationDieHistory: string | null; lairResumeCombatantId: number | null; turnPhase: EncounterTurnPhase; turnVersion?: number; combatantStateVersion?: number; escalationEventId?: number | null }>(undo.afterEncounterJson, { currentCombatantId: null, turnIndex: 0, round: 1, escalationDie: 0, escalationDieHistory: null, lairResumeCombatantId: null, turnPhase: 'combatant' });
         const runningAdapter = current.status === 'running' ? adapter : null;
