@@ -126,6 +126,33 @@ describe('making someone a DM (e2e)', () => {
     });
   });
 
+  it('a member may leave over MCP, also when the campaign is archived, but not remove others', async () => {
+    const player = request.agent(server);
+    await player.post('/api/v1/auth/login').send({ username: 'player', password: 'user-password-1' }).expect(201);
+    const remove = async (id: number) => {
+      const res = await player
+        .post('/mcp')
+        .set('Accept', 'application/json, text/event-stream')
+        .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remove_member', arguments: { campaignId, memberId: id } } })
+        .expect(200);
+      return res.body.result.isError ? JSON.parse(res.body.result.content[0].text).error.message : 'ok';
+    };
+    const own = await memberId(users.player);
+
+    expect(await remove(await memberId(users.codm))).toBe('Requires campaign permission: membership_admin');
+    await person.patch(`/api/v1/campaigns/${campaignId}`).send({ status: 'completed' }).expect(200);
+    expect(await remove(own)).toBe('ok');
+    expect((await seats()).map((m) => m.userId)).not.toContain(users.player);
+    expect(await roleOf(users.codm)).toBe('dm');
+    // Someone who has left cannot reach the campaign's members any more.
+    expect(await remove(await memberId(users.codm))).toBe('Not a member of this campaign');
+
+    // The protected owner cannot leave, over MCP as over REST.
+    const owner = (await seats()).find((m) => m.primaryOwner)!;
+    const refused = await tool('signed-in person', 'remove_member', { campaignId, memberId: owner.id });
+    expect(refused.body.error).toMatchObject({ status: 409, message: expect.stringContaining('before leaving') });
+  });
+
   it('a token cannot steer the AI DM through an account it invited', async () => {
     const invite = await send('direct token', 'post', `/campaigns/${campaignId}/invites`).send({ role: 'player' }).expect(201);
     const puppet = request.agent(server);
