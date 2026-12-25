@@ -47,6 +47,9 @@ export const SENTINEL_FILENAME = '.campfire-install.json';
 /** Env escape hatch: acknowledge data loss and allow a fresh DB over a sentinel-protected install (issue #721). */
 export const ALLOW_FRESH_DB_ENV = 'CAMPFIRE_ALLOW_FRESH_DB';
 
+/** Start of the name of the folder in DATA_DIR where a running restore keeps the earlier data. */
+export const RESTORE_ROLLBACK_PREFIX = '.restore-rollback-';
+
 /** Shape of the sentinel document persisted beside the DB. */
 export interface InstallSentinel {
   /** Stable instance identity (randomUUID), set once at first contact with this DATA_DIR. */
@@ -80,6 +83,38 @@ export class DataMountGuardError extends Error {
 /** Absolute path to the sentinel file for a given data dir. */
 export function sentinelFilePath(dataDir: string): string {
   return path.join(dataDir, SENTINEL_FILENAME);
+}
+
+/**
+ * A restore that was killed, or whose undo failed, leaves the earlier data in
+ * DATA_DIR. Say so once at start, before the database is opened, so it is also in
+ * the log when that start fails. Only an admin can tell which data is wanted, so
+ * the folder is never used or removed here.
+ */
+export function warnAboutRestoreLeftovers(dataDir: string): void {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dataDir).filter((name) => name.startsWith(RESTORE_ROLLBACK_PREFIX));
+  } catch {
+    return; // No readable DATA_DIR: opening the database reports that.
+  }
+  if (names.length === 0) return;
+  const found = names.map((name) => {
+    const folder = path.join(dataDir, name);
+    const holds = [
+      ['db/campfire.db', 'the earlier database'],
+      ['uploads', 'the earlier uploads'],
+      ['ai-config.key', 'the earlier AI key'],
+    ]
+      .filter(([entry]) => fs.existsSync(path.join(folder, entry)))
+      .map(([entry, what]) => `${what} (${entry})`);
+    return `${folder} holds ${holds.join(', ') || 'no database, uploads or AI key'}`;
+  });
+  dbLog.warn(
+    `A backup restore did not finish cleanly and left data from before it: ${found.join('; ')}. ` +
+      'Campfire neither uses nor deletes it. You can put it back by hand or delete it: ' +
+      'see "Data left over from an interrupted restore" in the Backups & upgrades documentation.',
+  );
 }
 
 /** Read and parse the sentinel. Returns `present:false` when the file is absent and `present:true, sentinel:undefined` when it exists but is corrupt. */

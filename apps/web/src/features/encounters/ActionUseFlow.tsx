@@ -7,13 +7,14 @@ import { useTranslation } from 'react-i18next';
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type {
-  ActionApplyPolicy,
-  ActionResolveResult,
-  ActionSpec,
-  ActionTargetAllow,
-  ActionUndoToken,
-  Combatant,
+import {
+  hasAutomaticEffect,
+  type ActionApplyPolicy,
+  type ActionResolveResult,
+  type ActionSpec,
+  type ActionTargetAllow,
+  type ActionUndoToken,
+  type Combatant,
 } from '@campfire/schema';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { invalidateEncounter } from '../../lib/query';
@@ -45,6 +46,11 @@ export function legalTargets(combatants: Combatant[], actorId: number, allow: Ac
   if (allow === 'enemy') return others.filter((c) => isEnemyTarget(actor, c));
   if (allow === 'ally') return others.filter((c) => isAllyTarget(actor, c));
   return others;
+}
+
+/** How many targets may be chosen. A count of 0 is an area: any number, up to what one request carries. */
+export function maxTargets(spec: ActionSpec): number {
+  return spec.targets.count || 50;
 }
 
 export function ActionUsePanel({
@@ -125,6 +131,7 @@ export function ActionUsePanel({
     () => legalTargets(combatants, actorCombatantId, spec.targets.allow),
     [combatants, actorCombatantId, spec.targets.allow],
   );
+  // An area may catch nobody; the panel then says so before anything is spent.
   const needsTarget = spec.targets.count > 0;
 
   const resolvePreview = useMutation({
@@ -236,6 +243,17 @@ export function ActionUsePanel({
         </button>
       </div>
 
+      {!needsTarget && targetIds.length === 0 && (
+        <p style={{ fontSize: 12.5, margin: 0 }} role="status" data-testid="action-use-nobody">
+          {t('encounters.actionFlow.nobodyChosen')}
+        </p>
+      )}
+      {!hasAutomaticEffect(spec) && (
+        <p style={{ fontSize: 12.5, margin: 0 }} data-testid="action-use-no-effect">
+          {t('encounters.actionFlow.noAutomaticEffect')}
+        </p>
+      )}
+
       {step === 'targets' && (
         <>
           {spec.range.range && (
@@ -243,28 +261,26 @@ export function ActionUsePanel({
               Range: {spec.range.range}{spec.range.size ? ` · ${spec.range.shape || 'area'} ${spec.range.size}` : ''}
             </p>
           )}
-          {needsTarget && (
-            <div>
-              <span className="card-kicker" style={{ marginBottom: 6, display: 'block' }}>
-                Pick target{spec.targets.count === 1 ? '' : 's'} ({targetIds.length}/{spec.targets.count || '∞'})
-              </span>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} data-testid="action-use-targets">
-                {candidates.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={targetIds.includes(c.id) ? 'tag tag-accent' : 'tag tag-neutral'}
-                    aria-pressed={targetIds.includes(c.id)}
-                    onClick={() => onToggleTarget(c.id)}
-                    style={{ minHeight: 44, minWidth: 44, cursor: 'pointer', border: 0 }}
-                  >
-                    {c.name}
-                  </button>
-                ))}
-                {candidates.length === 0 && <span className="text-muted" style={{ fontSize: 12 }}>{t('encounters.actionFlow.noTargets')}</span>}
-              </div>
+          <div>
+            <span className="card-kicker" style={{ marginBottom: 6, display: 'block' }}>
+              Pick target{spec.targets.count === 1 ? '' : 's'} ({targetIds.length}/{spec.targets.count || '∞'})
+            </span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} data-testid="action-use-targets">
+              {candidates.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={targetIds.includes(c.id) ? 'tag tag-accent' : 'tag tag-neutral'}
+                  aria-pressed={targetIds.includes(c.id)}
+                  onClick={() => onToggleTarget(c.id)}
+                  style={{ minHeight: 44, minWidth: 44, cursor: 'pointer', border: 0 }}
+                >
+                  {c.name}
+                </button>
+              ))}
+              {candidates.length === 0 && <span className="text-muted" style={{ fontSize: 12 }}>{t('encounters.actionFlow.noTargets')}</span>}
             </div>
-          )}
+          </div>
           <RollContextMenu
             className="btn btn-primary"
             data-testid="action-use-preview"
