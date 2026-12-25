@@ -241,9 +241,12 @@ export function catchUpSeq(state: TranscriptState): number {
   );
 }
 
-/** A page read just before a decision may arrive just after it: a decided change does not wait again (#2309). */
+/**
+ * A page read before a change was decided, or while it was being made, may arrive after its
+ * result: a known result stays (#2309).
+ */
 function keepDecision(known: TranscriptEntry | undefined, next: TranscriptEntry): TranscriptEntry {
-  if (known?.kind !== 'tool' || next.kind !== 'tool' || next.outcome !== 'waiting') return next;
+  if (known?.kind !== 'tool' || next.kind !== 'tool' || (next.outcome !== 'waiting' && next.outcome !== 'unknown')) return next;
   return known.outcome === 'applied' || known.outcome === 'rejected' || known.outcome === 'failed' ? known : next;
 }
 

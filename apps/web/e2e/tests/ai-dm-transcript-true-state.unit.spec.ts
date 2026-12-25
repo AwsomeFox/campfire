@@ -140,11 +140,13 @@ test('a change that ran at once has no mark, and one from an older server does n
   expect(tools(reload(change()))[0].outcome).toBe('unknown');
 });
 
-test('a page read before the decision does not undo it', () => {
-  const settled = reload(change('rejected'));
-  const late = [change('waiting')];
-  expect(tools(run(settled, { type: 'serverEvents', events: late }))[0].outcome).toBe('rejected');
-  expect(tools(run(settled, { type: 'reconcileInitialAuthoritative', events: late, keepEntryIds: new Set() }))[0].outcome).toBe('rejected');
+test('a page read before the decision, or while the change was being made, does not undo the result', () => {
+  for (const [result, read] of [['rejected', 'waiting'], ['applied', 'unknown'], ['failed', 'unknown']] as const) {
+    const settled = reload(change(result));
+    const late = [change(read)];
+    expect(tools(run(settled, { type: 'serverEvents', events: late }))[0].outcome).toBe(result);
+    expect(tools(run(settled, { type: 'reconcileInitialAuthoritative', events: late, keepEntryIds: new Set() }))[0].outcome).toBe(result);
+  }
 });
 
 test('catching up goes back to the oldest change still shown as waiting', () => {
