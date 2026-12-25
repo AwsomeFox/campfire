@@ -178,4 +178,36 @@ test.describe('the scene the DM picks (issue #2315)', () => {
       await tvBrowser.close();
     }
   });
+
+  test('that did not reach the server is said on a phone too, shown nowhere, and sent again with one press (#2345)', async ({ browser, page: phone }) => {
+    test.setTimeout(60_000);
+    const pickScene = (scene: string) => dm.post(`/api/v1/campaigns/${campaignId}/cast-sessions/scene`, { data: { scene } });
+    expect((await pickScene('party')).ok()).toBe(true);
+    const dmBrowser = await browser.newContext({ storageState: stateFor('dm'), viewport: { width: 375, height: 812 }, serviceWorkers: 'block' });
+    try {
+      const dmPage = await dmBrowser.newPage();
+      // Opened after the DM picked the scene: it shows what the server has.
+      await dmPage.goto(`/c/${campaignId}/screen`);
+      await phone.goto(castUrl);
+      const showing = (display: typeof phone, scene: string) =>
+        expect(display.getByTestId('cf-stage')).toHaveAttribute('data-scene', scene, { timeout: 12_000 });
+      for (const display of [dmPage, phone]) await showing(display, 'party');
+
+      const blocked = '**/cast-sessions/scene';
+      await dmPage.route(blocked, (route) => route.abort());
+      await dmPage.mouse.move(24, 24); // The buttons hide after a while.
+      await dmPage.getByTestId('cf-scene-btn-blackout').click();
+      const notice = dmPage.getByRole('alert').filter({ hasText: 'Blackout did not reach the other screens.' });
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await expect(dmPage.getByTestId('cf-scene-btn-party')).toHaveAttribute('aria-pressed', 'true');
+      for (const display of [dmPage, phone]) await showing(display, 'party');
+
+      await dmPage.unroute(blocked);
+      await notice.getByRole('button', { name: 'Retry' }).click();
+      for (const display of [dmPage, phone]) await showing(display, 'blackout');
+      await expect(notice).toHaveCount(0);
+    } finally {
+      await dmBrowser.close();
+    }
+  });
 });

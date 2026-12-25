@@ -18,21 +18,18 @@
  * Extracted so the e2e unit suite can drive every reorder / End-during-load /
  * campaign-change scenario without mounting React.
  */
-import type { CampaignSummary, CastSafetyState, CastSummary, Encounter, EncounterWithCombatants } from '@campfire/schema';
+import type { CastSafetyState, CastSummary, Encounter, EncounterWithCombatants } from '@campfire/schema';
 import { ApiError, isTransientError } from '../../lib/api';
-
-/** Only a cast link's summary carries the scene; a signed-in display hears about it by event. */
-type DisplaySummary = CampaignSummary & Partial<Pick<CastSummary, 'displayScene'>>;
 
 /** One consistent Player Display paint — summary and encounter from the same load. */
 export type PlayerDisplayProjection = {
   campaignId: number;
-  summary: DisplaySummary;
+  summary: CastSummary;
   encounter: EncounterWithCombatants | null;
 };
 
 export type PlayerDisplayFetchers = {
-  getSummary: (campaignId: number, signal: AbortSignal) => Promise<DisplaySummary>;
+  getSummary: (campaignId: number, signal: AbortSignal) => Promise<CastSummary>;
   getRunningEncounters: (campaignId: number, signal: AbortSignal) => Promise<Encounter[]>;
   getEncounter: (encounterId: number, signal: AbortSignal) => Promise<EncounterWithCombatants>;
 };
@@ -60,7 +57,7 @@ export type PlayerDisplayLoadFailed = {
    * Summary fetched before a later step failed. When present, the caller should
    * keep the cast summary and drop only the initiative rail (not full-screen wipe).
    */
-  summary: DisplaySummary | null;
+  summary: CastSummary | null;
 };
 
 export type PlayerDisplayLoadResult =
@@ -823,7 +820,7 @@ function failureMessage(error: unknown): string {
 export function projectionAfterLoadFailure(
   current: PlayerDisplayProjection | null,
   campaignId: number,
-  options: { keepLastKnown: boolean; summary?: DisplaySummary | null },
+  options: { keepLastKnown: boolean; summary?: CastSummary | null },
 ): PlayerDisplayProjection | null {
   if (options.keepLastKnown) return current;
   if (options.summary) {
@@ -854,7 +851,7 @@ export async function runPlayerDisplayLoad(
   const { generation, signal } = sequencer.begin(campaignId);
   // Capture summary as soon as it resolves so a later rail failure can still
   // keep the cast painted (drop encounter only) instead of wiping the page.
-  let fetchedSummary: DisplaySummary | null = null;
+  let fetchedSummary: CastSummary | null = null;
   const capturingFetchers: PlayerDisplayFetchers = {
     getSummary: async (id, sig) => {
       const summary = await fetchers.getSummary(id, sig);

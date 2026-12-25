@@ -7,7 +7,6 @@ import type {
   CastSessionCreated,
   CastSessionMutationResult,
   CastSummary,
-  CampaignSummary,
   Encounter,
   EncounterWithCombatants,
   PlayerDisplayScene,
@@ -80,7 +79,7 @@ function normalizeFutureExpiry(expiresAt: string): string {
 export class CastService {
   /**
    * The scene the DM picked last, per campaign (issue #2315). Only in memory: after a restart a
-   * cast link gets null and keeps the scene it shows, until the DM picks one again.
+   * display gets null and keeps the scene it shows, until the DM picks one again.
    */
   private readonly displayScenes = new Map<number, PlayerDisplayScene>();
 
@@ -243,8 +242,7 @@ export class CastService {
 
   async summary(token: string): Promise<CastSummary> {
     const cast = this.resolveActive(token);
-    const summary = await this.campaignsService.summary(cast.campaignId, CAST_VIEWER_USER, CAST_VIEWER_ROLE);
-    return { ...summary, displayScene: this.displayScenes.get(cast.campaignId) ?? null };
+    return this.playerDisplaySummary(cast.campaignId);
   }
 
   async runningEncounters(token: string): Promise<Encounter[]> {
@@ -259,8 +257,9 @@ export class CastService {
    * surface. Its payload must therefore have the same viewer authority as an
    * anonymous cast capability before it crosses the API boundary.
    */
-  async playerDisplaySummary(campaignId: number): Promise<CampaignSummary> {
-    return this.campaignsService.summary(campaignId, CAST_VIEWER_USER, CAST_VIEWER_ROLE);
+  async playerDisplaySummary(campaignId: number): Promise<CastSummary> {
+    const summary = await this.campaignsService.summary(campaignId, CAST_VIEWER_USER, CAST_VIEWER_ROLE);
+    return { ...summary, displayScene: this.displayScenes.get(campaignId) ?? null };
   }
 
   async playerDisplayRunningEncounters(campaignId: number): Promise<Encounter[]> {
