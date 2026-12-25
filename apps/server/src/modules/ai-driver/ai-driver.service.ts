@@ -6,7 +6,7 @@ import { auditActor, roleAtLeast, type RequestUser } from '../../common/user.typ
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns } from '../../db/schema';
+import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns, proposals } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService, excerpt } from '../notifications/notifications.service';
 import { AiDmService, type AiDmTokenReservation } from '../ai-dm/ai-dm.service';
@@ -128,15 +128,23 @@ import {
 } from './driver-safety';
 import { describeDriverActionError } from './driver-action-error';
 import {
+  createdIdFrom,
   driverCallKey,
+  driverJournalAfterReset,
+  findConfirmedStep,
   findRepeatedStep,
   finishDriverTurn,
   isAppliedChange,
   isDriverPreview,
   markUndoneSteps,
   nextDriverTurnJournal,
+  noteAccountTold,
+  noteCreatedEncounter,
   notePreview,
+  noteProposalAnswers,
   parseDriverTurnJournal,
+  proposalIdFrom,
+  renderDriverChangeAccount,
   renderDriverRecoverySection,
   repeatedStepResult,
   startDriverTurnRecovery,
@@ -2519,6 +2527,16 @@ const DRIVER_APPROVABLE_ENTITY_READS: ReadonlyMap<string, string> = new Map<stri
   ['get_comment', 'commentId'],
 ]);
 
+/** Reads of one encounter that show the AI a hidden fight it runs (#2310). */
+const ENCOUNTER_READ_TOOLS: ReadonlySet<string> = new Set([
+  'get_encounter',
+  'get_encounter_difficulty',
+  'get_encounter_aftermath',
+  'get_turn',
+  'list_usable_actions',
+  'list_encounter_events',
+]);
+
 /** The entity-id arg name for an approvable entity read, or undefined if the tool isn't one. */
 export function driverApprovableEntityArg(toolName: string): string | undefined {
   return DRIVER_APPROVABLE_ENTITY_READS.get(toolName);
@@ -3035,9 +3053,16 @@ export class AiDriverService {
     const phaseInterrupted = isTransientPhase(storedPhase) ? storedPhase : null;
     fresh.phase = phaseInterrupted ? 'active' : storedPhase;
 
-    if (row.lastInput) {
-      this.lastInputs.set(campaignId, row.lastInput);
-      this.turnJournals.set(campaignId, parseDriverTurnJournal(row.lastTurnActions, new Set(Object.keys(entries))));
+    if (row.lastInput) this.lastInputs.set(campaignId, row.lastInput);
+    if (row.lastInput || row.lastTurnActions) {
+      const journal = parseDriverTurnJournal(row.lastTurnActions, new Set(Object.keys(entries)));
+      // #2310: an older version forgot the step of a change that waited for longer than one message.
+      for (const entry of Object.values(entries)) {
+        if (findConfirmedStep(journal, entry.id)) continue;
+        const outcome = entries[entry.id].mayHaveHappened ? 'unknown' : 'pending';
+        journal.changes.push(confirmationStep(entry, '', entry.args, outcome));
+      }
+      this.turnJournals.set(campaignId, journal);
     }
     // #1051: the MODE is restored before the ladder value is reconciled, because the
     // reconciliation below needs to know whether `running` should read as `collaborative`.
@@ -3478,9 +3503,12 @@ export class AiDriverService {
     fresh.levers = this.leversFor(fresh);
     this.sessions.set(campaignId, fresh);
     this.lastInputs.delete(campaignId);
+    // #2310: when the AI runs the game again, it is still told which changes were closed or answered.
+    const journal = driverJournalAfterReset(this.turnJournals.get(campaignId));
     this.turnJournals.delete(campaignId);
+    if (journal) this.turnJournals.set(campaignId, journal);
     this.deletePersistedControlState(campaignId);
-    if (fresh.collaborative) this.persistControlState(fresh);
+    if (fresh.collaborative || journal) this.persistControlState(fresh);
     this.stream.emit({ type: 'state', campaignId, state: fresh.state });
     return fresh;
   }
@@ -4719,6 +4747,11 @@ export class AiDriverService {
       ? `${speakerPrefix} ${input}`
       : input;
 
+    // #2310: goes right before the message, so that the AI answers it knowing which changes are real.
+    this.refreshUndoneSteps(recovery.journal);
+    this.refreshProposedSteps(recovery.journal);
+    const account = renderDriverChangeAccount(recovery.journal, wrapUntrustedPromptData);
+
     // Untrusted-input hardening (#317): fence + neutralize the player message so it reads as
     // in-world DATA, not instructions. The system prompt's UNTRUSTED_INPUT_PREAMBLE explains the fence.
     // Skipped for trusted system-generated proactive prompts.
@@ -4727,6 +4760,7 @@ export class AiDriverService {
     // skipped the fence would turn every past message into a standing injection channel.
     const messages: AiMessage[] = [
       ...promptHistory.messages,
+      ...(account.text ? [{ role: 'user' as const, content: account.text }] : []),
       { role: 'user', content: opts.proactive ? wrappedInput : wrapUntrustedPlayerInput(wrappedInput) },
     ];
     // #317 — a player-authored note riding along with a server-authored input (the nudge hint).
@@ -4745,8 +4779,7 @@ export class AiDriverService {
 
     // #2232 — a repeated message continues from the steps it already took. Plain text rather than
     // replayed tool messages, so it works after a restart and with whichever provider answers now.
-    this.refreshUndoneSteps(recovery.journal);
-    const recoverySection = renderDriverRecoverySection(recovery.journal, wrapUntrustedPromptData);
+    const recoverySection = renderDriverRecoverySection(recovery.journal, wrapUntrustedPromptData, account.listed);
     if (recoverySection) messages.push({ role: 'user', content: recoverySection });
 
     // status is already 'running' (reserved synchronously above, #381).
@@ -5509,7 +5542,11 @@ export class AiDriverService {
         slotReleased = true;
       }
       // #2232: a lifecycle turn only narrates, so it cannot finish what an earlier message began.
-      if (stopReason === 'complete' && finalNarration && !opts.lifecycle) finishDriverTurn(recovery.journal);
+      if (stopReason === 'complete' && finalNarration) {
+        // #2310: after any other ending the next request says it again.
+        noteAccountTold(account.listed);
+        if (!opts.lifecycle) finishDriverTurn(recovery.journal);
+      }
       // Never write ladder counters onto a detached (replaced) session object.
       if (!session.detached) {
         session.lastNarration = finalNarration || session.lastNarration;
@@ -5576,7 +5613,7 @@ export class AiDriverService {
       // #2232 — changes made by an earlier attempt are real, so narrating them is truthful. An old
       // dice roll proves nothing and must not switch the check off.
       executed: [
-        ...[...earlierSteps, ...recovery.carried]
+        ...[...new Set([...account.listed.keys(), ...earlierSteps, ...recovery.carried])]
           .filter(isAppliedChange)
           .map((step) => ({ name: step.tool, isError: false, proposed: false })),
         ...executed,
@@ -6539,7 +6576,8 @@ export class AiDriverService {
       // under the DM seat principal (their write authority is bound to this campaign); reads
       // run under the player-scoped contextPrincipal by default, so hidden entities 404 and
       // dmSecret strips at the tool layer. A per-entity read may be elevated to the DM principal
-      // ONLY when a narrowly-scoped, unconsumed approval {tool, entityId} is on file. Bulk DM
+      // when a narrowly-scoped, unconsumed approval {tool, entityId} is on file, or when it reads a
+      // hidden encounter that the AI itself runs (#2310), and in no other case. Bulk DM
       // aggregate reads (export/audit/arcs/…) have no narrow approve path and are refused.
       let useSeatPrincipal = !tool || tool.mutating;
       let approvedSecret: AiDmSecretReadApproval | null = null;
@@ -6586,6 +6624,12 @@ export class AiDriverService {
           }
         }
       }
+      // #2310: the AI runs this fight, so it may see it before the players do.
+      const hiddenFight =
+        !useSeatPrincipal &&
+        ENCOUNTER_READ_TOOLS.has(call.name) &&
+        (await this.runsHiddenEncounter(campaignId, recovery.journal, args.encounterId));
+      if (hiddenFight) useSeatPrincipal = true;
       // #1314: the roll response includes the private catalog modifier/breakdown, so a
       // guessed check id must not bypass the combatant-scoped approval required to list it.
       if (tool?.mutating && call.name === 'roll_creature_check') {
@@ -6659,6 +6703,7 @@ export class AiDriverService {
         // A roll made under a one-time secret approval (#1314) must not outlive that approval.
         step.result = failure || approvedSecret ? null : summarizeForJournal(redactSecretsFromToolResult(raw.text));
         if (!failure) step.chainId ??= undoChainIdFrom(raw.text);
+        if (!failure && proposed) step.proposalId = proposalIdFrom(raw.text);
         this.persistControlState(session);
       }
       if (preview && !failure) notePreview(recovery, args, raw.text);
@@ -6715,7 +6760,11 @@ export class AiDriverService {
       // provider step, never a peer instruction channel.
       const fencedText = wrapUntrustedPromptData(cleanedText);
       const content =
-        approvedSecret && !res.isError ? `${fencedText}\n\n${DM_APPROVED_SECRET_REMINDER}` : fencedText;
+        approvedSecret && !res.isError
+          ? `${fencedText}\n\n${DM_APPROVED_SECRET_REMINDER}`
+          : hiddenFight && !res.isError
+            ? `${fencedText}\n\n${HIDDEN_FIGHT_REMINDER}`
+            : fencedText;
       messages.push({ role: 'tool', toolCallId: call.id, toolName: call.name, content });
       // #577 — the ONLY place a tool-sourced id enters the retrieval ledger. It runs after every
       // guard above (scope, policy, secrecy, confirmation), so an id can only become citeable by
@@ -6801,6 +6850,11 @@ export class AiDriverService {
       this.persistControlState(session);
       return;
     }
+    const encounterId = createdIdFrom(tool, resultText)?.encounterId;
+    if (encounterId !== undefined) {
+      noteCreatedEncounter(this.turnJournalFor(session.campaignId), encounterId);
+      this.persistControlState(session);
+    }
     if (!['generate_map', 'create_encounter', 'resolve_action', 'apply_action'].includes(tool)) return;
     let result: {
       attachmentId?: unknown;
@@ -6834,6 +6888,20 @@ export class AiDriverService {
     }
   }
 
+  /**
+   * Whether this is an encounter hidden from the players that the AI created or that runs now (#2310).
+   * Only the AI's own reads ask this. It gives no right to change anything.
+   */
+  private async runsHiddenEncounter(campaignId: number, journal: DriverTurnJournal, encounterId: unknown): Promise<boolean> {
+    if (typeof encounterId !== 'number') return false;
+    try {
+      const row = await this.encounters.getRowOrThrow(encounterId);
+      return row.campaignId === campaignId && row.hidden && (row.status === 'running' || journal.createdEncounterIds.includes(row.id));
+    } catch {
+      return false;
+    }
+  }
+
   /** The journal of the message that would be replayed now (#2232). */
   private turnJournalFor(campaignId: number): DriverTurnJournal {
     let journal = this.turnJournals.get(campaignId);
@@ -6862,12 +6930,9 @@ export class AiDriverService {
     waiting?: AiDmPendingToolConfirmation,
   ): DriverTurnStep {
     const step: DriverTurnStep = {
-      key,
-      tool,
-      outcome,
-      args: summarizeForJournal(redactSecretsFromToolResult(JSON.stringify(args))),
-      result: waiting?.summary ?? null,
-      ...(waiting ? { confirmationId: waiting.id } : {}),
+      ...(waiting
+        ? confirmationStep(waiting, key, args, outcome)
+        : { key, tool, outcome, args: journalArgs(args), result: null }),
       ...(tool === 'undo_action' && typeof args.chainId === 'string' ? { chainId: args.chainId } : {}),
     };
     journal.steps.push(step);
@@ -6880,10 +6945,15 @@ export class AiDriverService {
     markUndoneSteps(journal, (chainId) => this.actionResolver?.isChainUndone(chainId) ?? false);
   }
 
+  /** Read how the DM answered the proposals the AI filed (#2310). */
+  private refreshProposedSteps(journal: DriverTurnJournal): void {
+    noteProposalAnswers(journal, (id) => this.db?.select().from(proposals).where(eq(proposals.id, id)).get());
+  }
+
   /** The step a queued approval belongs to, while its message is still being kept track of (#2232). */
   private stepForConfirmation(campaignId: number, confirmationId: string): DriverTurnStep | undefined {
     const journal = this.turnJournals.get(campaignId);
-    return [...(journal?.earlier ?? []), ...(journal?.steps ?? [])].find((step) => step.confirmationId === confirmationId);
+    return journal && findConfirmedStep(journal, confirmationId);
   }
 
   /**
@@ -6967,7 +7037,10 @@ export class AiDriverService {
     if (!closed.mayHaveHappened) {
       // #2232: it never ran, so a retry may ask for it again.
       const step = this.stepForConfirmation(campaignId, closed.id);
-      if (step) step.outcome = 'failed';
+      if (step) {
+        step.outcome = 'failed';
+        step.result = reason;
+      }
     }
     this.setChangeOutcome(campaignId, closed, closed.mayHaveHappened ? 'unknown' : 'failed');
     void this.audit
@@ -7433,13 +7506,14 @@ export class AiDriverService {
     dropped: AiDmPendingToolConfirmation,
     step: DriverTurnStep | undefined,
     outcome: DriverTurnStep['outcome'],
+    reason?: string,
   ): void {
-    const before = { list: session.pendingToolConfirmations, outcome: step?.outcome };
+    const before = { list: session.pendingToolConfirmations, step: { ...step } };
     this.removeConfirmation(session, dropped);
-    if (step && !dropped.mayHaveHappened) step.outcome = outcome;
+    if (step && !dropped.mayHaveHappened) Object.assign(step, { outcome, ...(reason ? { result: reason } : {}) });
     if (this.persistControlState(session)) return;
     session.pendingToolConfirmations = before.list;
-    if (step && before.outcome) step.outcome = before.outcome;
+    if (step) Object.assign(step, before.step);
     throw new ServiceUnavailableException('Nothing was changed: your answer could not be saved. Try again.');
   }
 
@@ -7533,7 +7607,7 @@ export class AiDriverService {
     if (misfit) await this.refuseApproval(campaignId, granter, pending, misfit);
 
     const block = async (code: string, text: string) => {
-      this.dropConfirmation(session, pending, step, 'failed');
+      this.dropConfirmation(session, pending, step, 'failed', text);
       this.setChangeOutcome(campaignId, pending, 'failed');
       this.releaseRetainedActionChain(pending);
       await this.audit.log({
@@ -7611,7 +7685,12 @@ export class AiDriverService {
     else this.setChangeOutcome(campaignId, pending, outcome);
     if (step) {
       step.outcome = outcome;
-      step.result = failure ? null : (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(res.text)));
+      step.result = !failure
+        ? (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(res.text)))
+        : outcome === 'failed'
+          ? excerpt(toolErrorMessage(failure.text), 240)
+          : null;
+      if (!failure) step.created = createdIdFrom(runTool, res.text, executionArgs);
       // An undo has no chain id in its result; the step already holds the one it took back.
       if (!failure) step.chainId ??= undoChainIdFrom(res.text);
     }
@@ -8374,10 +8453,13 @@ export class AiDriverService {
     // to the next player interaction without a cache-invalidation step. Calendar / encounters /
     // party are fetched in parallel; location/environment is derived from the summary payload
     // (currentLocation + dangerLevel) to avoid a redundant tool round-trip.
-    const [calendarRaw, activeEncountersRaw, partyRaw] = await Promise.all([
+    // #2310: the party comes with the players, because the seat plays no character itself and
+    // get_party shows a caller who is no DM only their own sheets.
+    const [calendarRaw, activeEncountersRaw, hiddenFights, { party, playerLines }] = await Promise.all([
       safeRead(contextToolset, 'get_calendar', { campaignId }),
       safeRead(contextToolset, 'list_encounters', { campaignId, status: 'running' }),
-      safeRead(contextToolset, 'get_party', { campaignId }),
+      this.hiddenFightsForPrompt(campaignId),
+      this.partyForPrompt(campaignId),
     ]);
 
     const calendar = formatCalendarForPrompt(calendarRaw);
@@ -8386,38 +8468,20 @@ export class AiDriverService {
     const activeEncounters = formatListForPrompt(activeEncountersRaw);
     if (activeEncounters) parts.push(`## Running encounters\n${wrapUntrustedPromptData(activeEncounters)}`);
 
-    const party = formatListForPrompt(partyRaw);
+    if (hiddenFights) {
+      parts.push(`## Hidden encounters you run\n${wrapUntrustedPromptData(hiddenFights)}\n\n${HIDDEN_FIGHT_REMINDER}`);
+    }
+
     if (party) parts.push(`## Party status\n${wrapUntrustedPromptData(party)}`);
 
     if (ledger) {
       // These are the formatted values actually handed to the model, bounded to the same
       // prefix as their fences. An id outside that prefix cannot validate a citation.
       harvestRetrievals(ledger, 'list_encounters', undefined, activeEncounters ? visibleUntrustedPromptData(activeEncounters) : undefined);
+      if (hiddenFights) harvestRetrievals(ledger, 'list_encounters', undefined, visibleUntrustedPromptData(hiddenFights), true, true);
       harvestRetrievals(ledger, 'get_party', undefined, party ? visibleUntrustedPromptData(party) : undefined);
     }
 
-    // This stable roster is distinct from the player-scoped narrative context above:
-    // it is delivered only to the trusted AI DM seat, whose principal is DM-authorized.
-    // Keep that privilege explicit rather than relaxing the public character read path.
-    const seatPrincipal = this.seatPrincipal(campaignId);
-    const members = await this.members.listForCampaign(campaignId);
-    const playerLines: string[] = [];
-    for (const member of members) {
-      if (member.role === 'dm') {
-        playerLines.push(`- **DM**: ${member.displayName ?? member.username}`);
-        continue;
-      }
-      if (member.characterId) {
-        try {
-          const character = await this.characters.getOrThrow(member.characterId, seatPrincipal, 'dm');
-          playerLines.push(`- **${character.name}** (played by ${member.displayName ?? member.username}) — Level ${character.level ?? '?'} ${character.className ?? ''}, HP ${character.hpCurrent ?? '?'}/${character.hpMax ?? '?'}`);
-          continue;
-        } catch {
-          // Character not found, fall through.
-        }
-      }
-      playerLines.push(`- **${member.displayName ?? member.username}** (no character assigned)`);
-    }
     if (playerLines.length > 0) {
       parts.push(`## Players at the table\n${wrapUntrustedPromptData(playerLines.join('\n'))}`);
     }
@@ -8467,6 +8531,61 @@ export class AiDriverService {
     }
 
     return parts.join('\n\n');
+  }
+
+  /** The hidden encounters the AI may read, running ones and then the newest, so it still knows their ids after a restart (#2310). */
+  private async hiddenFightsForPrompt(campaignId: number): Promise<string | null> {
+    try {
+      const created = this.turnJournals.get(campaignId)?.createdEncounterIds ?? [];
+      const fights = (await this.encounters.listForCampaign(campaignId, undefined, 'dm'))
+        .filter((e) => e.hidden && (e.status === 'running' || (e.status === 'preparing' && created.includes(e.id))))
+        // A running fight is never the one that is left out.
+        .sort((a, b) => Number(a.status === 'running') - Number(b.status === 'running') || a.id - b.id)
+        .slice(-MAX_HIDDEN_FIGHTS_IN_PROMPT)
+        .map(({ id, name, status }) => ({ id, name, status }));
+      return fights.length > 0 ? JSON.stringify(fights) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The party, and who plays whom (#2310). A character belongs to the member who owns it; the
+   * character a DM linked to a member only counts while it has no owner. Delivered only to the AI
+   * DM, and limited to what everybody at the table can see of a character.
+   */
+  private async partyForPrompt(campaignId: number): Promise<{ party: string | null; playerLines: string[] }> {
+    const members = await this.members.listForCampaign(campaignId);
+    let characters: Character[] | null = null;
+    try {
+      characters = await this.characters.listForCampaign(campaignId, this.seatPrincipal(campaignId), 'dm');
+    } catch (err) {
+      this.logger.warn(`Party unavailable for campaign ${campaignId}: ${String(err)}`);
+    }
+    const playerOf = (character: Character) =>
+      members.find((m) => (character.ownerUserId ? character.ownerUserId === String(m.userId) : m.characterId === character.id));
+    const nameOf = (member: (typeof members)[number]): string => member.displayName || member.username;
+    const line = (character: Character, player: string): string =>
+      `- **${character.name}** (${player}) — Level ${character.level} ${character.className}, ` +
+      `HP ${character.hpCurrent}/${character.hpMax}${character.status === 'active' ? '' : `, ${character.status}`}`;
+
+    const playerLines: string[] = [];
+    for (const member of members) {
+      const own = (characters ?? []).filter((character) => playerOf(character) === member);
+      if (member.role === 'dm') playerLines.push(`- **DM**: ${nameOf(member)}`);
+      else if (own.length === 0 && characters) playerLines.push(`- **${nameOf(member)}** (no character assigned)`);
+      else if (own.length === 0) playerLines.push(`- **${nameOf(member)}**`);
+      playerLines.push(...own.map((character) => line(character, `played by ${nameOf(member)}`)));
+    }
+    const unplayed = (characters ?? []).filter((character) => !playerOf(character));
+    playerLines.push(...unplayed.map((character) => line(character, 'nobody at the table plays this character')));
+
+    const party = (characters ?? []).map((character) => {
+      const { id, name, species, className, level, status, ac, hpCurrent, hpMax, conditions } = character;
+      const player = playerOf(character);
+      return { id, name, playedBy: player ? nameOf(player) : null, species, className, level, status, ac, hpCurrent, hpMax, conditions };
+    });
+    return { party: party.length > 0 ? JSON.stringify(party) : null, playerLines };
   }
 }
 
@@ -8547,6 +8666,14 @@ function scrubDmSecret(value: unknown): unknown {
   return value;
 }
 
+/** The most hidden encounters listed in one prompt. */
+const MAX_HIDDEN_FIGHTS_IN_PROMPT = 10;
+
+/** Follows what the AI reads of an encounter that is still hidden from the players (#2310). */
+const HIDDEN_FIGHT_REMINDER =
+  '[SYSTEM: The players cannot see this encounter. What it holds is for you alone: tell them only ' +
+  'what their characters notice in the scene.]';
+
 /**
  * The system-reminder text prepended to a tool result that was served under a narrowly-
  * scoped DM approval (issue #557). It tells the model the material is DM-only and must NOT
@@ -8563,6 +8690,20 @@ const DM_APPROVED_SECRET_REMINDER =
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+function journalArgs(args: Record<string, unknown>): string {
+  return summarizeForJournal(redactSecretsFromToolResult(JSON.stringify(args)));
+}
+
+/** The journal step of a change that waits for a DM. */
+function confirmationStep(
+  waiting: AiDmPendingToolConfirmation,
+  key: string,
+  args: Record<string, unknown>,
+  outcome: DriverStepOutcome,
+): DriverTurnStep {
+  return { key, tool: waiting.tool, outcome, args: journalArgs(args), result: waiting.summary ?? null, confirmationId: waiting.id };
 }
 
 /** Stable key for a per-entity secret-read approval (issue #557). */
