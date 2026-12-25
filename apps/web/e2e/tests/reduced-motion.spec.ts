@@ -18,11 +18,9 @@
  * behind an `if (...)`, the same defect class as #1484.
  *
  * This file now asserts only on elements the real component tree produced.
- * The AI-DM presence pulse and the map-ping marker are inline-styled (not
- * class-based) and are pinned at the source level instead, in
- * reduced-motion.unit.spec.ts — a live DOM trigger for either needs an active
- * AI-DM turn or a revealed map ping, disproportionate setup for what the
- * universal override already covers structurally (also pinned there).
+ * The AI-DM presence pulse is inline-styled (not class-based); it is in
+ * test/component/ReducedMotionStatus.spec.tsx, because a live one needs an
+ * active AI-DM turn.
  */
 import { expect, test } from '@playwright/test';
 import { hpDeltaLabel } from '../../src/features/characters/characterSheetA11y';
@@ -178,7 +176,10 @@ test.describe('reduced-motion global policy (issue #594)', () => {
       // party roster HP fill (`.cf-screen-hp > div`, NOT `.cf-hp > div` — that
       // selector never matched here) both stay motion-free. Both are rendered
       // unconditionally once the screen loads, so these are required, not
-      // conditionally skipped.
+      // conditionally skipped. The turn order has HP bars; another test may have
+      // picked a different scene for this campaign.
+      const scene = await page.request.post(`/api/v1/campaigns/${campaignId}/cast-sessions/scene`, { data: { scene: 'initiative' } });
+      expect(scene.ok()).toBe(true);
       await page.goto(`/c/${campaignId}/screen`);
       await expect(page.getByText(/Loading display|Initiative|Round|Cinderhaven/i).first()).toBeVisible({
         timeout: 15_000,

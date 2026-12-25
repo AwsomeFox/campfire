@@ -19,7 +19,7 @@ import { isTranscriptRememberEnabled, setTranscriptRemember } from './transcript
 import { usePendingHydrate } from './usePendingHydrate';
 import { StuckLadder } from './StuckLadder';
 import { AiPathGuide } from './AiSetupChecklist';
-import { ToolConfirmationsPanel } from './ToolConfirmationsPanel';
+import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import { GroundingPanel } from './GroundingPanel';
 import { systemText, TranscriptRow } from './AiDmTranscriptUi';
 import { useAiDmLiveActivity } from './useAiDmLiveActivity';
@@ -102,6 +102,7 @@ export function EncounterAiDriverPanel({
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoError, setUndoError] = useState<string | null>(null);
+  const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // #1501 — the transient commit-undo lever. `undoSnackbar` holds the commit a fresh
   // snackbar is offering; `seenUndoChainRef` stops a reload that rehydrates a commit from
   // re-popping it. Mirrors AiTablePage so a DM supervising from the cockpit tab has the same
@@ -112,6 +113,11 @@ export function EncounterAiDriverPanel({
   // that pre-existed when the DM opened the dock doesn't pop a stale undo; only actions armed
   // after mount pop. Sticky once set.
   const undoLeverSeededRef = useRef(false);
+  // The campaign on screen, so that an undo that answers after a switch changes and says nothing.
+  const undoCampaignRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    undoCampaignRef.current = campaignId;
+  }, [campaignId]);
   // #573 — the explicit device grant for this viewer. Default false (the server is
   // authoritative and refetched on every load), re-read when identity settles or changes.
   const [rememberTranscript, setRememberTranscript] = useState(false);
@@ -193,6 +199,7 @@ export function EncounterAiDriverPanel({
     setLifecycleError(null);
     setUndoBusy(false);
     setUndoError(null);
+    setApprovalFailures([]);
     return () => { composerOwnerRef.current = ''; };
   }, [campaignId, isDm, liveActivity.mode, me?.user.id, myMembership?.role]);
 
@@ -389,18 +396,22 @@ export function EncounterAiDriverPanel({
     }
   }
 
+  /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function onUndoAiAction() {
+    if (undoBusy) throw new Error('Another undo is still running.');
+    // A newer action's message can appear while this runs; only the one shown now may close.
+    const closing = undoSnackbar?.chainId;
+    const closeMessage = () => setUndoSnackbar((shown) => (shown?.chainId === closing ? null : shown));
     setUndoBusy(true);
     setUndoError(null);
     const owner = composerOwnerRef.current;
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
-      if (composerOwnerRef.current === owner) {
-        // Dismiss the transient snackbar on success; the server cleared the lever, and the
-        // session refetch drops `lastUndoableCommit` so the persistent header button follows.
-        setUndoSnackbar(null);
-        invalidateAiDm(queryClient, campaignId);
-      }
+      // Dismiss the transient snackbar on success; the server cleared the lever, and the
+      // session refetch drops `lastUndoableCommit` so the persistent header button follows.
+      invalidateAiDm(queryClient, campaignId);
+      if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
+      closeMessage();
     } catch (err) {
       const outcome = resolveUndoPostError(
         err instanceof ApiError ? err.status : undefined,
@@ -408,9 +419,10 @@ export function EncounterAiDriverPanel({
       );
       // A 404 (already reversed / superseded) dismisses the snackbar — the server is the
       // authority, so the session is refetched too. Any other failure leaves it up.
-      if (composerOwnerRef.current === owner && outcome.dismissSnackbar) setUndoSnackbar(null);
-      if (composerOwnerRef.current === owner && outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
+      if (undoCampaignRef.current === campaignId && outcome.dismissSnackbar) closeMessage();
+      if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
       if (composerOwnerRef.current === owner && outcome.errorMessage) setUndoError(outcome.errorMessage);
+      throw err;
     } finally {
       if (composerOwnerRef.current === owner) setUndoBusy(false);
     }
@@ -599,7 +611,7 @@ export function EncounterAiDriverPanel({
               <Btn
                 density="xs"
                 ghost
-                onClick={() => void onUndoAiAction()}
+                onClick={() => void onUndoAiAction().catch(() => { /* shown as undoError */ })}
                 disabled={undoBusy}
                 title={t('table.undoAiAction')}
               >
@@ -628,7 +640,13 @@ export function EncounterAiDriverPanel({
             appearance is itself the signal; mounted first so a waiting decision is seen before
             the transcript scrolls it out of view.
           */}
-          <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} />
+          <ToolConfirmationsPanel
+            campaignId={campaignId}
+            isDm={isDm}
+            knownEntities={confirmationEntities}
+            failures={approvalFailures}
+            onFailures={setApprovalFailures}
+          />
           <GroundingPanel campaignId={campaignId} isDm={isDm} />
 
           <AiPathGuide compact />
@@ -806,6 +824,7 @@ export function EncounterAiDriverPanel({
           gate so a DM can undo immediately even with the dock collapsed. */}
       {isDm && undoSnackbar && (
         <UndoSnackbar
+          key={undoSnackbar.chainId}
           message={t('table.undoAiSnackbar', { action: undoSnackbar.actionName || t('table.undoAiAction') })}
           onUndo={onUndoAiAction}
           onExpire={() => setUndoSnackbar(null)}

@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { api, API, ApiError } from '../../lib/api';
@@ -10,6 +10,17 @@ import {
 import { Btn, ErrorNote } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
 import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirmationSummary';
+
+/** An answer that did not work, and the change it was for. It can come after the DM went to another campaign. */
+export type ConfirmationFailure = {
+  campaignId: number;
+  confirmation: AiDmToolConfirmation;
+  action: 'approve' | 'reject';
+  message: string;
+  change: string;
+  /** The server said that nothing was changed and the change still waits. Out of date once it does not. */
+  refused: boolean;
+};
 
 /**
  * Pending AI tool confirmations, on the AI Table (issue #1558).
@@ -39,82 +50,114 @@ import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirm
 export function ToolConfirmationsPanel({
   campaignId,
   isDm,
+  failures,
+  onFailures,
   /** Character/combatant rows the page already loaded, for name resolution. */
   knownEntities,
-  onNotDone,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
+  /**
+   * Answers that did not work. Each stays until the DM closes it or answers that change again. They
+   * belong to the page: this panel can be gone while the list is empty or folded away, and the DM
+   * must still learn of them (#2292).
+   */
+  failures: readonly ConfirmationFailure[];
+  onFailures: Dispatch<SetStateAction<ConfirmationFailure[]>>;
   knownEntities?: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined>;
-  /** For a page that removes this panel once nothing waits: it then says itself that a change failed. */
-  onNotDone?: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const announce = useAnnounce();
   const { data: pending } = useAiDmToolConfirmations(campaignId, isDm);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const headingId = useId();
 
   const lookup = useMemo(() => buildToolArgNameLookup(knownEntities), [knownEntities]);
 
+  const forget = useCallback(
+    (id: string) => onFailures((all) => all.filter((failure) => failure.confirmation.id !== id)),
+    [onFailures],
+  );
+
   const resolve = useCallback(
-    async (confirmationId: string, action: 'approve' | 'reject') => {
+    async (confirmation: AiDmToolConfirmation, action: 'approve' | 'reject', change: string) => {
       if (campaignId === undefined) return;
-      setBusyId(confirmationId);
-      setError(null);
-      onNotDone?.(null);
+      const fail = (message: string, refused = false) => (
+        onFailures((all) => [...all, { campaignId, confirmation, action, message, change, refused }])
+      );
+      setBusyId(confirmation.id);
+      forget(confirmation.id);
       try {
         const { result } = await api.post<{ result?: { isError: boolean } }>(
           `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
-          { action, confirmationId },
+          { action, confirmationId: confirmation.id },
         );
-        if (result?.isError) (onNotDone ?? setError)(t('table.confirmations.notDone'));
+        if (result?.isError) fail(t('table.confirmations.notDone'));
         else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
-        setError(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
+        // A code means that Campfire itself answered, not a proxy in front of it. After any other
+        // answer, and after a crash (500), the change may have been made all the same.
+        if (err instanceof ApiError && err.code && (err.status < 500 || err.status === 503)) {
+          // 400: it does not wait any more, for example because another DM answered it.
+          fail(err.message, err.status !== 400);
+        } else {
+          fail(t('table.confirmations.failed'));
+        }
       } finally {
         setBusyId(null);
         invalidateAiDmToolConfirmations(queryClient, campaignId);
       }
     },
-    [announce, campaignId, onNotDone, queryClient, t],
+    [announce, campaignId, forget, onFailures, queryClient, t],
   );
 
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
-  if (!isDm || !pending) return null;
-  // The last change left the list because it failed: that still has to be said.
-  if (pending.length === 0) return error ? <ErrorNote message={error} /> : null;
+  const waiting = pending ?? [];
+  const failed = failures.filter((failure) => (
+    failure.campaignId === campaignId && (!failure.refused || waiting.some((c) => c.id === failure.confirmation.id))
+  ));
+  if (!isDm || (waiting.length === 0 && failed.length === 0)) return null;
+
+  // A change that has left the list keeps its place while its failure is there to read.
+  const gone = failed.map((failure) => failure.confirmation).filter((c) => !waiting.some((w) => w.id === c.id));
+  const someWait = waiting.length > 0;
 
   return (
     <section
-      className="cf-inset p-3 flex flex-col gap-2"
-      aria-labelledby={headingId}
+      className={someWait ? 'cf-inset p-3 flex flex-col gap-2' : 'cf-ai-table__need'}
+      aria-labelledby={someWait ? headingId : undefined}
       data-testid="ai-tool-confirmations"
     >
       {/* `role="status"` so a confirmation arriving while the DM is reading elsewhere on the page
           is announced, rather than silently appearing — the stall being silent is the bug. */}
-      <div role="status" className="flex items-center gap-2 cf-ai-table__waiting-title">
-        <h2 id={headingId} className="text-sm font-semibold m-0">
-          {t('table.confirmations.title')}
-        </h2>
-        <span className="cf-chip cf-chip-dm" data-testid="ai-tool-confirmations-count">
-          {pending.length}
-        </span>
-      </div>
-      <p className="text-xs text-muted m-0 cf-ai-table__waiting-hint">{t('table.confirmations.blocked')}</p>
+      {someWait && (
+        <div role="status" className="flex items-center gap-2 cf-ai-table__waiting-title">
+          <h2 id={headingId} className="text-sm font-semibold m-0">
+            {t('table.confirmations.title')}
+          </h2>
+          <span className="cf-chip cf-chip-dm" data-testid="ai-tool-confirmations-count">
+            {waiting.length}
+          </span>
+        </div>
+      )}
+      {waiting.some((c) => !c.mayHaveHappened) && (
+        <p className="text-xs text-muted m-0 cf-ai-table__waiting-hint">{t('table.confirmations.blocked')}</p>
+      )}
 
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
-        {[...pending]
+        {[...waiting, ...gone]
           // Oldest first — the order the AI proposed them in.
           .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
           .map((c) => (
             <ConfirmationRow
               key={c.id}
               confirmation={c}
+              waits={!gone.includes(c)}
+              failure={failed.find((failure) => failure.confirmation.id === c.id)}
+              onForget={forget}
               lookup={lookup}
               busy={busyId === c.id}
               disabled={busyId !== null}
@@ -122,23 +165,29 @@ export function ToolConfirmationsPanel({
             />
           ))}
       </ul>
-      {error && <ErrorNote message={error} />}
     </section>
   );
 }
 
 function ConfirmationRow({
   confirmation,
+  waits,
+  failure,
+  onForget,
   lookup,
   busy,
   disabled,
   onResolve,
 }: {
   confirmation: AiDmToolConfirmation;
+  /** False once it has left the list; then only its failure is shown. */
+  waits: boolean;
+  failure: ConfirmationFailure | undefined;
+  onForget: (id: string) => void;
   lookup: Readonly<Record<number, string>>;
   busy: boolean;
   disabled: boolean;
-  onResolve: (id: string, action: 'approve' | 'reject') => void;
+  onResolve: (confirmation: AiDmToolConfirmation, action: 'approve' | 'reject', change: string) => void;
 }) {
   const { t } = useTranslation();
   const summary = useMemo(
@@ -146,35 +195,58 @@ function ConfirmationRow({
     [confirmation.tool, confirmation.args, lookup],
   );
   const rowId = useId();
+  // Cut off while it was being applied (#2292): the server never runs it again, so there is nothing to approve.
+  const uncertain = confirmation.mayHaveHappened === true;
+
+  // In the place of the change it is about, because that is where the DM is looking: several wait at
+  // once, and the list scrolls. The change leaving the list can move it, so it is shown again then,
+  // unless the DM has gone on to type somewhere.
+  const noteRef = useRef<HTMLDivElement>(null);
+  useEffect(() => noteRef.current?.scrollIntoView({ block: 'nearest' }), [failure]);
+  useEffect(() => {
+    if (!waits && !document.activeElement?.matches('input, textarea')) noteRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [waits]);
+  // The key keeps it one element when the change leaves the list, so it is read out only once.
+  const note = failure && (
+    <div key="failure" ref={noteRef}>
+      <ErrorNote message={failure.message} context={failure.change} onDismiss={() => onForget(confirmation.id)} />
+    </div>
+  );
+  if (!waits) return <li>{note}</li>;
 
   return (
     <li className="flex flex-col gap-1" data-testid="ai-tool-confirmation-row" data-tool={confirmation.tool}>
       <p className="text-sm m-0" id={`${rowId}-headline`}>
         {summary.headline}
       </p>
+      {/* That says all there is to know about an approval, whatever became of the answer. */}
+      {uncertain && <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p>}
+      {(!uncertain || failure?.action === 'reject') && note}
       {/* Straight after what they decide: wherever this is cut off, nobody sees one without the
           other. */}
       <div className="flex gap-1.5 cf-ai-table__need">
-        <Btn
-          density="compact"
-          busy={busy}
-          disabled={disabled && !busy}
-          aria-describedby={`${rowId}-headline`}
-          onClick={() => onResolve(confirmation.id, 'approve')}
-          data-testid="ai-tool-confirmation-approve"
-        >
-          {t('table.confirmations.approve')}
-        </Btn>
+        {!uncertain && (
+          <Btn
+            density="compact"
+            busy={busy}
+            disabled={disabled && !busy}
+            aria-describedby={`${rowId}-headline`}
+            onClick={() => onResolve(confirmation, 'approve', summary.headline)}
+            data-testid="ai-tool-confirmation-approve"
+          >
+            {t('table.confirmations.approve')}
+          </Btn>
+        )}
         <Btn
           ghost
           danger
           density="compact"
           disabled={disabled}
           aria-describedby={`${rowId}-headline`}
-          onClick={() => onResolve(confirmation.id, 'reject')}
+          onClick={() => onResolve(confirmation, 'reject', summary.headline)}
           data-testid="ai-tool-confirmation-reject"
         >
-          {t('table.confirmations.reject')}
+          {t(uncertain ? 'table.confirmations.dismiss' : 'table.confirmations.reject')}
         </Btn>
       </div>
       {/* Provenance the DM needs to judge staleness: which turn proposed it, and when. A queued

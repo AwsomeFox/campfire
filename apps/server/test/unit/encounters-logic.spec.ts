@@ -169,22 +169,29 @@ describe('encounters — sortCombatants', () => {
       expect(sortCombatants(rows, 'running', (a, b) => Dnd5eAdapter.initiativeTiebreak(a, b)).map((c) => c.id)).toEqual([1, 2]);
     });
 
-    it('a stamped row precedes an unstamped one, beating the adapter tiebreak', () => {
+    it('a combatant added after a placed one follows it, beating the adapter tiebreak', () => {
       const rows = [
         combatant({ id: 1, initiative: 15, initMod: 1, sortOrder: 0, manualOrder: 0 }),
         combatant({ id: 2, initiative: 15, initMod: 3, sortOrder: 1 }),
       ];
-      // The adapter alone would put 2 first (initMod 3 > 1). A combatant added after the
-      // DM's reorder joins the END of the tie group instead — see the transitivity case
-      // right below for why this is a rule, not a preference.
+      // The adapter alone would put 2 first (initMod 3 > 1).
       expect(sortCombatants(rows, 'running', (a, b) => Dnd5eAdapter.initiativeTiebreak(a, b)).map((c) => c.id)).toEqual([1, 2]);
     });
 
+    it('one placed row makes its whole tie keep list order; another tie stays with the adapter (issue #2102)', () => {
+      const rows = [
+        combatant({ id: 1, initiative: 14, initMod: 0, sortOrder: 0 }),
+        combatant({ id: 2, initiative: 14, initMod: 2, sortOrder: 1, manualOrder: 1 }),
+        combatant({ id: 3, initiative: 14, initMod: 1, sortOrder: 2 }),
+        combatant({ id: 4, initiative: 9, initMod: 0, sortOrder: 3 }),
+        combatant({ id: 5, initiative: 9, initMod: 4, sortOrder: 4 }),
+      ];
+      expect(sortCombatants(rows, 'running', (a, b) => Dnd5eAdapter.initiativeTiebreak(a, b)).map((c) => c.id)).toEqual([1, 2, 3, 5, 4]);
+    });
+
     /**
-     * Issue #2084's narrower stamp (moved combatant + the same-tie-group rows it actually
-     * crossed, not the whole roster) makes a tie group mixing stamped and unstamped rows
-     * the ORDINARY case rather than a rare one — so the total-order rule below (originally
-     * #2074 review round 3, relanded as #2088) is load-bearing here, not incidental.
+     * A tie mixing marked and unmarked rows is ordinary: only the creature the DM moved is
+     * marked before the fight, and others can join a marked tie later.
      * Deciding different pairs in one tie group by different rules makes the comparator
      * non-transitive, and `Array.prototype.sort` then returns an implementation-defined
      * order — which `sortCombatants` also feeds into `turnIndex`.

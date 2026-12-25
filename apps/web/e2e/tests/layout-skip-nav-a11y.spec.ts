@@ -56,7 +56,7 @@ test.describe('Layout skip link and route focus (#591)', () => {
     const campaignId = await openCampaign(page);
     await page.setViewportSize({ width: 390, height: 844 });
 
-    await page.locator('.cf-tabbar').getByRole('link', { name: 'Quests', exact: true }).click();
+    await page.locator('.cf-tabbar').getByRole('link', { name: 'World', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/c/${campaignId}/quests`));
     // Issue #649: Quests exposes a route-level h1, so route-change focus lands there.
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();

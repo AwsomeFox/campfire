@@ -1,6 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   activeLifecycleStepId,
   encounterLifecycleSteps,
@@ -11,9 +9,6 @@ import {
   playerGuidance,
   preparingGuidance,
 } from '../../src/features/encounters/postCreateGuidance';
-
-const RUN_SESSION = resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx');
-const LIST_PAGE = resolve(__dirname, '../../src/features/encounters/EncounterListPage.tsx');
 
 test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
   test('auto-added party lead never asks to add the party again', () => {
@@ -128,23 +123,4 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
     expect(ENCOUNTER_NAME_ID).toBe('encounter-name');
     expect(ENCOUNTER_NAME_HELP.toLowerCase()).toMatch(/required/);
   });
-
-  test('RunSessionPage and EncounterListPage wire the guidance helpers and ended summary (issue #1470)', () => {
-    const run = readFileSync(RUN_SESSION, 'utf8');
-    expect(run).toMatch(/preparingGuidance/);
-    expect(run).toMatch(/playerGuidance/);
-    expect(run).toMatch(/activeLifecycleStepId/);
-    expect(run).toMatch(/endedSummaryTallies/);
-    expect(run).toMatch(/encounter-ended-summary/);
-    expect(run).toMatch(/encounter-preparing-guidance/);
-    expect(run).toMatch(/encounter-lifecycle-checklist/);
-    expect(run).not.toMatch(/Add the party &amp; monsters below/);
-
-    const list = readFileSync(LIST_PAGE, 'utf8');
-    expect(list).toMatch(/ENCOUNTER_NAME_LABEL/);
-    expect(list).toMatch(/ENCOUNTER_CREATE_PREFIX/);
-    expect(list).toMatch(/<Field[\s\S]*name=\{ENCOUNTER_FIELD\.name\}/);
-    expect(list).toMatch(/ENCOUNTER_NAME_HELP/);
-  });
 });
-

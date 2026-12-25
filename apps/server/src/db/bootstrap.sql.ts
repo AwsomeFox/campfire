@@ -1698,16 +1698,17 @@ CREATE TABLE IF NOT EXISTS ai_driver_control_state (
   -- state (paused / human_control / stuck / open vote) is announced once, not re-announced
   -- on every subsequent restart.
   announced_recovery TEXT,
-  -- Issue #1042. These two are persisted so they can be REVOKED LOUDLY, not so they can be
-  -- resurrected. Both are grants of authority scoped to a room the server can no longer verify
-  -- after a restart: secret_read_approvals lets the AI seat read ONE named hidden entity under
-  -- the DM principal (#557), and pending_tool_confirmations holds irreversible live-play tool
-  -- calls awaiting a DM's explicit approval (#474). Hydration reads them, audits each one as
-  -- revoked/discarded, tells the table, and then CLEARS them -- it never puts them back on the
-  -- session. Before this they lived only in process memory, so a restart dropped them with no
-  -- audit row and no signal, which is the silence issue #1042 is actually about: you cannot
+  -- Issue #1042. Persisted so they can be REVOKED LOUDLY, not so they can be resurrected. Each is
+  -- a grant of authority scoped to a room the server can no longer verify after a restart: it lets
+  -- the AI seat read ONE named hidden entity under the DM principal (#557). Hydration reads them,
+  -- audits each one as revoked, tells the table, and then CLEARS them -- it never puts them back
+  -- on the session. Before this they lived only in process memory, so a restart dropped them with
+  -- no audit row and no signal, which is the silence issue #1042 is actually about: you cannot
   -- audit a revocation you have no record of.
   secret_read_approvals TEXT,
+  -- The changes that wait for a DM's explicit approval (#474). Restored after a restart (#2292):
+  -- they grant nothing until a DM answers. One that was being applied when the server stopped
+  -- comes back as "may have happened" and never runs again.
   pending_tool_confirmations TEXT,
   -- Issue #1043: the session lifecycle phase (greeting | active | wrap_up | ended). Defaults to
   -- 'active' so a campaign that never runs start-session keeps behaving exactly as it did before
@@ -1944,9 +1945,8 @@ CREATE TABLE IF NOT EXISTS combatants (
   conditions TEXT NOT NULL DEFAULT '[]',
   rule_entry_id INTEGER REFERENCES rule_entries(id) ON DELETE SET NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  -- Issue #1923 review finding 1: DM manual-reorder override, consulted by sortCombatants
-  -- ahead of the adapter's initiative tiebreak when both compared rows have a non-null
-  -- value. NULL until the first manual reorder on a running encounter.
+  -- Set when the DM placed the combatant by hand. sortCombatants keeps list order in a tie
+  -- that includes one. NULL until the DM moves it.
   manual_order INTEGER,
   token_x REAL,
   token_y REAL,

@@ -58,7 +58,7 @@ import type { DriverLastUndoableCommit } from '@campfire/schema';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { aiDmPauseRequest } from './aiDmPause';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
-import { ToolConfirmationsPanel } from './ToolConfirmationsPanel';
+import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import { ApprovalSwitch, useApprovalSwitch } from './ApprovalSwitch';
 import { aiRunsGame } from './aiRunsGame';
 import {
@@ -217,10 +217,14 @@ export default function AiTablePage() {
   // pre-existed when the DM (re)opened the table (prior visit, or react-query cache rehydration)
   // doesn't pop a stale undo; only actions armed after mount pop. Sticky once set.
   const undoLeverSeededRef = useRef(false);
+  // The campaign on screen, so that an undo that answers after a switch changes and says nothing.
+  const undoCampaignRef = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    undoCampaignRef.current = campaignId;
+  }, [campaignId]);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [takeoverError, setTakeoverError] = useState<string | null>(null);
-  const [approvalError, setApprovalError] = useState<string | null>(null);
   const [takeoverBusy, setTakeoverBusy] = useState(false);
   // The controls a table reaches for now and then, folded away so the story keeps the page.
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -228,6 +232,7 @@ export default function AiTablePage() {
   const toolsTitleId = useId();
   const toolsCloseRef = useRef<HTMLButtonElement>(null);
 
+  const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // Shared with ToolConfirmationsPanel; here for how many are waiting.
   const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
 
@@ -570,6 +575,7 @@ export default function AiTablePage() {
       // Issue #880: Reconcile local turnActive/streaming state from authoritative session state
       // upon reconnection instead of simply resetting it to false.
       invalidateAiDm(queryClient, campaignId);
+      invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
@@ -585,6 +591,7 @@ export default function AiTablePage() {
 
       // Issue #880: Same reconciliation for stream recovery
       invalidateAiDm(queryClient, campaignId);
+      invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
@@ -920,7 +927,7 @@ export default function AiTablePage() {
     setUndoBusy(false);
     setToolsOpen(false);
     setTakeoverError(null);
-    setApprovalError(null);
+    setApprovalFailures([]);
     setSceneField('');
   }, [campaignId]);
 
@@ -948,15 +955,21 @@ export default function AiTablePage() {
     // would be absorbed as already-seen (no snackbar) — #1501 review.
   }, [campaignId, session?.lastUndoableCommit, sessionQuery.isFetched]);
 
+  /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function undoAiAction(): Promise<void> {
     if (campaignId === undefined) return;
+    if (undoBusy) throw new Error('Another undo is still running.');
+    // A newer action's message can appear while this runs; only the one shown now may close.
+    const closing = undoSnackbar?.chainId;
+    const closeMessage = () => setUndoSnackbar((shown) => (shown?.chainId === closing ? null : shown));
     setUndoBusy(true);
     setUndoError(null);
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
-      setUndoSnackbar(null);
-      setToolsOpen(false);
       invalidateAiDm(queryClient, campaignId);
+      if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
+      closeMessage();
+      setToolsOpen(false);
     } catch (err) {
       // A 404 means the server has nothing left to undo (already reversed or superseded) — it is
       // the authority, so the cached session MUST be refetched or the header control keeps offering
@@ -967,11 +980,13 @@ export default function AiTablePage() {
         err instanceof ApiError ? err.status : undefined,
         translateApiError(err, t) || t('table.undoAiFailed'),
       );
-      if (outcome.dismissSnackbar) setUndoSnackbar(null);
+      const onScreen = undoCampaignRef.current === campaignId;
+      if (onScreen && outcome.dismissSnackbar) closeMessage();
       if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
-      if (outcome.errorMessage) setUndoError(outcome.errorMessage);
+      if (onScreen && outcome.errorMessage) setUndoError(outcome.errorMessage);
+      throw err;
     } finally {
-      setUndoBusy(false);
+      if (undoCampaignRef.current === campaignId) setUndoBusy(false);
     }
   }
 
@@ -1098,7 +1113,7 @@ export default function AiTablePage() {
   }[statusKey];
 
   const aiHeld = tableHeld && paused;
-  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approvalError, approval.problem].filter((line) => line !== null);
+  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approval.problem].filter((line) => line !== null);
   const canChangePhase = canCompose && phase !== 'greeting' && phase !== 'wrap_up';
   // From the server's own lever list. It is a request, for a DM too: a DM then grants it.
   const canRequestTakeover = canCompose && !humanControl && (session?.levers ?? []).includes('request_takeover');
@@ -1120,14 +1135,21 @@ export default function AiTablePage() {
       panel: <StuckLadder section="stopped" {...ladder} />,
     });
   }
-  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal.
-  if (isDm && confirmationsQuery.data?.length) {
+  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal. But an
+  // answer that failed is still said when it was the last one waiting (#2292).
+  if (isDm && (confirmationsQuery.data?.length || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
     waiting.push({
       key: 'approvals',
       label: t('table.waiting.approvals'),
-      count: confirmationsQuery.data.length,
+      count: confirmationsQuery.data?.length || undefined,
       panel: (
-        <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} onNotDone={setApprovalError} />
+        <ToolConfirmationsPanel
+          campaignId={campaignId}
+          isDm={isDm}
+          knownEntities={confirmationEntities}
+          failures={approvalFailures}
+          onFailures={setApprovalFailures}
+        />
       ),
     });
   }
@@ -1476,7 +1498,7 @@ export default function AiTablePage() {
                     </Btn>
                   )}
                   {isDm && session?.lastUndoableCommit && (
-                    <Btn ghost onClick={() => void undoAiAction()} disabled={undoBusy}>
+                    <Btn ghost onClick={() => void undoAiAction().catch(() => { /* shown as undoError */ })} disabled={undoBusy}>
                       {t('table.undoAiAction')}
                     </Btn>
                   )}
@@ -1563,6 +1585,7 @@ export default function AiTablePage() {
           reversible action. The button behind More covers the case where this dismisses. */}
       {isDm && undoSnackbar && (
         <UndoSnackbar
+          key={undoSnackbar.chainId}
           message={t('table.undoAiSnackbar', { action: undoSnackbar.actionName || t('table.undoAiAction') })}
           onUndo={undoAiAction}
           onExpire={() => setUndoSnackbar(null)}

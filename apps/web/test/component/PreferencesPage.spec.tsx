@@ -166,3 +166,51 @@ describe('PreferencesPage colorVisionAssist wiring (issue #1942, harness issue #
     await waitFor(() => expect(checkbox.checked).toBe(false));
   });
 });
+
+describe('trying out an accent colour (issue #795)', () => {
+  const byId = (id: string) => screen.getByTestId(id) as HTMLButtonElement;
+  const sampleColour = () => byId('accent-state-preview').style.getPropertyValue('--color-accent');
+  const appColour = () => document.documentElement.style.getPropertyValue('--color-accent');
+  const type = (hex: string) =>
+    fireEvent.change(document.getElementById('prefs-hex')!, { target: { value: hex } });
+
+  beforeEach(() => patchMock.mockClear());
+  afterEach(() => {
+    cleanup();
+    document.documentElement.removeAttribute('style');
+  });
+
+  test('the sample shows it on a link, buttons, a chip, a selection and focus; the app keeps its own until Apply', async () => {
+    renderWithAuth(baseMe());
+    const before = sampleColour();
+    const own = appColour();
+    expect(byId('accent-apply').disabled).toBe(true);
+    for (const state of ['link', 'button', 'hover', 'chip', 'selected', 'focus']) {
+      expect(byId('accent-state-preview').contains(byId(`accent-preview-${state}`))).toBe(true);
+    }
+
+    type('#3fb8a0');
+    expect(sampleColour()).not.toBe(before);
+    expect(appColour()).toBe(own);
+    expect(patchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(byId('accent-apply'));
+    await waitFor(() => expect(appColour()).toBe(sampleColour()));
+    expect(patchMock.mock.calls.map(([, body]) => body)).toEqual([{ accentColor: '#3fb8a0' }]);
+  });
+
+  test('Cancel goes back to the saved colour, Reset to the standard one, which Apply then saves', async () => {
+    renderWithAuth(baseMe({ accentColor: '#3fb8a0' }));
+    const saved = sampleColour();
+    type('#d9845c');
+    expect(sampleColour()).not.toBe(saved);
+    fireEvent.click(byId('accent-cancel'));
+    expect(sampleColour()).toBe(saved);
+    expect(byId('accent-apply').disabled).toBe(true);
+
+    fireEvent.click(byId('accent-reset'));
+    expect(sampleColour()).not.toBe(saved);
+    fireEvent.click(byId('accent-apply'));
+    await waitFor(() => expect(patchMock.mock.calls.map(([, body]) => body)).toEqual([{ accentColor: null }]));
+  });
+});

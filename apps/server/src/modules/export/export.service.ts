@@ -11,7 +11,7 @@ import { and, desc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { toScheduledSessionExport } from '@campfire/schema';
 import type { EncounterEvent, EncounterWithCombatants } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDmSeats, aiScribeConfigs, aiScribeJobs, combatants, campaignStatusTransitions } from '../../db/schema';
+import { aiDmSeats, aiDriverControlState, aiScribeConfigs, aiScribeJobs, combatants, campaignStatusTransitions } from '../../db/schema';
 import { loadCompendiumExportContext } from '../campaigns/compendium-import';
 import { CampaignsService } from '../campaigns/campaigns.service';
 import { QuestsService } from '../quests/quests.service';
@@ -430,8 +430,13 @@ export class ExportService {
     // AI seat + scribe config (issue #1078): export the DM's hand-authored steering
     // and trigger settings. Runtime counters (tokensUsed, turnCount, lastTurnAt) and
     // provider keys (aiProviderConfigs — encrypted, install-specific) are excluded.
-    const [[aiSeatRow], [aiScribeConfigRow], scribeJobsResult] = await Promise.all([
+    const [[aiSeatRow], [aiApprovalRow], [aiScribeConfigRow], scribeJobsResult] = await Promise.all([
       this.db.select().from(aiDmSeats).where(eq(aiDmSeats.campaignId, campaignId)).limit(1),
+      this.db
+        .select({ on: aiDriverControlState.collaborative })
+        .from(aiDriverControlState)
+        .where(eq(aiDriverControlState.campaignId, campaignId))
+        .limit(1),
       this.db.select().from(aiScribeConfigs).where(eq(aiScribeConfigs.campaignId, campaignId)).limit(1),
       this.listScribeJobsForExport(campaignId),
     ]);
@@ -535,7 +540,8 @@ export class ExportService {
       // #1049: the portable field set is stated once in ai-seat-portability.ts. It used to be
       // enumerated here by hand, which is how proactiveSettings (#1044), stylePresets (#1049)
       // and actionQueueDepth (#1045) all silently stopped travelling.
-      aiSeat: aiSeatRow ? portableAiSeat(aiSeatRow) : null,
+      // `collaborative` (a DM approves every change) is stored with the live session, not the seat (#2348).
+      aiSeat: aiSeatRow ? { ...portableAiSeat(aiSeatRow), collaborative: aiApprovalRow?.on === true } : null,
       aiScribeConfig: aiScribeConfigRow
         ? {
             postSession: aiScribeConfigRow.postSession,
@@ -2472,6 +2478,7 @@ export class ExportService {
       lines.push(
         `- Mode: ${aiSeat.mode}`,
         `- Enabled: ${aiSeat.enabled ? 'yes' : 'no'}`,
+        `- A DM approves every change: ${aiSeat.collaborative ? 'yes' : 'no'}`,
         `- Model: ${aiSeat.model || '_default_'}`,
         `- Token budget: ${aiSeat.tokenBudget ?? '_unset_'}`,
         '',

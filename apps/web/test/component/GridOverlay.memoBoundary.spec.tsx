@@ -7,11 +7,9 @@
  * the interactions they script (an HP change, a token drag), none of GridOverlay's own
  * prop VALUES change, so a memoized render (skipped) and an unmemoized render (runs,
  * reconciles, produces byte-identical DOM) commit the exact same DOM either way. A
- * MutationObserver watches the DOM, so it cannot tell those two cases apart. The unit-tier
- * source assertion in `e2e/tests/encounter-render-containment.unit.spec.ts` catches
- * "memo() deleted from the source", but is equally blind to memo() staying in the source
- * while failing to actually bail — which is exactly what shipped on `main` for the whole
- * life of PR #2078, fixed only in the #2083 follow-up (an unstable `calibrationPx`
+ * MutationObserver watches the DOM, so it cannot tell those two cases apart. A look at the
+ * source for `memo()` cannot tell either whether it bails: that shipped on `main` for the
+ * whole life of PR #2078, fixed only in the #2083 follow-up (an unstable `calibrationPx`
  * reference defeated the shallow comparator on every encounter refetch).
  *
  * This test asserts on RENDER-FUNCTION INVOCATION COUNT instead of DOM output, which is

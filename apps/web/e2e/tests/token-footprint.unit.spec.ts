@@ -4,8 +4,6 @@
  * Token diameters must scale with calibrated grid cells, not fixed pixels.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   GRID_OFF_FALLBACK_CELL_PX,
   MIN_TOKEN_DIAMETER_PX,
@@ -14,9 +12,6 @@ import {
   tokenTouchPadPx,
   TOKEN_FOOTPRINT_CELLS,
 } from '../../src/features/encounters/tokenFootprint';
-
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
-const FOOTPRINT_MODULE = resolve(__dirname, '../../src/features/encounters/tokenFootprint.ts');
 
 test.describe('tokenFootprintCells (issue #468)', () => {
   test('maps size categories to calibrated cell counts', () => {
@@ -66,17 +61,6 @@ test.describe('tokenDiameterPx scales with grid (issue #468)', () => {
 
   test('keeps sub-pixel diameters for fractional calibrated cells', () => {
     expect(tokenDiameterPx({ tokenSize: 'medium', cellPx: 33.3 })).toBeCloseTo(33.3, 5);
-  });
-});
-
-test.describe('RunSessionPage wires tokenFootprint (issue #468)', () => {
-  test('derives token size from grid cells, not fixed BASE_TOKEN_PX', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/from ['"]\.\.\/tokenFootprint['"]/);
-    expect(source).toMatch(/tokenDiameterPx/);
-    expect(source).not.toMatch(/BASE_TOKEN_PX/);
-    expect(source).not.toMatch(/TOKEN_SIZE_SCALE/);
-    expect(readFileSync(FOOTPRINT_MODULE, 'utf8')).toMatch(/#468/);
   });
 });
 

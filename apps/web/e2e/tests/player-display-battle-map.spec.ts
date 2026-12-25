@@ -18,6 +18,9 @@ async function patchEncounterMapFixture(
 ): Promise<void> {
   const ctx = await request.newContext({ baseURL, storageState: stateFor('dm') });
   try {
+    // Another test may have picked a different scene for this campaign.
+    const scene = await ctx.post(`/api/v1/campaigns/${campaignId}/cast-sessions/scene`, { data: { scene: 'map' } });
+    if (!scene.ok()) throw new Error(`pick the map -> ${scene.status()}: ${await scene.text()}`);
     const patch = await ctx.patch(`/api/v1/encounters/${encounterId}`, {
       data: {
         gridSize: 10,
@@ -69,13 +72,17 @@ async function patchEncounterMapFixture(
 test.describe('Player Display battle map (issue #484)', () => {
   test.use({ storageState: stateFor('dm'), viewport: { width: 1920, height: 1080 } });
 
+  test.afterAll(async ({ baseURL }) => {
+    // Other files use this campaign too, and every display shows the scene the server has.
+    const ctx = await request.newContext({ baseURL, storageState: stateFor('dm') });
+    await ctx.post(`/api/v1/campaigns/${seed().campaignId}/cast-sessions/scene`, { data: { scene: 'initiative' } });
+    await ctx.dispose();
+  });
+
   test('shows a revealed token while keeping Cast-only map state safe', async ({ page, baseURL }) => {
     const { campaignId, encounterId, bossId, skirmisherId } = seed();
     await patchEncounterMapFixture(baseURL!, campaignId, encounterId, bossId, skirmisherId);
 
-    await page.addInitScript((id) => {
-      localStorage.setItem(`cf.screen.scene.${id}`, 'map');
-    }, campaignId);
     const [mapResponse] = await Promise.all([
       page.waitForResponse((response) => response.url().includes(`/campaigns/${campaignId}/player-display/encounters/${encounterId}/map`)),
       page.goto(`/c/${campaignId}/screen`),
@@ -99,9 +106,6 @@ test.describe('Player Display battle map (issue #484)', () => {
     const { campaignId, encounterId, bossId, skirmisherId } = seed();
     await patchEncounterMapFixture(baseURL!, campaignId, encounterId, bossId, skirmisherId);
 
-    await page.addInitScript((id) => {
-      localStorage.setItem(`cf.screen.scene.${id}`, 'map');
-    }, campaignId);
     await page.goto(`/c/${campaignId}/screen`);
 
     await expect(page.getByTestId(`map-token-${bossId}`)).toBeVisible();

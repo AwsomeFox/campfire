@@ -4507,6 +4507,8 @@ export interface MonsterStatblockData {
    * adapter's `mapStatblock` (5e → score, PF2e creatures → modifier, Open Legend → native).
    */
   abilityRepresentation: AbilityRepresentation;
+  /** Names in `abilityScores` that hold a finished bonus instead of an ability (Pathfinder 2e: Perception). */
+  abilityBonuses?: Record<string, unknown>;
   specialAbilities: unknown;
   actions: unknown;
   /** Optional action categories used by systems that distinguish them in a statblock. */
@@ -6666,10 +6668,29 @@ function statedAbilityModifier(
   representation: AbilityRepresentation | undefined,
   ability: string,
 ): number | null {
-  for (const [key, value] of Object.entries(creatureCheckModifierMap(scores))) {
-    if (creatureAbilityLabel(key) === ability) return resolveAbilityModifier(adapter, value, representation);
-  }
-  return null;
+  const values = creatureCheckModifierMap(scores);
+  // The exact name wins over another spelling of it, as in normalizeStats.
+  const key = ability in values ? ability : Object.keys(values).find((name) => creatureAbilityLabel(name) === ability);
+  return key === undefined ? null : resolveAbilityModifier(adapter, values[key], representation);
+}
+
+/**
+ * How to read one ability of the entry when it is compared with the creature's own copy. For a
+ * while, Pathfinder 2e and Starfinder 2e entries with d20 scores were read as modifiers, so a score
+ * of 18 was copied as 10 + 2 x 18 = 46. An ability that holds that value or more is compared with
+ * the old reading, so the printed save stays as it was until the DM corrects the score.
+ */
+function copiedAbilityRepresentation(
+  adapter: RuleSystemAdapter,
+  own: Record<string, number> | undefined,
+  mapped: MonsterStatblockData,
+  ability: string,
+): AbilityRepresentation {
+  const representation = mapped.abilityRepresentation;
+  if (representation !== 'score' || (adapter.id !== PF2E_ADAPTER_ID && adapter.id !== SF2E_ADAPTER_ID)) return representation;
+  const copied = statedAbilityModifier(adapter, own, 'modifier', ability);
+  const score = statedAbilityModifier(adapter, mapped.abilityScores, 'modifier', ability);
+  return score !== null && copied !== null && copied >= 10 + 2 * score ? 'modifier' : 'score';
 }
 
 /**
@@ -6689,15 +6710,16 @@ function creatureSaveModifierMap(
     Object.entries(printedCreatureSaves(creature.data)).map(([key, printed]) => {
       const ability = creatureSaveAbility(known, key);
       const now = known.has(ability) ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, ability) : null;
-      const original = statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, ability);
+      const original = statedAbilityModifier(adapter, mapped.abilityScores, copiedAbilityRepresentation(adapter, own, mapped, ability), ability);
       return [key, now === null || original === null ? printed : printed + now - original];
     }),
   );
 }
 
 /**
- * What a creature adds when an action makes it roll a save or an ability check. A save bonus
- * printed in its statblock counts before the bare ability modifier; a check uses only the ability.
+ * What a creature adds when an action makes it roll a save or an ability check, or when its own
+ * action uses one of its abilities (mode `check`). A save bonus printed in its statblock counts
+ * before the bare ability modifier; a check uses only the ability.
  * An ability the statblock does not state adds 0.
  */
 export function creatureSaveModifier(
@@ -6707,8 +6729,12 @@ export function creatureSaveModifier(
   mode: 'save' | 'check',
 ): number {
   const known = creatureAbilityKeys(adapter);
-  const wanted = creatureSaveAbility(known, ability);
   const mapped = adapter.mapStatblock(creature.data);
+  const scores = ownCreatureAbilityScores(creature, mapped);
+  // A creature can have an ability of its own under the name of a save, like Will.
+  const label = creatureAbilityLabel(ability);
+  const named = mode === 'check' && [scores, mapped.abilityScores].some((map) => statedAbilityModifier(adapter, map, undefined, label) !== null);
+  const wanted = named ? label : creatureSaveAbility(known, ability);
   // Only this system's abilities: a printed save under any other name says nothing about its bonus.
   if (mode === 'save' && known.has(wanted)) {
     for (const [key, modifier] of Object.entries(creatureSaveModifierMap(adapter, creature, mapped))) {
@@ -6716,11 +6742,16 @@ export function creatureSaveModifier(
     }
   }
   // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
-  const own = known.has(wanted) ? ownCreatureAbilityScores(creature, mapped) : undefined;
-  const modifier = own
-    ? statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted)
-    : statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted);
-  return modifier ?? 0;
+  const foreign = !known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted);
+  const own = foreign ? undefined : scores;
+  const stated = statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted);
+  // A statblock copied from an entry leaves out names the system does not know, like Perception.
+  if (stated !== null || (own && known.has(wanted))) return stated ?? 0;
+  return (
+    statedAbilityModifier(adapter, mapped.abilityBonuses, 'modifier', wanted) ??
+    statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted) ??
+    0
+  );
 }
 
 function creatureCheckLabel(key: string): string {
@@ -7083,6 +7114,24 @@ export const PF2E_STATBLOCK_PRESENTATION: StatblockPresentation = {
   creatureType: { full: 'Traits' },
 };
 
+/**
+ * The abilities of a Pathfinder 2e entry, and what their numbers mean. Imported creatures state
+ * modifiers under `abilityMods`; `abilityScores` holds d20 scores. The homebrew form saves its
+ * field under `abilities`, where people write either, so there the numbers decide: 14 or more is a
+ * score, and so is 10 or more when no ability is below 1, because a score never is.
+ */
+function pf2eEntryAbilities(d: Record<string, unknown>): { values: unknown; representation: AbilityRepresentation } {
+  const modifiers = d.abilityMods ?? d.ability_mods;
+  if (modifiers != null) return { values: modifiers, representation: 'modifier' };
+  if (d.abilityScores != null) return { values: d.abilityScores, representation: 'score' };
+  const numbers = Object.entries(creatureCheckModifierMap(d.abilities))
+    .filter(([name]) => ABILITY_KEYS.some((key) => key === creatureAbilityLabel(name)))
+    .map(([, value]) => value);
+  const highest = Math.max(...numbers);
+  const scores = highest >= 14 || (highest >= 10 && Math.min(...numbers) >= 1);
+  return { values: d.abilities, representation: scores ? 'score' : 'modifier' };
+}
+
 export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   id: PF2E_ADAPTER_ID,
   label: 'Pathfinder 2e',
@@ -7159,22 +7208,16 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   // concrete demonstration that action economy is adapter-defined, not the 5e four.
   actionEconomy: PF2E_ACTION_ECONOMY,
   mapStatblock(d: Record<string, unknown>): MonsterStatblockData {
-    // PF2e statblocks list ability MODIFIERS (Str +4), not scores; the importer stores them
-    // under `abilityMods`. Surface those under the seam's `abilityScores` field with
-    // `abilityRepresentation: 'modifier'`, and fold in the flat Perception modifier so
-    // initiativeModifier (above) can read it back out without a second conversion.
-    const mods = (d.abilityMods ?? d.ability_mods ?? d.abilityScores ?? d.abilities) as
-      | Record<string, unknown>
-      | undefined;
+    // Fold the flat Perception modifier into the abilities, so initiativeModifier (above) can
+    // read it back out without a second conversion.
+    const { values, representation } = pf2eEntryAbilities(d);
     const perception = d.perception ?? d.perceptionMod;
-    const abilityScores =
-      mods && typeof mods === 'object'
-        ? typeof perception === 'number'
-          ? { ...mods, perception }
-          : { ...mods }
-        : typeof perception === 'number'
-          ? { perception }
-          : undefined;
+    const abilityScores: Record<string, unknown> = {
+      ...(typeof values === 'object' ? values : {}),
+      ...(typeof perception === 'number' ? { perception } : {}),
+    };
+    // Perception is always a finished bonus here, also when the abilities are d20 scores.
+    const bonuses = Object.entries(abilityScores).filter(([name]) => name.toLowerCase() === 'perception');
     // Traits stand in for a 5e "creature type" (PF2e creatures are typed by traits). An
     // empty traits array joins to "" — treat that (and a blank string) as absent so the
     // creatureType/type fallback still applies instead of surfacing an empty label.
@@ -7188,8 +7231,9 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
       armorClass: d.ac ?? d.armorClass ?? d.armor_class,
       hitPoints: d.hp ?? d.hitPoints ?? d.hit_points,
       speed: d.speed ?? d.speeds,
-      abilityScores,
-      abilityRepresentation: 'modifier',
+      abilityScores: Object.keys(abilityScores).length > 0 ? abilityScores : undefined,
+      abilityRepresentation: representation,
+      abilityBonuses: Object.fromEntries(bonuses),
       specialAbilities: d.specialAbilities ?? d.special ?? d.abilities_special,
       actions: d.actions ?? d.attacks,
     };
@@ -7931,8 +7975,8 @@ export const CampaignSummary = z.object({
 export type CampaignSummary = z.infer<typeof CampaignSummary>;
 
 /**
- * What a cast link gets from `GET /cast/:token/summary`: the viewer's summary, plus the scene the
- * DM picked last (issue #2315). Null when no scene was picked since the server started.
+ * What every player display gets, signed in or with a cast link: the viewer's summary, plus the
+ * scene the DM picked last (issue #2315). Null when no scene was picked since the server started.
  */
 export const CastSummary = CampaignSummary.extend({ displayScene: PlayerDisplayScene.nullable() });
 export type CastSummary = z.infer<typeof CastSummary>;
@@ -9498,6 +9542,12 @@ export const AiDmToolConfirmation = z.object({
    * actions that are rolled before they wait. It names hidden creatures, so never show it to players.
    */
   summary: z.string().optional(),
+  /**
+   * An approval of this change was cut short, for example because the server stopped, so it may
+   * already have happened (#2292). It never runs again: the DM checks the game and dismisses it
+   * with `reject`.
+   */
+  mayHaveHappened: z.boolean().optional(),
 });
 export type AiDmToolConfirmation = z.infer<typeof AiDmToolConfirmation>;
 
@@ -12148,7 +12198,7 @@ export type EncounterCommitMap = z.infer<typeof EncounterCommitMap>;
 /**
  * Request body for POST /campaigns/:id/encounters/commit (issue #412) and the commit_encounter
  * MCP tool. Commits a tuned roster to a real encounter in ONE atomic transaction. `idempotencyKey`
- * makes a retried commit a no-op that returns the SAME encounter (never a duplicate). The
+ * makes a retried commit return the SAME encounter until the server restarts. The
  * encounter defaults hidden + preparing (DM prep, #262). Links/map/grid/token placement are all
  * applied inside the same transaction — either everything lands or nothing does.
  */
@@ -12408,42 +12458,15 @@ export const Combatant = z.object({
   conditions: z.array(z.string().max(40)).default([]),
   ruleEntryId: Id.nullable().default(null),
   sortOrder: z.number().int().default(0),
-  // DM manual-reorder override (issue #1923 review finding 1; narrowed by #2084 finding
-  // 1; corrected to whole-tie-group scope by #2095 review — Devin, Codex, and Copilot
-  // independently). This exists because a running encounter's `sortCombatants` orders by
-  // initiative, and an adapter's `initiativeTiebreak` (e.g. 5e's
-  // `initModDescThenSortOrderAsc`) compares `initMod` BEFORE `sortOrder` — a pure
-  // `sortOrder` rewrite is silently discarded by the adapter tiebreak whenever the tied
-  // combatants have different `initMod` (different DEX).
+  // Set when the DM placed this combatant by hand (`reorderCombatant`); null otherwise. A tie
+  // on initiative that includes a placed combatant keeps list order (`sortOrder`), because an
+  // adapter's `initiativeTiebreak` may compare `initMod` first and undo the DM's order. Every
+  // other tie belongs to the adapter, so this is never set on the whole roster (issue #2084).
   //
-  // Set by `reorderCombatant` on EVERY row that shares the moved combatant's landing
-  // (possibly just-reassigned) initiative value — its full tie group as it exists in the
-  // newly computed order, all in one consistent `orderedIds` index space from that same
-  // pass — never the whole roster, and NOT merely the rows the drag's own start/end
-  // positions happened to cross. An earlier version stamped every combatant on every
-  // drag, which meant one reorder disabled `adapter.initiativeTiebreak` for the entire
-  // encounter, including ties the DM never touched; while `preparing` (before most rows
-  // have a rolled initiative) that also meant the stamp encoded add order rather than DM
-  // intent. A narrower revision then stamped only the moved combatant plus whichever
-  // OTHER tie-group members the drag physically crossed — but `sortCombatants` puts ANY
-  // stamped row ahead of ANY unstamped one within a tie (see below), with no regard for
-  // whether that specific row was crossed, so a partial stamp did not merely fail to help
-  // the untouched members — it actively sank them below the touched ones, an order the DM
-  // never asked for. Stamping the WHOLE landing group closes that: a tie group nobody
-  // dragged into stays entirely null so it keeps falling through to the adapter. Never
-  // stamped for a null-initiative row — an unrolled tie is decided by `sortOrder` alone
-  // (see `sortCombatants`'s own null/null branch and the `preparing` sort), so a stamp
-  // there would outlive the roll and could wrongly decide a REAL tie later by insertion
-  // order instead of the adapter.
-  //
-  // Cleared back to null whenever a combatant's OWN `initiative` value changes outside
-  // this same reorder (a DM PATCH, or an overwrite re-roll) — the tie it was placed in no
-  // longer exists once its number moves.
-  //
-  // `sortCombatants` consults this ahead of the adapter tiebreak whenever EITHER side has
-  // a value: a stamped row always precedes an unstamped one, which keeps the comparator a
-  // total order when a tie mixes stamped and unstamped rows (see that function's own
-  // comment for the non-transitive cycle this prevents).
+  // While preparing only the moved combatant is marked, rolled or not, and later rolls keep
+  // the mark (issue #2102). During the fight the whole tie it lands in is marked, and the mark
+  // is cleared when that combatant's own number changes outside a reorder. If a combatant that
+  // has or had a mark joins the tie on turn, the ones already in it are marked, to stay in order.
   manualOrder: z.number().int().nullable().default(null),
   // Battle-map token position (issue #39): 0–100 percent overlay on the encounter's
   // map image, mirroring location.mapX/mapY. null = not yet placed on the map.
@@ -13961,7 +13984,6 @@ export const CampaignEvent = z.discriminatedUnion('type', [
     campaignId: Id,
     voteExpired: z.boolean(),
     approvalsRevoked: z.number().int(),
-    confirmationsDiscarded: z.number().int(),
     at: IsoDate,
   }),
   z.object({ type: z.literal('transcript.reset'), campaignId: Id, at: IsoDate }),

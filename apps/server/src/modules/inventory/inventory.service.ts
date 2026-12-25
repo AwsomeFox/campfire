@@ -8,6 +8,7 @@ import { fromJsonText } from '../../common/json';
 import { campaigns, inventoryItems, inventoryQtyIdempotency, partyTreasury, characters, ruleEntries, rulePacks } from '../../db/schema';
 import { buildCompendiumRef, buildCompendiumSnapshot, compendiumRefKey, computeRuleEntryContentHash } from '../campaigns/compendium-import';
 import { nowIso } from '../../common/time';
+import { MISSING_REVISION } from '../../common/stale-write';
 import { notDeleted } from '../../common/soft-delete';
 import { AuditService } from '../audit/audit.service';
 import { CampaignEventsService } from '../events/campaign-events.service';
@@ -1454,47 +1455,13 @@ export class InventoryService {
 
   // ---------- treasury ----------
 
-  /**
-   * Lazily creates the campaign's zeroed coin row on first access.
-   *
-   * Issue #658: a plain read-then-insert races under concurrent first-access —
-   * two callers each see `!row`, both INSERT, and the second loses the
-   * `campaignId` PRIMARY KEY constraint, surfacing as an unhandled 500. The
-   * INSERT therefore carries `onConflictDoNothing({ target: campaignId })`: one
-   * call wins the insert, the loser's conflict is silently ignored, and the
-   * method re-reads so both callers observe the same single row.
-   *
-   * The existence probe is split into its own method (`readLazyRow`) so the
-   * concurrency regression in db-concurrency.e2e-spec.ts can park both racers
-   * between the read and the insert — better-sqlite3 is synchronous, so without
-   * that coordination the two HTTP requests never actually race at the SQL
-   * layer. Mirrors the `getRowOrThrow` seam used by #653's HP race test.
-   */
-  async readLazyRow(campaignId: number): Promise<typeof partyTreasury.$inferSelect | undefined> {
-    const [row] = await this.db.select().from(partyTreasury).where(eq(partyTreasury.campaignId, campaignId)).limit(1);
-    return row;
-  }
-
+  /** Looking never writes: a campaign without a coin row yet reads as an empty purse. */
   async getTreasury(campaignId: number): Promise<Treasury> {
-    const row = await this.readLazyRow(campaignId);
-    if (row) return treasuryToDomain(row);
-    const [created] = await this.db
-      .insert(partyTreasury)
-      .values({ campaignId, updatedAt: nowIso() })
-      .onConflictDoNothing({ target: partyTreasury.campaignId })
-      .returning();
-    // A losing racer's INSERT RETURNING is empty (the conflict was ignored) —
-    // re-read the winning row instead of returning a phantom `undefined`.
-    if (created) return treasuryToDomain(created);
-    const [winner] = await this.db.select().from(partyTreasury).where(eq(partyTreasury.campaignId, campaignId)).limit(1);
-    return treasuryToDomain(winner!);
+    const [row] = await this.db.select().from(partyTreasury).where(eq(partyTreasury.campaignId, campaignId)).limit(1);
+    return row ? treasuryToDomain(row) : { campaignId, cp: 0, sp: 0, ep: 0, gp: 0, pp: 0, updatedAt: MISSING_REVISION };
   }
 
   async patchTreasury(campaignId: number, patch: TreasuryPatchInput, user: RequestUser, role: Role): Promise<Treasury> {
-    // Guarantee the coin row exists (lazy-creates a zeroed row on first access) BEFORE
-    // the transaction, so the write below can assume it's present.
-    await this.getTreasury(campaignId);
-
     // Issue #582: the write shapes and their concurrency stories.
     //
     //  - { delta }: the PRIMARY add/spend path. Each denomination is applied as a single
@@ -1562,6 +1529,9 @@ export class InventoryService {
 
     try {
       this.db.transaction((tx) => {
+        // The first change creates the coin row, with the updatedAt getTreasury answered
+        // before it existed, so a { set } based on that answer still matches.
+        tx.insert(partyTreasury).values({ campaignId, updatedAt: MISSING_REVISION }).onConflictDoNothing().run();
         const [prior] = tx.select().from(partyTreasury).where(eq(partyTreasury.campaignId, campaignId)).limit(1).all();
         before = { cp: prior.cp, sp: prior.sp, ep: prior.ep, gp: prior.gp, pp: prior.pp };
 

@@ -2,26 +2,36 @@
  * "New campaign" wizard — full-screen overlay matching the design's dedicated
  * "New campaign" screen (design/claude-design/Campfire.dc.html ~117-180),
  * extended with a second step for rule-system selection per the BUILD spec:
- * step 1 (name/description) -> step 2 (pick an installed rule pack, or
- * "None / homebrew") -> POST /campaigns with ruleSystem when selected (issue #539).
+ * step 1 (name/description) -> step 2 (pick a game, or "None / homebrew") ->
+ * POST /campaigns with ruleSystem when selected (issue #539). A server admin can
+ * install the rules of a missing game right here (issue #2322).
  * Rendered as an overlay rather than a route since Router/Layout are
  * orchestrator-owned; this keeps the flow reachable from the "+ New campaign"
  * tile on the hub without new route wiring.
  */
-import { Card } from '../../components/ui';
+import { Card, ErrorNote } from '../../components/ui';
 import { forwardRef, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { api, ApiError, API } from '../../lib/api';
-import type { Campaign, RulePack } from '@campfire/schema';
+import { useTranslation } from 'react-i18next';
+import { api, ApiError, API, translateApiError } from '../../lib/api';
+import {
+  isImporterOnlyRuleSystemSlug,
+  type Campaign,
+  type RulePackInstallJob,
+} from '@campfire/schema';
 import {
   capabilityStatusLabel,
   mechanicsForPackSlug,
+  RULE_SYSTEMS,
   rulesetCapabilitiesForSelection,
+  type RuleSystemMeta,
   type RulesetCapabilityProfile,
 } from '../../lib/rules';
 import { useAuth } from '../../app/auth';
 import { adminRulesHref, NEW_CAMPAIGN_SETUP_PATH } from '../../lib/adminNavigation';
 import { useAnnounce } from '../../components/Announcer';
+import { buildFormDraftEnvelope, clearFormDraft, formDraftStorageKey, readFormDraft, writeFormDraft } from '../../lib/formDraftStorage';
+import { isUnfinished, useServerRules } from './useServerRules';
 
 type Step = 'details' | 'system';
 
@@ -32,6 +42,13 @@ const STEP_TITLES: Record<Step, string> = {
 
 const DEFAULT_DOCUMENT_TITLE = 'Campfire';
 const HOMEBREW_RULE_SYSTEM_KEY = '__homebrew__';
+const DEFAULT_GAME = RULE_SYSTEMS[0]!; // D&D 5e
+const LONG_INSTALL_MS = 5 * 60_000;
+
+/** Games a campaign can run on whose rules the server can download by itself. */
+const DOWNLOADABLE_GAMES = RULE_SYSTEMS.filter(
+  (game) => !game.requiresUrl && !isImporterOnlyRuleSystemSlug(game.packSlug, true),
+);
 
 function ruleSystemChoiceKey(value: string | null) {
   return value ?? HOMEBREW_RULE_SYSTEM_KEY;
@@ -44,39 +61,38 @@ export function NewCampaignWizard({
   onClose: () => void;
   onCreated: (campaign: Campaign) => void | Promise<void>;
 }) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, me } = useAuth();
+  const { t } = useTranslation();
   const announce = useAnnounce();
   const [step, setStep] = useState<Step>('details');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [ruleSystem, setRuleSystem] = useState<string | null>(null);
+  // The typed text is kept for this browser tab, so a reload or a trip to another page
+  // does not lose it (issue #2322). Campaign id 0: the campaign does not exist yet.
+  const draftKey = formDraftStorageKey(me?.user.id ?? 0, 0, 'new-campaign');
+  const [savedDraft] = useState(
+    () => readFormDraft<{ name?: string; description?: string }>(draftKey, sessionStorage)?.data,
+  );
+  const [name, setName] = useState(savedDraft?.name ?? '');
+  const [description, setDescription] = useState(savedDraft?.description ?? '');
+  /** undefined until somebody picks a game; null is "None / homebrew". */
+  const [pickedSystem, setRuleSystem] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const [packs, setPacks] = useState<RulePack[] | null>(null);
-  const [packsError, setPacksError] = useState<string | null>(null);
+  const { packs, jobs, lookError, look, install } = useServerRules(isAdmin);
+  const [starting, setStarting] = useState<RuleSystemMeta | null>(null);
+  const [startError, setStartError] = useState<{ game: RuleSystemMeta; message: string } | null>(null);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const prevStepRef = useRef<Step | null>(null);
   const ruleSystemChoiceRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await api.get<RulePack[]>(`${API}/rules/packs`);
-        if (!cancelled) setPacks(list);
-      } catch (err) {
-        if (!cancelled) {
-          setPacks([]);
-          setPacksError(err instanceof ApiError ? err.message : "Couldn't load rule systems.");
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (name || description) {
+      writeFormDraft(draftKey, buildFormDraftEnvelope({ name, description }, null), sessionStorage);
+    } else {
+      clearFormDraft(draftKey, sessionStorage);
+    }
+  }, [draftKey, name, description]);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -116,11 +132,14 @@ export function NewCampaignWizard({
     setSubmitting(true);
     setError(null);
     try {
+      // The server refuses a game whose rules are not installed. They may have arrived since the last look.
+      const rulesReady = !missingGame || (await look()).packs.some((pack) => pack.slug === ruleSystem);
       const campaign = await api.post<Campaign>(`${API}/campaigns`, {
         name: name.trim(),
         description: description.trim() || undefined,
-        ...(ruleSystem ? { ruleSystem } : {}),
+        ...(ruleSystem && rulesReady ? { ruleSystem } : {}),
       });
+      clearFormDraft(draftKey, sessionStorage);
       // Awaited so the button stays in its "Creating…" state while the parent
       // refreshes memberships/campaigns before navigating (issue #103) — no
       // flash back to the idle label mid-transition.
@@ -132,18 +151,65 @@ export function NewCampaignWizard({
     }
   }
 
+  const offersDefault = packs !== null && (isAdmin || packs.some((pack) => pack.slug === DEFAULT_GAME.packSlug));
+  const ruleSystem = pickedSystem !== undefined ? pickedSystem : offersDefault ? DEFAULT_GAME.packSlug : null;
+  const basePacks =
+    packs?.filter((pack) => pack.kind === 'base' && !isImporterOnlyRuleSystemSlug(pack.slug, true)) ?? [];
+  const missingGames = packs
+    ? DOWNLOADABLE_GAMES.filter((game) => !packs.some((pack) => pack.slug === game.packSlug))
+    : [];
+  // Only a server admin can install rules, so only they are offered games that need it.
+  const offeredGames = isAdmin ? missingGames : [];
+  const missingGame = offeredGames.find((game) => game.packSlug === ruleSystem) ?? null;
+  const downloading = DOWNLOADABLE_GAMES.filter(
+    (game) => game === starting || jobs.some((job) => isUnfinished(job) && job.source === game.source),
+  );
   const selectedProfile =
-    packs === null ? null : rulesetCapabilitiesForSelection(ruleSystem, packs);
-  const basePacks = packs?.filter((pack) => pack.kind === 'base') ?? null;
+    packs === null || missingGame ? null : rulesetCapabilitiesForSelection(ruleSystem, packs);
 
   const focusRuleSystemChoice = useCallback((value: string | null) => {
     ruleSystemChoiceRefs.current[ruleSystemChoiceKey(value)]?.focus();
   }, []);
 
-  function onRuleSystemChoiceKeyDown(e: KeyboardEvent<HTMLButtonElement>, value: string | null) {
-    if (basePacks === null) return;
+  async function installRules(game: RuleSystemMeta) {
+    setStarting(game);
+    setStartError(null);
+    try {
+      await install(game);
+    } catch (err) {
+      setStartError({ game, message: translateApiError(err, t) });
+    } finally {
+      setStarting(null);
+    }
+  }
 
-    const optionValues: Array<string | null> = [...basePacks.map((pack) => pack.slug), null];
+  const unfinishedJobs = useRef<string[]>([]);
+  useEffect(() => {
+    for (const job of jobs) {
+      const game = DOWNLOADABLE_GAMES.find((g) => g.source === job.source);
+      if (game && job.status === 'completed' && unfinishedJobs.current.includes(job.id)) {
+        announce(t('home.wizard.installed', { game: game.label }));
+      }
+    }
+    unfinishedJobs.current = jobs.filter(isUnfinished).map((job) => job.id);
+  }, [jobs, announce, t]);
+
+  // The install button disappears when the rules arrive; do not leave keyboard users without a place.
+  const rulesMissing = missingGame !== null;
+  const rulesWereMissing = useRef(rulesMissing);
+  useEffect(() => {
+    if (rulesWereMissing.current && !rulesMissing && document.activeElement === document.body) {
+      focusRuleSystemChoice(ruleSystem);
+    }
+    rulesWereMissing.current = rulesMissing;
+  }, [rulesMissing, ruleSystem, focusRuleSystemChoice]);
+
+  function onRuleSystemChoiceKeyDown(e: KeyboardEvent<HTMLButtonElement>, value: string | null) {
+    const optionValues: Array<string | null> = [
+      ...basePacks.map((pack) => pack.slug),
+      ...offeredGames.map((game) => game.packSlug),
+      null,
+    ];
     const idx = optionValues.indexOf(value);
     if (idx === -1) return;
 
@@ -185,7 +251,7 @@ export function NewCampaignWizard({
           <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
             {step === 'details'
               ? "You'll be the DM. Invite players once it exists."
-              : 'Pick the rule system this campaign runs on.'}
+              : t('home.wizard.rulesIntro')}
           </p>
         </div>
 
@@ -227,7 +293,15 @@ export function NewCampaignWizard({
             </Card>
             {error && <p className="text-sm" style={{ color: '#f87171' }}>{error}</p>}
             <div className="flex gap-2 items-center">
-              <button type="button" className="btn btn-ghost" style={{ fontSize: 13 }} onClick={onClose}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ fontSize: 13 }}
+                onClick={() => {
+                  clearFormDraft(draftKey, sessionStorage);
+                  onClose();
+                }}
+              >
                 Cancel
               </button>
               <div className="flex-1" />
@@ -249,17 +323,17 @@ export function NewCampaignWizard({
               {STEP_TITLES.system}
             </h2>
             <Card density="compact" elev="sm">
-              {packs === null ? (
-                <p className="text-muted" style={{ fontSize: 13 }}>Loading installed rule systems…</p>
+              {packs === null && lookError === null ? (
+                <p className="text-muted" style={{ fontSize: 13 }}>{t('home.wizard.rulesLoading')}</p>
               ) : (
                 <div className="flex flex-col gap-3">
-                  {basePacks?.length === 0 && (
-                    <EmptyRulePacksNotice isAdmin={isAdmin} packsError={packsError} />
+                  {packs === null && lookError !== null && (
+                    <ErrorNote message={lookError} onRetry={() => void look().catch(() => undefined)} />
                   )}
-                  <div className="flex flex-col gap-2" role="radiogroup" aria-label="Installed rule systems">
-                    {basePacks?.map((pack) => (
+                  <div className="flex flex-col gap-2" role="radiogroup" aria-label={t('home.wizard.gamesLabel')}>
+                    {basePacks.map((pack) => (
                       <RuleSystemChoice
-                        key={pack.id}
+                        key={pack.slug}
                         ref={(el) => {
                           ruleSystemChoiceRefs.current[ruleSystemChoiceKey(pack.slug)] = el;
                         }}
@@ -269,6 +343,20 @@ export function NewCampaignWizard({
                         title={pack.name}
                         meta={`v${pack.version} · ${pack.license} · ${pack.entryCount} entries`}
                         description={mechanicsForPackSlug(pack.slug)}
+                      />
+                    ))}
+                    {offeredGames.map((game) => (
+                      <RuleSystemChoice
+                        key={game.packSlug}
+                        ref={(el) => {
+                          ruleSystemChoiceRefs.current[ruleSystemChoiceKey(game.packSlug)] = el;
+                        }}
+                        selected={ruleSystem === game.packSlug}
+                        onSelect={() => setRuleSystem(game.packSlug)}
+                        onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, game.packSlug)}
+                        title={game.label}
+                        meta={t(downloading.includes(game) ? 'home.wizard.downloading' : 'home.wizard.notInstalled')}
+                        description={game === DEFAULT_GAME ? t('home.wizard.about5e') : undefined}
                       />
                     ))}
                     <RuleSystemChoice
@@ -283,10 +371,40 @@ export function NewCampaignWizard({
                       description="Sheets, dice and notes still work; combat and difficulty use disclosed fallback behavior."
                     />
                   </div>
+                  {missingGame && (
+                    <InstallRules
+                      game={missingGame}
+                      downloading={downloading}
+                      job={
+                        jobs.find((job) => job.source === missingGame.source && isUnfinished(job)) ??
+                        jobs.find((job) => job.source === missingGame.source) ??
+                        null
+                      }
+                      startError={startError?.game === missingGame ? startError.message : null}
+                      connectionLost={lookError !== null}
+                      onInstall={() => void installRules(missingGame)}
+                    />
+                  )}
+                  <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>
+                    {t('home.wizard.ownBook')}{' '}
+                    {isAdmin && (
+                      <Link
+                        to={adminRulesHref(NEW_CAMPAIGN_SETUP_PATH)}
+                        style={{ color: 'var(--color-text)', textDecoration: 'underline' }}
+                      >
+                        {t('home.wizard.ownBookFile')}
+                      </Link>
+                    )}
+                  </p>
+                  {!isAdmin && missingGames.length > 0 && (
+                    <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>
+                      {t('home.wizard.askAdmin')}
+                    </p>
+                  )}
                   {selectedProfile && (
                     <RulesetCapabilityDisclosure
                       profile={selectedProfile}
-                      comparingAgainstInstalledPack={selectedProfile.isHomebrew && packs.length > 0}
+                      comparingAgainstInstalledPack={selectedProfile.isHomebrew && !!packs?.length}
                     />
                   )}
                 </div>
@@ -300,12 +418,12 @@ export function NewCampaignWizard({
               <div className="flex-1" />
               <button
                 type="button"
-                className="btn btn-primary"
+                className={missingGame ? 'btn btn-secondary' : 'btn btn-primary'}
                 style={{ minHeight: 42 }}
                 disabled={submitting}
                 onClick={createCampaign}
               >
-                {submitting ? 'Creating…' : 'Create campaign'}
+                {t(submitting ? 'home.wizard.creating' : missingGame ? 'home.wizard.createWithout' : 'home.wizard.create')}
               </button>
             </div>
           </div>
@@ -393,44 +511,94 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
   );
 });
 
-function EmptyRulePacksNotice({
-  isAdmin,
-  packsError,
+/** Offer to install the rules of the chosen game, with progress and what went wrong. */
+function InstallRules({
+  game,
+  downloading,
+  job,
+  startError,
+  connectionLost,
+  onInstall,
 }: {
-  isAdmin: boolean;
-  packsError: string | null;
+  game: RuleSystemMeta;
+  /** All games that are being downloaded now, this one included. */
+  downloading: RuleSystemMeta[];
+  /** The latest job for this game since the wizard was opened or Install was pressed. */
+  job: RulePackInstallJob | null;
+  /** Why the server did not confirm the start, or null. */
+  startError: string | null;
+  connectionLost: boolean;
+  onInstall: () => void;
 }) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const otherId = useId();
+  const running = downloading.includes(game);
+  const otherGame = running ? undefined : downloading[0];
+  const blocked = downloading.length > 0;
+  const failed = !running && (job?.status === 'failed' || job?.status === 'cancelled');
+  const activeJob = job && isUnfinished(job) ? job : null;
+  const total = activeJob?.totalSections ?? 0;
+  const progressText = total
+    ? t('home.wizard.installProgress', { done: activeJob?.completedSections ?? 0, total })
+    : t('home.wizard.installStarting');
+  const takesLong = activeJob !== null && Date.now() - Date.parse(activeJob.createdAt) > LONG_INSTALL_MS;
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-muted" style={{ fontSize: 12.5, margin: 0 }}>
-        {packsError ?? 'No rule systems are installed on this server yet.'}
-      </p>
-      <div
-        className="flex items-center gap-2.5"
-        style={{ padding: '10px 14px', border: '1px solid var(--color-divider)', borderRadius: 'var(--radius-md)', fontSize: 12 }}
-      >
-        <span className="text-muted">
-          {isAdmin ? (
-            <>
-              Install one from{' '}
-              <Link
-                to={adminRulesHref(NEW_CAMPAIGN_SETUP_PATH)}
-                style={{ color: 'var(--color-text)', textDecoration: 'underline' }}
-              >
-                Server admin → Rule systems
-              </Link>
-              , then return here, or choose None / homebrew below.
-            </>
-          ) : (
-            <>
-              Ask a server admin to install a rule system from Server admin → Rule systems.
-              Suggested request: "Please install the rules pack for this campaign, then I can select it during setup."
-              You can still choose None / homebrew below.
-            </>
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-2"
+      style={{ border: '1px solid var(--color-accent)', borderRadius: 'var(--radius-md)', padding: 12, fontSize: 12.5 }}
+    >
+      <h3 id={headingId} style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>
+        {t('home.wizard.installTitle', { game: game.label })}
+      </h3>
+      <p className="text-muted" style={{ margin: 0 }}>{t('home.wizard.installBody')}</p>
+      {running && (
+        <div className="flex flex-col gap-1">
+          <progress
+            aria-label={t('home.wizard.installTitle', { game: game.label })}
+            value={total ? activeJob?.completedSections : undefined}
+            max={total || undefined}
+            style={{ width: '100%', accentColor: 'var(--color-accent)' }}
+          />
+          <span className="text-muted">{progressText}</span>
+          {takesLong && !connectionLost && <span role="status">{t('home.wizard.installLong')}</span>}
+        </div>
+      )}
+      {otherGame && (
+        <p id={otherId} style={{ margin: 0 }}>{t('home.wizard.otherDownloading', { game: otherGame.label })}</p>
+      )}
+      {connectionLost && <p role="status" style={{ margin: 0 }}>{t('home.wizard.connectionLost')}</p>}
+      {failed && (
+        <div role="alert">
+          <p style={{ margin: 0, color: '#f87171' }}>{t('home.wizard.installFailed')}</p>
+          {job?.error && (
+            <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 11.5, overflowWrap: 'anywhere' }}>
+              {t('home.wizard.installFailedDetail', { message: job.error })}
+            </p>
           )}
-        </span>
-      </div>
-    </div>
+        </div>
+      )}
+      {/* Once the job list shows the download, the job says how it went. */}
+      {startError !== null && !running && !job && !connectionLost && (
+        <p role="alert" style={{ margin: 0, color: '#f87171', overflowWrap: 'anywhere' }}>
+          {t('home.wizard.installNotConfirmed', { message: startError })}
+        </p>
+      )}
+      {/* Not disabled while a download runs: that would drop the keyboard focus. */}
+      <button
+        type="button"
+        className={`btn btn-primary${blocked ? ' cf-gated-disabled' : ''}`}
+        style={{ alignSelf: 'flex-start' }}
+        aria-disabled={blocked || undefined}
+        aria-describedby={otherGame ? otherId : undefined}
+        onClick={() => {
+          if (!blocked) onInstall();
+        }}
+      >
+        {t(running ? 'home.wizard.installing' : 'home.wizard.install')}
+      </button>
+    </section>
   );
 }
 

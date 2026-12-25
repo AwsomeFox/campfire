@@ -578,7 +578,8 @@ export class AiDriverController {
     summary: 'List pending confirm-policy tool calls',
     description:
       'DM only. Returns queued live-play tool calls awaiting DM approval before execution (#474). ' +
-      'Each entry includes durable actor/provenance (seat actor + triggering player).',
+      'Each entry includes durable actor/provenance (seat actor + triggering player). Entries survive a restart. ' +
+      'One with `mayHaveHappened` was cut off while it was being applied and never runs again (#2292).',
   })
   @ApiResponse({ status: 200, description: 'Pending tool confirmations.' })
   async listToolConfirmations(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
@@ -592,7 +593,8 @@ export class AiDriverController {
   @ApiOperation({
     summary: 'Approve or reject a queued confirm-policy tool call',
     description:
-      'DM only, signed in to Campfire (not a token). `action:approve` executes the stored tool args under the seat principal; `action:reject` discards it. ' +
+      'DM only, signed in to Campfire (not a token). `action:approve` executes the stored tool args under the seat principal; `action:reject` discards it, ' +
+      'and is the only answer to an entry with `mayHaveHappened`. ' +
       'Irreversible live-play tools (remove_combatant, award_xp, level_up_character, …) are queued during live play. ' +
       'Starting or ending a fight is queued only while a DM approves every change, or when a person prepared the fight and it is hidden.',
   })
