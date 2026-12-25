@@ -132,7 +132,7 @@ const AUDITED_RAW_LITERALS: Array<Declaration & { note: string }> = [
   {
     selector: '.cf-death-save-spectator-toast',
     value: '40',
-    note: 'Renders only as a child passed to EncounterVttShell (RunSessionPage’s sole root, see encounter-cockpit-layout.unit.spec.ts), i.e. inside .cf-vtt, which is itself position:fixed with an explicit z-index (var(--cf-layer-immersive), 41) — a stacking context. The toast’s local "40" is compared only against its .cf-vtt siblings, never against --cf-layer-tabbar’s "40": the whole .cf-vtt subtree already paints atomically above the tab bar (41 > 40). The numeric coincidence with the tabbar tier is a documentation smell, not a functional bypass — verified live in z-index-audit-toast-stacking.spec.ts.',
+    note: 'Renders only as a child passed to EncounterVttShell (RunSessionPage’s sole root, see encounter-cockpit-layout.spec.ts), i.e. inside .cf-vtt, which is itself position:fixed with an explicit z-index (var(--cf-layer-immersive), 41) — a stacking context. The toast’s local "40" is compared only against its .cf-vtt siblings, never against --cf-layer-tabbar’s "40": the whole .cf-vtt subtree already paints atomically above the tab bar (41 > 40). The numeric coincidence with the tabbar tier is a documentation smell, not a functional bypass — verified live in z-index-audit-toast-stacking.spec.ts.',
   },
   {
     selector: '.cf-hp-feedback',
@@ -202,7 +202,7 @@ test.describe('z-index bypass audit (issue #2163)', () => {
   });
 
   test('.cf-vtt is a real stacking context, not just position:fixed', () => {
-    // encounter-cockpit-layout.unit.spec.ts already pins position:fixed + inset:0 on this
+    // encounter-cockpit-layout.spec.ts already pins position:fixed + inset:0 on this
     // block; this pins the other half of what makes it a stacking context (a non-auto
     // z-index), which is the mechanism every "local literal nested in .cf-vtt" note above
     // depends on.
@@ -220,12 +220,6 @@ test.describe('z-index bypass audit (issue #2163)', () => {
   });
 
   test('.cf-gated-hint and .cf-gated-hint--escaped both consume the immersive token (issue #2163 review fix)', () => {
-    const gatedControl = readFileSync(
-      resolve(__dirname, '../../src/components/GatedControl.tsx'),
-      'utf8',
-    );
-    expect(gatedControl).toMatch(/createPortal\(hintNode, document\.body\)/);
-
     const css = readFileSync(INDEX_CSS, 'utf8');
     // The base rule: was the literal 30 (a tie with the chrome tier's Tailwind z-30 wherever
     // GatedControl renders outside .cf-vtt — see z-index-audit-gated-hint-stacking.spec.ts

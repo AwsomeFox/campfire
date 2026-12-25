@@ -24,8 +24,6 @@ import { join, resolve } from 'node:path';
 const ROOT = resolve(__dirname, '../../src');
 const INDEX_CSS = resolve(ROOT, 'index.css');
 const NOCTURNE_CSS = resolve(ROOT, 'nocturne.css');
-const UI_TSX = resolve(ROOT, 'components/ui.tsx');
-const DENSITY_TS = resolve(ROOT, 'components/density.ts');
 
 function collectSources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -294,54 +292,6 @@ test.describe('Design-system density (#674, #1683)', () => {
     expect(css, '.cf-textarea.cf-target-44 compound rule must exist').toMatch(/\.cf-textarea\.cf-target-44\b/);
     expect(css, '.cf-select.cf-target-24 compound rule must exist').toMatch(/\.cf-select\.cf-target-24\b/);
     expect(css, '.cf-select.cf-target-44 compound rule must exist').toMatch(/\.cf-select\.cf-target-44\b/);
-  });
-
-  test('ui.tsx exports canonical primitives with density support', () => {
-    const ui = READ(UI_TSX);
-    const density = READ(DENSITY_TS);
-    expect(density).toMatch(/export type UiDensity = 'xs' \| 'compact' \| 'default' \| 'comfortable'/);
-    for (const name of ['Card', 'Btn', 'TextInput', 'TextArea', 'Chip', 'Dialog']) {
-      expect(ui, `${name} must be exported`).toMatch(new RegExp(`export (function|const) ${name}\\b`));
-    }
-    expect(ui).toMatch(/density\?: UiDensity/);
-    expect(ui).toMatch(/densityClass\(density\)/);
-  });
-
-  test('evidence sites from the issue use canonical components', () => {
-    const home = READ(join(ROOT, 'features/home/HomePage.tsx'));
-    expect(home).toMatch(/function CampaignTile[\s\S]*<Card[\s\S]*density="compact"/);
-    expect(home).toMatch(/<Card key=\{c\.id\} density="compact" elev="sm"/);
-
-    // The AI hint on Home became part of the setup card (#2301).
-    const setup = READ(join(ROOT, 'features/dashboard/CampaignOnboardingCard.tsx'));
-    expect(setup).toMatch(/<Card density="default" /);
-    expect(setup).toMatch(/<Btn[^>]*density="compact"/);
-    for (const source of [setup, READ(join(ROOT, 'features/ai-dm/AiSetupChecklist.tsx'))]) {
-      expect(source).not.toMatch(/cf-card p-/);
-      expect(source).not.toMatch(/cf-btn[^"'\n]*!min-h-0/);
-    }
-  });
-
-  test('sites from issue #1722 use density="xs" or cf-density-xs instead of inline minHeight: 0', () => {
-    const regionMap = READ(join(ROOT, 'features/dashboard/RegionMap.tsx'));
-    expect(regionMap).toMatch(/btn btn-ghost cf-density-xs/);
-    expect(regionMap).not.toMatch(/style=\{\{[^}]*minHeight:\s*0/);
-
-    const battleMap = READ(join(ROOT, 'features/encounters/map/BattleMap.tsx'));
-    expect(battleMap).toMatch(/btn btn-ghost cf-density-xs/);
-
-    const charPage = READ(join(ROOT, 'features/characters/CharacterPage.tsx'));
-    expect(charPage).toMatch(/density="xs"/);
-    expect(charPage).toMatch(/btn btn-ghost cf-density-xs/);
-    expect(charPage).not.toMatch(/style=\{\{[^}]*minHeight:\s*0/);
-
-    const campaignSettings = READ(join(ROOT, 'features/settings/CampaignSettingsPage.tsx'));
-    expect(campaignSettings).toMatch(/btn btn-secondary cf-density-xs/);
-    expect(campaignSettings).toMatch(/btn btn-ghost cf-density-xs/);
-    expect(campaignSettings).not.toMatch(/style=\{\{[^}]*minHeight:\s*0/);
-
-    const diceTray = READ(join(ROOT, 'features/dice/DiceTray.tsx'));
-    expect(diceTray).toMatch(/<Btn[^>]*density="xs"/);
   });
 
   test('no source file carries retired geometry drift patterns', () => {

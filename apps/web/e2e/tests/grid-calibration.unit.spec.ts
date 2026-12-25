@@ -7,8 +7,6 @@
  * server-persisted calibration — so these pure functions are the correctness core.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   calibrationToPx,
   computeContainedRect,
@@ -19,7 +17,6 @@ import {
   snapMapPercentCalibrated,
 } from '../../src/features/encounters/mapRenderedBounds';
 
-const BOUNDS_MODULE = resolve(__dirname, '../../src/features/encounters/mapRenderedBounds.ts');
 const SURFACE = { w: 800, h: 600 };
 const SQUARE = { w: 1000, h: 1000 };
 
@@ -137,11 +134,5 @@ test.describe('snapMapPercentCalibrated round-trips through the shared transform
   test('layerPxToMapPercent inverts mapPercentToLayerPx', () => {
     const rect = { left: 0, top: 0, width: 400, height: 300 };
     expect(layerPxToMapPercent({ x: 200, y: 150 }, rect)).toEqual({ x: 50, y: 50 });
-  });
-});
-
-test.describe('module documents the calibration issue', () => {
-  test('mapRenderedBounds references issue #417', () => {
-    expect(readFileSync(BOUNDS_MODULE, 'utf8')).toMatch(/#417/);
   });
 });

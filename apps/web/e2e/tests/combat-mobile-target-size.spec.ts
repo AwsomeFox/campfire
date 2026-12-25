@@ -134,11 +134,15 @@ test.describe('encounter mobile combat/map target sizes (#428)', () => {
         await assertMinTarget(page.getByTestId('attack-roll-control').first(), 'attack roll');
         await assertMinTarget(page.getByTestId('damage-roll-control').first(), 'damage roll');
 
-        // Roll-result toast dismiss (replaces the old inline apply-bar dismiss).
+        // Dismissing the roll-result toast, and the bar that applies the rolled damage.
         await page.getByTestId('damage-roll-control').first().click();
         const rollToast = page.getByTestId('roll-result-toast');
         await expect(rollToast).toBeVisible();
         await assertMinTarget(rollToast.getByTestId('roll-result-toast-dismiss'), 'roll-result toast dismiss');
+        await rollToast.getByTestId('roll-result-apply').click();
+        const dismissApplyBar = page.getByTestId('apply-damage-dismiss');
+        await assertMinTarget(dismissApplyBar, 'apply bar dismiss');
+        await dismissApplyBar.click();
 
         // Map tools (were ~21px chips).
         await assertMinTarget(page.getByTestId('map-tool-move'), 'map Move tool');
@@ -157,6 +161,10 @@ test.describe('encounter mobile combat/map target sizes (#428)', () => {
         const workspace = page.getByTestId('turn-workspace');
         await assertMinTarget(workspace.getByRole('button', { name: 'Use' }).first(), 'action-economy use');
         await assertMinTarget(workspace.getByRole('button', { name: 'Undo' }).first(), 'action-economy undo');
+        const standardActions = page.getByTestId('standard-actions-bar');
+        for (const name of ['Attack', 'Dash', 'Use Object']) {
+          await assertMinTarget(standardActions.getByRole('button', { name, exact: true }), `standard action ${name}`);
+        }
 
         // Add-combatant tab bar — each tab must be a 44×44 target.
         await openCockpitTab(page, 'party');

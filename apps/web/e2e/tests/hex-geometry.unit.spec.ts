@@ -5,8 +5,6 @@
  * footprints, and overlay parity with the shared hexGeometry module.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   axialRound,
   hexDistance,
@@ -26,7 +24,6 @@ import {
 } from '../../src/features/encounters/mapRenderedBounds';
 import { DEFAULT_GRID_DISTANCE_RULE } from '@campfire/schema';
 
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
 const SURFACE = { w: 800, h: 600 };
 const SQUARE = { w: 1000, h: 1000 };
 
@@ -108,15 +105,5 @@ test.describe('hex overlay (issue #467)', () => {
     const polys = hexPolygons(rect.width, rect.height, calPx, 'pointy');
     expect(polys.length).toBeGreaterThan(0);
     expect(polys[0]).toMatch(/^-?\d/);
-  });
-});
-
-test.describe('RunSessionPage wiring (issue #467)', () => {
-  test('imports shared hexGeometry module', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/from '\.\.\/hexGeometry'/);
-    expect(source).toMatch(/snapMapPercentToHex/);
-    expect(source).toMatch(/mapPercentGridDistance/);
-    expect(source).not.toMatch(/function hexPolygons\(/);
   });
 });

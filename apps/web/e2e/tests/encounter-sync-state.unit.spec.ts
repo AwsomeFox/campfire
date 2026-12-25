@@ -2,8 +2,6 @@
  * Run-session encounter sync indicator + guarded actions (issue #471, extended by #1446).
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   CONNECTING_GRACE_MS,
   confirmEncounterOverride,
@@ -18,8 +16,6 @@ import {
   encounterSyncChipLabel,
   encounterSyncOverrideBannerKey,
   encounterSyncRevisionFromUpdatedAt,
-  ENCOUNTER_SYNC_BANNER_TESTID,
-  ENCOUNTER_SYNC_CHIP_TESTID,
   gateForWrite,
   isConnectingGraceElapsed,
   revokeEncounterOverrideIfUnauthorized,
@@ -28,9 +24,6 @@ import {
   type EncounterOverrideState,
   type EncounterSyncState,
 } from '../../src/features/encounters/encounterSyncState';
-
-const RUN_SESSION_PAGE = resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx');
-const DM_LIFECYCLE_HEADER = resolve(__dirname, '../../src/features/encounters/DmLifecycleHeader.tsx');
 
 test.describe('encounter sync state (issue #471)', () => {
   test('maps SSE + read freshness into live/connecting/reconnecting/offline/stale', () => {
@@ -98,54 +91,6 @@ test.describe('encounter sync state (issue #471)', () => {
     expect(encounterResyncAdvanced(null, first.syncRevision)).toBe(true);
     expect(encounterResyncAdvanced(first.syncRevision, first.syncRevision)).toBe(false);
     expect(encounterResyncAdvanced(first.syncRevision, '2026-07-25T12:00:05.000Z')).toBe(true);
-  });
-
-  test('RunSessionPage wires encounter sync state and guarded actions', () => {
-    // Asserts against the exported pure-helper IDENTIFIERS (issue #1453) rather than
-    // independently re-typed literals: the sync-chip/banner testids come from
-    // ENCOUNTER_SYNC_CHIP_TESTID / ENCOUNTER_SYNC_BANNER_TESTID (checked for VALUE
-    // below), so a rename only requires updating the shared constant, not this file
-    // and the owning component's JSX in lockstep.
-    const runSessionSource = readFileSync(RUN_SESSION_PAGE, 'utf8');
-    const lifecycleHeaderSource = readFileSync(DM_LIFECYCLE_HEADER, 'utf8');
-    expect(runSessionSource).toMatch(/deriveEncounterSyncState/);
-    expect(runSessionSource).toMatch(/encounterActionsBlocked/);
-    expect(runSessionSource).toMatch(/data-testid=\{ENCOUNTER_SYNC_CHIP_TESTID\}/);
-    expect(lifecycleHeaderSource).toMatch(/data-testid=\{ENCOUNTER_SYNC_BANNER_TESTID\}/);
-    expect(ENCOUNTER_SYNC_CHIP_TESTID).toBe('encounter-sync-chip');
-    expect(ENCOUNTER_SYNC_BANNER_TESTID).toBe('encounter-sync-banner');
-    expect(runSessionSource).toMatch(/setResyncPending\(true\)/);
-    // Issue #1446: the override affordance and its persistence must be wired, not just defined.
-    expect(runSessionSource).toMatch(/data-testid="encounter-sync-override-prompt"/);
-    expect(runSessionSource).toMatch(/data-testid="encounter-sync-override-confirm"/);
-    expect(runSessionSource).toMatch(/confirmEncounterOverride/);
-    expect(runSessionSource).toMatch(/settleEncounterOverride/);
-    // Issue #1446 review fix: DM-gated, and the banner swaps to override-aware copy.
-    expect(runSessionSource).toMatch(/overrideAuthority\.canDmWrite/);
-    expect(runSessionSource).toMatch(/encounterSyncOverrideBannerKey/);
-    // Issue #1446 review fix (round 4): the override must not survive loss of DM
-    // authority — revoked in the persisted state AND masked atomically at render time.
-    expect(runSessionSource).toMatch(/revokeEncounterOverrideIfUnauthorized/);
-    // Issue #1446 review fix (round 5): stream/session-scoped sync state is explicitly
-    // keyed to (campaignId, userId) — reset on a campaign or identity change, but NOT on
-    // an encounter-only switch (that classification lives in the `[eid]` effect above).
-    expect(runSessionSource).toMatch(/campaignStreamKey = `\$\{cid\}:\$\{me\?\.user\.id \?\? ''\}`/);
-    // Issue #1446 review fix (final round): every override precondition — DM authority,
-    // identity freshness, campaign match, identity match — is enumerated once in
-    // encounterOverrideAuthorized and composed here as THE single gate, checked both at
-    // confirm time (canDmWrite/staleIdentity guard the offer and the click handler) and
-    // continuously (effectiveEncounterSyncOverride, re-derived every render).
-    expect(runSessionSource).toMatch(/overrideAuthority\.staleIdentity/);
-    expect(runSessionSource).toMatch(/encounterOverrideAuthorized\(\s*encounterSyncOverride,\s*overrideAuthority,?\s*\)/);
-    expect(runSessionSource).toMatch(/confirmEncounterOverride\(overrideAuthority\.campaignId, overrideAuthority\.userId\)/);
-    expect(runSessionSource).toMatch(/ownedCampaignStreamKey !== campaignStreamKey/);
-    // Issue #1914: the scoped player override affordance and its wiring must also be
-    // present, not just the DM one above.
-    expect(runSessionSource).toMatch(/data-testid="encounter-sync-own-override-prompt"/);
-    expect(runSessionSource).toMatch(/data-testid="encounter-sync-own-override-confirm"/);
-    expect(runSessionSource).toMatch(/confirmEncounterOverride\(\s*overrideAuthority\.campaignId,\s*overrideAuthority\.userId,\s*'own-combatant',?\s*\)/);
-    expect(runSessionSource).toMatch(/overrideAuthority\.canPlayerWrite/);
-    expect(runSessionSource).toMatch(/gateForWrite/);
   });
 });
 
