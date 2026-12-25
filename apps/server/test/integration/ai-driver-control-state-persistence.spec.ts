@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { describe, expect, it, jest, afterEach } from '@jest/globals';
 import Database from 'better-sqlite3';
 import { openDatabase, dbFilePath, type DrizzleDb } from '../../src/db/db.module';
-import { campaigns } from '../../src/db/schema';
+import { aiDmSeats, campaigns } from '../../src/db/schema';
 import {
   AiDriverService,
   GREETING_PROMPT,
@@ -119,6 +119,7 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
     const h = boot();
     const ts = '2026-07-26T00:00:00.000Z';
     open!.orm.insert(campaigns).values({ name: 'Restart Table', createdAt: ts, updatedAt: ts }).run();
+    open!.orm.insert(aiDmSeats).values({ campaignId, mode: 'driver', enabled: true, createdAt: ts, updatedAt: ts }).run();
     return h;
   }
 
@@ -600,68 +601,31 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
     ).toHaveLength(0);
   });
 
-  it('discards queued tool confirmations across a restart with an audit row each', () => {
+  it('restores a queued tool confirmation, and keeps its stored action result (#2292)', () => {
     const first = firstBoot();
-    const session = first.service.getSession(campaignId);
-    // A confirm-policy tool call is an IRREVERSIBLE live-play write parked on a human's answer.
-    session.pendingToolConfirmations = {
-      'apply_damage:call_1': {
-        id: 'confirm-1',
-        tool: 'apply_damage',
-        args: { combatantId: 3, amount: 12 },
-        toolCallId: 'call_1',
-        profile: 'live',
-        policy: 'confirm',
-        requestedAt: '2026-07-26T00:00:00.000Z',
-        actor: `ai-dm-seat:${campaignId}`,
-        triggeredBy: 'player-1',
-        turnNumber: 4,
-      },
+    const waiting = {
+      id: 'confirm-1',
+      tool: 'apply_action',
+      args: { encounterId: 7, chainId: 'chain-restart' },
+      toolCallId: 'call_1',
+      profile: 'live' as const,
+      policy: 'confirm' as const,
+      requestedAt: '2026-07-26T00:00:00.000Z',
+      actor: `ai-dm-seat:${campaignId}`,
+      triggeredBy: 'player-1',
+      turnNumber: 4,
+      retainedActionChain: { encounterId: 7, chainId: 'chain-restart' },
     };
+    first.service.getSession(campaignId).pendingToolConfirmations = { 'confirm-1': waiting };
     first.service.setPaused(campaignId, true); // any lever persists the session
 
     const restarted = boot();
-    // Not restored: the DM never approved it, and a write nobody approved must not survive into
-    // a session where the turn that asked for it no longer exists.
-    expect(restarted.service.getSession(campaignId).pendingToolConfirmations).toEqual({});
-
-    const discarded = restarted.audit.log.mock.calls
-      .map((c) => c[0] as { action: string; detail: string })
-      .filter((a) => a.action === 'ai-dm.driver.confirmation.discarded_on_restart');
-    expect(discarded).toHaveLength(1);
-    expect(discarded[0].detail).toContain('apply_damage');
-    expect(discarded[0].detail).toContain('never executed');
-
-    const reset = restarted.stream.emit.mock.calls
-      .map((c) => c[0] as { type: string; confirmationsDiscarded?: number })
-      .find((e) => e.type === 'session.reset');
-    expect(reset?.confirmationsDiscarded).toBe(1);
-    expect(rawRow()?.pending_tool_confirmations).toBeNull();
-  });
-
-  it('#1451: restart-discarding a collaborative action confirmation releases its temporary chain retention', () => {
-    const first = firstBoot();
-    const session = first.service.getSession(campaignId);
-    session.pendingToolConfirmations = {
-      'apply_action:call-1': {
-        id: 'confirm-action-1',
-        tool: 'apply_action',
-        args: { encounterId: 7, chainId: 'chain-restart-release' },
-        toolCallId: 'call-1',
-        profile: 'live',
-        policy: 'confirm',
-        requestedAt: '2026-07-26T00:00:00.000Z',
-        actor: `ai-dm-seat:${campaignId}`,
-        triggeredBy: 'player-1',
-        turnNumber: 4,
-        retainedActionChain: { encounterId: 7, chainId: 'chain-restart-release' },
-      },
-    };
-    first.service.setPaused(campaignId, true);
-
-    const restarted = boot();
-    restarted.service.getSession(campaignId);
-    expect(restarted.actionResolver.releasePendingChainForConfirmation).toHaveBeenCalledWith(7, 'chain-restart-release');
+    expect(restarted.service.getSession(campaignId).pendingToolConfirmations).toEqual({ 'confirm-1': waiting });
+    expect(restarted.actionResolver.releasePendingChainForConfirmation).not.toHaveBeenCalled();
+    // Players are told nothing about it.
+    const frames = restarted.stream.emit.mock.calls.map((c) => (c[0] as { type: string }).type);
+    expect(frames).not.toContain('session.reset');
+    expect(frames).not.toContain('tool-confirmation');
   });
 
   it('gives a lapsed vote the stream signal it never had', async () => {
