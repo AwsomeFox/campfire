@@ -161,8 +161,7 @@ export default function ReaderPage() {
       await api.post(`${API}/campaigns/${id}/inventory/from-compendium`, { ruleEntryId: entry.id, ownerType: ownerId === 'party' ? 'party' : 'character', characterId: ownerId === 'party' ? null : Number(ownerId), qty: Math.max(1, Number(qty) || 1), notes, duplicateMode });
       setAcquiring(false); navigate(`/c/${id}/inventory`);
     } catch (err) {
-      const code = err instanceof Error && 'body' in err ? (err as any).body?.code : '';
-      setAcquireError(code === 'INVENTORY_COMPENDIUM_DUPLICATE' ? 'That item is already here. Choose increment or create a separate copy.' : translateApiError(err, t, { fallbackKey: 'inventory.errors.load' }));
+      setAcquireError(err instanceof ApiError && err.code === 'INVENTORY_COMPENDIUM_DUPLICATE' ? 'That item is already here. Choose increment or create a separate copy.' : translateApiError(err, t, { fallbackKey: 'inventory.errors.load' }));
     }
   }
 
@@ -315,11 +314,11 @@ export default function ReaderPage() {
           qty={qty}
           notes={notes}
           acquireError={acquireError}
-          onOwnerIdChange={setOwnerId}
+          onOwnerIdChange={(value) => { setOwnerId(value); setAcquireError(null); }}
           onQtyChange={setQty}
           onNotesChange={setNotes}
           onAcquire={(mode) => void acquire(mode)}
-          onClose={() => setAcquiring(false)}
+          onClose={() => { setAcquiring(false); setAcquireError(null); }}
         />
       )}
     </div>

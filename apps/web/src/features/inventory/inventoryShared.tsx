@@ -1158,8 +1158,7 @@ export function CompendiumItemPickerModal({
       onCreated(created && typeof created.id === 'number' ? { created } : undefined);
       onClose();
     } catch (err) {
-      const code = err instanceof Error && 'body' in err ? (err as { body?: { code?: string } }).body?.code : '';
-      if (code === 'INVENTORY_COMPENDIUM_DUPLICATE' || (err instanceof ApiError && err.status === 409)) {
+      if (err instanceof ApiError && err.code === 'INVENTORY_COMPENDIUM_DUPLICATE') {
         setDuplicatePrompt(true);
       } else {
         setError(translateApiError(err, t, { fallbackKey: 'inventory.errors.addItem' }));
