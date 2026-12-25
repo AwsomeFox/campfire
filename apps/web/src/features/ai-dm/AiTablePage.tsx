@@ -277,19 +277,6 @@ export default function AiTablePage() {
     if (campaignId !== undefined) void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
     if (encounterId !== undefined) invalidateEncounter(queryClient, encounterId);
   };
-  /**
-   * #1558 — the id → name map the confirmation summaries resolve against.
-   *
-   * Deliberately assembled from reads THIS PAGE ALREADY MADE under the viewer's own permissions
-   * (characters + the running encounter's combatants). No extra fetch is added to make the
-   * summaries prettier, which is what guarantees a DM-hidden entity can never be named here: an
-   * id the client was never given renders as `#12`.
-   */
-  const confirmationEntities = useMemo(
-    () => [...(charactersQuery.data ?? []), ...(activeEncounterQuery.data?.combatants ?? [])],
-    [charactersQuery.data, activeEncounterQuery.data],
-  );
-
   const currentCombatantName = useMemo(() => {
     const d = activeEncounterQuery.data;
     if (!d?.currentCombatantId) return undefined;
@@ -1166,7 +1153,6 @@ export default function AiTablePage() {
         <ToolConfirmationsPanel
           campaignId={campaignId}
           isDm={isDm}
-          knownEntities={confirmationEntities}
           failures={approvalFailures}
           onFailures={setApprovalFailures}
         />

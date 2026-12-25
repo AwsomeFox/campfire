@@ -11,7 +11,7 @@ import {
 } from '../../lib/query';
 import { Btn, ErrorNote, TextInput } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
-import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirmationSummary';
+import { summariseToolConfirmation } from './toolConfirmationSummary';
 
 type Action = 'approve' | 'reject';
 
@@ -56,18 +56,15 @@ export type ConfirmationFailure = {
  * changes on screen, and a press counts only once the list has stood still for a moment, so one that
  * the AI adds meanwhile is not approved unseen.
  *
- * WHAT IS SHOWN. A sentence per call ({@link summariseToolConfirmation}), built only from names
- * the client already holds, with the raw arguments one disclosure away — compact by default,
- * complete on request, never silently partial. See that module for why an unresolvable id stays
- * an id.
+ * WHAT IS SHOWN. A sentence per call ({@link summariseToolConfirmation}), with the names the server
+ * sent, and the raw arguments one disclosure away — compact by default, complete on request, never
+ * silently partial.
  */
 export function ToolConfirmationsPanel({
   campaignId,
   isDm,
   failures,
   onFailures,
-  /** Character/combatant rows the page already loaded, for name resolution. */
-  knownEntities,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
@@ -78,7 +75,6 @@ export function ToolConfirmationsPanel({
    */
   failures: readonly ConfirmationFailure[];
   onFailures: Dispatch<SetStateAction<ConfirmationFailure[]>>;
-  knownEntities?: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined>;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -102,8 +98,6 @@ export function ToolConfirmationsPanel({
   }, [settled, shown]);
   const moving = settled !== shown;
 
-  const lookup = useMemo(() => buildToolArgNameLookup(knownEntities), [knownEntities]);
-
   const forget = useCallback(
     (ids: string[]) => onFailures((all) => all.filter((failure) => !ids.includes(failure.confirmation.id))),
     [onFailures],
@@ -112,7 +106,7 @@ export function ToolConfirmationsPanel({
   const answer: AnswerFn = async (key, changes, action, reason) => {
     if (campaignId === undefined) return false;
     const together = changes.length > 1;
-    const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, lookup).headline;
+    const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, c.names).headline;
     const fail = (confirmation: AiDmToolConfirmation, change: string, message: string, refused = false, progress = '') => (
       onFailures((all) => [...all, { campaignId, confirmation, action, message, progress, change, refused }])
     );
@@ -234,7 +228,6 @@ export function ToolConfirmationsPanel({
             gone={gone}
             failed={failed}
             onForget={forget}
-            lookup={lookup}
             busy={busy}
             moving={moving}
             onAnswer={answer}
@@ -255,7 +248,6 @@ function Turn({
   gone,
   failed,
   onForget,
-  lookup,
   busy,
   moving,
   onAnswer,
@@ -266,7 +258,6 @@ function Turn({
   gone: AiDmToolConfirmation[];
   failed: ConfirmationFailure[];
   onForget: (ids: string[]) => void;
-  lookup: Readonly<Record<number, string>>;
   busy: string | null;
   /** The list has just changed, so a press may be meant for what stood here before. */
   moving: boolean;
@@ -308,7 +299,6 @@ function Turn({
             asLine={together && !c.mayHaveHappened}
             failure={failed.find((failure) => failure.confirmation.id === c.id)}
             onForget={onForget}
-            lookup={lookup}
             busy={busy}
             moving={moving}
             reason={reason}
@@ -430,7 +420,6 @@ function ConfirmationRow({
   asLine,
   failure,
   onForget,
-  lookup,
   busy,
   moving,
   reason,
@@ -444,7 +433,6 @@ function ConfirmationRow({
   asLine: boolean;
   failure: ConfirmationFailure | undefined;
   onForget: (ids: string[]) => void;
-  lookup: Readonly<Record<number, string>>;
   busy: string | null;
   moving: boolean;
   reason: string | null;
@@ -454,8 +442,8 @@ function ConfirmationRow({
   const { t } = useTranslation();
   const { id } = confirmation;
   const summary = useMemo(
-    () => summariseToolConfirmation(confirmation.tool, confirmation.args ?? {}, lookup),
-    [confirmation.tool, confirmation.args, lookup],
+    () => summariseToolConfirmation(confirmation.tool, confirmation.args ?? {}, confirmation.names),
+    [confirmation.tool, confirmation.args, confirmation.names],
   );
   const rowId = useId();
   // Where an answer did not work the DM has to decide again, so that line is open.

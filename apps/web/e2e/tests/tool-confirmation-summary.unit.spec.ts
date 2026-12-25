@@ -3,22 +3,15 @@
  *
  * The summary is the whole point of the panel: a DM approving `update_character_hp` with no
  * further information is not making an informed decision. These cover the two properties that
- * make the summary safe to trust — it cannot print a name the client was never given, and it
- * never silently drops an argument.
+ * make the summary safe to trust — it never guesses a name, and it never silently drops an argument.
  */
 import { expect, test } from '@playwright/test';
 import i18next from 'i18next';
 import tableEn from '../../src/i18n/locales/en/table.json';
 import tableAr from '../../src/i18n/locales/ar/table.json';
-import {
-  buildToolArgNameLookup,
-  summariseToolConfirmation,
-} from '../../src/features/ai-dm/toolConfirmationSummary';
+import { summariseToolConfirmation } from '../../src/features/ai-dm/toolConfirmationSummary';
 
-const PARTY = buildToolArgNameLookup([
-  { id: 3, name: 'Thorne' },
-  { id: 4, name: 'Mira' },
-]);
+const PARTY = { characterId: { name: 'Thorne' }, combatantId: { name: 'Mira' }, actorCombatantId: { name: 'Mira' } };
 
 test.describe('summariseToolConfirmation (#1558)', () => {
   test.beforeAll(async () => {
@@ -90,19 +83,19 @@ test.describe('summariseToolConfirmation (#1558)', () => {
       .toBe('Remove Mira from the encounter');
   });
 
-  test('renders an id it cannot resolve AS an id, never as a guess', () => {
-    // THE LEAK-SAFETY PROPERTY. The lookup is built from reads the viewer already made under
-    // their own permissions, and this module cannot fetch. So a DM-hidden NPC that the client
-    // was never given renders as `#99` — there is no code path by which its name could appear
-    // here, whatever shape the AI put in the arguments.
-    const s = summariseToolConfirmation('update_character_hp', { characterId: 99, hpDelta: -3 }, PARTY);
-    expect(s.headline).toBe('Deal 3 damage to #99');
-    expect(s.headline).not.toContain('Thorne');
+  test('says that it does not know who is meant, and never guesses (#2371)', () => {
+    const { actorCombatantId, characterId } = PARTY;
+    // A name for another argument says nothing about this one, although the number is the same.
+    expect(summariseToolConfirmation('update_character_hp', { characterId: 3, delta: -3 }, { actorCombatantId }).headline)
+      .toBe('Deal 3 damage to unknown character #3');
+    expect(summariseToolConfirmation('remove_combatant', { combatantId: 3 }, { characterId }).headline)
+      .toBe('Remove unknown combatant #3 from the encounter');
+    expect(summariseToolConfirmation('award_xp', { characterId: 3, amount: 5 }).headline).toBe('Award 5 XP to unknown character #3');
   });
 
-  test('works with no lookup at all', () => {
-    expect(summariseToolConfirmation('update_character_hp', { characterId: 3, hpDelta: -7 }).headline)
-      .toBe('Deal 7 damage to #3');
+  test('tells two with the same name apart (#2371)', () => {
+    expect(summariseToolConfirmation('remove_combatant', { combatantId: 12 }, { combatantId: { name: 'Goblin', hp: { current: 0, max: 7 } } }).headline)
+      .toBe('Remove Goblin (#12, HP 0 of 7) from the encounter');
   });
 
   test('reports every argument it did not put in the sentence', () => {
@@ -142,16 +135,5 @@ test.describe('summariseToolConfirmation (#1558)', () => {
         expect(summariseToolConfirmation(tool, args, PARTY).headline.length).toBeGreaterThan(0);
       }
     }
-  });
-
-  test('buildToolArgNameLookup skips rows without both an id and a name', () => {
-    const lookup = buildToolArgNameLookup([
-      { id: 1, name: 'Ana' },
-      { id: 2, name: '   ' },
-      { id: undefined, name: 'Nobody' },
-      null,
-      undefined,
-    ]);
-    expect(lookup).toEqual({ 1: 'Ana' });
   });
 });

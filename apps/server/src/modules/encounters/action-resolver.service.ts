@@ -1931,6 +1931,16 @@ export class ActionResolverService {
     return nextTurn || now.turnVersion === fits.afterWaitingTurns;
   }
 
+  /** Which one a stored result hits, where another in the fight has the same name. For DMs only (#2371). */
+  sameNameTargets(encounterId: number, chainId: string): string[] {
+    const targets = this.pendingResolution(encounterId, chainId)?.resolution.targets ?? [];
+    const fighters = this.db.select().from(combatants).where(eq(combatants.encounterId, encounterId)).all();
+    return targets.flatMap(({ combatantId }) => {
+      const hit = fighters.find((c) => c.id === combatantId);
+      return hit && fighters.some((c) => c !== hit && c.name === hit.name) ? [`${hit.name} is #${hit.id}, HP ${hit.hpCurrent} of ${hit.hpMax}`] : [];
+    });
+  }
+
   private pendingResolution(encounterId: number, chainId: string): PendingResolution | null {
     const row = this.db
       .select()

@@ -61,7 +61,7 @@ function sessionFor(campaignId: number, states: AiTableState[]) {
   return base;
 }
 
-const waitingChanges = (changes: { tool: string; args: Record<string, unknown>; summary?: string }[], turnId?: string) => changes.map((c, i) => ({
+const waitingChanges = (changes: { tool: string; args: Record<string, unknown>; names?: Record<string, { name: string }>; summary?: string }[], turnId?: string) => changes.map((c, i) => ({
   ...c,
   id: `c${i + 1}`,
   turnId,
@@ -73,13 +73,13 @@ const waitingChanges = (changes: { tool: string; args: Record<string, unknown>; 
   triggeredBy: 'player-1',
   turnNumber: 12,
 }));
-const HIT = { tool: 'update_character_hp', args: { characterId: 999_001, hpDelta: -7 } };
+const HIT = { tool: 'update_character_hp', args: { characterId: 999_001, hpDelta: -7 }, names: { characterId: { name: 'Birch' } } };
 const APPROVALS = waitingChanges([HIT, { tool: 'begin_encounter', args: { encounterId: 42 } }]);
 /** All of one AI turn, which a DM answers together. */
 const WHOLE_TURN = waitingChanges([
   HIT,
-  { tool: 'set_character_conditions', args: { characterId: 999_001, add: ['prone'] } },
-  { tool: 'apply_action', args: { encounterId: 42, chainId: 'x', actorCombatantId: 999_002, actionName: 'Fire Breath' }, summary: 'Alder · Fire Breath — Birch: DEX save 10 (d20 10 +0) vs DC 15 → failure; 14 damage' },
+  { tool: 'set_character_conditions', args: { characterId: 999_001, add: ['prone'] }, names: HIT.names },
+  { tool: 'apply_action', args: { encounterId: 42, chainId: 'x', actorCombatantId: 999_002, actionName: 'Fire Breath' }, names: { actorCombatantId: { name: 'Alder' } }, summary: 'Alder · Fire Breath — Birch: DEX save 10 (d20 10 +0) vs DC 15 → failure; 14 damage' },
   { tool: 'next_turn', args: { encounterId: 42 } },
 ], 'turn-12');
 

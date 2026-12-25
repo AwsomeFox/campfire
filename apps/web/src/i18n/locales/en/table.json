@@ -59,6 +59,9 @@
       "meta": "{{tool}} \u00b7 proposed on turn {{turn}}",
       "showArgs": "Show arguments",
       "showArgsMore": "Show arguments ({{count}} more not summarised)",
+      "unknownCharacter": "unknown character #{{id}}",
+      "unknownCombatant": "unknown combatant #{{id}}",
+      "sameName": "{{name}} (#{{id}}, HP {{current}} of {{max}})",
       "action": {
         "add_combatant": "Add a combatant to the encounter",
         "add_encounter_aftermath_timeline_event": "Add the fight to the timeline",

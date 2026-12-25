@@ -407,6 +407,17 @@ describe('the changes of one AI turn', () => {
     expect(lines()).toEqual(['End the encounter', expect.stringMatching(/Birch: failure; 14 damage$/), 'Adjust the party treasury (open for more)']);
   });
 
+  test('each change is about the one the server names, also when two of them have the same number (#2371)', async () => {
+    const [hit, gone, unknown] = turn('t', ['update_character_hp', 'remove_combatant', 'level_up_character']);
+    show([
+      { ...hit, args: { characterId: 3, delta: -7 }, names: { characterId: { name: 'Birch' } } },
+      { ...gone, args: { encounterId: 1, combatantId: 3 }, names: { combatantId: { name: 'Goblin' } } },
+      { ...unknown, args: { characterId: 3 } },
+    ]);
+    await screen.findByText('3 changes from AI turn 2');
+    expect(lines()).toEqual(['Deal 7 damage to Birch', 'Remove Goblin from the encounter (open for more)', 'Level up unknown character #3']);
+  });
+
   test('a single attack says its result too (#2366)', async () => {
     show([{ ...four[0], tool: 'apply_action', args: { actorCombatantId: 9, actionName: 'Bite' }, summary: 'Alder · Bite — Birch: 5 damage' }]);
     await screen.findByText('Alder · Bite — Birch: 5 damage');

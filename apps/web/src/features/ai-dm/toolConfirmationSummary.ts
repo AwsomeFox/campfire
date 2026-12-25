@@ -7,12 +7,10 @@
  *
  * TWO RULES GOVERN WHAT GOES ON SCREEN.
  *
- * 1. NAMES ARE RESOLVED ONLY FROM DATA THE CLIENT ALREADY HOLDS. The lookup is a plain map the
- *    caller passes in, built from the party/character reads the AI Table already made under the
- *    viewer's own permissions. This module never fetches, and there is no code path that could:
- *    an id it cannot resolve renders as `#12`, not as a name. That is what makes it structurally
- *    impossible to surface a DM-hidden NPC's name here — the client was never given it, so the
- *    summary cannot print it, however the tool arguments are shaped.
+ * 1. NAMES COME WITH THE CHANGE, FROM THE SERVER (#2371). Characters and combatants are numbered
+ *    separately, so a number alone does not say who is meant, and the page may not have loaded the
+ *    fight. The server knows both, and sends the list to DMs only. Whoever it does not name is
+ *    called unknown here, with the number; never a guess.
  *
  * 2. THE SUMMARY IS LOSSY; THE RAW ARGUMENTS ARE ONE CLICK AWAY. A summary that quietly drops an
  *    argument would be worse than a JSON dump, because a DM would approve believing they had
@@ -22,12 +20,12 @@
  */
 
 import i18n from 'i18next';
+import type { AiDmToolConfirmation } from '@campfire/schema';
 
 /** How much of a note or a private message fits in the sentence. */
 const NOTE_EXCERPT = 160;
 
-/** Character/combatant id → display name, from reads the viewer already made. */
-export type ToolArgNameLookup = Readonly<Record<number, string>>;
+type Names = AiDmToolConfirmation['names'];
 
 export interface ToolConfirmationSummary {
   /** One sentence a DM can rule on. Falls back to the tool name when the tool is unknown. */
@@ -39,11 +37,13 @@ export interface ToolConfirmationSummary {
   omittedKeys: string[];
 }
 
-function nameFor(lookup: ToolArgNameLookup | undefined, id: unknown, prefix = '#'): string | null {
-  if (typeof id !== 'number' || !Number.isFinite(id)) return null;
-  const resolved = lookup?.[id];
-  // An unresolved id renders as an id. Never guess, never fetch, never invent a label.
-  return resolved && resolved.trim() ? resolved : `${prefix}${id}`;
+/** Who the argument `key` points to; null when it points to nobody. */
+function whoIs(args: Record<string, unknown>, names: Names, key: 'characterId' | 'combatantId' | 'actorCombatantId'): string | null {
+  const id = num(args[key]);
+  if (id === null) return null;
+  const known = names?.[key];
+  if (!known) return say(key === 'characterId' ? 'unknownCharacter' : 'unknownCombatant', { id });
+  return known.hp ? say('sameName', { name: known.name, id, ...known.hp }) : known.name;
 }
 
 function num(value: unknown): number | null {
@@ -72,7 +72,7 @@ function strings(value: unknown): string[] {
 export function summariseToolConfirmation(
   tool: string,
   args: Record<string, unknown>,
-  lookup?: ToolArgNameLookup,
+  names?: Names,
 ): ToolConfirmationSummary {
   const keys = Object.keys(args);
   const used = new Set<string>();
@@ -97,7 +97,7 @@ export function summariseToolConfirmation(
 
   switch (tool) {
     case 'update_character_hp': {
-      const who = nameFor(lookup, args.characterId);
+      const who = whoIs(args, names, 'characterId');
       const delta = num(args.delta) ?? num(args.hpDelta);
       const set = num(args.set) ?? num(args.hpSet);
       // Both or neither: the server refuses the call, so no sentence would be true.
@@ -113,7 +113,7 @@ export function summariseToolConfirmation(
       return done(say(Number(delta) < 0 ? 'detail.damage' : 'detail.heal', { who, amount: Math.abs(Number(delta)) }));
     }
     case 'set_character_conditions': {
-      const who = nameFor(lookup, args.characterId);
+      const who = whoIs(args, names, 'characterId');
       const add = strings(args.add);
       const remove = strings(args.remove);
       if (who === null || (add.length === 0 && remove.length === 0)) return plain();
@@ -132,7 +132,7 @@ export function summariseToolConfirmation(
     case 'apply_action':
     case 'resolve_action': {
       const action = str(args.actionName);
-      const who = nameFor(lookup, args.actorCombatantId);
+      const who = whoIs(args, names, 'actorCombatantId');
       // Without `commit` this call only works out what would happen.
       const preview = tool === 'resolve_action' && args.commit !== true;
       if (action === null || who === null) return plain();
@@ -142,7 +142,7 @@ export function summariseToolConfirmation(
       return done(say(preview ? 'detail.previewAction' : 'detail.action', { who, action }));
     }
     case 'remove_combatant': {
-      const who = nameFor(lookup, args.combatantId);
+      const who = whoIs(args, names, 'combatantId');
       if (who === null) return plain();
       take('combatantId');
       return done(say('detail.removeCombatant', { who }));
@@ -157,7 +157,7 @@ export function summariseToolConfirmation(
       const amount = num(args.amount);
       if (amount === null) return plain();
       take('amount');
-      const who = nameFor(lookup, args.characterId);
+      const who = whoIs(args, names, 'characterId');
       if (who !== null) {
         take('characterId');
         return done(say('detail.xpTo', { who, amount }));
@@ -165,7 +165,7 @@ export function summariseToolConfirmation(
       return done(say(Array.isArray(args.characterIds) ? 'detail.xpSome' : 'detail.xpParty', { amount }));
     }
     case 'level_up_character': {
-      const who = nameFor(lookup, args.characterId);
+      const who = whoIs(args, names, 'characterId');
       if (who === null) return plain();
       take('characterId');
       return done(say('detail.levelUp', { who }));
@@ -188,22 +188,4 @@ export function summariseToolConfirmation(
     default:
       return plain();
   }
-}
-
-/**
- * Build the id → name map from whatever character-shaped rows the page already loaded.
- *
- * Accepts a loose shape on purpose: the AI Table holds party rows and encounter combatants, and
- * both carry an id and a name. Anything without both is skipped rather than guessed at.
- */
-export function buildToolArgNameLookup(
-  rows: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined> | undefined,
-): ToolArgNameLookup {
-  const out: Record<number, string> = {};
-  for (const row of rows ?? []) {
-    const id = num(row?.id);
-    const name = str(row?.name);
-    if (id !== null && name !== null) out[id] = name;
-  }
-  return out;
 }
