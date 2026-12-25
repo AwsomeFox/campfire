@@ -52,6 +52,9 @@ function show(entries: AiDmToolConfirmation[]) {
   );
 }
 
+/** After the list has changed the buttons are off for a moment. */
+const settled = () => waitFor(() => expect(document.querySelector('[aria-disabled="true"]')).toBeNull(), { timeout: 3000 });
+
 beforeEach(() => {
   mocks.get.mockReset();
   mocks.post.mockReset();
@@ -65,7 +68,7 @@ describe('changes that wait for the DM', () => {
     mocks.post.mockResolvedValue({ confirmation: null });
     show([{ ...waiting, mayHaveHappened: true }]);
     await screen.findByText(/may already have happened/);
-    expect(screen.queryByText(/Nothing has been applied yet/)).toBeNull();
+    expect(screen.queryByText(/waiting for your decision/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.stringContaining('/ai-dm/tool-confirmation'), {
@@ -107,6 +110,7 @@ describe('changes that wait for the DM', () => {
     const items = () => within(screen.getByTestId('ai-tool-confirmations')).getAllByRole('listitem').map((li) => li.textContent);
     const answer = async (row: number) => {
       const before = left.length;
+      await settled();
       fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[row]);
       await waitFor(() => expect(screen.queryAllByTestId('ai-tool-confirmation-row')).toHaveLength(before - 1));
     };
@@ -133,6 +137,7 @@ describe('changes that wait for the DM', () => {
     expect(screen.queryByTestId('error-note')).toBeNull();
     expect(document.body.textContent).not.toMatch(/try again/i);
     mocks.get.mockResolvedValue([]);
+    await settled();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmations')).toBeNull());
   });
@@ -231,5 +236,225 @@ describe('changes that wait for the DM', () => {
     await act(async () => fail(new Error('refused')));
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' }).disabled).toBe(false));
     expect(screen.queryByTestId('error-note')).toBeNull();
+  });
+});
+
+/** #2366: one answer for all changes of one AI turn. */
+describe('the changes of one AI turn', () => {
+  const turn = (turnId: string, tools: string[], turnNumber = 2): AiDmToolConfirmation[] => tools.map((tool, i) => ({
+    ...waiting, id: `${turnId}-${i}`, tool, args: {}, turnId, turnNumber, requestedAt: `2026-01-01T00:0${turnNumber}:0${i}.000Z`,
+  }));
+  const four = turn('t', ['award_xp', 'end_encounter', 'begin_encounter', 'next_turn']);
+  const ids = four.map((c) => c.id);
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  /** The server's answer, and its list from then on. */
+  const answers = (body: object, left: AiDmToolConfirmation[]) => mocks.post.mockImplementation(async () => {
+    mocks.get.mockResolvedValue(left);
+    return body;
+  });
+  const lines = () => screen.queryAllByTestId('ai-tool-confirmation-row').map((row) => within(row).getAllByRole('button')[0].textContent);
+
+  test('are a line each, and "Approve all" names exactly those on screen', async () => {
+    answers({ answered: ids, failed: null, waiting: [] }, []);
+    show(four);
+    await screen.findByText('4 changes from AI turn 2');
+    expect(lines()).toEqual(['Award XP', 'End the encounter', expect.any(String), expect.any(String)]);
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    press('Approve all');
+    await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmations')).toBeNull());
+    expect(mocks.post.mock.calls).toEqual([[expect.stringMatching(/\/campaigns\/7\/ai-dm\/tool-confirmations$/), { action: 'approve', confirmationIds: ids }]]);
+    await screen.findByText('4 of 4 changes approved.');
+  });
+
+  test('stop at the one that failed: it says why in its place, and the rest can still be answered', async () => {
+    answers({ answered: ids.slice(0, 1), failed: { confirmationId: ids[1], outcome: 'failed', message: 'The fight is over.' }, waiting: ids.slice(2) }, four.slice(2));
+    show(four);
+    await screen.findByText('4 changes from AI turn 2');
+    press('Approve all');
+    await screen.findByText('2 changes from AI turn 2');
+    const items = within(screen.getByTestId('ai-tool-confirmations')).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0].textContent).toMatch(/1 of 4 changes approved\. It stopped at this one\. That change failed\..*The fight is over\..*End the encounter/);
+    // One has been made, so the card must not say that nothing was.
+    expect(screen.getByTestId('ai-tool-confirmations').textContent).not.toMatch(/Nothing has been applied/);
+    await screen.findByText('1 of 4 changes approved.');
+    // Nothing was sent for the rest by itself.
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  test('one that was refused still waits, and is open for the DM to decide again', async () => {
+    const refused = four.slice(1);
+    answers({ answered: ids.slice(0, 1), failed: { confirmationId: ids[1], outcome: 'waiting', message: 'Nothing was changed: the target has left.' }, waiting: ids.slice(1) }, refused);
+    show(four);
+    await screen.findByText('4 changes from AI turn 2');
+    press('Approve all');
+    await screen.findByText('3 changes from AI turn 2');
+    const row = screen.getAllByTestId('ai-tool-confirmation-row')[0];
+    expect(row.textContent).toMatch(/Nothing was changed: the target has left/);
+    within(row).getByRole('button', { name: 'Reject' });
+    expect(screen.getAllByRole('button', { name: 'Reject' })).toHaveLength(1);
+  });
+
+  test('one of them can be answered by itself', async () => {
+    answers({ confirmation: null }, [four[0], four[2], four[3]]);
+    show(four);
+    fireEvent.click(await screen.findByRole('button', { name: 'End the encounter', expanded: false }));
+    press('Reject');
+    await screen.findByText('3 changes from AI turn 2');
+    expect(mocks.post.mock.calls).toEqual([[expect.stringMatching(/\/ai-dm\/tool-confirmation$/), { action: 'reject', confirmationId: ids[1] }]]);
+  });
+
+  test('while an answer is on its way nothing else can be pressed, and the focus is not lost', async () => {
+    let reply = (_: object) => {};
+    mocks.post.mockReturnValue(new Promise((resolve) => { reply = resolve; }));
+    show([...four, ...turn('later', ['award_xp', 'next_turn'], 3)]);
+    const [approve] = await screen.findAllByRole<HTMLButtonElement>('button', { name: 'Approve all' });
+    approve.focus();
+    fireEvent.click(approve);
+    const decisions = () => screen.getAllByRole<HTMLButtonElement>('button', { name: /Approve all|Reject all|Say why not/ });
+    expect(decisions()).toHaveLength(6);
+    expect(decisions().every((button) => button.disabled)).toBe(true);
+    expect(approve.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(approve);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    approve.blur(); // as a browser does with a button that is disabled
+    // The live list is late: what was answered must not be there to be pressed again.
+    await act(async () => reply({ answered: ids, failed: null, waiting: [] }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Approve all' })).toHaveLength(1));
+    await screen.findByText('2 changes from AI turn 3');
+    expect(document.activeElement).toBe(screen.getByTestId('ai-tool-confirmations'));
+  });
+
+  test('rejecting is one press, with a reason only for a DM who wants to give one', async () => {
+    answers({ answered: ids, failed: null, waiting: [] }, []);
+    show(four);
+    await screen.findByText('4 changes from AI turn 2');
+    expect(screen.queryByRole('textbox', { name: /Why not/ })).toBeNull();
+    press('Say why not');
+    const field = screen.getByRole('textbox', { name: /Why not/ });
+    fireEvent.change(field, { target: { value: 'They have cover.' } });
+    press('Reject all');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.anything(), { action: 'reject', confirmationIds: ids, reason: 'They have cover.' }));
+    await screen.findByText('4 of 4 changes rejected.');
+  });
+
+  test('a reason goes with a single change too, and outlives a second change of the same turn', async () => {
+    answers({ answered: ids.slice(0, 2), failed: null, waiting: [] }, []);
+    show(four.slice(0, 1));
+    await screen.findByRole('button', { name: 'Approve' });
+    expect(screen.queryByText(/changes from AI turn/)).toBeNull();
+    press('Say why not');
+    fireEvent.change(screen.getByRole('textbox', { name: /Why not/ }), { target: { value: 'Too early.' } });
+    await listBecomes(four.slice(0, 2));
+    await screen.findByText('2 changes from AI turn 2');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /Why not/ }).value).toBe('Too early.');
+    await settled();
+    press('Reject all');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.anything(), { action: 'reject', confirmationIds: ids.slice(0, 2), reason: 'Too early.' }));
+  });
+
+  test('one that may have happened is never part of the answer for all', async () => {
+    answers({ answered: ids.slice(1), failed: null, waiting: ids.slice(0, 1) }, [{ ...four[0], mayHaveHappened: true }]);
+    show([{ ...four[0], mayHaveHappened: true }, ...four.slice(1)]);
+    await screen.findByText('3 changes from AI turn 2');
+    press('Reject all');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.anything(), { action: 'reject', confirmationIds: ids.slice(1) }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reject all' })).toBeNull());
+    screen.getByRole('button', { name: 'Dismiss' });
+  });
+
+  test('two turns are two decisions, the older first; changes without a turn stay single', async () => {
+    show([...turn('new', ['award_xp', 'next_turn'], 3), ...four, { ...waiting, id: 'old', requestedAt: '2025-01-01T00:00:00.000Z' }]);
+    await screen.findByText('4 changes from AI turn 2');
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['4 changes from AI turn 2', '2 changes from AI turn 3']);
+    expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(1);
+  });
+
+  test('a second tap does not answer the turn that has moved into the place of the first (#2366)', async () => {
+    const next = turn('next', ['award_xp', 'next_turn'], 3);
+    answers({ answered: ids, failed: null, waiting: [] }, next);
+    show([...four, ...next]);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Approve all' }))[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Approve all' })).toHaveLength(1));
+    press('Approve all');
+    press('Reject all');
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    await settled();
+    press('Approve all');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+    expect(mocks.post.mock.calls[1][1]).toEqual({ action: 'approve', confirmationIds: next.map((c) => c.id) });
+  });
+
+  test('a change that has only just arrived is not approved by a press already on its way (#2366)', async () => {
+    show(four.slice(0, 2));
+    const approve = await screen.findByRole('button', { name: 'Approve all' });
+    approve.focus();
+    await listBecomes(four.slice(0, 3));
+    await screen.findByText('3 changes from AI turn 2');
+    expect(document.activeElement).toBe(approve);
+    fireEvent.click(approve);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  test('a line says what an attack does, and where there is more to see (#2366)', async () => {
+    const [xp, attack, gold] = turn('t', ['end_encounter', 'apply_action', 'adjust_treasury']);
+    show([
+      xp,
+      { ...attack, args: { actorCombatantId: 9, actionName: 'Fire Breath', chainId: 'x' }, summary: 'Alder · Fire Breath — Birch: failure; 14 damage' },
+      { ...gold, args: { gp: 5000 } },
+    ]);
+    await screen.findByText('3 changes from AI turn 2');
+    expect(lines()).toEqual(['End the encounter', expect.stringMatching(/Birch: failure; 14 damage$/), 'Adjust the party treasury (open for more)']);
+  });
+
+  test('a single attack says its result too (#2366)', async () => {
+    show([{ ...four[0], tool: 'apply_action', args: { actorCombatantId: 9, actionName: 'Bite' }, summary: 'Alder · Bite — Birch: 5 damage' }]);
+    await screen.findByText('Alder · Bite — Birch: 5 damage');
+  });
+
+  test('there is one reason for the turn: it goes with a change that is rejected by itself, then it is gone (#2366)', async () => {
+    answers({ confirmation: null }, four.slice(1));
+    show(four);
+    fireEvent.click(await screen.findByRole('button', { name: 'Award XP', expanded: false }));
+    press('Say why not'); // there is only one
+    fireEvent.change(screen.getByRole('textbox', { name: /Why not/ }), { target: { value: 'She has cover.' } });
+    press('Reject');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(expect.anything(), { action: 'reject', confirmationId: ids[0], reason: 'She has cover.' }));
+    await screen.findByText('3 changes from AI turn 2');
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Why not/ })).toBeNull());
+  });
+
+  test('a reason the DM is typing stays, with the focus, when another DM answers one of two (#2366)', async () => {
+    show(four.slice(0, 2));
+    // Also when the DM has opened that change for it.
+    fireEvent.click(await screen.findByRole('button', { name: 'End the encounter', expanded: false }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Say why not' })[0]);
+    fireEvent.change(screen.getByRole('textbox', { name: /Why not/ }), { target: { value: 'She has' } });
+    await listBecomes(four.slice(1, 2));
+    await screen.findByRole('button', { name: 'Approve' });
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: /Why not/ });
+    expect(field.value).toBe('She has');
+    expect(document.activeElement).toBe(field);
+  });
+
+  test('the focus stays in the card when a second change takes the button away, and nowhere else is it taken (#2366)', async () => {
+    show(four.slice(0, 1));
+    (await screen.findByRole('button', { name: 'Approve' })).focus();
+    await listBecomes(four.slice(0, 2));
+    await screen.findByText('2 changes from AI turn 2');
+    expect(document.activeElement).toBe(screen.getByTestId('ai-tool-confirmations'));
+    screen.getByRole('textbox', { name: 'Message' }).focus();
+    screen.getByRole('textbox', { name: 'Message' }).blur();
+    await listBecomes(four);
+    await screen.findByText('4 changes from AI turn 2');
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('no reply says that they may have gone through, for the turn and not for one change', async () => {
+    mocks.post.mockRejectedValue(new TypeError('Failed to fetch'));
+    show(four);
+    await screen.findByText('4 changes from AI turn 2');
+    press('Approve all');
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/may or may not have gone through.*4 changes from AI turn 2/);
   });
 });

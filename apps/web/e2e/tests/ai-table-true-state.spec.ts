@@ -176,6 +176,69 @@ test('waiting changes, broken-off replies and the turn show as the server has th
   }
 });
 
+test('on a phone a DM answers a whole AI turn with one tap, and can say why not (#2366)', async ({ browser }) => {
+  const phone = { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true };
+  const contexts = await Promise.all((['dm', 'player'] as const).map((who) => browser.newContext({ storageState: stateFor(who), ...phone })));
+  try {
+    const [dm, player] = await Promise.all(contexts.map((c) => c.newPage()));
+    const { campaignId, encounterId } = await table(dm.request, player.request);
+    const { id: characterId } = await ok(await dm.request.post(`/api/v1/campaigns/${campaignId}/characters`, {
+      data: { name: 'Mira', hpCurrent: 90, hpMax: 90 },
+    }));
+    const hit = (delta: number) => ({ tool: { name: 'update_character_hp', args: { characterId, delta } } });
+    const nextTurn = { tool: { name: 'next_turn', args: { encounterId } } };
+    const say = async (...script: Reply[]) => {
+      replies.push(...script);
+      await ok(await player.request.post(`/api/v1/campaigns/${campaignId}/ai-dm/message`, { data: { input: 'Go on.' } }));
+    };
+    const hp = async () => (await ok(await dm.request.get(`/api/v1/characters/${characterId}`))).hpCurrent;
+    await dm.goto(`/c/${campaignId}/table`);
+    await player.goto(`/c/${campaignId}/table`);
+
+    await say(hit(-7), hit(-2), nextTurn, hit(-1), { text: 'The brute swings.' });
+    const turn = dm.getByTestId('ai-tool-confirmation-turn');
+    await expect(turn.getByTestId('ai-tool-confirmation-row')).toHaveText(
+      ['Deal 7 damage to Mira', 'Deal 2 damage to Mira', 'Advance to the next turn (open for more)', 'Deal 1 damage to Mira'],
+    );
+    // All of it is on screen at once, so nothing is approved unseen.
+    await expect(turn).toBeInViewport({ ratio: 1 });
+    await turn.getByRole('button', { name: 'Approve all' }).tap();
+    await expect(dm.getByTestId('ai-tool-confirmations')).toHaveCount(0);
+    expect(await hp()).toBe(80);
+    await expect(dm.getByTestId('ai-table-fight-link')).toContainText("Birch's turn");
+    await expect(log(player).getByText(/approved and made/i)).toHaveCount(4);
+
+    // Two turns of the same size: a second tap on the same place does not approve the second one.
+    await say(hit(-1), hit(-1), { text: 'It scratches her.' });
+    await say(hit(-9), hit(-9), { text: 'It swings again.' });
+    await expect(turn).toHaveCount(2);
+    const all = turn.first().getByRole('button', { name: 'Approve all' });
+    await all.scrollIntoViewIfNeeded();
+    await expect(all).toBeEnabled();
+    const spot = (await all.boundingBox())!;
+    await dm.touchscreen.tap(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    await dm.waitForTimeout(200);
+    await dm.touchscreen.tap(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    await expect(turn).toHaveCount(1);
+    await expect(turn.getByTestId('ai-tool-confirmation-row')).toHaveText(['Deal 9 damage to Mira', 'Deal 9 damage to Mira']);
+    // Once the buttons are back nothing more is on its way.
+    await expect(turn.getByRole('button', { name: 'Approve all' })).toBeEnabled();
+    expect(await hp()).toBe(78);
+
+    await turn.getByRole('button', { name: 'Say why not' }).tap();
+    const why = turn.getByRole('textbox', { name: /Why not/ });
+    await expect(why).toBeFocused();
+    await why.fill('She has cover here.');
+    await turn.getByRole('button', { name: 'Reject all' }).tap();
+    await expect(dm.getByTestId('ai-tool-confirmations')).toHaveCount(0);
+    expect(await hp()).toBe(78);
+    await expect(log(player).getByText(/· rejected/i)).toHaveCount(2);
+    await expect(player.locator('body')).not.toContainText('She has cover here.');
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
+});
+
 test('the AI table page follows a hidden fight for the DM, and shows a player nothing of it', async ({ browser }) => {
   const contexts = await Promise.all((['dm', 'player'] as const).map((who) => browser.newContext({ storageState: stateFor(who) })));
   try {

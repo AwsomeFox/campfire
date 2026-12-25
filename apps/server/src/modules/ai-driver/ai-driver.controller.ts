@@ -18,6 +18,7 @@ import {
   AI_DM_TRANSCRIPT_CLIENT_REF_MAX,
   AI_DM_TRANSCRIPT_LIST_MAX_LIMIT,
   NarrationLanguage,
+  type AiDmToolConfirmationsAnswer,
 } from '@campfire/schema';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -28,6 +29,7 @@ import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignEventsService } from '../events/campaign-events.service';
 import { AiDriverService, toPublicAiDmSessionState, toPublicAiDmSessionStateForRole, toPublicAiDmToolConfirmation, type AiDmTurnRunResult } from './ai-driver.service';
 import { AiDmStreamService } from './ai-driver-stream.service';
+import { MAX_PENDING_TOOL_CONFIRMATIONS } from './driver-tool-policy';
 import { ProactiveService } from './proactive.service';
 import { DriverGroundingService } from './driver-grounding.service';
 import { AiDmTranscriptService } from './ai-driver-transcript.service';
@@ -190,9 +192,27 @@ const AiDmToolConfirmationRequest = z
   .object({
     action: z.enum(['approve', 'reject']).describe('Execute the queued tool, or discard it.'),
     confirmationId: z.string().min(1).max(120).describe('The pending confirmation id returned to the model.'),
+    reason: z
+      .string()
+      .trim()
+      .max(500)
+      .optional()
+      .describe('Why it is rejected. The AI is told with its next message; players never see it. Not used when approving.'),
   })
   .strict();
 class AiDmToolConfirmationDto extends createZodDto(AiDmToolConfirmationRequest) {}
+
+/** Answer several waiting changes at once (POST /ai-dm/tool-confirmations, #2366). */
+const AiDmToolConfirmationsRequest = AiDmToolConfirmationRequest.omit({ confirmationId: true })
+  .extend({
+    confirmationIds: z
+      .array(z.string().min(1).max(120))
+      .min(1)
+      .max(MAX_PENDING_TOOL_CONFIRMATIONS)
+      .describe('The changes this answers, as the DM saw them. Others are left alone, also from the same AI turn.'),
+  })
+  .strict();
+class AiDmToolConfirmationsDto extends createZodDto(AiDmToolConfirmationsRequest) {}
 
 /** Correct one of the AI's factual claims (POST /ai-dm/grounding/correct, #577). */
 const AiDmGroundingCorrectionRequest = z
@@ -607,13 +627,34 @@ export class AiDriverController {
   ) {
     const role = await this.access.requireRole(user, id, 'dm');
     assertSignedInPerson(user);
-    const outcome = await this.driver.resolveToolConfirmation(id, user, body.confirmationId, body.action, role);
+    const outcome = await this.driver.resolveToolConfirmation(id, user, body.confirmationId, body.action, role, body.reason || undefined);
     // #1495 — same projection as GET /tool-confirmations: `outcome.confirmation` is the internal
     // record (when non-null, on a successful approval) and must not leak its bookkeeping fields.
     return {
       confirmation: outcome.confirmation ? toPublicAiDmToolConfirmation(outcome.confirmation) : null,
       result: outcome.result,
     };
+  }
+
+  @Post('tool-confirmations')
+  @ApiOperation({
+    summary: 'Approve or reject several queued changes at once',
+    description:
+      'DM only, signed in to Campfire (not a token). For all changes of one AI turn (the same `turnId`). ' +
+      'Approving runs them one by one in the order the AI asked for them and stops at the first that cannot be made; ' +
+      'the rest keep waiting. When one of them does not wait any more, or has `mayHaveHappened`, nothing is approved. ' +
+      'Rejecting takes all that still wait and leaves an entry with `mayHaveHappened` alone.',
+  })
+  @ApiResponse({ status: 201, description: 'What was answered, what could not be, and what still waits.' })
+  @ApiResponse({ status: 403, description: 'Not a DM, or called with a token.' })
+  async toolConfirmations(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: AiDmToolConfirmationsDto,
+    @CurrentUser() user: RequestUser,
+  ): Promise<AiDmToolConfirmationsAnswer> {
+    const role = await this.access.requireRole(user, id, 'dm');
+    assertSignedInPerson(user);
+    return this.driver.resolveToolConfirmations(id, user, body.confirmationIds, body.action, role, body.reason || undefined);
   }
 
   // ---- Authoritative table transcript (#572) --------------------------------------

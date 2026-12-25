@@ -187,6 +187,8 @@ describe('changes that wait for the DM', () => {
     }
 
     waiting = waiting.slice(0, 1);
+    // They have only just come, so the buttons are off for a moment.
+    await waitFor(() => expect(within(rows[0]!).getByTestId('ai-tool-confirmation-approve').getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
     fireEvent.click(within(rows[0]!).getByTestId('ai-tool-confirmation-approve'));
     // Told in the app's own place for news, and the list is read again.
     const told = await screen.findByText("Action approved.");

@@ -7,7 +7,7 @@
  */
 import { type Page } from '@playwright/test';
 
-export type AiTableState = 'empty' | 'long' | 'paused' | 'stopped' | 'approval' | 'human' | 'takeover' | 'vote'
+export type AiTableState = 'empty' | 'long' | 'paused' | 'stopped' | 'approval' | 'whole-turn' | 'human' | 'takeover' | 'vote'
   /** A turn runs at this moment. */
   | 'turn'
   /** Every change waits for a DM. */
@@ -61,11 +61,10 @@ function sessionFor(campaignId: number, states: AiTableState[]) {
   return base;
 }
 
-const APPROVALS = [
-  { id: 'c1', tool: 'update_character_hp', args: { characterId: 999_001, hpDelta: -7 } },
-  { id: 'c2', tool: 'begin_encounter', args: { encounterId: 42 } },
-].map((c, i) => ({
+const waitingChanges = (changes: { tool: string; args: Record<string, unknown>; summary?: string }[], turnId?: string) => changes.map((c, i) => ({
   ...c,
+  id: `c${i + 1}`,
+  turnId,
   toolCallId: `call_${i}`,
   profile: 'live',
   policy: 'confirm',
@@ -74,6 +73,15 @@ const APPROVALS = [
   triggeredBy: 'player-1',
   turnNumber: 12,
 }));
+const HIT = { tool: 'update_character_hp', args: { characterId: 999_001, hpDelta: -7 } };
+const APPROVALS = waitingChanges([HIT, { tool: 'begin_encounter', args: { encounterId: 42 } }]);
+/** All of one AI turn, which a DM answers together. */
+const WHOLE_TURN = waitingChanges([
+  HIT,
+  { tool: 'set_character_conditions', args: { characterId: 999_001, add: ['prone'] } },
+  { tool: 'apply_action', args: { encounterId: 42, chainId: 'x', actorCombatantId: 999_002, actionName: 'Fire Breath' }, summary: 'Alder · Fire Breath — Birch: DEX save 10 (d20 10 +0) vs DC 15 → failure; 14 damage' },
+  { tool: 'next_turn', args: { encounterId: 42 } },
+], 'turn-12');
 
 function transcriptEvents(campaignId: number, count: number) {
   return Array.from({ length: count }, (_, i) => ({
@@ -145,7 +153,7 @@ export async function mockAiTable(
     }
     if (path.endsWith('/ai-dm') && request.method() === 'GET') return json(seat);
     if (path.endsWith('/ai-dm/session')) return json(sessionFor(campaignId, mock.states));
-    if (path.endsWith('/ai-dm/tool-confirmations')) return json(mock.states.includes('approval') ? APPROVALS : []);
+    if (path.endsWith('/ai-dm/tool-confirmations')) return json(mock.states.includes('whole-turn') ? WHOLE_TURN : mock.states.includes('approval') ? APPROVALS : []);
     if (path.endsWith('/safety') && request.method() === 'GET') {
       return json({
         campaignId,

@@ -2388,6 +2388,57 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 }
 .cf-ai-table__carry-on { display: none; }
 .cf-ai-table__alerts h2 { font-size: var(--type-control); }
+/* The changes one AI turn asked for (#2366), also in the fight's own AI panel: a line each, and one
+   answer for all of them. */
+.cf-ai-table__turn > h3 { font-size: 0.75rem; }
+.cf-ai-table__turns > :not(:first-child):is(.cf-ai-table__turn, .cf-ai-table__turn + *) {
+  padding-top: 10px;
+  border-top: 2px solid var(--color-divider);
+}
+.cf-ai-table__turn > ul { gap: 0; margin-block: 2px 8px; }
+.cf-ai-table__turn > ul > li { border-bottom: 1px solid var(--color-divider); }
+/* A list of changes needs the room more than the sentence above it. */
+.cf-ai-table__alerts :has(> .cf-ai-table__turns > .cf-ai-table__turn) > .cf-ai-table__waiting-hint { order: 1; }
+.cf-ai-table__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  text-align: start;
+}
+.cf-ai-table__line-mark {
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 4px;
+  border-block-end: 2px solid var(--cf-dim);
+  border-inline-end: 2px solid var(--cf-dim);
+  transform: translateY(-2px) rotate(45deg);
+}
+[dir='rtl'] .cf-ai-table__line-mark { transform: translateY(-2px) rotate(-45deg); }
+[aria-expanded='true'] > .cf-ai-table__line-mark { transform: translateY(2px) rotate(-135deg); }
+[dir='rtl'] [aria-expanded='true'] > .cf-ai-table__line-mark { transform: translateY(2px) rotate(135deg); }
+.cf-ai-table__line[aria-expanded='true'] ~ :last-child { margin-bottom: 8px; }
+.cf-ai-table__all > .cf-btn { flex: 1 1 calc(50% - 3px); max-width: 16rem; }
+/* The list has just moved, so a press does not count yet (#2366). */
+.cf-ai-table__need > .cf-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Large and well apart from "Reject", which cannot be taken back. */
+.cf-ai-table__why {
+  min-height: 44px;
+  margin-inline-start: 10px;
+  padding: 0 4px;
+  color: var(--cf-dim);
+  text-decoration: underline;
+}
+.cf-ai-table__why:hover { color: var(--cf-ink); }
+@media (max-width: 639px) {
+  /* Here it stands below the two large buttons. */
+  .cf-ai-table__all > .cf-ai-table__why { margin-inline-start: 0; }
+}
 .cf-ai-table__fight {
   display: flex;
   align-items: center;
@@ -2502,7 +2553,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   .cf-ai-table__alerts { gap: 6px; }
   .cf-ai-table__alerts .cf-inset { gap: 4px; }
   .cf-ai-table__alerts .cf-ai-table__need { margin-block: 4px 0; }
-  .cf-ai-table__alerts .cf-ai-table__need .cf-btn {
+  .cf-ai-table__alerts .cf-ai-table__need:not(.cf-ai-table__all) .cf-btn {
     min-height: 36px;
     padding: 4px 10px;
     font-size: 0.8125rem;
@@ -2522,7 +2573,9 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .cf-ai-table__alerts .cf-ai-table__waiting-title ~ ul > :first-child > :first-child { padding-inline-end: 40px; }
+  .cf-ai-table__alerts .cf-ai-table__waiting-title ~ .cf-ai-table__turns > :first-child > h3,
+  .cf-ai-table__alerts .cf-ai-table__waiting-title ~ .cf-ai-table__turns > :first-child > ul:first-child > :first-child > :first-child { padding-inline-end: 40px; }
+  .cf-ai-table__alerts .cf-ai-table__waiting-title ~ .cf-ai-table__turns > :first-child > h3 { min-height: 22px; }
   /* The way to the fight moves to More while something waits, or the pause banner takes the room. */
   .cf-ai-table:has([data-waiting]) .cf-ai-table__bar > .cf-ai-table__fight,
   :root:has(.cf-safety-banner) .cf-ai-table__bar > .cf-ai-table__fight { display: none; }
@@ -2535,6 +2588,10 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   .cf-ai-table__alerts { gap: 4px; }
   .cf-ai-table__also .cf-chip { min-height: 24px; }
   .cf-ai-table__alerts .cf-inset { padding-top: 6px; }
+  /* Four changes and the story share a small window. */
+  .cf-ai-table__alerts .cf-ai-table__turn > ul { margin-block: 0 4px; }
+  .cf-ai-table__alerts .cf-ai-table__line { min-height: 36px; }
+  .cf-ai-table__alerts .cf-ai-table__all > .cf-ai-table__why { margin-block-end: -8px; }
   /* The message box gives up its second line. */
   .cf-ai-table:has([data-waiting]) .cf-ai-table__composer textarea {
     min-height: 44px !important; /* over the field's inline minimum */
@@ -2559,7 +2616,10 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
     flex: 0 1 auto;
     margin: 0;
   }
+  .cf-ai-table__alerts :has(> .cf-ai-table__need) > .cf-ai-table__all { flex: 1 0 100%; }
   .cf-ai-table__need > :first-child { flex: none; max-width: 100%; }
+  .cf-ai-table__turn > ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+  .cf-ai-table__turn > ul > li:has([aria-expanded='true'], [data-testid='error-note']) { grid-column: 1 / -1; }
 }
 @media (max-height: 599px) {
   .cf-ai-table__composer textarea {
