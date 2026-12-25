@@ -212,6 +212,22 @@ test.describe('campaign menu, phone details', () => {
     expect(await left()).toBe(0);
   });
 
+  test('an arrow marks each edge of the strip that hides links', async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto(url('/settings'));
+    await expect(strip(page).locator('[aria-current="page"]')).toBeVisible();
+    const arrows = () => strip(page).evaluate((el) =>
+      ['::before', '::after'].map((edge) => parseFloat(getComputedStyle(el.parentElement!, edge).width)));
+    await expect.poll(arrows).toEqual([0, 18]);
+    await strip(page).hover();
+    await page.mouse.wheel(600, 0);
+    await expect.poll(arrows).toEqual([18, 0]);
+    // Everything fits: no arrow.
+    await page.goto(url('/party'));
+    await expect(strip(page).locator('a')).toHaveCount(2);
+    await expect.poll(arrows).toEqual([0, 0]);
+  });
+
   test('low window: the side menu keeps a pressed place and its page in view', async ({ page }) => {
     await page.setViewportSize({ width: 812, height: 375 });
     await page.goto(url('/storylines'));
@@ -221,6 +237,33 @@ test.describe('campaign menu, phone details', () => {
       await expect(place(page, name)).toBeInViewport({ ratio: 1 });
       await expect(menu(page).locator('[aria-current="page"]')).toBeInViewport({ ratio: 1 });
     }
+  });
+
+  test('low window: the side menu shows the current page after a late AI table link and a turned phone', async ({ page }) => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route(`**/campaigns/${seed().campaignId}/ai-dm`, async (route) => {
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response, json: { ...await response.json(), enabled: true, mode: 'driver' } });
+    });
+    const current = menu(page).locator('[aria-current="page"]');
+    // So low that the menu ends right below the last page of Play.
+    await page.setViewportSize({ width: 812, height: 900 });
+    await page.goto(url('/compendium'));
+    const box = (await current.boundingBox())!;
+    await page.setViewportSize({ width: 812, height: Math.ceil(box.y + box.height) + 8 });
+    await expect(current).toBeInViewport({ ratio: 1 });
+    answer();
+    await expect(menu(page).getByRole('link', { name: 'AI table', exact: true })).toBeVisible();
+    await expect(current).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(url('/library'));
+    await expect(strip(page)).toBeVisible();
+    await page.setViewportSize({ width: 812, height: 375 });
+    await expect(current).toHaveAttribute('href', url('/library'));
+    await expect(current).toBeInViewport({ ratio: 1 });
   });
 
   test('side menu: a long name beside its count is not cut off', async ({ page }) => {

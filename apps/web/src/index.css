@@ -2914,6 +2914,33 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 :root {
   --cf-place-strip-h: 45px;
 }
+.cf-place-strip-frame {
+  --arrow: 18px;
+  position: relative;
+}
+/* An arrow marks an edge with more links behind it. A press goes to the link below the arrow. */
+.cf-place-strip-frame::before,
+.cf-place-strip-frame::after {
+  position: absolute;
+  top: 0;
+  width: min(var(--arrow), var(--hidden, 0px));
+  overflow: hidden;
+  font-size: 20px;
+  line-height: calc(var(--cf-place-strip-h) - 4px);
+  text-align: center;
+  color: var(--color-neutral-300);
+  pointer-events: none;
+}
+.cf-place-strip-frame::before {
+  --hidden: var(--hidden-before);
+  inset-inline-start: 0;
+  content: '\2039';
+}
+.cf-place-strip-frame::after {
+  --hidden: var(--hidden-after);
+  inset-inline-end: 0;
+  content: '\203A';
+}
 .cf-place-strip {
   display: flex;
   height: var(--cf-place-strip-h);
@@ -2921,15 +2948,15 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   scrollbar-width: none;
   padding-inline: var(--space-3);
   border-bottom: 1px solid var(--color-divider);
-  /* An edge with more links behind it fades out. A link scrolled into view stops clear of the fade. */
+  /* The links fade out before the arrow. A link scrolled into view stops clear of the fade. */
   --fade: 40px;
   --toward-end: right;
   scroll-padding-inline: var(--fade);
   mask-image: linear-gradient(
     to var(--toward-end),
-    transparent,
+    transparent min(var(--arrow), var(--hidden-before, 0px)),
     #000 min(var(--fade), var(--hidden-before, 0px)) calc(100% - min(var(--fade), var(--hidden-after, 0px))),
-    transparent
+    transparent calc(100% - min(var(--arrow), var(--hidden-after, 0px)))
   );
 }
 [dir='rtl'] .cf-place-strip {

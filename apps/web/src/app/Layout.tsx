@@ -529,8 +529,15 @@ function SidebarPlaces({
 }) {
   const { t } = useTranslation();
   const openPlaceRef = useRef<HTMLDivElement>(null);
-  // In a low window the place that folds up can push the new one out of the menu's view.
-  useLayoutEffect(() => openPlaceRef.current?.scrollIntoView({ block: 'nearest' }), [openPlace?.key]);
+  // In a low window the place that folds up can push the new one out of the menu's view. Its size
+  // also changes later: a page can join it, and turning a phone makes the hidden menu appear.
+  useEffect(() => {
+    const el = openPlaceRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => el.scrollIntoView({ block: 'nearest' }));
+    observer.observe(el); // Also reports the size it has now.
+    return () => observer.disconnect();
+  }, [openPlace?.key]);
   return (
     <nav className="flex flex-col gap-0.5" aria-label={t('nav.campaignMenu')}>
       {groups.map((group) => {
@@ -566,12 +573,13 @@ function SidebarPlaces({
   );
 }
 
-/** Tells the style sheet how much of the strip is hidden at each end, so that it can fade the edge. */
-function fadeStripEdges(strip: HTMLElement) {
+/** Tells the style sheet how much of the strip is hidden at each end, so that it can mark the edge. */
+function markStripEdges(strip: HTMLElement) {
+  const { style } = strip.parentElement!; // The arrows stand outside the part that scrolls.
   const before = Math.abs(strip.scrollLeft); // negative from right to left
   const after = strip.scrollWidth - strip.clientWidth - before;
-  strip.style.setProperty('--hidden-before', `${before}px`);
-  strip.style.setProperty('--hidden-after', `${Math.max(0, after)}px`);
+  style.setProperty('--hidden-before', `${before}px`);
+  style.setProperty('--hidden-after', `${Math.max(0, after)}px`);
 }
 
 /** Phone: the pages of the place you are in, on one line that scrolls sideways (issue #2300). */
@@ -602,7 +610,7 @@ function PlaceStrip({ place, isActivePath }: { place: NavGroup; isActivePath: (t
         else if (target.right > box.right - clear) strip.scrollLeft += target.right - box.right + clear;
       }
       ownScrollRef.current = { left: strip.scrollLeft, max: strip.scrollWidth - strip.clientWidth };
-      fadeStripEdges(strip);
+      markStripEdges(strip);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -616,18 +624,20 @@ function PlaceStrip({ place, isActivePath }: { place: NavGroup; isActivePath: (t
     // The browser also moves the strip when its links get narrower. That is not the reader.
     const sameWidths = strip.scrollWidth - strip.clientWidth === own.max;
     if (sameWidths && Math.abs(strip.scrollLeft - own.left) > 1) scrolledByHandRef.current = true;
-    fadeStripEdges(strip);
+    markStripEdges(strip);
   };
 
   return (
-    <nav ref={stripRef} className="cf-place-strip cf-print-chrome" aria-label={place.label} onScroll={onScroll}>
-      {place.items.map((item) => (
-        <Link key={item.key} to={item.to!} aria-current={item.key === currentKey ? 'page' : undefined}>
-          {item.label}
-          {!!item.badge && <span className="tag tag-accent" style={{ fontSize: 9.5 }}>{item.badge}</span>}
-        </Link>
-      ))}
-    </nav>
+    <div className="cf-place-strip-frame cf-print-chrome">
+      <nav ref={stripRef} className="cf-place-strip" aria-label={place.label} onScroll={onScroll}>
+        {place.items.map((item) => (
+          <Link key={item.key} to={item.to!} aria-current={item.key === currentKey ? 'page' : undefined}>
+            {item.label}
+            {!!item.badge && <span className="tag tag-accent" style={{ fontSize: 9.5 }}>{item.badge}</span>}
+          </Link>
+        ))}
+      </nav>
+    </div>
   );
 }
 
