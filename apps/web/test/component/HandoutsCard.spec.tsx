@@ -50,6 +50,11 @@ test('a handout shows its title, its caption and where it comes from, and names 
   expect(screen.queryByRole('button', { name: 'Print rules.pdf' })).toBeNull();
 });
 
+test('a handout that only names its creator shows the creator', async () => {
+  await open('player', [handout({ creator: 'Jonas' })]);
+  expect(screen.getByText('Jonas')).toBeTruthy();
+});
+
 test('a picture without a description is described by its title, else by its file name', async () => {
   await open('player', [handout({ title: 'The map' }), handout({ id: 6 })]);
   expect(screen.getByAltText('The map')).toBeTruthy();
@@ -82,10 +87,11 @@ test('when somebody else changed the handout, the DM is told, keeps the typed te
   const reloaded = new Promise<void>((done) => { answer = done; });
   server.routes['GET /campaigns/1/attachments'] = async () => { await reloaded; return handouts; };
   fireEvent.click(dialog.getByRole('button', { name: 'Save details' }));
-  expect(await screen.findByText(/^This handout changed elsewhere\./)).toBeTruthy();
+  expect(await dialog.findByText(/^This handout changed elsewhere\./)).toBeTruthy();
   answer();
   await waitFor(() => expect(server.to('GET', '/campaigns/1/attachments')).toHaveLength(2));
   await waitFor(() => expect(dialog.getByRole('button', { name: 'Save details' }).hasAttribute('disabled')).toBe(false));
+  expect(dialog.getByText(/^This handout changed elsewhere\./)).toBeTruthy();
   expect(caption.value).toBe('Found in the cellar');
   fireEvent.click(dialog.getByRole('button', { name: 'Save details' }));
 
@@ -94,6 +100,51 @@ test('when somebody else changed the handout, the DM is told, keeps the typed te
     expect.objectContaining({ title: 'The letter', caption: 'Found in the cellar', updatedAt: letter.updatedAt }),
     expect.objectContaining({ title: 'The letter', caption: 'Found in the cellar', updatedAt: '2026-01-02T00:00:00.000Z' }),
   ]);
+});
+
+test('the DM can close the message, and a later edit starts without it', async () => {
+  const server = await open('dm', [letter], { 'PATCH /attachments/5/metadata': () => refusal(409) });
+  // Even when the list cannot be reloaded, the editor and its text stay.
+  server.routes['GET /campaigns/1/attachments'] = () => refusal(500);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Edit handout details' }));
+  const caption = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Caption' });
+  fireEvent.change(caption, { target: { value: 'Found in the cellar' } });
+  const save = async () => {
+    fireEvent.click(dialog.getByRole('button', { name: 'Save details' }));
+    await dialog.findByText(/^This handout changed elsewhere\./);
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save details' }).hasAttribute('disabled')).toBe(false));
+  };
+
+  await save();
+  expect(caption.value).toBe('Found in the cellar');
+  fireEvent.click(dialog.getByRole('button', { name: 'Dismiss' }));
+  expect(dialog.queryByText(/^This handout changed elsewhere\./)).toBeNull();
+
+  await save();
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByText(/^This handout changed elsewhere\./)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+  expect(screen.queryByText(/^This handout changed elsewhere\./)).toBeNull();
+});
+
+test('when a handout cannot be revealed, the open question says why; when it cannot be hidden, the card does', async () => {
+  const gone = () => refusal(404, { message: 'Attachment not found' });
+  await open('dm', [handout({ hidden: true }), handout({ id: 6, filename: 'map.png', hidden: false })], {
+    'POST /attachments/5/reveal': gone, 'POST /attachments/6/hide': gone,
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Reveal' }));
+  const question = within(screen.getByRole('dialog', { name: 'Reveal raw handout?' }));
+  fireEvent.click(question.getByRole('button', { name: 'Reveal raw file' }));
+  expect(await question.findByText('Attachment not found')).toBeTruthy();
+  fireEvent.click(question.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByText('Attachment not found')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reveal' }));
+  expect(screen.queryByText('Attachment not found')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+  expect(await screen.findByText('Attachment not found')).toBeTruthy();
 });
 
 test('the details typed before an upload are sent with the file', async () => {

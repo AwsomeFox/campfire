@@ -21,6 +21,7 @@ import { resolveBusyConfirmLabel } from './confirmDialogLabel';
 export function ConfirmDialog({
   title,
   body,
+  error,
   confirmLabel = 'Confirm',
   pendingLabel,
   cancelLabel = 'Cancel',
@@ -32,6 +33,8 @@ export function ConfirmDialog({
 }: {
   title: string;
   body?: React.ReactNode;
+  /** Why the last attempt failed. Stands above the buttons, outside the scrolling body, so it is always in view. */
+  error?: React.ReactNode;
   confirmLabel?: string;
   /**
    * Label shown while `busy` is true. When omitted, a progressive form is
@@ -76,13 +79,16 @@ export function ConfirmDialog({
       // Initial focus on Cancel — the safe default for a destructive confirmation.
       initialFocusRef={cancelRef}
       afterBody={
-        // Unmount when empty — clearing a mounted role=status to '' can make
-        // some screen readers announce “blank”.
-        liveStatus ? (
-          <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-            {liveStatus}
-          </span>
-        ) : null
+        <>
+          {error}
+          {/* Unmount when empty — clearing a mounted role=status to '' can make
+              some screen readers announce “blank”. */}
+          {liveStatus ? (
+            <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+              {liveStatus}
+            </span>
+          ) : null}
+        </>
       }
       actions={
         <>
