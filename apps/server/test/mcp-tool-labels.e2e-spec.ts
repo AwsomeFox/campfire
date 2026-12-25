@@ -9,7 +9,10 @@ type Labels = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint:
 /** #2326: every MCP tool says whether it reads, writes or deletes. */
 describe('MCP tool labels', () => {
   let ctx: TestAppContext;
+  /** A second server on the same database. It remembers nothing of the calls to the first, as after a restart. */
+  let restarted: TestAppContext | undefined;
   let toolset: DriverToolset;
+  let dm: RequestUser;
   let player: RequestUser;
   let players: DriverToolset;
   let labels: Map<string, Labels>;
@@ -28,8 +31,8 @@ describe('MCP tool labels', () => {
     const setup = await agent.post('/api/v1/auth/setup').send({ username: 'label-dm', password: 'dm-password-1' }).expect(201);
     // The AI tools only start a job when this is on. No provider is set up, so nothing is sent.
     await agent.patch('/api/v1/settings').send({ experimentalAiDm: true }).expect(200);
-    const user: RequestUser = { id: String(setup.body.user.id), name: 'label-dm', serverRole: 'admin' };
-    toolset = ctx.app.get(McpToolsService).buildToolset(user);
+    dm = { id: String(setup.body.user.id), name: 'label-dm', serverRole: 'admin' };
+    toolset = ctx.app.get(McpToolsService).buildToolset(dm);
     const second = await agent
       .post('/api/v1/users')
       .send({ username: 'label-player', password: 'player-password-1', serverRole: 'user' })
@@ -46,7 +49,10 @@ describe('MCP tool labels', () => {
     campaignId = (await call('create_campaign', { name: 'Labels' })).id;
   });
 
-  afterAll(() => closeTestApp(ctx));
+  afterAll(async () => {
+    await restarted?.app.close();
+    await closeTestApp(ctx);
+  });
 
   it('gives every tool all four labels', () => {
     expect(labels.size).toBe(toolset.tools.length);
@@ -87,6 +93,8 @@ describe('MCP tool labels', () => {
       roll_dice: 'adds',
       ping_map: 'adds',
       create_quest: 'adds',
+      // Its key is remembered in memory only, so a repeat after a restart adds a second fight.
+      commit_encounter: 'adds',
       post_comment: 'adds',
       draft_content: 'adds outside',
       import_ddb_character: 'adds outside',
@@ -210,6 +218,11 @@ describe('MCP tool labels', () => {
   });
 
   it('changes nothing more when a tool that is safe to repeat is called again', async () => {
+    restarted = await createTestAppNoDevAuth({ dataDir: ctx.dataDir });
+    const afterRestart = new Map([
+      [toolset, restarted.app.get(McpToolsService).buildToolset(dm)],
+      [players, restarted.app.get(McpToolsService).buildToolset(player)],
+    ]);
     const { raw } = ctx.app.get<DbHolder>(DB_HOLDER);
     // Everything stored, apart from what a repeat may add (audit lines, revisions, marks of the last change)
     // and what is worked off in the background (thumbnails and files to delete).
@@ -234,7 +247,10 @@ describe('MCP tool labels', () => {
 
     const problems: string[] = [];
     const tried = new Set<string>();
-    /** Call a tool twice with the same arguments. The first call must do something, the second must not. */
+    /**
+     * Call a tool twice with the same arguments, the second time on the restarted server.
+     * The first call must do something, the second must not.
+     */
     const twice = async (name: string, args: Record<string, unknown>, as = toolset): Promise<void> => {
       tried.add(name);
       const before = await stored();
@@ -245,7 +261,7 @@ describe('MCP tool labels', () => {
       }
       const after = await stored();
       if (changed(before, after).length === 0) problems.push(`${name} changed nothing here, so this test proves nothing`);
-      await as.call(name, args); // may be refused, for example "not found" after a deletion
+      await afterRestart.get(as)!.call(name, args); // may be refused, for example "not found" after a deletion
       const again = changed(after, await stored());
       if (again.length > 0) problems.push(`${name} is labelled safe to repeat, but a repeat changed: ${again.join(', ')}`);
     };
@@ -397,8 +413,6 @@ describe('MCP tool labels', () => {
     await twice('hide_attachment', { attachmentId });
     await twice('update_campaign', { campaignId, name: 'Twice told', mapAttachmentId: attachmentId, mapAlignment: 'reset' });
     await twice('delete_attachment', { attachmentId });
-    const homebrew = await call('create_campaign_homebrew', { campaignId, entry: { slug: 'toad', name: 'Toad', type: 'monster', data: { hit_points: 5, armor_class: 11, cr: 1 } } });
-    await twice('commit_encounter', { campaignId, idempotencyKey: 'twice', roster: [{ slotId: 'a', ruleEntryId: homebrew.id, count: 2, seed: 1 }] });
     const { lastInsertRowid: packId } = raw
       .prepare("INSERT INTO rule_packs (slug, name, version, license, installed_at) VALUES ('unused', 'Unused', '1', 'CC0', '2026-01-01')")
       .run();

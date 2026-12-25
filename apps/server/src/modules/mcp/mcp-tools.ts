@@ -2062,9 +2062,9 @@ export class McpToolsService {
       'commit_encounter',
       'DM only: COMMIT a tuned encounter roster (issue #412) atomically. Creates the encounter with its combatants ' +
         'plus optional location/quest/session links, battle map/grid, and token placement in ONE transaction — never ' +
-        'a partial encounter or duplicate combatants. IDEMPOTENT: a retry with the same `idempotencyKey` returns the ' +
-        'SAME encounter (safe to retry a lost response). Pass the `roster` (plan[]) from preview_encounter. Created ' +
-        'hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (they ' +
+        'a partial encounter or duplicate combatants. A retry with the same `idempotencyKey` returns the SAME encounter ' +
+        'until the server restarts; if it may have restarted, look in list_encounters before retrying. Pass ' +
+        'the `roster` (plan[]) from preview_encounter. Created hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (they ' +
         'are hidden until the DM reveals them); the co-DM should preview and let the DM confirm. Source/inputs/roster/' +
         'manual edits are stamped into the audit trail.',
       {

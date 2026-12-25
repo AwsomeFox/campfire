@@ -23,6 +23,7 @@ const ONLY_ADDS: ReadonlySet<string> = new Set<McpToolName>([
   'add_session_recap',
   'ai_dm_narrate',
   'clone_campaign_library_monster',
+  'commit_encounter',
   'create_arc',
   'create_beat',
   'create_campaign',
@@ -66,8 +67,9 @@ const ONLY_ADDS: ReadonlySet<string> = new Set<McpToolName>([
 /**
  * A second identical call changes nothing more, or is refused. New lines in the audit log or
  * the revision history and a newer "last changed" time do not count. Tools with a `propose`
- * argument never belong here: each call can file one more proposal.
- * `mcp-tool-labels.e2e-spec.ts` calls the tools in this list twice.
+ * argument never belong here: each call can file one more proposal. Nor do tools that remember
+ * the first call in memory only, such as `commit_encounter`: a restart forgets it.
+ * `mcp-tool-labels.e2e-spec.ts` calls the tools in this list, then repeats the call on a second server.
  */
 const SAFE_TO_REPEAT: ReadonlySet<string> = new Set<McpToolName>([
   'approve_proposal',
@@ -77,7 +79,6 @@ const SAFE_TO_REPEAT: ReadonlySet<string> = new Set<McpToolName>([
   'cancel_portrait_generation',
   'cancel_scheduled_session',
   'check_objective',
-  'commit_encounter',
   'delete_arc',
   'delete_attachment',
   'delete_beat',
