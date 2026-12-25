@@ -49,7 +49,7 @@ describe('ai-driver-player-modeling', () => {
       listForCampaign: jest.fn<any>().mockResolvedValue([]),
     };
     characters = {
-      getOrThrow: jest.fn(),
+      listForCampaign: jest.fn<any>().mockResolvedValue([]),
     };
     // Transcript recording (#572) is a no-op for the two paths under test here (system-prompt
     // assembly and the seat's action-queue depth), so a recording spy keeps this spec focused
@@ -69,18 +69,39 @@ describe('ai-driver-player-modeling', () => {
   it('System prompt contains ## Players at the table', async () => {
     // Check assembleSystemPrompt
     members.listForCampaign.mockResolvedValue([
-      { role: 'dm', username: 'the_dm' },
-      { role: 'player', username: 'player1', characterId: 101 },
-      { role: 'player', username: 'player2' }, // no char
+      { userId: 1, role: 'dm', username: 'the_dm' },
+      { userId: 2, role: 'player', username: 'player1' },
+      { userId: 3, role: 'player', username: 'player2' }, // no char
+      { userId: 4, role: 'player', username: 'player3', displayName: 'Kim', characterId: 104 },
+      { userId: 5, role: 'player', username: 'player4', characterId: 102 }, // linked to somebody else's
     ]);
-    characters.getOrThrow.mockResolvedValueOnce({ name: 'Thor', level: 5, className: 'Fighter', hpCurrent: 30, hpMax: 30 });
+    const sheet = { level: 5, className: 'Fighter', hpCurrent: 30, hpMax: 30, status: 'active', dmSecret: 'A cursed prince', notes: 'Owes money' };
+    characters.listForCampaign.mockResolvedValue([
+      { ...sheet, id: 101, name: 'Thor', ownerUserId: '2' },
+      { ...sheet, id: 102, name: 'Old Thor', ownerUserId: '2', status: 'retired' },
+      { ...sheet, id: 103, name: 'Left Behind', ownerUserId: null },
+      { ...sheet, id: 104, name: 'Linked', ownerUserId: null },
+      { ...sheet, id: 105, name: 'Guest', ownerUserId: '99' },
+    ]);
 
     const seat = { tokenBudget: 100, tokensUsed: 0, instructions: '' } as AiDmSeat;
     const prompt = await (driver as any).assembleSystemPrompt(1, seat);
     expect(prompt).toContain('## Players at the table');
     expect(prompt).toContain('- **DM**: the_dm');
     expect(prompt).toContain('- **Thor** (played by player1) — Level 5 Fighter, HP 30/30');
+    expect(prompt).toContain('- **Old Thor** (played by player1) — Level 5 Fighter, HP 30/30, retired');
     expect(prompt).toContain('- **player2** (no character assigned)');
+    expect(prompt).toContain('- **Linked** (played by Kim)');
+    expect(prompt).not.toContain('**Kim** (no character');
+    expect(prompt).toContain('- **player4** (no character assigned)');
+    expect(prompt).toContain('- **Left Behind** (nobody at the table plays this character)');
+    expect(prompt).toContain('- **Guest** (nobody at the table plays this character)');
+
+    const party = JSON.parse(/## Party status\n\[UNTRUSTED_DATA_START\]\n(.*)\n/.exec(prompt)![1]) as Array<{ name: string; playedBy: string | null }>;
+    expect(party.map((c) => [c.name, c.playedBy])).toEqual([
+      ['Thor', 'player1'], ['Old Thor', 'player1'], ['Left Behind', null], ['Linked', 'Kim'], ['Guest', null],
+    ]);
+    expect(prompt).not.toMatch(/cursed prince|Owes money/);
   });
 
   it('Action queue depth configurable from seat settings', async () => {

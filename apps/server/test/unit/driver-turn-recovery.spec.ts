@@ -3,7 +3,11 @@ import {
   driverStepKey,
   findRepeatedStep as findByKey,
   newDriverTurnJournal,
+  nextDriverTurnJournal,
+  noteAccountTold,
+  noteProposalAnswers,
   parseDriverTurnJournal,
+  renderDriverChangeAccount,
   renderDriverRecoverySection,
   startDriverTurnRecovery,
   type DriverStepOutcome,
@@ -110,6 +114,77 @@ describe('driver turn journal (#2232)', () => {
     expect(odd).toMatchObject({ complete: false, earlier: [{ outcome: 'failed' }] });
     const damaged = { ...stored, steps: [...stored.steps, { tool: 'x', outcome: 'constructor', key: 'k' }] };
     expect(parseDriverTurnJournal(JSON.stringify(damaged))).toMatchObject({ id: 'j', complete: false });
+  });
+});
+
+describe('the account of answered changes (#2310)', () => {
+  const change = (n: number, outcome: DriverStepOutcome, result: string | null = null): DriverTurnStep => ({
+    ...step('adjust_treasury', { n }, outcome),
+    args: `change ${n} ${'x'.repeat(700)}`,
+    result,
+    confirmationId: `c${n}`,
+  });
+  const account = (journal: ReturnType<typeof newDriverTurnJournal>) => renderDriverChangeAccount(journal, (text) => `<${text}>`);
+  const numbers = (text: string): number[] => [...text.matchAll(/change (\d+) /g)].map((m) => Number(m[1]));
+
+  it('is short, and tells what does not fit with the next message', () => {
+    const steps = [...Array.from({ length: 30 }, (_, n) => change(n, 'failed', 'y'.repeat(5000))), change(30, 'pending')];
+    let journal = nextDriverTurnJournal({ ...newDriverTurnJournal(), finished: true, steps });
+    const first = account(journal);
+    expect(numbers(first.text)).toEqual([...Array(20).keys(), 30]);
+    expect(first.text).toContain('10 more have been answered');
+    expect(first.text.length).toBeLessThan(15_000);
+
+    noteAccountTold(first.listed);
+    journal = nextDriverTurnJournal({ ...journal, finished: true });
+    const second = account(journal);
+    expect(numbers(second.text)).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+    noteAccountTold(second.listed);
+    expect(numbers(account(nextDriverTurnJournal({ ...journal, finished: true })).text)).toEqual([30]);
+  });
+
+  it('lists only the newest unanswered proposals, and still tells the answer to an older one', () => {
+    const steps = Array.from({ length: 60 }, (_, n) => ({
+      ...change(n, 'proposed', '{"proposal":{"status":"pending"}}'),
+      confirmationId: undefined,
+      proposalId: n + 1,
+    }));
+    const journal = nextDriverTurnJournal({ ...newDriverTurnJournal(), finished: true, steps });
+    const reply = { action: 'update', entityType: 'quest', entityId: 4, note: '' };
+    noteProposalAnswers(journal, (id) => ({ ...reply, status: id === 1 ? 'rejected' : 'pending' }));
+    expect(journal.changes).toHaveLength(51);
+    const { text } = account(parseDriverTurnJournal(JSON.stringify(journal)));
+    expect(numbers(text)).toEqual([0, ...Array.from({ length: 10 }, (_, n) => 50 + n)]);
+    expect(text).toContain('At least 40 older proposals are waiting too');
+    expect(text).not.toContain('pending');
+  });
+
+  it('says nothing about steps that no DM had to answer', () => {
+    const steps = [step('adjust_treasury', {}, 'applied'), step('adjust_treasury', {}, 'failed')];
+    expect(account({ ...newDriverTurnJournal(), steps }).text).toBe('');
+  });
+
+  it('tells an answer that came while the AI was answering', () => {
+    const waiting = change(1, 'pending');
+    const journal = { ...newDriverTurnJournal(), changes: [waiting] };
+    const { listed } = account(journal);
+    waiting.outcome = 'applied';
+    noteAccountTold(listed);
+    expect(account(nextDriverTurnJournal({ ...journal, finished: true })).text).toContain('approved by the DM, and done');
+  });
+
+  it('survives being stored, with one step for a change that is in two lists', () => {
+    const [known, waiting] = [{ ...change(1, 'applied'), created: { encounterId: 7 } }, change(2, 'pending')];
+    const stored = { ...newDriverTurnJournal(), earlier: [known, waiting], changes: [known, waiting], createdEncounterIds: [7] };
+    const read = parseDriverTurnJournal(JSON.stringify(stored), new Set(['c2']));
+    expect(read.createdEncounterIds).toEqual([7]);
+    expect(read.changes.map((s) => s.outcome)).toEqual(['applied', 'pending']);
+    expect(read.changes[0]).toBe(read.earlier[0]);
+    expect(account(read).text).toContain('"created":{"encounterId":7}');
+
+    // A journal of an older version has none of this.
+    const { changes: _changes, createdEncounterIds: _ids, ...old } = stored;
+    expect(parseDriverTurnJournal(JSON.stringify(old))).toMatchObject({ complete: true, changes: [], createdEncounterIds: [] });
   });
 });
 

@@ -118,6 +118,8 @@ the model nicely:
   **you** reveal it from the encounter list. This matters because the Driver
   takes its instructions from player chat: without the limit, "what are we about
   to fight?" would be a way to make the AI publish your prep.
+  The AI itself can read a hidden encounter that it created or that is running,
+  so it can run the fight. Hidden encounters you only prepared stay closed to it.
 - **It may only reshape what it made.** The AI can rename or re-link an encounter
   it created during this session. Encounters *you* prepared are yours — it is
   told to ask rather than edit them, and the server refuses the write if it
@@ -388,6 +390,10 @@ and why the panel is a list.
 **The story shows what became of it.** The line of a waiting action says so to the whole table, and
 then says whether it was approved and made, rejected, or failed, or that its result is unknown. It
 never shows players the details.
+
+**The AI hears your answer with the next message**: what was approved, with the ids of what was made,
+what was rejected or failed, and what still waits. Proposals for your world are part of it, with the
+note you wrote. A restart in between does not lose it.
 
 **If you are not on the running encounter, you still get told.** A pending action raises a notification for
 the campaign's DMs, which is delivered immediately and cannot be muted or batched into a digest.
