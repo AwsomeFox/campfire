@@ -220,6 +220,29 @@ describe('the copy on this device', () => {
     expect(cache()).toBeNull();
   });
 
+  test('is shown again only for the role it was made in', async () => {
+    setTranscriptRemember(1, true);
+    const api = server();
+    await openPanel();
+    await waitFor(() => expect(cache()).toContain('We open the gate.'));
+    cleanup();
+
+    const history = held();
+    api.routes[TRANSCRIPT] = history.route;
+    const view = await openPanel();
+    await waitFor(() => expect(transcript().textContent).toContain('We open the gate.'));
+
+    const reads = () => api.to('GET', '/campaigns/1/ai-dm/transcript').length;
+    const before = reads();
+    view.rerenderInApp(panelFor({ role: 'player' }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(transcript().textContent).not.toContain('We open the gate.');
+    // Not even when the server cannot answer.
+    await history.answer(refusal(500));
+    expect(transcript().textContent).not.toContain('We open the gate.');
+    expect(cache()).toBeNull();
+  });
+
   test('goes, with the lines on screen, when the DM erases the transcript', async () => {
     setTranscriptRemember(1, true);
     const message = held();

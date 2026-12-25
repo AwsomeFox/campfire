@@ -63,6 +63,36 @@ describe('DmLifecycleHeader', () => {
   });
 });
 
+describe('Start and the hint below it', () => {
+  const start = () => screen.getByRole('button', { name: 'Start' });
+  /** What a screen reader adds to the name of the button. */
+  const described = () => (start().getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent);
+
+  test.each<[string, Partial<Props>, RegExp]>([
+    ['nobody was added', { hasNoCombatants: true }, /Add at least one combatant/],
+    ['initiative is missing', { needsInitiativeCount: 2 }, /Roll initiative for all combatants/],
+  ])('while %s, a screen reader hears the hint once', (_name, props, hint) => {
+    renderHeader('preparing', props);
+    expect(refusesClicks(start())).toBe(true);
+    expect(described()).toEqual([screen.getByText(hint).textContent]);
+  });
+
+  test('during a safety pause it hears that reason as well', () => {
+    renderHeader('preparing', { hasNoCombatants: true, safetyHoldActive: true });
+    expect(described()).toEqual([
+      expect.stringMatching(/Add at least one combatant/),
+      expect.stringMatching(/table has called a safety pause/),
+    ]);
+  });
+
+  test('a ready roster needs no hint', () => {
+    renderHeader('preparing');
+    expect(refusesClicks(start())).toBe(false);
+    expect(described()).toEqual([]);
+  });
+});
+
 test('the turn timer presets are off when the control is', () => {
   const { container } = render(<TurnTimerControl turnTimerSeconds={60} onSetTurnTimerSeconds={vi.fn()} disabled />);
   const presets = [...container.querySelectorAll('button')];

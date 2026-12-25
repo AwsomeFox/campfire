@@ -91,4 +91,15 @@ describe('Spellbook button', () => {
     expect(screen.getByText('Fire Ray')).toBeTruthy();
     expect(screen.getByText('1/2')).toBeTruthy();
   });
+
+  test('asks before a spell ends the concentration that the server reports', () => {
+    const onUpdateSpellSlot = vi.fn();
+    const spell = { name: 'Bless', level: 1, castingSlot: 'bonus', concentration: true, actionIndex: 0, resolvable: false, spec: null };
+    const turn = turnWorkspace({ concentration: 'Haste', spellSlots: { '1': { max: 2, used: 0 } }, spells: [spell] });
+    renderInApp(panel({ turn, onUpdateSpellSlot }));
+    fireEvent.click(screen.getByTestId('toggle-spellbook-btn'));
+    fireEvent.click(screen.getByTestId(/^cast-spell-/));
+    expect(screen.queryByRole('dialog')?.textContent).toContain('concentrating on Haste');
+    expect(onUpdateSpellSlot).not.toHaveBeenCalled();
+  });
 });

@@ -2,6 +2,7 @@
  * What only the fight page decides: which of its parts is blocked when, which request a click
  * sends, and what a live event refreshes. The parts themselves have their own specs.
  */
+import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ActionSpec, type ActionResolveResult, type EncounterEvent } from '@campfire/schema';
@@ -28,6 +29,7 @@ beforeAll(installBrowserStubs);
 beforeEach(() => localStorage.clear());
 afterEach(async () => {
   cleanup();
+  focusManager.setFocused(undefined);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   await act(async () => { await i18n.changeLanguage('en'); });
@@ -43,6 +45,26 @@ async function openLongsword() {
   return within(await screen.findByTestId('action-use-panel'));
 }
 const button = (name: string) => screen.getByRole('button', { name, hidden: true });
+
+type Page = Awaited<ReturnType<typeof openFight>>;
+/** Waits until the page has nothing more to send or to read. */
+const settled = ({ client }: Page['view']) =>
+  waitFor(() => expect(client.isFetching() + client.isMutating()).toBe(0));
+/**
+ * The page also reads everything again every few seconds, except in a background tab. As one, it
+ * reads only what it was told to read.
+ */
+async function settledInBackground(view: Page['view']) {
+  focusManager.setFocused(false);
+  await settled(view);
+}
+/** Makes a route wait with its answer until the returned function is called. */
+function hold(server: Page['server'], route: string, answer: () => unknown) {
+  let release = () => {};
+  const released = new Promise<void>((done) => { release = done; });
+  server.routes[route] = async () => { await released; return answer(); };
+  return () => act(async () => release());
+}
 
 describe('during a safety pause', () => {
   const held = { 'GET /campaigns/1/safety': () => ({ active: true }) };
@@ -225,8 +247,9 @@ describe('live updates', () => {
     ['a restored connection', () => liveStream.reconnect(), [FIGHT, SHEETS, TURN, ACTIONS, CAMPAIGNS]],
     ['a recovered stream', () => liveStream.recover(), [FIGHT, SHEETS, TURN, ACTIONS, CAMPAIGNS]],
   ])('after %s, what it may have changed is read again', async (_name, happen, paths) => {
-    const { server } = await openFight();
+    const { server, view } = await openFight();
     await waitFor(() => { for (const path of paths) expect(server.to('GET', path), path).not.toHaveLength(0); });
+    await settledInBackground(view);
     const reads = () => paths.map((path) => server.to('GET', path).length);
     const before = reads();
     await happen();
@@ -243,6 +266,59 @@ describe('live updates', () => {
   });
 });
 
+describe('a death save', () => {
+  const ROLL = '/encounters/1/combatants/11/death-save';
+  const dying = { ...aria, hpCurrent: 0, deathState: 'dying' as const };
+  const encounter = fight({ combatants: [goblin, dying, orc] });
+  const rolled = { combatant: dying, roll: { id: 9, campaignId: 1, expr: '1d20', rolls: [15], total: 15 } };
+  const ownButton = () => within(screen.getByTestId('player-vitals-dying-strip')).getByRole('button', { name: 'Roll a death save' });
+
+  test('a player cannot roll during an outage, until they choose to go on', async () => {
+    const { server } = await openFight({ role: 'player', encounter, routes: { [`POST ${ROLL}`]: () => rolled } });
+    expect(refusesClicks(ownButton())).toBe(false);
+    await liveStream.status('reconnecting');
+    expect(refusesClicks(ownButton())).toBe(true);
+
+    fireEvent.click(screen.getByTestId('encounter-sync-own-override-confirm'));
+    expect(refusesClicks(ownButton())).toBe(false);
+    fireEvent.click(ownButton());
+    await waitFor(() => expect(server.to('POST', ROLL)).toHaveLength(1));
+  });
+
+  test('a player cannot roll again while the roll is running, or while its result is unclear', async () => {
+    const { server, view } = await openFight({ role: 'player', encounter });
+    const answer = hold(server, `POST ${ROLL}`, () => refusal(503));
+    fireEvent.click(ownButton());
+    await waitFor(() => expect(server.to('POST', ROLL)).toHaveLength(1));
+    expect(refusesClicks(ownButton())).toBe(true);
+    fireEvent.click(ownButton());
+
+    // The server may have made the roll all the same, so the page first reads the fight again.
+    const read = hold(server, 'GET /encounters/1', () => encounter);
+    await answer();
+    await waitFor(() => expect(view.client.isMutating()).toBe(0));
+    expect(refusesClicks(ownButton())).toBe(true);
+    await read();
+    await waitFor(() => expect(refusesClicks(ownButton())).toBe(false));
+    // The page asks a second time by itself. The key tells the server that it is the same roll.
+    const keys = server.to('POST', ROLL).map((r) => (r.body as { idempotencyKey: string }).idempotencyKey);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  test('its result is shown on the row of the combatant who rolled, and on no other', async () => {
+    const borin = { ...dying, id: 12, characterId: 8, name: 'Borin' };
+    await openFight({
+      encounter: fight({ combatants: [goblin, dying, borin] }),
+      routes: { [`POST ${ROLL}`]: () => rolled },
+    });
+    const row = (id: number) => within(screen.getByTestId(`combatant-row-${id}`));
+    expect(row(12).getByTestId('death-save-tracker')).toBeTruthy();
+    fireEvent.click(row(11).getByRole('button', { name: 'Roll a death save' }));
+    expect((await row(11).findByTestId('death-save-outcome')).getAttribute('data-outcome-kind')).toBe('success');
+    expect(row(12).queryByTestId('death-save-outcome')).toBeNull();
+  });
+});
+
 describe('the note about a death save', () => {
   const save = (id: number, targetId: number, target: string, natural: number): EncounterEvent => ({
     id, encounterId: 1, round: 2, type: 'roll', actor: target, target, actorId: targetId, targetId,
@@ -253,7 +329,7 @@ describe('the note about a death save', () => {
 
   test('appears for a new roll, not for old ones, and not for the own roll', async () => {
     const history = save(1, 12, 'Borin', 3);
-    const { server } = await openFight({
+    const { server, view } = await openFight({
       role: 'player',
       encounter: fight({ combatants: [goblin, dying, orc] }),
       routes: {
@@ -266,6 +342,8 @@ describe('the note about a death save', () => {
 
     fireEvent.click((await screen.findAllByRole('button', { name: 'Roll a death save' }))[0]);
     await waitFor(() => expect(server.to('POST', '/encounters/1/combatants/11/death-save')).toHaveLength(1));
+    // The page also reads the log after the own roll. From here on only the live event can do that.
+    await settledInBackground(view);
     server.routes['GET /encounters/1/events'] = () => [history, save(2, 12, 'Borin', 14), save(3, 11, 'Aria', 15)];
     await liveStream.send({ type: 'encounter.updated', encounterId: 1 });
     await waitFor(() => expect(note()?.textContent).toBe('Borin death save: success (rolled 14)'));
@@ -347,14 +425,13 @@ describe('changing the turn order', () => {
   };
   const handle = () => screen.queryByTestId('initiative-strip-drag-handle-102');
 
-  /** Drags Orc's handle over the left half of the Goblin's tile. */
-  function dragOrcToTheTop() {
+  /** Drags Orc's handle over the first half of the Goblin's tile in the strip, or of its row in the list. */
+  function dragOrcToTheTop(grip = handle()!) {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const isGoblin = this.dataset.testid === 'initiative-strip-tile-101';
+      const isGoblin = ['initiative-strip-tile-101', 'combatant-row-101'].includes(this.dataset.testid ?? '');
       return { left: isGoblin ? 0 : 900, right: isGoblin ? 100 : 999, top: 0, bottom: 40, width: 100, height: 40 } as DOMRect;
     });
     const at = (clientX: number) => ({ pointerId: 1, isPrimary: true, clientX, clientY: 20 });
-    const grip = handle()!;
     fireEvent.pointerDown(grip, at(950));
     fireEvent.pointerMove(grip, at(10));
     return () => fireEvent.pointerUp(grip, at(10));
@@ -379,13 +456,51 @@ describe('changing the turn order', () => {
     const drop = dragOrcToTheTop();
     expect(screen.getByTestId('initiative-strip-tile-102').style.opacity).toBe('0.5');
     await liveStream.status('reconnecting');
-    drop();
+    await act(async () => drop());
+    expect(server.to('POST', REORDER)).toHaveLength(0);
     expect(handle()).toBeNull();
     expect(menu().disabled).toBe(true);
-    expect(server.to('POST', REORDER)).toHaveLength(0);
 
     await liveStream.status('connected');
     await waitFor(() => expect(menu().disabled).toBe(false));
+  });
+
+  // Each of these begins something that blocks moves, and returns what ends it.
+  test.each<[string, (server: Page['server']) => Promise<() => Promise<void>>]>([
+    ['an outage', async () => {
+      await liveStream.status('reconnecting');
+      return () => liveStream.status('connected');
+    }],
+    ['reading the fight again after another move', async (server) => {
+      const read = hold(server, 'GET /encounters/1', () => fight());
+      moveOrcUp();
+      return read;
+    }],
+    ['a change of turn with an unclear result', async (server) => {
+      const read = hold(server, 'GET /encounters/1', () => fight());
+      fireEvent.click(nextTurn());
+      return read;
+    }],
+  ])('in the list, %s ends a drag that had begun, and the DM can drag again after it', async (_name, interrupt) => {
+    const { server, view } = await openFight({
+      routes: { [`POST ${REORDER}`]: () => orc, 'POST /encounters/1/next-turn': () => refusal(503) },
+    });
+    await settled(view);
+    const grip = () => screen.getByTestId('reorder-drag-handle-102');
+    const isOverGoblin = () => screen.getByTestId('reorder-drag-handle-101').style.outline !== '';
+    const drop = dragOrcToTheTop(grip());
+    expect(isOverGoblin()).toBe(true);
+    const resume = await interrupt(server);
+    await waitFor(() => expect(isOverGoblin()).toBe(false));
+    drop();
+    await waitFor(() => expect(menu().disabled).toBe(true));
+    const moves = server.to('POST', REORDER).length;
+    await resume();
+    await waitFor(() => expect(menu().disabled).toBe(false));
+
+    dragOrcToTheTop(grip())();
+    await waitFor(() => expect(server.to('POST', REORDER)).toHaveLength(moves + 1));
+    expect(server.to('POST', REORDER).at(-1)?.body).toMatchObject({ afterCombatantId: 'top' });
   });
 
   test.each([
