@@ -15,7 +15,7 @@ it will also be your first DM, but those two roles are independent (see
 For a searchable rules compendium — monsters to drop into fights, spells and
 conditions to look up — install a rule pack first:
 
-1. **Admin** → **Rule packs** (`/admin/rules`).
+1. **Admin** → **Rules and AI** → **Rule packs** (`/admin/rules`).
 2. Pick a system from the source picker — **D&D 5e (Open5e)**, **Pathfinder 2e**, or
    **Open Legend** install live in one click (other systems come from a mirror URL or
    upload). Tick the sections you want (Conditions and Monsters are the most useful at
@@ -38,7 +38,7 @@ always makes you its DM — no admin powers required.
 
 Players need an account, then a seat at your campaign.
 
-- **Accounts** — either a server admin creates them under **Admin → Users**
+- **Accounts** — either a server admin creates them under **Admin → People and sign-in → Users**
   (username + a starting password to share), or the DM sends an **invite link**
   from **Members → Invite** and players create their own account when they open it.
 - **Seats** — on the campaign open **Members → Add member**, search a username, pick

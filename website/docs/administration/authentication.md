@@ -6,7 +6,7 @@ sign-on** (built for Authentik, works with any OIDC provider).
 ## Local accounts
 
 Nothing to configure. The first visit creates the admin; that admin creates other
-accounts under **Admin → Users**. Users sign in with username and password and can
+accounts under **Admin → People and sign-in → Users**. Users sign in with username and password and can
 change their own password from the user menu.
 
 ## OIDC / SSO (optional)
@@ -16,7 +16,7 @@ variables** — and you can mix them.
 
 ### In the admin UI
 
-Go to **Admin → Auth → OIDC single sign-on**. Fill in the issuer, client id and
+Go to **Admin → People and sign-in → Sign-in → OIDC single sign-on**. Fill in the issuer, client id and
 secret (and optionally a provider display name and the admin/allowed groups),
 press **Test discovery** to confirm the issuer is reachable (canonical issuer
 equality and endpoint URLs), then **Test login (end-to-end)** before relying on

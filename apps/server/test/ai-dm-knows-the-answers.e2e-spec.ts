@@ -140,6 +140,23 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(next).toContain('crossed the marsh');
     });
 
+    it('are not used up by a greeting, and carry the whole note of the DM', async () => {
+      const t = await table();
+      await t.ai([['create_quest', { campaignId: t.campaignId, title: 'Find the bell' }]]);
+      const [{ id }] = (await api('get', `campaigns/${t.campaignId}/proposals`)).body;
+      const note = `${'Too early for this party. '.repeat(35)}Use the lantern instead.`;
+      await made(`proposals/${id}/reject`, { note });
+
+      h.resetMock();
+      h.script({ text: 'Welcome back.' });
+      await made(`campaigns/${t.campaignId}/ai-dm/start-session`);
+      expect(h.mock.received).toHaveLength(1);
+      const account = await t.account();
+      expect(account).toMatch(/- create_quest: rejected by the DM/);
+      expect(account).toContain(note);
+      expect(await t.account()).toBe('');
+    });
+
     it('say that an id is only the first one when several creatures were added', async () => {
       const t = await table();
       const { id: encounterId } = await made(`campaigns/${t.campaignId}/encounters`, { name: 'Raid' });

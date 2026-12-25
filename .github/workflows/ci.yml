@@ -436,9 +436,9 @@ jobs:
     # Browser-system setup can be delayed by an apt mirror. Keep that failure
     # separate from the fixed test budget below so it cannot cancel a shard
     # before Playwright selects a spec.
-    # 30 minutes reserves eight minutes for checkout, cache, artifact, and
-    # typecheck overhead in addition to the explicit 12 + 10 minute caps.
-    timeout-minutes: 30
+    # 35 minutes reserves eight minutes for checkout, cache, artifact, and
+    # typecheck overhead in addition to the explicit 12 + 15 minute caps.
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -482,7 +482,9 @@ jobs:
         timeout-minutes: 12
         run: npx playwright install --with-deps chromium
       - name: Run Playwright tests (shard ${{ matrix.shard }}/4)
-        timeout-minutes: 10
+        # The slowest shard needs about 10 minutes. The merge rules of this repository require the
+        # four jobs by name, so another number of shards needs a change there too.
+        timeout-minutes: 15
         working-directory: apps/web
         run: |
           if [ "${{ matrix.shard }}" = "1" ]; then npx playwright test --config playwright.first-run.config.ts; fi

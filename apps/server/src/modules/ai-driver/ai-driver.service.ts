@@ -5566,11 +5566,11 @@ export class AiDriverService {
         session.status = 'idle';
         slotReleased = true;
       }
-      // #2232: a lifecycle turn only narrates, so it cannot finish what an earlier message began.
-      if (stopReason === 'complete' && finalNarration) {
-        // #2310: after any other ending the next request says it again.
+      // #2232: a lifecycle turn only narrates, so it cannot finish what an earlier message began,
+      // nor act on what the DM answered (#2310). The next request says it again.
+      if (stopReason === 'complete' && finalNarration && !opts.lifecycle) {
         noteAccountTold(account.listed);
-        if (!opts.lifecycle) finishDriverTurn(recovery.journal);
+        finishDriverTurn(recovery.journal);
       }
       // Never write ladder counters onto a detached (replaced) session object.
       if (!session.detached) {

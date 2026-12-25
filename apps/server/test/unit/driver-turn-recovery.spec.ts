@@ -155,7 +155,7 @@ describe('the account of answered changes (#2310)', () => {
     expect(journal.changes).toHaveLength(51);
     const { text } = account(parseDriverTurnJournal(JSON.stringify(journal)));
     expect(numbers(text)).toEqual([0, ...Array.from({ length: 10 }, (_, n) => 50 + n)]);
-    expect(text).toContain('40 older proposals are waiting too');
+    expect(text).toContain('At least 40 older proposals are waiting too');
     expect(text).not.toContain('pending');
   });
 

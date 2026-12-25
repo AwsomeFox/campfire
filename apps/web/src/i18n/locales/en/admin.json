@@ -340,6 +340,17 @@
         "denied": "Denied",
         "cancelled": "Cancelled"
       }
+    },
+    "overview": {
+      "pagesHeading": "Admin pages",
+      "campaignsHint": "Every campaign on this server, and changes to many at once",
+      "reportsHint": "Reports a campaign's own DMs can't handle",
+      "usersHint": "Accounts, password resets, sign-in settings",
+      "authHint": "OIDC/SSO and API tokens",
+      "rulesHint": "Install and manage rule packs",
+      "aiHint": "AI provider configuration and usage",
+      "storageHint": "Quotas, cleanup and backup export",
+      "auditHint": "Full server-wide admin history"
     }
   }
 }

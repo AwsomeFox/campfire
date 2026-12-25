@@ -156,7 +156,7 @@ at most three times in total.
 
 ### Configured in the web UI
 
-The server admin sets the default provider under **Admin → AI console**. Campaign
+The server admin sets the default provider under **Admin → Rules and AI → AI console**. Campaign
 DMs normally inherit it; an advanced per-campaign override remains available under
 **Settings → AI Dungeon Master** when a table needs a different model or credential.
 

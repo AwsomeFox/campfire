@@ -14,7 +14,7 @@
     "moreActions": "More actions",
     "pageActionsMenu": "Page actions",
     "noCampaign": "No campaign selected.",
-    "aiOffServerWide": "AI is turned off on this server. A server admin can turn it on under Admin → AI.",
+    "aiOffServerWide": "AI is turned off on this server. A server admin can turn it on under Admin → AI console.",
     "saveFeedback": {
       "dirty": "{{subject}} has unsaved changes.",
       "saving": "Saving {{subject}}…",

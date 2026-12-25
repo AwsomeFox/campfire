@@ -10,8 +10,10 @@ export type NavItem = {
   termId?: GlossaryTermId;
 };
 
-/** The places of a campaign. Review and Settings exist for the DM only. */
-export type NavGroupKey = 'home' | 'play' | 'party' | 'world' | 'journal' | 'review' | 'settings';
+/** The places of a campaign (Review and Settings exist for the DM only) and of the server admin pages. */
+export type NavGroupKey =
+  | 'home' | 'play' | 'party' | 'world' | 'journal' | 'review' | 'settings'
+  | 'admin-overview' | 'admin-people' | 'admin-rules-ai' | 'admin-data';
 
 /** One place: choosing it opens its first page. */
 export type NavGroup = {
@@ -119,6 +121,45 @@ export function buildCampaignNavGroups(
   ];
 }
 
+/** The places of the server admin pages (issue #2358). */
+export function buildAdminNavGroups(t: TFunction): NavGroup[] {
+  return [
+    {
+      key: 'admin-overview',
+      label: t('nav.adminOverview'),
+      items: [
+        { key: 'admin-overview', label: t('nav.adminOverview'), to: '/admin' },
+        { key: 'admin-campaigns', label: t('nav.adminCampaigns'), to: '/admin/campaigns' },
+        { key: 'admin-reports', label: t('nav.adminReports'), to: '/admin/reports' },
+      ],
+    },
+    {
+      key: 'admin-people',
+      label: t('nav.adminPlacePeople'),
+      items: [
+        { key: 'admin-users', label: t('nav.adminUsers'), to: '/admin/users' },
+        { key: 'admin-auth', label: t('nav.adminAuth'), to: '/admin/auth' },
+      ],
+    },
+    {
+      key: 'admin-rules-ai',
+      label: t('nav.adminPlaceRulesAi'),
+      items: [
+        { key: 'admin-rules', label: t('nav.adminRules'), to: '/admin/rules' },
+        { key: 'admin-ai', label: t('nav.adminAi'), to: '/admin/ai' },
+      ],
+    },
+    {
+      key: 'admin-data',
+      label: t('nav.adminPlaceData'),
+      items: [
+        { key: 'admin-storage', label: t('nav.adminStorage'), to: '/admin/storage' },
+        { key: 'admin-audit', label: t('nav.adminAudit'), to: '/admin/audit' },
+      ],
+    },
+  ];
+}
+
 /** Campaign pages about the person rather than the campaign, listed with their account. */
 export function buildAccountNavItems(t: TFunction, campaignId: number, opts: { isDm: boolean }): NavItem[] {
   if (opts.isDm) return [];
@@ -160,7 +201,7 @@ export function isActiveNavPath(pathname: string, to: string | undefined, campai
 }
 
 /** The place a page belongs to. Search, notifications and account pages belong to none. */
-export function navPlaceForPath(groups: NavGroup[], pathname: string, campaignId: number): NavGroup | undefined {
+export function navPlaceForPath(groups: NavGroup[], pathname: string, campaignId?: number): NavGroup | undefined {
   // Pages that are not under the address of a menu entry of their own (the AI table has one
   // only while the AI runs the game).
   const key: NavGroupKey | undefined = pathname.startsWith(`/c/${campaignId}/characters/`)

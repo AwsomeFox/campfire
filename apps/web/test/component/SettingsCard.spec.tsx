@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { ServerSettings } from '@campfire/schema';
-import '../../src/i18n';
+import i18n from '../../src/i18n';
 import { OidcCard } from '../../src/features/admin/OidcCard';
 import { SettingsCard } from '../../src/features/admin/SettingsCard';
 import { renderAs, serve } from './support/appServer';
@@ -27,6 +27,9 @@ test('the switch says who is locked out, and leads to the test that prevents it'
   const row = within(card).getByText('Allow username/password sign-in for non-admin users').parentElement!;
   expect(row.textContent).toContain('non-admins sign in only via OIDC/SSO');
   expect(row.textContent).toContain('server admins can still sign in locally');
+
+  // The text calls the page by the name it has in the menu.
+  expect(within(card).getByRole('link', { name: i18n.t('nav.adminAuth') }).getAttribute('href')).toBe('/admin/auth');
 
   // The link names a button that really is on the page it leads to.
   const link = within(card).getByRole('link', { name: /^Test login/ });
