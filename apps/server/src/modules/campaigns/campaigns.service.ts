@@ -2397,6 +2397,9 @@ export class CampaignsService {
                 conditions: '[]',
                 ruleEntryId: c.ruleEntryId,
                 sortOrder: c.sortOrder,
+                // Part of the DM's preparation, like the list order it belongs to (issue #2102).
+                // In a fight that was played, a drag marks a whole tie, and those totals are gone.
+                manualOrder: e.status === 'preparing' ? c.manualOrder : null,
                 sheetSyncedUpdatedAt: mappedCharacterId != null ? ts : null,
                 // Issue #1910 review (Codex, round 5): a baseline stat snapshot like
                 // initMod above, not combat state — carry it forward the same way,
@@ -3677,6 +3680,8 @@ export class CampaignsService {
               conditions: jsonCol(c.conditions, '[]'),
               ruleEntryId: compendiumResolved.ruleEntryId,
               sortOrder: intOr(c.sortOrder, 0),
+              // Without it, ties the DM arranged fall back to the rule system (issue #2102).
+              manualOrder: intOrNull(c.manualOrder),
             })
             .returning()
             .all();
