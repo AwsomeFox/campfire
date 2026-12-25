@@ -750,7 +750,9 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
       <PageHeader
         title="My proposals"
         subtitle="Changes you suggest to the DM land here. Nothing touches the campaign until the DM approves it — you can withdraw anything that's still pending."
-      />
+      >
+        <TermHelp termId="proposals" />
+      </PageHeader>
 
       {error && <ErrorNote message={error} onRetry={load} />}
 
