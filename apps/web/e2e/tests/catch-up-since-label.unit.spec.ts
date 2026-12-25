@@ -11,6 +11,8 @@
  * and the other branches were worse in kind, not just degree: "since just now ago", and —
  * past 30 days, where `timeAgo` switches to a locale date — "since 8/10/2026 ago", which
  * pins a relative suffix onto an absolute one.
+ *
+ * What the panel says is tested in `test/component/CampaignHomeCards.spec.tsx`.
  */
 import { expect, test } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -19,7 +21,6 @@ import { createLocaleFormatters, formatDate, timeAgo } from '../../src/lib/forma
 
 const ROOT = resolve(__dirname, '../../src');
 const LOCALES_DIR = resolve(ROOT, 'i18n/locales');
-const panel = readFileSync(resolve(ROOT, 'features/dashboard/CatchUpPanel.tsx'), 'utf8');
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -67,10 +68,7 @@ test.describe('catch-up since label (relative-suffix duplication)', () => {
     expect(timeAgo(now - 2 * DAY, now)).not.toBe(formatDate(now - 2 * DAY));
   });
 
-  test('the panel uses that phrase directly and the wrapper string is gone everywhere', () => {
-    expect(panel).toContain('timeAgo(data.since)');
-    expect(panel).not.toContain("t('catchUp.timeAgo'");
-
+  test('the wrapper string is gone from every catalogue', () => {
     const catalogues = catchUpCatalogues();
     // Guard the guard: if the catalogues ever move, this must fail loudly rather than
     // silently assert over an empty list.

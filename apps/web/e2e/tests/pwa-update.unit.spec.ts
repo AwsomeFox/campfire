@@ -2,6 +2,8 @@
  * Unit spec for PWA update readiness, reload safety guard, and update failure recovery (#515).
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   canReloadNow,
@@ -13,6 +15,7 @@ import {
 } from '../../src/lib/reloadGuard';
 import { clearAllUnsavedWork, setUnsavedWork } from '../../src/lib/unsavedWork';
 import {
+  clearCacheAndReload,
   clearPwaUpdateError,
   dismissUpdate,
   getPwaState,
@@ -170,6 +173,27 @@ test.describe('pwaUpdate state & transitions (#515)', () => {
       expect(locationReloadCalled).toBe(true);
     } finally {
       globalThis.window = prevWindow;
+    }
+  });
+
+  test('clearing the caches keeps the note that this browser must not show notifications', async () => {
+    // The service worker reads that note from this very cache (`public/sw-push.js`).
+    const worker = readFileSync(resolve(__dirname, '../../public/sw-push.js'), 'utf8');
+    const note = 'cf-push-display-state-v1';
+    expect(worker).toContain(`'${note}'`);
+    const names = new Set(['cf-api', note, 'workbox-precache']);
+    const before = { window: globalThis.window, caches: globalThis.caches };
+    let reloaded = false;
+    Object.assign(globalThis, {
+      window: { location: { reload: () => { reloaded = true; } } },
+      caches: { keys: async () => [...names], delete: async (name: string) => names.delete(name) },
+    });
+    try {
+      expect(await clearCacheAndReload()).toBe(true);
+      expect([...names]).toEqual([note]);
+      expect(reloaded).toBe(true);
+    } finally {
+      Object.assign(globalThis, before);
     }
   });
 });
