@@ -60,11 +60,12 @@ export class AiProviderCampaignConfigController {
   @ApiOperation({
     summary: 'Set the per-campaign AI provider override',
     description:
-      'DM only. `apiKey` is write-only (omit to keep, value to set/rotate, "" to clear). If the server admin has ' +
+      'DM only. `apiKey` is write-only (omit to keep, value to set/rotate, "" to clear). A stored key cannot be ' +
+      'kept when `providerType` or `baseUrl` changes: send it again (else 400). If the server admin has ' +
       'restricted `allowedModels`, the chosen `model` must be one of them (else 400).',
   })
   @ApiResponse({ status: 200, description: 'The updated (redacted) override.' })
-  @ApiResponse({ status: 400, description: 'Model not in the server admin allowlist.' })
+  @ApiResponse({ status: 400, description: 'Model not in the server admin allowlist, or the stored key must be sent again.' })
   async put(@Param('id', ParseIntPipe) id: number, @Body() body: AiProviderConfigUpdateDto, @CurrentUser() user: RequestUser) {
     await this.access.requireRole(user, id, 'dm');
     return this.configs.putCampaign(id, body, user);
@@ -94,10 +95,11 @@ export class AiProviderCampaignConfigController {
       'overflow, or a CONTENT REFUSAL is not retried and is never failed over, because asking a second vendor the ' +
       'same question a first one declined is a safety bypass, not resilience. It is also never used once narration ' +
       'has reached the table, so failover cannot rewrite what players just read. The chosen `model` is validated ' +
-      'against the server admin allowlist exactly like the primary.',
+      'against the server admin allowlist, and a stored key cannot be kept for a changed `providerType` or `baseUrl`, ' +
+      'exactly like the primary.',
   })
   @ApiResponse({ status: 200, description: 'The updated (redacted) fallback override.' })
-  @ApiResponse({ status: 400, description: 'Model not in the server admin allowlist.' })
+  @ApiResponse({ status: 400, description: 'Model not in the server admin allowlist, or the stored key must be sent again.' })
   async putFallback(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: AiProviderConfigUpdateDto,

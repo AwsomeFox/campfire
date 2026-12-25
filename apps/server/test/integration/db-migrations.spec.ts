@@ -3239,4 +3239,33 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       third.sqlite.close();
     }
   });
+
+  it('0193 leaves every draft a draft, and fills hit points nobody set (#2323)', () => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    first.sqlite.exec('ALTER TABLE characters DROP COLUMN draft_held');
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0193_characters_draft_held_2323');
+    const ts = '2026-01-01T00:00:00.000Z';
+    const campaign = first.sqlite.prepare('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)').run('C', ts, ts);
+    const insert = first.sqlite.prepare(
+      "INSERT INTO characters (campaign_id, name, class_name, status, stats, ac, hp_current, hp_max, death_state, created_at, updated_at) VALUES (?, ?, 'Fighter', ?, ?, 15, ?, 12, ?, ?, ?)",
+    );
+    const stats = JSON.stringify({ STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 });
+    for (const [name, status, hp, death] of [['Untouched', 'draft', 0, 'none'], ['Hurt', 'draft', 3, 'none'], ['Dying', 'draft', 0, 'dying'], ['Active', 'active', 0, 'none']]) {
+      insert.run(campaign.lastInsertRowid, name, status, stats, hp, death, ts, ts);
+    }
+    first.sqlite.close();
+
+    const upgraded = openDatabase(dataDir);
+    try {
+      expect(upgraded.sqlite.prepare('SELECT name, status, hp_current, draft_held, updated_at FROM characters ORDER BY id').all()).toEqual([
+        { name: 'Untouched', status: 'draft', hp_current: 12, draft_held: 0, updated_at: ts },
+        { name: 'Hurt', status: 'draft', hp_current: 3, draft_held: 0, updated_at: ts },
+        { name: 'Dying', status: 'draft', hp_current: 0, draft_held: 0, updated_at: ts },
+        { name: 'Active', status: 'active', hp_current: 0, draft_held: 0, updated_at: ts },
+      ]);
+    } finally {
+      upgraded.sqlite.close();
+    }
+  });
 });

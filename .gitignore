@@ -32,3 +32,6 @@ data/
 /apps/web/.ds-i18n.ts
 /.design-sync/preview-surface.d.ts
 .git-commit-msg.txt
+
+# Output of local check runs.
+*typecheck.log

@@ -1,3 +1,4 @@
+import type { RequestUser } from '../../common/user.types';
 import type { aiDmSeats } from '../../db/schema';
 import { AiDmComprehensionProfile, AiDmMode, AiDmProactiveSettings, AiDmSeat, AiDmStylePresets } from '@campfire/schema';
 
@@ -104,6 +105,8 @@ export const AI_SEAT_FIELD_ROLE = {
   // all?"), and the answer could reasonably change. If it does, flipping this single value to
   // `runtime` is the whole change: `enabled` then drops out of PORTABLE_AI_SEAT_FIELDS, out of
   // all three call sites, and the round-trip spec's expectedConfig fails until it is updated.
+  //
+  // A copy made with a token is the exception: see copiedAiSeatSwitch.
   enabled: 'config',
   model: 'config',
   instructions: 'config',
@@ -205,6 +208,16 @@ export function freshAiSeatCounters(): Pick<AiDmSeatRow, RuntimeAiSeatField> {
     turnCount: 0,
     lastTurnAt: null,
   };
+}
+
+/**
+ * The part of a copied seat that decides whether the AI runs, to spread AFTER the portable
+ * fields. Only a signed-in person may switch the AI on or choose its mode (see
+ * assertSignedInPerson), so a clone or import made with a token arrives switched off. A
+ * person's copy keeps what the source had.
+ */
+export function copiedAiSeatSwitch(user: RequestUser): Partial<Pick<PortableAiSeat, 'mode' | 'enabled'>> {
+  return user.tokenContext ? { mode: 'off', enabled: false } : {};
 }
 
 /** Coercion helpers for the IMPORT path, which reads untrusted JSON rather than a typed row. */
