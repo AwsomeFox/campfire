@@ -237,6 +237,25 @@ describe('when the browser will not let go of its sign-up', () => {
     expect(api.bound()).toBe(0);
   });
 
+  test.each<[string, () => Promise<boolean>]>([
+    ['is still at it', () => new Promise(() => {})],
+    ['fails with an error', () => Promise.reject(new Error('push service is gone'))],
+  ])('after signing out it shows nothing, also when the browser %s', async (_how, unsubscribe) => {
+    server();
+    const release = device.signUp().unsubscribe.mockImplementation(unsubscribe);
+    void (await load()).detachBrowserPushLocally();
+    await waitFor(() => expect(release).toHaveBeenCalled());
+    await device.push({ title: 'For Robin only' });
+    expect(shown()).toHaveLength(0);
+  });
+
+  test('after a block it is only off, also when the browser fails with an error', async () => {
+    server();
+    device.signUp().unsubscribe.mockRejectedValue(new Error('push service is gone'));
+    device.permission = 'denied';
+    expect(await (await load()).inspectBrowserPush()).toMatchObject({ enabled: false });
+  });
+
   test('after signing out it shows nothing and is given to nobody, until someone turns it on', async () => {
     const api = server();
     device.signUp();
