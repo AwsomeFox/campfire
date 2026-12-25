@@ -431,22 +431,19 @@ jobs:
   # rebuild — the previous job rebuilt schema explicitly AND again inside the
   # `test:e2e` script (a double build in one job).
   e2e-web:
-    name: e2e-web (${{ matrix.shard }}/6)
+    name: e2e-web (${{ matrix.shard }}/4)
     needs: build
     # Browser-system setup can be delayed by an apt mirror. Keep that failure
     # separate from the fixed test budget below so it cannot cancel a shard
     # before Playwright selects a spec.
-    # 30 minutes reserves eight minutes for checkout, cache, artifact, and
-    # typecheck overhead in addition to the explicit 12 + 10 minute caps.
-    timeout-minutes: 30
+    # 35 minutes reserves eight minutes for checkout, cache, artifact, and
+    # typecheck overhead in addition to the explicit 12 + 15 minute caps.
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # Playwright splits by number of tests, not by time, so the shards differ a lot. When the
-        # slowest one comes near the 10 minutes of its test step, add a shard here and in the `/6`
-        # of this job.
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -484,12 +481,14 @@ jobs:
       - name: Install Playwright Chromium and system dependencies
         timeout-minutes: 12
         run: npx playwright install --with-deps chromium
-      - name: Run Playwright tests (shard ${{ matrix.shard }}/6)
-        timeout-minutes: 10
+      - name: Run Playwright tests (shard ${{ matrix.shard }}/4)
+        # The slowest shard needs about 10 minutes. The merge rules of this repository require the
+        # four jobs by name, so another number of shards needs a change there too.
+        timeout-minutes: 15
         working-directory: apps/web
         run: |
           if [ "${{ matrix.shard }}" = "1" ]; then npx playwright test --config playwright.first-run.config.ts; fi
-          npx playwright test --shard=${{ matrix.shard }}/6
+          npx playwright test --shard=${{ matrix.shard }}/4
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4
