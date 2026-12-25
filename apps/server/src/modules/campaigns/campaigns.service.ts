@@ -117,7 +117,13 @@ import { ATTACHMENT_STATE_COMMITTED } from '../attachments/attachment.constants'
 import { sanitizeAttachmentFilename } from '../attachments/filename';
 import { APP_VERSION } from '../../common/build-metadata';
 import { CURRENT_SCHEMA_REVISION } from '../backup/backup-manifest';
-import { copiedAiSeatSwitch, freshAiSeatCounters, portableAiSeat, readPortableAiSeat } from '../ai-dm/ai-seat-portability';
+import {
+  copiedAiSeatSwitch,
+  freshAiSeatCounters,
+  portableAiSeat,
+  readImportedApproval,
+  readPortableAiSeat,
+} from '../ai-dm/ai-seat-portability';
 import { AiDmService } from '../ai-dm/ai-dm.service';
 import { readConditionInstances, sheetConditionWriteSetFromInstances, sheetConditionWriteSetFromNames } from '../../common/conditions';
 import {
@@ -2391,6 +2397,9 @@ export class CampaignsService {
                 conditions: '[]',
                 ruleEntryId: c.ruleEntryId,
                 sortOrder: c.sortOrder,
+                // Part of the DM's preparation, like the list order it belongs to (issue #2102).
+                // In a fight that was played, a drag marks a whole tie, and those totals are gone.
+                manualOrder: e.status === 'preparing' ? c.manualOrder : null,
                 sheetSyncedUpdatedAt: mappedCharacterId != null ? ts : null,
                 // Issue #1910 review (Codex, round 5): a baseline stat snapshot like
                 // initMod above, not combat state — carry it forward the same way,
@@ -3671,6 +3680,8 @@ export class CampaignsService {
               conditions: jsonCol(c.conditions, '[]'),
               ruleEntryId: compendiumResolved.ruleEntryId,
               sortOrder: intOr(c.sortOrder, 0),
+              // Without it, ties the DM arranged fall back to the rule system (issue #2102).
+              manualOrder: intOrNull(c.manualOrder),
             })
             .returning()
             .all();
@@ -4047,23 +4058,27 @@ export class CampaignsService {
 
       // AI seat + scribe config (issue #1078): restore from export with counters zeroed.
       if (aiSeatSrc && Object.keys(aiSeatSrc).length > 0) {
+        // #1049: same classification as clone/export, but read through coercers — this side
+        // parses untrusted JSON from an uploaded archive, not a typed row.
+        const seat = readPortableAiSeat(aiSeatSrc as Record<string, unknown>, {
+          str,
+          boolOf,
+          intOr,
+          // An illegal block falls back to defaults rather than failing the whole archive —
+          // but never silently, or the operator has no way to know their style was dropped.
+          warn: (field, detail) => importLog.warn(`campaign ${cid}: ${detail} (${field})`),
+        });
         tx.insert(aiDmSeats).values({
           campaignId: cid,
-          // #1049: same classification as clone/export, but read through coercers — this side
-          // parses untrusted JSON from an uploaded archive, not a typed row.
-          ...readPortableAiSeat(aiSeatSrc as Record<string, unknown>, {
-            str,
-            boolOf,
-            intOr,
-            // An illegal block falls back to defaults rather than failing the whole archive —
-            // but never silently, or the operator has no way to know their style was dropped.
-            warn: (field, detail) => importLog.warn(`campaign ${cid}: ${detail} (${field})`),
-          }),
+          ...seat,
           ...copiedAiSeatSwitch(user),
           ...freshAiSeatCounters(),
           createdAt: ts,
           updatedAt: ts,
         }).run();
+        if (readImportedApproval(aiSeatSrc as Record<string, unknown>, seat)) {
+          tx.insert(aiDriverControlState).values({ campaignId: cid, collaborative: true, updatedAt: ts }).run();
+        }
       }
       if (aiScribeConfigSrc && Object.keys(aiScribeConfigSrc).length > 0) {
         tx.insert(aiScribeConfigs).values({

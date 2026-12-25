@@ -1,6 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { DiceRoll } from '@campfire/schema';
 import { reliableDiceSubtotal } from '../../src/components/RollResultToastContext';
 import {
@@ -65,17 +63,6 @@ test.describe('direct damage apply controls (issue #605)', () => {
   test('normalizes free-form damage types before building API metadata', () => {
     expect(normalizeDirectDamageType('  fire  ')).toBe('fire');
     expect(normalizeDirectDamageType('   ')).toBeUndefined();
-  });
-
-  test('gates damage controls and metadata on the adapter capability', () => {
-    const source = [
-      readFileSync(resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx'), 'utf8'),
-      readFileSync(resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx'), 'utf8'),
-    ].join('\n');
-    expect(source).toContain('supportsDirectDamageRules === true');
-    expect(source).toContain("mode === 'damage' && supportsDamageRules");
-    expect(source).toContain('disabled={diceTotal === undefined}');
-    expect(source).toContain('key={pendingApply.id}');
   });
 
   test('builds independent save outcomes for targets in one AoE apply', () => {

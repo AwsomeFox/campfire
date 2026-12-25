@@ -283,6 +283,10 @@ back, getting stuck and recovering, or choosing another AI mode and coming back 
 it survives a server restart. Nothing except turning it off gives the AI back the authority to change
 the board on its own.
 
+A copy of the campaign keeps it too, whether you clone the campaign or import its full backup. An
+export made with v0.17.0 or earlier does not hold this setting. If the AI was running the game, that
+import starts with approval on.
+
 **Turning it off does not answer what is already waiting.** Those changes are neither made nor
 cancelled; approve or reject them as before. The AI's next changes happen at once again, apart from
 the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).

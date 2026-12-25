@@ -747,7 +747,10 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
 
   return (
     <div className="max-w-3xl mx-auto px-4 mt-5 space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
-      <h1 className="text-xl font-extrabold text-white m-0">My proposals</h1>
+      <div className="flex items-center gap-2 flex-wrap">
+        <h1 className="text-xl font-extrabold text-white m-0">My proposals</h1>
+        <TermHelp termId="proposals" />
+      </div>
       <p className="text-muted text-xs m-0">
         Changes you suggest to the DM land here. Nothing touches the campaign until the DM approves it — you can
         withdraw anything that's still pending.

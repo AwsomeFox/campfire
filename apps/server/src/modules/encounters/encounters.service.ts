@@ -1361,6 +1361,89 @@ export class EncountersService {
     return sortCombatants(rows, status, (a, b) => adapter.initiativeTiebreak(a, b));
   }
 
+  /** Whether this combatant sits, during the fight, in a tie because the DM placed it there. */
+  private leavesPlacedTie(status: string, row: Pick<typeof combatants.$inferSelect, 'initiative' | 'manualOrder'>): boolean {
+    return status !== 'preparing' && row.initiative !== null && row.manualOrder !== null;
+  }
+
+  /**
+   * Call before a placed combatant leaves its tie during the fight (removed, new number, moved
+   * elsewhere). The tie keeps list order only because it holds a placed creature, so the ones
+   * that stay take the mark over; otherwise their order would change mid-round (issue #2102).
+   */
+  private keepOrderOfTieLeftBy(tx: SyncDb, row: Pick<typeof combatants.$inferSelect, 'encounterId' | 'initiative'>): void {
+    if (row.initiative === null) return;
+    tx.update(combatants)
+      .set({ manualOrder: sql`${combatants.sortOrder}` })
+      .where(and(eq(combatants.encounterId, row.encounterId), eq(combatants.initiative, row.initiative), isNull(combatants.manualOrder)))
+      .run();
+  }
+
+  /**
+   * Call after combatants got a number during the fight, with their rows from before. The list
+   * order decides a tie that includes a placed creature, except while that tie has the turn:
+   * then the order on screen stays, and a newcomer enters at the end it comes from — in front
+   * from a higher number, else behind. A creature carried across the turn would lose its action
+   * or get a second one (issue #2102).
+   */
+  private keepOrderOfTieOnTurn(
+    tx: SyncDb,
+    encounter: typeof encounters.$inferSelect,
+    before: Array<typeof combatants.$inferSelect>,
+    adapter: RuleSystemAdapter,
+  ): void {
+    // A lair action holds the turn for the creature that acts after it.
+    const onTurnId = encounter.currentCombatantId ?? encounter.lairResumeCombatantId;
+    if (encounter.status !== 'running' || onTurnId === null) return;
+    const rows = tx.select().from(combatants).where(eq(combatants.encounterId, encounter.id)).all().map(combatantToDomain);
+    const total = rows.find((row) => row.id === onTurnId)?.initiative ?? null;
+    if (total === null) return;
+    const tie = rows.filter((row) => row.initiative === total).sort((a, b) => a.sortOrder - b.sortOrder);
+    const joined = new Map(before.filter((row) => row.initiative !== total).map((row) => [row.id, row]));
+    const newcomers = tie.filter((row) => joined.has(row.id));
+    const others = tie.filter((row) => !joined.has(row.id));
+    if (newcomers.length === 0 || others.length === 0) return;
+    const placed = others.some((row) => row.manualOrder !== null) || newcomers.some((row) => joined.get(row.id)!.manualOrder !== null);
+    if (!placed) return;
+    const fromAbove = (row: Combatant): boolean => (joined.get(row.id)!.initiative ?? total) > total;
+    const order = [
+      ...newcomers.filter(fromAbove),
+      ...this.sortCombatantsWithAdapter(others, 'running', adapter),
+      ...newcomers.filter((row) => !fromAbove(row)),
+    ];
+    order.forEach((row, index) => {
+      const sortOrder = tie[index]!.sortOrder;
+      // Mark the others, so the tie keeps list order even when the newcomer carries no mark.
+      tx.update(combatants)
+        .set({ sortOrder, ...(joined.has(row.id) ? {} : { manualOrder: sortOrder }) })
+        .where(eq(combatants.id, row.id))
+        .run();
+    });
+  }
+
+  /**
+   * The list may have been arranged anew since `restored` was removed, so its old place can be
+   * taken: two rows with one place would lose the DM's order the next time a tie is written. And
+   * a creature the DM placed switches the tie it returns to over to list order. If no other
+   * creature there was placed, the list does not hold the order on screen yet (issue #2102).
+   */
+  private fitRestoredIntoOrder(
+    tx: SyncDb,
+    encounter: typeof encounters.$inferSelect,
+    restored: typeof combatants.$inferSelect,
+    adapter: RuleSystemAdapter,
+  ): void {
+    const rows = tx.select().from(combatants).where(eq(combatants.encounterId, encounter.id)).orderBy(combatants.sortOrder, combatants.id).all();
+    if (rows.some((row) => row.id !== restored.id && row.sortOrder === restored.sortOrder)) {
+      rows.forEach((row, index) => {
+        tx.update(combatants).set({ sortOrder: index }).where(eq(combatants.id, row.id)).run();
+      });
+    }
+    const tie = rows.filter((row) => row.id !== restored.id && row.initiative === restored.initiative);
+    if (restored.manualOrder === null || tie.some((row) => row.manualOrder !== null)) return;
+    this.keepOrderOfTieOnTurn(tx, encounter, [{ ...restored, initiative: null }], adapter);
+  }
+
   private escalationEntry(
     round: number,
     value: number,
@@ -3377,22 +3460,12 @@ export class EncountersService {
       survivors: outcome.survivors.map((c) => ({ name: c.name, kind: c.kind })),
     };
 
-    let loot: EncounterAftermathLoot;
-    if (row.aftermathLoot) {
-      const parsed = EncounterAftermathLoot.safeParse(fromJsonText(row.aftermathLoot, null));
-      if (parsed.success) {
-        loot = parsed.data;
-      } else {
-        loot = this.generateDefaultAftermathLoot(outcomeRead, xp.suggestedPartyTotal);
-      }
-    } else {
-      loot = this.generateDefaultAftermathLoot(outcomeRead, xp.suggestedPartyTotal);
-      this.db
-        .update(encounters)
-        .set({ aftermathLoot: toJsonText(loot) })
-        .where(eq(encounters.id, encounterId))
-        .run();
-    }
+    // Until something is taken, the list is worked out on every look. transferAftermathLoot
+    // saves it together with the first thing taken.
+    const savedLoot = EncounterAftermathLoot.safeParse(fromJsonText(row.aftermathLoot, null));
+    const loot = savedLoot.success
+      ? savedLoot.data
+      : this.generateDefaultAftermathLoot(outcomeRead, xp.suggestedPartyTotal);
 
     const base = `/c/${campaignId}`;
     const recapPath =
@@ -5856,15 +5929,16 @@ export class EncountersService {
         _beforeSucc = fresh.deathSaveSuccesses;
         _beforeFail = fresh.deathSaveFailures;
         const writeSet: Partial<typeof combatants.$inferInsert> = { ...staticUpdate };
-        // Issue #2084 finding 1 (the "clear the stamp" half): a DM's manual `initiative`
-        // PATCH (set or clear) moves this combatant out of whatever tie group its
-        // `manualOrder` stamp referred to — that tie no longer exists, so the stamp must
-        // not go on deciding a DIFFERENT tie the combatant lands in later (or continue
-        // being consulted for a tie it no longer belongs to at all). Compared against
-        // `fresh`, the transaction-local row, not the pre-transaction `existing` snapshot,
-        // for the same staleness reason `expectedUpdatedAt` is re-checked against `fresh`
-        // above. A same-value PATCH (idempotent resend) leaves the stamp alone.
-        if (staticUpdate.initiative !== undefined && staticUpdate.initiative !== fresh.initiative) {
+        // Changing a number during the fight takes the combatant out of the tie the DM placed
+        // it in, so its `manualOrder` must not decide another tie (issue #2084). A first number,
+        // or any number typed while preparing, keeps the place the DM gave it (issue #2102).
+        // Compared against `fresh`, so a same-value PATCH changes nothing.
+        if (
+          staticUpdate.initiative !== undefined &&
+          staticUpdate.initiative !== fresh.initiative &&
+          this.leavesPlacedTie(freshEncounter.status, fresh)
+        ) {
+          this.keepOrderOfTieLeftBy(tx, fresh);
           writeSet.manualOrder = null;
         }
         if (actionUsesPatch) {
@@ -6157,7 +6231,9 @@ export class EncountersService {
           writeSet.deathSaveSuccesses = result.deathSaveSuccesses;
           writeSet.deathSaveFailures = result.deathSaveFailures;
         }
-        const [updated] = tx.update(combatants).set(writeSet).where(eq(combatants.id, combatantId)).returning().all();
+        tx.update(combatants).set(writeSet).where(eq(combatants.id, combatantId)).run();
+        if (staticUpdate.initiative !== undefined) this.keepOrderOfTieOnTurn(tx, freshEncounter, [fresh], adapter);
+        const updated = tx.select().from(combatants).where(eq(combatants.id, combatantId)).get()!;
         row = updated;
         // A removal undo may only rewind an untouched turn snapshot. Keep this
         // ABA guard separate from turnVersion: ordinary HP/token/condition writes
@@ -6727,6 +6803,9 @@ export class EncountersService {
         campaign?.ruleSystem,
         fromJsonText<HomebrewMechanicsProfile | null>(campaign?.customMechanicsProfile, null),
       );
+      const leaving = tx.select().from(combatants).where(and(eq(combatants.id, combatantId), eq(combatants.encounterId, encounterId))).get();
+      if (!leaving) throw new NotFoundException(`Combatant ${combatantId} not found in encounter ${encounterId}`);
+      if (this.leavesPlacedTie(freshEncounter.status, leaving)) this.keepOrderOfTieLeftBy(tx, leaving);
       const roster = tx.select().from(combatants).where(eq(combatants.encounterId, encounterId)).all();
       const snapshot = roster.find((row) => row.id === combatantId);
       if (!snapshot) throw new NotFoundException(`Combatant ${combatantId} not found in encounter ${encounterId}`);
@@ -7110,6 +7189,8 @@ export class EncountersService {
           snapshot.turnState = toJsonText(restoredTurnState);
         }
         tx.insert(combatants).values(snapshot).run();
+        this.fitRestoredIntoOrder(tx, current, snapshot, adapter);
+        snapshot.sortOrder = tx.select({ sortOrder: combatants.sortOrder }).from(combatants).where(eq(combatants.id, snapshot.id)).get()!.sortOrder;
         const before = fromJsonText<{ currentCombatantId: number | null; turnIndex: number; round: number; escalationDie: number; escalationDieHistory: string | null; lairResumeCombatantId: number | null; turnPhase: EncounterTurnPhase; turnStartedAt?: string | null }>(undo.beforeEncounterJson, { currentCombatantId: null, turnIndex: 0, round: 1, escalationDie: 0, escalationDieHistory: null, lairResumeCombatantId: null, turnPhase: 'combatant' });
         const after = fromJsonText<{ currentCombatantId: number | null; turnIndex: number; round: number; escalationDie: number; escalationDieHistory: string | null; lairResumeCombatantId: number | null; turnPhase: EncounterTurnPhase; turnVersion?: number; combatantStateVersion?: number; escalationEventId?: number | null }>(undo.afterEncounterJson, { currentCombatantId: null, turnIndex: 0, round: 1, escalationDie: 0, escalationDieHistory: null, lairResumeCombatantId: null, turnPhase: 'combatant' });
         const runningAdapter = current.status === 'running' ? adapter : null;
@@ -7391,16 +7472,10 @@ export class EncountersService {
         .set({
           initiative: sql`CASE ${combatants.id} ${cases} END`,
           initiativeBreakdown: sql`CASE ${combatants.id} ${breakdownCases} END`,
-          // Issue #2084 finding 1: this row's initiative is moving off null, so any
-          // `manualOrder` it carries can only be leftover from data written under the
-          // pre-#2084 roster-wide stamp (which stamped unrolled `preparing` rows too) —
-          // never a value this narrower scheme would itself have written, since a
-          // null-initiative row is never stamped now. Clear it so a first roll can't hand
-          // a brand-new tie an insertion-order decision instead of the adapter's.
-          manualOrder: null,
         })
         .where(and(inArray(combatants.id, rolled.map((r) => r.id)), isNull(combatants.initiative)))
         .run();
+      this.keepOrderOfTieOnTurn(tx, fresh, unrolled, adapter);
 
       // Filling a late joiner's initiative mid-fight re-sorts the order, so keep the
       // positional index aligned with the unchanged identity pointer.
@@ -7700,19 +7775,19 @@ export class EncountersService {
           formula: initiativeFormula(adapter.initiativeDie, terms, natural, initiative),
         });
 
+        const leavesTie = this.leavesPlacedTie(fresh.status, freshCombatant);
+        if (leavesTie) this.keepOrderOfTieLeftBy(tx, freshCombatant);
         tx.update(combatants)
           .set({
             initiative,
             initiativeBreakdown: toJsonText(breakdown),
-            // Issue #2084 finding 1: an overwrite re-roll (or a first roll off a legacy
-            // null-but-stamped row) assigns a fresh initiative value, so whatever tie
-            // group any prior `manualOrder` referred to no longer applies — the DM's next
-            // drag, if any, will re-establish one for wherever this combatant actually
-            // lands now.
-            manualOrder: null,
+            // Re-rolling during the fight leaves the tie the DM placed this combatant in; any
+            // other roll keeps the place the DM gave it (issue #2102).
+            ...(leavesTie ? { manualOrder: null } : {}),
           })
           .where(eq(combatants.id, combatantId))
           .run();
+        this.keepOrderOfTieOnTurn(tx, fresh, [freshCombatant], adapter);
 
         // Filling a late joiner's initiative mid-fight re-sorts the order, so keep the
         // positional index aligned with the unchanged identity pointer (mirrors the bulk roll).
@@ -7845,20 +7920,11 @@ export class EncountersService {
    *
    * `initiative` is only ever touched while the encounter is `running` — `sortCombatants`
    * ignores `initiative` entirely while `preparing` (plain sortOrder ascending), so a
-   * preparing-time reorder never overrides a rolled value. Whether it also establishes
-   * tie-break order for later depends on whether the moved combatant already has a real
-   * `initiative` at drag time: `manualOrder` is skipped whenever the landing value is
-   * null (see that field's schema doc), which it usually is before `/start` — a
-   * preparing-time drag of two still-unrolled combatants records ONLY `sortOrder`, and
-   * once real values are rolled, a tie between them resolves through the adapter, not
-   * this drag. Only a prep-time reorder among combatants that ALREADY carry a real
-   * `initiative` (set ahead of the roll) establishes real tie-break order. Deciding what
-   * "the DM's ordering intent" even means for combatants that have not rolled yet — which
-   * of them the DM meant relative to which, when the tie groups they will land in do not
-   * exist — is tracked as a follow-up (issue #2102), not attempted here: it is the exact
-   * design question whose rushed first answer (stamping unconditionally during prep)
-   * produced #2084's "encodes add order" defect in the first place. While running, a
-   * move that leaves the moved combatant's own initiative
+   * preparing-time reorder never overrides a rolled value. It does record that the DM placed
+   * the moved combatant (`manualOrder`), before or after the roll: if that combatant ends up
+   * in a tie, the tie keeps the order of this list (issue #2102). Creatures the DM did not
+   * move are not marked, so ties among them stay with the rule system (issue #2084). While
+   * running, a move that leaves the moved combatant's own initiative
    * already sitting between its NEW neighbours' values (the ordinary within-a-tie case,
    * e.g. reordering a tied 14, but also a move that happens to land back where the value
    * already belonged) only rewrites `sortOrder` — issue #2084 finding 2: the old
@@ -7867,10 +7933,8 @@ export class EncountersService {
    * crosses initiative values sets the moved combatant's `initiative` to a value between
    * its NEW neighbors — so the manual placement survives a later resort — and clears the
    * now-stale `initiativeBreakdown` (#1476: this must never fabricate a breakdown for a
-   * manually-assigned value). `manualOrder` is stamped for every row sharing the moved
-   * combatant's landing initiative — its whole tie group, not the roster and not just the
-   * rows the drag physically crossed (issue #2084 finding 1, corrected to whole-group
-   * scope by issue #2095 review) — see that field's own doc comment in @campfire/schema.
+   * manually-assigned value). While running, `manualOrder` is set on every row sharing the
+   * moved combatant's landing initiative, so the shown order of that tie stays put.
    *
    * `expectedTurnVersion` CAS: 409s when it no longer matches the encounter's current
    * `turnVersion` (bumped on every turn advance) — a drag issued against a roster the DM
@@ -7987,68 +8051,15 @@ export class EncountersService {
         combatantId,
         ...withoutMoved.slice(insertAt).map((c) => c.id),
       ];
-      // Issue #1923 review finding 1: on a running encounter, `sortCombatants` orders by
-      // initiative and breaks ties via the adapter's own comparator (e.g. 5e's
-      // initModDescThenSortOrderAsc, which compares initMod BEFORE sortOrder) — a
-      // sortOrder-only rewrite is silently discarded whenever the tied combatants have
-      // different initMod (different DEX), so the DM's drag has no visible effect. Stamp
-      // `manualOrder` to hold the moved combatant's new position across a re-sort.
-      //
-      // Issue #2084 finding 1: NOT every combatant in the roster. The original fix
-      // stamped the whole roster on every drag, so after one reorder EVERY row carried a
-      // value, and `sortCombatants` consults `manualOrder` ahead of the adapter tiebreak
-      // whenever a stamped row is involved — so `adapter.initiativeTiebreak` never ran
-      // again for this encounter, including for ties the DM never touched. It was worse
-      // while `preparing`, where most rows have no rolled initiative yet and the stamped
-      // index encoded add order, not a DM decision.
-      //
-      // The narrower rule: stamp only rows that share the moved combatant's landing
-      // (possibly just-reassigned) initiative value — its FULL tie group as it exists in
-      // the newly computed order, not merely the ones the drag's own start/end positions
-      // happened to span. A tie group nobody dragged into stays entirely null and keeps
-      // falling through to the adapter, since only same-initiative rows are relevant to a
-      // tiebreak comparison at all (`sortCombatants` never calls into `manualOrder` for
-      // two different initiative values — it decides those numerically first).
-      //
-      // Issue #2095 review (Devin, Codex, and Copilot, same root cause, three independent
-      // repros): an
-      // earlier version stamped only the moved combatant plus whichever OTHER tie-group
-      // members its start/end positions physically crossed — but #2088's
-      // stamped-before-unstamped total-order rule (relanded in this same PR, see
-      // `sortCombatants`) makes ANY stamped row sort ahead of ANY unstamped one within a
-      // tie, with no regard for whether that row was crossed. A partial stamp therefore
-      // does not merely fail to help the untouched members — it ACTIVELY sinks them below
-      // the touched ones, an order the DM never asked for:
-      //
-      //   running A(20), W/X/Y/Z all tied at 14; drag Z to just after X. Crossing only
-      //   spans Y, so the old code stamped {Z, Y} and left W/X null — sorting to
-      //   A, Z, Y, W, X instead of the requested A, W, X, Z, Y.
-      //
-      // Smaller and nastier: a tied [A, B, C], no-op move of B to right after A crosses
-      // NOBODY (insertAt already equals B's old position) — the old code still stamped
-      // only B, and a stamped B alone now sorts ahead of unstamped A and C: a no-op drag
-      // silently reorders its own tie group.
-      //
-      // Stamping the WHOLE landing group, using each member's index in this SAME
-      // `orderedIds` pass, also closes a second issue both reviewers noted: `manualOrder`
-      // is an absolute index into `orderedIds`, so a stamp from an EARLIER drag lives in a
-      // different index space than one from this drag. A partial stamp could leave part of
-      // a tie group holding stale indices from a prior operation while the rest got fresh
-      // ones, risking duplicate or inverted values within one group. Every member of the
-      // group is (re)stamped together here, in one consistent space, every time.
-      //
-      // Deliberately skipped altogether when the moved combatant's landing initiative is
-      // null (unrolled): `sortCombatants` decides an unrolled tie by `sortOrder` alone
-      // (its own null/null branch), same as every row while `preparing` — there is no
-      // adapter tiebreak for a stamp to protect there, and stamping it anyway is exactly
-      // what reproduced the preparing-time "encodes add order" bug even under this
-      // narrower scheme, since prep-time rows are null far more often than not.
-      const finalInitiative = newInitiative;
-      const manualOrderIds = new Set<number>();
-      if (finalInitiative !== null) {
-        manualOrderIds.add(combatantId);
+      // Remember that the DM placed this combatant, so a tie it is in keeps this order instead
+      // of the rule system's (see `sortCombatants`). During the fight the whole landing tie is
+      // marked: its order is on screen and must hold even when the moved combatant leaves.
+      // Never the whole roster — that would switch the rule system's tie rule off for ties the
+      // DM never touched (issue #2084).
+      const manualOrderIds = new Set<number>([combatantId]);
+      if (status === 'running' && newInitiative !== null) {
         for (const c of withoutMoved) {
-          if (c.initiative === finalInitiative) manualOrderIds.add(c.id);
+          if (c.initiative === newInitiative) manualOrderIds.add(c.id);
         }
       }
       orderedIds.forEach((id, index) => {
@@ -8059,6 +8070,8 @@ export class EncountersService {
       });
       const initiativeChanged = newInitiative !== moved.initiative;
       if (initiativeChanged) {
+        // After the write above, so the tie it leaves is marked in the new list order.
+        if (this.leavesPlacedTie(status, moved)) this.keepOrderOfTieLeftBy(tx, moved);
         tx.update(combatants)
           .set({ initiative: newInitiative, initiativeBreakdown: null })
           .where(eq(combatants.id, combatantId))

@@ -134,9 +134,9 @@ export async function closeTestApp(ctx: TestAppContext): Promise<void> {
  * can still swap in a deterministic double (e.g. the inbox-sweep classifier, issue #1645).
  */
 export async function createTestAppNoDevAuth(
-  options: Pick<CreateTestAppOptions, 'overrides'> = {},
+  options: Pick<CreateTestAppOptions, 'overrides' | 'dataDir'> = {},
 ): Promise<TestAppContext> {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'campfire-test-'));
+  const dataDir = options.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'campfire-test-'));
   process.env.DATA_DIR = dataDir;
   delete process.env.DEV_AUTH;
   // Rate limiting (P2 fix) is opt-out for ordinary e2e suites — see throttle.constants.ts.

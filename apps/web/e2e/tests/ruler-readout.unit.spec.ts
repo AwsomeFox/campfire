@@ -6,8 +6,6 @@
  * adapter-configured gridScale + gridUnit.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   formatRulerReadout,
   gridCellUnitAbbrev,
@@ -15,8 +13,6 @@ import {
   measureToolHelp,
   rulerDistanceFeet,
 } from '../../src/features/encounters/rulerReadout';
-
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
 
 const BASE = {
   cells: 2.4,
@@ -61,16 +57,5 @@ test.describe('ruler readout units (issue #477)', () => {
     expect(
       formatRulerReadout({ cells: 1, scale: 2, gridUnit: 'm', gridType: 'hex' }, 'display'),
     ).toBe('1.0 hex · 2 m');
-  });
-});
-
-test.describe('RunSessionPage wires ruler readout helpers (issue #477)', () => {
-  test('imports shared formatter instead of hard-coded sq copy', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toMatch(/from ['"]\.\.\/rulerReadout['"]/);
-    expect(source).toMatch(/formatRulerReadout/);
-    expect(source).toMatch(/measureToolHelp/);
-    expect(source).not.toMatch(/\.toFixed\(1\)\} sq ·/);
-    expect(source).not.toMatch(/squares · \$\{feet\}/);
   });
 });

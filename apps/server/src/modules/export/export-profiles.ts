@@ -316,7 +316,7 @@ export const PLAYED_STATE_FIELDS = {
   // public Character schema).
   character: ['status', 'xp', 'hpCurrent', 'hpTemp', 'deathState', 'deathSaveSuccesses', 'deathSaveFailures', 'conditions', 'conditionInstances', 'spellSlots'],
   encounter: ['status', 'round', 'turnIndex', 'currentCombatantId', 'turnPhase', 'escalationDie', 'endedAt'],
-  combatant: ['initiative', 'hpCurrent', 'hpTemp', 'spCurrent', 'rpCurrent', 'deathState', 'deathSaveSuccesses', 'deathSaveFailures', 'conditions', 'conditionInstances', 'activeEffects'],
+  combatant: ['initiative', 'manualOrder', 'hpCurrent', 'hpTemp', 'spCurrent', 'rpCurrent', 'deathState', 'deathSaveSuccesses', 'deathSaveFailures', 'conditions', 'conditionInstances', 'activeEffects'],
   storyArc: ['status'],
   storyBeat: ['status'],
   timelineCalendar: ['currentDate'],
