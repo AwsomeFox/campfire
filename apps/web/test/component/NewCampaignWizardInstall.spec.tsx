@@ -197,6 +197,33 @@ test('the reason is also shown when the download failed before the wizard saw it
   expect(screen.getByRole('alert').textContent).toMatch(/did not confirm the install.*\(No\)/);
 });
 
+test('pressing Install again without a connection does not hide why the first download failed', async () => {
+  await openWizard();
+  post.mockImplementationOnce(async () => {
+    jobs = [job('open5e')];
+    online = false;
+    throw new TypeError('Failed to fetch');
+  });
+  const press = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Install the rules' }));
+    await wait(0);
+  };
+  await press();
+  await press();
+  expect(screen.getByText(LOST)).toBeTruthy();
+  jobs = [{ ...jobs[0]!, status: 'failed', error: 'Open5e answered 503' }];
+  online = true;
+  await wait(1_000);
+  expect(screen.getByRole('alert').textContent).toContain('The server said: Open5e answered 503');
+
+  // Seen now. A press that does not reach the server does not bring it back as news.
+  online = false;
+  await press();
+  online = true;
+  await wait(1_000);
+  expect(screen.queryByText(/Open5e answered 503/)).toBeNull();
+});
+
 test('rules of a completed download are used although the offline cache still has the old pack list', async () => {
   await openWizard();
   fireEvent.click(screen.getByRole('button', { name: 'Install the rules' }));

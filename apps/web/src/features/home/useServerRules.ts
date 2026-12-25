@@ -22,10 +22,11 @@ export function useServerRules(canInstall: boolean) {
   /** Why the last look failed; null when the server answered. */
   const [lookError, setLookError] = useState<string | null>(null);
   const lastLook = useRef(0);
-  /** Jobs that had ended before that: old news. null until the next look. */
+  /** Jobs that had ended before that: old news. null until the first look. */
   const oldJobs = useRef<string[] | null>(null);
 
-  const look = useCallback(async () => {
+  /** `startOver`: every job that has ended by now is old news too, once the server answers. */
+  const look = useCallback(async (startOver = false) => {
     const turn = ++lastLook.current;
     try {
       // Jobs first: a pack that arrives in between is then in the list read after it.
@@ -36,7 +37,10 @@ export function useServerRules(canInstall: boolean) {
       for (const { pack } of allJobs) {
         if (pack && !installed.some((known) => known.slug === pack.slug)) installed.push(pack);
       }
-      const old = (oldJobs.current ??= allJobs.filter((job) => !isUnfinished(job)).map((job) => job.id));
+      if (startOver || !oldJobs.current) {
+        oldJobs.current = allJobs.filter((job) => !isUnfinished(job)).map((job) => job.id);
+      }
+      const old = oldJobs.current;
       if (turn === lastLook.current) {
         setPacks(installed);
         setJobs(allJobs.filter((job) => !old.includes(job.id)));
@@ -77,9 +81,11 @@ export function useServerRules(canInstall: boolean) {
   /** Starts the download, unless the rules are there by now or are already being downloaded. */
   const install = useCallback(
     async (game: RuleSystemMeta) => {
-      oldJobs.current = null; // from here on only this attempt counts
+      // From here on only this attempt counts. If the server cannot be reached now, a job that
+      // ends meanwhile is still news, because nobody has seen that yet.
+      oldJobs.current?.push(...jobs.filter((job) => !isUnfinished(job)).map((job) => job.id));
       setJobs([]);
-      const now = await look();
+      const now = await look(true);
       if (now.packs.some((pack) => pack.slug === game.packSlug)) return;
       if (now.jobs.some((job) => isUnfinished(job) && job.source === game.source)) return;
       const body: RulePackInstall = { source: game.source };
@@ -94,7 +100,7 @@ export function useServerRules(canInstall: boolean) {
         throw err;
       }
     },
-    [look],
+    [jobs, look],
   );
 
   return { packs, jobs, lookError, look, install };
