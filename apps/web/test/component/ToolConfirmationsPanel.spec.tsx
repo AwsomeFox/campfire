@@ -22,12 +22,12 @@ const waiting: AiDmToolConfirmation = {
 
 /** As a page does: it stays, and holds the message, while the DM goes from one campaign to another. */
 function Panel() {
-  const [failure, setFailure] = useState<ConfirmationFailure | null>(null);
+  const [failures, setFailures] = useState<ConfirmationFailure[]>([]);
   const [campaignId, setCampaignId] = useState(7);
   return (
     <>
       <button type="button" onClick={() => setCampaignId(8)}>Other campaign</button>
-      <ToolConfirmationsPanel campaignId={campaignId} isDm failure={failure} onFailure={setFailure} />
+      <ToolConfirmationsPanel campaignId={campaignId} isDm failures={failures} onFailures={setFailures} />
     </>
   );
 }
@@ -41,7 +41,12 @@ function show(entries: AiDmToolConfirmation[]) {
   );
 }
 
-beforeEach(() => { mocks.get.mockReset(); mocks.post.mockReset(); });
+beforeEach(() => {
+  mocks.get.mockReset();
+  mocks.post.mockReset();
+  // jsdom has none.
+  Element.prototype.scrollIntoView = vi.fn();
+});
 afterEach(() => cleanup());
 
 describe('changes that wait for the DM', () => {
@@ -75,6 +80,60 @@ describe('changes that wait for the DM', () => {
     fireEvent.click(within(note).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/That change failed/)).toBeNull();
     expect(screen.queryAllByTestId('ai-tool-confirmation-row')).toHaveLength(left.length);
+  });
+
+  test('a failure keeps the place of its change, and stays when the DM answers the next one (#2292)', async () => {
+    const entries = ['end_encounter', 'award_xp', 'begin_encounter'].map((tool, i) => (
+      { ...waiting, id: `confirm-${i}`, tool, args: {}, requestedAt: `2026-01-01T00:00:0${i}.000Z` }
+    ));
+    let left = entries;
+    mocks.post.mockImplementation(async (_: string, { confirmationId }: { confirmationId: string }) => {
+      left = left.filter((entry) => entry.id !== confirmationId);
+      mocks.get.mockResolvedValue(left);
+      return { confirmation: null, result: { isError: confirmationId !== 'confirm-2', text: '{}' } };
+    });
+    show(entries);
+    const items = () => within(screen.getByTestId('ai-tool-confirmations')).getAllByRole('listitem').map((li) => li.textContent);
+    const answer = async (row: number) => {
+      const before = left.length;
+      fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[row]);
+      await waitFor(() => expect(screen.queryAllByTestId('ai-tool-confirmation-row')).toHaveLength(before - 1));
+    };
+    await screen.findAllByRole('button', { name: 'Approve' });
+
+    await answer(1);
+    expect(items()[1]).toMatch(/That change failed.*Award XP/);
+    await answer(1); // this one works
+    expect(items()).toHaveLength(2);
+    expect(items()[1]).toMatch(/That change failed.*Award XP/);
+    await answer(0);
+    expect(items()[0]).toMatch(/That change failed.*End the encounter/);
+    expect(items()[1]).toMatch(/That change failed.*Award XP/);
+  });
+
+  test('an answer that got no reply never says to try a change again that will not run again (#2292)', async () => {
+    mocks.post.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ confirmation: null });
+    show([waiting]);
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    // As after a restart: the entry comes back as one that was cut off.
+    mocks.get.mockResolvedValue([{ ...waiting, mayHaveHappened: true }]);
+    fireEvent.click(approve);
+    await screen.findByText(/may already have happened.*will not run again/);
+    expect(screen.queryByTestId('error-note')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/try again/i);
+    mocks.get.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmations')).toBeNull());
+  });
+
+  test('when another DM dismisses that entry first, what is left says to check the game (#2292)', async () => {
+    mocks.post.mockRejectedValue(new TypeError('Failed to fetch'));
+    show([waiting]);
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    mocks.get.mockResolvedValue([]);
+    fireEvent.click(approve);
+    await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmation-row')).toBeNull());
+    expect(screen.getByTestId('error-note').textContent).toMatch(/may or may not have gone through.*Check the game/);
   });
 
   test('a late failure does not show in the campaign that the DM opened meanwhile (#2303)', async () => {

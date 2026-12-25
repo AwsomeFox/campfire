@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { api, API, ApiError } from '../../lib/api';
@@ -11,8 +11,8 @@ import { Btn, ErrorNote } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
 import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirmationSummary';
 
-/** What went wrong, and with which change: others may be waiting beside the message. An answer can come after the DM went to another campaign. */
-export type ConfirmationFailure = { campaignId: number; message: string; change: string };
+/** An answer that did not work, and the change it was for. It can come after the DM went to another campaign. */
+export type ConfirmationFailure = { campaignId: number; confirmation: AiDmToolConfirmation; message: string; change: string };
 
 /**
  * Pending AI tool confirmations, on the AI Table (issue #1558).
@@ -42,19 +42,20 @@ export type ConfirmationFailure = { campaignId: number; message: string; change:
 export function ToolConfirmationsPanel({
   campaignId,
   isDm,
-  failure: lastFailure,
-  onFailure,
+  failures,
+  onFailures,
   /** Character/combatant rows the page already loaded, for name resolution. */
   knownEntities,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
   /**
-   * An answer that did not work. It belongs to the page: this panel can be gone while the list is
-   * empty or folded away, and the DM must still learn of it (#2292).
+   * Answers that did not work. Each stays until the DM closes it or answers that change again. They
+   * belong to the page: this panel can be gone while the list is empty or folded away, and the DM
+   * must still learn of them (#2292).
    */
-  failure: ConfirmationFailure | null;
-  onFailure: (failure: ConfirmationFailure | null) => void;
+  failures: readonly ConfirmationFailure[];
+  onFailures: Dispatch<SetStateAction<ConfirmationFailure[]>>;
   knownEntities?: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined>;
 }) {
   const { t } = useTranslation();
@@ -66,67 +67,78 @@ export function ToolConfirmationsPanel({
 
   const lookup = useMemo(() => buildToolArgNameLookup(knownEntities), [knownEntities]);
 
+  const forget = useCallback(
+    (id: string) => onFailures((all) => all.filter((failure) => failure.confirmation.id !== id)),
+    [onFailures],
+  );
+
   const resolve = useCallback(
-    async (confirmationId: string, action: 'approve' | 'reject', change: string) => {
+    async (confirmation: AiDmToolConfirmation, action: 'approve' | 'reject', change: string) => {
       if (campaignId === undefined) return;
-      setBusyId(confirmationId);
-      onFailure(null);
+      const fail = (message: string) => onFailures((all) => [...all, { campaignId, confirmation, message, change }]);
+      setBusyId(confirmation.id);
+      forget(confirmation.id);
       try {
         const { result } = await api.post<{ result?: { isError: boolean } }>(
           `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
-          { action, confirmationId },
+          { action, confirmationId: confirmation.id },
         );
-        if (result?.isError) onFailure({ campaignId, message: t('table.confirmations.notDone'), change });
+        if (result?.isError) fail(t('table.confirmations.notDone'));
         else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
       } catch (err) {
-        onFailure({
-          campaignId,
-          message: err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'),
-          change,
-        });
+        fail(err instanceof ApiError && err.message ? err.message : t('table.confirmations.failed'));
       } finally {
         setBusyId(null);
         invalidateAiDmToolConfirmations(queryClient, campaignId);
       }
     },
-    [announce, campaignId, onFailure, queryClient, t],
+    [announce, campaignId, forget, onFailures, queryClient, t],
   );
 
   // Players never see this: the endpoint is DM-only, so for anyone else the query is disabled
   // and there is nothing to render. An empty queue renders nothing at all rather than an
   // "all clear" card — the panel appearing IS the signal.
   const waiting = pending ?? [];
-  const failure = lastFailure?.campaignId === campaignId ? lastFailure : null;
-  if (!isDm || (waiting.length === 0 && !failure)) return null;
+  const failed = failures.filter((failure) => failure.campaignId === campaignId);
+  if (!isDm || (waiting.length === 0 && failed.length === 0)) return null;
 
-  const list = waiting.length > 0 && (
+  // A change that has left the list keeps its place while its failure is there to read.
+  const gone = failed.map((failure) => failure.confirmation).filter((c) => !waiting.some((w) => w.id === c.id));
+  const someWait = waiting.length > 0;
+
+  return (
     <section
-      className="cf-inset p-3 flex flex-col gap-2"
-      aria-labelledby={headingId}
+      className={someWait ? 'cf-inset p-3 flex flex-col gap-2' : 'cf-ai-table__need'}
+      aria-labelledby={someWait ? headingId : undefined}
       data-testid="ai-tool-confirmations"
     >
       {/* `role="status"` so a confirmation arriving while the DM is reading elsewhere on the page
           is announced, rather than silently appearing — the stall being silent is the bug. */}
-      <div role="status" className="flex items-center gap-2 cf-ai-table__waiting-title">
-        <h2 id={headingId} className="text-sm font-semibold m-0">
-          {t('table.confirmations.title')}
-        </h2>
-        <span className="cf-chip cf-chip-dm" data-testid="ai-tool-confirmations-count">
-          {waiting.length}
-        </span>
-      </div>
+      {someWait && (
+        <div role="status" className="flex items-center gap-2 cf-ai-table__waiting-title">
+          <h2 id={headingId} className="text-sm font-semibold m-0">
+            {t('table.confirmations.title')}
+          </h2>
+          <span className="cf-chip cf-chip-dm" data-testid="ai-tool-confirmations-count">
+            {waiting.length}
+          </span>
+        </div>
+      )}
       {waiting.some((c) => !c.mayHaveHappened) && (
         <p className="text-xs text-muted m-0 cf-ai-table__waiting-hint">{t('table.confirmations.blocked')}</p>
       )}
 
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
-        {[...waiting]
+        {[...waiting, ...gone]
           // Oldest first — the order the AI proposed them in.
           .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
           .map((c) => (
             <ConfirmationRow
               key={c.id}
               confirmation={c}
+              waits={!gone.includes(c)}
+              failure={failed.find((failure) => failure.confirmation.id === c.id)}
+              onForget={forget}
               lookup={lookup}
               busy={busyId === c.id}
               disabled={busyId !== null}
@@ -136,32 +148,27 @@ export function ToolConfirmationsPanel({
       </ul>
     </section>
   );
-
-  return (
-    <div className="flex flex-col gap-2">
-      {/* Above the list, where a low window does not cut it off. */}
-      {failure && (
-        <div className={list ? undefined : 'cf-ai-table__need'}>
-          <ErrorNote message={failure.message} context={failure.change} onDismiss={() => onFailure(null)} />
-        </div>
-      )}
-      {list}
-    </div>
-  );
 }
 
 function ConfirmationRow({
   confirmation,
+  waits,
+  failure,
+  onForget,
   lookup,
   busy,
   disabled,
   onResolve,
 }: {
   confirmation: AiDmToolConfirmation;
+  /** False once it has left the list; then only its failure is shown. */
+  waits: boolean;
+  failure: ConfirmationFailure | undefined;
+  onForget: (id: string) => void;
   lookup: Readonly<Record<number, string>>;
   busy: boolean;
   disabled: boolean;
-  onResolve: (id: string, action: 'approve' | 'reject', change: string) => void;
+  onResolve: (confirmation: AiDmToolConfirmation, action: 'approve' | 'reject', change: string) => void;
 }) {
   const { t } = useTranslation();
   const summary = useMemo(
@@ -172,12 +179,27 @@ function ConfirmationRow({
   // Cut off while it was being applied (#2292): the server never runs it again, so there is nothing to approve.
   const uncertain = confirmation.mayHaveHappened === true;
 
+  // In the place of the change it is about, because that is where the DM is looking: several wait at
+  // once, and the list scrolls. The change leaving the list can move it, so it is shown again then.
+  const noteRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failure) noteRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [failure, waits]);
+  // The key keeps it one element when the change leaves the list, so it is read out only once.
+  const note = failure && (
+    <div key="failure" ref={noteRef}>
+      <ErrorNote message={failure.message} context={failure.change} onDismiss={() => onForget(confirmation.id)} />
+    </div>
+  );
+  if (!waits) return <li>{note}</li>;
+
   return (
     <li className="flex flex-col gap-1" data-testid="ai-tool-confirmation-row" data-tool={confirmation.tool}>
       <p className="text-sm m-0" id={`${rowId}-headline`}>
         {summary.headline}
       </p>
-      {uncertain && <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p>}
+      {/* That says all there is to know, whatever became of the answer. */}
+      {uncertain ? <p className="text-sm m-0">{t('table.confirmations.mayHaveHappened')}</p> : note}
       {/* Straight after what they decide: wherever this is cut off, nobody sees one without the
           other. */}
       <div className="flex gap-1.5 cf-ai-table__need">
@@ -187,7 +209,7 @@ function ConfirmationRow({
             busy={busy}
             disabled={disabled && !busy}
             aria-describedby={`${rowId}-headline`}
-            onClick={() => onResolve(confirmation.id, 'approve', summary.headline)}
+            onClick={() => onResolve(confirmation, 'approve', summary.headline)}
             data-testid="ai-tool-confirmation-approve"
           >
             {t('table.confirmations.approve')}
@@ -199,7 +221,7 @@ function ConfirmationRow({
           density="compact"
           disabled={disabled}
           aria-describedby={`${rowId}-headline`}
-          onClick={() => onResolve(confirmation.id, 'reject', summary.headline)}
+          onClick={() => onResolve(confirmation, 'reject', summary.headline)}
           data-testid="ai-tool-confirmation-reject"
         >
           {t(uncertain ? 'table.confirmations.dismiss' : 'table.confirmations.reject')}

@@ -39,7 +39,7 @@
       "reject": "Reject",
       "approved": "Action approved.",
       "rejected": "Action rejected.",
-      "failed": "Couldn't resolve that. Try again.",
+      "failed": "لم يصل رد من Campfire، لذلك ربما تم هذا وربما لم يتم. تحقق من اللعبة قبل أن تحاول مرة أخرى.",
       "notDone": "فشل هذا التغيير. تحقق من اللعبة قبل أن تطلبه من الذكاء الاصطناعي مرة أخرى.",
       "mayHaveHappened": "ربما حدث هذا بالفعل: فقد انقطع أثناء تطبيقه. لن يُنفَّذ مرة أخرى. تحقق من اللعبة ثم أزله من القائمة.",
       "dismiss": "إزالة من القائمة",

@@ -227,7 +227,7 @@ export default function AiTablePage() {
   const toolsTitleId = useId();
   const toolsCloseRef = useRef<HTMLButtonElement>(null);
 
-  const [approvalFailure, setApprovalFailure] = useState<ConfirmationFailure | null>(null);
+  const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // Shared with ToolConfirmationsPanel; here for how many are waiting.
   const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
 
@@ -922,7 +922,7 @@ export default function AiTablePage() {
     setUndoBusy(false);
     setToolsOpen(false);
     setTakeoverError(null);
-    setApprovalFailure(null);
+    setApprovalFailures([]);
     setSceneField('');
   }, [campaignId]);
 
@@ -1124,7 +1124,7 @@ export default function AiTablePage() {
   }
   // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal. But an
   // answer that failed is still said when it was the last one waiting (#2292).
-  if (isDm && (confirmationsQuery.data?.length || approvalFailure?.campaignId === campaignId)) {
+  if (isDm && (confirmationsQuery.data?.length || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
     waiting.push({
       key: 'approvals',
       label: t('table.waiting.approvals'),
@@ -1134,8 +1134,8 @@ export default function AiTablePage() {
           campaignId={campaignId}
           isDm={isDm}
           knownEntities={confirmationEntities}
-          failure={approvalFailure}
-          onFailure={setApprovalFailure}
+          failures={approvalFailures}
+          onFailures={setApprovalFailures}
         />
       ),
     });

@@ -102,7 +102,7 @@ export function EncounterAiDriverPanel({
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoError, setUndoError] = useState<string | null>(null);
-  const [approvalFailure, setApprovalFailure] = useState<ConfirmationFailure | null>(null);
+  const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // #1501 — the transient commit-undo lever. `undoSnackbar` holds the commit a fresh
   // snackbar is offering; `seenUndoChainRef` stops a reload that rehydrates a commit from
   // re-popping it. Mirrors AiTablePage so a DM supervising from the cockpit tab has the same
@@ -194,7 +194,7 @@ export function EncounterAiDriverPanel({
     setLifecycleError(null);
     setUndoBusy(false);
     setUndoError(null);
-    setApprovalFailure(null);
+    setApprovalFailures([]);
     return () => { composerOwnerRef.current = ''; };
   }, [campaignId, isDm, liveActivity.mode, me?.user.id, myMembership?.role]);
 
@@ -634,8 +634,8 @@ export function EncounterAiDriverPanel({
             campaignId={campaignId}
             isDm={isDm}
             knownEntities={confirmationEntities}
-            failure={approvalFailure}
-            onFailure={setApprovalFailure}
+            failures={approvalFailures}
+            onFailures={setApprovalFailures}
           />
           <GroundingPanel campaignId={campaignId} isDm={isDm} />
 
