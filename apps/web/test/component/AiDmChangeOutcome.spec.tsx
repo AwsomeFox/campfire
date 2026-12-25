@@ -48,7 +48,7 @@ describe('changes that wait for a DM (#2309)', () => {
   test('the mark is translated', async () => {
     await i18n.changeLanguage('ar');
     line('waiting');
-    expect(screen.getByText('Next turn · بانتظار موافقة مدير اللعبة')).toBeTruthy();
+    expect(screen.getByText('Next turn · بانتظار موافقة سيد اللعبة')).toBeTruthy();
   });
 
   test('the banner on the fight page does not claim a change that only waits', () => {
