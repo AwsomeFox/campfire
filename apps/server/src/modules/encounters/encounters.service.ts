@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql, 
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, ARCHMAGE_ADAPTER_ID, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
+import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
   // Issue #1921 — limited-use/recharge action pools: the recharge-condition parser used by
   // the turn tick, the same pure math the resolver uses so this service can never decide a
   // pool recharges differently than an apply/reject message described it.
@@ -67,6 +67,9 @@ import {
   turnIndexFor,
   undoActionUsesRecharge,
   UNKNOWN_COMBATANT_LABEL,
+  characterInitiativeBreakdown,
+  initiativeFormula,
+  isArchmageAdapter,
 } from './encounters.logic';
 import {
   aftermathOutcome,
@@ -341,18 +344,9 @@ function parseEscalationHistory(text: string | null): EscalationDieHistoryEntry[
   return parsed.success ? parsed.data : [];
 }
 
-function isArchmageAdapter(adapter: RuleSystemAdapter): boolean {
-  return adapter.id === ARCHMAGE_ADAPTER_ID;
-}
-
 function archmageEscalationDieForRound(adapter: RuleSystemAdapter, round: number): number {
   const fn = (adapter as RuleSystemAdapter & { escalationDieForRound?: (round: number) => number }).escalationDieForRound;
   return typeof fn === 'function' ? fn.call(adapter, round) : 0;
-}
-
-function adapterLevelInitiativeBonus(adapter: RuleSystemAdapter, level: number): number {
-  const fn = (adapter as RuleSystemAdapter & { levelInitiativeBonus?: (level: number) => number }).levelInitiativeBonus;
-  return typeof fn === 'function' ? fn.call(adapter, level) : 0;
 }
 
 function num(v: unknown): number | null {
@@ -362,41 +356,6 @@ function num(v: unknown): number | null {
     return Number.isFinite(n) ? n : null;
   }
   return null;
-}
-
-function initiativeFormula(
-  die: number,
-  terms: Array<{ label: string; value: number }>,
-  roll: number | null = null,
-  total: number | null = null,
-): string {
-  const dieText = roll === null ? `d${die}` : `d${die} ${roll}`;
-  const termText = terms.map((t) => `${t.label} ${t.value >= 0 ? '+' : ''}${t.value}`).join(' ');
-  const totalText = total === null ? '' : ` = ${total}`;
-  return `${dieText}${termText ? ` ${termText}` : ''}${totalText}`.trim();
-}
-
-function characterInitiativeBreakdown(
-  adapter: RuleSystemAdapter,
-  stats: Record<string, number>,
-  level: number,
-): CombatantInitiativeBreakdown {
-  const base = adapter.initiativeModifier(stats, 'score', level);
-  const terms = isArchmageAdapter(adapter)
-    ? [
-        { label: 'DEX', value: base },
-        { label: 'level', value: adapterLevelInitiativeBonus(adapter, level) },
-      ]
-    : [{ label: 'initiative', value: base }];
-  const modifier = terms.reduce((sum, t) => sum + t.value, 0);
-  return CombatantInitiativeBreakdown.parse({
-    die: adapter.initiativeDie > 0 ? adapter.initiativeDie : 20,
-    roll: null,
-    modifier,
-    total: null,
-    terms,
-    formula: initiativeFormula(adapter.initiativeDie > 0 ? adapter.initiativeDie : 20, terms),
-  });
 }
 
 function monsterInitiativeBreakdown(

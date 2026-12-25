@@ -66,6 +66,12 @@
     },
     "generate": "Generate encounter",
     "quickFight": "Quick fight",
+    "leftOut": {
+      "notice": "ليسوا في هذه المعركة: {{names}}",
+      "draftName": "{{name}} (مسودة)",
+      "add": "أضفهم إلى المعركة",
+      "dismiss": "اتركهم خارجها"
+    },
     "addWholeParty": "Add whole party ({{count}})",
     "newEncounter": "+ New encounter",
     "notFound": "Encounter not found",
