@@ -57,7 +57,8 @@ test.describe('server admin menu', () => {
       await account.getByRole('menuitem', { name, exact: true }).click();
       await expect(account).toHaveCount(0);
       await expect(page).toHaveURL(at(PLACES[name][0]));
-      expect(await hrefs(page, '.cf-place-strip a')).toEqual(PLACES[name]);
+      // The address changes before the page has loaded, so the strip follows a moment later.
+      await expect.poll(() => hrefs(page, '.cf-place-strip a')).toEqual(PLACES[name]);
       for (const path of PLACES[name]) {
         await strip(page).locator(`a[href="${path}"]`).click();
         await expect(page).toHaveURL(at(path));
