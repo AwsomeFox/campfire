@@ -159,6 +159,22 @@ test.describe('AI tool confirmations (#1558)', () => {
     expect((await postPromise).postDataJSON()).toMatchObject({ action: 'reject' });
   });
 
+  test('an approved change that failed is still said after the last one has left the queue (#2303)', async ({ page }) => {
+    const { campaignId } = seed();
+    const resolved = ['confirm-1'];
+    await mockAiDm(page, campaignId, resolved);
+    await page.route('**/ai-dm/tool-confirmation', (route) => {
+      resolved.push('confirm-2');
+      return route.fulfill({ json: { confirmation: null, result: { isError: true, text: '{}' } } });
+    });
+    await page.goto(`/c/${campaignId}/table`);
+
+    await page.getByTestId('ai-tool-confirmation-approve').click();
+    await expect(page.getByTestId('ai-tool-confirmation-row')).toHaveCount(0);
+    await expect(page.getByRole('alert').filter({ hasText: 'That change failed.' })).toBeVisible();
+    await expect(page.getByText('Action approved.')).toHaveCount(0);
+  });
+
   test('a player never sees the panel', async ({ browser }) => {
     const context = await browser.newContext({ storageState: stateFor('player') });
     const page = await context.newPage();

@@ -198,6 +198,11 @@ export interface AiDmSession {
   state: AiDmLadderState;
   /** Session lifecycle phase (#1043). */
   phase: AiDmSessionPhase;
+  /**
+   * Every change the AI makes waits for a DM (#1051). `state` says so too, but only while nothing
+   * more urgent (a pause, a problem, a human in the seat) takes its place.
+   */
+  collaborative: boolean;
   scene: string | null;
   lastNarration: string | null;
   lastTurnAt: string | null;
