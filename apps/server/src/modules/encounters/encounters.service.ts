@@ -3460,22 +3460,12 @@ export class EncountersService {
       survivors: outcome.survivors.map((c) => ({ name: c.name, kind: c.kind })),
     };
 
-    let loot: EncounterAftermathLoot;
-    if (row.aftermathLoot) {
-      const parsed = EncounterAftermathLoot.safeParse(fromJsonText(row.aftermathLoot, null));
-      if (parsed.success) {
-        loot = parsed.data;
-      } else {
-        loot = this.generateDefaultAftermathLoot(outcomeRead, xp.suggestedPartyTotal);
-      }
-    } else {
-      loot = this.generateDefaultAftermathLoot(outcomeRead, xp.suggestedPartyTotal);
-      this.db
-        .update(encounters)
-        .set({ aftermathLoot: toJsonText(loot) })
-        .where(eq(encounters.id, encounterId))
-        .run();
-    }
+    // Until something is taken, the list is worked out on every look. transferAftermathLoot
+    // saves it together with the first thing taken.
+    const savedLoot = EncounterAftermathLoot.safeParse(fromJsonText(row.aftermathLoot, null));
+    const loot = savedLoot.success
+      ? savedLoot.data
+      : this.generateDefaultAftermathLoot(outcomeRead, xp.suggestedPartyTotal);
 
     const base = `/c/${campaignId}`;
     const recapPath =

@@ -60,7 +60,7 @@ export class CampaignTreasuryController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get the party treasury', description: 'Requires campaign membership. Coin totals (cp/sp/ep/gp/pp); a zeroed row is created lazily.' })
+  @ApiOperation({ summary: 'Get the party treasury', description: 'Requires campaign membership. Coin totals (cp/sp/ep/gp/pp).' })
   @ApiResponse({ status: 200, description: 'Treasury coin totals.' })
   async get(@Param('campaignId', ParseIntPipe) campaignId: number, @CurrentUser() user: RequestUser) {
     await this.access.requireMember(user, campaignId);

@@ -378,7 +378,7 @@ export class TimelineService {
    * method so the concurrency regression in db-concurrency.e2e-spec.ts can park
    * both racers between the read and the insert — better-sqlite3 is synchronous,
    * so without that coordination the two HTTP requests never actually race at
-   * the SQL layer. Mirrors the treasury's `readLazyRow` in InventoryService.
+   * the SQL layer.
    */
   async readLazyRow(campaignId: number): Promise<typeof timelineCalendars.$inferSelect | undefined> {
     const [row] = await this.db

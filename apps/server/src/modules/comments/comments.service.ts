@@ -820,9 +820,8 @@ export class CommentsService {
    * an author can never accidentally destroy content that threads off their post.
    * A row is only truly removed by a campaign purge (the DB-level CASCADE).
    *
-   * Idempotent on a tombstoned row: deleting an already-tombstoned comment re-stamps
-   * deleted_at/deleted_by (a DM moderating after an author's soft-delete, say) but
-   * does not 404 and does not touch replies.
+   * Idempotent on a tombstoned row: deleting an already-tombstoned comment returns it
+   * unchanged. Nothing is stamped or audited again, and nobody is notified again (#2326).
    */
   async remove(id: number, user: RequestUser, role: Role): Promise<Comment> {
     const existing = await this.getRowOrThrow(id, true);
@@ -844,10 +843,11 @@ export class CommentsService {
     // opened, so on its own it would let a delete through that a DM quarantined in
     // between — handing the subject of an open report exactly the "remove the
     // evidence" move the quarantine was taken to prevent.
-    const row = this.db.transaction((tx) => {
+    const result = this.db.transaction((tx) => {
       const [current] = tx.select().from(comments).where(eq(comments.id, id)).limit(1).all();
       if (!current) throw new NotFoundException(`Comment ${id} not found`);
       this.assertNotQuarantined(current);
+      if (current.deletedAt != null) return { comment: current, alreadyDeleted: true };
       this.moderation.snapshotCommentIfWatched(tx, current, 'pre_delete');
       const rows = tx
         .update(comments)
@@ -855,8 +855,9 @@ export class CommentsService {
         .where(eq(comments.id, id))
         .returning()
         .all();
-      return rows[0];
+      return { comment: rows[0], alreadyDeleted: false };
     });
+    if (result.alreadyDeleted) return toDomain(result.comment);
     await this.audit.log({
       actor: auditActor(user),
       actorRole: role,
@@ -872,7 +873,7 @@ export class CommentsService {
     // Return the tombstoned comment (redacted to a [deleted] placeholder by
     // toDomain) so the endpoint is self-describing and matches its OpenAPI shape;
     // clients don't need a follow-up GET to see the deletion took effect.
-    return toDomain(row);
+    return toDomain(result.comment);
   }
 
   /**

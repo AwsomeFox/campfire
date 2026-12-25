@@ -623,6 +623,15 @@ see `modules/mcp/mcp-rest-parity.ts` for the issue #683 parity matrix.
    initiative for such a system. `get_campaign_summary` reports the campaign's
    `ruleSystem`, so an agent can tell which loop it is in before it starts.
 
+**Labels** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) come
+from `modules/mcp/mcp-tool-labels.ts` and mean what the MCP specification says.
+Registering with `tool` or `writeTool` decides read or write. A write tool counts as
+destructive and not safe to repeat unless it is in the list `ONLY_ADDS` or
+`SAFE_TO_REPEAT`. `test/mcp-tool-labels.e2e-spec.ts` fails when a read-only tool writes to
+the database, and when a tool that is safe to repeat changes something when the same call goes to a
+second server, as after a restart; a tool added to `SAFE_TO_REPEAT` needs a call in that test. A lookup must not
+create rows. The labels are hints and never replace an access check.
+
 **Argument validation & errors:**
 
 - Every tool's argument object is `.strict()` — an unknown/misnamed key

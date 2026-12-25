@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectThrottlerStorage, ThrottlerException, type ThrottlerStorage } from '@nestjs/throttler';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { zodToJsonSchema as zodToJsonSchemaRaw } from 'zod-to-json-schema';
 
@@ -143,6 +144,7 @@ import { logRequest } from '../../common/request-log';
 import { requireWriteMode, assertDirectWriteAllowed } from '../../common/proposed.util';
 import { AI_THROTTLE_LIMIT, AI_THROTTLE_TTL_MS, THROTTLE_AI, isThrottleDisabled } from '../../common/throttle.constants';
 import { fromJsonText } from '../../common/json';
+import { mcpToolLabels } from './mcp-tool-labels';
 import { resolveSavingThrow } from './saving-throw-math';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignsService } from '../campaigns/campaigns.service';
@@ -858,7 +860,7 @@ export class McpToolsService {
       Promise.resolve({ success: true as const, data });
     const register = server.registerTool.bind(server) as (
       name: string,
-      config: { description: string; inputSchema: z.ZodTypeAny },
+      config: { description: string; inputSchema: z.ZodTypeAny; annotations: ToolAnnotations },
       cb: (args: Record<string, unknown>) => Promise<ToolResult>,
     ) => void;
     const run = async (args: Record<string, unknown>, writtenByDriver: boolean): Promise<ToolResult> => {
@@ -883,7 +885,8 @@ export class McpToolsService {
         return fail(err);
       }
     };
-    register(name, { description, inputSchema: strictShape }, (args) => run(args, false));
+    const annotations = mcpToolLabels(name, mutating);
+    register(name, { description, inputSchema: strictShape, annotations }, (args) => run(args, false));
 
     // Driver runtime (#312): record this tool onto the collector (when one was passed
     // to buildServer) so it can be executed off-transport through the identical handler.
@@ -2059,9 +2062,9 @@ export class McpToolsService {
       'commit_encounter',
       'DM only: COMMIT a tuned encounter roster (issue #412) atomically. Creates the encounter with its combatants ' +
         'plus optional location/quest/session links, battle map/grid, and token placement in ONE transaction — never ' +
-        'a partial encounter or duplicate combatants. IDEMPOTENT: a retry with the same `idempotencyKey` returns the ' +
-        'SAME encounter (safe to retry a lost response). Pass the `roster` (plan[]) from preview_encounter. Created ' +
-        'hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (they ' +
+        'a partial encounter or duplicate combatants. A retry with the same `idempotencyKey` returns the SAME encounter ' +
+        'until the server restarts; if it may have restarted, look in list_encounters before retrying. Pass ' +
+        'the `roster` (plan[]) from preview_encounter. Created hidden + preparing by default (DM prep, #262). The autonomous driver seat MAY commit prep encounters (they ' +
         'are hidden until the DM reveals them); the co-DM should preview and let the DM confirm. Source/inputs/roster/' +
         'manual edits are stamped into the audit trail.',
       {
@@ -2304,8 +2307,7 @@ export class McpToolsService {
     this.tool(
       server,
       'get_treasury',
-      'Get the party treasury — coin totals (cp/sp/ep/gp/pp) for a campaign. Requires membership; a zeroed row is ' +
-        'created lazily on first access.',
+      'Get the party treasury — coin totals (cp/sp/ep/gp/pp) for a campaign. Requires membership.',
       { campaignId: CampaignIdArg },
       async ({ campaignId }) => {
         await this.access.requireMember(user, campaignId as number);

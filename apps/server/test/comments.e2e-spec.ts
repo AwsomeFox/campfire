@@ -703,6 +703,24 @@ describe('comments / threaded discussion (e2e)', () => {
       expect(del.body.deletedAt).not.toBeNull();
       expect(del.body.deletedBy).toBe('dev:author-1');
     });
+
+    it('deleting a deleted comment again changes nothing and is not audited again (#2326)', async () => {
+      const server = ctx.app.getHttpServer();
+      const created = await request(server)
+        .post(`/api/v1/campaigns/${campaignId}/comments`)
+        .set(authorPlayer)
+        .send({ ...anchor(), body: 'Delete me once' });
+      const first = await request(server).delete(`/api/v1/comments/${created.body.id}`).set(authorPlayer);
+      const again = await request(server).delete(`/api/v1/comments/${created.body.id}`).set(dm);
+      expect(again.status).toBe(200);
+      expect(again.body).toEqual(first.body);
+
+      const audit = await request(server).get(`/api/v1/campaigns/${campaignId}/audit`).query({ limit: 500 }).set(dm);
+      const deletions = audit.body.filter(
+        (a: { action: string; entityId: number }) => a.action === 'comment.delete' && a.entityId === created.body.id,
+      );
+      expect(deletions).toHaveLength(1);
+    });
   });
 
   // ── issue #783: honest edit attribution (no DM forgery under a player's name) ─

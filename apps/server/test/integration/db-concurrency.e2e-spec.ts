@@ -3,7 +3,6 @@ import { DB_HOLDER, type DbHolder } from '../../src/db/db.module';
 import { createTestApp, closeTestApp, type TestAppContext } from '../test-app';
 import { dm, player } from './fixtures';
 import { CharactersService } from '../../src/modules/characters/characters.service';
-import { InventoryService } from '../../src/modules/inventory/inventory.service';
 import { TimelineService } from '../../src/modules/timeline/timeline.service';
 
 /**
@@ -492,51 +491,40 @@ describe('concurrency (real SQLite, atomic writes)', () => {
   });
 
   /**
-   * Issue #658: a brand-new campaign has no treasury row yet. Two concurrent
-   * first-accesses each pass the `if (!row)` check and race the INSERT — without
-   * `onConflictDoNothing` the loser violates the `campaignId` PRIMARY KEY and
-   * Nest surfaces the raw UNIQUE-constraint throw as an unhandled 500. The fixed
-   * service's INSERT carries `.onConflictDoNothing({ target: campaignId })`: one
-   * caller wins the insert, the other's conflict is silently ignored, and the
-   * loser re-reads the winning row. Both calls return 200 and exactly one row
-   * persists.
-   *
-   * `synchronizeLazyCreateProbe` parks both racers between their read (empty)
-   * and INSERT so the race is deterministic — otherwise better-sqlite3's
-   * synchronous execution serialises the two requests and the bug never triggers.
+   * A new campaign has no treasury row. Looking at the purse writes nothing (#2326); the
+   * first change creates the row, and two first changes at once must both count (#658).
    */
-  it('two concurrent treasury first-accesses both succeed and create one row (#658)', async () => {
-    const campaign = await request(baseUrl).post('/api/v1/campaigns').set(dm).send({ name: 'Treasury Lazy Create Race' });
-    const campaignId = campaign.body.id;
+  it('creates one treasury row with the first change, not with the first look (#658)', async () => {
+    const campaign = await request(baseUrl).post('/api/v1/campaigns').set(dm).send({ name: 'Treasury First Change' });
+    const url = `/api/v1/campaigns/${campaign.body.id}/treasury`;
+    const { raw } = ctx.app.get<DbHolder>(DB_HOLDER);
+    const rows = () =>
+      raw.prepare('SELECT COUNT(*) AS n FROM party_treasury WHERE campaign_id = ?').get(campaign.body.id) as { n: number };
 
-    const inventory = ctx.app.get(InventoryService);
-    const probeSpy = synchronizeLazyCreateProbe(inventory, campaignId);
+    const empty = await request(baseUrl).get(url).set(dm).expect(200);
+    expect(empty.body).toMatchObject({ campaignId: campaign.body.id, cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
+    expect(rows().n).toBe(0);
 
-    let results: request.Response[];
-    try {
-      results = await Promise.all([
-        request(baseUrl).get(`/api/v1/campaigns/${campaignId}/treasury`).set(dm),
-        request(baseUrl).get(`/api/v1/campaigns/${campaignId}/treasury`).set(player),
-      ]);
-    } finally {
-      probeSpy.mockRestore();
-    }
+    const results = await Promise.all([
+      request(baseUrl).patch(url).set(dm).send({ delta: { gp: 5 } }),
+      request(baseUrl).patch(url).set(player).send({ delta: { gp: 7 } }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    expect((await request(baseUrl).get(url).set(dm)).body.gp).toBe(12);
+    expect(rows().n).toBe(1);
 
-    // No 500 — both callers observe the single zeroed row.
-    expect(results.every((r) => r.status === 200)).toBe(true);
-    for (const r of results) {
-      expect(r.body.campaignId).toBe(campaignId);
-      expect(r.body.gp).toBe(0);
-      expect(r.body.pp).toBe(0);
-    }
+    // The empty answer is out of date now, so correcting the totals from it is refused.
+    const stale = await request(baseUrl).patch(url).set(dm).send({ set: { gp: 1 }, expectedUpdatedAt: empty.body.updatedAt });
+    expect(stale.status).toBe(409);
+  });
 
-    // Exactly one treasury row exists for the campaign (no UNIQUE violation,
-    // no duplicate inserts). The raw handle proves the on-disk state directly.
-    const sqlite = ctx.app.get<DbHolder>(DB_HOLDER).raw;
-    const n = sqlite
-      .prepare('SELECT COUNT(*) AS n FROM party_treasury WHERE campaign_id = ?')
-      .get(campaignId) as { n: number };
-    expect(n.n).toBe(1);
+  it('accepts a correction based on the empty purse of a new campaign', async () => {
+    const campaign = await request(baseUrl).post('/api/v1/campaigns').set(dm).send({ name: 'Treasury First Set' });
+    const url = `/api/v1/campaigns/${campaign.body.id}/treasury`;
+    const { updatedAt } = (await request(baseUrl).get(url).set(dm)).body;
+    const set = await request(baseUrl).patch(url).set(dm).send({ set: { gp: 40 }, expectedUpdatedAt: updatedAt });
+    expect(set.status).toBe(200);
+    expect(set.body.gp).toBe(40);
   });
 
   /**
