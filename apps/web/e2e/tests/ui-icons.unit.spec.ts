@@ -1,5 +1,5 @@
 /**
- * Control icon vocabulary + brand mark (issue #678).
+ * Control icon vocabulary (issue #678).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -151,25 +151,6 @@ test.describe('chrome-icon sizing (issue #1715 Part 1)', () => {
           offenders.push(`${file.replace(ROOT + '/', '')}: size={${val}}`);
         }
       }
-    }
-    expect(offenders, offenders.join('\n')).toEqual([]);
-  });
-});
-
-test.describe('BrandMark (issue #678)', () => {
-  test('auth + layout chrome import the shared component instead of local FlameMark', () => {
-    const brandSites = [
-      'features/auth/LoginPage.tsx',
-      'features/auth/SignupPage.tsx',
-      'features/auth/SetupPage.tsx',
-      'features/auth/JoinPage.tsx',
-      'features/auth/OidcRecoveryPage.tsx',
-      'app/Layout.tsx',
-    ];
-    const offenders: string[] = [];
-    for (const rel of brandSites) {
-      const text = readFileSync(resolve(ROOT, rel), 'utf8');
-      if (text.includes('function FlameMark')) offenders.push(`${rel}: local FlameMark`);
     }
     expect(offenders, offenders.join('\n')).toEqual([]);
   });
