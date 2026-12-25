@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import {
   AiProviderConfigView,
   AiProviderTestResult,
+  sameAiProviderDestination,
   type AiProviderConfigUpdate,
   type AiProviderCredentialSource,
   type AiProviderTestCredentialSource,
@@ -55,6 +56,11 @@ interface ResolvedTestCandidate {
   testedTarget: TestedTarget;
   credentialSource: AiProviderTestCredentialSource;
 }
+
+/** Names no address on purpose: this text reaches responses and logs. */
+const STORED_KEY_NEEDS_REENTRY =
+  'The provider or its address has changed. Enter the API key again: a saved key is only used with the provider and address it was saved for. ' +
+  'To save this change without a key, clear the stored key first.';
 
 /**
  * The KDF salt for deriving a 32-byte key from an `AI_CONFIG_KEY` passphrase. A
@@ -118,6 +124,9 @@ function resolveAiConfigKey(logger: Logger): Buffer {
  * on write, stored only as ciphertext + a `keyLast4` indicator, and is NEVER returned
  * by a read, written to the audit log, or logged. `resolveEffectiveConfig` is the sole
  * path that decrypts it — in-process, at call time — for `createAiProvider`.
+ *
+ * A stored key also stays with the provider type and address it was saved with: a save or a
+ * draft test that changes either has to bring the key again ({@link assertStoredKeyStaysPut}).
  */
 @Injectable()
 export class AiProviderConfigService {
@@ -305,6 +314,14 @@ export class AiProviderConfigService {
     }
   }
 
+  /**
+   * Refuse to reuse a row's stored key for another provider type or address. Whoever may edit
+   * these settings could otherwise have the server send them a key they cannot read.
+   */
+  private assertStoredKeyStaysPut(row: Row, next: Pick<ConfigUpdateInput, 'providerType' | 'baseUrl'>): void {
+    if (!sameAiProviderDestination(row, next)) throw new BadRequestException(STORED_KEY_NEEDS_REENTRY);
+  }
+
   private async upsert(
     scope: Scope,
     campaignId: number | null,
@@ -317,7 +334,9 @@ export class AiProviderConfigService {
     const ts = nowIso();
     await this.assertBaseUrlPermitted(input.baseUrl);
 
-    // apiKey semantics: omitted => keep the stored key; '' => clear it; value => set/rotate.
+    // apiKey semantics: omitted => keep the stored key (same provider and address only);
+    // '' => clear it; value => set/rotate.
+    if (existing?.encryptedApiKey && input.apiKey === undefined) this.assertStoredKeyStaysPut(existing, input);
     let encryptedApiKey = existing?.encryptedApiKey ?? null;
     let keyLast4 = existing?.keyLast4 ?? null;
     let keyAction: 'unchanged' | 'set' | 'rotated' | 'cleared' = 'unchanged';
@@ -806,7 +825,8 @@ export class AiProviderConfigService {
    * the visible draft is what gets tested. The optional branch is retained only for
    * the admin "test all" health readout, which intentionally probes stored configs.
    *
-   * Blank candidate-key semantics mirror a save with a blank key:
+   * Blank candidate-key semantics mirror a save with a blank key (and, like a save, a stored
+   * key is refused for a changed provider type or address):
    *  - server: reuse its stored key, else the matching environment credential;
    *  - campaign: reuse its stored key, else inherit the server credential together
    *    with the server-owned provider/baseUrl (the issue #373 SSRF invariant);
@@ -960,6 +980,7 @@ export class AiProviderConfigService {
 
     if (campaignId === null) {
       if (server?.encryptedApiKey) {
+        this.assertStoredKeyStaysPut(server, input);
         return {
           config: { ...candidate, apiKey: decryptSecret(server.encryptedApiKey, this.key) },
           testedTarget: 'server-default',
@@ -974,10 +995,10 @@ export class AiProviderConfigService {
       };
     }
 
-    // A blank campaign key first reuses that campaign row's stored credential. It
-    // may therefore test the visible campaign provider/base URL exactly as a save
-    // that keeps the key would.
+    // A blank campaign key first reuses that campaign row's stored credential, for the
+    // provider and address it was saved with, exactly as a save that keeps the key would.
     if (campaign?.encryptedApiKey) {
+      this.assertStoredKeyStaysPut(campaign, input);
       return {
         config: { ...candidate, apiKey: decryptSecret(campaign.encryptedApiKey, this.key) },
         testedTarget: 'campaign-override',

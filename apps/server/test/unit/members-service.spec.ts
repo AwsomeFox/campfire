@@ -18,6 +18,7 @@ describe('MembersService unit tests', () => {
   let membersService: MembersService;
   let usersService: UsersService;
   let db: DrizzleDb;
+  let audit: AuditService;
 
   const adminActor: RequestUser = {
     id: '1',
@@ -35,7 +36,7 @@ describe('MembersService unit tests', () => {
     process.env.DATA_DIR = dataDir;
     holder = new DbHolder();
     db = holder.proxy as DrizzleDb;
-    const audit = new AuditService(db);
+    audit = new AuditService(db);
     const notifications = new NotificationsService(db);
     const events = new CampaignEventsService();
     membersService = new MembersService(db, audit, notifications, events);
@@ -167,5 +168,22 @@ describe('MembersService unit tests', () => {
     const afterRevoke = await membersService.listGuestDmGrants(campaignId);
     expect(afterRevoke.length).toBe(1);
     expect(afterRevoke[0].revokedAt).not.toBeNull();
+  });
+
+  it('removes a member, revokes their grant and audits it together or not at all', async () => {
+    const member = await membersService.create(campaignId, { userId: user2Id, role: 'player' }, adminActor);
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    await membersService.createGuestDmGrant(campaignId, { granteeUserId: user2Id, expiresAt }, adminActor);
+
+    const failing = jest.spyOn(audit, 'logInTx').mockImplementation(() => {
+      throw new Error('audit is down');
+    });
+    await expect(membersService.remove(campaignId, member.id, adminActor)).rejects.toThrow('audit is down');
+    failing.mockRestore();
+    expect(await membersService.listForCampaign(campaignId)).toHaveLength(1);
+    expect((await membersService.listGuestDmGrants(campaignId))[0].revokedAt).toBeNull();
+
+    await membersService.remove(campaignId, member.id, adminActor);
+    expect((await membersService.listGuestDmGrants(campaignId))[0].revokedAt).not.toBeNull();
   });
 });

@@ -384,7 +384,7 @@ describe('Encounter controlled combatant (controllerUserId)', () => {
     );
     expect(combatant.controllerUserId).toBe(player1UserId);
 
-    await usersService.update(player1UserId, { disabled: true });
+    await usersService.update(player1UserId, { disabled: true }, dmActor);
 
     const [stored] = await db.select().from(combatants).where(eq(combatants.id, combatant.id));
     expect(stored.controllerUserId).toBeNull();

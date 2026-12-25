@@ -136,10 +136,12 @@ export class AdminCatalogController {
       'remembering a flag. Each campaign is applied in its OWN transaction and reported individually, so a batch never ' +
       'half-applies behind a 500 — the response always carries a per-item verdict of ' +
       '`would_apply` / `applied` / `skipped` / `failed`. Real runs record one audit row per changed campaign plus a ' +
-      'batch summary; dry runs record the summary only.',
+      'batch summary; dry runs record the summary only. `reassign_owner` makes the new owner a DM, so with a token it is ' +
+      'refused, dry run included, unless that user already is a DM of every listed campaign.',
   })
   @ApiResponse({ status: 201, description: 'Per-item outcomes and tallies.', type: CampaignCatalogBulkResultDto })
   @ApiResponse({ status: 400, description: 'Operation is missing a required argument.' })
+  @ApiResponse({ status: 403, description: 'Requires server-admin power, or a token tried to make someone a DM.' })
   bulk(@Body() body: CampaignCatalogBulkRequestDto, @CurrentUser() user: RequestUser) {
     return this.catalog.bulk(user, body);
   }

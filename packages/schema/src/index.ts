@@ -10274,7 +10274,8 @@ export type AiProviderParams = z.infer<typeof AiProviderParams>;
 
 // Write payload (PUT /settings/ai-provider | /campaigns/:id/ai-provider).
 // `apiKey` is WRITE-ONLY: omit to KEEP the stored key, pass a value to set/ROTATE
-// it, pass '' to CLEAR it. `allowedModels` is honored only for the SERVER scope —
+// it, pass '' to CLEAR it. Keeping it is refused when `providerType` or `baseUrl`
+// changes (see sameAiProviderDestination). `allowedModels` is honored only for the SERVER scope —
 // it is the admin model allowlist; when non-empty a campaign override's `model`
 // must be one of the listed values (enforced server-side).
 // Defense-in-depth for issue #373: a `baseUrl` override must be an absolute http(s)
@@ -10302,6 +10303,30 @@ const AiProviderBaseUrl = z
     },
     { message: 'baseUrl must be an absolute http(s) URL without embedded credentials.' },
   );
+
+/**
+ * Would a key saved for `a` go to the same place under `b`? A stored provider key may only be
+ * reused when it would; otherwise it has to be entered again.
+ *
+ * The path counts, not just the host: on a shared gateway the path picks whose account receives
+ * the request. Only the spelling of one address (letter case of the host, a default port, a
+ * trailing slash) is ignored. No address means the provider type's own one.
+ */
+export function sameAiProviderDestination(
+  a: { providerType: string; baseUrl?: string | null },
+  b: { providerType: string; baseUrl?: string | null },
+): boolean {
+  return a.providerType === b.providerType && normalizedAddress(a.baseUrl) === normalizedAddress(b.baseUrl);
+}
+
+function normalizedAddress(baseUrl: string | null | undefined): string {
+  const raw = baseUrl?.trim() ?? '';
+  try {
+    return new URL(raw).href.replace(/\/+$/, '');
+  } catch {
+    return raw;
+  }
+}
 
 export const AiProviderConfigUpdate = z.object({
   providerType: AiProviderConfigType,

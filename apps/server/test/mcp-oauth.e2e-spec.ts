@@ -635,6 +635,30 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect((await personal('post', `${at}/safety/release`, { recovery: 'resume' })).status).toBe(200);
   });
 
+  it('a connected app that may write cannot answer waiting AI changes, set the AI mode or switch approval off', async () => {
+    const { access_token } = await runFlow({ clientId: await registerClient() });
+    const app = as(access_token);
+    const at = `/campaigns/${campaignId}/ai-dm`;
+    expect((await agent.patch('/api/v1/settings').send({ experimentalAiDm: true })).status).toBe(200);
+    expect((await agent.put(`/api/v1${at}`).send({ mode: 'co_dm' })).status).toBe(200);
+    expect((await agent.post(`/api/v1${at}/collaborative`).send({ enabled: true })).status).toBe(200);
+
+    for (const [method, path, body] of [
+      ['put', at, { mode: 'off' }],
+      ['post', `${at}/collaborative`, { enabled: false }],
+      ['post', `${at}/tool-confirmation`, { action: 'approve', confirmationId: 'confirm-1' }],
+    ] as const) {
+      const res = await app(method, path, body);
+      expect([path, res.status, res.body.error?.message ?? res.body.message]).toEqual([
+        path, 403, expect.stringContaining('person signed in to Campfire'),
+      ]);
+    }
+
+    expect((await app('get', at)).body.mode).toBe('co_dm');
+    expect((await app('get', `${at}/session`)).body.collaborative).toBe(true);
+    expect((await app('get', `${at}/tool-confirmations`)).status).toBe(200);
+  });
+
   it('every MCP tool that changes something refuses a read-only connection', async () => {
     const { access_token } = await runFlow({ clientId: await registerClient(), role: 'viewer' });
     for (const [name, args] of [
