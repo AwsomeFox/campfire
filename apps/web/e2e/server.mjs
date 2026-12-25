@@ -51,13 +51,13 @@ const child = spawn(process.execPath, [serverEntry], {
     // moderation block. The limiter's own behaviour is covered directly in the server
     // unit suite, so switching it off here loses no coverage.
     CAMPFIRE_AI_MAP_RATE_LIMIT_MS: '0',
+    // `ai-approval-switch.spec.ts` and `driver-whole-fight.spec.ts` run their fake AI service on this computer.
+    AI_PROVIDER_BASEURL_ALLOW_CIDRS: '127.0.0.1/32',
     // No dev-auth bypass: real sessions only (see header note).
     DEV_AUTH: '',
     // Issue #445 fixture: proves the admin can clear an encrypted key and see the
     // matching operator environment credential become ready without exposing it.
     OPENAI_API_KEY: 'e2e-openai-environment-key-never-render',
-    // A spec can play the AI provider on a loopback port of its own (driver-whole-fight.spec.ts).
-    AI_PROVIDER_BASEURL_ALLOW_CIDRS: '127.0.0.1/32',
   },
 });
 

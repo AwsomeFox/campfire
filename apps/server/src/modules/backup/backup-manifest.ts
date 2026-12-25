@@ -1,6 +1,6 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { APP_VERSION } from '../../common/build-metadata';
-import { MIGRATION_NAMES } from '../../db/db.module';
+import { isNewerThanRunningApp, MIGRATION_NAMES } from '../../db/db.module';
 import { MAX_MANIFEST_BYTES } from './backup-archive-reader';
 
 /** Marks an archive as a Campfire whole-server backup. */
@@ -19,6 +19,21 @@ export const CURRENT_SCHEMA_REVISION = MIGRATION_NAMES.length;
 
 export function serverAppVersion(): string {
   return APP_VERSION;
+}
+
+/**
+ * Issue #2305: refuse a backup made by a newer Campfire, by the same rule the start
+ * guard uses. Applied to the version in the manifest and to the one recorded in the
+ * archived database, before any live data is touched.
+ */
+export function assertBackupNotNewer(appVersion: string | null): void {
+  if (!isNewerThanRunningApp(appVersion)) return;
+  // Truncate the archive-controlled value to avoid log/response inflation.
+  const madeBy = appVersion.length > 60 ? appVersion.slice(0, 60) + '…' : appVersion;
+  throw new BadRequestException(
+    `This backup was made by Campfire ${madeBy}, which is newer than this server (${APP_VERSION}). ` +
+      `Nothing was changed. Update this server to ${madeBy} or later, then restore the backup.`,
+  );
 }
 
 /**
@@ -360,6 +375,10 @@ export function parseBackupManifest(raw: unknown): BackupManifest {
   if (record.app !== BACKUP_APP || record.kind !== BACKUP_KIND) {
     throw new BadRequestException('Invalid backup archive — not a Campfire server backup');
   }
+
+  // Before the format check: a newer release may also have a newer format, and the
+  // app version is what tells the operator what to do about it.
+  assertBackupNotNewer(asNonEmptyString(record.appVersion));
 
   const formatVersion = record.version;
   if (typeof formatVersion !== 'number' || !Number.isInteger(formatVersion) || formatVersion < 0) {

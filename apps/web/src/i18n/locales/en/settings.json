@@ -91,7 +91,9 @@
         }
       },
       "mode": {
-        "sectionTitle": "Operating mode"
+        "sectionTitle": "Operating mode",
+        "approvalHint": "You can make every change the AI wants wait until a DM approves it. The switch is on the AI table page, under More.",
+        "approvalLink": "Open the AI table"
       },
       "provider": {
         "sectionTitle": "AI provider",

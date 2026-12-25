@@ -1813,7 +1813,8 @@ export const BattleMap = memo(function BattleMap({
     if (gesture.kind === 'token') {
       if (gesture.targetable) targetGestureRef.current = { tokenId: gesture.tokenId, moved: gesture.moved };
       const fingerOrPen = isFingerOrPen(e);
-      if (fingerOrPen) setSelectedTokenId(gesture.tokenId);
+      // Not when the tap chooses a target: the panel would push the token away before its click.
+      if (fingerOrPen && (gesture.moved || !gesture.targetable)) setSelectedTokenId(gesture.tokenId);
       // A finger that only taps a token selects it. It rarely lands on the middle, so its release
       // point is not a drop: on a small grid that would be the next cell.
       const tapped = fingerOrPen && !mapPingTapExceededSlop(gesture, e.clientX, e.clientY, TOKEN_TOUCH_DRAG_SLOP_PX);
