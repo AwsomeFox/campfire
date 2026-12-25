@@ -37,6 +37,8 @@ export interface ToolActivityContext {
 export interface ToolChip {
   resource: ToolResource;
   variant: ToolChipVariant;
+  /** The change was only asked for: a DM has to approve it first (#2309). */
+  waiting?: boolean;
   /** lucide-react icon name (pages resolve the component). */
   icon: string;
   /** Default English label; pages may translate keyed on `resource`/`name`. */
@@ -174,7 +176,19 @@ export function resolveToolActivity(event: ToolStreamEvent, ctx: ToolActivityCon
         : undefined;
 
   const label = crossEncounter ? `${human} (other encounter)` : human;
-  return { resource, variant: 'default', icon: RESOURCE_ICON[resource], label, href };
+  return {
+    resource,
+    variant: 'default',
+    icon: RESOURCE_ICON[resource],
+    label,
+    href,
+    ...(event.pendingConfirmation ? { waiting: true } : {}),
+  };
+}
+
+/** What the AI just did, in words. A change that waits was only asked for, and may never happen (#2309). */
+export function toolActivityText(chip: ToolChip, t: (key: string, options?: Record<string, unknown>) => string): string {
+  return chip.waiting ? t('table.change.asked', { action: chip.label }) : `The AI DM ${chip.label.toLowerCase()}`;
 }
 
 // ---- Invalidation ---------------------------------------------------------

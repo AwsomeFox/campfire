@@ -210,6 +210,14 @@
     "systemApprovalOn": "يوافق سيد اللعبة الآن على كل تغيير يريده الذكاء الاصطناعي.",
     "systemApprovalOff": "عادت معظم تغييرات الذكاء الاصطناعي تحدث فورًا.",
     "systemInfo": "State: {{state}}",
+    "change": {
+      "waiting": "بانتظار موافقة سيد اللعبة",
+      "applied": "تمت الموافقة والتنفيذ",
+      "rejected": "رُفض",
+      "failed": "فشل",
+      "unknown": "النتيجة غير معروفة",
+      "asked": "طلب الذكاء الاصطناعي الموافقة على: {{action}}"
+    },
     "offTitle": "The AI DM is off",
     "offHint": "No AI is running this table. The DM can switch on Driver mode (the AI acts directly as the DM) or Co-DM mode (the AI only proposes) in settings.",
     "coDmTitle": "The AI is co-DMing",

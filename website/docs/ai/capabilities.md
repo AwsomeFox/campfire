@@ -384,6 +384,10 @@ narrating, so the scene keeps moving. That is what makes several waiting actions
 rather than an unusual one — under collaborative handoff everything the AI does in a turn waits —
 and why the panel is a list.
 
+**The story shows what became of it.** The line of a waiting action says so to the whole table, and
+then says whether it was approved and made, rejected, or failed, or that its result is unknown. It
+never shows players the details.
+
 **If you are not on the running encounter, you still get told.** A pending action raises a notification for
 the campaign's DMs, which is delivered immediately and cannot be muted or batched into a digest.
 Players are not notified: they cannot act on it, and the queue is DM-only.

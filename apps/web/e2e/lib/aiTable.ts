@@ -199,6 +199,16 @@ export async function liveStory(page: Page, campaignId: number) {
       const frame = `data: ${JSON.stringify({ campaignId: id, at: new Date().toISOString(), ...event })}\n\n`;
       for (const feed of feeds) feed.enqueue(new TextEncoder().encode(frame));
     };
+    const record = (kind: string, payload: object) => {
+      seq += 1;
+      say({
+        type: 'transcript',
+        event: {
+          eventId: `live-${seq}`, seq, campaignId: id, kind, actorUserId: null, actorName: null,
+          clientRef: null, turnId: 'turn-live', payload, at: new Date().toISOString(),
+        },
+      });
+    };
     window.fetch = (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       if (!url.endsWith(`/campaigns/${id}/events`)) return realFetch(input, init);
@@ -220,16 +230,6 @@ export async function liveStory(page: Page, campaignId: number) {
           say({ type: 'turn.start' });
           let n = 0;
           let step = '';
-          const record = (kind: string, payload: object) => {
-            seq += 1;
-            say({
-              type: 'transcript',
-              event: {
-                eventId: `live-${seq}`, seq, campaignId: id, kind, actorUserId: null, actorName: null,
-                clientRef: null, turnId: 'turn-live', payload, at: new Date().toISOString(),
-              },
-            });
-          };
           timer = window.setInterval(() => {
             const text = `The water rises past stone ${n++}. `;
             step += text;
@@ -249,6 +249,8 @@ export async function liveStory(page: Page, campaignId: number) {
         stop: () => {
           window.clearInterval(timer);
           say({ type: 'turn.end', stopReason: 'end_turn', steps: 1, tokensUsed: 10, budgetRemaining: 1000 });
+          // The server always puts the end on record as well, and that is what closes the reply.
+          record('turn.ended', { stopReason: 'end_turn', steps: 1, tokensUsed: 10, budgetRemaining: 1000 });
         },
       },
     });

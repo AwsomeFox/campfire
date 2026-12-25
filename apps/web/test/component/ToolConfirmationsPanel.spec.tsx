@@ -147,6 +147,23 @@ describe('changes that wait for the DM', () => {
     expect(screen.getByTestId('error-note').textContent).toMatch(/may or may not have gone through.*Check the game/);
   });
 
+  test('a change that ended in a server error is not called failed, also when it has left the list (#2309)', async () => {
+    const uncertain = { ...waiting, mayHaveHappened: true };
+    mocks.post.mockImplementation(async () => {
+      mocks.get.mockResolvedValue([uncertain]);
+      return { confirmation: uncertain, result: { isError: true, text: '{}' } };
+    });
+    show([waiting]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await screen.findByRole('button', { name: 'Dismiss' });
+    expect(screen.getAllByText(/may already have happened/)).toHaveLength(1);
+    // Another DM dismisses it, or the AI is switched off.
+    await listBecomes([]);
+    await waitFor(() => expect(screen.queryByTestId('ai-tool-confirmation-row')).toBeNull());
+    expect(screen.getByTestId('error-note').textContent).toMatch(/may already have happened.*End the encounter/);
+    expect(screen.queryByText(/That change failed/)).toBeNull();
+  });
+
   test('a refusal goes away with its change when another DM answers that, and does not scroll (#2292)', async () => {
     mocks.post.mockRejectedValue(new ApiError(409, 'Nothing was changed: the fight is over. Reject it.', [], 'conflict'));
     show([waiting]);

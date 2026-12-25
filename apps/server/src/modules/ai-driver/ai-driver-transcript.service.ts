@@ -5,6 +5,7 @@ import {
   AI_DM_TRANSCRIPT_LIST_DEFAULT_LIMIT,
   AI_DM_TRANSCRIPT_LIST_MAX_LIMIT,
   AI_DM_TRANSCRIPT_RETENTION_MAX_EVENTS,
+  type AiDmChangeOutcome,
   type AiDmTranscriptEvent,
   type AiDmTranscriptEventKind,
   type AiDmTranscriptExport,
@@ -305,6 +306,31 @@ export class AiDmTranscriptService {
 
     this.stream.emit({ type: 'transcript', campaignId: input.campaignId, event: row, visibility });
     return row;
+  }
+
+  /**
+   * Write what became of a waiting change on the event that announced it (#2309), and send that
+   * event again: clients replace it by its `eventId`. An erased or pruned event is left alone.
+   * `quiet` keeps the word off the wire while the change is still being made.
+   */
+  setChangeOutcome(campaignId: number, eventId: string, outcome: AiDmChangeOutcome, quiet = false): void {
+    try {
+      const where = and(eq(aiDmTranscriptEvents.campaignId, campaignId), eq(aiDmTranscriptEvents.eventId, eventId));
+      const row = this.db.select().from(aiDmTranscriptEvents).where(where).get();
+      if (!row) return;
+      const payload = JSON.stringify({ ...parsePayload(row.payload), outcome });
+      this.db.update(aiDmTranscriptEvents).set({ payload }).where(where).run();
+      if (quiet) return;
+      this.stream.emit({
+        type: 'transcript',
+        campaignId,
+        event: toDomain({ ...row, payload }),
+        visibility: row.visibility as AiDmTranscriptVisibility,
+      });
+    } catch (err) {
+      // Best-effort, like record(): the decision itself must not fail over its line in the story.
+      this.logger.warn(`AI-DM transcript outcome not written for campaign ${campaignId}: ${String(err)}`);
+    }
   }
 
   /**
