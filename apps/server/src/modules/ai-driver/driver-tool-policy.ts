@@ -84,6 +84,8 @@ export interface AiDmPendingToolConfirmation {
   aftermathGrantWindow?: { encounterId: number; endedAt: string };
   /** Internal: the lines in the story that say this change waits (#2309). */
   transcriptEventIds?: string[];
+  /** Internal: queued while a DM had asked to approve every change (#2303). */
+  everyChangeWaited?: boolean;
 }
 
 /** Tool-name prefixes the driver seat may never call — every hard delete, even proposed. */

@@ -199,6 +199,10 @@ export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string,
         phase: isKnownPhase(interrupted) ? t(`table.phaseName.${interrupted}`) : interrupted,
       });
     }
+    case 'approvalOn':
+      return t('table.systemApprovalOn');
+    case 'approvalOff':
+      return t('table.systemApprovalOff');
     case 'info':
     default:
       return t('table.systemInfo', { state: entry.data?.state ?? '' });

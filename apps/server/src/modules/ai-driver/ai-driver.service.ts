@@ -3393,20 +3393,6 @@ export class AiDriverService {
     }
   }
 
-  private storedWaitingChanges(campaignId: number): AiDmPendingToolConfirmation[] {
-    try {
-      const row = this.db
-        ?.select({ changes: aiDriverControlState.pendingToolConfirmations })
-        .from(aiDriverControlState)
-        .where(eq(aiDriverControlState.campaignId, campaignId))
-        .get();
-      return storedGrantMap(row?.changes, isStoredPendingConfirmation);
-    } catch (err) {
-      this.logger.error(`Failed to read the waiting AI changes of campaign ${campaignId}`, err);
-      return [];
-    }
-  }
-
   private deletePersistedControlState(campaignId: number): void {
     if (!this.db) return;
     try {
@@ -3420,6 +3406,7 @@ export class AiDriverService {
    * Reset the in-memory driver session to fresh idle when the seat leaves Driver mode (#1071).
    * Clears actingDm / vote / stuck / status / state (and the rest of the session snapshot) so a
    * later re-select of Driver starts clean — not stranded behind a human_control handback.
+   * Only co-DM mode stays on: nothing but a DM switching it off lets the AI change the game alone (#2303).
    * Emits a lifecycle `state` SSE so open stream clients refetch.
    *
    * Coordinates with the #381 turn lock: if a `runTurn` still owns the previous object with
@@ -3429,17 +3416,15 @@ export class AiDriverService {
    * one on the fresh idle session.
    */
   teardownSession(campaignId: number): AiDmSessionState {
-    const existing = this.sessions.get(campaignId);
-    // After a restart nothing may have loaded the session yet, and its waiting changes go all the same.
-    const waiting = existing ? Object.values(existing.pendingToolConfirmations ?? {}) : this.storedWaitingChanges(campaignId);
-    for (const c of waiting) this.setChangeOutcome(campaignId, c, 'failed');
-    if (existing) {
-      this.cancelGeneration(campaignId);
-      existing.detached = true;
-      // Release the turn slot on the detached object so its finally compare-and-set no-ops,
-      // and so any late status reads on the orphaned reference do not look "still running".
-      if (existing.status === 'running') existing.status = 'idle';
-    }
+    // Loaded when nothing has used it since a restart: the stored row holds the co-DM mode, and
+    // loading it marks the waiting changes of before the restart as failed.
+    const existing = this.ensureSession(campaignId);
+    for (const c of Object.values(existing.pendingToolConfirmations ?? {})) this.setChangeOutcome(campaignId, c, 'failed');
+    this.cancelGeneration(campaignId);
+    existing.detached = true;
+    // Release the turn slot on the detached object so its finally compare-and-set no-ops,
+    // and so any late status reads on the orphaned reference do not look "still running".
+    if (existing.status === 'running') existing.status = 'idle';
     // #1497 — reject any queued player actions instead of orphaning their HTTP requests.
     const queue = this.actionQueues.get(campaignId);
     if (queue) {
@@ -3450,10 +3435,14 @@ export class AiDriverService {
       }
     }
     const fresh = this.freshSession(campaignId);
+    fresh.collaborative = existing.collaborative;
+    fresh.state = deriveLadderState(fresh.state, fresh.collaborative);
+    fresh.levers = this.leversFor(fresh);
     this.sessions.set(campaignId, fresh);
     this.lastInputs.delete(campaignId);
     this.turnJournals.delete(campaignId);
     this.deletePersistedControlState(campaignId);
+    if (fresh.collaborative) this.persistControlState(fresh);
     this.stream.emit({ type: 'state', campaignId, state: fresh.state });
     return fresh;
   }
@@ -6207,7 +6196,8 @@ export class AiDriverService {
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
       // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
-      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, session.collaborative) : null;
+      const everyChangeWaits = session.collaborative;
+      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits) : null;
 
       // (0) Tool-scoping (#317/#378/#474): default-deny at EXECUTION so a hallucinated or
       // injection-induced forbidden call never reaches a service.
@@ -6393,6 +6383,7 @@ export class AiDriverService {
           policyDecision.policy,
           actor,
           triggeredBy.id,
+          everyChangeWaits,
           rolled?.waiting,
         );
         // A reused call id keeps the approval already waiting under it and drops this call.
@@ -6907,6 +6898,7 @@ export class AiDriverService {
     policy: DriverToolPolicyClass,
     actor: string,
     triggeredBy: string,
+    everyChangeWaited: boolean,
     waiting?: RolledAction['waiting'],
   ): AiDmPendingToolConfirmation {
     session.pendingToolConfirmations = session.pendingToolConfirmations ?? {};
@@ -6928,6 +6920,7 @@ export class AiDriverService {
       actor,
       triggeredBy,
       turnNumber: session.turnCount,
+      everyChangeWaited,
       ...waiting,
       ...(session.aftermathGrantWindow
         ? {
@@ -7417,8 +7410,9 @@ export class AiDriverService {
     const { latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
     syncAftermathGrantWindow(session, latestEndedEncounter);
 
-    // In co-DM mode the approval itself is the authority, so an answer half an hour later still counts.
-    if (pending.aftermathGrantWindow && !session.collaborative) {
+    // What waited because a DM approves every change has the approval itself as its authority. It stays
+    // possible after that mode is switched off, and however late the answer comes.
+    if (pending.aftermathGrantWindow && !pending.everyChangeWaited) {
       if (
         !latestEndedEncounter ||
         latestEndedEncounter.encounterId !== pending.aftermathGrantWindow.encounterId ||

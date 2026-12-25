@@ -181,6 +181,9 @@ export interface SystemEntry {
     // #1043 — the durable session-lifecycle control rows.
     | 'phase'
     | 'phaseInterrupted'
+    /** #2303 — a DM switched approval of the AI's changes on or off. */
+    | 'approvalOn'
+    | 'approvalOff'
     | 'info';
   /** Optional raw text (e.g. a seeded scene label or a stuck detail) for the page to render. */
   text?: string;
@@ -947,7 +950,11 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
                       ? 'phase'
                       : control === 'phase_interrupted'
                         ? 'phaseInterrupted'
-                        : 'info';
+                        : control === 'collaborative'
+                          ? 'approvalOn'
+                          : control === 'collaborative_ended'
+                            ? 'approvalOff'
+                            : 'info';
       return upsert({
         id: event.eventId,
         kind: 'system',
