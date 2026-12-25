@@ -59,7 +59,7 @@ import type { DriverLastUndoableCommit } from '@campfire/schema';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { aiDmPauseRequest } from './aiDmPause';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
-import { ToolConfirmationsPanel } from './ToolConfirmationsPanel';
+import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import { ApprovalSwitch, useApprovalSwitch } from './ApprovalSwitch';
 import { aiRunsGame } from './aiRunsGame';
 import {
@@ -222,7 +222,6 @@ export default function AiTablePage() {
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [takeoverError, setTakeoverError] = useState<string | null>(null);
-  const [approvalError, setApprovalError] = useState<string | null>(null);
   const [takeoverBusy, setTakeoverBusy] = useState(false);
   // The controls a table reaches for now and then, folded away so the story keeps the page.
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -230,6 +229,7 @@ export default function AiTablePage() {
   const toolsTitleId = useId();
   const toolsCloseRef = useRef<HTMLButtonElement>(null);
 
+  const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // Shared with ToolConfirmationsPanel; here for how many are waiting.
   const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
 
@@ -590,6 +590,7 @@ export default function AiTablePage() {
       // Issue #880: Reconcile local turnActive/streaming state from authoritative session state
       // upon reconnection instead of simply resetting it to false.
       invalidateAiDm(queryClient, campaignId);
+      invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
       refetchFight();
@@ -605,6 +606,7 @@ export default function AiTablePage() {
 
       // Issue #880: Same reconciliation for stream recovery
       invalidateAiDm(queryClient, campaignId);
+      invalidateAiDmToolConfirmations(queryClient, campaignId);
       readWhetherTurnRuns();
 
       refetchFight();
@@ -940,7 +942,7 @@ export default function AiTablePage() {
     setUndoBusy(false);
     setToolsOpen(false);
     setTakeoverError(null);
-    setApprovalError(null);
+    setApprovalFailures([]);
     setSceneField('');
   }, [campaignId]);
 
@@ -1118,7 +1120,7 @@ export default function AiTablePage() {
   }[statusKey];
 
   const aiHeld = tableHeld && paused;
-  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approvalError, approval.problem].filter((line) => line !== null);
+  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approval.problem].filter((line) => line !== null);
   const canChangePhase = canCompose && phase !== 'greeting' && phase !== 'wrap_up';
   // From the server's own lever list. It is a request, for a DM too: a DM then grants it.
   const canRequestTakeover = canCompose && !humanControl && (session?.levers ?? []).includes('request_takeover');
@@ -1140,14 +1142,21 @@ export default function AiTablePage() {
       panel: <StuckLadder section="stopped" {...ladder} />,
     });
   }
-  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal.
-  if (isDm && confirmationsQuery.data?.length) {
+  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal. But an
+  // answer that failed is still said when it was the last one waiting (#2292).
+  if (isDm && (confirmationsQuery.data?.length || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
     waiting.push({
       key: 'approvals',
       label: t('table.waiting.approvals'),
-      count: confirmationsQuery.data.length,
+      count: confirmationsQuery.data?.length || undefined,
       panel: (
-        <ToolConfirmationsPanel campaignId={campaignId} isDm={isDm} knownEntities={confirmationEntities} onNotDone={setApprovalError} />
+        <ToolConfirmationsPanel
+          campaignId={campaignId}
+          isDm={isDm}
+          knownEntities={confirmationEntities}
+          failures={approvalFailures}
+          onFailures={setApprovalFailures}
+        />
       ),
     });
   }

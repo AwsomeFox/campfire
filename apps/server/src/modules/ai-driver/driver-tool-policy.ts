@@ -1,6 +1,6 @@
-import type { DriverSessionProfile, DriverToolPolicyClass } from '@campfire/schema';
+import { z } from 'zod';
+import { AiDmToolConfirmation, type DriverSessionProfile, type DriverToolPolicyClass } from '@campfire/schema';
 import type { DriverTool } from '../mcp/mcp-tools';
-import type { WaitingActionResult } from '../encounters/action-resolver.service';
 
 // #1495 — DriverSessionProfile / DriverToolPolicyClass are defined in @campfire/schema (not
 // here) because the web tool-confirmation queue also needs them: AGENTS.md requires shared
@@ -53,40 +53,52 @@ export interface DriverToolPolicyDecision {
   undoable: boolean;
 }
 
-/** A DM-reviewed, single-use execution grant for a queued confirm-policy tool (#474). */
-export interface AiDmPendingToolConfirmation {
-  id: string;
-  tool: string;
-  args: Record<string, unknown>;
-  toolCallId: string;
-  profile: DriverSessionProfile;
-  policy: DriverToolPolicyClass;
-  requestedAt: string;
-  /** Seat actor (`ai-dm-seat:{campaignId}`). */
-  actor: string;
-  /** Player who triggered the turn. */
-  triggeredBy: string;
-  turnNumber: number;
+/**
+ * A DM-reviewed, single-use execution grant for a queued confirm-policy tool (#474). Stored as JSON
+ * and read back with this schema after a restart (#2292). Everything added here to the public shape
+ * is internal and never sent to a client.
+ */
+export const AiDmPendingToolConfirmation = AiDmToolConfirmation.extend({
   /**
    * Internal lifecycle marker for a chain this confirmation temporarily kept beyond preview TTL.
    * It is shared by every queued confirmation for that chain, so release waits for the final
    * owner even when an earlier confirmation performed the false-to-true transition.
    */
-  retainedActionChain?: { encounterId: number; chainId: string };
-  /** The stored result an approval applies, in words, for the DM (#2275). */
-  summary?: string;
-  /** Internal: where that result is stored, and which turn it fits. */
-  storedResult?: WaitingActionResult;
+  retainedActionChain: z.object({ encounterId: z.number().int(), chainId: z.string() }).optional(),
+  /** Internal: where the result in `summary` is stored, and which turn it fits (#2275). */
+  storedResult: z
+    .object({
+      encounterId: z.number().int(),
+      chainId: z.string(),
+      fits: z.object({
+        rolledIn: z.object({
+          status: z.string(),
+          round: z.number(),
+          turnPhase: z.string(),
+          currentCombatantId: z.number().nullable(),
+        }),
+        nextTurnRound: z.number().nullable(),
+        afterWaitingTurns: z.number().nullable(),
+      }),
+    })
+    .optional(),
   /**
    * Internal marker of which aftermath window identity (encounterId + endedAt) this confirmation
    * was queued against (#1781 / #1495).
    */
-  aftermathGrantWindow?: { encounterId: number; endedAt: string };
+  aftermathGrantWindow: z.object({ encounterId: z.number().int(), endedAt: z.string() }).optional(),
   /** Internal: the lines in the story that say this change waits (#2309). */
-  transcriptEventIds?: string[];
+  transcriptEventIds: z.array(z.string()).optional(),
   /** Internal: queued while a DM had asked to approve every change (#2303). */
-  everyChangeWaited?: boolean;
-}
+  everyChangeWaited: z.boolean().optional(),
+  /**
+   * Internal: this DM approved it and it is running now. Saved before the change is made, so an entry
+   * that still says so after a restart may or may not have happened (#2292). `approvedBy` is their
+   * name and user id, for a person to read in the audit log.
+   */
+  applying: z.object({ approvedBy: z.string() }).optional(),
+});
+export type AiDmPendingToolConfirmation = z.infer<typeof AiDmPendingToolConfirmation>;
 
 /** Tool-name prefixes the driver seat may never call — every hard delete, even proposed. */
 export const DRIVER_FORBIDDEN_PREFIXES = ['delete_'] as const;
@@ -423,9 +435,4 @@ export function checkDriverPolicyRateLimits(
     };
   }
   return { ok: true };
-}
-
-/** Key of a pending confirmation outside co-DM mode: a repeated provider call id is one entry. */
-export function pendingConfirmationKey(tool: string, toolCallId: string): string {
-  return `${tool}:${toolCallId}`;
 }

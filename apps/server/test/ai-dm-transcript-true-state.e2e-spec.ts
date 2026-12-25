@@ -4,6 +4,8 @@ import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-h
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import { AiDriverService } from '../src/modules/ai-driver/ai-driver.service';
 import { AiDmStreamService } from '../src/modules/ai-driver/ai-driver-stream.service';
+import { AiDmTranscriptService } from '../src/modules/ai-driver/ai-driver-transcript.service';
+import { ActionResolverService } from '../src/modules/encounters/action-resolver.service';
 import { TableSafetyService } from '../src/modules/safety/table-safety.service';
 
 /** Issue #2309: the stored story says what became of a waiting change, and keeps a reply that broke off. */
@@ -72,12 +74,32 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
     expect((await lines(campaignId))[0].payload.outcome).toBe('failed');
   });
 
-  it('a change dropped by a restart says "failed"', async () => {
+  it('a change still waits after a restart, and the answer changes the same line', async () => {
     const { campaignId, characterId } = await table('Restart');
-    await ask(campaignId, characterId);
+    const waiting = await ask(campaignId, characterId);
     (driver as unknown as { sessions: Map<number, unknown> }).sessions.delete(campaignId);
     await h.getDriverSession(campaignId);
-    expect((await lines(campaignId))[0].payload.outcome).toBe('failed');
+    const [before] = await lines(campaignId);
+    expect(before.payload.outcome).toBe('waiting');
+    await decide(campaignId, waiting.id, 'approve');
+    expect(await lines(campaignId)).toEqual([{ ...before, payload: { ...before.payload, outcome: 'applied' } }]);
+  });
+
+  it('a change that the game refuses after all waits again, and the table is never told "unknown"', async () => {
+    const { campaignId, characterId } = await table('Refused after all');
+    const waiting = await ask(campaignId, characterId);
+    // Only a stored roll is put back; this stands in for one.
+    const session = (driver as unknown as { sessions: Map<number, { pendingToolConfirmations: Record<string, object> }> }).sessions.get(campaignId)!;
+    Object.assign(session.pendingToolConfirmations[waiting.id], { tool: 'resolve_action', storedResult: { encounterId: 999_999, chainId: 'gone' } });
+    jest.spyOn(h.ctx.app.get(ActionResolverService), 'whyResultNoLongerFits').mockReturnValueOnce(null);
+    const written = jest.spyOn(h.ctx.app.get(AiDmTranscriptService), 'setChangeOutcome');
+    const sent = jest.spyOn(h.ctx.app.get(AiDmStreamService), 'emit');
+    expect((await decide(campaignId, waiting.id, 'approve')).status).toBe(409);
+    expect(written.mock.calls.map(([, , outcome]) => outcome)).toEqual(['unknown', 'waiting']);
+    expect(sent.mock.calls.flatMap(([e]) => (e.type === 'transcript' ? [e.event.payload.outcome] : []))).toEqual(['waiting']);
+    written.mockRestore();
+    sent.mockRestore();
+    expect((await lines(campaignId))[0].payload.outcome).toBe('waiting');
   });
 
   it('a waiting change says "failed" when switching the AI off is the first thing after a restart', async () => {
