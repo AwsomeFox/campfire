@@ -50,7 +50,10 @@ export function UndoSnackbar({
   successMessage = 'Restored.',
 }: {
   message: string;
-  /** Restore the entity. Return a promise so the bar can show a "Restoring…" state. */
+  /**
+   * Restore the entity. Return a promise so the bar can show a "Restoring…" state. It must
+   * reject when the restore failed: when it resolves, the bar closes and `successMessage` is said.
+   */
   onUndo: () => Promise<void>;
   /** Fired when the window closes without an undo (auto-dismiss or explicit dismiss). */
   onExpire: () => void;
