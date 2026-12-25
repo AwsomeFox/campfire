@@ -251,6 +251,8 @@ test.describe('campaign menu, phone details', () => {
     // So low that the menu ends right below the last page of Play.
     await page.setViewportSize({ width: 812, height: 900 });
     await page.goto(url('/compendium'));
+    // The DM's pages join the menu a moment after the others and move this one down.
+    await expect(menu(page).getByRole('link', { name: 'Cast', exact: true })).toBeVisible();
     const box = (await current.boundingBox())!;
     await page.setViewportSize({ width: 812, height: Math.ceil(box.y + box.height) + 8 });
     await expect(current).toBeInViewport({ ratio: 1 });
