@@ -34,6 +34,7 @@ import { firstGrapheme } from '../../lib/avatarText';
 import { ENTITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
 import { entityHref as targetHref, entityTargetProps } from '../../lib/entityLinks';
 import { buildNoteBodiesMap, resolveSweepItemBody } from './inboxSweepLookup';
+import { PageHeader } from '../../components/PageHeader';
 
 interface InboxListState {
   items: Note[];
@@ -442,7 +443,7 @@ export default function InboxPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <ErrorNote message={t('notes.noCampaign')} />
       </div>
     );
@@ -450,7 +451,7 @@ export default function InboxPage() {
 
   if (!isDm) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <Card>
           <EmptyState icon="top-hat" title={t('notes.dmOnlyTitle')} hint={t('notes.dmOnlyHint')} />
         </Card>
@@ -460,7 +461,7 @@ export default function InboxPage() {
 
   if (forbidden) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <Card>
           <EmptyState icon="padlock" title={t('notes.noAccess')} />
         </Card>
@@ -486,14 +487,10 @@ export default function InboxPage() {
           : null;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 mt-5 space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
-      <div className="flex items-center gap-2 flex-wrap">
-        <h1 className="text-xl font-extrabold text-white m-0">{t('notes.inboxTitle')}</h1>
+    <div className="max-w-3xl cf-page space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
+      <PageHeader title={t('notes.inboxTitle')} subtitle={t('notes.inboxIntro')}>
         <TermHelp termId="scribe" />
-      </div>
-      <p className="text-muted text-xs m-0">
-        {t('notes.inboxIntro')}
-      </p>
+      </PageHeader>
       <p className="text-muted text-xs m-0">
         {t('notes.inboxMcpNote')}{' '}
         <Link to="/tokens" className="text-purple-400 hover:underline">

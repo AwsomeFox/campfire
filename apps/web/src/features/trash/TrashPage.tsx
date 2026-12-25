@@ -20,6 +20,7 @@ import { formatDate as formatLocaleDate, useFormattingLocale } from '../../lib/f
 import { Card, Btn, EmptyState, Skeleton, ErrorNote } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { ENTITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 /** Restore route base + display label per trashed entity type. Route is `/<base>/:id/restore`. */
 const TYPE_META: Record<TrashedEntityType, { label: string; route: string; icon: string }> = {
@@ -82,7 +83,7 @@ export default function TrashPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <ErrorNote message="No campaign selected." />
       </div>
     );
@@ -90,7 +91,7 @@ export default function TrashPage() {
 
   if (forbidden || (!loading && !isDm)) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <Card>
           <EmptyState icon="padlock" title="Only the DM can view the campaign Trash" />
         </Card>
@@ -99,14 +100,12 @@ export default function TrashPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
-      <div className="flex items-center gap-2.5">
-        <h1 className="text-2xl font-extrabold text-white">Trash</h1>
-        <div className="flex-1" />
-        <Link to={`/c/${cid}`} className="text-xs text-secondary hover:text-[var(--color-neutral-300)]">
+    <div className="max-w-3xl cf-page space-y-4 pb-20 md:pb-10">
+      <PageHeader title="Trash">
+        <Link to={`/c/${cid}`} className="ml-auto text-xs text-secondary hover:text-[var(--color-neutral-300)]">
           ← Dashboard
         </Link>
-      </div>
+      </PageHeader>
 
       <p className="text-[13px] text-muted m-0">
         Deleted sessions, characters, quests, NPCs, locations, factions, encounters, storylines, and timeline events land here — restore any of them to bring the entity back

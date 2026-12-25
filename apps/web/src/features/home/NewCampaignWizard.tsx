@@ -30,6 +30,7 @@ import {
 import { useAuth } from '../../app/auth';
 import { adminRulesHref, NEW_CAMPAIGN_SETUP_PATH } from '../../lib/adminNavigation';
 import { useAnnounce } from '../../components/Announcer';
+import { PageHeader } from '../../components/PageHeader';
 import { buildFormDraftEnvelope, clearFormDraft, formDraftStorageKey, readFormDraft, writeFormDraft } from '../../lib/formDraftStorage';
 import { isUnfinished, useServerRules } from './useServerRules';
 
@@ -240,20 +241,17 @@ export function NewCampaignWizard({
         </button>
       </header>
       <section
-        className="w-full mx-auto flex flex-col gap-4"
-        style={{ maxWidth: 560, padding: '28px 20px 48px' }}
+        className="w-full cf-page pb-12 flex flex-col gap-4"
+        style={{ maxWidth: 560 }}
         aria-labelledby="new-campaign-title"
       >
-        <div>
-          <h1 id="new-campaign-title" style={{ margin: 0 }}>
-            New campaign
-          </h1>
-          <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-            {step === 'details'
-              ? "You'll be the DM. Invite players once it exists."
-              : t('home.wizard.rulesIntro')}
-          </p>
-        </div>
+        <PageHeader
+          title="New campaign"
+          titleId="new-campaign-title"
+          subtitle={step === 'details'
+            ? "You'll be the DM. Invite players once it exists."
+            : t('home.wizard.rulesIntro')}
+        />
 
         {step === 'details' && (
           <form onSubmit={goToSystemStep} className="flex flex-col gap-4" aria-labelledby="new-campaign-step-title">

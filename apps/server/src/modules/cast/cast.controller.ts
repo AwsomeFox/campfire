@@ -8,7 +8,6 @@ import type {
   CastSessionCreated,
   CastSessionMutationResult,
   CastSummary,
-  CampaignSummary,
   Encounter,
   EncounterWithCombatants,
 } from '@campfire/schema';
@@ -116,7 +115,7 @@ export class CampaignCastSessionsController {
   @HttpCode(200)
   @ApiOperation({
     summary: 'Broadcast a new scene to all player displays',
-    description: 'DM or co-DM role required. Signed-in displays get it at once, cast links with their next summary.',
+    description: 'DM or co-DM role required. Signed-in displays get it at once, all displays with their next summary.',
   })
   @ApiResponse({ status: 200, description: 'Broadcasted.' })
   @ApiResponse({ status: 400, description: 'Unknown scene.' })
@@ -148,9 +147,9 @@ export class CampaignPlayerDisplayController {
   @Header('Cache-Control', 'private, no-store')
   @Header('Referrer-Policy', 'no-referrer')
   @Get('summary')
-  @ApiOperation({ summary: 'Read a server-redacted authenticated Player Display summary', description: 'Requires campaign membership. The response is always projected as a viewer for the table-facing display.' })
+  @ApiOperation({ summary: 'Read a server-redacted authenticated Player Display summary', description: 'Requires campaign membership. The response is always projected as a viewer for the table-facing display, plus the scene the DM picked last (null when none was picked since the server started).' })
   @ApiResponse({ status: 200, description: 'Viewer-safe campaign summary.' })
-  async summary(@Param('campaignId', ParseIntPipe) campaignId: number, @CurrentUser() user: RequestUser): Promise<CampaignSummary> {
+  async summary(@Param('campaignId', ParseIntPipe) campaignId: number, @CurrentUser() user: RequestUser): Promise<CastSummary> {
     await this.access.requireMember(user, campaignId);
     return this.cast.playerDisplaySummary(campaignId);
   }

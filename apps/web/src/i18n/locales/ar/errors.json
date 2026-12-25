@@ -52,6 +52,7 @@
     "swinginess": "This fight may swing hard — consider tuning.",
     "band-miss": "Target difficulty band wasn't reached.",
     "loadFailed": "تعذّر تحميل data.",
+    "saveFailed": "تعذّر حفظ التغييرات.",
     "actionFailed": "فشل هذا الإجراء.",
     "generic": "Something went wrong."
   }

@@ -29,7 +29,7 @@
  * synthetic element carrying the toast's REAL class name (so it picks up the real compiled
  * `.cf-death-save-spectator-toast` rule, not a hand-rolled one) is appended as a REAL child of
  * the REAL, live `.cf-vtt` node on an actually-rendered encounter page — matching the DOM
- * position encounter-cockpit-layout.unit.spec.ts already pins (RunSessionPage's only root is
+ * position encounter-cockpit-layout.spec.ts already pins (RunSessionPage's only root is
  * `<EncounterVttShell>`, whose `{children}` render inside `.cf-vtt` — see
  * EncounterVttShell.tsx). `elementFromPoint` then tells us what actually paints on top,
  * exactly like dialog-layering.spec.ts does for ConfirmDialog vs. this same tab bar.

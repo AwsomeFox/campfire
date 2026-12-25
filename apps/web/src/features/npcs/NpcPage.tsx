@@ -42,6 +42,7 @@ import {
 import { entityTargetProps } from '../../lib/entityLinks';
 import { initials } from '../../lib/avatarText';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 export default function NpcPage() {
   const { campaignId, npcId } = useParams<{ campaignId: string; npcId: string }>();
@@ -286,7 +287,7 @@ export default function NpcPage() {
 
   if (!Number.isFinite(cid) || !Number.isFinite(id)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message="No NPC selected." />
       </div>
     );
@@ -294,7 +295,7 @@ export default function NpcPage() {
 
   if (loading && !npc) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <Card>
           <Skeleton lines={6} />
         </Card>
@@ -304,7 +305,7 @@ export default function NpcPage() {
 
   if (notFound && !npc) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <NotFoundState title="NPC not found" backTo={`/c/${cid}/npcs`} backLabel="← Back to NPCs" />
       </div>
     );
@@ -312,7 +313,7 @@ export default function NpcPage() {
 
   if (error && !npc) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
@@ -343,7 +344,7 @@ export default function NpcPage() {
   });
 
   return (
-    <div className="cf-print-root cf-print-reference max-w-5xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10" {...entityTargetProps('npc', npc.id)}>
+    <div className="cf-print-root cf-print-reference max-w-5xl cf-page space-y-4 pb-20 md:pb-10" {...entityTargetProps('npc', npc.id)}>
       <div className="cf-print-chrome"><DetailPageWayfinding
         campaignId={cid}
         defaultPath={`/c/${cid}/npcs`}
@@ -393,8 +394,10 @@ export default function NpcPage() {
 
       {!editing && (
         <>
-          <div className="flex items-start gap-3 flex-wrap">
-            {canDmWrite ? (
+          <PageHeader
+            title={npc.name}
+            subtitle={npc.role}
+            picture={canDmWrite ? (
               <div className="flex flex-col items-center gap-1.5">
                 <ImageUpload
                   campaignId={cid}
@@ -425,12 +428,9 @@ export default function NpcPage() {
                 />
               </div>
             )}
-            <div className="min-w-0">
-              <h1 className="text-2xl font-extrabold text-white leading-tight break-words">{npc.name}</h1>
-              {npc.role && <p className="text-sm text-slate-400 break-words">{npc.role}</p>}
-            </div>
+          >
             <NpcDispositionBadge disposition={npc.disposition} />
-            <div className="relative z-10 ml-auto flex items-center gap-2 flex-wrap shrink-0">
+            <div className="ml-auto flex items-center gap-2 flex-wrap">
               <PrintControl
                 resetKey={npc.id}
                 allowSecrets={isDm && Boolean(npc.dmSecret)}
@@ -476,7 +476,7 @@ export default function NpcPage() {
                 </div>
               )}
             </div>
-          </div>
+          </PageHeader>
 
           <div className="cf-print-columns grid grid-cols-1 md:grid-cols-[1fr_320px] gap-4 items-start">
             <div className="space-y-4 min-w-0">

@@ -1,0 +1,865 @@
+/**
+ * The fight screen itself, rendered with a fake server behind `lib/api`.
+ *
+ * These cases replace tests that read `RunSessionPage.tsx` as text (issue #2327). They look
+ * only at what a person at the table sees and at what is sent to the server, so code may move
+ * between files without touching them.
+ *
+ * The fake server: reads answer from `server.*` below, every write stays open until the test
+ * answers it (`writes(...)[0].resolve(...)` / `.reject(...)`), and `emit(...)` plays a live event.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import {
+  AoeTemplate,
+  Campaign,
+  Character,
+  Combatant,
+  EncounterWithCombatants,
+  TurnWorkspace,
+  defaultCombatantStatblock,
+  type CampaignEvent,
+  type TableSafetyHold,
+} from '@campfire/schema';
+import '../../src/i18n';
+
+type Write = {
+  method: 'post' | 'patch' | 'delete';
+  path: string;
+  body: Record<string, unknown>;
+  resolve: (value?: unknown) => void;
+  reject: (error: unknown) => void;
+};
+type StreamHandlers = {
+  onEvent: (event: CampaignEvent) => void;
+  onReconnect?: () => void;
+  onStreamRecovery?: () => void;
+  onStatusChange?: (status: 'connected' | 'offline') => void;
+};
+
+const fake = vi.hoisted(() => ({
+  get: null as unknown as (path: string) => Promise<unknown>,
+  writes: [] as unknown[],
+  streams: new Set<{ current: unknown }>(),
+  toast: { beginRollAnimation: vi.fn(), cancelRollAnimation: vi.fn(), showRoll: vi.fn(), setApplyDamageHandler: vi.fn() },
+  /** What "Apply" on the dice toast would call. */
+  damageRolled: undefined as ((amount: number, label: string) => void) | undefined,
+}));
+
+vi.mock('../../src/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/lib/api')>();
+  const write = (method: string) => (path: string, body?: { json?: unknown }) =>
+    new Promise((resolve, reject) => {
+      fake.writes.push({ method, path, body: method === 'delete' ? body?.json : body, resolve, reject });
+    });
+  return {
+    ...actual,
+    getWithHeaders: async (path: string) => ({ data: await fake.get(path), headers: new Headers() }),
+    api: { ...actual.api, get: (path: string) => fake.get(path), post: write('post'), patch: write('patch'), delete: write('delete') },
+  };
+});
+
+vi.mock('../../src/lib/useCampaignEvents', async (importOriginal) => {
+  const { useEffect, useRef } = await import('react');
+  return {
+    ...(await importOriginal<typeof import('../../src/lib/useCampaignEvents')>()),
+    useCampaignEvents: (_campaignId: number | undefined, handlers: StreamHandlers) => {
+      const latest = useRef(handlers);
+      latest.current = handlers;
+      useEffect(() => {
+        fake.streams.add(latest);
+        latest.current.onStatusChange?.('connected');
+        return () => {
+          fake.streams.delete(latest);
+        };
+      }, []);
+    },
+  };
+});
+
+vi.mock('../../src/components/RollResultToastContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/components/RollResultToastContext')>()),
+  useRollResultToast: () => fake.toast,
+  useRollApplyDamageBridge: (handler: typeof fake.damageRolled) => {
+    fake.damageRolled = handler;
+  },
+}));
+
+import { AuthContext, type AuthState } from '../../src/app/auth';
+import { CampaignProvider } from '../../src/app/CampaignContext';
+import { CampaignAccessProvider } from '../../src/app/CampaignAccessContext';
+import { AnnounceProvider } from '../../src/components/Announcer';
+import { KeyboardCommandProvider } from '../../src/components/KeyboardCommandProvider';
+import { ApiError } from '../../src/lib/api';
+import RunSessionPage from '../../src/features/encounters/RunSessionPage';
+
+const CAMPAIGN_ID = 7;
+const NOW = '2026-01-01T00:00:00.000Z';
+const ARIA = 1;
+const GOBLIN = 2;
+const WOLF = 3;
+const BORIS = 4;
+const CORA = 5;
+
+/** A dropped connection: nobody knows whether the server did the write. */
+const lostAnswer = () => new TypeError('Failed to fetch');
+/** The server answered and said no, so nothing was saved. */
+const refused = () => new ApiError(422, 'The server refused this');
+
+const server: {
+  encounters: Map<number, EncounterWithCombatants>;
+  characters: Character[];
+  turn: TurnWorkspace | null;
+  reads: string[];
+  /** Set to hold back reads of the encounter, as a slow server would. */
+  holdEncounterReads: boolean;
+} = { encounters: new Map(), characters: [], turn: null, reads: [], holdEncounterReads: false };
+
+function combatant(id: number, name: string, extra: Partial<Combatant> = {}): Combatant {
+  return Combatant.parse({ id, encounterId: 1, kind: 'monster', name, initiative: 20 - id, hpCurrent: 20, hpMax: 20, sortOrder: id, ...extra });
+}
+
+function encounter(id: number, combatants: Combatant[]): EncounterWithCombatants {
+  return EncounterWithCombatants.parse({
+    id,
+    campaignId: CAMPAIGN_ID,
+    name: `Fight ${id}`,
+    status: 'running',
+    round: 1,
+    turnVersion: 1,
+    currentCombatantId: combatants[0]?.id ?? null,
+    combatants,
+    createdAt: NOW,
+    updatedAt: NOW,
+  });
+}
+
+/** Changes what the server will answer from now on for one combatant. */
+function serverSaved(combatantId: number, patch: Partial<Combatant>) {
+  const current = server.encounters.get(1)!;
+  server.encounters.set(1, {
+    ...current,
+    combatants: current.combatants.map((c) => (c.id === combatantId ? { ...c, ...patch } : c)),
+  });
+}
+
+fake.get = async (path: string) => {
+  server.reads.push(path);
+  const encounterRead = /\/encounters\/(\d+)$/.exec(path);
+  if (encounterRead) {
+    if (server.holdEncounterReads) return new Promise(() => {});
+    return structuredClone(server.encounters.get(Number(encounterRead[1])));
+  }
+  if (path.endsWith('/campaigns')) {
+    return [Campaign.parse({ id: CAMPAIGN_ID, name: 'Stormreach', ruleSystem: 'dnd5e', createdAt: NOW, updatedAt: NOW })];
+  }
+  if (path.endsWith('/characters')) return structuredClone(server.characters);
+  if (path.endsWith('/turn') && server.turn) return structuredClone(server.turn);
+  if (path.endsWith('/safety')) return { campaignId: CAMPAIGN_ID, active: false } satisfies Partial<TableSafetyHold>;
+  if (path.includes('/rolls?')) return [];
+  if (/\/(events|members|packs|check-requests|locations|quests|sessions)$/.test(path)) return [];
+  throw new ApiError(404, `not part of this test: ${path}`);
+};
+
+function writes(method: Write['method'], path: string): Write[] {
+  return (fake.writes as Write[]).filter((w) => w.method === method && w.path.endsWith(path));
+}
+const hpWrites = () => (fake.writes as Write[]).filter((w) => w.method === 'patch' && /\/combatants\/\d+$/.test(w.path));
+const readsOf = (path: string) => server.reads.filter((read) => read.endsWith(path)).length;
+
+async function emit(play: (handlers: StreamHandlers) => void) {
+  await act(async () => {
+    for (const stream of [...fake.streams]) play(stream.current as StreamHandlers);
+  });
+}
+const encounterChanged = () =>
+  emit((h) => h.onEvent({ type: 'encounter.updated', campaignId: CAMPAIGN_ID, encounterId: 1, at: NOW }));
+
+async function answer(write: Write, how: { ok: unknown } | { error: unknown }) {
+  await act(async () => {
+    if ('ok' in how) write.resolve(how.ok);
+    else write.reject(how.error);
+  });
+}
+
+let goTo: (path: string) => void = () => {};
+function Navigator() {
+  goTo = useNavigate();
+  return null;
+}
+
+async function openFight(role: 'dm' | 'player' = 'dm', ready: () => unknown = () => hpButton(ARIA, -1)) {
+  const auth = {
+    me: { user: { id: 'me', username: 'me', displayName: 'Me' }, memberships: [] },
+    ready: true,
+    connectionError: false,
+    staleIdentity: false,
+    lastSyncedAt: null,
+    sessionExpired: false,
+    isAdmin: false,
+    roleIn: () => role,
+    refresh: async () => {},
+    logout: async () => {},
+  } as unknown as AuthState;
+  // `retryDelay: 0` keeps the app's own one retry of a lost answer, without the wait.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retryDelay: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <AuthContext.Provider value={auth}>
+        <MemoryRouter initialEntries={[`/c/${CAMPAIGN_ID}/encounters/1`]}>
+          <AnnounceProvider>
+            <CampaignProvider>
+              <CampaignAccessProvider campaignId={CAMPAIGN_ID}>
+                <KeyboardCommandProvider campaignId={CAMPAIGN_ID}>
+                  <Navigator />
+                  <Routes>
+                    <Route path="/c/:campaignId/encounters/:encounterId" element={<RunSessionPage />} />
+                    <Route path="*" element={null} />
+                  </Routes>
+                </KeyboardCommandProvider>
+              </CampaignAccessProvider>
+            </CampaignProvider>
+          </AnnounceProvider>
+        </MemoryRouter>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+  // The right to change anything depends on the campaign list, which arrives on its own.
+  await waitFor(() => expect(ready()).toBeTruthy());
+}
+
+/** Gives the fight a map with a grid. Call this before `openFight`, and `mapLoaded` after it. */
+function withMap(extra: Partial<EncounterWithCombatants> = {}) {
+  // jsdom does no layout: give the map and its picture a size.
+  for (const side of ['clientWidth', 'clientHeight'] as const) vi.spyOn(HTMLElement.prototype, side, 'get').mockReturnValue(1000);
+  for (const side of ['naturalWidth', 'naturalHeight'] as const) vi.spyOn(HTMLImageElement.prototype, side, 'get').mockReturnValue(1000);
+  server.encounters.set(1, { ...server.encounters.get(1)!, mapAttachmentId: 42, gridSize: 10, gridScale: 5, gridUnit: 'ft', ...extra });
+}
+const mapLoaded = () => fireEvent.load(screen.getByAltText('Battle map'));
+
+const row = (id: number) => screen.getByTestId(`combatant-row-${id}`);
+/** Buttons in a row are looked up by their name; the panel may be on another tab, hence `hidden`. */
+const rowButton = (id: number, name: string | RegExp) => within(row(id)).getByRole('button', { name, hidden: true });
+const hpButton = (id: number, step: -5 | -1 | 1 | 5) =>
+  rowButton(id, new RegExp(`^${step < 0 ? 'Reduce' : 'Increase'} .* HP by ${Math.abs(step)} `));
+/** The steppers say the number they start from, so their name is the HP a person is shown. */
+const shownHp = (id: number) => /currently (-?\d+) of/.exec(hpButton(id, -1).getAttribute('aria-label') ?? '')?.[1];
+const badges = (id: number, kind: string) => within(row(id)).queryAllByTestId(`hp-feedback-${kind}`).length;
+/** `GatedControl` uses `aria-disabled` where it has a reason to show, plain `disabled` elsewhere. */
+const isOff = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true';
+
+const scrollIntoView = vi.fn();
+
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  Element.prototype.scrollBy = (() => {}) as typeof Element.prototype.scrollBy;
+  Element.prototype.scrollTo = (() => {}) as typeof Element.prototype.scrollTo;
+  window.scrollTo = (() => {}) as typeof window.scrollTo;
+
+  fake.writes.length = 0;
+  server.reads = [];
+  server.holdEncounterReads = false;
+  server.turn = null;
+  server.characters = [
+    Character.parse({ id: 11, campaignId: CAMPAIGN_ID, name: 'Aria', ownerUserId: 'me', createdAt: NOW, updatedAt: NOW }),
+  ];
+  server.encounters = new Map([
+    [
+      1,
+      encounter(1, [
+        combatant(ARIA, 'Aria', { kind: 'character', characterId: 11 }),
+        combatant(GOBLIN, 'Goblin', { initiativeGroup: 'raiders' }),
+        combatant(WOLF, 'Wolf'),
+        combatant(BORIS, 'Boris', { kind: 'character', characterId: 12, hpCurrent: 0, deathState: 'dying' }),
+        combatant(CORA, 'Cora', { kind: 'character', characterId: 13, hpCurrent: 0, deathState: 'dying', deathSaveFailures: 1 }),
+      ]),
+    ],
+    [2, encounter(2, [combatant(GOBLIN, 'Other goblin', { encounterId: 2 })])],
+  ]);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+describe('HP buttons while the server has not answered yet', () => {
+  test('a refused change takes back its own amount and nothing else', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    fireEvent.click(hpButton(GOBLIN, -1));
+    fireEvent.click(hpButton(WOLF, -1));
+    await waitFor(() => expect([shownHp(GOBLIN), shownHp(WOLF)]).toEqual(['14', '19']));
+
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { error: refused() });
+    await waitFor(() => expect([shownHp(GOBLIN), shownHp(WOLF)]).toEqual(['19', '19']));
+
+    // The last open change of this goblin: nothing of its own is left to show.
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[1]!, { error: refused() });
+    await waitFor(() => expect([shownHp(GOBLIN), shownHp(WOLF)]).toEqual(['20', '19']));
+  });
+
+  test('a refused change does not undo what others changed meanwhile', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    fireEvent.click(hpButton(WOLF, -1));
+    await waitFor(() => expect([shownHp(GOBLIN), shownHp(WOLF)]).toEqual(['15', '19']));
+
+    serverSaved(CORA, { deathSaveFailures: 2 });
+    serverSaved(GOBLIN, { name: 'Goblin boss' });
+    await encounterChanged();
+    const renamed = () => within(row(GOBLIN)).queryByRole('button', { name: 'Remove Goblin boss', hidden: true });
+    await waitFor(() => expect(renamed()).toBeTruthy());
+
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { error: refused() });
+    await waitFor(() => expect(shownHp(WOLF)).toBe('19'));
+    expect(shownHp(GOBLIN)).toBe('20');
+    expect(renamed()).toBeTruthy();
+    expect(rowButton(CORA, 'Failure 2 of 3 (marked)')).toBeTruthy();
+  });
+
+  test('the turn cannot move on until the HP change is answered', async () => {
+    await openFight();
+    const nextTurn = screen.getByTestId('encounter-header-next-turn');
+    expect(isOff(nextTurn)).toBe(false);
+
+    fireEvent.click(hpButton(GOBLIN, -5));
+    fireEvent.click(nextTurn);
+    await waitFor(() => expect(isOff(nextTurn)).toBe(true));
+    expect(writes('post', '/next-turn')).toHaveLength(0);
+
+    serverSaved(GOBLIN, { hpCurrent: 15 });
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 15 }) });
+    await waitFor(() => expect(isOff(nextTurn)).toBe(false));
+  });
+
+  test('your own hit shows one badge, not a second one when the server confirms it', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    await waitFor(() => expect(badges(GOBLIN, 'damage')).toBe(1));
+
+    serverSaved(GOBLIN, { hpCurrent: 15 });
+    serverSaved(WOLF, { hpCurrent: 12 });
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 15 }) });
+
+    // The wolf was hit by somebody else: that one does show, and proves the new state is on screen.
+    await waitFor(() => expect(badges(WOLF, 'damage')).toBe(1));
+    expect(badges(GOBLIN, 'damage')).toBeLessThan(2);
+  });
+
+  test('taking back a refused hit is not shown as healing', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('15'));
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { error: refused() });
+
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('20'));
+    expect(badges(GOBLIN, 'heal')).toBe(0);
+  });
+});
+
+describe('while the turn is moving on', () => {
+  const nextTurn = () => screen.getByTestId('encounter-header-next-turn');
+
+  test('a double press on "Next turn" sends one request', async () => {
+    await openFight();
+    act(() => {
+      nextTurn().click();
+      nextTurn().click();
+    });
+    await waitFor(() => expect(isOff(nextTurn())).toBe(true));
+    expect(writes('post', '/next-turn').map((w) => w.body)).toEqual([
+      { expectedCurrentCombatantId: ARIA, idempotencyKey: expect.any(String) },
+    ]);
+  });
+
+  test.each([
+    ['has moved on', GOBLIN],
+    ['was not allowed to move on', ARIA],
+  ] as const)('HP stays as it is; once the turn %s, a hit counts for whoever has the turn then', async (_how, actorId) => {
+    await openFight();
+    fireEvent.click(nextTurn());
+    await waitFor(() => expect(writes('post', '/next-turn')).toHaveLength(1));
+    fireEvent.click(hpButton(WOLF, -5));
+    // Something else happens and arrives on screen, so a request for the hit would have left by now.
+    serverSaved(CORA, { deathSaveFailures: 2 });
+    await encounterChanged();
+    await waitFor(() => expect(rowButton(CORA, 'Failure 2 of 3 (marked)')).toBeTruthy());
+    expect(hpWrites()).toEqual([]);
+    expect(shownHp(WOLF)).toBe('20');
+
+    const after = { ...server.encounters.get(1)!, currentCombatantId: actorId };
+    if (actorId === GOBLIN) after.turnVersion = 2;
+    server.encounters.set(1, after);
+    await answer(writes('post', '/next-turn')[0]!, actorId === GOBLIN ? { ok: structuredClone(after) } : { error: refused() });
+    await waitFor(() => expect(isOff(nextTurn())).toBe(false));
+    fireEvent.click(hpButton(WOLF, -5));
+    await waitFor(() => expect(hpWrites()).toHaveLength(1));
+    expect(hpWrites()[0]!.path).toMatch(new RegExp(`/combatants/${WOLF}$`));
+    expect(hpWrites()[0]!.body).toMatchObject({ hpDelta: -5, actorId });
+  });
+
+  test.each([
+    ['one target', `apply-damage-target-${WOLF}`],
+    ['everybody in an area', 'apply-damage-aoe-fireball'],
+  ])('rolled damage for %s is not applied, but still offered afterwards', async (_who, button) => {
+    serverSaved(WOLF, { tokenX: 50, tokenY: 50 });
+    withMap({ aoe: [AoeTemplate.parse({ id: 'fireball', shape: 'circle', x: 50, y: 50, sizeFt: 20 })] });
+    await openFight();
+    mapLoaded();
+    act(() => fake.damageRolled!(8, 'Fireball'));
+    await screen.findByTestId(button);
+
+    fireEvent.click(nextTurn());
+    await waitFor(() => expect(writes('post', '/next-turn')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId(button));
+    await answer(writes('post', '/next-turn')[0]!, { error: refused() });
+    await waitFor(() => expect(isOff(nextTurn())).toBe(false));
+    expect(hpWrites()).toEqual([]);
+    expect(shownHp(WOLF)).toBe('20');
+
+    fireEvent.click(screen.getByTestId(button));
+    await waitFor(() => expect(hpWrites()).toHaveLength(1));
+    await waitFor(() => expect(shownHp(WOLF)).toBe('12'));
+  });
+});
+
+/** Damage is rolled for an area with the goblin and the wolf in it. Returns the button that applies it to both. */
+async function fireballRolled() {
+  serverSaved(GOBLIN, { tokenX: 50, tokenY: 50 });
+  serverSaved(WOLF, { tokenX: 55, tokenY: 50 });
+  serverSaved(ARIA, { tokenX: 5, tokenY: 5 });
+  const fireball = AoeTemplate.parse({ id: 'fireball', shape: 'circle', x: 50, y: 50, sizeFt: 20 });
+  withMap({ aoe: [fireball] });
+  await openFight();
+  mapLoaded();
+  act(() => fake.damageRolled!(8, 'Fireball'));
+  return screen.findByTestId('apply-damage-aoe-fireball');
+}
+
+test('pressing the damage button for an area again before the server has answered sends nothing more', async () => {
+  const applyToAll = await fireballRolled();
+  act(() => {
+    applyToAll.click();
+    applyToAll.click();
+  });
+  for (const id of [GOBLIN, WOLF]) {
+    await waitFor(() => expect(writes('patch', `/combatants/${id}`)).not.toHaveLength(0));
+    // A press while the server has yet to answer, for all targets or for the last one.
+    act(() => applyToAll.click());
+    await answer(writes('patch', `/combatants/${id}`)[0]!, { ok: combatant(id, 'Hit', { hpCurrent: 12 }) });
+  }
+  // The offer goes away once every target is answered, so a second round would have left by now.
+  await waitFor(() => expect(screen.queryByTestId('apply-damage-aoe-fireball')).toBeNull());
+  expect([GOBLIN, WOLF].map((id) => writes('patch', `/combatants/${id}`).length)).toEqual([1, 1]);
+  expect(hpWrites()).toHaveLength(2);
+});
+
+test('damage for everybody in an area shows at once, one badge each, and a refusal takes it back from all', async () => {
+  fireEvent.click(await fireballRolled());
+  await waitFor(() => expect([ARIA, GOBLIN, WOLF].map(shownHp)).toEqual(['20', '12', '12']));
+  expect([ARIA, GOBLIN, WOLF].map((id) => badges(id, 'damage'))).toEqual([0, 1, 1]);
+  expect(isOff(screen.getByTestId('encounter-header-next-turn'))).toBe(true);
+
+  // Hold the next read, so what is on screen is the page's own doing.
+  server.holdEncounterReads = true;
+  await answer(writes('patch', `/combatants/${WOLF}`)[0]!, { error: refused() });
+  await waitFor(() => expect([ARIA, GOBLIN, WOLF].map(shownHp)).toEqual(['20', '20', '20']));
+  expect([GOBLIN, WOLF].map((id) => badges(id, 'heal'))).toEqual([0, 0]);
+});
+
+describe('a player moves their own area template', () => {
+  const marker = () => screen.getByTestId('map-aoe-mine');
+  const field = () => screen.getByLabelText('x%') as HTMLInputElement;
+  const moves = () => writes('patch', '/encounters/1/aoe-templates/mine');
+  const openOwnTemplate = async () => {
+    withMap({ aoe: [AoeTemplate.parse({ id: 'mine', shape: 'circle', x: 25, y: 25, sizeFt: 10, declaredByUserId: 'me' })] });
+    await openFight('player');
+    mapLoaded();
+    expect(marker().style.left).toBe('25%');
+  };
+
+  test('it stays where the player put it until the server answers, and goes back if the answer is no', async () => {
+    await openOwnTemplate();
+    fireEvent.keyDown(marker(), { key: 'ArrowRight' });
+    await waitFor(() => expect(moves()).toHaveLength(1));
+    const { x } = moves()[0]!.body as { x: number };
+    expect(x).toBeGreaterThan(25);
+    await waitFor(() => expect(marker().style.left).toBe(`${x}%`));
+
+    await answer(moves()[0]!, { error: refused() });
+    await waitFor(() => expect(marker().style.left).toBe('25%'));
+    expect(screen.getAllByText('The server refused this').length).toBeGreaterThan(0);
+  });
+
+  test('a typed position that is refused does not stay in the field, even if the DM moved the template meanwhile', async () => {
+    await openOwnTemplate();
+    fireEvent.focus(marker());
+    fireEvent.focus(field());
+    fireEvent.change(field(), { target: { value: '7' } });
+    const current = server.encounters.get(1)!;
+    server.encounters.set(1, { ...current, aoe: current.aoe.map((template) => ({ ...template, y: 60 })) });
+    await encounterChanged();
+    await waitFor(() => expect(marker().style.top).toBe('60%'));
+    expect(field().value).toBe('7');
+
+    fireEvent.blur(field());
+    await waitFor(() => expect(moves().map((w) => w.body)).toEqual([{ x: 7 }]));
+
+    await answer(moves()[0]!, { error: refused() });
+    await waitFor(() => expect(marker().style.left).toBe('25%'));
+    await waitFor(() => expect(field().value).toBe('25'));
+  });
+});
+
+describe('undo after placing all tokens', () => {
+  const placeAll = async () => {
+    fireEvent.click(screen.getByTestId('map-selection-toggle'));
+    fireEvent.click(await screen.findByTestId('map-token-place-all'));
+    await waitFor(() => expect(writes('post', '/token-batches/preview')).toHaveLength(1));
+    await answer(writes('post', '/token-batches/preview')[0]!, { ok: { previewToken: 'preview' } });
+    await waitFor(() => expect(writes('post', '/token-batches/apply')).toHaveLength(1));
+  };
+  const placed = () => answer(writes('post', '/token-batches/apply')[0]!, { ok: { undoToken: 'undo-tokens' } });
+  const remove = async (id: number, name: string) => {
+    fireEvent.click(rowButton(id, `Remove ${name}`));
+    const dialog = within(await screen.findByRole('dialog', { name: /Remove this combatant/ }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(writes('delete', `/combatants/${id}`)).toHaveLength(1));
+    await answer(writes('delete', `/combatants/${id}`)[0]!, { ok: { undoToken: `undo-${name}` } });
+  };
+  const offers = () => screen.queryAllByTestId('undo-snackbar').map((offer) => offer.querySelector('[aria-hidden]')?.textContent);
+
+  test('only the newest undo is offered, whichever of the two came last', async () => {
+    withMap();
+    await openFight();
+    mapLoaded();
+    await remove(GOBLIN, 'Goblin');
+    await waitFor(() => expect(offers()).toEqual([expect.stringMatching(/^Goblin removed/)]));
+
+    await placeAll();
+    await placed();
+    await waitFor(() => expect(offers()).toEqual([expect.not.stringMatching(/removed/)]));
+
+    await remove(WOLF, 'Wolf');
+    await waitFor(() => expect(offers()).toEqual([expect.stringMatching(/^Wolf removed/)]));
+  });
+
+  test('is not offered for a fight that was deleted meanwhile', async () => {
+    // Only a fight that does not run can be deleted.
+    withMap({ status: 'preparing' });
+    await openFight();
+    mapLoaded();
+    await placeAll();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel', hidden: true }).find((b) => !b.closest('[role="dialog"]'))!);
+    const dialog = within(await screen.findByRole('dialog', { name: /Cancel this preparation/ }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Cancel preparation' }));
+    await waitFor(() => expect(writes('delete', '/encounters/1')).toHaveLength(1));
+    await answer(writes('delete', '/encounters/1')[0]!, { ok: {} });
+    await waitFor(() => expect(offers()).toEqual(['Encounter moved to Trash.']));
+
+    await placed();
+    // The map is asked to show it only after the fight has been read again.
+    await waitFor(() => expect(screen.getAllByText(/tokens placed/).length).toBeGreaterThan(0));
+    expect(offers()).toEqual(['Encounter moved to Trash.']);
+  });
+});
+
+test.each([
+  ['can be used while the fight runs', 'running', false],
+  ['are locked once the fight has ended', 'ended', true],
+] as const)('the spell slots of a monster %s', async (_what, status, locked) => {
+  serverSaved(GOBLIN, { statblock: { ...defaultCombatantStatblock(), spellSlots: { '1': { max: 2, used: 0 } } } as Combatant['statblock'] });
+  server.encounters.set(1, { ...server.encounters.get(1)!, status });
+  // The HP buttons are gone after a fight; this link too is only there for a DM who may change things.
+  await openFight('dm', () => screen.getByTestId('resource-tracker-party-rest-link'));
+  const slots = (await screen.findByText('Level 1')).parentElement!;
+  expect(within(slots).getAllByRole('button', { hidden: true }).map(isOff)).toEqual([locked, locked]);
+});
+
+describe('duplicating a combatant', () => {
+  test('a double click makes one copy, and the server is told what it is a copy of', async () => {
+    await openFight();
+    act(() => {
+      rowButton(GOBLIN, 'Duplicate Goblin').click();
+      rowButton(GOBLIN, 'Duplicate Goblin').click();
+    });
+    await waitFor(() => expect(isOff(rowButton(GOBLIN, 'Duplicate Goblin'))).toBe(true));
+
+    expect(writes('post', '/encounters/1/combatants').map((w) => w.body)).toEqual([
+      expect.objectContaining({ kind: 'monster', duplicateOfCombatantId: GOBLIN, initiativeGroup: 'raiders', hpMax: 20 }),
+    ]);
+  });
+
+  test('a lost answer makes the page look before it lets you try again', async () => {
+    await openFight();
+    fireEvent.click(rowButton(GOBLIN, 'Duplicate Goblin'));
+    await waitFor(() => expect(writes('post', '/encounters/1/combatants')).toHaveLength(1));
+    server.holdEncounterReads = true;
+    await answer(writes('post', '/encounters/1/combatants')[0]!, { error: lostAnswer() });
+
+    expect((await screen.findByTestId('mutation-reconcile-banner')).dataset.phase).toBe('checking');
+    fireEvent.click(rowButton(GOBLIN, 'Duplicate Goblin'));
+    expect(writes('post', '/encounters/1/combatants')).toHaveLength(1);
+  });
+});
+
+describe('death saves', () => {
+  const rollButton = (id: number) => rowButton(id, 'Roll a death save');
+  const roll = { id: 90, campaignId: CAMPAIGN_ID, expr: '1d20', rolls: [14], total: 14 };
+
+  test('the server rolls, its die is what is shown, and only that character waits', async () => {
+    await openFight();
+    fireEvent.click(rollButton(BORIS));
+    await waitFor(() => expect(isOff(rollButton(BORIS))).toBe(true));
+    expect(isOff(rollButton(CORA))).toBe(false);
+
+    const [sent] = writes('post', `/combatants/${BORIS}/death-save`);
+    // No number of our own goes along: only the key that makes a repeat harmless.
+    expect(sent!.body).toEqual({ idempotencyKey: expect.any(String) });
+
+    serverSaved(BORIS, { deathSaveSuccesses: 1 });
+    await answer(sent!, { ok: { combatant: server.encounters.get(1)!.combatants[3], roll } });
+    expect(fake.toast.showRoll).toHaveBeenCalledWith(roll);
+    await waitFor(() => expect(rowButton(BORIS, 'Success 1 of 3 (marked)')).toBeTruthy());
+    expect(isOff(rollButton(BORIS))).toBe(false);
+  });
+
+  test('a lost answer is repeated under the same key, then checked, and blocks a second roll', async () => {
+    await openFight();
+    fireEvent.click(rollButton(BORIS));
+    const sent = () => writes('post', `/combatants/${BORIS}/death-save`);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    server.holdEncounterReads = true;
+    await answer(sent()[0]!, { error: lostAnswer() });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]!.body.idempotencyKey).toBe(sent()[0]!.body.idempotencyKey);
+    await answer(sent()[1]!, { error: lostAnswer() });
+
+    expect((await screen.findByTestId('mutation-reconcile-banner')).dataset.phase).toBe('checking');
+    expect(isOff(rollButton(BORIS))).toBe(true);
+    expect(isOff(rollButton(CORA))).toBe(true);
+    expect(fake.toast.cancelRollAnimation).toHaveBeenCalled();
+    expect(fake.toast.showRoll).not.toHaveBeenCalled();
+  });
+
+  test.each(['stable', 'dead'] as const)('a %s character keeps the marks but has nothing left to roll', async (deathState) => {
+    serverSaved(BORIS, { deathState, deathSaveFailures: 2 });
+    await openFight();
+    expect(rowButton(BORIS, 'Failure 2 of 3 (marked)')).toBeTruthy();
+    expect(within(row(BORIS)).queryByRole('button', { name: 'Roll a death save', hidden: true })).toBeNull();
+  });
+});
+
+describe('a concentration check that waits for an answer', () => {
+  const check = { id: 'check-1', damage: 22, dc: 11 };
+
+  function concentrating(combatantId: number) {
+    const target = server.encounters.get(1)!.combatants.find((c) => c.id === combatantId)!;
+    serverSaved(combatantId, { turnState: { ...target.turnState, concentration: 'Bless', pendingConcentrationChecks: [check] } });
+  }
+
+  test.each([
+    ['Passed', 'pass'],
+    ['Failed — end concentration', 'fail'],
+  ])('"%s" is sent for that check, once', async (label, outcome) => {
+    concentrating(ARIA);
+    await openFight('player');
+    const prompt = within(await screen.findByTestId('concentration-check-prompt'));
+    const buttons = () => prompt.getAllByRole('button', { hidden: true });
+    expect(prompt.getByText(/DC 11 \(22 damage\)/)).toBeTruthy();
+
+    fireEvent.click(prompt.getByText(label));
+    await waitFor(() => expect(buttons().map(isOff)).toEqual([true, true]));
+    expect(writes('post', `/combatants/${ARIA}/turn-state`).map((w) => w.body)).toEqual([
+      { resolveConcentrationCheck: { id: 'check-1', outcome } },
+    ]);
+  });
+
+  test('another player can only wait', async () => {
+    concentrating(BORIS);
+    await openFight('player');
+    const prompt = within(await screen.findByTestId('concentration-check-prompt'));
+    expect(prompt.getByText(/Waiting for the DM or this combatant.s owner/)).toBeTruthy();
+    expect(prompt.queryAllByRole('button', { hidden: true })).toEqual([]);
+  });
+});
+
+describe('removing a combatant', () => {
+  const removal = `/encounters/1/combatants/${GOBLIN}`;
+  const confirm = async (title: RegExp, label: string) => {
+    const dialog = within(await screen.findByRole('dialog', { name: title }));
+    fireEvent.click(await dialog.findByRole('button', { name: label }));
+  };
+  const confirmRemoval = () => confirm(/Remove this combatant/, 'Remove');
+  const askAndConfirm = async () => {
+    fireEvent.click(rowButton(GOBLIN, 'Remove Goblin'));
+    await confirmRemoval();
+    await waitFor(() => expect(writes('delete', removal)).toHaveLength(1));
+  };
+
+  test('a repeat after a lost answer uses the same key; after a clear no it is a new request', async () => {
+    await openFight();
+    await askAndConfirm();
+    const key = (n: number) => writes('delete', removal)[n]!.body.idempotencyKey;
+    expect(key(0)).toEqual(expect.any(String));
+
+    await answer(writes('delete', removal)[0]!, { error: lostAnswer() });
+    await confirmRemoval();
+    expect(key(1)).toBe(key(0));
+
+    await answer(writes('delete', removal)[1]!, { error: refused() });
+    await confirmRemoval();
+    expect(key(2)).not.toBe(key(0));
+  });
+
+  test('undo names who left and puts them back with the token of that removal', async () => {
+    await openFight();
+    await askAndConfirm();
+    await answer(writes('delete', removal)[0]!, { ok: { undoToken: 'undo-goblin' } });
+
+    const snackbar = within(await screen.findByTestId('undo-snackbar'));
+    expect(snackbar.getAllByText(/^Goblin removed/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(snackbar.getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(writes('post', '/encounters/1/combatants/undo-remove').map((w) => w.body)).toEqual([{ undoToken: 'undo-goblin' }]),
+    );
+  });
+
+  test('a late answer offers no undo in the fight you have moved on to', async () => {
+    await openFight();
+    await askAndConfirm();
+    act(() => goTo(`/c/${CAMPAIGN_ID}/encounters/2`));
+    await screen.findByRole('button', { name: 'Remove Other goblin', hidden: true });
+
+    await answer(writes('delete', removal)[0]!, { ok: { undoToken: 'undo-goblin' } });
+    expect(screen.queryByTestId('undo-snackbar')).toBeNull();
+    // The goblin with the same id in this fight is not stuck behind the other fight's request.
+    expect(isOff(rowButton(GOBLIN, 'Remove Other goblin'))).toBe(false);
+  });
+
+  test.each(['before', 'after'] as const)('there is one undo, of the whole fight, when it is deleted and the removal is answered %s that', async (when) => {
+    // Only a fight that does not run can be deleted.
+    server.encounters.set(1, { ...server.encounters.get(1)!, status: 'preparing' });
+    await openFight();
+    await askAndConfirm();
+    const removed = () => answer(writes('delete', removal)[0]!, { ok: { undoToken: 'undo-goblin' } });
+    if (when === 'before') {
+      await removed();
+      await screen.findByTestId('undo-snackbar');
+    }
+    const cancelFight = screen.getAllByRole('button', { name: 'Cancel', hidden: true }).find((b) => !b.closest('[role="dialog"]'))!;
+    fireEvent.click(cancelFight);
+    await confirm(/Cancel this preparation/, 'Cancel preparation');
+    await waitFor(() => expect(writes('delete', '/encounters/1')).toHaveLength(1));
+    await answer(writes('delete', '/encounters/1')[0]!, { ok: {} });
+    if (when === 'after') await removed();
+
+    const offers = await screen.findAllByTestId('undo-snackbar');
+    expect(offers.map((offer) => offer.querySelector('[aria-hidden]')?.textContent)).toEqual(['Encounter moved to Trash.']);
+  });
+});
+
+describe('live events', () => {
+  test.each([
+    ['a safety hold', (h: StreamHandlers) => h.onEvent({ type: 'safety.hold', campaignId: CAMPAIGN_ID, active: true, at: NOW })],
+    ['a reconnect', (h: StreamHandlers) => h.onReconnect?.()],
+    ['lost parts of the stream', (h: StreamHandlers) => h.onStreamRecovery?.()],
+  ])('%s makes the page ask again whether play is paused', async (_name, play) => {
+    await openFight();
+    await waitFor(() => expect(readsOf('/safety')).toBeGreaterThan(0));
+    const before = readsOf('/safety');
+    await emit(play);
+    await waitFor(() => expect(readsOf('/safety')).toBeGreaterThan(before));
+  });
+
+  test('a changed character sheet refreshes the turn and the sheets, not the whole fight', async () => {
+    await openFight();
+    const paths = ['/encounters/1', '/encounters/1/events', '/encounters/1/difficulty', '/encounters/1/turn', '/characters'];
+    await waitFor(() => expect(paths.map(readsOf)).not.toContain(0));
+    const before = paths.map(readsOf);
+    await emit((h) =>
+      h.onEvent({ type: 'character.updated', campaignId: CAMPAIGN_ID, characterId: 11, userId: 'other', at: NOW }),
+    );
+    await waitFor(() => expect(readsOf('/encounters/1/turn')).toBeGreaterThan(before[3]!));
+    await waitFor(() => expect(readsOf('/characters')).toBeGreaterThan(before[4]!));
+    expect(paths.slice(0, 3).map(readsOf)).toEqual(before.slice(0, 3));
+  });
+});
+
+test('somebody else\'s roll is fetched although the dice tray is closed', async () => {
+  await openFight();
+  expect(screen.getByTestId('encounter-vtt-dice-tray').hidden).toBe(true);
+  const rollReads = () => server.reads.filter((path) => path.includes('/rolls?')).length;
+  await waitFor(() => expect(rollReads()).toBeGreaterThan(0));
+  const before = rollReads();
+  await emit((h) => h.onEvent({ type: 'dice.rolled', campaignId: CAMPAIGN_ID, rollId: 90, userId: 'other', at: NOW } as CampaignEvent));
+  await waitFor(() => expect(rollReads()).toBeGreaterThan(before));
+});
+
+describe('when live updates are down (issue #1914)', () => {
+  const goOffline = () => emit((h) => h.onStatusChange?.('offline'));
+
+  test('a player can choose to carry on with their own character, and only until updates are back', async () => {
+    await openFight('player');
+    expect(isOff(hpButton(ARIA, -1))).toBe(false);
+    await goOffline();
+    await waitFor(() => expect(isOff(hpButton(ARIA, -1))).toBe(true));
+
+    fireEvent.click(screen.getByTestId('encounter-sync-own-override-confirm'));
+    await waitFor(() => expect(isOff(hpButton(ARIA, -1))).toBe(false));
+    expect(screen.queryByTestId('encounter-sync-override-prompt')).toBeNull();
+    expect(screen.queryByTestId('encounter-sync-own-override-prompt')).toBeNull();
+
+    await emit((h) => h.onStatusChange?.('connected'));
+    await emit((h) => h.onReconnect?.());
+    await waitFor(() => expect(screen.queryByTestId('encounter-sync-override-active')).toBeNull());
+    await goOffline();
+    await waitFor(() => expect(isOff(hpButton(ARIA, -1))).toBe(true));
+  });
+
+  test('the DM is asked about the whole fight, not about one character', async () => {
+    await openFight();
+    await goOffline();
+    await screen.findByTestId('encounter-sync-override-prompt');
+    expect(screen.queryByTestId('encounter-sync-own-override-prompt')).toBeNull();
+  });
+});
+
+describe('the initiative strip', () => {
+  test('scrolls to the combatant whose turn starts, and stays put for anything else', async () => {
+    await openFight();
+    const stripScrolls = () =>
+      scrollIntoView.mock.contexts.filter((el) => (el as HTMLElement).dataset.testid?.startsWith('initiative-strip-tile-'))
+        .map((el) => (el as HTMLElement).dataset.testid);
+    await waitFor(() => expect(stripScrolls()).toEqual([`initiative-strip-tile-${ARIA}`]));
+
+    serverSaved(GOBLIN, { hpCurrent: 3 });
+    await encounterChanged();
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('3'));
+    expect(stripScrolls()).toHaveLength(1);
+
+    const current = server.encounters.get(1)!;
+    server.encounters.set(1, { ...current, currentCombatantId: WOLF, turnVersion: 2 });
+    await encounterChanged();
+    await waitFor(() => expect(stripScrolls()).toEqual([`initiative-strip-tile-${ARIA}`, `initiative-strip-tile-${WOLF}`]));
+    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest', inline: 'center' }));
+  });
+});

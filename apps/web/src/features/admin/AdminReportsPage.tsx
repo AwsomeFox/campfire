@@ -14,11 +14,10 @@ import { formatDateTime } from '../../lib/format';
 import { Btn, Card, Dialog, EmptyState, ErrorNote, Skeleton } from '../../components/ui';
 import { Field } from '../../components/Field';
 import { useAnnounce } from '../../components/Announcer';
-import { GameIcon } from '../../components/GameIcon';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { EvidenceDetails, ResolveDialog } from '../moderation/ModerationQueuePage';
 import { reasonKey, targetLabel } from '../moderation/moderationQueueState';
 import { RequireServerAdmin } from './RequireServerAdmin';
+import { PageHeader } from '../../components/PageHeader';
 
 /** Mirrors the server's own minimum, which stays the one that counts. */
 const MIN_REASON_LENGTH = 10;
@@ -78,13 +77,8 @@ function WaitingReports() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
-      <div>
-        <h1 ref={headingRef} tabIndex={-1} className="flex items-center gap-2 text-xl font-extrabold text-white">
-          <GameIcon slug="scales" size={UI_ICON_SIZE.md} /> {t('moderation.adminTitle')}
-        </h1>
-        <p className="text-xs text-secondary">{t('moderation.adminSubtitle')}</p>
-      </div>
+    <div className="max-w-4xl cf-page space-y-5 pb-20 md:pb-10">
+      <PageHeader titleRef={headingRef} title={t('moderation.adminTitle')} subtitle={t('moderation.adminSubtitle')} />
 
       {error && <ErrorNote message={error} onRetry={() => void load()} />}
 

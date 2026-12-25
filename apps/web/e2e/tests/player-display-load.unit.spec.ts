@@ -9,7 +9,7 @@
  * campaign identity change.
  */
 import { expect, test } from '@playwright/test';
-import type { CampaignSummary, Encounter, EncounterWithCombatants } from '@campfire/schema';
+import type { CastSummary, Encounter, EncounterWithCombatants } from '@campfire/schema';
 import { ApiError } from '../../src/lib/api';
 import {
   fetchPlayerDisplayProjection,
@@ -38,10 +38,10 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-function summaryFor(campaignId: number, name: string): CampaignSummary {
+function summaryFor(campaignId: number, name: string): CastSummary {
   return {
     campaign: { id: campaignId, name, sessionCount: 1, latestSessionNumber: 1 },
-  } as unknown as CampaignSummary;
+  } as unknown as CastSummary;
 }
 
 function runningEncounter(id: number, campaignId: number, round = 1): Encounter {
@@ -178,8 +178,8 @@ test.describe('fetchPlayerDisplayProjection (#743)', () => {
 test.describe('PlayerDisplayLoadSequencer + runPlayerDisplayLoad (#743)', () => {
   test('poll + SSE burst: only the latest generation commits', async () => {
     const sequencer = new PlayerDisplayLoadSequencer();
-    const summaryA = deferred<CampaignSummary>();
-    const summaryB = deferred<CampaignSummary>();
+    const summaryA = deferred<CastSummary>();
+    const summaryB = deferred<CastSummary>();
     let summaryCalls = 0;
 
     const fetchers: PlayerDisplayFetchers = {
@@ -218,7 +218,7 @@ test.describe('PlayerDisplayLoadSequencer + runPlayerDisplayLoad (#743)', () => 
     const sequencer = new PlayerDisplayLoadSequencer();
 
     type Stages = {
-      summary: Deferred<CampaignSummary>;
+      summary: Deferred<CastSummary>;
       list: Deferred<Encounter[]>;
       detail: Deferred<EncounterWithCombatants>;
       recheck: Deferred<Encounter[]>;
@@ -438,7 +438,7 @@ test.describe('PlayerDisplayLoadSequencer + runPlayerDisplayLoad (#743)', () => 
 
   test('campaign identity change invalidates in-flight work for the prior id', async () => {
     const sequencer = new PlayerDisplayLoadSequencer();
-    const summaryA = deferred<CampaignSummary>();
+    const summaryA = deferred<CastSummary>();
 
     const fetchersA: PlayerDisplayFetchers = {
       getSummary: (_cid, signal) => trackAbort(signal, summaryA.promise),
@@ -474,7 +474,7 @@ test.describe('PlayerDisplayLoadSequencer + runPlayerDisplayLoad (#743)', () => 
     };
 
     // Simulate a dropped stream aborting the in-flight poll, then onReconnect.
-    const hung = deferred<CampaignSummary>();
+    const hung = deferred<CastSummary>();
     const hungFetchers: PlayerDisplayFetchers = {
       getSummary: (_cid, signal) => trackAbort(signal, hung.promise),
       getRunningEncounters: async () => [],
@@ -523,7 +523,7 @@ test.describe('PlayerDisplayLoadSequencer + runPlayerDisplayLoad (#743)', () => 
 
   test('AbortError / signal.aborted still classify as ignored', async () => {
     const sequencer = new PlayerDisplayLoadSequencer();
-    const hung = deferred<CampaignSummary>();
+    const hung = deferred<CastSummary>();
     const fetchers: PlayerDisplayFetchers = {
       getSummary: (_cid, signal) => trackAbort(signal, hung.promise),
       getRunningEncounters: async () => [],
@@ -568,7 +568,7 @@ test.describe('PlayerDisplayLoadSequencer + runPlayerDisplayLoad (#743)', () => 
     // Some runtimes deliver an already-buffered body after abort(). The
     // monotonic generation check is the backstop that still drops the stale paint.
     const sequencer = new PlayerDisplayLoadSequencer();
-    const summaryA = deferred<CampaignSummary>();
+    const summaryA = deferred<CastSummary>();
     let calls = 0;
 
     const fetchers: PlayerDisplayFetchers = {

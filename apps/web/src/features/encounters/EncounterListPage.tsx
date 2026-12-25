@@ -187,32 +187,39 @@ export default function EncounterListPage() {
 
   if (!Number.isFinite(id)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
 
-  const secondaryActions: PageHeaderSecondaryAction[] = draftAction ? [draftAction] : [];
+  const canStart = canDmWrite && !creating && !generating;
+  const secondaryActions: PageHeaderSecondaryAction[] = [
+    ...(canStart
+      ? [
+          { key: 'generate', label: t('encounters.generate'), onClick: () => setGenerating(true), disabled: quickFightLoading },
+          {
+            key: 'quick-fight',
+            label: quickFightLoading ? 'Creating…' : t('encounters.quickFight', 'Quick fight'),
+            onClick: handleQuickFight,
+            disabled: quickFightLoading,
+            testId: 'quick-fight-button',
+          },
+        ]
+      : []),
+    ...(draftAction ? [draftAction] : []),
+  ];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
+    <div className="max-w-5xl cf-page space-y-4 pb-20 md:pb-10">
       <PageHeader
         title={t('encounters.title')}
         secondaryActions={secondaryActions}
         primaryAction={
-          canDmWrite && !creating && !generating ? (
-            <div className="flex gap-2 flex-wrap">
-              <Btn type="button" className="cf-page-header__action" ghost onClick={() => setGenerating(true)} disabled={quickFightLoading}>
-                {t('encounters.generate')}
-              </Btn>
-              <Btn type="button" className="cf-page-header__action" ghost onClick={handleQuickFight} disabled={quickFightLoading} data-testid="quick-fight-button">
-                {quickFightLoading ? 'Creating…' : t('encounters.quickFight', 'Quick fight')}
-              </Btn>
-              <Btn type="button" className="cf-page-header__action" onClick={() => setCreating(true)} disabled={quickFightLoading} data-testid="new-encounter-button">
-                {t('encounters.newEncounter')}
-              </Btn>
-            </div>
+          canStart ? (
+            <Btn type="button" className="cf-page-header__action" onClick={() => setCreating(true)} disabled={quickFightLoading} data-testid="new-encounter-button">
+              {t('encounters.newEncounter')}
+            </Btn>
           ) : undefined
         }
       />

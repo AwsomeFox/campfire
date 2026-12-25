@@ -1,5 +1,8 @@
 {
   "admin": {
+    "audit": {
+      "tokenTag": "token"
+    },
     "errors": {
       "load": "Couldn't load admin data.",
       "loadUsers": "Couldn't load admin data.",

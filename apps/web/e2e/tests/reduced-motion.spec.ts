@@ -176,7 +176,10 @@ test.describe('reduced-motion global policy (issue #594)', () => {
       // party roster HP fill (`.cf-screen-hp > div`, NOT `.cf-hp > div` — that
       // selector never matched here) both stay motion-free. Both are rendered
       // unconditionally once the screen loads, so these are required, not
-      // conditionally skipped.
+      // conditionally skipped. The turn order has HP bars; another test may have
+      // picked a different scene for this campaign.
+      const scene = await page.request.post(`/api/v1/campaigns/${campaignId}/cast-sessions/scene`, { data: { scene: 'initiative' } });
+      expect(scene.ok()).toBe(true);
       await page.goto(`/c/${campaignId}/screen`);
       await expect(page.getByText(/Loading display|Initiative|Round|Cinderhaven/i).first()).toBeVisible({
         timeout: 15_000,

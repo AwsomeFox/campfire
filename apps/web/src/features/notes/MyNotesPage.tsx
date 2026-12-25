@@ -66,6 +66,7 @@ import {
   type BadgeVisibility,
   type VisibilityChangeRequest,
 } from './noteVisibilityChange';
+import { PageHeader } from '../../components/PageHeader';
 
 type EntityTypeValue = Exclude<Note['entityType'], null>;
 
@@ -369,7 +370,7 @@ export default function MyNotesPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <ErrorNote message={t('notes.noCampaign')} />
       </div>
     );
@@ -377,7 +378,7 @@ export default function MyNotesPage() {
 
   if (lostAccess) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <Card className="text-center space-y-2">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
           <p className="font-bold text-white">{t('notes.lostAccessTitle')}</p>
@@ -391,7 +392,7 @@ export default function MyNotesPage() {
 
   if (forbidden) {
     return (
-      <div className="max-w-3xl mx-auto px-4 mt-5">
+      <div className="max-w-3xl cf-page">
         <Card>
           <EmptyState icon="padlock" title={t('notes.noAccess')} />
         </Card>
@@ -400,22 +401,18 @@ export default function MyNotesPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
-      <div className="flex items-center gap-2.5">
-        <h1 className="text-xl font-extrabold text-white m-0">My notes</h1>
-        <div className="flex-1" />
-        {canMemberWrite && (
-        <Btn density="xs"
-          className="text-xs"
+    <div className="max-w-3xl cf-page space-y-4 pb-20 md:pb-10">
+      <PageHeader
+        title="My notes"
+        subtitle="Private by default. Share a note with the DM or the whole party — open the visibility menu on each note to choose who sees it, or edit for full control."
+        primaryAction={canMemberWrite ? (
+        <Btn
           onClick={() => document.getElementById('note-quick-capture')?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })}
         >
           + New note
         </Btn>
-        )}
-      </div>
-      <p className="text-muted text-xs m-0">
-        Private by default. Share a note with the DM or the whole party — open the visibility menu on each note to choose who sees it, or edit for full control.
-      </p>
+        ) : undefined}
+      />
 
       <div className="flex gap-1.5 flex-wrap">
         <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>

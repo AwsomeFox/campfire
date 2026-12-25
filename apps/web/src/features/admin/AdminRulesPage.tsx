@@ -6,9 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { RequireServerAdmin } from './RequireServerAdmin';
 import { RulePacksCard } from './RulePacksCard';
-import { GameIcon } from '../../components/GameIcon';
 import { NEW_CAMPAIGN_SETUP_PATH, safeAdminRulesReturnPath } from '../../lib/adminNavigation';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 export default function AdminRulesPage() {
   const { t } = useTranslation();
@@ -26,13 +25,13 @@ export default function AdminRulesPage() {
 
   return (
     <RequireServerAdmin>
-      <div className="max-w-4xl mx-auto px-4 mt-5 space-y-5 pb-20 md:pb-10">
+      <div className="max-w-4xl cf-page space-y-5 pb-20 md:pb-10">
         {returnTo && (
           <Link to={returnTo} className="btn btn-ghost" style={{ width: 'fit-content', fontSize: 12.5 }}>
             ← {returnLabel}
           </Link>
         )}
-        <h1 className="flex items-center gap-2 text-xl font-extrabold text-white"><GameIcon slug="spell-book" size={UI_ICON_SIZE.md} /> Rule packs</h1>
+        <PageHeader title={t('nav.adminRules')} />
         <RulePacksCard />
       </div>
     </RequireServerAdmin>

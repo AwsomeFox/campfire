@@ -21,8 +21,6 @@ import { QuestStatusBadge } from '../../components/EntitySemanticBadges';
 import { PageHeader, type PageHeaderSecondaryAction } from '../../components/PageHeader';
 import { cardExcerpt } from '../../lib/cardExcerpt';
 import { usePageHeaderDraftWithAi } from '../ai-dm/usePageHeaderDraftWithAi';
-import { GameIcon } from '../../components/GameIcon';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { timeAgo, useTimeTick } from '../../lib/format';
 
 
@@ -116,7 +114,7 @@ export default function QuestListPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <ErrorNote message={t('quests.noCampaign')} />
       </div>
     );
@@ -124,7 +122,7 @@ export default function QuestListPage() {
 
   if (forbidden) {
     return (
-      <div className="max-w-4xl mx-auto px-4 mt-5">
+      <div className="max-w-4xl cf-page">
         <EmptyState icon="padlock" title={t('quests.noAccess')} />
       </div>
     );
@@ -153,9 +151,8 @@ export default function QuestListPage() {
   const childrenOf = (parentId: number) => quests.filter((q) => q.parentId === parentId && !isRoot(q));
 
   return (
-    <div data-testid="quest-list-surface" className="max-w-4xl mx-auto px-4 mt-5 pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div data-testid="quest-list-surface" className="max-w-4xl cf-page pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <PageHeader
-        icon={<GameIcon slug="scroll-unfurled" size={UI_ICON_SIZE.md} />}
         title={t('quests.title')}
         secondaryActions={secondaryActions}
         primaryAction={

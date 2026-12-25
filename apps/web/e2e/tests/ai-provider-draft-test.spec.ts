@@ -144,8 +144,7 @@ test.describe('AI provider visible-draft connection test', () => {
         });
       });
 
-      await page.goto(`/c/${campaignId}/settings#ai-dm`);
-      await page.getByRole('button', { name: /Advanced: override provider for this campaign/ }).click();
+      await page.goto(`/c/${campaignId}/settings#ai-dm-provider`);
       const form = page.getByTestId('ai-provider-form-campaign');
       await form.getByLabel('Provider', { exact: true }).selectOption('anthropic');
       await form.getByLabel('Model', { exact: true }).fill('visible-campaign-draft');
@@ -169,7 +168,7 @@ test.describe('AI provider visible-draft connection test', () => {
       await expect(result).not.toContainText('Connection OK');
       await expect(result).not.toContainText('campaign-controlled.example');
 
-      const accessibilityScan = await new AxeBuilder({ page }).include('#ai-dm-provider').analyze();
+      const accessibilityScan = await new AxeBuilder({ page }).include('.settings-fold[open]').analyze();
       expect(accessibilityScan.violations).toEqual([]);
     });
   });

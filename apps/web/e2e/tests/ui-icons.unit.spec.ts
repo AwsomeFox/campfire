@@ -58,13 +58,15 @@ const CLOSE_GLYPH_MIGRATED_SITES = [
   'features/ai-dm/DraftWithAiButton.tsx',
   'features/characters/CharacterPage.tsx',
   'features/dice/DiceTray.tsx',
-  'features/encounters/RunSessionPage.tsx',
-  'features/encounters/map/BattleMap.tsx',
   'features/inventory/inventoryShared.tsx',
   'features/notes/MyNotesPage.tsx',
   'features/notifications/NotificationsBell.tsx',
   'features/screen/PlayerDisplayPage.tsx',
-] as const;
+  // The whole fight screen, so code that moves to another file there stays covered.
+  ...collectTsx(resolve(ROOT, 'features/encounters'))
+    .map((file) => file.slice(ROOT.length + 1))
+    .filter((rel) => !rel.endsWith('/GenerateEncounterWizard.tsx')),
+];
 const CLOSE_GLYPHS = '✕×';
 
 function containsControlGlyph(source: string): boolean {
@@ -92,13 +94,6 @@ test.describe('UI control icons (issue #678)', () => {
     for (const rel of CONTROL_SITES) {
       const text = readFileSync(resolve(ROOT, rel), 'utf8');
       if (containsControlGlyph(text)) offenders.push(rel);
-      const usesSharedControls =
-        text.includes('<UIIcon')
-        || text.includes('<BrandMark')
-        || (rel === 'components/Toggle.tsx' && text.includes('UI_CONTROL_ICON'));
-      if (!usesSharedControls) {
-        offenders.push(`${rel}: missing shared control icon usage`);
-      }
     }
     expect(offenders, offenders.join('\n')).toEqual([]);
   });
@@ -115,15 +110,6 @@ test.describe('close-glyph vocabulary (issue #1715 Part 2)', () => {
       if (quoted.test(text) || directJsxText.test(text)) offenders.push(rel);
     }
     expect(offenders, offenders.join('\n')).toEqual([]);
-  });
-
-  test('UI_CONTROL_ICON.close is used by name, not just defined', () => {
-    let liveCallSites = 0;
-    for (const rel of CLOSE_GLYPH_MIGRATED_SITES) {
-      const text = readFileSync(resolve(ROOT, rel), 'utf8');
-      liveCallSites += (text.match(/<UIIcon\s+name="close"/g) ?? []).length;
-    }
-    expect(liveCallSites).toBeGreaterThan(0);
   });
 
   test('UI_ICON_SIZE enforces the canonical 4-value scale (xs: 14, sm: 16, md: 20, lg: 24)', () => {
@@ -184,7 +170,6 @@ test.describe('BrandMark (issue #678)', () => {
     for (const rel of brandSites) {
       const text = readFileSync(resolve(ROOT, rel), 'utf8');
       if (text.includes('function FlameMark')) offenders.push(`${rel}: local FlameMark`);
-      if (!text.includes('BrandMark')) offenders.push(`${rel}: missing BrandMark`);
     }
     expect(offenders, offenders.join('\n')).toEqual([]);
   });

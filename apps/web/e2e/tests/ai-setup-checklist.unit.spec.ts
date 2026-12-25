@@ -29,7 +29,8 @@ test.describe('AI setup checklist readiness (#519)', () => {
 
   test('check bodies are translated from the server detailKey, with the English detail as fallback', () => {
     const source = readFileSync(CHECKLIST, 'utf8');
-    expect(source).toMatch(/aiOnboarding\.checklist\.checkDetails\.\$\{check\.detailKey\}/);
+    expect(source).toMatch(/aiOnboarding\.checklist\.checkDetails\.\$\{detailKey\}/);
+    expect(source).toMatch(/: check\.detailKey;/);
     expect(source).toMatch(/defaultValue: check\.detail/);
     // The raw server string must not be rendered directly any more.
     expect(source).not.toMatch(/body: check\.detail,/);

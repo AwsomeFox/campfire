@@ -1,0 +1,203 @@
+/**
+ * The AI table page, mounted against a small stand-in for the server: when the box to write in is
+ * open, what the quick requests do, how the page follows the session, and the changes that wait
+ * for the DM. The browser specs `ai-tool-confirmations` and `ai-table-readable` cover the layout.
+ */
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { Route, Routes } from 'react-router-dom';
+import { EncounterWithCombatants, type Role } from '@campfire/schema';
+import '../../src/i18n';
+import AiTablePage from '../../src/features/ai-dm/AiTablePage';
+import { EncounterAiDriverPanel } from '../../src/features/ai-dm/EncounterAiDriverPanel';
+import { AiDmLiveActivityProvider, useAiDmLiveActivityState } from '../../src/features/ai-dm/useAiDmLiveActivity';
+import { AT, renderAs, serve, type Routes as ServerRoutes } from './support/appServer';
+import { installBrowserStubs } from './support/browserStubs';
+
+beforeAll(installBrowserStubs);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+const SESSION = '/campaigns/1/ai-dm/session';
+const CONFIRMATIONS = '/campaigns/1/ai-dm/tool-confirmations';
+const session = {
+  campaignId: 1, status: 'idle', state: 'running', phase: 'active', scene: null, lastNarration: null,
+  lastTurnAt: null, turnCount: 0, stuck: null, levers: [], actingDm: null, vote: null, takeoverRequestedBy: null,
+};
+
+function server(routes: ServerRoutes = {}) {
+  return serve({
+    'GET /campaigns/1/ai-dm': () => ({ campaignId: 1, mode: 'driver', enabled: true, tokenBudget: 1000, tokensUsed: 0 }),
+    [`GET ${SESSION}`]: () => session,
+    'GET /campaigns/1/safety': () => ({ active: false }),
+    'GET /campaigns/1/ai-dm/transcript': () => ({ items: [], nextCursor: null, hasMore: false }),
+    'GET /campaigns/1/ai-dm/readiness': () => null,
+    ...routes,
+  });
+}
+
+const fight = EncounterWithCombatants.parse({ id: 1, campaignId: 1, name: 'Ambush', combatants: [], createdAt: AT, updatedAt: AT });
+
+/** The same AI, on the fight page: a panel that follows the session through the app frame. */
+function FightPanel({ role }: { role: Role }) {
+  return (
+    <AiDmLiveActivityProvider value={useAiDmLiveActivityState(1)}>
+      <EncounterAiDriverPanel campaignId={1} encounterId={1} encounter={fight} isDm={role === 'dm'} canCompose={role !== 'viewer'} />
+    </AiDmLiveActivityProvider>
+  );
+}
+
+function openTable(role: Role) {
+  renderAs(role, <Routes><Route path="/c/:campaignId/table" element={<AiTablePage />} /></Routes>, '/c/1/table');
+}
+
+async function openFightPanel(role: Role) {
+  renderAs(role, <FightPanel role={role} />);
+  fireEvent.click(await screen.findByTestId('encounter-ai-driver-toggle'));
+}
+
+const SURFACES = [['the AI table', openTable], ['the panel on the fight page', openFightPanel]] as const;
+
+const box = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: /^Your action/ });
+const helpOf = (el: HTMLElement) => (el.getAttribute('aria-describedby') ?? '')
+  .split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+
+describe.each(SURFACES)('writing to the AI on %s', (_name, open) => {
+  test('the box closes for everyone when the session ends, says why, and leaves the way back', async () => {
+    const answer = { ...session };
+    const api = server({ [`GET ${SESSION}`]: () => answer });
+    await open('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(false));
+    await waitFor(() => expect(api.listening()).toBe(true));
+
+    // Someone else ended it: this page hears of it only through the live event.
+    answer.phase = 'ended';
+    await api.live({ type: 'phase', phase: 'ended' });
+    await waitFor(async () => expect((await box()).disabled).toBe(true));
+    expect(helpOf(await box())).toContain('This session has ended. Start a new one to keep playing.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Session' }));
+    await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/start-session')).toHaveLength(1));
+  });
+
+  test('an AI that got stuck leaves the box open and says how to carry on', async () => {
+    server({ [`GET ${SESSION}`]: () => ({ ...session, state: 'awaiting_players', stuck: { reason: 'provider_error' } }) });
+    await open('player');
+    await waitFor(async () => expect(helpOf(await box())).toContain('Send a message to carry on'));
+    expect((await box()).disabled).toBe(false);
+  });
+});
+
+test('a viewer of an ended session gets neither a box nor a button to start', async () => {
+  server({ [`GET ${SESSION}`]: () => ({ ...session, phase: 'ended' }) });
+  openTable('viewer');
+  expect((await screen.findByTestId('ai-phase-note')).textContent).toContain('This session has ended.');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Start Session' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+});
+
+test('the story says in words when the session changed', async () => {
+  const row = (seq: number, payload: object) => ({
+    campaignId: 1, kind: 'control', seq, eventId: `e${seq}`, actorUserId: null, actorName: null, clientRef: null, turnId: null, payload, at: AT,
+  });
+  server({
+    'GET /campaigns/1/ai-dm/transcript': () => ({
+      items: [
+        row(1, { control: 'phase', phase: 'greeting' }),
+        row(2, { control: 'phase', phase: 'intermission' }),
+        row(3, { control: 'phase_interrupted', interrupted: 'wrap_up', phase: 'active' }),
+      ],
+      nextCursor: null,
+      hasMore: false,
+    }),
+  });
+  openTable('player');
+  const story = await screen.findByRole('log', { name: 'Table transcript' });
+  await waitFor(() => expect(story.textContent).toContain('The AI is opening the session.'));
+  // A phase that only a newer server knows, and one that a restart cut off.
+  expect(story.textContent).toContain('The session phase changed.');
+  expect(story.textContent).toContain('A restart interrupted the wrap-up phase.');
+});
+
+describe('quick requests', () => {
+  const quick = (name: string) => within(screen.getByRole('group', { name: 'Quick requests' })).getByRole('button', { name });
+
+  test('add their words to what is typed, and only Send sends', async () => {
+    const api = server();
+    openTable('player');
+    const text = await box();
+    await waitFor(() => expect(text.disabled).toBe(false));
+    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+
+    fireEvent.change(text, { target: { value: 'I creep along the wall' } });
+    for (const name of ['Simplify', 'Recap', 'Repeat turn cue', 'Explain']) fireEvent.click(quick(name));
+    expect(text.value).toMatch(/^I creep along the wall\s+Simplify that[^]*Recap what's happened[^]*Remind me whose turn[^]*\S+$/);
+    expect(api.to('POST', '/campaigns/1/ai-dm/message')).toHaveLength(0);
+
+    // What they wrote can still be changed.
+    fireEvent.change(text, { target: { value: 'I wait.' } });
+    fireEvent.click(send);
+    await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/message')).toHaveLength(1));
+    expect(api.to('POST', '/campaigns/1/ai-dm/message')[0]!.body).toMatchObject({ displayText: 'I wait.' });
+  });
+
+  test('are gone while the box is closed', async () => {
+    server({ [`GET ${SESSION}`]: () => ({ ...session, state: 'paused' }) });
+    openTable('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(true));
+    expect(screen.queryByRole('group', { name: 'Quick requests' })).toBeNull();
+  });
+});
+
+describe('changes that wait for the DM', () => {
+  const change = (id: string, tool: string, requestedAt: string) => ({
+    id, tool, args: { encounterId: 3 }, toolCallId: id, profile: 'live', policy: 'confirm', requestedAt,
+    actor: 'ai-dm-seat:7', triggeredBy: 'u1', turnNumber: 2,
+  });
+
+  test('appear at once, oldest first, and each button says what it is for', async () => {
+    let waiting: unknown[] = [];
+    const api = server({ [`GET ${CONFIRMATIONS}`]: () => waiting });
+    openTable('dm');
+    await waitFor(() => expect(api.to('GET', CONFIRMATIONS)).toHaveLength(1));
+    await waitFor(() => expect(api.listening()).toBe(true));
+    expect(screen.queryByTestId('ai-tool-confirmations')).toBeNull();
+
+    waiting = [
+      change('later', 'end_encounter', '2026-01-01T00:00:05.000Z'),
+      change('first', 'begin_encounter', '2026-01-01T00:00:00.000Z'),
+    ];
+    await api.live({ type: 'tool-confirmation', action: 'requested' });
+    const rows = await screen.findAllByTestId('ai-tool-confirmation-row');
+    expect(rows.map((row) => row.dataset.tool)).toEqual(['begin_encounter', 'end_encounter']);
+
+    const panel = screen.getByTestId('ai-tool-confirmations');
+    const heading = document.getElementById(panel.getAttribute('aria-labelledby')!)!;
+    expect(heading.textContent).toBeTruthy();
+    // Someone who reads elsewhere on the page is told, with how many wait.
+    expect(heading.closest('[role="status"]')?.textContent).toContain('2');
+    for (const row of rows) {
+      const what = row.querySelector('p')!.textContent!;
+      for (const button of within(row).getAllByRole('button')) expect(helpOf(button)).toBe(what);
+    }
+
+    waiting = waiting.slice(0, 1);
+    fireEvent.click(within(rows[0]!).getByTestId('ai-tool-confirmation-approve'));
+    // Told in the app's own place for news, and the list is read again.
+    const told = await screen.findByText("Action approved.");
+    expect(told.getAttribute('aria-live')).toBe('polite');
+    await waitFor(() => expect(screen.getAllByTestId('ai-tool-confirmation-row')).toHaveLength(1));
+  });
+
+  test('a player does not even ask for them', async () => {
+    const api = server();
+    openTable('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(false));
+    expect(api.to('GET', CONFIRMATIONS)).toHaveLength(0);
+  });
+});

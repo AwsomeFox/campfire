@@ -7,6 +7,8 @@
     "close": "Close",
     "loading": "Loading…",
     "saving": "Saving…",
+    "deleting": "Deleting…",
+    "select": "Select",
     "retry": "Retry",
     "undated": "Undated",
     "moreActions": "More actions",

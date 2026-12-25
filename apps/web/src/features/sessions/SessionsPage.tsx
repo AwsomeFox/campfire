@@ -423,7 +423,7 @@ function CampaignSessionsPage() {
 
   if (!Number.isFinite(cid)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
@@ -431,7 +431,7 @@ function CampaignSessionsPage() {
 
   if (forbidden) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <Card>
           <EmptyState icon="padlock" title={t('sessions.accessDenied')} />
         </Card>
@@ -441,7 +441,7 @@ function CampaignSessionsPage() {
 
   if (loading && sessions.length === 0) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5 space-y-4">
+      <div className="max-w-5xl cf-page space-y-4">
         <Card>
           <Skeleton lines={4} />
         </Card>
@@ -451,7 +451,7 @@ function CampaignSessionsPage() {
 
   if (error && sessions.length === 0) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
@@ -471,7 +471,7 @@ function CampaignSessionsPage() {
   }
 
   return (
-    <div className="reading-surface max-w-5xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10">
+    <div className="reading-surface max-w-5xl cf-page space-y-4 pb-20 md:pb-10">
       {error && <ErrorNote message={error} onRetry={load} />}
 
       <PageHeader

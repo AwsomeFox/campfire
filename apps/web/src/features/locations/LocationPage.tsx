@@ -55,6 +55,7 @@ import {
   RouteBoundLoadSequencer,
 } from '../../lib/routeBoundRecord';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { PageHeader } from '../../components/PageHeader';
 
 
 /** Design's primary "discover" action advances one step: unexplored -> explored -> current. */
@@ -451,7 +452,7 @@ export default function LocationPage() {
 
   if (!Number.isFinite(cid) || !Number.isFinite(id)) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message="No location selected." />
       </div>
     );
@@ -459,7 +460,7 @@ export default function LocationPage() {
 
   if (loading && !location) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <Card>
           <Skeleton lines={6} />
         </Card>
@@ -469,7 +470,7 @@ export default function LocationPage() {
 
   if (notFound && !location) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <NotFoundState title="Location not found" backTo={`/c/${cid}/locations`} backLabel="← Back to locations" />
       </div>
     );
@@ -477,7 +478,7 @@ export default function LocationPage() {
 
   if (error && !location) {
     return (
-      <div className="max-w-5xl mx-auto px-4 mt-5">
+      <div className="max-w-5xl cf-page">
         <ErrorNote message={error} onRetry={load} />
       </div>
     );
@@ -488,7 +489,7 @@ export default function LocationPage() {
   if (!location || !recordReady) {
     if (loading) {
       return (
-        <div className="max-w-5xl mx-auto px-4 mt-5">
+        <div className="max-w-5xl cf-page">
           <Card>
             <Skeleton lines={6} />
           </Card>
@@ -511,7 +512,7 @@ export default function LocationPage() {
   });
 
   return (
-    <div className="cf-print-root cf-print-reference max-w-5xl mx-auto px-4 mt-5 space-y-4 pb-20 md:pb-10" {...entityTargetProps('location', location.id)}>
+    <div className="cf-print-root cf-print-reference max-w-5xl cf-page space-y-4 pb-20 md:pb-10" {...entityTargetProps('location', location.id)}>
       <div className="cf-print-chrome"><DetailPageWayfinding
         campaignId={cid}
         defaultPath={`/c/${cid}/locations`}
@@ -550,10 +551,12 @@ export default function LocationPage() {
 
       {!editing && (
         <>
-          <div className="flex items-start gap-2.5 flex-wrap">
-            {canDmWrite ? (
+          <PageHeader
+            title={location.name}
+            subtitle={location.kind}
+            picture={canDmWrite ? (
               <div className="flex items-center gap-2 shrink-0">
-                <div className="w-32 h-20 shrink-0">
+                <div className="w-32 shrink-0">
                   <ImageUpload
                     campaignId={cid}
                     kind="portrait"
@@ -582,11 +585,10 @@ export default function LocationPage() {
                 <GameIcon slug="position-marker" size={28} className="text-[var(--color-accent)]" />
               </div>
             )}
-            <h1 className="text-2xl font-extrabold text-white min-w-0 break-words">{location.name}</h1>
+          >
             <Chip variant={statusVariant(location.status)}><LocationStatusLabel status={location.status} /></Chip>
-            {/* One right-aligned action cluster — a second ml-auto would split the row and can
-                park Edit under the tall Landmark upload hit-target. */}
-            <div className="relative z-10 ml-auto flex items-center gap-2 flex-wrap shrink-0">
+            {/* One right-aligned action cluster — a second ml-auto would split the row. */}
+            <div className="ml-auto flex items-center gap-2 flex-wrap">
               <PrintControl
                 resetKey={location.id}
                 allowSecrets={isDm && Boolean(location.dmSecret)}
@@ -654,8 +656,7 @@ export default function LocationPage() {
                 </div>
               )}
             </div>
-          </div>
-          {location.kind && <p className="text-sm text-slate-400 -mt-3">{location.kind}</p>}
+          </PageHeader>
 
           <div className="cf-print-columns grid grid-cols-1 md:grid-cols-[1fr_320px] gap-4 items-start">
             <div className="space-y-4 min-w-0">

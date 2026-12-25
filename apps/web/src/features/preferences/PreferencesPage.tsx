@@ -41,7 +41,7 @@ import {
 import { DICE_THEMES, getDiceThemeSpec } from '../dice/diceThemes';
 import { useRollResultToast } from '../../components/RollResultToastContext';
 import { Card, ErrorNote } from '../../components/ui';
-import { PageTitle } from '../../components/PageTitle';
+import { PageHeader } from '../../components/PageHeader';
 import { NotificationPreferencesCard } from './NotificationPreferencesCard';
 
 // Swatch hexes converted from the design's accent palette (Campfire.dc.html
@@ -155,7 +155,7 @@ export default function PreferencesPage() {
 
   if (!user) {
     return (
-      <div className="w-full mx-auto px-5 pt-7 pb-12" style={{ maxWidth: 640 }}>
+      <div className="cf-page pb-12" style={{ maxWidth: 640 }}>
         <Card>
           <p className="text-muted" style={{ fontSize: 13 }}>{t('common.loading')}</p>
         </Card>
@@ -330,13 +330,8 @@ export default function PreferencesPage() {
   }
 
   return (
-    <div className="w-full mx-auto px-5 pt-7 pb-12 flex flex-col gap-3.5" style={{ maxWidth: 640 }}>
-      <div>
-        <PageTitle>{t('preferences.title')}</PageTitle>
-        <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
-          {t('preferences.subtitle')}
-        </p>
-      </div>
+    <div className="cf-page pb-12 flex flex-col gap-3.5" style={{ maxWidth: 640 }}>
+      <PageHeader title={t('preferences.title')} subtitle={t('preferences.subtitle')} />
 
       {error && <ErrorNote message={error} />}
 
@@ -496,10 +491,6 @@ export default function PreferencesPage() {
           </button>
           {accentSaved && <span className="text-muted" style={{ fontSize: 12 }}>{t('preferences.accentApplied')}</span>}
         </div>
-
-        <p className="text-muted reading-supporting" style={{ fontSize: 12.5, marginTop: 4 }}>
-          {t('preferences.accentNote')}
-        </p>
       </Card>
 
       <Card className="flex flex-col gap-4">
