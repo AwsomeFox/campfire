@@ -2691,6 +2691,7 @@ export class EncountersService {
     // Use post-update visibility so a reveal (hidden → false) still notifies players.
     const nextHidden = input.hidden !== undefined ? input.hidden : encounterRow.hidden;
     this.emitEncounterEvent('encounter.updated', encounterRow.campaignId, encounterId, nextHidden);
+    if (set.hidden === false) this.notifyShown(encounterId, user).catch(() => {});
 
     return this.getWithCombatantsOrThrow(encounterId, role, user.id);
   }
@@ -8190,6 +8191,12 @@ export class EncountersService {
     if (created === undefined) return false;
     const seat = aiSeatId(row.campaignId);
     const roster = db.select({ id: combatants.id }).from(combatants).where(eq(combatants.encounterId, row.id));
+    // Also what somebody did to a combatant that is no longer there: several creatures added at once
+    // share one entry, which names only the first of them.
+    const removed = db
+      .select({ id: auditLog.entityId })
+      .from(auditLog)
+      .where(and(eq(auditLog.campaignId, row.campaignId), eq(auditLog.action, 'encounter.combatant.remove'), like(auditLog.detail, `%${removedFrom(row.id)}`)));
     const changedByOthers = db
       .select({ id: auditLog.id })
       .from(auditLog)
@@ -8200,9 +8207,7 @@ export class EncountersService {
           ne(auditLog.actor, `token:${seat}`),
           or(
             and(eq(auditLog.entityType, 'encounter'), eq(auditLog.entityId, row.id)),
-            and(eq(auditLog.entityType, 'combatant'), inArray(auditLog.entityId, roster)),
-            // A removed combatant is no longer in the roster.
-            and(eq(auditLog.action, 'encounter.combatant.remove'), like(auditLog.detail, `%${removedFrom(row.id)}`)),
+            and(eq(auditLog.entityType, 'combatant'), or(inArray(auditLog.entityId, roster), inArray(auditLog.entityId, removed))),
           ),
         ),
       )
@@ -8414,59 +8419,95 @@ export class EncountersService {
       combatantKind: first?.kind ?? null,
     });
 
-    // Only for a fight players can see (#2311).
-    if (!snapshot.hidden) {
-      this.notifications.notifyCampaign(campaignId, user, {
-        type: 'encounter_started',
-        title: 'Encounter started',
-        body: `Encounter '${encounterRow.name}' has begun.`,
-        entityType: 'encounter',
-        entityId: encounterId,
-      }).catch(() => {});
-    }
-
-    if (first) {
-      const getNotifyUserId = async (): Promise<string | number | null> => {
-        if (first.kind === 'character' && first.characterId) {
-          const [char] = await this.db
-            .select({ ownerUserId: characters.ownerUserId })
-            .from(characters)
-            .where(eq(characters.id, first.characterId))
-            .limit(1);
-          if (char?.ownerUserId) return char.ownerUserId;
-        }
-        return first.controllerUserId ?? null;
-      };
-      getNotifyUserId()
-        .then((targetUserId) => {
-          if (targetUserId !== null && targetUserId !== '') {
-            this.notifyTurn(targetUserId, { ...encounterRow, hidden: snapshot.hidden }, first, user).catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }
+    this.notifyFight(snapshot, user, {
+      type: 'encounter_started',
+      title: 'Encounter started',
+      body: `Encounter '${encounterRow.name}' has begun.${snapshot.hidden ? ' Players cannot see it yet.' : ''}`,
+    }).catch(() => {});
+    if (first) this.notifyTurn(snapshot, first, user).catch(() => {});
 
     return snapshot;
   }
 
-  /** Tell a member that it is their turn, in a fight they can see. */
+  /**
+   * Tell the members, or only one of them, about a fight. While it is hidden only its DMs hear of it,
+   * and they can read that notice for as long as they may see the fight (#2311).
+   */
+  private async notifyFight(
+    encounter: Pick<Encounter, 'id' | 'campaignId' | 'hidden'>,
+    actor: RequestUser,
+    notice: Pick<NotificationEvent, 'type' | 'title' | 'body'>,
+    onlyUserId?: string | number,
+  ): Promise<void> {
+    const { id, campaignId, hidden } = encounter;
+    const event: NotificationEvent = { ...notice, entityType: 'encounter', entityId: id };
+    if (!hidden) {
+      if (onlyUserId === undefined) await this.notifications.notifyCampaign(campaignId, actor, event);
+      else await this.notifications.notifyUser(onlyUserId, campaignId, actor, event);
+      return;
+    }
+    for (const [userId, role] of await this.notifications.memberRoles(campaignId)) {
+      if (role !== 'dm' || (onlyUserId !== undefined && String(userId) !== String(onlyUserId))) continue;
+      const outcome = await this.notifications.notifyUserIfHiddenEncounterRecipient(
+        userId,
+        campaignId,
+        actor,
+        event,
+        { kind: 'permanent_dm', characterId: 0 },
+        id,
+      );
+      // Shown to players in this very moment.
+      if (outcome === 'visible') await this.notifications.notifyUser(userId, campaignId, actor, event);
+    }
+  }
+
+  /** Tell whoever plays this combatant that it is their turn; with `among`, only if it is one of these members. */
   private async notifyTurn(
-    userId: string | number,
-    encounter: typeof encounters.$inferSelect,
+    encounter: Pick<Encounter, 'id' | 'campaignId' | 'hidden' | 'name'>,
     combatant: Combatant,
     actor: RequestUser,
+    among?: ReadonlySet<number>,
   ): Promise<void> {
-    if (encounter.hidden && (await this.notifications.memberRoles(encounter.campaignId)).get(Number(userId)) !== 'dm') return;
+    let userId: string | number | null = null;
+    if (combatant.kind === 'character' && combatant.characterId) {
+      const [char] = await this.db
+        .select({ ownerUserId: characters.ownerUserId })
+        .from(characters)
+        .where(eq(characters.id, combatant.characterId))
+        .limit(1);
+      userId = char?.ownerUserId || null;
+    }
+    userId ??= combatant.controllerUserId ?? null;
+    if (userId === null || (among && !among.has(Number(userId)))) return;
     // Never the hidden name, not even to a DM: a player-scoped token of theirs reads
     // the same stored text. The fight itself shows a DM who it is.
     const { name } = this.maskHiddenIdentity(combatant);
-    await this.notifications.notifyUser(userId, encounter.campaignId, actor, {
-      type: 'encounter_turn',
-      title: 'Your turn!',
-      body: `It's ${name}'s turn in '${encounter.name}'.`,
-      entityType: 'encounter',
-      entityId: encounter.id,
-    });
+    await this.notifyFight(
+      encounter,
+      actor,
+      { type: 'encounter_turn', title: 'Your turn!', body: `It's ${name}'s turn in '${encounter.name}'.` },
+      userId,
+    );
+  }
+
+  /**
+   * A running fight has just been shown to players. They could not hear about it while it was hidden, so
+   * they hear now that it has begun and whose turn it is; showing it a second time repeats nothing (#2311).
+   */
+  private async notifyShown(encounterId: number, actor: RequestUser): Promise<void> {
+    const row = await this.getRowOrThrow(encounterId);
+    if (row.hidden || row.status !== 'running') return;
+    const players = [...(await this.notifications.memberRoles(row.campaignId))].filter(([, role]) => role !== 'dm').map(([id]) => id);
+    const notTold = (type: 'encounter_started' | 'encounter_turn', since?: string | null): Set<number> => {
+      const told = this.notifications.recipientsOf(row.campaignId, type, encounterId, since ?? '');
+      return new Set(players.filter((id) => !told.has(id)));
+    };
+    for (const userId of notTold('encounter_started')) {
+      await this.notifyFight(row, actor, { type: 'encounter_started', title: 'Encounter started', body: `Encounter '${row.name}' has begun.` }, userId);
+    }
+    if (row.currentCombatantId === null) return;
+    const [current] = await this.db.select().from(combatants).where(eq(combatants.id, row.currentCombatantId)).limit(1);
+    if (current) await this.notifyTurn(row, combatantToDomain(current), actor, notTold('encounter_turn', row.turnStartedAt));
   }
 
   /**
@@ -9069,26 +9110,7 @@ export class EncountersService {
     });
 
     const [newCurrentRow] = await this.db.select().from(combatants).where(eq(combatants.id, newCurrentId!)).limit(1);
-    if (newCurrentRow) {
-      const getNotifyUserId = async (): Promise<string | number | null> => {
-        if (newCurrentRow.kind === 'character' && newCurrentRow.characterId) {
-          const [char] = await this.db
-            .select({ ownerUserId: characters.ownerUserId })
-            .from(characters)
-            .where(eq(characters.id, newCurrentRow.characterId))
-            .limit(1);
-          if (char?.ownerUserId) return char.ownerUserId;
-        }
-        return newCurrentRow.controllerUserId ?? null;
-      };
-      getNotifyUserId()
-        .then((targetUserId) => {
-          if (targetUserId !== null && targetUserId !== '') {
-            this.notifyTurn(targetUserId, encounterRow, combatantToDomain(newCurrentRow), user).catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }
+    if (newCurrentRow) this.notifyTurn(encounterRow, combatantToDomain(newCurrentRow), user).catch(() => {});
 
     const view = await this.getWithCombatantsOrThrow(encounterId, role, user.id);
     // Backfill the original response onto the already-committed claim (issue #580) so a
@@ -10325,15 +10347,11 @@ export class EncountersService {
     this.emitEncounterEvent('encounter.updated', encounterRow.campaignId, encounterId, encounterRow.hidden);
 
     const ended = await this.getWithCombatantsOrThrow(encounterId, role, user.id);
-    if (!ended.hidden) {
-      this.notifications.notifyCampaign(encounterRow.campaignId, user, {
-        type: 'encounter_ended',
-        title: 'Encounter ended',
-        body: `Encounter '${encounterRow.name}' has concluded.`,
-        entityType: 'encounter',
-        entityId: encounterId,
-      }).catch(() => {});
-    }
+    this.notifyFight(ended, user, {
+      type: 'encounter_ended',
+      title: 'Encounter ended',
+      body: `Encounter '${encounterRow.name}' has concluded.`,
+    }).catch(() => {});
     return ended;
   }
 

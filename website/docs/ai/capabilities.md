@@ -115,7 +115,8 @@ its changes ([collaborative handoff](#collaborative-handoff-the-ai-narrates-you-
 Campfire looks in the campaign's activity log to see who created a fight, so this
 also works after a server restart. If the log no longer says so, or if you changed the AI's
 hidden fight in any way (its name, map, creatures, hit points, tokens or initiative), the AI
-asks you before it shows it.
+asks you before it starts it. A fight that you approve starts hidden: press
+**Show to players** when they may see it.
 
 Only one fight can run at a time. While a hidden fight runs that the AI may not end, it cannot
 start its own. It then tells the players that the DM has to act, and you get a notification.

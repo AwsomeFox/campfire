@@ -60,6 +60,11 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
   const waiting = async () => (await api('get', `campaigns/${campaignId}/ai-dm/tool-confirmations`)).body as Array<{ id: string; tool: string }>;
   const notices = async (type: string, cookie = playerCookie) =>
     (await as(cookie, 'notifications')).body.items.filter((n: Notice) => n.type === type && n.campaignId === campaignId) as Notice[];
+  /** The same, once the notices that are still on their way have arrived. */
+  const noticesSoon = async (type: string, cookie = playerCookie) => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return notices(type, cookie);
+  };
   const log = async (action: string) =>
     ((await h.getAudit(campaignId)).body as Array<{ action: string; actor: string; entityId: number; detail: string }>).filter((e) => e.action === action);
 
@@ -181,6 +186,10 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     const [{ id: confirmationId }] = await waiting();
     await made(`campaigns/${campaignId}/ai-dm/tool-confirmation`, { action: 'approve', confirmationId });
     expect(await fightAs(id)).toMatchObject({ status: 'running', hidden: true });
+    // ... and they are told that players do not see it.
+    expect((await noticesSoon('encounter_started', coDmCookie)).map((n) => n.body)).toEqual([
+      "Encounter 'The Lich King' has begun. Players cannot see it yet.",
+    ]);
     expect(await turn(call('end_encounter', { encounterId: id }))).toEqual([waits('end_encounter')]);
     expect((await fightAs(id)).status).toBe('running');
   });
@@ -210,6 +219,20 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     }],
     ['removes a creature', async (_id, wolf) => {
       expect((await request(h.server).delete(`/api/v1/${wolf}`).set(dm)).status).toBeLessThan(300);
+    }],
+    ['adds three creatures at once, of which the AI removes the first', async (id) => {
+      const { id: first } = await made<Combatant>(`encounters/${id}/combatants`, { kind: 'monster', name: 'Traitor Queen', hpMax: 9, count: 3 });
+      expect(await turn(call('remove_combatant', { encounterId: id, combatantId: first }), call('roll_initiative', { encounterId: id }))).toEqual([
+        ran('remove_combatant'),
+        ran('roll_initiative'),
+      ]);
+      expect((await fightAs(id)).combatants.filter((c) => c.name.startsWith('Traitor Queen'))).toHaveLength(2);
+    }],
+    ['deletes its map', async (id) => {
+      await turn(call('generate_map', { campaignId, encounterId: id, kind: 'cave', size: 'small' }));
+      const { mapAttachmentId } = (await api('get', `encounters/${id}`)).body as { mapAttachmentId: number };
+      expect(mapAttachmentId).toEqual(expect.any(Number));
+      expect((await request(h.server).delete(`/api/v1/attachments/${mapAttachmentId}`).set(dm)).status).toBeLessThan(300);
     }],
     ['changes only hit points', (_id, wolf) => patch(wolf, { hpDelta: -1 })],
     ['moves only a token', (_id, wolf) => patch(wolf, { tokenX: 10, tokenY: 10 })],
@@ -303,8 +326,7 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     await made(`campaigns/${campaignId}/ai-dm/tool-confirmation`, { action: 'approve', confirmationId });
     const { combatants } = await fightAs(id);
     for (let i = 0; i < combatants.length; i += 1) await made(`encounters/${id}/next-turn`, {});
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(await notices('encounter_turn')).toEqual([]);
+    expect(await noticesSoon('encounter_turn')).toEqual([]);
     expect(await notices('encounter_started')).toEqual([]);
 
     // A DM may know which fight it was; nobody gets the internal flag.
@@ -313,14 +335,56 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     const { toolCalls } = await say('And now?', coDmCookie);
     expect(toolCalls).toEqual([{ name: 'get_encounter', isError: false, proposed: false, encounterId: id }]);
 
-    // Once players see it, they hear about it as usual.
+    // Once players see it, they hear about it as usual: whose turn it is now, and each turn after that.
     await patch(`encounters/${id}`, { hidden: false });
+    expect((await noticesSoon('encounter_turn')).map((n) => n.entityId)).toEqual([id]);
     for (let i = 0; i < combatants.length; i += 1) await made(`encounters/${id}/next-turn`, {});
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect((await notices('encounter_turn')).map((n) => n.entityId)).toEqual([id]);
+    expect((await noticesSoon('encounter_turn')).map((n) => n.entityId)).toEqual([id, id]);
     h.resetMock();
     h.script({ text: '', toolCalls: [call('get_encounter', { encounterId: id })] }, { text: 'So.' });
     expect((await say()).toolCalls).toEqual([{ name: 'get_encounter', isError: false, proposed: false, encounterId: id }]);
+  });
+
+  it('tells players about a fight that a person starts hidden as soon as it is shown, once', async () => {
+    const id = await dmPrepares('Bridge fight', true);
+    await characterFirst(id);
+    await made(`encounters/${id}/start`, {});
+    // The other DM may see it, so they hear of it at once. A player hears nothing yet.
+    expect(await noticesSoon('encounter_started')).toEqual([]);
+    expect(await notices('encounter_turn')).toEqual([]);
+    expect((await notices('encounter_started', coDmCookie)).map((n) => n.entityId)).toEqual([id]);
+    // What they were told is as secret as the fight: a token of theirs that reads as a player does not get it.
+    const { token } = (await request(h.server).post('/api/v1/tokens').set('Cookie', coDmCookie).send({ name: 'reader', scope: 'player' })).body;
+    expect(token).toEqual(expect.any(String));
+    const read = await request(h.server).get('/api/v1/notifications').set('Authorization', `Bearer ${token}`);
+    expect(read.status).toBe(200);
+    expect(JSON.stringify(read.body)).not.toContain('Bridge fight');
+
+    // The second request of the button "Start and show to players".
+    await patch(`encounters/${id}`, { hidden: false });
+    expect((await noticesSoon('encounter_started')).map((n) => n.body)).toEqual(["Encounter 'Bridge fight' has begun."]);
+    expect((await notices('encounter_turn')).map((n) => n.body)).toEqual(["It's Mira's turn in 'Bridge fight'."]);
+
+    // Hiding and showing it again tells nobody the same thing twice.
+    await patch(`encounters/${id}`, { hidden: true });
+    await patch(`encounters/${id}`, { hidden: false });
+    expect(await noticesSoon('encounter_started')).toHaveLength(1);
+    expect(await notices('encounter_turn')).toHaveLength(1);
+    expect(await notices('encounter_started', coDmCookie)).toHaveLength(1);
+
+    // It ends hidden: only the DM hears of it.
+    await patch(`encounters/${id}`, { hidden: true });
+    await made(`encounters/${id}/end`, {});
+    expect(await noticesSoon('encounter_ended')).toEqual([]);
+    expect((await notices('encounter_ended', coDmCookie)).map((n) => n.entityId)).toEqual([id]);
+  });
+
+  it('tells nobody about a fight that is shown before it starts, until it starts', async () => {
+    const id = await dmPrepares('Bridge fight', true);
+    await patch(`encounters/${id}`, { hidden: false });
+    expect(await noticesSoon('encounter_started')).toEqual([]);
+    await made(`encounters/${id}/start`, {});
+    expect(await noticesSoon('encounter_started')).toHaveLength(1);
   });
 
   it('is told in both modes who shows a fight', async () => {

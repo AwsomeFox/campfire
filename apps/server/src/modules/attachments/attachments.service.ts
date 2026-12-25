@@ -1258,9 +1258,27 @@ export class AttachmentsService implements OnApplicationBootstrap {
     // attachment is deleted (review feedback on issue #1321).
     const portraitSuffix = `%/attachments/${id}/file%`;
     this.db.transaction((tx) => {
+      // Before the row goes: deleting it clears these references by itself.
+      const withoutMap = tx
+        .update(encounters)
+        .set({ mapAttachmentId: null })
+        .where(eq(encounters.mapAttachmentId, id))
+        .returning({ id: encounters.id, campaignId: encounters.campaignId })
+        .all();
+      // Each of these encounters has changed too, and the AI asks before it shows one that a person changed (#2311).
+      for (const encounter of withoutMap) {
+        this.audit.logInTx(tx, {
+          actor: auditCtx.actor,
+          actorRole: role,
+          action: 'encounter.update',
+          entityType: 'encounter',
+          entityId: encounter.id,
+          campaignId: encounter.campaignId,
+          detail: JSON.stringify({ mapAttachmentId: null }),
+        });
+      }
       tx.delete(attachments).where(eq(attachments.id, id)).run();
       tx.update(campaigns).set({ mapAttachmentId: null }).where(eq(campaigns.mapAttachmentId, id)).run();
-      tx.update(encounters).set({ mapAttachmentId: null }).where(eq(encounters.mapAttachmentId, id)).run();
       tx.update(characters).set({ portraitUrl: null }).where(like(characters.portraitUrl, portraitSuffix)).run();
       tx.update(npcs).set({ portraitUrl: null }).where(like(npcs.portraitUrl, portraitSuffix)).run();
       tx.update(factions).set({ portraitUrl: null }).where(like(factions.portraitUrl, portraitSuffix)).run();
