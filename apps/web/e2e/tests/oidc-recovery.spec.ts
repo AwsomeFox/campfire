@@ -131,6 +131,11 @@ test.describe('OIDC recovery page', () => {
   });
 
   test('preserves the existing successful callback redirect to the authenticated app', async ({ page }) => {
+    // This person exists only in the answers below. The real server would answer everything else Home
+    // asks for with 401, and the app would rightly go back to the login page.
+    await page.route('**/api/v1/**', (route) =>
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Not found' }) }),
+    );
     await page.route('**/api/v1/auth/oidc/callback**', async (route) => {
       await route.fulfill({ status: 302, headers: { location: '/' }, body: '' });
     });
