@@ -134,11 +134,15 @@ test.describe('encounter mobile combat/map target sizes (#428)', () => {
         await assertMinTarget(page.getByTestId('attack-roll-control').first(), 'attack roll');
         await assertMinTarget(page.getByTestId('damage-roll-control').first(), 'damage roll');
 
-        // Roll-result toast dismiss (replaces the old inline apply-bar dismiss).
+        // Dismissing the roll-result toast, and the bar that applies the rolled damage.
         await page.getByTestId('damage-roll-control').first().click();
         const rollToast = page.getByTestId('roll-result-toast');
         await expect(rollToast).toBeVisible();
         await assertMinTarget(rollToast.getByTestId('roll-result-toast-dismiss'), 'roll-result toast dismiss');
+        await rollToast.getByTestId('roll-result-apply').click();
+        const dismissApplyBar = page.getByTestId('apply-damage-dismiss');
+        await assertMinTarget(dismissApplyBar, 'apply bar dismiss');
+        await dismissApplyBar.click();
 
         // Map tools (were ~21px chips).
         await assertMinTarget(page.getByTestId('map-tool-move'), 'map Move tool');
