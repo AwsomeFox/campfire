@@ -20,31 +20,17 @@
  * highlight both track the COMMITTED value, never the mid-navigation focus
  * position.
  *
- * This repo's fast unit-test layer is pure Node (no DOM/browser — see
- * playwright.unit.config.ts), so, mirroring the project's existing pattern for
- * "thin render + a11y wiring" components (see ui-icons.unit.spec.ts's source-text
- * scans), this suite pins the contract three ways:
- *  1. The pure navigation math (`nextMonsterHpDisplayIndex`) and commit-key
- *     detection (`isMonsterHpDisplayCommitKey`) the component delegates to.
- *  2. The pure key-handling reducer (`monsterHpDisplayHandleKey`) that the
- *     component's onKeyDown actually calls — simulating a full keyboard
- *     navigation sequence and asserting exactly which keys commit and with what
- *     value, so an intermediate write fails the test loudly.
- *  3. A source-text scan proving the component actually wires roving tabIndex to
- *     the FOCUS position and aria-checked to the COMMITTED value — two distinct
- *     pieces of state — rather than collapsing them back into one.
+ * This file holds the pure rules: which option a key leads to, which keys commit, and
+ * that a whole keyboard walk commits only where it stops. That the rendered control obeys
+ * them is in test/component/MonsterHpDisplayControl.spec.tsx.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   nextMonsterHpDisplayIndex,
   isMonsterHpDisplayCommitKey,
   monsterHpDisplayHandleKey,
   MONSTER_HP_DISPLAY_MODE_ORDER,
 } from '../../src/features/encounters/MonsterHpDisplayControl';
-
-const CONTROL_FILE = resolve(__dirname, '../../src/features/encounters/MonsterHpDisplayControl.tsx');
 
 test.describe('nextMonsterHpDisplayIndex — roving-tabindex navigation math (issue #1925)', () => {
   const length = MONSTER_HP_DISPLAY_MODE_ORDER.length; // 3: band, exact, hidden
@@ -151,43 +137,5 @@ test.describe('monsterHpDisplayHandleKey — navigation and commit are decoupled
   test('committing twice in a row without moving in between re-commits the same option (idempotent, not a second silent write of something else)', () => {
     const commits = replay(['ArrowRight', 'Enter', 'Enter'], 0);
     expect(commits).toEqual([1, 1]);
-  });
-});
-
-test.describe('MonsterHpDisplayControl markup — roving tabindex, manual-activation commit, and aria-checked wiring (issue #1925)', () => {
-  test('tabIndex (the roving focus target) is driven by the FOCUS position, not the committed value', () => {
-    const text = readFileSync(CONTROL_FILE, 'utf8');
-    expect(text).toContain('tabIndex={isFocusTarget ? 0 : -1}');
-    expect(text).toContain("const isFocusTarget = mode === focusedMode;");
-  });
-
-  test("aria-checked (and the accent highlight) is driven by the COMMITTED value, never focusedMode — assistive tech must never announce a mode the server doesn't hold", () => {
-    const text = readFileSync(CONTROL_FILE, 'utf8');
-    expect(text).toContain('const checked = mode === value;');
-    expect(text).toContain('aria-checked={checked}');
-    // The regression this guards against: collapsing checked/tabIndex back onto
-    // the SAME expression (as the automatic-activation version did) would make
-    // aria-checked track the focus position again.
-    expect(text).not.toContain('aria-checked={isFocusTarget}');
-  });
-
-  test('onKeyDown delegates to the extracted monsterHpDisplayHandleKey reducer (not a re-implementation that could drift from the tested one)', () => {
-    const text = readFileSync(CONTROL_FILE, 'utf8');
-    expect(text).toContain('onKeyDown={(e) => onKeyDown(e, mode)}');
-    expect(text).toContain('monsterHpDisplayHandleKey(e.key, idx, MONSTER_HP_DISPLAY_MODE_ORDER.length)');
-  });
-
-  test('only the commit branch calls onChange from the keyboard — the move branch only updates focus/highlight state', () => {
-    const text = readFileSync(CONTROL_FILE, 'utf8');
-    // The commit branch's onChange call, guarded by result.commitIndex.
-    expect(text).toContain('if (committedMode !== value) onChange(committedMode);');
-    // The move branch touches local state/focus only.
-    expect(text).toContain('setFocusedMode(next);');
-    expect(text).toContain('focusMode(next);');
-  });
-
-  test('a click still commits immediately (manual-activation radiogroups still select on click, only keyboard nav is deferred)', () => {
-    const text = readFileSync(CONTROL_FILE, 'utf8');
-    expect(text).toContain('if (!checked) onChange(mode);');
   });
 });

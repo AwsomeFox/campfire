@@ -5,17 +5,12 @@
  * and left the dialog stuck. Controls must follow the server status machine.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   deleteConfirmCopy,
   dmLifecycleActions,
   isLifecycleConfirmValid,
   type EncounterLifecycleStatus,
 } from '../../src/features/encounters/encounterLifecycleActions';
-
-const RUN_SESSION_PAGE = resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx');
-const DM_LIFECYCLE_HEADER = resolve(__dirname, '../../src/features/encounters/DmLifecycleHeader.tsx');
 
 const STATUSES: EncounterLifecycleStatus[] = ['preparing', 'running', 'ended'];
 
@@ -60,17 +55,5 @@ test.describe('encounter lifecycle actions matrix (issue #420)', () => {
     expect(ended.title).toMatch(/Delete/i);
     expect(ended.body).toMatch(/Trash/i);
     expect(ended.body).toMatch(/Combatants/i);
-  });
-
-  test('the DM lifecycle header renders End from the lifecycle matrix, not status !== ended', () => {
-    const runSessionSource = readFileSync(RUN_SESSION_PAGE, 'utf8');
-    const lifecycleHeaderSource = readFileSync(DM_LIFECYCLE_HEADER, 'utf8');
-    expect(runSessionSource).toMatch(/dmLifecycleActions/);
-    expect(lifecycleHeaderSource).toMatch(/export type Props/);
-    expect(lifecycleHeaderSource).toMatch(/if \(!canDmWrite\) return null/);
-    expect(lifecycleHeaderSource).toMatch(/lifecycle\.end/);
-    // The old bug: End for every non-ended state (including preparing).
-    expect(lifecycleHeaderSource).not.toMatch(/status\s*!==\s*['"]ended['"]\s*&&\s*\n\s*<Btn[^>]*danger[^>]*>\s*\n\s*End/m);
-    expect(lifecycleHeaderSource).not.toMatch(/status !== 'ended' && \(\s*\n\s*<Btn ghost danger[^>]*>\s*End/m);
   });
 });

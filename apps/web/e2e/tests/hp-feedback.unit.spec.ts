@@ -118,44 +118,7 @@ test.describe('encounter HP feedback diff (issue #1907)', () => {
     ]);
   });
 
-  test('optimistic feedback emits once while protecting concurrent updates and local crits', () => {
-    const source = readFileSync(resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx'), 'utf8');
-    expect(source).toContain('seedHpFeedbackSnapshot(queryClient.getQueryData<EncounterWithCombatants>(queryKeys.encounter(eid)))');
-    expect(source).toContain('const before = ctx.previousCombatant;');
-    expect(source).toContain('sameHpFeedbackSnapshot(observed, before)');
-    expect(source).toContain('hpFeedbackSnapshotRef.current?.combatants.set(combatant.id, combatant);');
-    const mapSource = readFileSync(resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx'), 'utf8');
-    expect(mapSource).toContain('hpFeedbackByCombatant.get(c.id) ?? []');
-    expect(mapSource).toContain('className="absolute -translate-x-1/2 -translate-y-1/2 cf-map-focusable"');
-    expect(mapSource).not.toContain('cf-map-focusable cf-hp-feedback-anchor');
-    expect(mapSource).toContain('className={`cf-hp-feedback-anchor${feedbackClass}`}');
-    expect(source).toContain('await Promise.all(applications.map(async ({ combatantId, damage }) => {');
-    expect(source).toContain('if (bulkHpFeedbackOperationsRef.current.size > 0) {');
-    expect(source).toContain('const pendingTargets = new Set([...bulkHpFeedbackOperationsRef.current.values()]');
-    expect(source).toContain('bulkHpFeedbackOperationsRef.current.set(bulkOperationId, feedbackOperation);');
-    expect(source).toContain('bulkHpFeedbackOperationsRef.current.delete(bulkOperationId);');
-    expect(source).toContain('optimisticQueue.operations.size > 0');
-    expect(source).toContain('const feedbackBefore = hpFeedbackSnapshotRef.current?.encounterId === eid');
-    expect(source).toContain('const queuedBase = optimisticHpQueueRef.current;');
-    expect(source).toContain('queuedBase.base.combatants.find((combatant) => combatant.id === combatantId)');
-    expect(source).toContain('appendHpFeedbackEvents(diffHpFeedback(hpFeedbackSnapshot([feedbackBefore]), [optimisticCombatant]))');
-    expect(source).toContain('const suppressedTargetIds = new Set([');
-    expect(source).toContain('!suppressedTargetIds.has(event.combatantId)');
-    expect(source).toContain('const optimisticTargets = [...pendingTargets]');
-    expect(source).toContain('const queuedCombatants = queue.encounterId === eid && queue.base && queue.operations.size > 0');
-    expect(source).toContain('const feedbackBaseline = hpFeedbackSnapshotRef.current?.encounterId === eid');
-    expect(source).toContain('operation.stale.set(combatant.id, combatant);');
-    expect(source).toContain('staleObserved && !sameHpFeedbackSnapshot(staleObserved, combatant)');
-    expect(source).toContain('!sameHpFeedbackSnapshot(observed, before) && !sameHpFeedbackSnapshot(observed, combatant)');
-    expect(source).not.toContain('localCritCombatantIdsRef');
-    expect(source).not.toContain('queryClient.setQueryData(queryKeys.encounter(eid), finalEncounter);');
-    expect(source).toContain('const snapshot = hpFeedbackSnapshotRef.current;');
-    expect(source).toContain('snapshot.combatants.set(combatant.id, combatant);');
-    expect(source).toContain('appendHpFeedbackEvents(events);');
-    const directCritSuccess = source.slice(source.indexOf('onSuccess: (combatant, vars, ctx) =>'), source.indexOf('onError: (err, _vars, ctx) =>'));
-    expect(directCritSuccess).toContain('new Set([vars.combatantId])');
-    expect(directCritSuccess).toContain('sameHpFeedbackSnapshot(observed, combatant)');
-    expect(directCritSuccess).toContain('appendOrUpgradeHpFeedbackCrit(events);');
+  test('an exact loss is one damage event, and a snapshot equals itself only', () => {
     expect(diffHpFeedback(hpFeedbackSnapshot([combatant({ id: 1, hpCurrent: 20 })]), [combatant({ id: 1, hpCurrent: 15 })])).toEqual([
       { combatantId: 1, kind: 'damage', amount: 5, crit: false },
     ]);

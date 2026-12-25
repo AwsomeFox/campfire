@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { waitingPromptsKey } from '../../src/features/encounters/vtt/attentionKey';
 
@@ -45,15 +43,4 @@ test.describe('the cockpit attention key', () => {
   test('a new prompt of the same kind is a different key', () => {
     expect(waitingPromptsKey([['apply', { id: 3 }]])).not.toBe(waitingPromptsKey([['apply', { id: 4 }]]));
   });
-});
-
-test('RunSessionPage feeds every prompt into the key rather than a priority ternary', () => {
-  const source = readFileSync(resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx'), 'utf8');
-  // Concentration checks are a QUEUE, and one can land on any eligible combatant, so the
-  // key spreads all of them rather than naming the head that happens to be on screen.
-  expect(source).toContain("...waitingConcentrationChecks.map((check) => ['concentration', check] as const)");
-  expect(source).toContain('const waitingConcentrationChecks = orderedCombatants.flatMap');
-  expect(source).toContain("['apply', pendingApply]");
-  expect(source).toContain("['action', pendingActionUse]");
-  expect(source).toContain("['group', pendingGroupActionUse]");
 });

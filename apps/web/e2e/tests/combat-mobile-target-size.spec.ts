@@ -161,6 +161,10 @@ test.describe('encounter mobile combat/map target sizes (#428)', () => {
         const workspace = page.getByTestId('turn-workspace');
         await assertMinTarget(workspace.getByRole('button', { name: 'Use' }).first(), 'action-economy use');
         await assertMinTarget(workspace.getByRole('button', { name: 'Undo' }).first(), 'action-economy undo');
+        const standardActions = page.getByTestId('standard-actions-bar');
+        for (const name of ['Attack', 'Dash', 'Use Object']) {
+          await assertMinTarget(standardActions.getByRole('button', { name, exact: true }), `standard action ${name}`);
+        }
 
         // Add-combatant tab bar — each tab must be a 44×44 target.
         await openCockpitTab(page, 'party');

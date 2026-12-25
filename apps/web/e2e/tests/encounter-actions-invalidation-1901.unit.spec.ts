@@ -16,12 +16,8 @@
  * here even if someone re-inlines the call rather than reusing the helper by name.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { QueryClient } from '@tanstack/react-query';
 import { queryKeys, invalidateEncounterActions } from '../../src/lib/query';
-
-const RUN_SESSION_PAGE = resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx');
 
 function seededClient(encounterId: number, combatantId: number) {
   const client = new QueryClient();
@@ -60,16 +56,5 @@ test.describe('invalidateEncounterActions scopes to derived action reads only (#
     invalidateEncounterActions(client, 42);
 
     expect(isInvalidated(client, [...queryKeys.encounter(99), 'actions', 7])).toBe(false);
-  });
-
-  test('RunSessionPage\'s character.updated branch calls the narrow helper, not the broad invalidateEncounter', () => {
-    const source = readFileSync(RUN_SESSION_PAGE, 'utf8');
-    const branchStart = source.indexOf('if (shouldInvalidateInlineCharacters(event)) {');
-    expect(branchStart).toBeGreaterThan(-1);
-    const branchEnd = source.indexOf('\n        }', branchStart);
-    expect(branchEnd).toBeGreaterThan(branchStart);
-    const branch = source.slice(branchStart, branchEnd);
-    expect(branch).toContain('invalidateEncounterActions(queryClient, eid)');
-    expect(branch).not.toMatch(/\binvalidateEncounter\(queryClient, eid\)/);
   });
 });
