@@ -818,8 +818,7 @@ function SheetEditForm({
   const [ac, setAc] = useState(baseline.ac);
   const [speed, setSpeed] = useState(baseline.speed);
   const [hpMax, setHpMax] = useState(baseline.hpMax);
-  const [openedStatus] = useState(baseline.status);
-  const [status, setStatus] = useState<CharacterStatus>(openedStatus);
+  const [chosenStatus, setChosenStatus] = useState(baseline.chosenStatus);
   const [stats, setStats] = useState<Record<string, string>>(baseline.stats);
   const [saving, setSaving] = useState(false);
   // Per-field parse errors (issue #633): level/AC/HP/stats are parsed in the
@@ -843,7 +842,7 @@ function SheetEditForm({
     ac,
     speed,
     hpMax,
-    status,
+    chosenStatus,
     stats,
   });
   const dirty = isCharacterSheetDirty(draft, baseline);
@@ -896,7 +895,7 @@ function SheetEditForm({
         speed: speedValue,
         hpMax: hpMaxNum,
         // Only a status the person changed: the server makes a finished draft active (issue #2323).
-        ...(status !== openedStatus ? { status } : {}),
+        ...(chosenStatus ? { status: chosenStatus } : {}),
         stats: { ...character.stats, ...statNums },
       });
       clearPersistedDraftRef.current();
@@ -915,6 +914,7 @@ function SheetEditForm({
     background,
     character.id,
     character.stats,
+    chosenStatus,
     className,
     classFieldVisible,
     adapter,
@@ -924,11 +924,9 @@ function SheetEditForm({
     name,
     onError,
     onSaved,
-    openedStatus,
     species,
     speed,
     stats,
-    status,
   ]);
 
   const protectedSheet = useProtectedForm({
@@ -962,7 +960,7 @@ function SheetEditForm({
       setAc(safe.ac);
       setSpeed(safe.speed);
       setHpMax(safe.hpMax);
-      setStatus(safe.status);
+      setChosenStatus(safe.chosenStatus);
       setStats(safe.stats);
     },
     onDiscard: onCancel,
@@ -1100,8 +1098,11 @@ function SheetEditForm({
           label={CHARACTER_STATUS_LABEL}
           labelClassName={cardLabel}
           className="field col-span-2"
-          value={status}
-          onChange={(e) => setStatus(e.target.value as CharacterStatus)}
+          value={chosenStatus ?? character.status}
+          onChange={(e) => {
+            const next = e.target.value as CharacterStatus;
+            setChosenStatus(next === character.status ? null : next);
+          }}
           help={t('characters.statusHelp')}
         >
           {CHARACTER_STATUSES.map((s) => (

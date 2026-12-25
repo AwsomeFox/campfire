@@ -618,14 +618,22 @@ function migrateCharactersTableForDefenses2156(sqlite: Database.Database): void 
 }
 
 /**
- * Migration for issue #2323: `characters.draft_held`. Only adds the column; no character
- * changes status because of the update.
+ * Migration for issue #2323: `characters.draft_held`. No character changes status
+ * because of the update.
+ *
+ * Until now a draft kept 0 current hit points when its first maximum was filled in. Such a draft
+ * can now become active by itself, so it is set to full here; nobody chose that 0. A downed
+ * character has a death state and is left alone.
  */
 function migrateCharactersTableForDraftHeld2323(sqlite: Database.Database): void {
   const columns = sqlite.prepare('PRAGMA table_info(characters)').all() as Array<{ name: string }>;
   if (columns.length === 0) return; // fresh DB — BOOTSTRAP_SQL below creates it correctly.
   if (columns.some((c) => c.name === 'draft_held')) return;
-  sqlite.exec('ALTER TABLE characters ADD COLUMN draft_held INTEGER NOT NULL DEFAULT 0');
+  sqlite.exec(`
+    ALTER TABLE characters ADD COLUMN draft_held INTEGER NOT NULL DEFAULT 0;
+    UPDATE characters SET hp_current = hp_max
+      WHERE status = 'draft' AND hp_current = 0 AND hp_max > 0 AND death_state = 'none';
+  `);
 }
 
 /**

@@ -93,6 +93,19 @@ describe('finished characters join fights (issue #2323)', () => {
       expect(await send(id, { status: 'active' })).toMatchObject({ status: 'active' });
     });
 
+    it('starts a draft at full when nobody set its current hit points, and keeps a number someone set', async () => {
+      const { hpMax, ...rest } = essentials;
+      const { id } = await send(undefined, { name: 'Finn', status: 'draft', hpMax });
+      expect(await send(id, { hpMax: hpMax + 2 })).toMatchObject({ status: 'draft', hpCurrent: 14, hpMax: 14 });
+      expect(await send(id, rest)).toMatchObject({ status: 'active', hpCurrent: 14, hpMax: 14 });
+
+      const hurt = await send(undefined, { name: 'Gwen', status: 'draft', hpMax, hpCurrent: 5 });
+      expect(await send(hurt.id, { ...rest, hpMax: hpMax + 2 })).toMatchObject({ status: 'active', hpCurrent: 5, hpMax: 14 });
+      const down = await send(undefined, { name: 'Hale', status: 'draft', hpMax });
+      await send(down.id, { hpCurrent: 0 });
+      expect(await send(down.id, rest)).toMatchObject({ status: 'active', hpCurrent: 0 });
+    });
+
     it('leaves a full draft alone when it is edited', async () => {
       const { id, status } = await send(undefined, { name: 'Cato', status: 'draft', ...essentials });
       expect(status).toBe('draft');
@@ -107,6 +120,23 @@ describe('finished characters join fights (issue #2323)', () => {
     const res = await player.post(`/api/v1/characters/${id}/level-up`).send({ hpMax });
     expect(res.body).toMatchObject({ status: 'active', hpCurrent: 12 });
     expect(JSON.parse(lastAudit(id).detail)).toMatchObject({ status: 'active' });
+  });
+
+  it('takes the initiative modifier from the finished sheet until initiative is rolled', async () => {
+    const newDraft = async (name: string) => (await rest(undefined, { name })).id;
+    const [open, typed, rolled] = [await newDraft('Ida'), await newDraft('Jon'), await newDraft('Kai')];
+    const { id: fightId } = (await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Fight' })).body;
+    const add = async (characterId: number) =>
+      (await dm.post(`/api/v1/encounters/${fightId}/combatants`).send({ kind: 'character', characterId })).body.id as number;
+    const patch = (id: number, fields: object) => dm.patch(`/api/v1/encounters/${fightId}/combatants/${id}`).send(fields).expect(200);
+    await add(open);
+    await patch(await add(typed), { initMod: 5 });
+    await patch(await add(rolled), { initiative: 11 });
+
+    for (const id of [open, typed, rolled]) await rest(id, essentials);
+    const { combatants } = (await dm.get(`/api/v1/encounters/${fightId}`)).body;
+    const initMod = (characterId: number) => combatants.find((c: { characterId: number }) => c.characterId === characterId).initMod;
+    expect([open, typed, rolled].map(initMod)).toEqual([2, 5, 0]);
   });
 
   it('lets the DM add a draft without hit points to a fight', async () => {

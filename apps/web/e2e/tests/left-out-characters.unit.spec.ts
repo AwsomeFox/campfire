@@ -7,8 +7,8 @@ const characters = [...statuses, 'draft' as const].map((status, i) => ({ id: i +
 const fight = (status: EncounterWithCombatants['status']) => ({ status, combatants: [{ characterId: 6 }, { characterId: null }] });
 const ids = (status: EncounterWithCombatants['status']) => charactersLeftOut(characters, fight(status)).map((c) => c.id);
 
-test('names drafts, and active characters while a fight is prepared (issue #2323)', () => {
+test('names drafts and active characters until the fight ends (issue #2323)', () => {
   expect(ids('preparing')).toEqual([1, 2]);
-  expect(ids('running')).toEqual([2]);
+  expect(ids('running')).toEqual([1, 2]);
   expect(ids('ended')).toEqual([]);
 });

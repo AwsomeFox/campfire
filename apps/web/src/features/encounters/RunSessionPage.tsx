@@ -4645,8 +4645,8 @@ export default function RunSessionPage() {
         key={eid}
         characters={leftOutCharacters}
         disabled={headerBusy || riskyBlocked}
-        onAdd={() =>
-          addCharactersToFight(eid, leftOutCharacters)
+        onAdd={(named) =>
+          addCharactersToFight(eid, named)
             .catch(reportError)
             .then(() => invalidateEncounter(queryClient, eid))
         }

@@ -3,20 +3,26 @@ import { useTranslation } from 'react-i18next';
 import type { Character } from '@campfire/schema';
 import { Btn } from '../../components/ui';
 
-/** Tells the DM who is not in the fight, with one button to add them (issue #2323). */
+type LeftOutCharacter = Pick<Character, 'id' | 'name' | 'status'>;
+
+/**
+ * Tells the DM who is not in the fight, with one button to add them (issue #2323). "Leave out"
+ * covers the characters it names; one who appears later is still named.
+ */
 export function LeftOutCharacters({
-  characters,
+  characters: missing,
   disabled,
   onAdd,
 }: {
-  characters: ReadonlyArray<Pick<Character, 'id' | 'name' | 'status'>>;
+  characters: readonly LeftOutCharacter[];
   disabled: boolean;
-  onAdd: () => Promise<void>;
+  onAdd: (characters: readonly LeftOutCharacter[]) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const [adding, setAdding] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  if (dismissed || characters.length === 0) return null;
+  const [leftOut, setLeftOut] = useState<readonly number[]>([]);
+  const characters = missing.filter((c) => !leftOut.includes(c.id));
+  if (characters.length === 0) return null;
 
   const names = new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
     characters.map((c) => (c.status === 'draft' ? t('encounters.leftOut.draftName', { name: c.name }) : c.name)),
@@ -34,12 +40,12 @@ export function LeftOutCharacters({
         disabled={disabled || adding}
         onClick={() => {
           setAdding(true);
-          void onAdd().finally(() => setAdding(false));
+          void onAdd(characters).finally(() => setAdding(false));
         }}
       >
         {t('encounters.leftOut.add')}
       </Btn>
-      <Btn density="xs" ghost onClick={() => setDismissed(true)}>
+      <Btn density="xs" ghost onClick={() => setLeftOut([...leftOut, ...characters.map((c) => c.id)])}>
         {t('encounters.leftOut.dismiss')}
       </Btn>
     </div>

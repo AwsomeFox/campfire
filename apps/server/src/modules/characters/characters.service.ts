@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID, createHash } from 'node:crypto';
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   CharacterCreate,
@@ -97,6 +97,7 @@ import { RevisionsService } from '../revisions/revisions.service';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { auditActor, roleAtLeast } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
+import { characterInitiativeBreakdown } from '../encounters/encounters.logic';
 import { parseDdbId, fetchDdbCharacter, mapDdbCharacter, summarizeDdbImport, computeDdbActionEntryCount, type DdbFetch } from './ddb-importer';
 
 /** Issue #1943 review: caps an explicit `?limit=`/`limit` arg on the check-requests list — see `listCheckRequests`. */
@@ -886,6 +887,44 @@ export class CharactersService {
   }
 
   /**
+   * A fight copies the initiative modifier when a character is added. Until that character has
+   * rolled, the copy follows the sheet (issue #2323): one added as a blank draft would otherwise
+   * roll without its Dexterity. A different modifier that the DM typed for the fight is kept.
+   */
+  private syncUnrolledInitiative(
+    before: typeof characters.$inferSelect,
+    after: typeof characters.$inferSelect,
+    adapter: RuleSystemAdapter,
+  ): void {
+    const [from, to] = [before, after].map((row) =>
+      characterInitiativeBreakdown(adapter, normalizeStats(fromJsonText<Record<string, number>>(row.stats, {})), row.level),
+    );
+    if (from.modifier === to.modifier) return;
+    const encounterIds = this.db.transaction((tx) => {
+      const live = tx.select({ id: encounters.id }).from(encounters)
+        .where(and(eq(encounters.campaignId, after.campaignId), ne(encounters.status, 'ended')));
+      const touched = tx.update(combatants)
+        .set({ initMod: to.modifier, initiativeBreakdown: toJsonText(to) })
+        .where(and(
+          eq(combatants.characterId, after.id),
+          isNull(combatants.initiative),
+          eq(combatants.initMod, from.modifier),
+          inArray(combatants.encounterId, live),
+        ))
+        .returning({ encounterId: combatants.encounterId })
+        .all();
+      const ids = [...new Set(touched.map((c) => c.encounterId))];
+      // Same removal-undo revision guard as the HP sync above.
+      tx.update(encounters)
+        .set({ combatantStateVersion: sql`${encounters.combatantStateVersion} + 1` })
+        .where(and(inArray(encounters.id, ids), eq(encounters.status, 'running')))
+        .run();
+      return ids;
+    });
+    for (const encounterId of encounterIds) this.emitEncounterUpdatedIfVisible(after.campaignId, encounterId);
+  }
+
+  /**
    * Emit `encounter.updated` only while the encounter is still player-visible, so a
    * sheet HP/condition sync into a HIDDEN live encounter cannot leak that encounter's
    * existence onto the shared campaign SSE stream (#754). Mirrors
@@ -1097,10 +1136,11 @@ export class CharactersService {
 
     // Clamp hpCurrent/ac at create time too — mirrors update/patchHp/combatant HP so an
     // out-of-range create (hpCurrent:99999, ac:-50) can't persist verbatim (issue #112).
-    // Draft sheets start at 0 HP until the player fills them in (issue #719); non-drafts
-    // without explicit HP keep the legacy 10/10 default for API back-compat.
+    // Draft sheets have no maximum until the player fills it in (issue #719); non-drafts
+    // without explicit HP keep the legacy 10/10 default for API back-compat. Everyone starts at
+    // full unless the caller says otherwise, drafts too (issue #2323).
     const hpMax = input.hpMax ?? (isDraft ? 0 : 10);
-    const hpCurrent = clampHpCurrent(input.hpCurrent ?? (isDraft ? 0 : hpMax), Math.max(0, hpMax));
+    const hpCurrent = clampHpCurrent(input.hpCurrent ?? hpMax, Math.max(0, hpMax));
     // Issue #1492: write the death/temp-HP subsystem and bounded resources on CREATE too, not
     // just update(). CharacterCreate spreads these as valid optional keys, and MCP
     // upsert_character's create branch (mcp-tools.ts) parses CharacterCreate and lands here, so
@@ -1297,9 +1337,11 @@ export class CharactersService {
     // verbatim, unlike every other HP-writing path in the app.
     if (input.hpCurrent !== undefined || input.hpMax !== undefined) {
       const finalHpMax = input.hpMax !== undefined ? input.hpMax : existing.hpMax;
-      // A sheet that never had hit points starts at full (issue #2323): otherwise a character
-      // finished in the sheet editor would join its first fight already down.
-      const rawHpCurrent = input.hpCurrent ?? (existing.hpMax < 1 ? finalHpMax : existing.hpCurrent);
+      // A draft at full hit points, or a sheet that never had any, stays at full when the maximum
+      // changes (issue #2323): otherwise it would join its first fight hurt or already down.
+      const staysFull =
+        existing.hpMax < 1 || (existing.status === 'draft' && existing.hpCurrent === existing.hpMax);
+      const rawHpCurrent = input.hpCurrent ?? (staysFull ? finalHpMax : existing.hpCurrent);
       update.hpCurrent = clampHpCurrent(rawHpCurrent, finalHpMax);
     }
     // Issue #1492: the death/temp-HP subsystem and bounded resources are valid CharacterUpdate
@@ -1489,6 +1531,7 @@ export class CharactersService {
         ...(input.rpMax !== undefined ? { rpMax: row.rpMax } : {}),
       });
     }
+    this.syncUnrolledInitiative(fresh, row, adapter);
     // Issue #486: PATCH conditions must also land on the live tracker.
     if (input.conditions !== undefined) {
       await this.syncActiveCombatantConditions(id, row.conditions, { campaignId: existing.campaignId });
@@ -1925,6 +1968,7 @@ export class CharactersService {
     if (input.hpMax !== undefined) {
       await this.syncActiveCombatants(id, row.hpCurrent, row.hpMax, { campaignId: existing.campaignId });
     }
+    this.syncUnrolledInitiative(fresh, row, adapter);
 
     await this.audit.log({
       actor: auditActor(user),
