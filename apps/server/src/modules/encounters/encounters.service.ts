@@ -1420,6 +1420,48 @@ export class EncountersService {
       .run();
   }
 
+  /**
+   * Call after combatants got a number during the fight, with their rows from before. The list
+   * order decides a tie that includes a placed creature, except while that tie has the turn:
+   * then the order on screen stays, and a newcomer enters at the end it comes from — in front
+   * from a higher number, else behind. A creature carried across the turn would lose its action
+   * or get a second one (issue #2102).
+   */
+  private keepOrderOfTieOnTurn(
+    tx: SyncDb,
+    encounter: typeof encounters.$inferSelect,
+    before: Array<typeof combatants.$inferSelect>,
+    adapter: RuleSystemAdapter,
+  ): void {
+    // A lair action holds the turn for the creature that acts after it.
+    const onTurnId = encounter.currentCombatantId ?? encounter.lairResumeCombatantId;
+    if (encounter.status !== 'running' || onTurnId === null) return;
+    const rows = tx.select().from(combatants).where(eq(combatants.encounterId, encounter.id)).all().map(combatantToDomain);
+    const total = rows.find((row) => row.id === onTurnId)?.initiative ?? null;
+    if (total === null) return;
+    const tie = rows.filter((row) => row.initiative === total).sort((a, b) => a.sortOrder - b.sortOrder);
+    const joined = new Map(before.filter((row) => row.initiative !== total).map((row) => [row.id, row]));
+    const newcomers = tie.filter((row) => joined.has(row.id));
+    const others = tie.filter((row) => !joined.has(row.id));
+    if (newcomers.length === 0 || others.length === 0) return;
+    const placed = others.some((row) => row.manualOrder !== null) || newcomers.some((row) => joined.get(row.id)!.manualOrder !== null);
+    if (!placed) return;
+    const fromAbove = (row: Combatant): boolean => (joined.get(row.id)!.initiative ?? total) > total;
+    const order = [
+      ...newcomers.filter(fromAbove),
+      ...this.sortCombatantsWithAdapter(others, 'running', adapter),
+      ...newcomers.filter((row) => !fromAbove(row)),
+    ];
+    order.forEach((row, index) => {
+      const sortOrder = tie[index]!.sortOrder;
+      // Mark the others, so the tie keeps list order even when the newcomer carries no mark.
+      tx.update(combatants)
+        .set({ sortOrder, ...(joined.has(row.id) ? {} : { manualOrder: sortOrder }) })
+        .where(eq(combatants.id, row.id))
+        .run();
+    });
+  }
+
   private escalationEntry(
     round: number,
     value: number,
@@ -6214,7 +6256,9 @@ export class EncountersService {
           writeSet.deathSaveSuccesses = result.deathSaveSuccesses;
           writeSet.deathSaveFailures = result.deathSaveFailures;
         }
-        const [updated] = tx.update(combatants).set(writeSet).where(eq(combatants.id, combatantId)).returning().all();
+        tx.update(combatants).set(writeSet).where(eq(combatants.id, combatantId)).run();
+        if (staticUpdate.initiative !== undefined) this.keepOrderOfTieOnTurn(tx, freshEncounter, [fresh], adapter);
+        const updated = tx.select().from(combatants).where(eq(combatants.id, combatantId)).get()!;
         row = updated;
         // A removal undo may only rewind an untouched turn snapshot. Keep this
         // ABA guard separate from turnVersion: ordinary HP/token/condition writes
@@ -7454,6 +7498,7 @@ export class EncountersService {
         })
         .where(and(inArray(combatants.id, rolled.map((r) => r.id)), isNull(combatants.initiative)))
         .run();
+      this.keepOrderOfTieOnTurn(tx, fresh, unrolled, adapter);
 
       // Filling a late joiner's initiative mid-fight re-sorts the order, so keep the
       // positional index aligned with the unchanged identity pointer.
@@ -7765,6 +7810,7 @@ export class EncountersService {
           })
           .where(eq(combatants.id, combatantId))
           .run();
+        this.keepOrderOfTieOnTurn(tx, fresh, [freshCombatant], adapter);
 
         // Filling a late joiner's initiative mid-fight re-sorts the order, so keep the
         // positional index aligned with the unchanged identity pointer (mirrors the bulk roll).

@@ -21,6 +21,7 @@ import { AuditService } from '../src/modules/audit/audit.service';
 import { EncountersService } from '../src/modules/encounters/encounters.service';
 import { RollsService } from '../src/modules/rolls/rolls.service';
 import { UNKNOWN_COMBATANT_LABEL } from '../src/modules/encounters/encounters.logic';
+import * as dice from '../src/common/dice';
 import { encounterOpFingerprint } from '../src/modules/encounters/encounter-idempotency';
 
 const dm = { 'x-dev-role': 'dm', 'x-dev-user': 'dm-1' };
@@ -12013,6 +12014,78 @@ describe('encounters — issue #2102: equal initiative keeps the order the DM ga
     expect(await names(encounterId)).toEqual(['Boss', 'Low', 'High']);
   });
 
+  /** Boss acts at 20; then Mid, High and Low join, and the DM drags Low to the front of the three. */
+  async function reinforcements(): Promise<{ encounterId: number; low: number; mid: number; high: number }> {
+    const encounterId = await newEncounter();
+    const boss = await add(encounterId, 'Boss', 0);
+    await setInitiative(encounterId, [boss], 20);
+    await start(encounterId);
+    const mid = await add(encounterId, 'Mid', 1);
+    const high = await add(encounterId, 'High', 2);
+    const low = await add(encounterId, 'Low', 0);
+    await move(encounterId, low, boss);
+    return { encounterId, low, mid, high };
+  }
+
+  async function nextTurn(encounterId: number): Promise<string> {
+    const res = await request(ctx.app.getHttpServer()).post(`/api/v1/encounters/${encounterId}/next-turn`).set(dm);
+    expect(res.status).toBe(201);
+    const now = await read(encounterId);
+    expect(now.combatants[now.turnIndex]!.id).toBe(now.currentCombatantId);
+    return now.combatants[now.turnIndex]!.name;
+  }
+
+  async function remainingTurns(encounterId: number, count: number): Promise<string[]> {
+    const acted: string[] = [];
+    for (let turn = 0; turn < count; turn += 1) acted.push(await nextTurn(encounterId));
+    return acted;
+  }
+
+  it('a placed creature that rolls into the tie that has the turn goes last; nobody is skipped', async () => {
+    const { encounterId, low, mid, high } = await reinforcements();
+    await setInitiative(encounterId, [mid, high], 12);
+    expect(await names(encounterId)).toEqual(['Boss', 'High', 'Mid', 'Low']);
+    expect(await nextTurn(encounterId)).toBe('High');
+    await setInitiative(encounterId, [low], 12);
+    expect(await names(encounterId)).toEqual(['Boss', 'High', 'Mid', 'Low']);
+    // The rest of this round, then a whole second one in the same order.
+    expect(await remainingTurns(encounterId, 7)).toEqual(['Mid', 'Low', 'Boss', 'High', 'Mid', 'Low', 'Boss']);
+  });
+
+  it('the same holds for both dice buttons, and when the last of the tie has the turn', async () => {
+    const server = ctx.app.getHttpServer();
+    for (const button of ['one', 'all'] as const) {
+      const { encounterId, low, mid, high } = await reinforcements();
+      await setInitiative(encounterId, [mid, high], 12);
+      expect(await remainingTurns(encounterId, 2)).toEqual(['High', 'Mid']);
+      const random = jest.spyOn(dice, 'rollInitiative').mockReturnValue(12);
+      try {
+        const res =
+          button === 'all'
+            ? await request(server).post(`/api/v1/encounters/${encounterId}/roll-initiative`).set(dm)
+            : await request(server)
+                .post(`/api/v1/encounters/${encounterId}/combatants/${low}/roll-initiative`)
+                .set(dm)
+                .send({ idempotencyKey: `low-joins-${encounterId}` });
+        expect(res.status).toBe(201);
+      } finally {
+        random.mockRestore();
+      }
+      expect(await names(encounterId)).toEqual(['Boss', 'High', 'Mid', 'Low']);
+      expect(await remainingTurns(encounterId, 3)).toEqual(['Low', 'Boss', 'High']);
+    }
+  });
+
+  it('a creature that already acted at a higher number does not act again in the tie it joins', async () => {
+    const { encounterId, low, mid, high } = await reinforcements();
+    await setInitiative(encounterId, [mid, high], 12);
+    await setInitiative(encounterId, [low], 15);
+    expect(await remainingTurns(encounterId, 2)).toEqual(['Low', 'High']);
+    await setInitiative(encounterId, [low], 12);
+    expect(await names(encounterId)).toEqual(['Boss', 'Low', 'High', 'Mid']);
+    expect(await remainingTurns(encounterId, 3)).toEqual(['Mid', 'Boss', 'Low']);
+  });
+
   it('the others keep their order when the moved creature is removed, and undo puts it back', async () => {
     const { encounterId, low, mid, high } = await arrangedBeforeRolling();
     await setInitiative(encounterId, [low, mid, high], 14);
@@ -12056,6 +12129,19 @@ describe('encounters — issue #2102: equal initiative keeps the order the DM ga
       await leave(encounterId, high, last);
       expect((await names(encounterId)).filter((name) => name !== 'High')).toEqual(['Low', 'Mid', 'Last']);
     }
+  });
+
+  it('a cloned campaign keeps the order', async () => {
+    const { encounterId } = await arrangedBeforeRolling();
+    const server = ctx.app.getHttpServer();
+    await request(server).patch(`/api/v1/encounters/${encounterId}`).set(dm).send({ name: 'Arranged for the clone' });
+    const cloned = await request(server).post(`/api/v1/campaigns/${campaignId}/clone`).set(dm).send({ name: 'Issue 2102 Clone' });
+    expect(cloned.status).toBe(201);
+    const copies = await request(server).get(`/api/v1/campaigns/${cloned.body.id}/encounters`).set(dm);
+    const copyId = (copies.body as Array<{ id: number; name: string }>).find((e) => e.name === 'Arranged for the clone')!.id;
+    await setInitiative(copyId, (await read(copyId)).combatants.map((c) => c.id), 14);
+    await start(copyId);
+    expect(await names(copyId)).toEqual(['Low', 'High', 'Mid']);
   });
 
   it('an exported and imported campaign keeps the order', async () => {

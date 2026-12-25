@@ -2386,6 +2386,8 @@ export class CampaignsService {
                 conditions: '[]',
                 ruleEntryId: c.ruleEntryId,
                 sortOrder: c.sortOrder,
+                // Part of the DM's preparation, like the list order it belongs to (issue #2102).
+                manualOrder: c.manualOrder,
                 sheetSyncedUpdatedAt: mappedCharacterId != null ? ts : null,
                 // Issue #1910 review (Codex, round 5): a baseline stat snapshot like
                 // initMod above, not combat state — carry it forward the same way,

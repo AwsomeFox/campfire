@@ -506,6 +506,7 @@ export function sortCombatants<T extends Pick<Combatant, 'id' | 'initiative' | '
   // hand (`manualOrder` set) keeps the list order the DM saw, `sortOrder`. Every other tie
   // belongs to the rule system. Decided per tie, never per pair: comparing some pairs by the
   // list and others by the adapter can form a cycle, and the sort result is then arbitrary.
+  // EncountersService.keepOrderOfTieOnTurn updates the list when a creature joins the tie on turn.
   // `?? null` because rows built without the Zod parser leave the field undefined.
   const placedTotals = new Set(rows.filter((row) => (row.manualOrder ?? null) !== null).map((row) => row.initiative));
   return [...rows].sort((a, b) => {

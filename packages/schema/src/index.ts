@@ -12376,7 +12376,8 @@ export const Combatant = z.object({
   //
   // While preparing only the moved combatant is marked, rolled or not, and later rolls keep
   // the mark (issue #2102). During the fight the whole tie it lands in is marked, and the mark
-  // is cleared when that combatant's own number changes outside a reorder.
+  // is cleared when that combatant's own number changes outside a reorder. If a combatant that
+  // has or had a mark joins the tie on turn, the ones already in it are marked, to stay in order.
   manualOrder: z.number().int().nullable().default(null),
   // Battle-map token position (issue #39): 0–100 percent overlay on the encounter's
   // map image, mirroring location.mapX/mapY. null = not yet placed on the map.
