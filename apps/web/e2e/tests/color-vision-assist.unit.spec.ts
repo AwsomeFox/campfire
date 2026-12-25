@@ -3,22 +3,11 @@
  * existing color-only combat indicators — token identity, HP danger escalation,
  * current-turn marker, crit/fumble overlay.
  *
- * Pure-logic coverage follows the `tokenStateBadges.ts` / `accentPalette.ts`
- * convention already used in this suite (issues #1905, #795): deterministic
- * helpers are unit-tested directly. Conditional wiring into JSX is verified
- * with source-text assertions here for the surfaces this Playwright
- * *.unit.spec config (no DOM/browser) cannot reach — the same way
- * `token-state-badges.unit.spec.ts` pins BattleMap's readTokenDetailMode call.
- *
- * The CombatantRow/HpBar and PreferencesPage wiring formerly covered here as
- * source-scan assertions were converted to rendered assertions (issue #2025)
- * — see apps/web/test/component/CombatantRow.spec.tsx and
- * PreferencesPage.spec.tsx, which run under the jsdom + Testing Library tier
- * (`npm run test:component -w apps/web`) rather than this Playwright config.
+ * Only the pure helpers are here. That the marks appear when the preference is on, and only
+ * then, is in test/component: RunSessionPage.liveFight, CombatantRow, DiceRollOverlay and
+ * PreferencesPage.
  */
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { simulateColorVision } from '../../src/app/accentPalette';
 import type { ColorVisionSim } from '../../src/app/accentPalette';
 import {
@@ -31,10 +20,6 @@ import {
 import { hpTone, hpToneGlyph } from '../../src/components/ui';
 
 const CVD: ColorVisionSim[] = ['protanopia', 'deuteranopia', 'tritanopia'];
-
-const RUN_SESSION_PAGE = resolve(__dirname, '../../src/features/encounters/RunSessionPage.tsx');
-const BATTLE_MAP = resolve(__dirname, '../../src/features/encounters/map/BattleMap.tsx');
-const DICE_ROLL_OVERLAY = resolve(__dirname, '../../src/components/DiceRollOverlay.tsx');
 
 test.describe('token identity shape (issue #1942)', () => {
   test('is deterministic per combatantId — same combatant always yields the same shape', () => {
@@ -102,55 +87,4 @@ test.describe('HP danger glyph (issue #1942)', () => {
     expect(hpToneGlyph(hpTone(40, 100))).toBe('▲'); // 40% — low
     expect(hpToneGlyph(hpTone(80, 100))).toBeNull(); // 80% — healthy
   });
-});
-
-test.describe('assist wiring is gated on the colorVisionAssist preference (issue #1942)', () => {
-  test('strip token: identity shape badge and turn chevron only render when assist is on', () => {
-    const source = readFileSync(RUN_SESSION_PAGE, 'utf8');
-    expect(source).toContain('colorVisionAssist && isCurrent && (');
-    expect(source).toContain('data-testid="strip-token-turn-chevron"');
-    expect(source).toContain('data-testid="strip-token-identity-shape"');
-    expect(source).toMatch(/\{colorVisionAssist && \(\s*<span[\s\S]{0,80}data-testid="strip-token-identity-shape"/);
-  });
-
-  test('InitiativeStrip, PlayerVitalsHeader, CombatantRow, and BattleMap all receive the live preference', () => {
-    const source = readFileSync(RUN_SESSION_PAGE, 'utf8');
-    const occurrences = source.match(/colorVisionAssist=\{me\?\.user\.colorVisionAssist \?\? false\}/g) ?? [];
-    // One call site each for InitiativeStrip, PlayerVitalsHeader, BattleMap, CombatantRow.
-    expect(occurrences.length).toBeGreaterThanOrEqual(4);
-  });
-
-  // CombatantRow's turn-chevron gate and HpBar's colorVisionAssist prop wiring were
-  // covered here as source-scan assertions; both are now rendered assertions in
-  // apps/web/test/component/CombatantRow.spec.tsx (issue #2025), which mounts the
-  // real row for every (colorVisionAssist, isCurrentTurn) combination and checks
-  // the chevron and the HpBar danger glyph actually appear/disappear in the DOM —
-  // strictly stronger than confirming the JSX string is still present.
-
-  test('BattleMap: map-token identity shape and turn chevron both gated on colorVisionAssist', () => {
-    const source = readFileSync(BATTLE_MAP, 'utf8');
-    expect(source).toContain('{colorVisionAssist && (');
-    expect(source).toContain('{isCurrentTurn && colorVisionAssist && (');
-    expect(source).toContain('map-token-identity-shape-');
-    expect(source).toContain('map-token-turn-chevron-');
-  });
-
-  test('DiceRollOverlay: crit/fumble assist glyph gated on colorVisionAssist AND (crit or fumble)', () => {
-    const source = readFileSync(DICE_ROLL_OVERLAY, 'utf8');
-    expect(source).toContain('colorVisionAssist && (isCrit || isFumble) && (');
-    expect(source).toContain('cf-dice-roll-overlay__assist-glyph');
-  });
-
-  // HpBar's colorVisionAssist-gated glyph render was covered here as a source-scan
-  // assertion against ui.tsx directly; it's now exercised end-to-end (through the
-  // real, mounted HpBar) by apps/web/test/component/CombatantRow.spec.tsx's glyph
-  // tests, which assert the glyph's presence, absence, text, and tone attribute
-  // rather than a snippet of the implementation.
-
-  // PreferencesPage's colorVisionAssist-to-PATCH wiring, including the dirty-check
-  // that unlocks Save for this field alone, was covered here as a source-scan
-  // assertion. It's now a rendered assertion in
-  // apps/web/test/component/PreferencesPage.spec.tsx, which drives the real
-  // checkbox and Save button and asserts on the actual PATCH /me/preferences
-  // payload sent, in both directions (on -> off and off -> on).
 });
