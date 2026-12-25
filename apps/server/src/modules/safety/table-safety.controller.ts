@@ -18,8 +18,7 @@ class TableSafetyHoldReleaseDto extends createZodDto(TableSafetyHoldRelease) {}
  * `@WriteModeExempt()` on purpose. The blunt HTTP write-mode guard exists to funnel canon
  * edits through the proposal queue on a read-only or proposal-only campaign; a safety stop is
  * neither canon nor an edit, and a table that has been switched to proposal-only must not
- * thereby lose its ability to stop play. The same reasoning the AI driver's control endpoints
- * already use.
+ * thereby lose its ability to stop play.
  *
  * WHY THE ROLE CHECKS ARE WHAT THEY ARE
  *

@@ -83,7 +83,8 @@ once first (CI installs it per run). Everything else is pure Node.
 
 **CI** (`.github/workflows/ci.yml`) enforces all of it on every PR: a `lint` job,
 a `build-test` job (`npm run build` + the full server suite), a `coverage` job
-(re-runs with instrumentation and uploads an lcov/HTML artifact), a `unit-web`
+(joins the instrumented unit runs of the `coverage-parts` jobs, checks the limits and
+uploads an lcov/HTML artifact), a `unit-web`
 job (the web unit tier — browserless, so it is in the required set), and an
 `e2e-web` Playwright job. The aggregate required check is `ci`; `e2e-web` and
 `pwa-web` run for signal but are deliberately not required, because a browser

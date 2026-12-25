@@ -225,6 +225,8 @@
       "actionsFailedHelp": "The AI can write replies, but it can't roll dice, change hit points or do anything else in Campfire. Try another model, or check that your provider supports tools.",
       "actionsFailedReason": "Reason: {{reason}}",
       "actionsNotTested": "Actions were not checked.",
+      "keyNeededAgain": "The provider or its address has changed. Enter the API key again: the saved key is only used with the provider and address it was saved for. To save without a key, clear the stored key first.",
+      "keyNeededAgainLabel": "(enter it again)",
       "feedbackSubject": {
         "server": "Server AI provider",
         "campaign": "Campaign AI provider"

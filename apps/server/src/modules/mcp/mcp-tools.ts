@@ -2548,7 +2548,7 @@ export class McpToolsService {
         'notes, sessions, proposals, members, tokens, attachments). Irreversible.',
       { campaignId: CampaignIdArg },
       async ({ campaignId }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
+        await this.access.requireCampaignPermission(user, campaignId as number, 'destructive', { allowArchived: true });
         await this.campaigns.remove(campaignId as number, user);
         return { ok: true, campaignId };
       },
@@ -2562,7 +2562,7 @@ export class McpToolsService {
         'child row intact. 404 if not actually in the trash.',
       { campaignId: CampaignIdArg },
       async ({ campaignId }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true, allowTrashed: true });
+        await this.access.requireCampaignPermission(user, campaignId as number, 'destructive', { allowArchived: true, allowTrashed: true });
         return this.campaigns.restore(campaignId as number, user);
       },
     );
@@ -3420,7 +3420,8 @@ export class McpToolsService {
       'Create a character (omit characterId) or update one (pass characterId). player may create/update their own ' +
         'character; dm may create/update any character in the campaign, incl. reassigning ownerUserId. The dmSecret ' +
         'field (DM-only text, stripped from non-DM reads) is only writable as dm — ignored otherwise. Set status to ' +
-        "active|draft|dead|retired|inactive to mark a PC's lifecycle — only active PCs are auto-added to new encounters. With propose:true " +
+        "active|draft|dead|retired|inactive to mark a PC's lifecycle — only active PCs are auto-added to new encounters. " +
+        'A draft becomes active by itself once the sheet has what a fight needs; leave status out to allow that. With propose:true ' +
         'any member may submit the create/update as a pending proposal for a dm to approve instead of writing directly. ' +
         'Pass expectedUpdatedAt (the updatedAt you last read) on an update to opt into optimistic concurrency (issue #746): ' +
         'a stale value returns 409 Conflict instead of silently clobbering a fresher edit from another tab or a connected AI.',
@@ -4068,7 +4069,9 @@ export class McpToolsService {
       async ({ campaignId, status, currentLocationId, dangerLevel }) => {
         // allowArchived: this is the un-archive path (status back to 'active') —
         // CampaignsService.update() restricts archived campaigns to status-only patches.
-        await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
+        // As in REST: lent DM rights cover the status only with the destructive scope (#545).
+        if (status !== undefined) await this.access.requireCampaignPermission(user, campaignId as number, 'destructive', { allowArchived: true });
+        else await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
         const patch: z.infer<typeof CampaignUpdate> = {};
         if (status !== undefined) patch.status = status as z.infer<typeof CampaignUpdate>['status'];
         if (currentLocationId !== undefined) patch.currentLocationId = currentLocationId as number | null;
@@ -4093,7 +4096,9 @@ export class McpToolsService {
       async ({ campaignId, ...fields }) => {
         // allowArchived: CampaignsService.update() itself restricts an archived campaign to a
         // status-only patch, matching REST PATCH /campaigns/:id.
-        await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
+        // As in REST: lent DM rights cover the status only with the destructive scope (#545).
+        if (fields.status !== undefined) await this.access.requireCampaignPermission(user, campaignId as number, 'destructive', { allowArchived: true });
+        else await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
         const validated = CampaignUpdate.parse(fields);
         if (Object.keys(validated).length === 0) {
           throw new BadRequestException('Pass at least one field to update');
@@ -4265,10 +4270,11 @@ export class McpToolsService {
       server,
       user,
       'add_member',
-      'DM only: add a campaign member by user id, with a role (dm|player|viewer) and optional linked characterId.',
+      'DM only: add a campaign member by user id, with a role (dm|player|viewer) and optional linked characterId. Tokens ' +
+        'and connected apps may add players and viewers only; role dm needs a person signed in to Campfire.',
       { campaignId: CampaignIdArg, ...MemberCreate.shape },
       async ({ campaignId, ...fields }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm');
+        await this.access.requireCampaignPermission(user, campaignId as number, 'membership_admin');
         const validated = MemberCreate.parse(fields);
         return this.members.create(campaignId as number, validated, user);
       },
@@ -4340,10 +4346,11 @@ export class McpToolsService {
       server,
       user,
       'update_member',
-      'DM only: update a campaign member\'s role and/or linked characterId. Cannot demote the campaign\'s last dm.',
+      'DM only: update a campaign member\'s role and/or linked characterId. Cannot demote the campaign\'s last dm. ' +
+        'Promoting someone to dm needs a person signed in to Campfire; tokens and connected apps are refused.',
       { campaignId: CampaignIdArg, memberId: Id.describe('Member id — from list_members'), ...MemberUpdate.shape },
       async ({ campaignId, memberId, ...fields }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm');
+        await this.access.requireCampaignPermission(user, campaignId as number, 'membership_admin');
         const validated = MemberUpdate.parse(fields);
         return this.members.update(campaignId as number, memberId as number, validated, user);
       },
@@ -4356,7 +4363,7 @@ export class McpToolsService {
       'DM only: remove a campaign member. Cannot remove the campaign\'s last dm.',
       { campaignId: CampaignIdArg, memberId: Id.describe('Member id — from list_members') },
       async ({ campaignId, memberId }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm');
+        await this.access.requireCampaignPermission(user, campaignId as number, 'membership_admin');
         await this.members.remove(campaignId as number, memberId as number, user);
         return { ok: true, memberId };
       },
@@ -4368,7 +4375,8 @@ export class McpToolsService {
       'repair_campaign_dm',
       'Server admin only: recover an orphaned campaign that currently has zero enabled DMs by assigning an existing ' +
         'enabled account as DM. Returns authority metadata only; it does not expose campaign secrets or grant the ' +
-        'calling admin membership unless that admin is explicitly selected as userId.',
+        'calling admin membership unless that admin is explicitly selected as userId. Needs a signed-in admin session; ' +
+        'tokens and connected apps are refused.',
       { ...CampaignDmRepair.shape },
       async (fields) => {
         if (!hasServerAdminPower(user)) throw new ForbiddenException('Requires server admin');

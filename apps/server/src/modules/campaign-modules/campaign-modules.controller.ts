@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { CampaignModulesFeature } from '../../common/optional-features';
 import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignModulesService } from './campaign-modules.service';
@@ -20,6 +21,7 @@ import {
  * behaves exactly as it did before.
  */
 @ApiTags('campaign-modules')
+@CampaignModulesFeature
 @Controller('campaigns/:campaignId/modules')
 export class CampaignModulesController {
   constructor(
@@ -199,6 +201,7 @@ export class CampaignModulesController {
  * `campaigns/…` so it cannot collide with the `:campaignId` parameter route.
  */
 @ApiTags('campaign-modules')
+@CampaignModulesFeature
 @Controller('module-updates')
 export class ModuleUpdatesController {
   constructor(

@@ -22,7 +22,7 @@ import {
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { WriteModeExempt } from '../../common/decorators/proposable.decorator';
-import { assertDirectWriteAllowed } from '../../common/proposed.util';
+import { assertSignedInPerson } from '../../common/proposed.util';
 import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignEventsService } from '../events/campaign-events.service';
@@ -222,11 +222,12 @@ class AiDmGroundingCorrectionDto extends createZodDto(AiDmGroundingCorrectionReq
  *
  * The whole feature stays behind the server-wide `experimentalAiDm` flag + the seat's
  * `enabled` flag (enforced in AiDmService.assertRunnable), plus the per-campaign token
- * budget. @WriteModeExempt() because the AI's writes are gated INSIDE the tool layer
- * (write-mode/proposals per tool), not by the blunt HTTP WriteModeGuard.
+ * budget. The tool layer gates what the AI seat may write, but the seat writes as itself, not
+ * as the caller. So the global WriteModeGuard applies here as everywhere: a propose-only or
+ * read-only token cannot start turns or work the controls. Answering waiting changes and
+ * switching approval on or off are for a signed-in person only (assertSignedInPerson).
  */
 @ApiTags('ai-dm')
-@WriteModeExempt()
 // #1043: DM-only grounding is redacted for the reading role HERE, for the whole controller,
 // rather than in each handler that happens to remember. See the interceptor for why: the
 // per-handler version held only for handlers whose author knew the rule, and start-session did
@@ -344,12 +345,6 @@ export class AiDriverController {
   @ApiResponse({ status: 404, description: 'No reversible action to undo.' })
   async undo(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     await this.access.requireRole(user, id, 'dm');
-    // #1501 review: this handler performs a DIRECT combat mutation (it drives
-    // ActionResolverService.undo, rewriting combatant HP/conditions/effects + character sheets) but
-    // bypasses the tool layer that normally gates the seat's writes, so it cannot lean on the
-    // controller-wide @WriteModeExempt(). Enforce the same write-mode/PAT-scope gate the
-    // WriteModeGuard applies to the equivalent POST /encounters/:id/actions/undo route.
-    assertDirectWriteAllowed(user);
     return this.driver.undoLastSeatAction(id, user);
   }
 
@@ -401,7 +396,7 @@ export class AiDriverController {
   @ApiOperation({
     summary: 'Turn collaborative handoff on or off (the AI runs the game, a DM approves every change)',
     description:
-      'DM only. A middle rung between full autonomy and a full human takeover: the AI keeps ' +
+      'DM only, signed in to Campfire (not a token). A middle rung between full autonomy and a full human takeover: the AI keeps ' +
       'narrating and keeps calling tools, but every call that changes the game waits in the ' +
       'confirm-policy queue (#474) until a DM resolves it via POST /ai-dm/tool-confirmation. Only ' +
       'reads, plain rolls (shown to the DMs only) and AI map previews run at once. At most 20 ' +
@@ -410,13 +405,14 @@ export class AiDriverController {
       'restored as a side effect of some unrelated control.',
   })
   @ApiResponse({ status: 200, description: 'The updated session state.' })
-  @ApiResponse({ status: 403, description: 'Not a DM.' })
+  @ApiResponse({ status: 403, description: 'Not a DM, or called with a token.' })
   async collaborative(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: AiDmCollaborativeDto,
     @CurrentUser() user: RequestUser,
   ) {
     await this.access.requireRole(user, id, 'dm');
+    assertSignedInPerson(user);
     return toPublicAiDmSessionState(this.driver.setCollaborative(id, body.enabled));
   }
 
@@ -478,6 +474,7 @@ export class AiDriverController {
   }
 
   @Post('rules-lookup')
+  @WriteModeExempt() // only reads the compendium
   @ApiOperation({
     summary: 'Route a rules question to the compendium (retrieval, not the model)',
     description: 'Player+. Looks the question up in the installed rule packs (cheaper + authoritative) instead of the generative model.',
@@ -595,17 +592,19 @@ export class AiDriverController {
   @ApiOperation({
     summary: 'Approve or reject a queued confirm-policy tool call',
     description:
-      'DM only. `action:approve` executes the stored tool args under the seat principal; `action:reject` discards it. ' +
+      'DM only, signed in to Campfire (not a token). `action:approve` executes the stored tool args under the seat principal; `action:reject` discards it. ' +
       'Irreversible live-play tools (remove_combatant, award_xp, level_up_character, …) are queued during live play. ' +
       'Starting or ending a fight is queued only while a DM approves every change, or when a person prepared the fight and it is hidden.',
   })
   @ApiResponse({ status: 201, description: 'The resolved confirmation (and tool result when approved).' })
+  @ApiResponse({ status: 403, description: 'Not a DM, or called with a token.' })
   async toolConfirmation(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: AiDmToolConfirmationDto,
     @CurrentUser() user: RequestUser,
   ) {
     const role = await this.access.requireRole(user, id, 'dm');
+    assertSignedInPerson(user);
     const outcome = await this.driver.resolveToolConfirmation(id, user, body.confirmationId, body.action, role);
     // #1495 — same projection as GET /tool-confirmations: `outcome.confirmation` is the internal
     // record (when non-null, on a successful approval) and must not leak its bookkeeping fields.
