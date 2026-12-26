@@ -12323,6 +12323,14 @@ export type CombatantKind = z.infer<typeof CombatantKind>;
 export const HpBand = z.enum(['healthy', 'bloodied', 'critical', 'down']);
 export type HpBand = z.infer<typeof HpBand>;
 
+/**
+ * At 0 hit points, or `down` for a viewer who may not read the numbers. With a maximum of 0 nobody
+ * has filled the hit points in yet, so 0 does not mean that the combatant is down.
+ */
+export function isCombatantDown(c: { hpCurrent?: number | null; hpMax?: number | null; hpBand?: string | null }): boolean {
+  return c.hpCurrent != null ? c.hpCurrent <= 0 && c.hpMax !== 0 : c.hpBand === 'down';
+}
+
 // DeathState is declared near the top of the file (ahead of Character) so the
 // persistent Character echo can reference it; see its full docblock there.
 

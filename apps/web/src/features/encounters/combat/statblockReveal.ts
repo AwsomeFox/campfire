@@ -10,7 +10,7 @@
  * per-combatant, per-session (in-memory) decision — reloading the page resets
  * it, same as every other transient run-session UI state.
  */
-import type { Combatant } from '@campfire/schema';
+import { isCombatantDown, type Combatant } from '@campfire/schema';
 
 /**
  * True when a monster/npc combatant has just dropped to (or is sitting at) 0 HP,
@@ -19,12 +19,12 @@ import type { Combatant } from '@campfire/schema';
  * DM's own (unredacted) view — a non-DM never renders this prompt at all.
  */
 export function shouldShowKillPrompt(
-  combatant: Pick<Combatant, 'id' | 'kind' | 'hpCurrent' | 'statblockRevealed'>,
+  combatant: Pick<Combatant, 'id' | 'kind' | 'hpCurrent' | 'statblockRevealed'> & Partial<Pick<Combatant, 'hpMax'>>,
   dismissedIds: ReadonlySet<number>,
 ): boolean {
   if (combatant.kind !== 'monster' && combatant.kind !== 'npc') return false;
   if (combatant.statblockRevealed) return false;
-  if (combatant.hpCurrent === null || combatant.hpCurrent > 0) return false;
+  if (combatant.hpCurrent === null || !isCombatantDown(combatant)) return false;
   return !dismissedIds.has(combatant.id);
 }
 

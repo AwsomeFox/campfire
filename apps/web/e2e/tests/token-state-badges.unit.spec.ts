@@ -124,6 +124,9 @@ test.describe('token death and detail mode (issue #1905)', () => {
     expect(tokenDeathMarker({ kind: 'character', hpCurrent: 0, hpBand: null, deathState: 'dead' })).toBe('dead');
     expect(tokenDeathMarker({ kind: 'monster', hpCurrent: null, hpBand: 'down', deathState: 'none' })).toBe('dead');
     expect(tokenDeathMarker({ kind: 'monster', hpCurrent: 1, hpBand: null, deathState: 'none' })).toBeNull();
+    // Nobody has filled in its hit points (issue #2472).
+    expect(tokenDeathMarker({ kind: 'npc', hpCurrent: 0, hpMax: 0, hpBand: null, deathState: 'none' })).toBeNull();
+    expect(tokenHpFraction({ hpCurrent: 0, hpMax: 0, hpBand: null })).toBeNull();
   });
 
   test('persists only valid DM detail modes and safely defaults when storage fails', () => {
