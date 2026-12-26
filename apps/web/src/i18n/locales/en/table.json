@@ -197,6 +197,7 @@
 
     "emptyTitle": "The table is quiet",
     "emptyHint": "Type an action below to begin the scene.",
+    "storyFailed": "Couldn't load the story.",
     "transcriptLabel": "Table transcript",
     "narrationLogLabel": "Narration announcements",
     "jumpToLatest": "Jump to latest",

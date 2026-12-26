@@ -191,6 +191,7 @@
     "undoAiFailed": "Couldn't undo the AI's last action. It may already be reversed.",
     "emptyTitle": "The table is quiet",
     "emptyHint": "Type an action below to begin the scene.",
+    "storyFailed": "تعذّر تحميل القصة.",
     "transcriptLabel": "Table transcript",
     "narrationLogLabel": "Narration announcements",
     "jumpToLatest": "Jump to latest",
