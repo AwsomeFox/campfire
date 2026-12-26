@@ -14,15 +14,13 @@ import {
   type AiDmToolConfirmation,
   type AiTurnProposal,
 } from '../../lib/query';
+import { useMoving } from '../../lib/useMoving';
 import { Btn, ErrorNote, TextInput } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
 import { DeleteView, DiffView, proposalGist, proposalTitle } from '../proposals/ProposalParts';
 import { summariseToolConfirmation } from './toolConfirmationSummary';
 
 type Action = 'approve' | 'reject';
-
-/** A press on a decision counts only when the list has been the same for this long. */
-export const SETTLE_MS = 700;
 
 /** A proposal of the turn, with what the card needs to list it among the other changes (#2484). */
 type WaitingProposal = {
@@ -123,19 +121,10 @@ export function ToolConfirmationsPanel({
   const sectionRef = useRef<HTMLElement>(null);
   const hadFocus = useRef(false);
 
-  // The buttons move when the list changes. The second tap of a double tap, or a press already on its
-  // way, must not decide on something that has only just come under it (#2366).
   const shown = pending
     ?.map((c) => (isProposal(c) ? `${c.id}@${c.proposal.updatedAt}` : c.mayHaveHappened ? `${c.id}?` : c.id))
     .join(' ');
-  const [settled, setSettled] = useState(shown);
-  if (settled === undefined && shown !== undefined) setSettled(shown);
-  useEffect(() => {
-    if (settled === shown) return;
-    const timer = setTimeout(() => setSettled(shown), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [settled, shown]);
-  const moving = settled !== shown;
+  const [moving, pause] = useMoving(shown);
 
   const forget = useCallback(
     (ids: string[]) => onFailures((all) => all.filter((failure) => !ids.includes(failure.confirmation.id))),
@@ -256,7 +245,7 @@ export function ToolConfirmationsPanel({
       return done > 0;
     } finally {
       setBusy(null);
-      setSettled('');
+      pause();
       invalidateAiDmToolConfirmations(queryClient, campaignId);
     }
   };

@@ -48,7 +48,7 @@ import {
 } from '../storylines/storylines.service';
 import { RulesService } from '../rules/rules.service';
 import { ProposalRecordsService, isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
-import { assertProposalTargetFresh, staleProposalTarget } from './proposal-snapshot';
+import { assertProposalTargetFresh, hashProposalSnapshot, stableStringify, staleProposalTarget } from './proposal-snapshot';
 
 type ProposalResolveInput = z.infer<typeof ProposalResolve>;
 type ProposalApproveInput = z.infer<typeof ProposalApprove>;
@@ -166,6 +166,39 @@ export class ProposalsService {
 
   beingApproved(): readonly number[] {
     return this.inApproval;
+  }
+
+  /**
+   * Call this before a change that a DM approved is made, with the proposals of the same AI turn, and
+   * call what it returns once the change is made (#2484). That change is no edit by somebody else, so a
+   * proposal for the same character, NPC or place does not count as outdated because of it.
+   *
+   * One that was outdated before stays so. So does one that would take back what the change has just done.
+   */
+  async followChange(ids: readonly number[]): Promise<() => Promise<void>> {
+    const target = async (id: number) => {
+      const row = await this.records.getRowOrThrow(id);
+      if (row.status !== 'pending' || row.entityId === null || !isProposableEntityType(row.entityType)) return null;
+      const now = await this.records.getCurrentAuthorizedSnapshot(row.campaignId, row.entityType, row.entityId, 'dm');
+      return now && { row, now };
+    };
+    const upToDate: Array<{ id: number; before: Record<string, unknown> }> = [];
+    for (const id of ids) {
+      const found = await target(id);
+      if (found && hashProposalSnapshot(found.now) === found.row.baseSnapshotHash) upToDate.push({ id, before: found.now });
+    }
+    return async () => {
+      for (const { id, before } of upToDate) {
+        const found = await target(id);
+        if (!found) continue;
+        const { row, now } = found;
+        const payload = fromJsonText<Record<string, unknown>>(row.payload, {});
+        const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
+        if (Object.keys(payload).every((key) => same(now[key], before[key]) || same(now[key], payload[key]))) {
+          await this.records.rebase(id, now);
+        }
+      }
+    };
   }
 
   async listForCampaign(

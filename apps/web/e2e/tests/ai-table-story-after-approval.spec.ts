@@ -117,14 +117,19 @@ test('the player reads the story when the DM has approved it, and never when it 
     // A change to the world stands on the same card, with the change to the fight (#2484).
     await screenPage.goto(`/c/${campaignId}/proposals`);
     await expect(screenPage.getByText('No pending proposals')).toBeVisible();
-    const suggest = { calls: [...hit.calls, ['set_quest_status', { questId, status: 'completed' }]] as Array<[string, Record<string, unknown>]> };
+    const suggest = { calls: [
+      ...hit.calls,
+      ['set_quest_status', { questId, status: 'completed' }],
+      // About Mira, whom the hit of the same turn changes first.
+      ['upsert_character', { campaignId, characterId: mira, name: 'Mira', notes: 'Scarred by the baron.' }],
+    ] as Array<[string, Record<string, unknown>]> };
     ai.steps.push(suggest, { say: 'The baron is dead.' });
     await box(playerPage).fill('I strike the baron.');
     await press(playerPage);
     await expect(story(dmPage)).toContainText('The baron is dead.');
     await expect(box(playerPage)).toBeDisabled();
     await expect(playerPage.locator('body')).not.toContainText(/baron is dead|Stop the baron/);
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
     await dmPage.getByRole('button', { name: 'Update quest "Stop the baron" status: active → completed' }).click();
     await expect(cards.nth(1).getByRole('link', { name: 'Edit it on the Proposals page' })).toBeVisible();
     // The other window of the DM shows the proposal by itself, and loses it with the answer.
@@ -135,7 +140,7 @@ test('the player reads the story when the DM has approved it, and never when it 
     await expect(story(playerPage)).toContainText('The baron is dead.');
     await expect(box(playerPage)).toBeEnabled();
     expect(await send(dm, 'get', `quests/${questId}`)).toMatchObject({ status: 'completed' });
-    expect(await send(dm, 'get', `characters/${mira}`)).toMatchObject({ hpCurrent: 6 });
+    expect(await send(dm, 'get', `characters/${mira}`)).toMatchObject({ hpCurrent: 6, notes: 'Scarred by the baron.' });
 
     // The other way round, one of two: the card in the open window follows.
     ai.steps.push(

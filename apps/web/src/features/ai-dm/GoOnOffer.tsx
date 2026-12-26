@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { api, API, translateApiError } from '../../lib/api';
 import { invalidateAiDm, invalidateAiDmToolConfirmations } from '../../lib/query';
+import { SETTLE_MS } from '../../lib/useMoving';
 import { Btn } from '../../components/ui';
-import { SETTLE_MS } from './ToolConfirmationsPanel';
 
 /**
  * Lets the AI go on once its changes are answered (#2381). It stands where those changes stood, only

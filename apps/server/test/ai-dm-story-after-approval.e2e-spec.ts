@@ -679,6 +679,61 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect(late.results).toMatchObject([{ ok: false, code: 'PROPOSAL_CHANGED' }]);
   });
 
+  it('a change of the turn does not make its proposal for the same character, NPC or place outdated (#2484)', async () => {
+    const t = await table();
+    const { id: ada } = await ok('post', `${t.at}/npcs`, { name: 'Ada', disposition: 'friendly' });
+    const { id: mill } = await ok('post', `${t.at}/locations`, { name: 'Mill', status: 'unexplored' });
+    const ids = { campaignId: t.campaignId };
+    h.script(
+      { text: '', toolCalls: [
+        { id: 'a', name: 'set_npc_disposition', arguments: { npcId: ada, disposition: 'hostile' } },
+        { id: 'b', name: 'upsert_npc', arguments: { ...ids, npcId: ada, name: 'Ada', body: 'Ada draws a knife.' } },
+        { id: 'c', name: 'update_character_hp', arguments: { characterId: t.mira, delta: -7 } },
+        { id: 'd', name: 'upsert_character', arguments: { ...ids, characterId: t.mira, name: 'Mira', notes: 'Cut by Ada.' } },
+        { id: 'e', name: 'set_location_discovery', arguments: { locationId: mill, status: 'explored' } },
+        { id: 'f', name: 'upsert_location', arguments: { ...ids, locationId: mill, name: 'Mill', body: 'Burnt down.' } },
+      ] },
+      { text: STORY },
+    );
+    await t.say();
+    expect(await t.waiting()).toHaveLength(3);
+    const proposed: Array<{ id: number; updatedAt: string }> = await ok('get', `${t.at}/proposals?status=pending`);
+    expect(proposed).toHaveLength(3);
+
+    // What "Approve all" sends, with the versions that the DM read before.
+    expect(await t.answerAll('approve')).toMatchObject({ failed: null, waiting: [] });
+    const { results } = await ok('post', 'proposals/batch/approve', {
+      ids: proposed.map((p) => p.id),
+      expectedUpdatedAt: Object.fromEntries(proposed.map((p) => [p.id, p.updatedAt])),
+    });
+    expect(results.map((r: { ok: boolean; error?: string }) => r.error ?? r.ok)).toEqual([true, true, true]);
+    expect(await ok('get', `npcs/${ada}`)).toMatchObject({ disposition: 'hostile', body: 'Ada draws a knife.' });
+    expect(await ok('get', `characters/${t.mira}`)).toMatchObject({ hpCurrent: 83, notes: 'Cut by Ada.' });
+    expect(await ok('get', `locations/${mill}`)).toMatchObject({ status: 'explored', body: 'Burnt down.' });
+    expect(await t.session()).toMatchObject({ lastNarration: STORY, waitingForDm: false });
+  });
+
+  it.each<[string, (npcId: number) => Promise<unknown>, object]>([
+    ['somebody else edited it before', (id) => ok('patch', `npcs/${id}`, { role: 'Miller' }), { body: 'Ada draws a knife.' }],
+    ['it would take the change back', async () => undefined, { disposition: 'neutral' }],
+  ])('the proposal stays outdated when %s (#2484)', async (_when, before, update) => {
+    const t = await table();
+    const { id: ada } = await ok('post', `${t.at}/npcs`, { name: 'Ada', disposition: 'friendly' });
+    h.script(
+      { text: '', toolCalls: [
+        { id: 'a', name: 'set_npc_disposition', arguments: { npcId: ada, disposition: 'hostile' } },
+        { id: 'b', name: 'upsert_npc', arguments: { campaignId: t.campaignId, npcId: ada, name: 'Ada', ...update } },
+      ] },
+      { text: STORY },
+    );
+    await t.say();
+    await before(ada);
+    await t.answerAll('approve');
+    const { results } = await ok('post', 'proposals/batch/approve', { ids: await t.proposals() });
+    expect(results).toMatchObject([{ ok: false, code: 'STALE_PROPOSAL_TARGET' }]);
+    expect(await ok('get', `npcs/${ada}`)).toMatchObject({ disposition: 'hostile' });
+  });
+
   it('an AI that acts alone files proposals that belong to no waiting turn (#2484)', async () => {
     const t = await table(false);
     h.script(done(await t.quest('Kill the baron')), { text: DEAD });
