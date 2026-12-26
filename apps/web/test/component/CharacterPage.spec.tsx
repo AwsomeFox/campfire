@@ -90,6 +90,8 @@ test('a Starfinder sheet takes both armor classes, and is complete with them', a
   const [saved] = savedSheets(server);
   expect(saved).toMatchObject({ eac: 13, kac: 15, ac: 15 });
   expect(isCharacterSheetComplete({ ...soldier, ...saved }, StarfinderAdapter)).toBe(true);
+  // The form fills in KAC by itself, so KAC alone must not finish the sheet.
+  expect(isCharacterSheetComplete({ ...soldier, ...saved, eac: null }, StarfinderAdapter)).toBe(false);
 });
 
 test('a sheet of another game has one armor class and sends no other', async () => {
