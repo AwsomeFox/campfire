@@ -251,7 +251,8 @@ export const PUBLISHABLE_FIELDS = {
     // (issue #2144): it is baseline sheet mechanics, not played state. Omitted, the reduced
     // profiles would strip a character's weapon training on the way OUT, so fixing only the
     // import side would have left the round trip just as lossy.
-    'hpMax', 'spMax', 'rpMax', 'saveProficiencies', 'skills', 'weaponProficiencies', 'actions', 'resources', 'portraitUrl', 'notes',
+    'hpMax', 'spMax', 'rpMax', 'saveProficiencies', 'skills', 'weaponProficiencies',
+    'resistances', 'vulnerabilities', 'immunities', 'actions', 'resources', 'portraitUrl', 'notes',
   ],
   note: ['id', 'campaignId', 'visibility', 'entityType', 'entityId', 'entityName', 'body'],
   comment: ['id', 'campaignId', 'entityType', 'entityId', 'parentId', 'body', 'inCharacter', 'characterId', 'characterName'],
@@ -314,7 +315,7 @@ export const PLAYED_STATE_FIELDS = {
   // full owner backup with playedState on. See CharactersService.listForExport for
   // where the field actually gets resolved onto the exported row (it is not on the
   // public Character schema).
-  character: ['status', 'xp', 'hpCurrent', 'hpTemp', 'deathState', 'deathSaveSuccesses', 'deathSaveFailures', 'conditions', 'conditionInstances', 'spellSlots'],
+  character: ['status', 'xp', 'hpCurrent', 'hpTemp', 'spCurrent', 'rpCurrent', 'deathState', 'deathSaveSuccesses', 'deathSaveFailures', 'conditions', 'conditionInstances', 'spellSlots'],
   encounter: ['status', 'round', 'turnIndex', 'currentCombatantId', 'turnPhase', 'escalationDie', 'endedAt'],
   combatant: ['initiative', 'manualOrder', 'hpCurrent', 'hpTemp', 'spCurrent', 'rpCurrent', 'deathState', 'deathSaveSuccesses', 'deathSaveFailures', 'conditions', 'conditionInstances', 'activeEffects'],
   storyArc: ['status'],

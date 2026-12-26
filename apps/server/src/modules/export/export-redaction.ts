@@ -350,7 +350,13 @@ export function projectExport(raw: Row, policy: ResolvedExportPolicy, extra: Rea
       const owner = str(rawRow.ownerUserId);
       // Retained authorship becomes a per-export pseudonym; the real id never ships.
       if (owner && policy.pseudonymizeAuthors) out.ownerPseudonym = pseudonymizer.label(owner);
-      if (!policy.playedState) out.hpCurrent = rawRow.hpMax ?? 0;
+      if (!policy.playedState) {
+        out.hpCurrent = rawRow.hpMax ?? 0;
+        out.spCurrent = rawRow.spMax ?? 0;
+        out.rpCurrent = rawRow.rpMax ?? 0;
+        // What a resource is belongs to the sheet; how much of it is used is played state.
+        out.resources = Object.fromEntries(Object.entries(asRow(rawRow.resources) ?? {}).map(([key, value]) => [key, { ...asRow(value), used: 0 }]));
+      }
       return out;
     });
     list('comments', 'comment', (row) => row.deletedAt == null, 'Tombstoned comments are omitted.', (out, rawRow) => {

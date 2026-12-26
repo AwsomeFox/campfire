@@ -1979,6 +1979,28 @@ describe('campaign import — how a character is doing', () => {
     expect((await dm.patch(`/api/v1/characters/${held.id}`).send({ notes: 'Not yet.' })).body.status).toBe('draft');
   });
 
+  it('a handoff keeps where the party got to; a published copy starts fresh', async () => {
+    const source = (await made('/campaigns', { name: 'Handed on' })).id;
+    const sheet = {
+      hpMax: 12, hpCurrent: 7, spMax: 9, spCurrent: 6, rpMax: 5, rpCurrent: 4,
+      resistances: ['fire'], vulnerabilities: ['cold'], immunities: ['poison'],
+      resources: { rage: { max: 3, used: 2, name: 'Rage' } },
+    };
+    await made(`/campaigns/${source}/characters`, { name: 'Ada', ...sheet });
+    const file = async (query: string) => (await dm.get(`/api/v1/campaigns/${source}/export?format=json&${query}`)).body;
+    const arrives = async (doc: object) => (await partyOf((await made('/campaigns/import', doc)).id))[0];
+    const handoff = await file('profile=handoff');
+    const full = { hpCurrent: 12, spCurrent: 9, rpCurrent: 5 };
+
+    expect(await arrives(handoff)).toMatchObject(sheet);
+    expect(await arrives(await file('profile=publish&playerContent=true')))
+      .toMatchObject({ ...sheet, ...full, resources: { rage: { max: 3, used: 0, name: 'Rage' } } });
+    // Files made before this carry the maximum only.
+    const { spCurrent, rpCurrent, ...old } = handoff.characters[0];
+    expect([spCurrent, rpCurrent]).toEqual([6, 4]);
+    expect(await arrives({ ...handoff, characters: [old] })).toMatchObject({ ...sheet, spCurrent: 9, rpCurrent: 5 });
+  });
+
   it('reads a missing or invalid value as that of a new sheet', async () => {
     const characters = [{ name: 'Old file' }, { name: 'Edited file', status: 'ghost', deathState: 7, hpTemp: -3, spMax: 'many', resources: [], immunities: 'fire' }];
     const id = (await made('/campaigns/import', { campaign: { name: 'Odd' }, characters })).id;

@@ -482,14 +482,17 @@ const characterStateForImport = (row: Rec) => {
     return parsed.success ? parsed.data : field.parse(undefined);
   };
   const sheet = Character.shape;
+  const spMax = read(sheet.spMax, row.spMax);
+  const rpMax = read(sheet.rpMax, row.rpMax);
   return {
     status: read(sheet.status, row.status),
     eac: read(sheet.eac, row.eac),
     kac: read(sheet.kac, row.kac),
-    spCurrent: read(sheet.spCurrent, row.spCurrent),
-    spMax: read(sheet.spMax, row.spMax),
-    rpCurrent: read(sheet.rpCurrent, row.rpCurrent),
-    rpMax: read(sheet.rpMax, row.rpMax),
+    // Older handoff and publish files have the maximum but not what is left of it: read that as full.
+    spCurrent: read(sheet.spCurrent, row.spCurrent ?? spMax),
+    spMax,
+    rpCurrent: read(sheet.rpCurrent, row.rpCurrent ?? rpMax),
+    rpMax,
     hpTemp: read(sheet.hpTemp, row.hpTemp),
     deathState: read(sheet.deathState, row.deathState),
     deathSaveSuccesses: read(sheet.deathSaveSuccesses, row.deathSaveSuccesses),
