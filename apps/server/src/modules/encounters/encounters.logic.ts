@@ -11,6 +11,7 @@ import {
   computeDnd5eEncounterDifficulty,
   crToXp,
   encounterMultiplier,
+  isCombatantDown,
   parseCr,
   xpThresholdsForLevel,
 } from '@campfire/schema';
@@ -559,7 +560,7 @@ export interface NextTurnState {
  */
 export function shouldSkipTurnOnAdvance(c: Combatant): boolean {
   if (c.deathState === 'dead' || c.deathState === 'stable') return true;
-  if (c.kind !== 'character' && c.hpCurrent != null && c.hpCurrent <= 0) return true;
+  if (c.kind !== 'character' && c.hpCurrent != null && isCombatantDown(c)) return true;
   return false;
 }
 
@@ -932,10 +933,11 @@ export function advanceTurn(
 
 /**
  * Coarse HP status band shown to non-DM viewers in place of a monster's exact
- * HP (issue #43). `down` at 0 or below; then bucketed by fraction of max.
+ * HP (issue #43). `down` at 0 or below; then bucketed by fraction of max. Null
+ * at 0 of 0: nobody has filled the hit points in, so nothing is known.
  */
-export function hpBandFor(hpCurrent: number, hpMax: number): HpBand {
-  if (hpCurrent <= 0) return 'down';
+export function hpBandFor(hpCurrent: number, hpMax: number): HpBand | null {
+  if (hpCurrent <= 0) return hpMax > 0 ? 'down' : null;
   const pct = hpMax > 0 ? hpCurrent / hpMax : 0;
   if (pct <= 0.25) return 'critical';
   if (pct <= 0.5) return 'bloodied';

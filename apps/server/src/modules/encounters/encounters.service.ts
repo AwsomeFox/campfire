@@ -6081,8 +6081,8 @@ export class EncountersService {
 
         if (recomputeHp) {
           const effectiveHpMax = hpMaxChanged ? Math.max(1, patch.hpMax!) : fresh.hpMax;
-          // A character that never had a maximum starts at full when somebody fills it in, as on its sheet.
-          const hpCurrent = fresh.kind === 'character' && fresh.hpMax < 1 ? effectiveHpMax : fresh.hpCurrent;
+          // Whoever never had a maximum starts at full when somebody fills it in, as on a character sheet.
+          const hpCurrent = fresh.hpMax < 1 ? effectiveHpMax : fresh.hpCurrent;
           const isDnd5e = adapter.id === DND5E_ADAPTER_ID;
           const shouldCheckConcentration =
             isDnd5e && patch.hpSet === undefined && patch.hpDelta !== undefined && patch.hpDelta < 0;

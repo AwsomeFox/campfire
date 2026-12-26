@@ -1541,7 +1541,8 @@ export class McpToolsService {
     this.tool(
       server,
       'get_encounter',
-      'Get an encounter (combat tracker) by id, including its full combatant list sorted by turn order.',
+      'Get an encounter (combat tracker) by id, including its full combatant list sorted by turn order. ' +
+        'hpMax 0 means that nobody has filled in the hit points yet, not that the combatant is defeated.',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
         const row = await this.encounters.getRowOrThrow(encounterId as number);
