@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   useCallback,
   useEffect,
@@ -47,11 +48,6 @@ const STATUS_TEXT_COLOR: Record<Location['status'], string> = {
   explored: '#34d399',
   unexplored: 'var(--color-neutral-400)',
 };
-const STATUS_LABEL: Record<Location['status'], string> = {
-  current: 'Current',
-  explored: 'Explored',
-  unexplored: 'Unexplored',
-};
 // Status glyphs pair with color so pins read color+text, not color-only (matches the
 // suffix already used in the no-map SVG view below).
 const STATUS_GLYPH: Record<Location['status'], string> = {
@@ -74,6 +70,7 @@ export function RegionMap({
   /** Home links to the Locations page for a first map; the ways to get one are there. */
   onHome?: boolean;
 }) {
+  const { t } = useTranslation();
   const { canDmWrite } = useCampaignAccess();
   const pinned = locations.filter((l) => l.mapX != null && l.mapY != null);
   const unpinned = locations.filter((l) => l.mapX == null || l.mapY == null);
@@ -748,7 +745,7 @@ export function RegionMap({
                       <span
                         className="text-[10px] font-bold px-1 rounded"
                         style={{ color: STATUS_TEXT_COLOR[loc.status], background: 'rgba(15,23,42,.6)' }}
-                        title={STATUS_LABEL[loc.status]}
+                        title={t(`locations.statusWord.${loc.status}`)}
                       >
                         {STATUS_GLYPH[loc.status]} {loc.name}
                       </span>
@@ -933,15 +930,15 @@ export function RegionMap({
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR.current }} />
-            {STATUS_GLYPH.current} {STATUS_LABEL.current}
+            {STATUS_GLYPH.current} {t('locations.statusWord.current')}
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR.explored }} />
-            {STATUS_GLYPH.explored} {STATUS_LABEL.explored}
+            {STATUS_GLYPH.explored} {t('locations.statusWord.explored')}
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', border: '1px dashed var(--color-neutral-600)' }} />
-            {STATUS_GLYPH.unexplored} {STATUS_LABEL.unexplored}
+            {STATUS_GLYPH.unexplored} {t('locations.statusWord.unexplored')}
           </span>
           <span style={{ marginLeft: 'auto' }}>Open or move a pin</span>
         </div>

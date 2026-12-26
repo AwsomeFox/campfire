@@ -231,7 +231,7 @@ export default function CampaignSettingsPage() {
         <PageHeader title={t('settings.title')} />
         <Card className="text-center space-y-1">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
-          <p style={{ fontSize: 13, color: 'var(--color-neutral-300)', fontWeight: 600 }}>DM only</p>
+          <p style={{ fontSize: 13, color: 'var(--color-neutral-300)', fontWeight: 600 }}>{t('common.dmOnly')}</p>
           <p className="text-muted" style={{ fontSize: 12 }}>Only this campaign's DM can change its settings.</p>
         </Card>
       </div>

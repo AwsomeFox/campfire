@@ -27,7 +27,7 @@ import type {
   Quest,
   QuestObjective,
 } from '@campfire/schema';
-import { filterAoeTemplatesForViewer, pointInRevealedRegion } from '@campfire/schema';
+import { filterAoeTemplatesForViewer, isCombatantDown, pointInRevealedRegion } from '@campfire/schema';
 
 // ---------------------------------------------------------------------------
 // Location — an `unexplored` location is un-revealed DM prep (issue #42) and is
@@ -150,8 +150,8 @@ export function safeNpcs(npcs: Npc[]): SafeNpc[] {
 // player already sees in the live run-session tracker.
 
 /** Coarse HP band for a monster — mirror of the server's hpBandFor. */
-export function hpBandFor(hpCurrent: number, hpMax: number): HpBand {
-  if (hpCurrent <= 0) return 'down';
+export function hpBandFor(hpCurrent: number, hpMax: number): HpBand | null {
+  if (hpCurrent <= 0) return hpMax > 0 ? 'down' : null;
   const pct = hpMax > 0 ? hpCurrent / hpMax : 0;
   if (pct <= 0.25) return 'critical';
   if (pct <= 0.5) return 'bloodied';
@@ -205,7 +205,7 @@ export function safeCombatant(c: Combatant, monsterHpDisplay: MonsterHpDisplay):
       hpCurrent: c.hpCurrent,
       hpMax: c.hpMax,
       hpBand: null,
-      down: c.hpCurrent != null ? c.hpCurrent <= 0 : c.hpBand === 'down',
+      down: isCombatantDown(c),
     };
   }
   // 'exact' mode: the server already sent the real numbers on `c` — carry them through
@@ -213,7 +213,7 @@ export function safeCombatant(c: Combatant, monsterHpDisplay: MonsterHpDisplay):
   // exclusive on SafeCombatant, and the exact numbers already convey everything a band
   // would.
   if (monsterHpDisplay === 'exact' && c.hpCurrent != null && c.hpMax != null) {
-    return { ...idBase, hpCurrent: c.hpCurrent, hpMax: c.hpMax, hpBand: null, down: c.hpCurrent <= 0 };
+    return { ...idBase, hpCurrent: c.hpCurrent, hpMax: c.hpMax, hpBand: null, down: isCombatantDown(c) };
   }
   if (monsterHpDisplay === 'hidden') {
     const down = c.hpBand === 'down';

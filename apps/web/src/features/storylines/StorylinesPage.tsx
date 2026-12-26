@@ -371,7 +371,7 @@ export default function StorylinesPage() {
       <PageHeader title={t('nav.storylines')}>
         <TermHelp termId="storylines" />
         <span className="tag tag-outline" style={{ fontSize: 10 }}>
-          DM only
+          {t('common.dmOnly')}
         </span>
         <div style={{ flex: 1 }} />
         {/*

@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ActionSpec, CampaignConditionDefinition, Character, Combatant, TokenSize, CustomMechanicsProfile, UsableAction } from '@campfire/schema';
-import { defaultCombatantStatblock, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, ruleSystemAdapter, STARFINDER_ADAPTER_ID } from '@campfire/schema';
+import { defaultCombatantStatblock, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, isCombatantDown, ruleSystemAdapter, STARFINDER_ADAPTER_ID } from '@campfire/schema';
 import { UIIcon } from '../../../components/UIIcon';
 import { GameIcon } from '../../../components/GameIcon';
 import { CharacterStatCard } from '../../../components/CharacterStatCard';
@@ -15,7 +15,6 @@ import { NOTE_VISIBILITY_ICON, UI_ICON_SIZE } from '../../../lib/uiIcons';
 import { CombatantActionsList } from '../CombatantActionsList';
 import { EncounterWhisperComposer } from '../EncounterWhisperComposer';
 import { CombatantStatblockEditor } from '../CombatantStatblockEditor';
-import { isDown } from '../encounterEndedSummary';
 import { canStabilizeCombatant } from '../combatantLifecycle';
 import { TOKEN_SIZE_OPTIONS } from '../map/BattleMap';
 import { FloatingNumbers } from '../FloatingNumbers';
@@ -627,9 +626,9 @@ export const CombatantRow = memo(function CombatantRow({
   // Issue #107: a combatant at 0 HP got no visual treatment mid-fight — the row
   // looked identical bar an empty HP bar, so a "dead" creature was invisible in the
   // order (the end-of-combat summary counts dead/downed separately — issue #492). Dim + desaturate
-  // the whole row and skull/strike-through the name. `isDown` works off the HP band
+  // the whole row and skull/strike-through the name. `isCombatantDown` works off the HP band
   // too, so a redacted monster (exact HP hidden, band 'down') gets the same treatment.
-  const down = isDown(combatant);
+  const down = isCombatantDown(combatant);
   const feedbackClass = hpFeedbackEvents.some((event) => event.kind === 'down')
     ? ' cf-hp-feedback-anchor--down'
     : hpFeedbackEvents.some((event) => event.kind === 'revive')
@@ -1126,7 +1125,7 @@ export const CombatantRow = memo(function CombatantRow({
           (combatant.deathState === 'dying' ||
             combatant.deathState === 'stable' ||
             combatant.deathState === 'dead' ||
-            (combatant.hpCurrent != null && combatant.hpCurrent <= 0)) && (
+            down) && (
             <DeathSaveTracker
               successes={combatant.deathSaveSuccesses ?? 0}
               failures={combatant.deathSaveFailures ?? 0}

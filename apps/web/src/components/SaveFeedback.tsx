@@ -1,4 +1,5 @@
 import { useId, useReducer } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { initialSaveFeedback, reduceSaveFeedback, type SaveFeedbackState } from './saveFeedbackState';
 import { formatDateTime } from '../lib/format';
@@ -38,13 +39,33 @@ export function formatSaveFailure(
   return copy.withDetail(subject, error.replace(/[.]$/, ''));
 }
 
+/** What a failed save says, in the language of the page; null while no save has failed. */
+function saveFailureText(t: TFunction, subject: string, state: SaveFeedbackState, error: string | null, genericError: boolean): string | null {
+  if (state !== 'error' || (!error && !genericError)) return null;
+  return formatSaveFailure(
+    subject,
+    error ?? '',
+    {
+      generic: (failureSubject) => t('common.saveFeedback.failure', { subject: failureSubject }),
+      withDetail: (failureSubject, failureError) => t('common.saveFeedback.failureWithDetail', {
+        subject: failureSubject,
+        error: failureError,
+      }),
+    },
+    genericError,
+  );
+}
+
 /** Shared explicit-save state. A result stays visible until the next edit or reset. */
 export function useSaveFeedback(subject: string) {
+  const { t } = useTranslation();
   const [{ state, error, savedAt, genericError }, dispatch] = useReducer(reduceSaveFeedback, initialSaveFeedback);
   const statusId = useId();
 
   return {
     state, error, savedAt, statusId,
+    /** The words of `announcement` when a save failed, for a place that is seen when it is not. */
+    failure: saveFailureText(t, subject, state, error, genericError),
     markDirty: () => dispatch({ type: 'edit' }),
     /** Reconcile an editor's real draft-vs-baseline result; no-op edits retain Saved. */
     syncDirty: (dirty: boolean) => {
@@ -82,20 +103,10 @@ export function SaveFeedback({ subject, state, error, savedAt, genericError = fa
   id?: string;
 }) {
   const { t } = useTranslation();
-  if (state === 'error' && (error || genericError)) {
+  const failure = saveFailureText(t, subject, state, error, genericError);
+  if (failure !== null) {
     return <p id={id} role="alert" aria-live="assertive" className="text-xs text-rose-400" style={{ margin: 0 }}>
-      {formatSaveFailure(
-        subject,
-        error ?? '',
-        {
-          generic: (failureSubject) => t('common.saveFeedback.failure', { subject: failureSubject }),
-          withDetail: (failureSubject, failureError) => t('common.saveFeedback.failureWithDetail', {
-            subject: failureSubject,
-            error: failureError,
-          }),
-        },
-        genericError,
-      )}
+      {failure}
     </p>;
   }
   const message = state === 'dirty' ? t('common.saveFeedback.dirty', { subject })

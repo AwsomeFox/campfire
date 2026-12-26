@@ -53,7 +53,6 @@ import { TurnElapsedChip } from '../encounters/TurnElapsedChip';
 import { useAuth } from '../../app/auth';
 import { prefersReducedMotion } from '../../lib/prefersReducedMotion';
 import { useAiDmLiveActivityState } from '../ai-dm/useAiDmLiveActivity';
-import { STATUS_LABEL } from '../characters/status';
 import { initials } from '../../lib/avatarText';
 import {
   safeCombatants,
@@ -1575,6 +1574,7 @@ function PartyScene({
   includeAlumni: boolean;
   tick: number;
 }) {
+  const { t } = useTranslation();
   const page = rotateWindow(party, PARTY_PAGE_SIZE, tick);
   const overflow = hiddenCount(party.length, PARTY_PAGE_SIZE);
   return (
@@ -1633,7 +1633,7 @@ function PartyScene({
                       {c.name}
                     </span>
                     {!isActive && (
-                      <span className="cf-screen-chip cf-screen-chip-sm cf-party-status">{STATUS_LABEL[c.status]}</span>
+                      <span className="cf-screen-chip cf-screen-chip-sm cf-party-status">{t(`characters.statusWord.${c.status}`)}</span>
                     )}
                   </span>
                   {c.ac != null && <span className="cf-screen-chip cf-screen-chip-sm">AC {c.ac}</span>}

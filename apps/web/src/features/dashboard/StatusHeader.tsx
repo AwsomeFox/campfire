@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { CampaignSummary, Role, Campaign, Encounter } from '@campfire/schema';
 
@@ -36,6 +37,7 @@ export function StatusHeader({
   onChange: () => void;
   liveEncounter?: Encounter | null;
 }) {
+  const { t } = useTranslation();
   const isDm = role === 'dm';
   const { canDmWrite } = useCampaignAccess();
   const { campaign, currentLocation } = summary;
@@ -204,7 +206,7 @@ export function StatusHeader({
               <TermHelp termId="cast" />
             </span>
             {canDmWrite && (
-            <Btn ghost style={{ fontSize: 12 }} title="DM only" onClick={startEdit}>
+            <Btn ghost style={{ fontSize: 12 }} title={t('common.dmOnly')} onClick={startEdit}>
               ✎ Edit
             </Btn>
             )}

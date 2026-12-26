@@ -1,23 +1,20 @@
 /**
  * Pure aftermath builders (issue #473). Shared by REST, MCP, and unit tests.
  */
+import { isCombatantDown } from '@campfire/schema';
 import type { Combatant, EncounterDifficulty, EncounterEvent, EncounterWithCombatants } from '@campfire/schema';
 import { buildRecapDraft, type RecapDraftSource } from '../sessions/sessions.service';
 
-export type AftermathCombatant = Pick<Combatant, 'name' | 'kind' | 'hpCurrent' | 'hpBand' | 'deathState'>;
-
-function isDown(c: AftermathCombatant): boolean {
-  return c.hpCurrent != null ? c.hpCurrent <= 0 : c.hpBand === 'down';
-}
+export type AftermathCombatant = Pick<Combatant, 'name' | 'kind' | 'hpCurrent' | 'hpMax' | 'hpBand' | 'deathState'>;
 
 function isDead(c: AftermathCombatant): boolean {
   if (c.deathState === 'dead') return true;
-  if (c.kind !== 'character' && isDown(c)) return true;
+  if (c.kind !== 'character' && isCombatantDown(c)) return true;
   return false;
 }
 
 function isDowned(c: AftermathCombatant): boolean {
-  return c.kind === 'character' && isDown(c) && c.deathState !== 'dead';
+  return c.kind === 'character' && isCombatantDown(c) && c.deathState !== 'dead';
 }
 
 export function aftermathOutcome<T extends AftermathCombatant>(

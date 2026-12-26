@@ -38,6 +38,7 @@ import {
   expandStatblockActions,
   hasAutomaticEffect,
   hpModelForAdapter,
+  isCombatantDown,
   isResolvableSpec,
   missingAbilityScore,
   normalizeStats,
@@ -2549,7 +2550,7 @@ export class ActionResolverService {
             resolution.costCount,
           );
         }
-        const actorDropped = actorFresh.hpCurrent === 0 || actorFresh.deathState === 'dying' || actorFresh.deathState === 'dead';
+        const actorDropped = isCombatantDown(actorFresh) || actorFresh.deathState === 'dying' || actorFresh.deathState === 'dead';
         const actorIsConcentrating =
           turnState.concentration != null ||
           concentrationBefore != null ||
@@ -2758,7 +2759,7 @@ export class ActionResolverService {
         // its concentration the same way tracker damage does. Skip self-targets; the actor
         // break below handles them and avoids a double cascade.
         const targetDropped =
-          result.hpCurrent === 0 || result.deathState === 'dying' || result.deathState === 'dead';
+          isCombatantDown({ ...result, hpMax: fresh.hpMax }) || result.deathState === 'dying' || result.deathState === 'dead';
         if (targetDropped && fresh.id !== actor.id && concentratingCombatantIds.has(fresh.id)) {
           // Issue #1452: before breaking the target's concentration, snapshot the condition
           // instances of any other combatant sustaining the target's spell, so undo can

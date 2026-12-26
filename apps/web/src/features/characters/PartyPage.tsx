@@ -518,6 +518,7 @@ function AwardXpForm({
   onCancel: () => void;
   onAwarded: () => void;
 }) {
+  const { t } = useTranslation();
   const amountInputRef = useRef<HTMLInputElement>(null);
   const [amount, setAmount] = useState(() => {
     if (!initialAmount) return '';
@@ -650,7 +651,7 @@ function AwardXpForm({
                           <span className="cf-name-reveal inline-block max-w-full" title={character.name} aria-label={character.name}>{character.name}</span>
                         </label>
                       </td>
-                      <td className="px-3 py-2">{STATUS_LABEL[character.status]}</td>
+                      <td className="px-3 py-2">{t(`characters.statusWord.${character.status}`)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{formatNumber(character.xp)}</td>
                       <td className="px-3 py-2 text-right tabular-nums font-semibold">
                         {selected && validAmount ? formatNumber(character.xp + amountNum) : '—'}

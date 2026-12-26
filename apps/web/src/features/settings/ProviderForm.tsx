@@ -28,7 +28,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { formatDateTime } from '../../lib/format';
 import { SkeletonConditionalRegion } from '../../components/ui';
 import { useSaveFeedback } from '../../components/SaveFeedback';
-import { useFoldNote } from './Fold';
+import { useFoldNote, useFoldSaveFailure } from './Fold';
 
 const PROVIDER_TYPES: AiProviderConfigType[] = ['openai', 'anthropic', 'gemini', 'mock'];
 
@@ -87,6 +87,7 @@ export function ProviderForm({
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState(''); // write-only; blank keeps the stored key
   const feedback = useSaveFeedback(t(`settings.providerForm.feedbackSubject.${scope}`));
+  useFoldSaveFailure(feedback.failure);
   const saving = feedback.state === 'saving';
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);

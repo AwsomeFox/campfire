@@ -1,11 +1,11 @@
 {
   "factions": {
     "standing": {
-      "hostile": "Hostile",
-      "unfriendly": "Unfriendly",
-      "neutral": "Neutral",
-      "friendly": "Friendly",
-      "allied": "Allied"
+      "hostile": "عدائي",
+      "unfriendly": "غير ودود",
+      "neutral": "محايد",
+      "friendly": "ودود",
+      "allied": "حليف"
     }
   }
 }

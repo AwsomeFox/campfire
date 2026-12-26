@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { QuestStatus } from '@campfire/schema';
 import { GameIcon } from './GameIcon';
 import { Chip } from './ui';
@@ -12,6 +13,7 @@ export function QuestStatusBadge({
   className?: string;
   iconSize?: number;
 }) {
+  const { t } = useTranslation();
   const presentation = questStatusPresentation(status);
   const semanticValue = status.trim() || 'unknown';
   return (
@@ -23,7 +25,7 @@ export function QuestStatusBadge({
         data-semantic-variant={presentation.variant}
       >
         <GameIcon slug={presentation.icon} size={iconSize} />
-        <span>{presentation.label}</span>
+        <span>{presentation.labelKey ? t(presentation.labelKey) : presentation.label}</span>
       </span>
     </Chip>
   );
@@ -38,6 +40,7 @@ export function NpcDispositionBadge({
   className?: string;
   iconSize?: number;
 }) {
+  const { t } = useTranslation();
   const presentation = npcDispositionPresentation(disposition);
   const semanticValue = disposition?.trim() || 'neutral';
   return (
@@ -49,7 +52,7 @@ export function NpcDispositionBadge({
         data-semantic-variant={presentation.variant}
       >
         <GameIcon slug={presentation.icon} size={iconSize} />
-        <span>{presentation.label}</span>
+        <span>{presentation.labelKey ? t(presentation.labelKey) : presentation.label}</span>
       </span>
     </Chip>
   );

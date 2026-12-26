@@ -2,6 +2,7 @@
   "library": {
     "title": "Campaign library",
     "subtitle": "Search, organize, and reuse campaign material.",
+    "bulk": "تغيير عدة عناصر دفعة واحدة. المحدد: {{selected}}",
     "fields": {
       "search": "بحث",
       "type": "النوع",

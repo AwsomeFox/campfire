@@ -14,18 +14,20 @@ export const ENCOUNTER_NAME_LABEL = 'Encounter name';
 export const ENCOUNTER_NAME_HELP = 'Required. A short label the table will recognize — for example, Ambush at the ford.';
 export const ENCOUNTER_NAME_PLACEHOLDER = 'Ambush at the ford';
 
-/** Concise preparing → initiative → running → ended checklist for new DMs. */
+/** Concise preparing → initiative → running → ended checklist for new DMs, as text keys. */
 export const ENCOUNTER_LIFECYCLE_STEPS = [
-  { id: 'preparing', label: 'Preparing', detail: 'Roster & map' },
-  { id: 'initiative', label: 'Initiative', detail: 'Roll or set order' },
-  { id: 'running', label: 'Running', detail: 'Take turns' },
-  { id: 'ended', label: 'Ended', detail: 'Write HP back to sheets' },
+  { id: 'preparing', labelKey: 'encounters.status.preparing', detailKey: 'encounters.lifecycle.preparingDetail' },
+  { id: 'initiative', labelKey: 'encounters.lifecycle.initiative', detailKey: 'encounters.lifecycle.initiativeDetail' },
+  { id: 'running', labelKey: 'encounters.status.running', detailKey: 'encounters.lifecycle.runningDetail' },
+  { id: 'ended', labelKey: 'encounters.status.ended', detailKey: 'encounters.lifecycle.endedDetail' },
 ] as const;
 
 /** Same four steps with the wording a system that has no initiative roll actually uses. */
 const NO_INITIATIVE_ROLL_LIFECYCLE_STEPS = ENCOUNTER_LIFECYCLE_STEPS.map((step) =>
-  step.id === 'initiative' ? { ...step, label: 'Turn order', detail: 'Drag the roster into order' } : step,
-) as ReadonlyArray<{ id: LifecycleStepId; label: string; detail: string }>;
+  step.id === 'initiative'
+    ? { ...step, labelKey: 'encounters.lifecycle.turnOrder', detailKey: 'encounters.lifecycle.turnOrderDetail' }
+    : step,
+) as ReadonlyArray<{ id: LifecycleStepId; labelKey: string; detailKey: string }>;
 
 /**
  * The lifecycle checklist for a campaign whose rule system may or may not roll initiative
@@ -36,7 +38,7 @@ const NO_INITIATIVE_ROLL_LIFECYCLE_STEPS = ENCOUNTER_LIFECYCLE_STEPS.map((step) 
  */
 export function encounterLifecycleSteps(
   initiativeRollSupported = true,
-): ReadonlyArray<{ id: LifecycleStepId; label: string; detail: string }> {
+): ReadonlyArray<{ id: LifecycleStepId; labelKey: string; detailKey: string }> {
   return initiativeRollSupported ? ENCOUNTER_LIFECYCLE_STEPS : NO_INITIATIVE_ROLL_LIFECYCLE_STEPS;
 }
 

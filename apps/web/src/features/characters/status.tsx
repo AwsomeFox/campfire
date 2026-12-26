@@ -8,6 +8,7 @@ import type { CharacterStatus } from '@campfire/schema';
 
 export const CHARACTER_STATUSES: readonly CharacterStatus[] = ['active', 'draft', 'dead', 'retired', 'inactive'];
 
+/** In English, for sentences that are only in English. Elsewhere: `characters.statusWord`. */
 export const STATUS_LABEL: Record<CharacterStatus, string> = {
   active: 'Active',
   draft: 'Draft',
@@ -21,7 +22,7 @@ export function StatusTag({ status, className = '' }: { status: CharacterStatus;
   const { t } = useTranslation();
   return (
     <span className={`tag tag-neutral ${className}`} style={{ fontSize: 10 }} title={t(status === 'draft' ? 'characters.draft.tagHelp' : 'characters.notActiveHelp')}>
-      {STATUS_LABEL[status]}
+      {t(`characters.statusWord.${status}`)}
     </span>
   );
 }

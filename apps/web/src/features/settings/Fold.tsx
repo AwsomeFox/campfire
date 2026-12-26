@@ -2,20 +2,29 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import { useLocation } from 'react-router-dom';
 import { settingsHashTarget } from './settingsNavigation';
 
-const FoldContext = createContext<{ note: (key: string, text: string | null) => void; open: () => void } | null>(null);
+type Note = { text: string; failed: boolean };
+const FoldContext = createContext<{ note: (key: string, note: Note | null) => void; open: () => void } | null>(null);
 
 /**
  * Says on the closed fold around this component what somebody would want to know without opening it,
  * such as a setting that is not the usual one. The fold opens by itself while `needsYou` turns true:
  * something in it failed, or waits for an answer. Outside a fold it does nothing.
  */
-export function useFoldNote(text: string | null, needsYou = false) {
+export function useFoldNote(text: string | null, needsYou = false, failed = false) {
   const fold = useContext(FoldContext);
   const key = useId();
-  useEffect(() => fold?.note(key, text), [fold, key, text]);
+  useEffect(() => fold?.note(key, text === null ? null : { text, failed }), [fold, key, text, failed]);
   useEffect(() => {
     if (needsYou) fold?.open();
   }, [fold, needsYou]);
+}
+
+/**
+ * What a save that failed says next to its button (`feedback.failure`). It opens the fold, and stays
+ * on the closed fold when somebody closes it again.
+ */
+export function useFoldSaveFailure(failure: string | null) {
+  useFoldNote(failure, failure !== null, true);
 }
 
 /**
@@ -27,9 +36,9 @@ export function useFoldNote(text: string | null, needsYou = false) {
  */
 export function Fold({ id, title, summary, children }: { id?: string; title: string; summary: string; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  const [notes, setNotes] = useState<Record<string, string | null>>({});
+  const [notes, setNotes] = useState<Record<string, Note | null>>({});
   const context = useMemo(() => ({
-    note: (key: string, text: string | null) => setNotes((now) => ({ ...now, [key]: text })),
+    note: (key: string, note: Note | null) => setNotes((now) => ({ ...now, [key]: note })),
     open: () => { if (ref.current) ref.current.open = true; },
   }), []);
   const { hash, key } = useLocation();
@@ -37,14 +46,20 @@ export function Fold({ id, title, summary, children }: { id?: string; title: str
     const target = document.getElementById(settingsHashTarget(hash) ?? '');
     if (ref.current && target && ref.current.contains(target)) ref.current.open = true;
   }, [hash, key]);
-  const shown = Object.entries(notes).filter((entry): entry is [string, string] => entry[1] !== null);
+  const shown = Object.entries(notes).filter((entry): entry is [string, Note] => entry[1] !== null);
   return (
     <details ref={ref} className="settings-fold">
       <summary id={id} className="settings-anchor">
         <h3 style={{ display: 'inline', fontSize: 13, fontWeight: 600 }}>{title}</h3>
-        <span className="text-muted" style={{ display: 'block', fontSize: 11.5 }}>{summary}</span>
-        {shown.map(([noteKey, text]) => (
-          <span key={noteKey} style={{ display: 'block', fontSize: 12, fontWeight: 600 }}>{text}</span>
+        <span className="text-muted" style={{ fontSize: 11.5 }}>{summary}</span>
+        {shown.map(([noteKey, { text, failed }]) => (
+          <span
+            key={noteKey}
+            className={failed ? 'settings-fold__failure text-rose-400' : undefined}
+            style={{ fontSize: 12, fontWeight: 600 }}
+          >
+            {text}
+          </span>
         ))}
       </summary>
       <div className="settings-fold__body">
