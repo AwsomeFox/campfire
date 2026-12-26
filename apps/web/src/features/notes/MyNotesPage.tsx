@@ -114,6 +114,8 @@ export default function MyNotesPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Apart from `error`: every reload clears it, and must not take the reason a change failed with it.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [filter, setFilter] = useState<FilterValue>('all');
   const [search, setSearch] = useState('');
@@ -159,7 +161,7 @@ export default function MyNotesPage() {
 
   const load = useCallback(async () => {
     const gen = ++fetchGeneration.current;
-    setError(null);
+    setLoadError(null);
     setForbidden(false);
     setLoading(true);
     loadedMoreRef.current = false;
@@ -177,7 +179,7 @@ export default function MyNotesPage() {
       } else if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         setForbidden(true);
       } else {
-        setError(t('notes.couldntLoadNotes'));
+        setLoadError(t('notes.couldntLoadNotes'));
         // Keep prior results visible when a refetch fails (stale + recovery).
         setNotes((prev) => prev);
       }
@@ -209,6 +211,8 @@ export default function MyNotesPage() {
       setLoadingMore(false);
     }
   }, [nextCursor, loadingMore, loading, buildNotesQuery, t]);
+
+  useEffect(() => setError(null), [cid]);
 
   useEffect(() => {
     if (Number.isFinite(cid)) void load();
@@ -282,6 +286,7 @@ export default function MyNotesPage() {
     announce(t('notes.visibilityUpdating', { from: fromLabel, to: toLabel }));
 
     const prev = notes;
+    setError(null);
     setUpdatingVisibilityId(note.id);
     setNotes((cur) => cur.map((n) => (n.id === note.id ? { ...n, visibility } : n)));
     try {
@@ -328,6 +333,7 @@ export default function MyNotesPage() {
 
   async function deleteNote(note: Note) {
     const prev = notes;
+    setError(null);
     setDeleting(true);
     setNotes((cur) => cur.filter((n) => n.id !== note.id));
     try {
@@ -495,7 +501,8 @@ export default function MyNotesPage() {
       </div>
       )}
 
-      {error && <ErrorNote message={error} onRetry={load} />}
+      {error && <ErrorNote message={error} onDismiss={() => setError(null)} />}
+      {loadError && <ErrorNote message={loadError} onRetry={load} />}
 
       {loading && notes.length === 0 ? (
         <Card>
