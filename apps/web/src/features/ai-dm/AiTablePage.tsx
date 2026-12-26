@@ -1334,13 +1334,12 @@ export default function AiTablePage() {
           style={{ overflowAnchor: 'none' }}
         >
           <div ref={contentRef} className="space-y-3">
+            {/* First, where the older text will stand: a new line can come in before it. */}
+            {storyRead === 'loading' && <Skeleton lines={4} />}
             {transcript.entries.length === 0 ? (
-              <>
-                {storyRead === 'loading' && <Skeleton lines={4} />}
-                {storyRead === 'ready' && (
-                  <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
-                )}
-              </>
+              storyRead === 'ready' && (
+                <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
+              )
             ) : (
               transcript.entries.map((entry) => (
                 <TranscriptRow

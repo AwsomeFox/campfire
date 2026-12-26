@@ -204,6 +204,20 @@ describe('reading the story from the server (#2485)', () => {
     expect(quiet(log)).toBeTruthy();
   });
 
+  test('goes on saying that it loads when a new line comes in first', async () => {
+    const history = held();
+    const api = server({ [`GET ${STORY(1)}`]: history.route });
+    openTable('player');
+    const log = await story();
+    await waitFor(() => expect(history.asked()).toBe(1));
+    await waitFor(() => expect(api.listening()).toBe(true));
+    await api.live({ type: 'transcript', event: said(1, 2, 'Something stirs.') });
+    expect(log.textContent).toMatch(/Loading…[^]*Something stirs\./);
+    await history.answer(page(said(1, 1, 'You wake.'), said(1, 2, 'Something stirs.')));
+    expect(loading(log)).toBeNull();
+    expect(log.textContent).toMatch(/You wake\.[^]*Something stirs\./);
+  });
+
   test('says when it could not be read, and Retry brings the whole story, each part once', async () => {
     const history = held();
     const api = server({
