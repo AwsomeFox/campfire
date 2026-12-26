@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { buildMcpEnvelope } from '../../common/api-error.envelope';
 import { aiSeatId, auditActor, roleAtLeast, type RequestUser } from '../../common/user.types';
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns, proposals } from '../../db/schema';
+import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns, characters, combatants, encounters, proposals } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService, excerpt } from '../notifications/notifications.service';
 import { AiDmService, type AiDmTokenReservation } from '../ai-dm/ai-dm.service';
@@ -7193,9 +7193,11 @@ export class AiDriverService {
       requestedAt,
       actor,
       triggeredBy,
-      turnNumber: session.turnCount,
+      // The turns before this one are counted, so the first is turn 1 (#2371).
+      turnNumber: session.turnCount + 1,
       turnId,
       everyChangeWaited,
+      names: this.namesIn(session.campaignId, args),
       ...waiting,
       ...(session.aftermathGrantWindow
         ? {
@@ -7576,7 +7578,63 @@ export class AiDriverService {
 
   /** Pending confirm-policy tool calls awaiting DM action (#474). */
   listPendingToolConfirmations(campaignId: number): AiDmPendingToolConfirmation[] {
-    return this.listed(this.ensureSession(campaignId));
+    return this.listed(this.ensureSession(campaignId)).map((entry) => {
+      const { storedResult: result } = entry;
+      const summary = result && this.actionResolver?.currentSummary(result.encounterId, result.chainId);
+      return {
+        ...entry,
+        // As they are called now. Whoever is gone meanwhile keeps the name from when the AI asked.
+        names: { ...entry.names, ...this.namesIn(campaignId, entry.args) },
+        ...(summary ? { summary } : {}),
+      };
+    });
+  }
+
+  /**
+   * Who a change is about, for the DM who has to approve it (#2371). In every tool `characterId` is a
+   * character, and `combatantId` and `actorCombatantId` are combatants of the fight in `encounterId`.
+   * The fight is named too, for a DM who is looking at another one.
+   * The targets of an action are in its `summary`.
+   */
+  private namesIn(campaignId: number, args: Record<string, unknown>): NonNullable<AiDmToolConfirmation['names']> {
+    const names: NonNullable<AiDmToolConfirmation['names']> = {};
+    if (!this.db) return names;
+    const add = (key: string, rows: Array<{ id: number; name: string; current: number; max: number }>) => {
+      const found = rows.find((row) => row.id === args[key]);
+      if (!found) return;
+      const { name, current, max } = found;
+      names[key] = rows.some((row) => row !== found && row.name === name) ? { name, hp: { current, max } } : { name };
+    };
+    if (typeof args.characterId === 'number') {
+      add('characterId', this.db
+        .select({ id: characters.id, name: characters.name, current: characters.hpCurrent, max: characters.hpMax })
+        .from(characters)
+        .where(and(eq(characters.campaignId, campaignId), isNull(characters.deletedAt)))
+        .all());
+    }
+    if (typeof args.encounterId === 'number') {
+      const fights = this.db
+        .select({ id: encounters.id, name: encounters.name })
+        .from(encounters)
+        .where(and(eq(encounters.campaignId, campaignId), isNull(encounters.deletedAt)))
+        .all();
+      const fight = fights.find((row) => row.id === args.encounterId);
+      if (fight) {
+        const shared = fights.some((row) => row !== fight && row.name === fight.name);
+        names.encounterId = { name: shared ? `${fight.name} (#${fight.id})` : fight.name };
+      }
+    }
+    if (typeof args.encounterId === 'number' && (args.combatantId ?? args.actorCombatantId) !== undefined) {
+      const fighters = this.db
+        .select({ id: combatants.id, name: combatants.name, current: combatants.hpCurrent, max: combatants.hpMax })
+        .from(combatants)
+        .innerJoin(encounters, eq(encounters.id, combatants.encounterId))
+        .where(and(eq(encounters.id, args.encounterId), eq(encounters.campaignId, campaignId)))
+        .all();
+      add('combatantId', fighters);
+      add('actorCombatantId', fighters);
+    }
+    return names;
   }
 
   /** What a DM can still answer: everything but an approved change that is being made right now. */
@@ -7882,7 +7940,7 @@ export class AiDriverService {
     reason?: string,
   ): Promise<AiDmToolConfirmationsAnswer> {
     const named = (): AiDmPendingToolConfirmation[] =>
-      this.listPendingToolConfirmations(campaignId).filter((entry) => confirmationIds.includes(entry.id));
+      this.listed(this.ensureSession(campaignId)).filter((entry) => confirmationIds.includes(entry.id));
     const entries = named();
     const gone = confirmationIds.find((id) => !entries.some((entry) => entry.id === id));
     const uncertain = action === 'approve' ? entries.find((entry) => entry.mayHaveHappened) : undefined;

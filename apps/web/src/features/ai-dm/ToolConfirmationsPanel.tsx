@@ -11,7 +11,7 @@ import {
 } from '../../lib/query';
 import { Btn, ErrorNote, TextInput } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
-import { buildToolArgNameLookup, summariseToolConfirmation } from './toolConfirmationSummary';
+import { summariseToolConfirmation } from './toolConfirmationSummary';
 
 type Action = 'approve' | 'reject';
 
@@ -56,21 +56,21 @@ export type ConfirmationFailure = {
  * changes on screen, and a press counts only once the list has stood still for a moment, so one that
  * the AI adds meanwhile is not approved unseen.
  *
- * WHAT IS SHOWN. A sentence per call ({@link summariseToolConfirmation}), built only from names
- * the client already holds, with the raw arguments one disclosure away — compact by default,
- * complete on request, never silently partial. See that module for why an unresolvable id stays
- * an id.
+ * WHAT IS SHOWN. A sentence per call ({@link summariseToolConfirmation}), with the names the server
+ * sent, and the raw arguments one disclosure away — compact by default, complete on request, never
+ * silently partial.
  */
 export function ToolConfirmationsPanel({
   campaignId,
   isDm,
+  fightOnScreen,
   failures,
   onFailures,
-  /** Character/combatant rows the page already loaded, for name resolution. */
-  knownEntities,
 }: {
   campaignId: number | undefined;
   isDm: boolean;
+  /** The one fight that the page shows, if any. A change in another fight says in which (#2371). */
+  fightOnScreen: number | undefined;
   /**
    * Answers that did not work. Each stays until the DM closes it or answers that change again. They
    * belong to the page: this panel can be gone while the list is empty or folded away, and the DM
@@ -78,7 +78,6 @@ export function ToolConfirmationsPanel({
    */
   failures: readonly ConfirmationFailure[];
   onFailures: Dispatch<SetStateAction<ConfirmationFailure[]>>;
-  knownEntities?: ReadonlyArray<{ id?: unknown; name?: unknown } | null | undefined>;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -102,8 +101,6 @@ export function ToolConfirmationsPanel({
   }, [settled, shown]);
   const moving = settled !== shown;
 
-  const lookup = useMemo(() => buildToolArgNameLookup(knownEntities), [knownEntities]);
-
   const forget = useCallback(
     (ids: string[]) => onFailures((all) => all.filter((failure) => !ids.includes(failure.confirmation.id))),
     [onFailures],
@@ -112,7 +109,7 @@ export function ToolConfirmationsPanel({
   const answer: AnswerFn = async (key, changes, action, reason) => {
     if (campaignId === undefined) return false;
     const together = changes.length > 1;
-    const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, lookup).headline;
+    const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, c.names, fightOnScreen).headline;
     const fail = (confirmation: AiDmToolConfirmation, change: string, message: string, refused = false, progress = '') => (
       onFailures((all) => [...all, { campaignId, confirmation, action, message, progress, change, refused }])
     );
@@ -231,10 +228,10 @@ export function ToolConfirmationsPanel({
             key={key}
             turnKey={key}
             changes={changes}
+            fightOnScreen={fightOnScreen}
             gone={gone}
             failed={failed}
             onForget={forget}
-            lookup={lookup}
             busy={busy}
             moving={moving}
             onAnswer={answer}
@@ -252,21 +249,21 @@ type AnswerFn = (key: string, changes: AiDmToolConfirmation[], action: Action, r
 function Turn({
   turnKey,
   changes,
+  fightOnScreen,
   gone,
   failed,
   onForget,
-  lookup,
   busy,
   moving,
   onAnswer,
 }: {
   turnKey: string;
   changes: AiDmToolConfirmation[];
+  fightOnScreen: number | undefined;
   /** Those that have left the list; of them only the failure is shown. */
   gone: AiDmToolConfirmation[];
   failed: ConfirmationFailure[];
   onForget: (ids: string[]) => void;
-  lookup: Readonly<Record<number, string>>;
   busy: string | null;
   /** The list has just changed, so a press may be meant for what stood here before. */
   moving: boolean;
@@ -304,11 +301,11 @@ function Turn({
           <ConfirmationRow
             key={c.id}
             confirmation={c}
+            fightOnScreen={fightOnScreen}
             waits={!gone.includes(c)}
             asLine={together && !c.mayHaveHappened}
             failure={failed.find((failure) => failure.confirmation.id === c.id)}
             onForget={onForget}
-            lookup={lookup}
             busy={busy}
             moving={moving}
             reason={reason}
@@ -426,11 +423,11 @@ function ReasonField({ value, disabled, onChange }: { value: string; disabled: b
 
 function ConfirmationRow({
   confirmation,
+  fightOnScreen,
   waits,
   asLine,
   failure,
   onForget,
-  lookup,
   busy,
   moving,
   reason,
@@ -438,13 +435,13 @@ function ConfirmationRow({
   onAnswer,
 }: {
   confirmation: AiDmToolConfirmation;
+  fightOnScreen: number | undefined;
   /** False once it has left the list; then only its failure is shown. */
   waits: boolean;
   /** One line among others of its turn. It opens to answer this change by itself. */
   asLine: boolean;
   failure: ConfirmationFailure | undefined;
   onForget: (ids: string[]) => void;
-  lookup: Readonly<Record<number, string>>;
   busy: string | null;
   moving: boolean;
   reason: string | null;
@@ -454,8 +451,8 @@ function ConfirmationRow({
   const { t } = useTranslation();
   const { id } = confirmation;
   const summary = useMemo(
-    () => summariseToolConfirmation(confirmation.tool, confirmation.args ?? {}, lookup),
-    [confirmation.tool, confirmation.args, lookup],
+    () => summariseToolConfirmation(confirmation.tool, confirmation.args ?? {}, confirmation.names, fightOnScreen),
+    [confirmation.tool, confirmation.args, confirmation.names, fightOnScreen],
   );
   const rowId = useId();
   // Where an answer did not work the DM has to decide again, so that line is open.

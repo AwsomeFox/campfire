@@ -269,8 +269,8 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
   ])('tells the DM when %s, and a rejection clears it', async (_what, reason, change) => {
     const f = await fight(reason);
     await f.ai(['resolve_action', f.act('Mira', ['Goblin'])]);
-    const [entry] = await f.waiting();
     expect((await change(f)).status).toBeLessThan(300);
+    const [entry] = await f.waiting();
     await refused(f, entry, reason);
     expect((await f.answer(entry.id, 'reject')).status).toBe(201);
     expect(await f.waiting()).toHaveLength(0);

@@ -407,8 +407,9 @@ after a fight that it ended alone, it may not. Starting or ending a fight waits 
 **Waiting actions appear at the top of the live session chat on the running encounter as soon as they are queued.** Each one is
 shown as a decision rather than a function call — "Deal 7 damage to Thorne", not
 `update_character_hp` — with the full arguments one click away. Approve runs it; Reject discards
-it. Names come only from what your browser already loaded, so an entity you cannot see shows as
-an id rather than a name.
+it. A creature that Campfire cannot find is called unknown, with its number, for example "unknown
+combatant #12". When two creatures in a fight have the same name, the number and the hit points say
+which one is meant. A change in another fight than the one on your screen says in which fight it is.
 
 **All changes of one AI turn can be answered at once.** They stand together, oldest first, one line
 each, with **Approve all** and **Reject all**. Open a line to answer that change by itself. For an

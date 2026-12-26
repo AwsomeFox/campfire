@@ -9549,6 +9549,22 @@ export const AiDmToolConfirmation = z.object({
    */
   summary: z.string().optional(),
   /**
+   * Who the change is about, by the argument that points to them (#2371). Written by the server:
+   * characters and combatants are numbered separately, so a number alone does not say who is meant.
+   * One that is not found is left out. `encounterId` is the fight it happens in. It names hidden
+   * creatures and fights, so never show it to players.
+   */
+  names: z
+    .record(
+      z.string(),
+      z.object({
+        name: z.string(),
+        /** Only when another in the same fight or party has the same name: hit points, to tell them apart. */
+        hp: z.object({ current: z.number().int(), max: z.number().int() }).optional(),
+      }),
+    )
+    .optional(),
+  /**
    * An approval of this change was cut short, for example because the server stopped, so it may
    * already have happened (#2292). It never runs again: the DM checks the game and dismisses it
    * with `reject`.

@@ -1783,13 +1783,6 @@ export class ActionResolverService {
     if (!pending) return null;
     const encounter = this.encounterRowOrThrow(encounterId);
     const { resolution } = pending;
-    const notes = [
-      ...resolution.targets.flatMap((t) =>
-        t.effects.filter((e) => e.ongoingDamage > 0).map((e) => `${t.name}: ${e.ongoingDamage} ongoing damage`),
-      ),
-      ...(resolution.spellLevelSpent > 0 ? [`uses a level ${resolution.spellLevelSpent} spell slot`] : []),
-      ...(resolution.startsConcentration ? ['starts concentration'] : []),
-    ];
     const fits: ActionResultTurn = {
       rolledIn: { status: encounter.status, round: encounter.round, turnPhase: encounter.turnPhase, currentCombatantId: encounter.currentCombatantId },
       nextTurnRound: this.nextTurnRound(encounter, resolution.actorCombatantId),
@@ -1802,7 +1795,38 @@ export class ActionResolverService {
         : pending.row.turnVersion !== encounter.turnVersion
           ? 'This result was rolled on an earlier turn. If the action should still happen, call resolve_action again.'
           : (this.whyResultNoLongerFits({ encounterId, chainId, fits }) ?? this.whyNotPayable(encounter, pending, waiting));
-    return { summary: [resolution.dmSummary, ...notes].join('; '), fits, problem };
+    return { summary: this.resultInWords(resolution, (_id, name) => name), fits, problem };
+  }
+
+  /**
+   * The same summary with everybody as they are called now (#2371), or null when nothing is stored.
+   * The number and hit points tell two with the same name apart. For DMs only.
+   */
+  currentSummary(encounterId: number, chainId: string): string | null {
+    const pending = this.pendingResolution(encounterId, chainId);
+    if (!pending) return null;
+    const fighters = this.db.select().from(combatants).where(eq(combatants.encounterId, encounterId)).all();
+    return this.resultInWords(pending.resolution, (id, name) => {
+      const who = fighters.find((c) => c.id === id);
+      if (!who) return `${name} (#${id}, no longer in this fight)`;
+      return fighters.some((c) => c !== who && c.name === who.name) ? `${who.name} (#${id}, HP ${who.hpCurrent} of ${who.hpMax})` : who.name;
+    });
+  }
+
+  /** A stored result in words for a DM. `nameOf` gets the number and the name from the roll. */
+  private resultInWords(resolution: ActionResolution, nameOf: (combatantId: number, name: string) => string): string {
+    const { actorCombatantId, actorName, dmSummary, targets } = resolution;
+    // `dmSummary` starts with the actor and ends with the targets; what is between names nobody.
+    const rolledLines = targets.map((t) => `${t.name}: ${t.dmText}`).join(' | ').trimEnd();
+    const lines = targets.map((t) => `${nameOf(t.combatantId, t.name)}: ${t.dmText}`).join(' | ').trimEnd();
+    return [
+      nameOf(actorCombatantId, actorName) + dmSummary.slice(actorName.length, dmSummary.length - rolledLines.length) + lines,
+      ...targets.flatMap((t) =>
+        t.effects.filter((e) => e.ongoingDamage > 0).map((e) => `${nameOf(t.combatantId, t.name)}: ${e.ongoingDamage} ongoing damage`),
+      ),
+      ...(resolution.spellLevelSpent > 0 ? [`uses a level ${resolution.spellLevelSpent} spell slot`] : []),
+      ...(resolution.startsConcentration ? ['starts concentration'] : []),
+    ].join('; ');
   }
 
   /** The round of a creature's next turn; null on its own turn and outside a fight. */

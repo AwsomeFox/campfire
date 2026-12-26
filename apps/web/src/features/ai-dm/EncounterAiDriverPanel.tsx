@@ -264,13 +264,6 @@ export function EncounterAiDriverPanel({
     return encounter.combatants.find((c: Combatant) => c.id === encounter.currentCombatantId)?.name;
   }, [encounter.combatants, encounter.currentCombatantId]);
 
-  // #1494 — id→name map for confirmation summaries, assembled from data this panel already
-  // fetches (combatants + roster). Mirrors AiTablePage so names match across surfaces.
-  const confirmationEntities = useMemo(
-    () => [...(charactersQuery.data ?? []), ...encounter.combatants],
-    [charactersQuery.data, encounter.combatants],
-  );
-
   const paused = session?.state === 'paused';
   const phase = session?.phase ?? 'active';
   const humanControl = session?.state === 'human_control';
@@ -643,7 +636,7 @@ export function EncounterAiDriverPanel({
           <ToolConfirmationsPanel
             campaignId={campaignId}
             isDm={isDm}
-            knownEntities={confirmationEntities}
+            fightOnScreen={encounterId}
             failures={approvalFailures}
             onFailures={setApprovalFailures}
           />

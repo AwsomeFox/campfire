@@ -30,7 +30,7 @@ function Panel() {
     <>
       <button type="button" onClick={() => setCampaignId(8)}>Other campaign</button>
       <textarea aria-label="Message" />
-      <ToolConfirmationsPanel campaignId={campaignId} isDm failures={failures} onFailures={setFailures} />
+      <ToolConfirmationsPanel campaignId={campaignId} isDm fightOnScreen={3} failures={failures} onFailures={setFailures} />
     </>
   );
 }
@@ -405,6 +405,19 @@ describe('the changes of one AI turn', () => {
     ]);
     await screen.findByText('3 changes from AI turn 2');
     expect(lines()).toEqual(['End the encounter', expect.stringMatching(/Birch: failure; 14 damage$/), 'Adjust the party treasury (open for more)']);
+  });
+
+  test('each change is about the one the server names, also when two of them have the same number (#2371)', async () => {
+    const [hit, gone, unknown, here] = turn('t', ['update_character_hp', 'remove_combatant', 'level_up_character', 'remove_combatant']);
+    show([
+      { ...hit, args: { characterId: 3, delta: -7 }, names: { characterId: { name: 'Birch' } } },
+      { ...gone, args: { encounterId: 1, combatantId: 3 }, names: { encounterId: { name: 'Cave' }, combatantId: { name: 'Goblin' } } },
+      { ...unknown, args: { characterId: 3 } },
+      // In the fight on the screen, where one is called Goblin as well.
+      { ...here, args: { encounterId: 3, combatantId: 9 }, names: { encounterId: { name: 'Road' }, combatantId: { name: 'Goblin' } } },
+    ]);
+    await screen.findByText('4 changes from AI turn 2');
+    expect(lines()).toEqual(['Deal 7 damage to Birch', 'Remove Goblin from the encounter · Fight: Cave', 'Level up unknown character #3', 'Remove Goblin from the encounter (open for more)']);
   });
 
   test('a single attack says its result too (#2366)', async () => {
