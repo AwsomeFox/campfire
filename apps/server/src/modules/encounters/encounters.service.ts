@@ -4621,12 +4621,14 @@ export class EncountersService {
     // Issue #625: split the down tally by kind. `downCount` reports only PCs/NPCs who
     // fell (the meaningful "who's down" glance); `monstersDefeated` reports dead monsters
     // separately so a pile of goblin corpses no longer inflates the party's casualties.
+    // At 0 of 0 nobody has filled the hit points in (isCombatantDown, issue #2472).
+    const fallen = sql`((${combatants.hpCurrent} <= 0 AND ${combatants.hpMax} != 0) OR ${combatants.deathState} = 'dead')`;
     const tally = await this.db
       .select({
         encounterId: combatants.encounterId,
         total: sql<number>`COUNT(*)`,
-        down: sql<number>`SUM(CASE WHEN ${combatants.kind} != 'monster' AND (${combatants.hpCurrent} <= 0 OR ${combatants.deathState} = 'dead') THEN 1 ELSE 0 END)`,
-        monstersDefeated: sql<number>`SUM(CASE WHEN ${combatants.kind} = 'monster' AND (${combatants.hpCurrent} <= 0 OR ${combatants.deathState} = 'dead') THEN 1 ELSE 0 END)`,
+        down: sql<number>`SUM(CASE WHEN ${combatants.kind} != 'monster' AND ${fallen} THEN 1 ELSE 0 END)`,
+        monstersDefeated: sql<number>`SUM(CASE WHEN ${combatants.kind} = 'monster' AND ${fallen} THEN 1 ELSE 0 END)`,
       })
       .from(combatants)
       .where(inArray(combatants.encounterId, encounterIds))

@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { auditLog, campaigns } from '../src/db/schema';
+import { auditLog, campaigns, ruleEntries, rulePacks } from '../src/db/schema';
 
 type Agent = ReturnType<typeof request.agent>;
 type Send = (id: number | undefined, fields: object) => Promise<Character>;
@@ -219,10 +219,18 @@ describe('finished characters join fights (issue #2323)', () => {
     expect(await change(guard, { hpMax: 30 })).toMatchObject({ hpCurrent: 15, hpMax: 30 });
     await change(guard, { hpSet: 0 });
     await add({ kind: 'npc', name: 'Ghost' });
+    // A compendium creature whose entry says nothing about hit points.
+    const db = ctx.app.get<DrizzleDb>(DB);
+    const at = { createdAt: '2026-01-01', updatedAt: '2026-01-01' };
+    const pack = db.insert(rulePacks).values({ slug: `blank-${campaign}`, name: 'Blank', installedAt: at.createdAt }).returning().get();
+    const entry = db.insert(ruleEntries).values({ packId: pack.id, slug: 'shade', name: 'Shade', type: 'monster', dataJson: '{}', ...at }).returning().get();
+    await add({ kind: 'monster', ruleEntryId: entry.id });
     expect((await dm.post(`/api/v1/encounters/${fight}/end`).send({})).status).toBeLessThan(300);
     const { outcome } = (await dm.get(`/api/v1/encounters/${fight}/aftermath`)).body;
     expect(outcome.dead.map((c: { name: string }) => c.name)).toEqual(['Guard']);
-    expect(outcome.survivors.map((c: { name: string }) => c.name)).toEqual(['Wolf', 'Ghost']);
+    expect(outcome.survivors.map((c: { name: string }) => c.name)).toEqual(['Wolf', 'Ghost', 'Shade']);
+    const { encounters } = (await dm.get(`/api/v1/campaigns/${campaign}/summary`)).body;
+    expect(encounters[0]).toMatchObject({ combatantCount: 4, downCount: 1, monstersDefeated: 0 });
   });
 
   it('brings back a character that died without hit points when its sheet is filled in', async () => {
