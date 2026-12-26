@@ -17,6 +17,7 @@
     "unprocessable_entity": "That request couldn't be processed.",
     "internal_error": "Something went wrong on the server.",
     "STALE_WRITE": "Someone else saved changes since you loaded — reload and try again.",
+    "PROPOSAL_CHANGED": "This suggestion was changed after you read it, so it was not approved. The list now shows the new version.",
     "CHARACTER_SEAT_TAKEN": "That character seat is already taken.",
     "ENCOUNTER_ALREADY_RUNNING": "Another encounter is already running for this campaign.",
     "COMBATANT_IDENTITY_CONFLICT": "That combatant identity is already on the roster.",

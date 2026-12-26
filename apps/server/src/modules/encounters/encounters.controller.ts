@@ -97,7 +97,7 @@ export class CampaignEncountersController {
       const role = await this.access.requireRole(user, campaignId, 'dm');
       return this.encounters.generateAndCreateEncounter(campaignId, body, user, role);
     }
-    const role = await this.access.requireMember(user, campaignId);
+    const role = await this.access.requireMember(user, campaignId, { notAGameChange: true });
     return this.encounters.generateEncounter(campaignId, body, role);
   }
 
@@ -130,7 +130,7 @@ export class CampaignEncountersController {
     @Body() body: EncounterPreviewDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMember(user, campaignId);
+    const role = await this.access.requireMember(user, campaignId, { notAGameChange: true });
     return this.encounters.previewEncounter(campaignId, body, role);
   }
 

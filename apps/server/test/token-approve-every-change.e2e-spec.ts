@@ -8,6 +8,7 @@ import request from 'supertest';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { createAiEvalHarness, type AiEvalHarness } from './ai-eval-harness';
+import { hashPortable } from '../src/modules/campaign-modules/module-content';
 import { connectApp } from './connect-app';
 
 /**
@@ -66,6 +67,10 @@ const LOOKUP = new Set([
   'POST /campaigns/:campaignId/ai-maps/readiness',
   'POST /campaigns/:campaignId/ai-portraits/readiness',
   'POST /campaigns/:id/ai-dm/rules-lookup',
+  'POST /campaigns/:campaignId/encounters/generate',
+  'POST /campaigns/:campaignId/encounters/preview',
+  'POST /campaigns/:campaignId/homebrew/import/preview',
+  'POST /campaigns/:campaignId/modules/:installId/update/preview',
 ]);
 
 /** Not about one campaign: the server, accounts, sign-in, a person's bell and bookmarks, new campaigns and copies. */
@@ -105,6 +110,7 @@ const BODY: Record<string, Json> = {
   'POST /organized-play/templates/:id/apply': { startDate: DAY.startDate },
   'POST /campaigns/:campaignId/series': DAY,
   'POST /campaigns/:id/ai-dm/vote': { kind: 'pause' },
+  'POST /campaigns/:campaignId/homebrew/import/preview': { entries: [{ slug: 'y', name: 'Rule', type: 'spell' }] },
 };
 const ARGS: Record<string, Json> = {
   declare_aoe_template: { shape: 'circle', x: 1, y: 1, sizeFt: 5 },
@@ -120,6 +126,16 @@ const ARGS: Record<string, Json> = {
 };
 
 const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+const FACTION = { name: 'Guild' };
+const MODULE = {
+  manifest: {
+    moduleId: '3f7f0a4e-2b31-4c5b-9a4d-0d1e2f3a4b5c', name: 'Module', version: '1.0.0', description: '', authors: [{ name: 'A' }], license: 'CC0',
+    sourceUrl: 'https://example.com', compatibility: { campfire: '*', ruleSystems: [] }, dependencies: [], publishedAt: '2026-01-01T00:00:00.000Z',
+    artifacts: [{ kind: 'faction', key: 'guild', name: 'Guild', contentHash: hashPortable('faction', FACTION) }],
+  },
+  artifacts: [{ kind: 'faction', key: 'guild', data: FACTION }],
+};
 
 /** Which of the prepared things an argument of an MCP tool names. */
 const ID_OF: Record<string, string> = {
@@ -235,6 +251,8 @@ describe('apps and tokens where a DM approves every change of the AI (e2e)', () 
       library: await make(`${c}/library/monsters`, { name: 'Brute', statblock: { ac: 12, hp: 10 } }),
       'check-requests': (await person.post(api(`${c}/check-requests`)).send({ characterIds: [characters], checkId: 'save:DEX' }).expect(201)).body[0].id,
     };
+    BODY['POST /campaigns/:campaignId/modules/:installId/update/preview'] = { package: MODULE };
+    ids.install = (await person.post(api(`${c}/modules`)).send({ package: MODULE }).expect(201)).body.id;
     await person.put(api(`${c}/ai-provider`)).send({ providerType: 'mock', model: 'mock-1', apiKey: 'not-a-key' }).expect(200);
     await person.put(api(`${c}/ai-dm`)).send({ mode: 'driver', tokenBudget: 100_000 }).expect(200);
     changedTables();
@@ -277,6 +295,7 @@ describe('apps and tokens where a DM approves every change of the AI (e2e)', () 
     const url = path
       .replace(/^\/campaigns\/:\w+/, `/campaigns/${campaignId}`)
       .replace('homebrew/:id', `homebrew/${ids.homebrew}`)
+      .replace(':installId', String(ids.install))
       .replace(':entityType/:entityId', `quest/${ids.quests}`)
       .replace(':state', 'overridden')
       .replace(/:\w+/, String(ids[kind] ?? 1))
@@ -407,6 +426,34 @@ describe('apps and tokens where a DM approves every change of the AI (e2e)', () 
       const other = (await script.post(c('/quests'), { title: 'Second' }).expect(202)).body.proposal.id as number;
       await person.post(api(`/proposals/${other}/approve`)).send({}).expect(201);
       expect((await person.get(c('/quests')).expect(200)).body.map((quest: Json) => quest.title)).toContain('Second');
+    });
+
+    it('looking up a fight stays open, making it does not', async () => {
+      const script = as(token);
+      await script.post(c('/encounters/generate'), { difficulty: 'medium' }).expect(200);
+      refused(await script.post(c('/encounters/generate?commit=true'), { difficulty: 'medium' }));
+      const bulk = await script.post(api('/module-updates/preview'), { campaignIds: [campaignId], package: MODULE }).expect(201);
+      expect(bulk.body.skipped).toEqual([]);
+    });
+
+    it('a suggestion changed after the DM read it is not approved unseen', async () => {
+      const script = as(token);
+      const filed = (await script.post(c('/quests'), { title: 'Find the cat' }).expect(202)).body.proposal.id as number;
+      const read = async () => (await person.get(c('/proposals?status=pending')).expect(200)).body.find((p: Json) => p.id === filed);
+      const first = await read();
+      await script.patch(api(`/proposals/${filed}`), { payload: { title: 'Everybody dies' } }).expect(200);
+      const approve = (updatedAt: string) => person.post(api(`/proposals/${filed}/approve`)).send({ expectedUpdatedAt: updatedAt });
+      expect((await approve(first.updatedAt).expect(409)).body.code).toBe('PROPOSAL_CHANGED');
+      expect((await person.get(c('/quests')).expect(200)).body.map((quest: Json) => quest.title)).not.toContain('Everybody dies');
+      const second = await read();
+      expect(second.payload.title).toBe('Everybody dies');
+      // Elsewhere a token may approve over MCP, and gets the same answer.
+      await approval(false);
+      expect((await callTool('approve_proposal', { proposalId: filed, expectedUpdatedAt: first.updatedAt })).body.error?.status).toBe(409);
+      const batch = await callTool('batch_approve_proposals', { ids: [filed], expectedUpdatedAt: { [filed]: first.updatedAt } });
+      expect(batch.body.results).toEqual([expect.objectContaining({ id: filed, ok: false, status: 409 })]);
+      await approval(true);
+      await approve(second.updatedAt).expect(201);
     });
 
     it('holds a connected app in the same way', async () => {

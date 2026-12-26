@@ -133,6 +133,8 @@ import {
   spellSlotsRemaining,
   EncounterReopen,
   ProposalRevise,
+  ProposalApprove,
+  ProposalBatchApprove,
   ProposalBatchResolve,
   NotificationPreferencesUpdate,
   ruleSystemAdapter,
@@ -4131,11 +4133,22 @@ export class McpToolsService {
       user,
       'approve_proposal',
       'DM only: approve a pending proposal — applies it through the normal service write path.',
-      { proposalId: Id.describe('Proposal id'), note: z.string().max(1000).optional().describe('Resolution note') },
-      async ({ proposalId, note }) => {
+      {
+        proposalId: Id.describe('Proposal id'),
+        note: z.string().max(1000).optional().describe('Resolution note'),
+        expectedUpdatedAt: ProposalApprove.shape.expectedUpdatedAt.describe(
+          'The `updatedAt` from list_proposals. If the proposal was revised since, the call fails with 409 and changes nothing.',
+        ),
+      },
+      async ({ proposalId, note, expectedUpdatedAt }) => {
         const row = await this.proposals.getRowOrThrow(proposalId as number);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
-        return this.proposals.approve(proposalId as number, { note: note as string | undefined }, user, role);
+        return this.proposals.approve(
+          proposalId as number,
+          { note: note as string | undefined, expectedUpdatedAt: expectedUpdatedAt as string | undefined },
+          user,
+          role,
+        );
       },
     );
 
@@ -4188,14 +4201,15 @@ export class McpToolsService {
       'batch_approve_proposals',
       'DM only: approve up to 100 pending proposals in one call. Each id is resolved independently — one failure ' +
         'does not abort the rest. Returns { results: [{ id, ok, ... }] }.',
-      { ...ProposalBatchResolve.shape },
-      async ({ ids, note }) => {
+      { ...ProposalBatchApprove.shape },
+      async ({ ids, note, expectedUpdatedAt }) => {
         const results = await this.proposals.resolveBatch(
           ids as number[],
           'approve',
           note as string | undefined,
           user,
           (campaignId) => this.access.requireRole(user, campaignId, 'dm'),
+          expectedUpdatedAt as Record<string, string> | undefined,
         );
         return { results };
       },

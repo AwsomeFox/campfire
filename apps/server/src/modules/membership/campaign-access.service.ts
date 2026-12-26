@@ -24,7 +24,7 @@ export type CampaignAccessOpts = {
   allowTrashed?: boolean;
   /**
    * For a write that leaves this campaign's game as it is: filing a suggestion, a person's own
-   * things (own notes, RSVP, own safety controls), or a copy as a new campaign. Only these stay open
+   * things (own notes, RSVP, own safety controls), a lookup sent as POST, or a copy as a new campaign. Only these stay open
    * to apps and tokens where a DM approves every change of the AI; see `holdTokenToSuggestions`.
    */
   notAGameChange?: boolean;

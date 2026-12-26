@@ -349,12 +349,17 @@ rights and direct write. This includes your own scripts.
 - **Is refused, with a message that says why:** everything else that changes the game or its settings:
   hit points, fights, dice, items, maps, comments, notes that players can read, messages to the AI, and
   approving or rejecting suggestions. Do these yourself, signed in to Campfire.
-- **Still works:** reading; exporting and copying the campaign; your own notes, if they are private or
-  for the DMs; inbox items; your RSVP; notification settings and what you have read; your own answers
-  and limits in session zero; your own blocks, mutes and reports; changing or withdrawing a suggestion you sent.
+- **Still works:** reading, and looking something up, such as a possible fight; exporting and copying the
+  campaign; your own notes, if they are private or for the DMs; inbox items; your RSVP; notification
+  settings and what you have read; your own answers and limits in session zero; your own blocks, mutes
+  and reports; changing or withdrawing a suggestion you sent. If a suggestion is changed after you read it
+  on the Proposals page, you see the new version before you can approve it.
 - **Raising a safety pause** works as in every other campaign. Only a DM who is signed in can end it.
 
 People who are signed in are not limited, and neither is server administration with an admin token.
+Such a token can also switch AI off for the whole server, and then nothing is held back. So give admin
+rights only to what you trust with the whole server, not to an AI that should ask you first.
+
 Nothing changes in campaigns where the AI does not run the game or runs it alone, or while AI is off for
 the whole server.
 

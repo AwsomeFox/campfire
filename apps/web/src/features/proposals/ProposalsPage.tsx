@@ -9,7 +9,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { AI_EXTERNAL_PROVIDER_PRIVACY, type Proposal } from '@campfire/schema';
-import { api, API, ApiError } from '../../lib/api';
+import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { Card, Chip, Btn, TextInput, EmptyState, Skeleton, ErrorNote } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
@@ -133,6 +133,8 @@ export default function ProposalsPage() {
       // Edit-before-approve: send the DM's amended payload so it's applied instead of
       // the originally proposed one. Only meaningful on approve.
       if (action === 'approve' && amendedPayload) body.payload = amendedPayload;
+      // Otherwise approve only the version shown here: the proposer can still revise it.
+      else if (action === 'approve') body.expectedUpdatedAt = proposal.updatedAt;
       await api.post(`${API}/proposals/${proposal.id}/${action}`, body);
       setExpandedId(null);
       forgetInReview(`proposal.${proposal.id}`);
@@ -143,7 +145,8 @@ export default function ProposalsPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t(`proposals.${action}Failed`));
+      await load();
+      setError(translateApiError(err, t, { fallbackKey: `proposals.${action}Failed` }));
     }
   }
 
@@ -157,7 +160,9 @@ export default function ProposalsPage() {
     try {
       const { results } = await api.post<{ results: { id: number; ok: boolean; error?: string }[] }>(
         `${API}/proposals/batch/${action}`,
-        { ids },
+        action === 'approve'
+          ? { ids, expectedUpdatedAt: Object.fromEntries(proposals.map((p) => [p.id, p.updatedAt])) }
+          : { ids },
       );
       const succeededIds = new Set(results.filter((result) => result.ok).map((result) => result.id));
       // Treat a missing result as a failure too. The server currently returns one
