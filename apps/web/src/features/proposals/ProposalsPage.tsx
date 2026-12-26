@@ -61,10 +61,11 @@ export default function ProposalsPage() {
   const [moving] = useMoving(pending?.map((p) => `${p.id}@${p.updatedAt}`).join(' '));
 
   /**
-   * `quiet`: nobody asked for it on this page. A message that stands there stays, and so does the version
-   * of a suggestion that the DM may be reading. To approve that one is refused, with the reason (#2470).
+   * `quiet`: nobody asked for it on this page, so a message that stands there stays.
+   * `answered`: the suggestions that the DM has just answered. Of all others, the version that the DM may
+   * be reading stays too. To approve that one is refused, with the reason (#2470).
    */
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async (quiet = false, answered?: readonly number[]) => {
     setLoading(true);
     if (!quiet) setError(null);
     setForbidden(false);
@@ -74,8 +75,8 @@ export default function ProposalsPage() {
         api.get<Proposal[]>(`${API}/campaigns/${cid}/proposals?status=approved`),
         api.get<Proposal[]>(`${API}/campaigns/${cid}/proposals?status=rejected`),
       ]);
-      setPending((current) => (quiet
-        ? pendingList.map((p) => current?.find((read) => read.id === p.id && read.updatedAt !== p.updatedAt) ?? p)
+      setPending((current) => (quiet || answered
+        ? pendingList.map((p) => (answered?.includes(p.id) ? p : current?.find((read) => read.id === p.id && read.updatedAt !== p.updatedAt) ?? p))
         : pendingList));
       setPendingProposalsBadge(pendingList.length, cid);
       // A proposal may be resolved by another DM or agent while this page is open.
@@ -133,9 +134,9 @@ export default function ProposalsPage() {
         next.delete(proposal.id);
         return next;
       });
-      await load();
+      await load(false, [proposal.id]);
     } catch (err) {
-      await load();
+      await load(false, [proposal.id]);
       setError(translateApiError(err, t, { fallbackKey: `proposals.${action}Failed` }));
     }
   }
@@ -160,7 +161,7 @@ export default function ProposalsPage() {
       const failedIds = ids.filter((id) => !succeededIds.has(id));
       const firstFailure = results.find((result) => !result.ok);
       setSelected(new Set(failedIds));
-      await load();
+      await load(false, ids);
       if (failedIds.length > 0) {
         setError(t(action === 'approve' ? 'proposals.someNotApproved' : 'proposals.someNotRejected', {
           failed: failedIds.length,

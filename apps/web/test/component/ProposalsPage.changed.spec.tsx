@@ -99,3 +99,19 @@ test('a suggestion that has just taken the place of another one is not approved 
   fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
   await waitFor(() => expect(post).toHaveBeenCalledWith('/api/v1/proposals/2/approve', { expectedUpdatedAt: read }));
 });
+
+test('answering one suggestion does not replace another one that the DM reads (#2484)', async () => {
+  pending = [{ ...version('Feed the cat', read), id: 2 }, version('Find the cat', read)];
+  await act(async () => events.handlers!.onEvent({ type: 'state' }));
+  await screen.findByText(/→ Feed the cat/);
+  await canPress();
+  pending = [version('Everybody dies', changed)];
+  post.mockResolvedValueOnce({}).mockRejectedValueOnce(new ApiError(409, 'server text', [], 'PROPOSAL_CHANGED'));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
+  await waitFor(() => expect(screen.queryByText(/→ Feed the cat/)).toBeNull());
+  expect(screen.getByText(/→ Find the cat/)).toBeTruthy();
+  await canPress();
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await screen.findByText(/→ Everybody dies/);
+  expect(post).toHaveBeenLastCalledWith('/api/v1/proposals/1/approve', { expectedUpdatedAt: read });
+});
