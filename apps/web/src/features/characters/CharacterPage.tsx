@@ -94,6 +94,7 @@ import { useProtectedForm } from '../../lib/useProtectedForm';
 import {
   characterSheetDraftFrom,
   characterSheetDraftsEqual,
+  hasTwoArmorClasses,
   isCharacterSheetDirty,
   normalizeRestoredDraft,
   snapshotCharacterSheetDraft,
@@ -816,6 +817,7 @@ function SheetEditForm({
   const [background, setBackground] = useState(baseline.background);
   const [level, setLevel] = useState(baseline.level);
   const [ac, setAc] = useState(baseline.ac);
+  const [eac, setEac] = useState(baseline.eac);
   const [speed, setSpeed] = useState(baseline.speed);
   const [hpMax, setHpMax] = useState(baseline.hpMax);
   const [chosenStatus, setChosenStatus] = useState(baseline.chosenStatus);
@@ -830,6 +832,7 @@ function SheetEditForm({
   const clearPersistedDraftRef = useRef<() => void>(() => {});
   const classField = adapter.characterSheet?.classField ?? { label: 'Class', placeholder: 'Class', required: true, visible: true };
   const classFieldVisible = classField.visible;
+  const twoArmorClasses = hasTwoArmorClasses(adapter);
   const defenseLabel = adapter.presentation?.defense.short ?? adapter.presentation?.defense.full ?? CHARACTER_AC_LABEL;
   const statFields = Object.keys(stats).map((key) => ({ key, label: abilityLabelForAdapter(adapter, key) }));
 
@@ -840,6 +843,7 @@ function SheetEditForm({
     background,
     level,
     ac,
+    eac,
     speed,
     hpMax,
     chosenStatus,
@@ -858,6 +862,12 @@ function SheetEditForm({
       const acParsed = parseLocalizedInteger(ac, formatLocale);
       if (!acParsed.ok) errs.ac = acParsed.error;
       else acValue = acParsed.value;
+    }
+    let eacValue: number | null = null;
+    if (twoArmorClasses && eac.trim() !== '') {
+      const eacParsed = parseLocalizedInteger(eac, formatLocale);
+      if (!eacParsed.ok) errs.eac = eacParsed.error;
+      else eacValue = eacParsed.value;
     }
     // Issue #1910: optional, locale-parsed like AC. min:0 mirrors the schema's
     // speed.min(0) — no upper bound, unlike AC's implicit sanity ceiling.
@@ -892,6 +902,8 @@ function SheetEditForm({
         background: background.trim(),
         level: levelNum,
         ac: acValue,
+        // `ac` stays the same number: parts of the app that know one armor class read that one.
+        ...(twoArmorClasses ? { eac: eacValue, kac: acValue } : {}),
         speed: speedValue,
         hpMax: hpMaxNum,
         // Only a status the person changed: the server makes a finished draft active (issue #2323).
@@ -918,6 +930,7 @@ function SheetEditForm({
     className,
     classFieldVisible,
     adapter,
+    eac,
     formatLocale,
     hpMax,
     level,
@@ -927,6 +940,7 @@ function SheetEditForm({
     species,
     speed,
     stats,
+    twoArmorClasses,
   ]);
 
   const protectedSheet = useProtectedForm({
@@ -958,6 +972,7 @@ function SheetEditForm({
       setBackground(safe.background);
       setLevel(safe.level);
       setAc(safe.ac);
+      setEac(safe.eac);
       setSpeed(safe.speed);
       setHpMax(safe.hpMax);
       setChosenStatus(safe.chosenStatus);
@@ -1039,6 +1054,24 @@ function SheetEditForm({
           }}
           placeholder="Level"
         />
+        {twoArmorClasses && (
+          <Field
+            idPrefix={CHARACTER_EDIT_PREFIX}
+            name="eac"
+            label="EAC"
+            labelClassName={cardLabel}
+            type="text"
+            inputMode="numeric"
+            value={eac}
+            error={fieldErrors.eac || null}
+            onChange={(e) => {
+              setEac(e.target.value);
+              setFieldErrors((fe) => ({ ...fe, eac: '' }));
+            }}
+            placeholder="EAC"
+            optional
+          />
+        )}
         <Field
           idPrefix={CHARACTER_EDIT_PREFIX}
           name={CHARACTER_FIELD.ac}
@@ -2093,8 +2126,8 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
           );
         })}
       </div>
-      <p className="text-[11px] text-secondary">
-        Tap a save to roll a d20{canEdit ? <span className="cf-print-hide">; tap the ● to toggle proficiency</span> : ''}.
+      <p className="text-[11px] text-secondary cf-print-hide">
+        Tap a save to roll a d20{canEdit ? '; tap the ● to toggle proficiency' : ''}.
       </p>
     </Card>
   );
@@ -2138,8 +2171,8 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
     <Card className="space-y-2" data-testid="character-skills">
       <div className="flex items-center gap-2 flex-wrap">
         <h2 id={`${characterSheetSectionId('skills')}-heading`} className="card-kicker mb-0">Skills</h2>
-        <span className="text-[11px] text-secondary">
-          tap a skill to roll{canEdit ? <span className="cf-print-hide">; tap the ○/●/★ to cycle proficiency</span> : ''}
+        <span className="text-[11px] text-secondary cf-print-hide">
+          tap a skill to roll{canEdit ? '; tap the ○/●/★ to cycle proficiency' : ''}
         </span>
       </div>
       <input
@@ -2602,7 +2635,7 @@ function ActionsCard({
           group below is still a list of actions, authored on the items instead of here. */}
       {character.actions.length === 0 && !adding && grantedActions.length === 0 && (
         <p className="text-xs text-secondary">
-          No actions yet{canEdit ? ' — add attacks, spells, and features to roll them straight from the sheet' : ''}.
+          No actions yet{canEdit ? <span className="cf-print-hide"> — add attacks, spells, and features to roll them straight from the sheet</span> : ''}.
         </p>
       )}
       {character.actions.map((action, i) => {
@@ -3211,7 +3244,7 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
         </div>
       ) : levels.length === 0 ? (
         <p className="text-xs text-secondary">
-          No spell slots configured{canEdit ? ' — set per-level maxima with “Edit slots”' : ''}.
+          No spell slots configured{canEdit ? <span className="cf-print-hide"> — set per-level maxima with “Edit slots”</span> : ''}.
         </p>
       ) : (
         <div className="space-y-1.5">

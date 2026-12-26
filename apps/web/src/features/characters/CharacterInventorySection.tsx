@@ -167,7 +167,7 @@ export function CharacterInventorySection({
         <h2 id="character-section-inventory-heading" className="card-kicker mb-0">{t('inventory.title')}</h2>
         <Link
           to={`/c/${campaignId}/inventory`}
-          className="text-xs text-[var(--color-accent)] hover:underline"
+          className="text-xs text-[var(--color-accent)] hover:underline cf-print-hide"
         >
           {t('inventory.characterSheet.partyStashLink')}
         </Link>
