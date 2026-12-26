@@ -147,6 +147,23 @@ describe('what comes next after a new map', () => {
     await waitFor(() => expect(map()).toMatchObject({ showGuidance: false, encounter: { id: 2 } }));
   });
 
+  test('is also said when the DM left for a moment and came back before the map was ready', async () => {
+    let ready = () => {};
+    const { server } = await openFight({ routes: {
+      ...otherFight,
+      'POST /encounters/1/generate-map': async () => { await new Promise<void>((done) => { ready = done; }); return {}; },
+    } });
+    act(() => { void map().onGenerateMap!(GenerateMapParams.parse({ kind: 'dungeon' })); });
+    await waitFor(() => expect(server.to('POST', '/encounters/1/generate-map')).toHaveLength(1));
+    // The other fight is not in memory yet, so the page takes the map down while it loads.
+    await goToTheOtherFight();
+    fireEvent.click(screen.getByText('Back to the first fight'));
+    await waitFor(() => expect(map()).toMatchObject({ showGuidance: false, encounter: { id: 1 } }));
+
+    await act(async () => ready());
+    await waitFor(() => expect(map().showGuidance).toBe(true));
+  });
+
   test('is not said when no map could be made', async () => {
     await openFight({ routes: { 'POST /encounters/1/generate-map': no } });
     await expect(act(() => map().onGenerateMap!(GenerateMapParams.parse({ kind: 'dungeon' })))).rejects.toThrow('The server said no');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AoeTemplate, Combatant, EncounterWithCombatants, GeneratedMapResult, GenerateMapParams, MapObjectCreate, MapObjectUpdate, MapPing, TokenSize, TurnWorkspace } from '@campfire/schema';
@@ -42,6 +42,8 @@ export function FightMap({
   dismissPing,
   mapObjectPlacementArm,
   onMapObjectPlacementArmChange,
+  showMapGuidance,
+  setShowMapGuidance,
   aoeDeclarerNames,
   hpFeedbackByCombatant,
   battleMapTargeting,
@@ -64,6 +66,9 @@ export function FightMap({
   /** Shared with the "Set pieces" panel, which chooses what the next press on the map places. */
   mapObjectPlacementArm: MapObjectPlacementArm | null;
   onMapObjectPlacementArmChange: (arm: MapObjectPlacementArm | null) => void;
+  /** The note on what comes next after a new map. */
+  showMapGuidance: boolean;
+  setShowMapGuidance: (show: boolean) => void;
   aoeDeclarerNames: ReadonlyMap<string, string>;
   hpFeedbackByCombatant: BattleMapProps['hpFeedbackByCombatant'];
   battleMapTargeting: BattleMapProps['targeting'];
@@ -87,12 +92,6 @@ export function FightMap({
   const eid = encounter.id;
   const myUserId = me?.user.id;
   const canEditEncounter = canDmWrite && encounter.status !== 'ended';
-  // Post-attach map-setup guidance (issue #409) — shown right after a generated map is
-  // attached, dismissible, and reset when navigating to a different encounter.
-  const [showMapGuidance, setShowMapGuidance] = useState(false);
-  useEffect(() => {
-    setShowMapGuidance(false);
-  }, [eid]);
 
   // Issue #1917: hoisted out of BattleMap's `onMoveFt` JSX prop.
   const handleMoveFt = useCallback(
@@ -113,9 +112,9 @@ export function FightMap({
       setShowMapGuidance(true);
       announce('Map imported. Check the grid, set fog, then place tokens.');
     },
-    [setEncounterMap, announce],
+    [setEncounterMap, setShowMapGuidance, announce],
   );
-  const handleDismissMapGuidance = useCallback(() => setShowMapGuidance(false), []);
+  const handleDismissMapGuidance = useCallback(() => setShowMapGuidance(false), [setShowMapGuidance]);
   // Grid config (issue #40, phase 2) — any subset of gridSize/gridScale/gridUnit/gridSnap.
   const setEncounterGrid = useCallback((patch: EncounterGridPatch) => queueEncounterPatch(patch), [queueEncounterPatch]);
   // Shared AoE templates (issue #238) — replace the whole template list (DM only, server-enforced).
@@ -222,7 +221,7 @@ export function FightMap({
       setShowMapGuidance(true);
       announce('Generated map attached. Check the grid, set fog, then place tokens.');
     },
-    [eid, queryClient, announce, setActionError],
+    [eid, queryClient, announce, setActionError, setShowMapGuidance],
   );
 
   // Transient battle-map ping (issue #238). Fire-and-forget POST; the server broadcasts an

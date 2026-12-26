@@ -889,7 +889,11 @@ export default function RunSessionPage() {
     setActionError(null);
     refetchEncounter();
   }, [refetchEncounter]);
-  // Drop action errors when navigating to a
+  // Post-attach map-setup guidance (issue #409) — shown right after a generated map is
+  // attached, dismissible, and reset when navigating to a different encounter. Kept here:
+  // `FightMap` is taken down while another fight loads, and a map can be finished after that.
+  const [showMapGuidance, setShowMapGuidance] = useState(false);
+  // Drop action errors (and any lingering map-attach guidance) when navigating to a
   // different encounter.
   // Issue #1446 review fix (round 3) — the encounter-switch lifecycle, considered as a
   // whole rather than one symptom at a time. `RunSessionPage` is reused across encounters
@@ -899,7 +903,8 @@ export default function RunSessionPage() {
   // acknowledgement, which both outlive any one encounter — must NOT reset here):
   //
   //   ENCOUNTER-scoped (reset below):
-  //     - actionError: this encounter's own action-error state.
+  //     - actionError / showMapGuidance: this encounter's own action-error and
+  //       post-map-attach UI state.
   //     - encounterReadStale / resyncPending: this encounter's own REST-read staleness.
   //     - syncRevision: this encounter's own updatedAt/lastSyncAt watermark.
   //
@@ -926,6 +931,7 @@ export default function RunSessionPage() {
   //       `campaignStreamKey` above) — never by an encounter switch.
   useEffect(() => {
     setActionError(null);
+    setShowMapGuidance(false);
     setEncounterReadStale(false);
     setResyncPending(false);
     setSyncRevision(null);
@@ -2614,6 +2620,8 @@ export default function RunSessionPage() {
           dismissPing={dismissPing}
           mapObjectPlacementArm={mapObjectPlacementArm}
           onMapObjectPlacementArmChange={handleMapObjectPlacementArmChange}
+          showMapGuidance={showMapGuidance}
+          setShowMapGuidance={setShowMapGuidance}
           aoeDeclarerNames={aoeDeclarerNames}
           hpFeedbackByCombatant={hpFeedbackByCombatant}
           battleMapTargeting={battleMapTargeting}
