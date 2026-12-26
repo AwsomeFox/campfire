@@ -1,5 +1,5 @@
 /** Two cards of the server admin: repairing broken links in the database, and the state of the storage. */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { AdminMetrics } from '@campfire/schema';
 import '../../src/i18n';
@@ -116,6 +116,24 @@ describe('the state of the storage', () => {
     press('Run quick check');
     await screen.findByText('refused');
     expect(screen.getByText('Server overview')).toBeTruthy();
+  });
+
+  test('why a check failed stays when the numbers are read again', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const server = stubServer({ 'GET /admin/metrics': () => metrics('ok'), 'POST /admin/metrics/diagnostics/quick-check': () => refusal(500) });
+      render(<MetricsCard />);
+      await screen.findByText('Server overview');
+      press('Run quick check');
+      await screen.findByText('refused');
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(server.to('GET', '/admin/metrics')).toHaveLength(2);
+      expect(screen.getByText('refused')).toBeTruthy();
+      press('Dismiss');
+      expect(screen.queryByText('refused')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test.each([['Run quick check', 'quick-check'], ['Run full integrity check', 'integrity-check']])('"%s" runs and shows the new state', async (name, check) => {

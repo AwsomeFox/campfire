@@ -57,19 +57,22 @@ export function MetricsCard() {
   const { t } = useTranslation();
   const [metrics, setMetrics] = useState<AdminMetrics | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Apart from `error`: every reload clears it, and must not take the reason a change failed with it.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
 
   const load = useCallback(async () => {
-    setError(null);
+    setLoadError(null);
     try {
       setMetrics(await api.get<AdminMetrics>(`${API}/admin/metrics`));
     } catch (err) {
-      setError(translateApiError(err, t, { fallbackKey: 'errors.loadFailed' }));
+      setLoadError(translateApiError(err, t, { fallbackKey: 'errors.loadFailed' }));
     }
   }, [t]);
 
   const runCheck = useCallback(async (kind: 'quick-check' | 'integrity-check') => {
     setScanning(true);
+    setError(null);
     try { await api.post(`${API}/admin/metrics/diagnostics/${kind}`); await load(); }
     catch (err) { setError(translateApiError(err, t, { fallbackKey: 'errors.loadFailed' })); }
     finally { setScanning(false); }
@@ -81,10 +84,10 @@ export function MetricsCard() {
     return () => clearInterval(id);
   }, [load]);
 
-  if (error && !metrics) {
+  if (loadError && !metrics) {
     return (
       <Card>
-        <ErrorNote message={error} onRetry={load} />
+        <ErrorNote message={loadError} onRetry={load} />
       </Card>
     );
   }
@@ -115,7 +118,8 @@ export function MetricsCard() {
         </div>
       </div>
 
-      {error && <p className="text-xs text-rose-400">{error}</p>}
+      {error && <ErrorNote message={error} onDismiss={() => setError(null)} />}
+      {loadError && <p className="text-xs text-rose-400">{loadError}</p>}
 
       {/* Top-line operational stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
