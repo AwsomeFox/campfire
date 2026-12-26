@@ -12,7 +12,7 @@ import {
 import i18n from '../../src/i18n';
 import { AiConsoleCard } from '../../src/features/admin/AiConsoleCard';
 import AiDmCard from '../../src/features/settings/AiDmCard';
-import { AT, refuse, renderAs, serve } from './support/appServer';
+import { AT, renderAs, serve } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 
 beforeAll(installBrowserStubs);
@@ -34,18 +34,42 @@ function plainWords(): string[] {
 }
 const pseudo = (key: string) => i18n.t(key);
 
-test('the AI settings of a campaign', async () => {
+async function openCampaignCard() {
   serve({
     'GET /campaigns/1/ai-dm': () => AiDmSeat.parse({
       campaignId: 1, enabled: true, mode: 'co_dm', tokenBudget: 1000, tokensUsed: 5, tokensReserved: 2, tokensUnknown: 1,
       inheritedFields: ['instructions', 'tokenBudget'], createdAt: AT, updatedAt: AT,
     }),
     'GET /campaigns/1/ai-dm/readiness': () => null,
-    'PUT /campaigns/1/ai-dm': () => refuse(500, ''),
+    'PUT /campaigns/1/ai-dm': () => { throw new TypeError('offline'); },
   });
   renderAs('dm', <AiDmCard campaignId={1} campaign={Campaign.parse({ id: 1, name: '1', createdAt: AT, updatedAt: AT })} onCampaignSaved={() => {}} />);
   await screen.findByText(pseudo('settings.aiDm.title'));
   await screen.findByTestId('ai-provider-form-campaign');
+}
+
+test('the AI settings of a campaign', async () => {
+  await openCampaignCard();
+  expect(plainWords()).toEqual([]);
+});
+
+test('the AI settings when a save fails, or the token limit is not a number that counts', async () => {
+  await openCampaignCard();
+  fireEvent.click(screen.getAllByRole('radio')[0]!);
+  await screen.findByText(pseudo('settings.aiDm.errors.saveMode'));
+  const save = (section: string) => fireEvent.click(screen.getByText(pseudo(`settings.aiDm.${section}.save`)));
+  const sections = ['budget', 'instructions', 'tableStyle', 'comprehension'];
+  sections.forEach(save);
+  for (const section of sections) {
+    await screen.findByText(i18n.t('common.saveFeedback.failure', { subject: pseudo(`settings.aiDm.${section}.feedbackSubject`) }));
+  }
+  fireEvent.change(screen.getByLabelText(pseudo('settings.aiDm.budget.label')), { target: { value: '-5' } });
+  save('budget');
+  await waitFor(() => expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain(
+    i18n.t('common.saveFeedback.failureWithDetail', {
+      subject: pseudo('settings.aiDm.budget.feedbackSubject'), error: pseudo('settings.aiDm.errors.invalidBudget').replace(/[.]$/, ''),
+    }),
+  ));
   expect(plainWords()).toEqual([]);
 });
 
@@ -87,4 +111,36 @@ test.each([
   await screen.findByText(pseudo('admin.aiConsole.health.serverDefault'));
   fireEvent.click(screen.getByRole('button', { name: pseudo('admin.aiConsole.caps.save') }));
   await waitFor(() => expect(plainWords()).toEqual([]));
+});
+
+test('the AI console when it cannot be loaded, and when a change to it fails', async () => {
+  let reachable = false;
+  const offline = () => { throw new TypeError('offline'); };
+  const overview = AiConsoleOverview.parse({
+    serverTokenCap: 100, allowedModels: [], serverProviderConfigured: false, serverProviderType: null, serverProviderReady: false,
+    serverCredentialSource: 'none', killSwitchEnabled: true, usage: { ...usage, byCampaign: [], byModel: [] },
+  });
+  serve({
+    'GET /settings/ai': () => (reachable ? overview : offline()),
+    'GET /settings/ai/pricing': () => AiPricingView.parse({ entries: [], reference: [], referenceAsOf: '2026-01-01', updatedAt: null, updatedBy: '' }),
+    'GET /settings/ai-provider': () => null,
+    'POST /settings/ai/kill': offline,
+    'POST /settings/ai/health': offline,
+    'PUT /settings/ai/caps': offline,
+  });
+  renderAs('dm', <AiConsoleCard />);
+  await screen.findByText(pseudo('admin.errors.loadAiConsole'));
+
+  reachable = true;
+  // "Retry" on this shared note is English in every language.
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByText(pseudo('admin.pricing.heading'));
+  fireEvent.click(screen.getByRole('button', { name: pseudo('admin.aiConsole.caps.save') }));
+  await screen.findByText(i18n.t('common.saveFeedback.failure', { subject: pseudo('admin.aiConsole.caps.feedbackSubject') }));
+  fireEvent.click(screen.getByRole('switch', { name: pseudo('admin.aiConsole.killSwitch.onButton') }));
+  await screen.findByText(pseudo('admin.errors.toggleKillSwitch'));
+  await waitFor(() => expect(plainWords()).toEqual(['Retry']));
+  fireEvent.click(screen.getByRole('button', { name: pseudo('admin.aiConsole.health.testAll') }));
+  await screen.findByText(pseudo('admin.errors.runHealthCheck'));
+  await waitFor(() => expect(plainWords()).toEqual(['Retry']));
 });

@@ -75,6 +75,18 @@ test('the dice are in the air until the answer comes, then land on its numbers, 
   expect(screen.getByTestId('roll-result-toast').textContent).toContain('22');
 });
 
+// The message, the sound and the dice must agree on what is critical.
+test.each([
+  ['a 20 in a pool of two dice is nothing special', { expr: '2d20', rolls: [20, 5], total: 25 }, null],
+  ['a natural 1 is a fumble', { expr: '1d20', rolls: [1], total: 1 }, 'fumble'],
+])('%s', async (_name, result, flavor) => {
+  openPage();
+  act(() => dice.beginRollAnimation(result.expr));
+  await waitFor(() => expect(throws).toHaveLength(1));
+  act(() => dice.showRoll(roll(result)));
+  await waitFor(() => expect(throws[0]!.settle).toHaveBeenCalledWith(result.rolls.map((value) => ({ value, kept: true })), flavor));
+});
+
 test('rolling the same dice again while the first are in the air is a new throw', async () => {
   openPage();
   act(() => dice.beginRollAnimation('1d20'));

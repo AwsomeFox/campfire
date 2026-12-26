@@ -118,10 +118,16 @@ test.describe('print layouts (#667)', () => {
       // "Add combat action" at an item still prints too; it is not hidden yet.
       const value = /^(Roll |to hit |2d10 fire|Add a combat action for )/;
       const visibleButtons = () => sheet.locator('button:visible, [role="button"]:visible').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label') ?? button.textContent!.trim()));
+      // Texts that say something about using the screen.
+      const screenOnly = ['you can edit', 'normal roll', 'tap a score to roll a check', 'tap the ● to toggle proficiency', 'tap the ○/●/★ to cycle proficiency',
+        'are set in edit sheet', 'click or drop to change', 'import from a public sheet'];
       const onScreen = await visibleButtons();
+      let screenText = await sheet.innerText();
       await sheet.getByRole('tab', { name: 'Build' }).click();
       await expect(sheet.getByTestId('character-sheet-panel-build')).toBeVisible();
       onScreen.push(...await visibleButtons());
+      screenText += await sheet.innerText();
+      for (const text of screenOnly) expect(screenText.toLowerCase()).toContain(text);
       // The story is open for editing: paper then shows the text, not the text field.
       await sheet.getByRole('button', { name: '✎ Edit', exact: true }).click();
       await expect(sheet.getByRole('textbox', { name: 'Story' })).toHaveValue('Born in a lighthouse.');
@@ -137,12 +143,12 @@ test.describe('print layouts (#667)', () => {
       expect.soft(new Set(onPaper)).toEqual(new Set(onScreen.filter((name) => value.test(name))));
       await expect.soft(sheet.locator('input:visible, select:visible, textarea:visible')).toHaveCount(0);
       await expect.soft(sheet.getByTestId('character-draft-banner')).toBeHidden();
-      await expect.soft(sheet.getByText('Click or drop to change')).toBeHidden();
       // Leaves out what is hidden.
       const paper = await sheet.innerText();
       for (const text of ['20 / 27 HP', 'poisoned', 'cold', 'Fire bolt', '+7', '2d10 fire', 'Dagger', '3/4', '6,500 / 14,000 XP', 'Born in a lighthouse.', 'Printed dagger']) {
         expect.soft(paper).toContain(text);
       }
+      for (const text of screenOnly) expect.soft(paper.toLowerCase()).not.toContain(text);
     } finally {
       await page.request.delete(`/api/v1/characters/${id}`);
       await context.close();
