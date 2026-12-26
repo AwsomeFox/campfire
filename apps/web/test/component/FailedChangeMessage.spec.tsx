@@ -3,13 +3,14 @@ import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
-import { Character, Comment, Note, PartyCharacter, Quest } from '@campfire/schema';
+import { Character, Comment, Note, PartyCharacter, Quest, TimelineCalendar, TimelineEvent } from '@campfire/schema';
 import '../../src/i18n';
 import { AnnounceProvider } from '../../src/components/Announcer';
 import PartyPage from '../../src/features/characters/PartyPage';
 import { CommentsThread } from '../../src/features/comments/CommentsThread';
 import MyNotesPage from '../../src/features/notes/MyNotesPage';
 import QuestPage from '../../src/features/quests/QuestPage';
+import TimelinePage from '../../src/features/timeline/TimelinePage';
 import { AsMember, campaign, installBrowserStubs, refusal, renderInApp, stubServer, type Route as ServerRoute } from './support/fight';
 
 beforeAll(() => {
@@ -136,4 +137,22 @@ test('a comment that could not be deleted: the reason stays when the discussion 
   await screen.findByText("Couldn't delete the comment.");
   await page.reload();
   expect(screen.getByText("Couldn't delete the comment.")).toBeTruthy();
+});
+
+test('more events that could not be loaded: the reason stays when the timeline is read again', async () => {
+  const first = { items: [TimelineEvent.parse({ id: 9, title: 'The flood', ...saved })], total: 2, hasMore: true, nextCursor: 'next' };
+  let answer: () => unknown = () => first;
+  const page = await open(<TimelinePage />, '/campaigns/1/timeline', {
+    'GET /campaigns/1/timeline/calendar': () => TimelineCalendar.parse(saved),
+    'GET /campaigns/1/timeline': () => answer(),
+  });
+  await screen.findByText('The flood');
+  answer = () => refusal(500);
+  press('Load more');
+  await screen.findByText("Couldn't load more events.");
+  answer = () => first;
+  await page.reload();
+  expect(screen.getByText("Couldn't load more events.")).toBeTruthy();
+  press('Dismiss');
+  expect(screen.queryByText("Couldn't load more events.")).toBeNull();
 });
