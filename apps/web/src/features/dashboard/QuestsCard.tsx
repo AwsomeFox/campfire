@@ -9,7 +9,7 @@ import { ListDetailLink } from '../../components/ListDetailLink';
 import type { CampaignSummary, QuestObjective } from '@campfire/schema';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { api, API, ApiError } from '../../lib/api';
-import { Card, EmptyState } from '../../components/ui';
+import { Card } from '../../components/ui';
 import { QuestStatusBadge } from '../../components/EntitySemanticBadges';
 import { Toggle } from '../../components/Toggle';
 
@@ -24,7 +24,7 @@ export function QuestsCard({
   quests: QuestWithObjectives[];
   onChange: () => void;
 }) {
-  const { canPlayerWrite, canDmWrite } = useCampaignAccess();
+  const { canPlayerWrite } = useCampaignAccess();
   const canTick = canPlayerWrite;
   const [pending, setPending] = useState<Record<number, boolean>>({});
   const [error, setError] = useState<string | null>(null);
@@ -147,6 +147,8 @@ export function QuestsCard({
     );
   }
 
+  if (roots.length === 0) return null;
+
   return (
     <Card density="compact" elev="sm">
       <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -157,22 +159,7 @@ export function QuestsCard({
         </Link>
       </div>
       {error && <p className="text-xs text-rose-400">{error}</p>}
-      {roots.length === 0 ? (
-        <EmptyState
-          icon="scroll-unfurled"
-          title="No quests yet"
-          hint={canDmWrite ? 'Track main objectives, side jobs, and rewards for the party.' : 'Active quests and objectives will appear here as the campaign progresses.'}
-          action={
-            canDmWrite ? (
-              <Link to={`/c/${campaignId}/quests/new`} className="btn btn-primary" style={{ fontSize: 13, gap: 6 }}>
-                + Create first quest
-              </Link>
-            ) : undefined
-          }
-        />
-      ) : (
-        roots.map((q) => renderQuest(q))
-      )}
+      {roots.map((q) => renderQuest(q))}
     </Card>
   );
 }

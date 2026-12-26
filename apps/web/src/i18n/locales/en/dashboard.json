@@ -5,6 +5,18 @@
       "body": "You need one to join the game. If your DM already made one for you, ask them to assign it to you.",
       "action": "Make a character"
     },
+    "addToCampaign": {
+      "title": "Add to your campaign",
+      "session": "Plan a session",
+      "character": "Add a character",
+      "quest": "Add a quest",
+      "npc": "Add an NPC",
+      "place": "Add a place",
+      "map": "Add a map"
+    },
+    "comesHere": "Sessions, characters, places and quests show up here once there are some to see.",
+    "addHandout": "Add a handout",
+    "noNotes": "No notes yet.",
     "offlinePack": {
       "ready": "Offline pack ready",
       "stale": "Offline pack stale — refresh to keep last-known data trustworthy",

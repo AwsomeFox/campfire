@@ -23,7 +23,7 @@ export const MAP_PURPOSE_COPY: Record<
     storage: 'Stores on the campaign RegionMap slot.',
     visibility: 'Visible on the dashboard with location status and pins; it is not fogged.',
     preview: 'Players see the world map and discovered/current location pins as a reference view.',
-    route: 'Use the Dashboard world map panel.',
+    route: 'Use the world map on the Locations page.',
   },
   handout: {
     label: 'Handout',

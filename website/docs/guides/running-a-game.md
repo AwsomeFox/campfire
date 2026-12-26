@@ -8,7 +8,8 @@ seat, with what players do alongside.
 Opening a campaign lands you on the **dashboard**, which gathers everything at a
 glance: the **status header** (session number, danger level, current location), the
 **world map**, the **quest board**, the **party** (with HP bars), **NPCs**, the
-**session log**, a **dice widget**, and your **notes**. A **Live · Round N** chip
+**session log**, a **dice widget**, and your **notes**. A panel appears once there is
+something in it. Until then the DM has a button for it under **Add to your campaign**. A **Live · Round N** chip
 appears here whenever an encounter is running, linking straight into it.
 
 ## Before the session — prep

@@ -1,13 +1,15 @@
 /** Cards on the campaign home page: where their links lead, and how they name things. */
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import type { CampaignCatchUp, CampaignSummary, SessionListItem } from '@campfire/schema';
 import { Campaign } from '@campfire/schema';
 import '../../src/i18n';
+import { BookmarksPanel } from '../../src/features/dashboard/BookmarksPanel';
 import { CatchUpPanel } from '../../src/features/dashboard/CatchUpPanel';
+import { RecentPanel } from '../../src/features/dashboard/RecentPanel';
 import { SessionLog } from '../../src/features/dashboard/SessionLog';
 import { StatusHeader } from '../../src/features/dashboard/StatusHeader';
-import { AT, renderAs, serve } from './support/appServer';
+import { AT, refuse, renderAs, serve } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 
 beforeAll(installBrowserStubs);
@@ -49,6 +51,36 @@ test('each piece of news links to the thing itself', async () => {
 test.each([[3, /campaign since 3d ago\.$/], [400, /campaign since [\d/]+\.$/]])('news of %d days says since when, once', async (days, words) => {
   news(days);
   expect((await screen.findByText(/^4 updates across the campaign/)).textContent).toMatch(words);
+});
+
+test.each([
+  ['Bookmarks', '/me/bookmarks', BookmarksPanel],
+  ['Recently viewed', '/me/recent', RecentPanel],
+] as const)('%s takes no room while it is empty, and says when it could not be read', async (title, path, Panel) => {
+  const item = { id: 1, entityType: 'quest', entityId: 4, label: 'Find the bell', visitedAt: AT };
+  let answer: unknown = { items: [] };
+  const server = serve({ [`GET ${path}`]: () => answer });
+  const { unmount, container } = renderAs('player', <Panel campaignId={1} />);
+  await waitFor(() => expect(server.to('GET', path)).toHaveLength(1));
+  expect(container.textContent).toBe('');
+  unmount();
+
+  answer = refuse(500, 'The list is broken');
+  const broken = renderAs('player', <Panel campaignId={1} />);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  broken.unmount();
+
+  answer = { items: [item] };
+  renderAs('player', <Panel campaignId={1} />);
+  const panel = await screen.findByRole('region', { name: title });
+  expect(within(panel).getByRole('link', { name: 'Find the bell' })).toBeTruthy();
+});
+
+test('removing the last bookmark takes the panel away', async () => {
+  serve({ 'GET /me/bookmarks': () => ({ items: [{ id: 1, entityType: 'quest', entityId: 4, label: 'Find the bell' }] }) });
+  renderAs('player', <BookmarksPanel campaignId={1} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove bookmark for Find the bell' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull());
 });
 
 test('a past session in the log opens that session', () => {
