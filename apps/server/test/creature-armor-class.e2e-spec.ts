@@ -217,7 +217,9 @@ describe('creature armor class in attacks (issue #2228)', () => {
         expect(await state(id)).toMatchObject({ hpCurrent: 0, deathState: 'none', rpCurrent });
       }
     }
-    expect((await state(creatures[1])).rpCurrent).toBe(3);
+    const hit = { ...attack, cost: { slot: '' }, mode: 'save', save: { ability: 'DEX', dc: { kind: 'fixed', dc: 60 } }, outcomes: { failure: { damage: [{ flat: 20, type: 'fire' }] } } };
+    expect((await f.resolve(creatures[1], hit, { commit: true })).body).toMatchObject({ applied: true });
+    expect(await state(creatures[1])).toMatchObject({ hpCurrent: 0, deathState: 'none', rpCurrent: 3 });
 
     await f.patch(f.heroId, { hpDelta: -20 });
     expect(await state(f.heroId)).toMatchObject({ hpCurrent: 0, deathState: 'dying', rpCurrent: 2 });
