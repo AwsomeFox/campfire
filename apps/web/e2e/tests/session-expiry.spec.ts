@@ -31,28 +31,21 @@ async function mockAuthStatus(page: Page) {
   );
 }
 
-/** After first paint: every protected API/SSE response becomes a proven 401. */
 /**
- * Expire the session for everything except auth.
+ * Clicks "Next turn" with an expired session, so that this click is what the page reacts to.
  *
- * `mutationsOnly` keeps GETs alive. The run page polls its encounter every five seconds,
- * so expiring reads too means the very next poll can redirect to the expired screen before
- * the test has clicked anything — the button then detaches mid-click and the test times out
- * having proved nothing. Tests that mean to assert "a MUTATION 401 sends you to the
- * expired screen" pass `mutationsOnly` so the click is genuinely the trigger.
+ * Only this one request is refused. The fight page also writes by itself (it marks comments
+ * as read and says who is here), and a refused write of its own opens the sign-in screen
+ * too: refusing all writes took the button away before the click.
  */
-async function expireProtectedApi(page: Page, { mutationsOnly = false }: { mutationsOnly?: boolean } = {}) {
-  await page.route('**/api/v1/**', async (route) => {
-    const url = route.request().url();
-    if (url.includes('/api/v1/auth/login') || url.includes('/api/v1/auth/status')) {
-      return route.fallback();
-    }
-    if (url.includes('/api/v1/auth/logout')) {
-      return route.fulfill({ status: 204, body: '' });
-    }
-    if (mutationsOnly && route.request().method() === 'GET') return route.fallback();
+async function clickNextTurnWithExpiredSession(page: Page, encounterId: number) {
+  const refused: string[] = [];
+  await page.route(`**/api/v1/encounters/${encounterId}/next-turn`, (route) => {
+    refused.push(route.request().method());
     return fulfillJson(route, 401, { message: 'Unauthorized' });
   });
+  await page.getByTestId('encounter-header-next-turn').click();
+  await expect.poll(() => refused).toEqual(['POST']);
 }
 
 async function signInFromExpiredScreen(page: Page) {
@@ -81,22 +74,13 @@ test.describe('issue #885 - session expiry reauth', () => {
     await page.goto(deepLink);
     await expect(page.getByRole('heading', { name: 'Ambush at the Ember Hearth' })).toBeVisible();
 
-    // Same header-scoped, enabled, write-only locator as above — see its note.
-    const actionBtn = page
-      .getByTestId('encounter-vtt-header')
-      .locator('button:not([disabled])')
-      .filter({ hasText: /^(Next turn|Start|Reopen|End)/i })
-      .first();
-    await expect(actionBtn).toBeVisible();
-    await expireProtectedApi(page, { mutationsOnly: true });
-    await actionBtn.click({ force: true });
+    await clickNextTurnWithExpiredSession(page, encounterId);
 
     await expect(page).toHaveURL(/\/login$/);
     const banner = page.getByTestId('session-expired-banner');
     await expect(banner).toBeVisible();
     await expect(banner.getByText('Your session expired', { exact: true })).toBeVisible();
 
-    await page.unroute('**/api/v1/**').catch(() => undefined);
     await mockAuthStatus(page);
     await signInFromExpiredScreen(page);
 
@@ -208,26 +192,11 @@ test.describe('issue #885 - session expiry reauth', () => {
     await expect(page.getByRole('heading', { name: 'Ambush at the Ember Hearth' })).toBeVisible();
     await expect.poll(() => streamOpens).toBeGreaterThan(0);
 
-    // Scoped to the cockpit header, anchored, enabled, and only actions that actually
-    // WRITE. Three traps here: the run page is now a full-screen cockpit whose panels
-    // also hold buttons; a bare /End/i matched the roster's "What does Compendium mean?"
-    // help button, which `.first()` then picked; and "Roll initiative" is a no-op that
-    // issues no request when every combatant already has one, though it stays enabled.
-    // Clicking any of those means the redirect below comes from the background poll
-    // rather than from the mutation this test is named for.
-    const actionBtn = page
-      .getByTestId('encounter-vtt-header')
-      .locator('button:not([disabled])')
-      .filter({ hasText: /^(Next turn|Start|Reopen|End)/i })
-      .first();
-    await expect(actionBtn).toBeVisible();
-    await expireProtectedApi(page, { mutationsOnly: true });
-    await actionBtn.click({ force: true });
+    await clickNextTurnWithExpiredSession(page, encounterId);
 
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByTestId('session-expired-banner')).toBeVisible();
 
-    await page.unroute('**/api/v1/**').catch(() => undefined);
     streamOpens = 0;
     await page.route(`**/api/v1/campaigns/${campaignId}/events`, async (route) => {
       streamOpens += 1;

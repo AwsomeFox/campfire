@@ -6,7 +6,6 @@ import { DetailPageWayfinding } from '../../components/DetailPageWayfinding';
 import { PrintOnly } from '../../components/PrintOnly';
 import { Btn } from '../../components/ui';
 import { DEATH_STATE_LABEL } from './combat/DeathSaves';
-import { TurnTimerControl } from './DmLifecycleHeader';
 import { TurnElapsedChip } from './TurnElapsedChip';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -80,12 +79,9 @@ export function EncounterStatusTag({ status, runningHidden, canEdit, onShowToPla
 // The template's header pill. The round text stays one contiguous string —
 // splitting it into a kicker + numeral would read the same but break every
 // caller that looks for "Round 3".
-export function EncounterRoundMeta({ encounter, isDm, timerControlShown, timerControlDisabled, onSetTurnTimerSeconds }: {
+export function EncounterRoundMeta({ encounter, isDm }: {
   encounter: EncounterWithCombatants;
   isDm: boolean;
-  timerControlShown: boolean;
-  timerControlDisabled: boolean;
-  onSetTurnTimerSeconds: (seconds: number) => void;
 }) {
   return (
     <div className="cf-vtt-meta">
@@ -97,22 +93,12 @@ export function EncounterRoundMeta({ encounter, isDm, timerControlShown, timerCo
       )}
       {/* Turn timer (issue #1935): DM-cockpit elapsed chip next to the round tag. Players
           get the same information (only once a limit is set) via PlayerVitalsHeader below,
-          not here — see TurnElapsedChip's audience doc. */}
+          not here — see TurnElapsedChip's audience doc. Its limit is set in FightMoreMenu. */}
       {isDm && (
         <TurnElapsedChip
           turnStartedAt={encounter.turnStartedAt}
           turnTimerSeconds={encounter.turnTimerSeconds}
           audience="dm"
-        />
-      )}
-      {/* The pacing-limit setting, beside the readout it drives. It used to open from
-          an unlabeled stopwatch at the head of the lifecycle control group, a row
-          below this pill — the control and its effect were nowhere near each other. */}
-      {isDm && timerControlShown && (
-        <TurnTimerControl
-          turnTimerSeconds={encounter.turnTimerSeconds}
-          onSetTurnTimerSeconds={onSetTurnTimerSeconds}
-          disabled={timerControlDisabled}
         />
       )}
     </div>

@@ -9,7 +9,7 @@
  *
  * Hit-testing reads `elementsRef` — the SAME per-combatant DOM ref map the caller
  * already keeps for other purposes (InitiativeStrip's FLIP-animation `combatantRefs`,
- * RunSessionPage's `combatantRowRefs`) — so this hook owns no element registration of
+ * `useTurnRowInView`'s `combatantRowRefs`) — so this hook owns no element registration of
  * its own and cannot drift out of sync with what is actually rendered.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';

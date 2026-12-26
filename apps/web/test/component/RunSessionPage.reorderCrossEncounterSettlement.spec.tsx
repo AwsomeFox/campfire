@@ -25,7 +25,7 @@
  * reorder on encounter 101, rerender with encounter 202 active BEFORE the mutation resolves
  * (simulating the DM navigating away mid-flight), then resolve it.
  *
- *   - `FixedReorderHarness` mirrors `RunSessionPage.tsx`'s actual `reorderCombatant` wiring:
+ *   - `FixedReorderHarness` mirrors `useInitiativeReorder.ts`'s actual `reorderCombatant` wiring:
  *     `onSettled` reads `encounterId` from the mutation's own variables and guards arming
  *     through the real, imported `shouldArmReorderResyncLatch`.
  *   - `BuggyReorderHarness` mirrors what that wiring looked like before this round's fix:
@@ -33,7 +33,7 @@
  *     unconditionally.
  *
  * Running the identical race against both is this test's own revert-and-confirm-failure
- * evidence: hand-reverting the real `onSettled` in `RunSessionPage.tsx` back to the shape
+ * evidence: hand-reverting the real `onSettled` in `useInitiativeReorder.ts` back to the shape
  * `BuggyReorderHarness` models reproduces exactly its outcome, so the assertions below are
  * proven to actually distinguish correct from broken behavior, not just to pass by construction.
  */
@@ -63,7 +63,7 @@ afterEach(() => {
 
 type ReorderVars = { combatantId: number; encounterId: number };
 
-/** Mirrors `RunSessionPage.tsx`'s actual, FIXED `reorderCombatant` wiring exactly. */
+/** Mirrors `useInitiativeReorder.ts`'s actual, FIXED `reorderCombatant` wiring exactly. */
 function FixedReorderHarness({
   activeEncounterId,
   onArm,

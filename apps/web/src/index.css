@@ -898,6 +898,10 @@ body {
     text-align: left;
   }
 
+  .login-auth-heading h2 {
+    font-size: 22px; /* smaller than the page title above, which starts at 24px */
+  }
+
   .login-auth-mark {
     display: none;
   }
@@ -1145,7 +1149,6 @@ body {
 
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
-  font-weight: var(--font-heading-weight);
   line-height: 1.15;
   letter-spacing: -0.015em;
 }
@@ -2036,7 +2039,7 @@ h1, h2, h3, h4, h5, h6 {
   line-height: 1.25;
   margin: 1.2em 0 0.5em;
 }
-.cf-prose h1 { font-size: 1.5rem; }
+.cf-prose h1 { font-size: 1.35rem; } /* smaller than .cf-page-title */
 .cf-prose h2 { font-size: 1.3rem; }
 .cf-prose h3 { font-size: 1.12rem; }
 .cf-prose h4 { font-size: 1rem; }
@@ -3917,6 +3920,8 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   z-index: 20;
 }
 .cf-vtt-header-spacer { flex: 1 1 auto; }
+/* Next turn stays at the right edge, also when the turn buttons wrap to a row of their own. */
+.cf-vtt-actions { margin-inline-start: auto; }
 /* Groups everything but the turn buttons for the phone layout; not a box on a computer. */
 .cf-vtt-header-info { display: contents; }
 
@@ -4505,10 +4510,6 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
       background: color-mix(in srgb, var(--color-danger, #b3261e) 14%, var(--color-surface));
     }
   }
-  /* Opens from the edge of its pill: beside the stopwatch it ran off a 320px screen. */
-  .cf-vtt-meta { position: relative; }
-  .cf-vtt-meta .cf-turn-timer-control { position: static; }
-  .cf-vtt-meta .cf-turn-timer-control-menu { inset-inline-start: 0; top: 100%; }
   .cf-vtt-banners { max-height: none; }
 
   .cf-vtt-body { flex-direction: column; }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { Dnd5eAdapter, type Character } from '@campfire/schema';
+import { Dnd5eAdapter, StarfinderAdapter, type Character } from '@campfire/schema';
 import { normalizeDraft } from '../../src/lib/formDraftStorage';
 import {
   characterSheetDraftFrom,
@@ -21,4 +21,13 @@ test('restored sheet text carries a status only when the person picked one (issu
 test('a status that changed on the server is not an unsaved edit', () => {
   expect(characterSheetDraftsEqual(sheet('draft'), sheet('active'))).toBe(true);
   expect(characterSheetDraftsEqual(sheet('active'), { ...sheet('active'), chosenStatus: 'draft' })).toBe(false);
+});
+
+test('a Starfinder sheet starts from its KAC, and older kept text does not empty its EAC', () => {
+  const soldier = { name: 'Kei', level: 1, ac: 12, eac: 13, kac: 15, stats: {} } as unknown as Character;
+  const draft = characterSheetDraftFrom(soldier, StarfinderAdapter);
+  expect(draft).toMatchObject({ ac: '15', eac: '13' });
+  const { eac: _unknownToTheOldForm, ...olderText } = { ...draft, name: 'Kei Vale' };
+  expect(normalizeRestoredDraft(normalizeDraft(olderText, draft))).toMatchObject({ name: 'Kei Vale', eac: '13' });
+  expect(characterSheetDraftFrom({ ...soldier, kac: null }, StarfinderAdapter).ac).toBe('12');
 });

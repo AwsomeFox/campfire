@@ -30,7 +30,7 @@
  * are forced to share one `dataUpdatedAt` millisecond, and only the network layer (`api.get` /
  * `api.post`) is mocked:
  *
- *   - `FixedResyncHarness` mirrors `RunSessionPage.tsx`'s actual (fixed) wiring: the clearing
+ *   - `FixedResyncHarness` mirrors `useInitiativeReorder.ts`'s actual (fixed) wiring: the clearing
  *     effect depends on `queryClient.getQueryState(...)?.dataUpdateCount`.
  *   - `BuggyResyncHarness` mirrors the wiring that shipped on `main` via PR #2131 (issue #2116
  *     round 7, now reopened as #2140): the clearing effect depends on `encounterQuery.dataUpdatedAt`
@@ -78,7 +78,7 @@ function seededClient(): QueryClient {
 }
 
 /**
- * Mirrors `RunSessionPage.tsx`'s FIXED wiring: the clearing effect's dependency is
+ * Mirrors `useInitiativeReorder.ts`'s FIXED wiring: the clearing effect's dependency is
  * `encounterDataUpdateCount`, read through `queryClient.getQueryState(...)?.dataUpdateCount` —
  * never on `encounterQuery` directly, since `@tanstack/query-core`'s `queryObserver.js` does not
  * copy `dataUpdateCount` into the `QueryObserverResult` `useQuery` returns.
