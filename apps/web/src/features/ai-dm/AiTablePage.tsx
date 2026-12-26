@@ -46,6 +46,7 @@ import { UndoSnackbar } from '../../components/UndoSnackbar';
 import {
   queryKeys,
   useAiDmSeat,
+  useAiDmGoOn,
   useAiDmToolConfirmations,
   useTableSafety,
   useAiDmSession,
@@ -59,6 +60,7 @@ import type { DriverLastUndoableCommit } from '@campfire/schema';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { aiDmPauseRequest } from './aiDmPause';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
+import { GoOnOffer } from './GoOnOffer';
 import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import { ApprovalSwitch, useApprovalSwitch } from './ApprovalSwitch';
 import { aiRunsGame } from './aiRunsGame';
@@ -237,6 +239,7 @@ export default function AiTablePage() {
   const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // Shared with ToolConfirmationsPanel; here for how many are waiting.
   const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
+  const canGoOn = useAiDmGoOn(campaignId, isDm && isDriver);
 
   // Party roster — resolves this member's character name for speaker attribution, and
   // is also a live surface refreshed by party-touching tool events.
@@ -514,6 +517,8 @@ export default function AiTablePage() {
     onEvent: (event) => {
       if (campaignId === undefined) return;
       dispatch({ type: 'stream', event });
+      // #2381: a turn takes back the offer to let the AI go on, whoever started it.
+      if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmToolConfirmations(queryClient, campaignId);
       if (event.type === 'turn.start') setTurnRuns(true);
       else if (event.type === 'turn.end' || event.type === 'turn.error') setTurnRuns(false);
       else if (event.type === 'tool') {
@@ -1165,6 +1170,11 @@ export default function AiTablePage() {
   }
   if (ladder && session.vote && !session.vote.resolved) {
     waiting.push({ key: 'vote', label: t('table.waiting.vote'), panel: <StuckLadder section="vote" {...ladder} /> });
+  }
+
+  // Last, because nothing is held up by it.
+  if (canGoOn) {
+    waiting.push({ key: 'go-on', label: t('table.goOn.button'), panel: <GoOnOffer key={campaignId} campaignId={campaignId!} /> });
   }
 
   /** The way back to a fight: the live one, and the one this person came from. */

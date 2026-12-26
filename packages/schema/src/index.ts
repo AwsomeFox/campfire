@@ -9600,6 +9600,16 @@ export const AiDmToolConfirmationsAnswer = z.object({
 });
 export type AiDmToolConfirmationsAnswer = z.infer<typeof AiDmToolConfirmationsAnswer>;
 
+/** Whether a DM can let the AI go on (#2381), from `GET /campaigns/:id/ai-dm/go-on`. */
+export const AiDmGoOnOffer = z.object({
+  /**
+   * True when a DM has answered a change that the AI has not heard about, nothing its last turn asked
+   * for still waits, and a turn could start now.
+   */
+  offered: z.boolean(),
+});
+export type AiDmGoOnOffer = z.infer<typeof AiDmGoOnOffer>;
+
 /**
  * The AI DM seat's most recent committed action a DM can still reverse (#1501). The model has
  * always been able to call `undo_action` with the `undoToken` a resolve/apply returned; this

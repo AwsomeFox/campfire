@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Character, Combatant, EncounterWithCombatants, DriverLastUndoableCommit } from '@campfire/schema';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { useAuth } from '../../app/auth';
-import { queryKeys, useAiDmSession, useTableSafety, invalidateAiDm, invalidateTableSafety } from '../../lib/query';
+import { queryKeys, useAiDmGoOn, useAiDmSession, useTableSafety, invalidateAiDm, invalidateTableSafety } from '../../lib/query';
 import { aiDmPauseRequest } from './aiDmPause';
 import { newClientRef, saveTranscript, speakerPrefix } from './transcript';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
@@ -19,6 +19,7 @@ import { isTranscriptRememberEnabled, setTranscriptRemember } from './transcript
 import { usePendingHydrate } from './usePendingHydrate';
 import { StuckLadder } from './StuckLadder';
 import { AiPathGuide } from './AiSetupChecklist';
+import { GoOnOffer } from './GoOnOffer';
 import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import { GroundingPanel } from './GroundingPanel';
 import { systemText, TranscriptRow } from './AiDmTranscriptUi';
@@ -72,6 +73,7 @@ export function EncounterAiDriverPanel({
   const liveActivity = useAiDmLiveActivity();
   const sessionQuery = useAiDmSession(campaignId);
   const session = sessionQuery.data;
+  const canGoOn = useAiDmGoOn(campaignId, isDm);
 
   // #573 — the shared identity latch. `viewerId` is null until `/me` resolves, and every
   // transcript storage entry point is a no-op for a null viewer, so the privacy toggle has
@@ -640,6 +642,7 @@ export function EncounterAiDriverPanel({
             failures={approvalFailures}
             onFailures={setApprovalFailures}
           />
+          {canGoOn && <GoOnOffer key={campaignId} campaignId={campaignId} />}
           <GroundingPanel campaignId={campaignId} isDm={isDm} />
 
           <AiPathGuide compact />

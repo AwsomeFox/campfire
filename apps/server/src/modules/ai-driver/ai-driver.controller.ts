@@ -18,6 +18,7 @@ import {
   AI_DM_TRANSCRIPT_CLIENT_REF_MAX,
   AI_DM_TRANSCRIPT_LIST_MAX_LIMIT,
   NarrationLanguage,
+  type AiDmGoOnOffer,
   type AiDmToolConfirmationsAnswer,
 } from '@campfire/schema';
 
@@ -197,7 +198,7 @@ const AiDmToolConfirmationRequest = z
       .trim()
       .max(500)
       .optional()
-      .describe('Why it is rejected. The AI is told with its next message; players never see it. Not used when approving.'),
+      .describe('Why it is rejected. The AI is told before it writes again; players never see it. Not used when approving.'),
   })
   .strict();
 class AiDmToolConfirmationDto extends createZodDto(AiDmToolConfirmationRequest) {}
@@ -655,6 +656,38 @@ export class AiDriverController {
     const role = await this.access.requireRole(user, id, 'dm');
     assertSignedInPerson(user);
     return this.driver.resolveToolConfirmations(id, user, body.confirmationIds, body.action, role, body.reason || undefined);
+  }
+
+  @Get('go-on')
+  @ApiOperation({
+    summary: 'Ask whether the AI can go on after the answers',
+    description:
+      'DM only. `offered` is true when a DM has answered a change that the AI has not heard about, nothing its last turn ' +
+      'asked for still waits, and a turn could start now: the AI is on, not writing, paused, stopped for safety or taken ' +
+      'over, and has tokens left.',
+  })
+  @ApiResponse({ status: 200, description: 'Whether POST /ai-dm/go-on would start a turn.' })
+  @ApiResponse({ status: 403, description: 'Not a DM.' })
+  async goOnOffer(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser): Promise<AiDmGoOnOffer> {
+    await this.access.requireRole(user, id, 'dm');
+    return { offered: await this.driver.canGoOn(id) };
+  }
+
+  @Post('go-on')
+  @Throttle({ ai: { limit: 10, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Let the AI go on after its changes were answered',
+    description:
+      'DM only. Runs one new turn, with the same limits as any other, in which the AI is told what was approved, what was ' +
+      'rejected and why, and to do what is left. It is never queued: of two requests at once only one starts a turn.',
+  })
+  @ApiResponse({ status: 201, description: 'The turn summary.' })
+  @ApiResponse({ status: 403, description: 'Not a DM, feature disabled, or no tokens left.' })
+  @ApiResponse({ status: 409, description: 'There are no new answers, something still waits, or the AI is writing already.' })
+  @ApiResponse({ status: 503, description: 'Seat paused or under human control.' })
+  async goOn(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser): Promise<AiDmTurnRunResultHttp> {
+    const role = await this.access.requireRole(user, id, 'dm');
+    return markHttpProjected(await this.driver.goOn(id, user, role));
   }
 
   // ---- Authoritative table transcript (#572) --------------------------------------
