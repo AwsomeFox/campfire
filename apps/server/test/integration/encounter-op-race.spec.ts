@@ -272,6 +272,42 @@ describe('encounter idempotency: genuine two-connection race (issue #2032)', () 
       const resources = JSON.parse(raw[0].resources) as { ki: { used: number } };
       expect(resources.ki.used).toBe(1); // exactly one spend persisted, not two
     });
+
+    // A monster's resources live on its own statblock, which is a second write path with its
+    // own transaction (issue #1909): it has to recover from the race by itself.
+    it('a race loser on a statblock combatant replays the winner\'s spell slot instead of failing', async () => {
+      const { ormA, ormB, encounterId } = seed();
+      const [combatant] = ormA
+        .insert(combatants)
+        .values({
+          encounterId,
+          kind: 'monster',
+          name: 'Hag',
+          hpCurrent: 20,
+          hpMax: 20,
+          statblockJson: JSON.stringify({ spellSlots: { '1': { max: 3, used: 0 } } }),
+        })
+        .returning()
+        .all();
+      const { service: serviceA } = buildService(ormA);
+      const { service: serviceB } = buildService(ormB);
+      const spend = { spellLevel: 1, delta: 1, idempotencyKey: 'race-key-statblock' };
+
+      const winner = await serviceB.adjustCombatantResource(encounterId, combatant.id, spend, dmUser, 'dm');
+      expect(winner.statblock?.spellSlots['1']).toMatchObject({ max: 3, used: 1 });
+
+      const { result, error, raceMarkerThrown } = await runAsRaceLoser(() =>
+        serviceA.adjustCombatantResource(encounterId, combatant.id, spend, dmUser, 'dm'),
+      );
+
+      expect(error).toBeUndefined();
+      expect(raceMarkerThrown).toBe(true);
+      expect(result?.statblock?.spellSlots['1']).toMatchObject({ max: 3, used: 1 });
+
+      const raw = ormA.select().from(combatants).where(eq(combatants.id, combatant.id)).all();
+      const stored = JSON.parse(raw[0].statblockJson!) as { spellSlots: Record<string, { used: number }> };
+      expect(stored.spellSlots['1'].used).toBe(1); // exactly one spend persisted, not two
+    });
   });
 
   describe('rollCombatantInitiative', () => {

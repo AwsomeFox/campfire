@@ -102,26 +102,3 @@ describe('encounter-idempotency: race-marker replay (issue #1909 review)', () =>
     expect(marker).toBeInstanceOf(Error);
   });
 });
-
-// Issue #1909 review: structural proof that BOTH of adjustCombatantResource's
-// `recordEncounterOp` call sites are actually wrapped in the catch above, not just that the
-// shared primitive behaves correctly in isolation. A source-grep, matching the established
-// "source-grep confirming X actually calls Y" convention this codebase already uses
-// (spell-slot-concurrency.spec.ts, resourceTrackerLogic tests) for behavior that a live
-// integration test cannot exercise directly.
-describe('adjustCombatantResource wires the race-marker catch on both branches (issue #1909 review)', () => {
-  it('both this.db.transaction(...) calls inside adjustCombatantResource are wrapped in a try/catch that recovers via readEncounterOpAfterRace', () => {
-    const src = fs.readFileSync(
-      require.resolve('../../src/modules/encounters/encounters.service.ts'),
-      'utf8',
-    );
-    const method = src.slice(src.indexOf('async adjustCombatantResource('), src.indexOf('\n  async listTokenFormations('));
-    expect(method).not.toBe('');
-
-    const tryBlocks = method.match(/try \{\s*\n\s*this\.db\.transaction\(\(tx\) => \{/g) ?? [];
-    expect(tryBlocks.length).toBe(2);
-
-    const catches = method.match(/if \(opClaim && err instanceof EncounterOpRaceMarker\) \{\s*\n\s*const prior = await readEncounterOpAfterRace\(this\.db, err\.claim\);/g) ?? [];
-    expect(catches.length).toBe(2);
-  });
-});
