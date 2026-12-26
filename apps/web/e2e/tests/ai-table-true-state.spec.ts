@@ -76,7 +76,6 @@ async function table(dm: APIRequestContext, player: APIRequestContext) {
     data: { providerType: 'openai', model: 'fake', baseUrl: providerUrl, apiKey: 'not-a-real-key' },
   }));
   await ok(await dm.put(`/api/v1/campaigns/${campaignId}/ai-dm`, { data: { mode: 'driver', enabled: true, tokenBudget: 100_000 } }));
-  await ok(await dm.post(`/api/v1/campaigns/${campaignId}/ai-dm/collaborative`, { data: { enabled: true } }));
   return { campaignId, encounterId };
 }
 

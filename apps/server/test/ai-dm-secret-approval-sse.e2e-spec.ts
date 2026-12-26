@@ -144,7 +144,7 @@ describe('ai-dm secret-approval SSE role projection (#1552)', () => {
 
   it("a player's stream carries no DM-hidden entity id for an approved secret read", async () => {
     const campaignId = await h.createCampaign('Secret SSE Leak');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const playerStream = await collectSse(port, campaignId, player);
     const dmStream = await collectSse(port, campaignId, dm);
@@ -179,7 +179,7 @@ describe('ai-dm secret-approval SSE role projection (#1552)', () => {
     // As load-bearing as the leak test: projecting everyone's frames into uselessness would
     // pass the assertion above while silently breaking the feature #557 exists to provide.
     const campaignId = await h.createCampaign('Secret SSE DM');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const dmStream = await collectSse(port, campaignId, dm);
     try {
@@ -199,7 +199,7 @@ describe('ai-dm secret-approval SSE role projection (#1552)', () => {
     // Revoke names the same hidden entity as the grant it withdraws, and is emitted from a
     // different method — the leak existed on both paths, so the fix has to cover both.
     const campaignId = await h.createCampaign('Secret SSE Revoke');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     await grant(campaignId, 'get_npc', HIDDEN_ENTITY_ID);
 
     const playerStream = await collectSse(port, campaignId, player);
@@ -227,7 +227,7 @@ describe('ai-dm secret-approval SSE role projection (#1552)', () => {
     // The failure mode opposite to the leak. Narration and lifecycle frames are the table's
     // shared experience; a projection that dropped them would "pass" a leak test.
     const campaignId = await h.createCampaign('Secret SSE Not Muted');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const playerStream = await collectSse(port, campaignId, player);
     try {

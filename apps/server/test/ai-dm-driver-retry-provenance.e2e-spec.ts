@@ -32,7 +32,7 @@ describe('ai-dm driver — failover provenance + usage precision (#1052 review)'
 
   const armed = async (name: string): Promise<number> => {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     return campaignId;
   };
   /**

@@ -576,14 +576,16 @@ export interface AiDmSessionState {
   /** Session lifecycle phase (#1043). Defaults to `active`; see {@link AiDmSessionPhase}. */
   phase: AiDmSessionPhase;
   /**
-   * Collaborative handoff is ON (#1051) — the durable truth behind `state === 'collaborative'`.
+   * Every change waits for a DM (#1051) — the truth behind `state === 'collaborative'`. The seat
+   * holds this setting (`approveChanges`); it is read from there when the session is loaded, and
+   * {@link AiDriverService.approvalChanged} passes a change on.
    *
    * A SEPARATE FLAG RATHER THAN JUST THE LADDER VALUE, because `state` is a single slot that
    * urgent conditions legitimately take over: a pause, a takeover, or a stuck seat all overwrite
    * it. If the mode lived only there, a DM who paused for five minutes would resume to a seat
    * that had silently gone back to applying damage on its own — a safety-relevant downgrade,
-   * arrived at by a control that says nothing about autonomy. The flag is the memory; `state`
-   * is the display, restored from the flag whenever the urgent condition clears.
+   * arrived at by a control that says nothing about autonomy. `state` is the display, restored
+   * from the flag whenever the urgent condition clears.
    *
    * It is also what the TOOL POLICY reads, so a collaborative table defers mechanics even while
    * it is stuck or paused — the modes compose instead of one silently cancelling the other.
@@ -2964,7 +2966,10 @@ export class AiDriverService {
     @Optional() private readonly actionResolver?: ActionResolverService,
   ) {
     // Mode-switch teardown without an AiDm→AiDriver DI edge (forwardRef blows the stack here).
-    this.aiDm.registerDriverSessionTeardown((campaignId, by) => void this.teardownSession(campaignId, by));
+    this.aiDm.registerDriverSessionTeardown(
+      (campaignId, by) => void this.teardownSession(campaignId, by),
+      (campaignId, enabled) => this.approvalChanged(campaignId, enabled),
+    );
     // #599: the safety module owns the durable hold and knows nothing about this service. The
     // module edge runs one way (AiDriverModule -> TableSafetyModule) and this callback is how a
     // participant's stop reaches the live session. Same shape as the teardown registration
@@ -3111,9 +3116,6 @@ export class AiDriverService {
       }
       this.turnJournals.set(campaignId, journal);
     }
-    // #1051: the MODE is restored before the ladder value is reconciled, because the
-    // reconciliation below needs to know whether `running` should read as `collaborative`.
-    fresh.collaborative = row.collaborative === true;
     // These two drop an impossible ladder value back to the baseline; `deriveLadderState` at the
     // end of this block is what turns that baseline back into `collaborative` when the mode is on.
     if (fresh.state === 'awaiting_players' && !fresh.stuck) fresh.state = 'running';
@@ -3457,7 +3459,6 @@ export class AiDriverService {
       secretReadApprovals: nonEmptyJson(session.secretReadApprovals),
       pendingToolConfirmations: nonEmptyJson(session.pendingToolConfirmations),
       phase: session.phase, // #1043
-      collaborative: session.collaborative, // #1051
       aftermathGrantWindow: session.aftermathGrantWindow ? toJsonText(session.aftermathGrantWindow) : null,
       updatedAt: ts,
     };
@@ -3489,7 +3490,6 @@ export class AiDriverService {
             secretReadApprovals: values.secretReadApprovals,
             pendingToolConfirmations: values.pendingToolConfirmations,
             phase: values.phase,
-            collaborative: values.collaborative,
             aftermathGrantWindow: values.aftermathGrantWindow,
             updatedAt: values.updatedAt,
           },
@@ -3515,7 +3515,6 @@ export class AiDriverService {
    * Reset the in-memory driver session to fresh idle when the driver is switched off or on (#1071).
    * Clears actingDm / vote / stuck / status / state (and the rest of the session snapshot) so a
    * later re-select of Driver starts clean — not stranded behind a human_control handback.
-   * Only co-DM mode stays on: nothing but a DM switching it off lets the AI change the game alone (#2303).
    * Emits a lifecycle `state` SSE so open stream clients refetch.
    *
    * Coordinates with the #381 turn lock: if a `runTurn` still owns the previous object with
@@ -3525,7 +3524,7 @@ export class AiDriverService {
    * one on the fresh idle session.
    *
    * Changes that still wait for a DM are closed, each with an audit entry (#2292). The session is
-   * loaded for that, and for the co-DM mode in the stored row, when nothing has used it since a restart.
+   * loaded for that when nothing has used it since a restart.
    */
   teardownSession(campaignId: number, by?: RequestUser): AiDmSessionState {
     const existing = this.ensureSession(campaignId, by);
@@ -3545,8 +3544,6 @@ export class AiDriverService {
       }
     }
     const fresh = this.freshSession(campaignId);
-    fresh.collaborative = existing.collaborative;
-    fresh.state = deriveLadderState(fresh.state, fresh.collaborative);
     // #599: switching the AI off and on again does not lift a safety hold.
     if (this.safety?.isHeld(campaignId)) fresh.state = fresh.status = 'paused';
     fresh.levers = this.leversFor(fresh);
@@ -3557,7 +3554,7 @@ export class AiDriverService {
     this.turnJournals.delete(campaignId);
     if (journal) this.turnJournals.set(campaignId, journal);
     this.deletePersistedControlState(campaignId);
-    if (fresh.collaborative || journal) this.persistControlState(fresh);
+    if (journal) this.persistControlState(fresh);
     this.stream.emit({ type: 'state', campaignId, state: fresh.state });
     return fresh;
   }
@@ -4177,45 +4174,45 @@ export class AiDriverService {
   }
 
   /**
-   * Turn collaborative handoff on or off (#1051) — DM only, enforced at the controller.
+   * A DM changed whether every change waits for approval (#1051). The seat already holds the new
+   * setting; this makes it count for the session, also in the middle of a turn, and tells the table.
    *
-   * Idempotent, and deliberately does NOT touch `status`, the stuck ladder, or a human takeover.
+   * Deliberately does NOT touch `status`, the stuck ladder, or a human takeover.
    * This is a statement about who decides mechanics, not about whether the seat may run: a
    * paused table stays paused, a stuck table stays stuck, and both come back into the mode when
    * their urgent condition clears, because the flag is what persists.
    *
    * What already waits for a DM keeps waiting, in either direction and across a restart (#2292).
    */
-  setCollaborative(campaignId: number, enabled: boolean): AiDmSessionState {
+  private approvalChanged(campaignId: number, enabled: boolean): void {
     const session = this.ensureSession(campaignId);
-    if (session.collaborative === enabled) return session;
     session.collaborative = enabled;
     session.state = deriveLadderState(session.state, enabled);
     session.levers = this.leversFor(session);
-    this.persistControlState(session);
     this.stream.emit({ type: 'state', campaignId, state: session.state });
     // #572: an autonomy change belongs in the durable table log. A player who joins late must be
     // able to see that the AI stopped deciding mechanics on its own, not infer it from the fact
     // that damage stopped landing.
     this.recordControl(campaignId, { control: enabled ? 'collaborative' : 'collaborative_ended', state: session.state });
-    return session;
   }
 
   private freshSession(campaignId: number): AiDmSessionState {
+    const collaborative = this.changesNeedApproval(campaignId);
+    const state = deriveLadderState('running', collaborative);
     return {
       campaignId,
       status: 'idle',
       // #1043: `active`, not `greeting`. A seat that has never run start-session must behave
       // exactly as it did before the lifecycle existed.
       phase: 'active',
-      state: 'running',
-      collaborative: false,
+      state,
+      collaborative,
       scene: null,
       lastNarration: null,
       lastTurnAt: null,
       turnCount: 0,
       stuck: null,
-      levers: this.leversFor({ state: 'running', stuck: null } as AiDmSessionState),
+      levers: this.leversFor({ state, stuck: null } as AiDmSessionState),
       actingDm: null,
       vote: null,
       takeoverRequestedBy: null,
@@ -4303,6 +4300,21 @@ export class AiDriverService {
       .where(eq(aiDmSeats.campaignId, campaignId))
       .get();
     return seat?.enabled === true && seat.mode === 'driver';
+  }
+
+  /** The seat's setting. Where it is missing or cannot be read, the AI asks. */
+  private changesNeedApproval(campaignId: number): boolean {
+    try {
+      const seat = this.db
+        ?.select({ approveChanges: aiDmSeats.approveChanges })
+        .from(aiDmSeats)
+        .where(eq(aiDmSeats.campaignId, campaignId))
+        .get();
+      return seat?.approveChanges ?? true;
+    } catch (err) {
+      this.logger.error(`Failed to read whether AI changes need approval in campaign ${campaignId}`, err);
+      return true;
+    }
   }
 
   /** `by` is who switches the AI DM off, when that is what loads the session (#2292). */

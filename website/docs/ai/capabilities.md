@@ -272,9 +272,9 @@ Between "the AI runs the table" and "a human takes the seat entirely" there is a
 In **collaborative handoff** the AI keeps narrating and keeps playing NPCs, but **every change to
 the game waits for you**.
 
-A DM turns it on with **Approve every change before it happens**: open the campaign's **AI table**
-page, press **More**, and use the switch near the top. It is there only while the AI runs the game
-(Driver mode), and it is off until a DM turns it on. The status on the AI table then reads
+It is on when you first let the AI run the game (Driver mode). A DM turns it off or on with
+**Approve every change before it happens**: open the campaign's **AI table** page, press **More**,
+and use the switch near the top. It is there only while the AI runs the game. The status on the AI table then reads
 **DM approves**, and a line in the story tells everyone.
 
 What waits, and what does not:
@@ -312,8 +312,12 @@ it survives a server restart. Nothing except turning it off gives the AI back th
 the board on its own.
 
 A copy of the campaign keeps it too, whether you clone the campaign or import its full backup. An
-export made with v0.17.0 or earlier does not hold this setting. If the AI was running the game, that
-import starts with approval on.
+export made with v0.17.0 or earlier does not hold this setting, so that import starts with approval
+on. An app or script that copies or imports with a token always gets approval on, because only a DM
+who is signed in may turn it off.
+
+An update of Campfire changes nothing for a campaign whose AI already runs the game: if it did not
+wait for you before, it still does not.
 
 **Turning it off does not answer what is already waiting.** Those changes are neither made nor
 cancelled; approve or reject them as before. The AI's next changes happen at once again, apart from

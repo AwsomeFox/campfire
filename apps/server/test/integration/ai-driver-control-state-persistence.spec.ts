@@ -412,9 +412,8 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
     expect(auditActions(restarted)).not.toContain('ai-dm.driver.control_state.recovered');
   });
 
-  it('a mode-switch teardown keeps co-DM mode and nothing else, also right after a restart (#2303)', () => {
+  it('a mode-switch teardown keeps approval and nothing else, also right after a restart (#2303)', () => {
     const first = firstBoot();
-    first.service.setCollaborative(campaignId, true);
     first.service.setPaused(campaignId, true);
 
     // Nothing has used the session since the restart when the mode is changed.
@@ -820,14 +819,12 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
   });
 
   // -------------------------------------------------------------------------
-  // #1051 — collaborative handoff across a restart.
+  // #1051 — approval of every change is a setting of the seat; the session follows it.
   // -------------------------------------------------------------------------
 
-  it('restores collaborative handoff after a restart', () => {
+  it('reads approval from the seat, before and after a restart', () => {
     const first = firstBoot();
-    first.service.setCollaborative(campaignId, true);
     expect(first.service.getSession(campaignId).state).toBe('collaborative');
-    expect(rawRow()).toMatchObject({ collaborative: 1 });
 
     const restarted = boot();
     const s = restarted.service.getSession(campaignId);
@@ -840,9 +837,8 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
 
   it('a PAUSED collaborative seat comes back paused, and resumes back into the mode', () => {
     const first = firstBoot();
-    first.service.setCollaborative(campaignId, true);
     first.service.setPaused(campaignId, true);
-    expect(rawRow()).toMatchObject({ status: 'paused', collaborative: 1 });
+    expect(rawRow()).toMatchObject({ status: 'paused' });
 
     const restarted = boot();
     // The hydration reconciliation used to key on `state === 'running'` only. With a third
@@ -858,7 +854,6 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
 
   it('keeps the mode under a human takeover and hands the seat back into it', async () => {
     const first = firstBoot();
-    first.service.setCollaborative(campaignId, true);
     await first.service.grantTakeover(campaignId, dm, undefined, 'take it from here', 'dm');
     expect(first.service.getSession(campaignId).state).toBe('human_control');
 
@@ -871,12 +866,16 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
     expect(restarted.service.getSession(campaignId).state).toBe('collaborative');
   });
 
-  it('an unset column reads as mode-off', () => {
+  it('an AI that may act alone stays so, and a seat that is missing or cannot be read asks', () => {
     const first = firstBoot();
     first.service.setPaused(campaignId, true);
-    expect(rawRow()).toMatchObject({ collaborative: 0 });
-    const restarted = boot();
-    expect(restarted.service.getSession(campaignId).collaborative).toBe(false);
+    open!.orm.update(aiDmSeats).set({ approveChanges: false }).run();
+    expect(boot().service.getSession(campaignId).collaborative).toBe(false);
+    open!.orm.delete(aiDmSeats).run();
+    expect(boot().service.getSession(campaignId).collaborative).toBe(true);
+    const unreadable = boot();
+    open!.sqlite.exec('ALTER TABLE ai_dm_seats RENAME COLUMN approve_changes TO gone');
+    expect(unreadable.service.getSession(campaignId).collaborative).toBe(true);
   });
 
   it('a persistence failure never propagates out of a control lever', () => {

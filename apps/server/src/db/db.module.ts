@@ -637,6 +637,31 @@ function migrateCharactersTableForDraftHeld2323(sqlite: Database.Database): void
 }
 
 /**
+ * Migration for issue #2431: `ai_dm_seats.approve_changes`, whether every change of an AI that
+ * runs the game waits for a DM.
+ *
+ * Until now this was kept with the live session, in `ai_driver_control_state.collaborative`, which
+ * is only read here. No campaign changes: one whose AI runs the game keeps what it had, also while
+ * the AI is switched off. All others start with approval on once they choose that the AI runs it.
+ */
+function migrateAiDmSeatsTableForApproveChanges2431(sqlite: Database.Database): void {
+  const columns = sqlite.prepare('PRAGMA table_info(ai_dm_seats)').all() as Array<{ name: string }>;
+  if (columns.length === 0) return; // fresh DB — BOOTSTRAP_SQL below creates it correctly.
+  if (columns.some((c) => c.name === 'approve_changes')) return;
+  const sessions = sqlite.prepare('PRAGMA table_info(ai_driver_control_state)').all() as Array<{ name: string }>;
+  const asked = sessions.some((c) => c.name === 'collaborative')
+    ? 'SELECT campaign_id FROM ai_driver_control_state WHERE collaborative = 1'
+    : 'SELECT NULL WHERE 0';
+  // In one step: a stop in between would leave the column there and every campaign asking.
+  sqlite.transaction(() => {
+    sqlite.exec(`
+      ALTER TABLE ai_dm_seats ADD COLUMN approve_changes INTEGER NOT NULL DEFAULT 1;
+      UPDATE ai_dm_seats SET approve_changes = 0 WHERE mode = 'driver' AND campaign_id NOT IN (${asked});
+    `);
+  })();
+}
+
+/**
  * Migration for issue #1308: `encounters.map_objects` didn't exist on pre-#1308 DBs. Plain
  * nullable ADD COLUMN — same shape as `aoe` (`gridType`'s sibling column, added the same
  * way for the same table) — no table rebuild needed. NULL reads back as `[]` (see
@@ -5891,6 +5916,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0191_clear_defaulted_statblock_ac_2228', run: migrateClearDefaultedStatblockAc2228 },
   { name: '0192_ai_driver_last_turn_actions_2232', run: migrateAiDriverLastTurnActions2232 },
   { name: '0193_characters_draft_held_2323', run: migrateCharactersTableForDraftHeld2323 },
+  { name: '0194_ai_dm_seats_approve_changes_2431', run: migrateAiDmSeatsTableForApproveChanges2431 },
 ];
 
 /**

@@ -2041,6 +2041,8 @@ export const aiDmSeats = sqliteTable('ai_dm_seats', {
   campaignId: integer('campaign_id').primaryKey(),
   mode: text('mode').notNull().default('off'), // 'off' | 'co_dm' | 'driver' (issue #311)
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  /** While the AI runs the game, every change it makes waits for a DM. */
+  approveChanges: integer('approve_changes', { mode: 'boolean' }).notNull().default(true),
   model: text('model').notNull().default(''),
   instructions: text('instructions').notNull().default(''),
   tokenBudget: integer('token_budget').notNull().default(0),
@@ -2098,8 +2100,6 @@ export const aiDriverControlState = sqliteTable('ai_driver_control_state', {
   pendingToolConfirmations: text('pending_tool_confirmations'),
   /** #1043 — session lifecycle phase: greeting | active | wrap_up | ended. Defaults to 'active'. */
   phase: text('phase').notNull().default('active'),
-  /** #1051 — collaborative handoff: the AI narrates, a DM confirms mechanical commits. */
-  collaborative: integer('collaborative', { mode: 'boolean' }).notNull().default(false),
   /** #1781 / #1495 — cumulative aftermath economy-grant budget window state. */
   aftermathGrantWindow: text('aftermath_grant_window'),
   updatedAt: text('updated_at').notNull(),

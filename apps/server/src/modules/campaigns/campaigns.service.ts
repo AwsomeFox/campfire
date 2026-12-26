@@ -124,7 +124,6 @@ import {
   copiedAiSeatSwitch,
   freshAiSeatCounters,
   portableAiSeat,
-  readImportedApproval,
   readPortableAiSeat,
 } from '../ai-dm/ai-seat-portability';
 import { AiDmService } from '../ai-dm/ai-dm.service';
@@ -1927,14 +1926,9 @@ export class CampaignsService {
       : [];
 
     // AI seat + scribe config (issue #1078): read up front with the other bulk reads.
-    const [[aiSeatRow], [aiScribeConfigRow], [aiApprovalRow]] = await Promise.all([
+    const [[aiSeatRow], [aiScribeConfigRow]] = await Promise.all([
       this.db.select().from(aiDmSeats).where(eq(aiDmSeats.campaignId, id)).limit(1),
       this.db.select().from(aiScribeConfigs).where(eq(aiScribeConfigs.campaignId, id)).limit(1),
-      this.db
-        .select({ on: aiDriverControlState.collaborative })
-        .from(aiDriverControlState)
-        .where(eq(aiDriverControlState.campaignId, id))
-        .limit(1),
     ]);
 
     // Issue #524/#435: portrait and map attachments referenced by characters,
@@ -2758,11 +2752,6 @@ export class CampaignsService {
           createdAt: ts,
           updatedAt: ts,
         }).run();
-      }
-      // Approval lives with the live session, not the seat. Without this the copy would run
-      // with approval off although the source asked a person first.
-      if (aiApprovalRow?.on) {
-        tx.insert(aiDriverControlState).values({ campaignId: cloneId, collaborative: true, updatedAt: ts }).run();
       }
       if (aiScribeConfigRow) {
         tx.insert(aiScribeConfigs).values({
@@ -4115,9 +4104,6 @@ export class CampaignsService {
           createdAt: ts,
           updatedAt: ts,
         }).run();
-        if (readImportedApproval(aiSeatSrc as Record<string, unknown>, seat)) {
-          tx.insert(aiDriverControlState).values({ campaignId: cid, collaborative: true, updatedAt: ts }).run();
-        }
       }
       if (aiScribeConfigSrc && Object.keys(aiScribeConfigSrc).length > 0) {
         tx.insert(aiScribeConfigs).values({

@@ -24,7 +24,7 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
   afterEach(() => jest.restoreAllMocks());
   afterAll(() => h.close());
 
-  const seat = { mode: 'driver' as const, tokenBudget: 1_000_000 };
+  const seat = { mode: 'driver' as const, approveChanges: false, tokenBudget: 1_000_000 };
   const call = (id: string, name: string, args: Record<string, unknown>) => ({ id, name, arguments: args });
   const BAD = { text: '', toolCalls: [call('bad', 'no_such_tool', {})] };
 

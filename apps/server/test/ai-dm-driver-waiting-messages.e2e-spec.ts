@@ -14,7 +14,7 @@ describe('ai-dm driver — messages that wait for their turn', () => {
     h = await createAiEvalHarness({ model: 'waiting-model' });
     await h.enableExperimental();
     campaignId = await h.createCampaign('Waiting');
-    expect((await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 })).status).toBe(200);
+    expect((await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 })).status).toBe(200);
   });
   afterEach(async () => {
     jest.restoreAllMocks();

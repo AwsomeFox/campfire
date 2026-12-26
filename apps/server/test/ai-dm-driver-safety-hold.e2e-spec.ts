@@ -47,7 +47,7 @@ describe('ai-dm driver — participant safety hold freezes the seat (#599)', () 
 
   it('a hold raised by a PLAYER pauses the seat and blocks new input', async () => {
     const campaignId = await h.createCampaign('Safety Blocks Input');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const res = await hold(campaignId);
     expect(res.status).toBe(200);
@@ -66,7 +66,7 @@ describe('ai-dm driver — participant safety hold freezes the seat (#599)', () 
 
   it('aborts an IN-FLIGHT stream mid-narration and stops the tail from reaching the table', async () => {
     const campaignId = await h.createCampaign('Safety Aborts Stream');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const streamSvc = h.ctx.app.get(AiDmStreamService);
     const safety = h.ctx.app.get(TableSafetyService);
@@ -114,7 +114,7 @@ describe('ai-dm driver — participant safety hold freezes the seat (#599)', () 
 
   it('blocks tool dispatch the model already asked for', async () => {
     const campaignId = await h.createCampaign('Safety Blocks Tools');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const streamSvc = h.ctx.app.get(AiDmStreamService);
     const safety = h.ctx.app.get(TableSafetyService);
@@ -154,7 +154,7 @@ describe('ai-dm driver — participant safety hold freezes the seat (#599)', () 
     [{ enabled: false }, { enabled: true }],
   ])('switching the AI off (%j) and on again keeps the seat paused while the hold stands', async (off, on) => {
     const campaignId = await h.createCampaign('Safety Off And On');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     expect((await hold(campaignId)).status).toBe(200);
     for (const seat of [off, on]) {
       expect((await request(h.server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send(seat)).status).toBe(200);
@@ -169,7 +169,7 @@ describe('ai-dm driver — participant safety hold freezes the seat (#599)', () 
 
   it('the seat cannot be resumed while the hold stands — only released, by a facilitator', async () => {
     const campaignId = await h.createCampaign('Safety Blocks Resume');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     await hold(campaignId);
 
     // The DM pause and the safety hold are the same session state with different provenance.
@@ -204,7 +204,7 @@ describe('ai-dm driver — participant safety hold freezes the seat (#599)', () 
 
   it("a recovery other than 'resume' leaves the seat paused for the facilitator to reset the scene", async () => {
     const campaignId = await h.createCampaign('Safety Scene Change');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     await hold(campaignId);
     await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/safety/release`)

@@ -38,7 +38,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #377 ────────────────────────────────────────────────────────────────────
   it('#377 a model-emitted propose:false on a canon tool is coerced to a PROPOSAL, never a direct write', async () => {
     const campaignId = await h.createCampaign('Sec Propose False');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // The model tries to bypass review by explicitly setting propose:false on a proposal-capable tool.
     h.script(
@@ -63,7 +63,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #378 ────────────────────────────────────────────────────────────────────
   it('#378 update_campaign / approve_proposal are blocked (and never offered)', async () => {
     const campaignId = await h.createCampaign('Sec Denylist');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     for (const name of ['update_campaign', 'approve_proposal']) {
       // The model is told the tool is blocked and carries on without it (#2232).
@@ -88,7 +88,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #1023 ─────────────────────────────────────────────────────────────────────
   it('#1023 driver whisper_to_player is a direct write and stays recipient-scoped', async () => {
     const campaignId = await h.createCampaign('Sec Whisper');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const target = { 'x-dev-role': 'player' as const, 'x-dev-user': 'whisper-target' };
     const other = { 'x-dev-role': 'player' as const, 'x-dev-user': 'whisper-other' };
@@ -141,7 +141,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #1021 ────────────────────────────────────────────────────────────────────
   it('#1021 driver executes adjust_treasury and add_inventory_item after DM confirmation during live play', async () => {
     const campaignId = await h.createCampaign('Loot Live Play');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const enc = await request(h.server).post(`/api/v1/campaigns/${campaignId}/encounters`).set(dm).send({ name: 'Loot Room' });
     expect(enc.status).toBe(201);
@@ -193,7 +193,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   it('#384 the seat is scoped to its campaign — an entity-keyed write to ANOTHER campaign 403s', async () => {
     const campA = await h.createCampaign('Sec Scope A');
     const campB = await h.createCampaign('Sec Scope B');
-    await h.configureSeat(campA, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campA, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // A character living in campaign B — the driver seat runs for campaign A.
     const charB = await request(h.server).post(`/api/v1/campaigns/${campB}/characters`).set(dm).send({ name: 'Bystander', hpMax: 20, hpCurrent: 20 });
@@ -218,7 +218,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #384 part 2 ───────────────────────────────────────────────────────────────
   it('#384 the server-wide token cap bounds the driver (not just per-campaign budget)', async () => {
     const campaignId = await h.createCampaign('Sec Cap');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 1_000_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 1_000_000 });
 
     h.script({ text: 'A first turn to spend some tokens.' });
     const first = await h.sendMessage(campaignId, { input: 'go' });
@@ -252,7 +252,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #382 ────────────────────────────────────────────────────────────────────
   it('#382 a table vote can FAIL (no majority) and then a fresh vote can open — no permanent deadlock', async () => {
     const campaignId = await h.createCampaign('Sec Vote Fail');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     h.script({ text: 'A quiet moment.' });
     await h.sendMessage(campaignId, { input: 'we rest' });
 
@@ -275,7 +275,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #383 ────────────────────────────────────────────────────────────────────
   it('#383 an autonomous driver proposal is attributed to the AI (ai-dm: prefix), badge-able in review', async () => {
     const campaignId = await h.createCampaign('Sec Attribution');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     h.script(
       { text: 'A thread emerges…', toolCalls: [{ id: 'q', name: 'create_quest', arguments: { campaignId, title: 'AI-authored thread' } }] },
       { text: 'It spreads.' },
@@ -295,7 +295,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #387 ────────────────────────────────────────────────────────────────────
   it('#387 DM-only secrets never enter the model context that streams narration to every member', async () => {
     const campaignId = await h.createCampaign('Sec Secret Leak');
-    await h.configureSeat(campaignId, { mode: 'driver', instructions: 'Be terse.', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, instructions: 'Be terse.', tokenBudget: 100_000 });
 
     // A hidden NPC with a DM secret — DM-only material, excluded wholesale from a non-DM view.
     const npc = await request(h.server)
@@ -332,7 +332,7 @@ describe('ai-dm driver — #375 pause/takeover levers are properly authorized (e
 
   it('a player cannot use handback to un-freeze a DM pause (409, and the pause holds)', async () => {
     const campaignId = await h.createCampaign('Sec DM Pause Bypass');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // DM pauses the seat (DM-only lever).
     await request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/pause`).set(dm).send({ paused: true });
@@ -351,7 +351,7 @@ describe('ai-dm driver — #375 pause/takeover levers are properly authorized (e
 
   it('only the grant holder or a DM may hand the seat back — a bystander player is refused (403)', async () => {
     const campaignId = await h.createCampaign('Sec Takeover Revoke');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // The intended holder first offers to take over (so their id is a known, pending requester —
     // grantTakeover now validates an explicit memberId against the table, #337).
@@ -381,7 +381,7 @@ describe('ai-dm driver — #375 pause/takeover levers are properly authorized (e
   // ── #337 (takeover polish) ────────────────────────────────────────────────────
   it('#337 grant-takeover rejects an explicit memberId that belongs to nobody at the table (400)', async () => {
     const campaignId = await h.createCampaign('Sec Takeover Stranger');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // A stranger who never requested the seat and is no member of the campaign cannot be named.
     const bad = await h.lever(campaignId, 'grant-takeover', { memberId: 'dev:stranger', note: 'run it' }, dm);
@@ -400,7 +400,7 @@ describe('ai-dm driver — #375 pause/takeover levers are properly authorized (e
 
   it('#337 a pause vote passing during human_control does NOT clobber the takeover', async () => {
     const campaignId = await h.createCampaign('Sec Vote Vs Takeover');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // A human takes the seat (defaults the holder to the granting DM) → state human_control.
     const grant = await h.lever(campaignId, 'grant-takeover', {}, dm);
@@ -438,7 +438,7 @@ describe('ai-dm driver — #381 mid-turn control state is not reverted; turns se
 
   it('a pause that lands DURING a turn survives the turn end (status stays paused)', async () => {
     const campaignId = await h.createCampaign('Sec Mid-Turn Pause');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const driver = h.ctx.app.get(AiDriverService);
     const streamSvc = h.ctx.app.get(AiDmStreamService);
@@ -481,7 +481,7 @@ describe('ai-dm driver — #381 mid-turn control state is not reverted; turns se
 
   it('concurrent turns are queued and serialized instead of rejected (409) (#1045)', async () => {
     const campaignId = await h.createCampaign('Sec Concurrent');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Drive the service directly with two OVERLAPPING turns (calling the controller twice over HTTP
     // races supertest's per-request connection lifecycle). The first reserves the turn slot
@@ -536,7 +536,7 @@ describe('ai-dm driver — #1499 characterId ownership, scene, and step/token ca
 
     campaignId = await h.createCampaign('Sec 1499 Ownership');
     otherCampaignId = await h.createCampaign('Sec 1499 Other Campaign');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const createA = await request(h.server)
       .post('/api/v1/users')
