@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus, Headers, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Patch, Post, Query, Req, Res } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Headers, Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import type { EncounterStatus } from '@campfire/schema';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -13,7 +13,6 @@ import { ActionResolverService } from './action-resolver.service';
 import { EncounterPresenceService } from './encounter-presence.service';
 import type { Request, Response } from 'express';
 import { parseFogState } from '../../common/fog';
-import { isVisibleTo } from '../../common/redact';
 
 @ApiTags('encounters')
 // Campaign-scoped list/create only. Role-safe map bytes live on
@@ -258,7 +257,7 @@ export class EncountersController {
   @ApiOperation({ summary: 'Get an encounter with its combatants', description: 'Requires campaign membership.' })
   @ApiResponse({ status: 200, description: 'Encounter with combatants.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // The caller's role drives issue #43 redaction: a non-DM viewer gets monster
     // HP as a coarse band, never exact numbers.
     const role = await this.access.requireMember(user, row.campaignId);
@@ -284,7 +283,7 @@ export class EncountersController {
   @ApiResponse({ status: 200, description: 'Derivative manifest for the encounter map.' })
   @ApiResponse({ status: 404, description: 'Encounter has no battle map, or the caller is not a member.' })
   async mapDerivatives(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.encounterMaps.derivativeManifest(this.encounters.encounterForMapOrThrow(row, role));
   }
@@ -318,7 +317,7 @@ export class EncountersController {
         `Unsupported size — allowed: ${DERIVATIVE_VARIANT_NAMES.map((v) => `'${v}'`).join(', ')} (or omit for the original)`,
       );
     }
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
 
     // A range response would add a second cache/validator path and is unnecessary
@@ -383,7 +382,7 @@ export class EncountersController {
   })
   @ApiResponse({ status: 200, description: 'Difficulty band with the party thresholds and adjusted monster XP.' })
   async difficulty(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // The caller's role gates entity-level secrecy (issue #262): a hidden encounter's
     // difficulty is DM-only prep, denied (404) to a non-DM like its roster.
     const role = await this.access.requireMember(user, row.campaignId);
@@ -400,7 +399,7 @@ export class EncountersController {
   @ApiResponse({ status: 200, description: 'Aftermath read model with recap draft and hand-off links.' })
   @ApiResponse({ status: 400, description: 'Encounter is not ended.' })
   async aftermath(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.getAftermath(id, role);
   }
@@ -415,7 +414,7 @@ export class EncountersController {
   })
   @ApiResponse({ status: 200, description: '{ dismissedAt } timestamp.' })
   async dismissAftermath(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.dismissAftermath(id, user, role);
   }
@@ -432,7 +431,7 @@ export class EncountersController {
     @Body() body: EncounterAftermathApplyXpInputDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.applyAftermathXp(id, body, user, role);
   }
@@ -449,7 +448,7 @@ export class EncountersController {
     @Body() body: EncounterAftermathLootTransferInputDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.transferAftermathLoot(id, body, user, role);
   }
@@ -466,7 +465,7 @@ export class EncountersController {
     @Body() body: EncounterAftermathQuestUpdateInputDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.updateAftermathQuest(id, body, user, role);
   }
@@ -483,7 +482,7 @@ export class EncountersController {
     @Body() body: EncounterAftermathBeatUpdateInputDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.updateAftermathBeat(id, body, user, role);
   }
@@ -500,7 +499,7 @@ export class EncountersController {
     @Body() body: EncounterAftermathTimelineEventInputDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.addAftermathTimelineEvent(id, body, user, role);
   }
@@ -519,7 +518,7 @@ export class EncountersController {
   @ApiResponse({ status: 404, description: 'A linked location/quest/session id is not in this encounter\'s campaign.' })
   @ApiResponse({ status: 409, description: 'Stale expectedUpdatedAt, or the encounter has ended — reopen it before editing map/grid/fog/links (issues #163, #470).' })
   async update(@Param('id', ParseIntPipe) id: number, @Body() body: EncounterUpdateDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     // Split off the optimistic-concurrency guard (#532) from the entity fields, mirroring
     // npcs.controller.ts / quests.controller.ts.
@@ -537,7 +536,7 @@ export class EncountersController {
   })
   @ApiResponse({ status: 201, description: 'Ping broadcast.' })
   async ping(@Param('id', ParseIntPipe) id: number, @Body() body: MapPingDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // Role drives hidden-encounter secrecy (issue #869): a non-DM must not learn a
     // prepared fight exists via ping — 404, matching roster/events/difficulty. Issue
     // #1636: this stays `requireMember` (not `requireRole('player')`) DELIBERATELY —
@@ -562,7 +561,7 @@ export class EncountersController {
     @Body() body: AoeTemplateDeclareDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // Do not run the archive gate before the service's hidden-encounter check:
     // a non-DM must receive the same 404 for a hidden encounter and a missing id.
     const role = await this.access.requireMember(user, row.campaignId);
@@ -578,7 +577,7 @@ export class EncountersController {
     @Body() body: AoeTemplateUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.encounters.updateAoeTemplate(id, templateId, body, user, role);
   }
@@ -592,7 +591,7 @@ export class EncountersController {
     @Param('templateId') templateId: string,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.encounters.removeAoeTemplate(id, templateId, user, role);
   }
@@ -608,7 +607,7 @@ export class EncountersController {
     @Body() body: MapObjectCreateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // Same 404-before-403 ordering as declareAoeTemplate: a hidden encounter must read
     // identically to a nonexistent one for a non-DM before the DM-only check ever runs.
     const role = await this.access.requireMember(user, row.campaignId);
@@ -624,7 +623,7 @@ export class EncountersController {
     @Body() body: MapObjectUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.encounters.updateMapObject(id, objectId, body, user, role);
   }
@@ -638,7 +637,7 @@ export class EncountersController {
     @Param('objectId') objectId: string,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.encounters.removeMapObject(id, objectId, user, role);
   }
@@ -658,11 +657,8 @@ export class EncountersController {
     @Query('afterId') afterId?: string,
     @Headers('if-none-match') ifNoneMatch?: string,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
-    if (!isVisibleTo({ hidden: row.hidden }, role)) {
-      throw new NotFoundException();
-    }
     if (afterId !== undefined) {
       const parsed = Number(afterId);
       if (!Number.isInteger(parsed) || parsed < 0) {
@@ -692,11 +688,8 @@ export class EncountersController {
   @ApiResponse({ status: 403, description: 'Not a member of this campaign.' })
   @ApiResponse({ status: 404, description: 'Encounter not found, or hidden from this viewer.' })
   async getPresence(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
-    const role = await this.access.requireMember(user, row.campaignId);
-    if (!isVisibleTo({ hidden: row.hidden }, role)) {
-      throw new NotFoundException();
-    }
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
+    await this.access.requireMember(user, row.campaignId);
     return this.presence.snapshot(id);
   }
 
@@ -717,11 +710,8 @@ export class EncountersController {
     @Body() body: EncounterPresenceDeclareDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
-    const role = await this.access.requireMember(user, row.campaignId);
-    if (!isVisibleTo({ hidden: row.hidden }, role)) {
-      throw new NotFoundException();
-    }
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
+    await this.access.requireMember(user, row.campaignId);
     return this.presence.declare({
       encounterId: id,
       campaignId: row.campaignId,
@@ -743,11 +733,8 @@ export class EncountersController {
   @ApiResponse({ status: 403, description: 'Not a member of this campaign.' })
   @ApiResponse({ status: 404, description: 'Encounter not found, or hidden from this viewer.' })
   async leavePresence(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
-    const role = await this.access.requireMember(user, row.campaignId);
-    if (!isVisibleTo({ hidden: row.hidden }, role)) {
-      throw new NotFoundException();
-    }
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
+    await this.access.requireMember(user, row.campaignId);
     return this.presence.leave({ encounterId: id, userId: user.id });
   }
 
@@ -755,7 +742,7 @@ export class EncountersController {
   @ApiOperation({ summary: 'Delete (trash) an encounter', description: 'dm role required. Soft-delete (issue #701) — combatants, logs, map, and links survive for restore.' })
   @ApiResponse({ status: 200, description: 'Trashed.' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     await this.encounters.remove(id, user, role);
     return { ok: true };
@@ -765,7 +752,7 @@ export class EncountersController {
   @ApiOperation({ summary: 'Restore a trashed encounter', description: 'dm role required. Undo a soft-delete (issue #701) — the encounter returns with its roster and log intact.' })
   @ApiResponse({ status: 201, description: 'Restored encounter.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id, true);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user, true);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.restore(id, user, role);
   }
@@ -776,7 +763,7 @@ export class EncountersController {
   @ApiResponse({ status: 400, description: 'Combatant is unresolvable (no name, no ruleEntryId, no hpMax), or references a dangling ruleEntryId.' })
   @ApiResponse({ status: 409, description: 'That character is already a combatant in this encounter.' })
   async addCombatant(@Param('id', ParseIntPipe) id: number, @Body() body: CombatantCreateDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.addCombatant(id, body, user, role);
   }
@@ -791,7 +778,7 @@ export class EncountersController {
     @Body() body: CombatantUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'player');
     return this.encounters.updateCombatant(id, cid, body, user, role);
   }
@@ -829,30 +816,7 @@ export class EncountersController {
     @Body() body: CombatantResourceAdjustDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id, true);
-    // Issue #1909 review (Devin): `requireRole(..., 'player')` below throws 403 for a
-    // viewer BEFORE the service's own `isVisibleTo` gate is ever reached — a viewer hitting
-    // a HIDDEN encounter's real id would get 403, distinguishable from the 404 a nonexistent
-    // id gets (an enumeration oracle). Pre-check visibility at the VIEWER floor first, same
-    // as the sibling death-save/roll-initiative routes just below, so a hidden encounter is
-    // 404 for every non-DM regardless of whether they'd otherwise pass the player-role gate.
-    //
-    // Issue #1909 review round 2 (Codex): the ORIGINAL fix above still called
-    // `requireRole(..., 'viewer')` with no `allowArchived`, so `assertWritable` 403'd EVERY
-    // member on a paused/completed campaign before this line's `isVisibleTo` check could
-    // ever run — reopening the same oracle, now keyed on campaign archival instead of role:
-    // a hidden encounter that exists 403'd, a nonexistent id still 404'd. `allowArchived:
-    // true` on both this visibility precheck and the role gate below (mirroring
-    // `rollDeathSave`/`rollCombatantInitiative` exactly, including retaining a soft-deleted
-    // encounter row via `getRowOrThrow(id, true)` for a same-key replay) restores the
-    // archived-agnostic 404 here; the service's own transactional
-    // `assertCampaignWritableInTx` (added in an earlier round of this same PR) still
-    // rejects a FRESH write against an archived campaign, so archived-campaign writes stay
-    // correctly blocked — just no longer distinguishably from "doesn't exist" at this gate.
-    await this.access.requireMember(user, row.campaignId, { allowArchived: true });
-    if (!isVisibleTo({ hidden: row.hidden }, await this.access.requireRole(user, row.campaignId, 'viewer', { allowArchived: true }))) {
-      throw new NotFoundException(`Encounter ${id} not found`);
-    }
+    const row = await this.encounters.getRowForCallerOrThrow(id, user, true);
     // A same-key retry only replays an already-committed response. Let the service
     // distinguish that safe read from a fresh write after membership is established.
     const role = await this.access.requireRole(user, row.campaignId, 'player', { allowArchived: true });
@@ -878,11 +842,7 @@ export class EncountersController {
     // A same-key retry is a read of the stored response, so retain the soft-deleted
     // encounter long enough to establish current membership. Fresh writes are rejected
     // by the transaction-local mutable check in the service.
-    const row = await this.encounters.getRowOrThrow(id, true);
-    await this.access.requireMember(user, row.campaignId, { allowArchived: true });
-    if (!isVisibleTo({ hidden: row.hidden }, await this.access.requireRole(user, row.campaignId, 'viewer', { allowArchived: true }))) {
-      throw new NotFoundException(`Encounter ${id} not found`);
-    }
+    const row = await this.encounters.getRowForCallerOrThrow(id, user, true);
     // A same-key retry only replays an already-committed response. Let the service
     // distinguish that safe read from a fresh write after membership is established.
     const role = await this.access.requireRole(user, row.campaignId, 'player', { allowArchived: true });
@@ -909,11 +869,7 @@ export class EncountersController {
     // A same-key retry is a read of the stored response, so retain the soft-deleted
     // encounter long enough to establish current membership. Fresh writes are rejected
     // by the transaction-local mutable check in the service.
-    const row = await this.encounters.getRowOrThrow(id, true);
-    await this.access.requireMember(user, row.campaignId, { allowArchived: true });
-    if (!isVisibleTo({ hidden: row.hidden }, await this.access.requireRole(user, row.campaignId, 'viewer', { allowArchived: true }))) {
-      throw new NotFoundException(`Encounter ${id} not found`);
-    }
+    const row = await this.encounters.getRowForCallerOrThrow(id, user, true);
     // A same-key retry only replays an already-committed response. Let the service
     // distinguish that safe read from a fresh write after membership is established.
     const role = await this.access.requireRole(user, row.campaignId, 'player', { allowArchived: true });
@@ -942,7 +898,7 @@ export class EncountersController {
     @Body() body: CombatantReorderDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.reorderCombatant(id, cid, body, user, role);
   }
@@ -950,17 +906,17 @@ export class EncountersController {
   @Post(':id/token-batches/preview') @HttpCode(200)
   @ApiOperation({ summary: 'Preview a token batch placement', description: 'dm role required. Returns the computed placements without applying them.' })
   async previewTokenBatch(@Param('id', ParseIntPipe) id: number, @Body() body: TokenBatchPreviewDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id); const role = await this.access.requireRole(user, row.campaignId, 'dm'); return this.encounters.previewTokenBatch(id, body, user, role);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user); const role = await this.access.requireRole(user, row.campaignId, 'dm'); return this.encounters.previewTokenBatch(id, body, user, role);
   }
   @Post(':id/token-batches/apply')
   @ApiOperation({ summary: 'Apply a token batch placement', description: 'dm role required. Idempotently places tokens using the preview token.' })
   async applyTokenBatch(@Param('id', ParseIntPipe) id: number, @Body() body: TokenBatchApplyDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id); const role = await this.access.requireRole(user, row.campaignId, 'dm'); return this.encounters.applyTokenBatch(id, body, user, role);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user); const role = await this.access.requireRole(user, row.campaignId, 'dm'); return this.encounters.applyTokenBatch(id, body, user, role);
   }
   @Post(':id/token-batches/undo')
   @ApiOperation({ summary: 'Undo a token batch placement', description: 'dm role required. Reverts the tokens placed by the matching apply call.' })
   async undoTokenBatch(@Param('id', ParseIntPipe) id: number, @Body() body: TokenBatchUndoDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id); const role = await this.access.requireRole(user, row.campaignId, 'dm'); return this.encounters.undoTokenBatch(id, body, user, role);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user); const role = await this.access.requireRole(user, row.campaignId, 'dm'); return this.encounters.undoTokenBatch(id, body, user, role);
   }
 
   @Delete(':id/combatants/:cid')
@@ -969,7 +925,7 @@ export class EncountersController {
   async removeCombatant(@Param('id', ParseIntPipe) id: number, @Param('cid', ParseIntPipe) cid: number, @Body() body: CombatantRemoveRequestDto, @CurrentUser() user: RequestUser) {
     // A same-key retry only reads its committed receipt; keep a trashed row long
     // enough to authenticate the DM, while the service rejects fresh writes.
-    const row = await this.encounters.getRowOrThrow(id, true);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user, true);
     const role = await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
     return this.encounters.removeCombatant(id, cid, user, role, body.idempotencyKey);
   }
@@ -979,7 +935,7 @@ export class EncountersController {
   async undoRemoveCombatant(@Param('id', ParseIntPipe) id: number, @Body() body: CombatantRemoveUndoDto, @CurrentUser() user: RequestUser) {
     // A consumed-token retry is likewise a safe read; the service applies the
     // mutable lifecycle gate only to the first restoration.
-    const row = await this.encounters.getRowOrThrow(id, true);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user, true);
     const role = await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
     return this.encounters.undoRemoveCombatant(id, body.undoToken, user, role);
   }
@@ -996,7 +952,7 @@ export class EncountersController {
   @ApiResponse({ status: 201, description: 'Encounter with combatants plus rolledCount.' })
   @ApiResponse({ status: 400, description: 'The active rule system has no initiative roll (code NO_INITIATIVE_ROLL) — reorder the roster instead.' })
   async rollInitiative(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.rollInitiative(id, user, role);
   }
@@ -1017,7 +973,7 @@ export class EncountersController {
       'Initiative not yet rolled for all combatants (not raised for a rule system with no initiative roll), or the roster is empty.',
   })
   async start(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.start(id, user, role);
   }
@@ -1037,7 +993,7 @@ export class EncountersController {
   @ApiResponse({ status: 400, description: 'Encounter is not running, or has no combatants (issue #2091) — end the encounter instead of continuing an empty fight.' })
   @ApiResponse({ status: 409, description: 'The turn already advanced (expectedCurrentCombatantId CAS), or the idempotencyKey was reused for a different action.' })
   async nextTurn(@Param('id', ParseIntPipe) id: number, @Body() body: EncounterNextTurnDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.nextTurn(id, body ?? {}, user, role);
   }
@@ -1051,7 +1007,7 @@ export class EncountersController {
   @ApiResponse({ status: 201, description: 'Encounter with updated escalation die state.' })
   @ApiResponse({ status: 400, description: 'Not a 13th Age encounter, or invalid override.' })
   async escalation(@Param('id', ParseIntPipe) id: number, @Body() body: EncounterEscalationUpdateDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.updateEscalationDie(id, body, user, role);
   }
@@ -1068,7 +1024,7 @@ export class EncountersController {
   })
   @ApiResponse({ status: 200, description: 'The current-turn workspace.' })
   async turn(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.encounters.getTurnWorkspace(id, user, role);
   }
@@ -1089,7 +1045,7 @@ export class EncountersController {
   @ApiResponse({ status: 403, description: 'Not the DM or the owning player of the current combatant, or DM-only advancement is set.' })
   @ApiResponse({ status: 409, description: 'The turn already advanced (double-advance guard) or DM confirmation is required.' })
   async endTurn(@Param('id', ParseIntPipe) id: number, @Body() body: EncounterEndTurnDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'player');
     return this.encounters.endTurn(id, body, user, role);
   }
@@ -1109,7 +1065,7 @@ export class EncountersController {
       'or the turn pointer is already at the very first combatant of round 1, so there is nothing before it to undo to.',
   })
   async undoTurn(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.undoTurn(id, user, role);
   }
@@ -1136,7 +1092,7 @@ export class EncountersController {
     @Body() body: CombatantTurnStatePatchDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'player');
     return this.encounters.updateCombatantTurnState(id, cid, body, user, role);
   }
@@ -1146,7 +1102,7 @@ export class EncountersController {
   @ApiResponse({ status: 201, description: 'Ended encounter.' })
   @ApiResponse({ status: 400, description: 'Encounter is not running (or already ended).' })
   async end(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.end(id, user, role);
   }
@@ -1167,7 +1123,7 @@ export class EncountersController {
     @Body() body: EncounterReopenDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.reopen(id, user, role, body);
   }
@@ -1183,7 +1139,7 @@ export class EncountersController {
   @ApiResponse({ status: 200, description: 'Adapter-derived creature check catalog.' })
   @ApiResponse({ status: 403, description: 'DM role required; creature mechanics are never returned to players/viewers.' })
   async creatureChecks(@Param('id', ParseIntPipe) id: number, @Param('cid', ParseIntPipe) cid: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
     return this.encounters.listCreatureChecks(id, cid, user, role);
   }
@@ -1203,7 +1159,7 @@ export class EncountersController {
     @Body() body: CreatureCheckRollDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.encounters.rollCreatureCheck(id, cid, body, user, role);
   }
@@ -1222,7 +1178,7 @@ export class EncountersController {
   @ApiResponse({ status: 200, description: 'Usable actions with resolvability + preserved freeform statblock text.' })
   @ApiResponse({ status: 403, description: 'A player listing another combatant’s actions.' })
   async usableActions(@Param('id', ParseIntPipe) id: number, @Param('cid', ParseIntPipe) cid: number, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.actions.listUsableActions(id, cid, user, role);
   }
@@ -1258,7 +1214,7 @@ export class EncountersController {
   @ApiResponse({ status: 403, description: 'A player resolving a monster/NPC action or another player’s character.' })
   @HttpCode(200)
   async resolveAction(@Param('id', ParseIntPipe) id: number, @Body() body: ActionResolveRequestDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // Issue #1450: `requireMember(..., { write: true })` only asserts the CAMPAIGN is
     // writable, not that the CALLER has write authority — it returns a viewer's role
     // unchanged. This route writes HP/conditions/effects, so it needs requireRole('player').
@@ -1281,7 +1237,7 @@ export class EncountersController {
   @ApiResponse({ status: 403, description: 'Not permitted to apply under the campaign policy.' })
   @HttpCode(200)
   async applyAction(@Param('id', ParseIntPipe) id: number, @Body() body: ActionApplyRequestDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // Issue #1450: see resolveAction — write:true does not assert caller authority.
     const role = await this.access.requireRole(user, row.campaignId, 'player');
     return this.actions.apply(id, body, user, role);
@@ -1298,7 +1254,7 @@ export class EncountersController {
   @ApiResponse({ status: 200, description: 'Reversed.' })
   @HttpCode(200)
   async undoAction(@Param('id', ParseIntPipe) id: number, @Body() body: ActionUndoTokenDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     // Issue #1450: see resolveAction — write:true does not assert caller authority.
     const role = await this.access.requireRole(user, row.campaignId, 'player');
     return this.actions.undo(id, body, user, role);
@@ -1312,7 +1268,7 @@ export class EncountersController {
   })
   @ApiResponse({ status: 201, description: 'The rolled dice result and recorded encounter event.' })
   async quickRoll(@Param('id', ParseIntPipe) id: number, @Body() body: QuickRollRequestDto, @CurrentUser() user: RequestUser) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'player');
     return this.encounters.quickRoll(id, body, user, role);
   }

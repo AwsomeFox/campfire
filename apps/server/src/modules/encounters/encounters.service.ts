@@ -20,6 +20,7 @@ import { filterHidden, isVisibleTo, resolveCreateHidden } from '../../common/red
 import { deepJsonEqual, fromJsonText, toJsonText } from '../../common/json';
 import { CharactersService } from '../characters/characters.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { CampaignAccessService } from '../membership/campaign-access.service';
 import { QuestsService } from '../quests/quests.service';
 import { StorylinesService } from '../storylines/storylines.service';
 import { TimelineService } from '../timeline/timeline.service';
@@ -916,6 +917,8 @@ export class EncountersService {
      * character branch below falls back to its pre-#1901 sheet-only behavior.
      */
     @Optional() private readonly actionResolver?: ActionResolverService,
+    /** For `getRowForCallerOrThrow`. Optional and last for the same hand-constructed specs. */
+    @Optional() private readonly access?: CampaignAccessService,
   ) {}
 
   private async assertControllerIsCampaignMember(campaignId: number, controllerUserId: number): Promise<void> {
@@ -1258,6 +1261,20 @@ export class EncountersService {
   async getRowOrThrow(id: number, includeDeleted = false) {
     const [row] = await this.db.select().from(encounters).where(eq(encounters.id, id)).limit(1);
     if (!row || (!includeDeleted && row.deletedAt != null)) throw new NotFoundException(`Encounter ${id} not found`);
+    return row;
+  }
+
+  /**
+   * The row of a fight that somebody asks for by id. Every REST and MCP request about one fight
+   * starts here, before its own role check: to a non-DM a hidden fight answers as one that does not
+   * exist (issue #262), and no other refusal may tell that the id is real. Whoever is not in the
+   * campaign is refused by the role check that follows.
+   */
+  async getRowForCallerOrThrow(id: number, user: RequestUser, includeDeleted = false) {
+    const row = await this.getRowOrThrow(id, includeDeleted);
+    if (!this.access) throw new Error('EncountersService needs CampaignAccessService to answer a caller');
+    const role = await this.access.effectiveRole(user, row.campaignId);
+    if (role && !isVisibleTo({ hidden: row.hidden }, role)) throw new NotFoundException(`Encounter ${id} not found`);
     return row;
   }
 

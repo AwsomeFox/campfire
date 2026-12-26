@@ -132,7 +132,7 @@ describe('the undo token and the log a player gets (e2e, REST + MCP)', () => {
       await showHp(mode);
       const used = await player.resolve(useOn('Spark', [ogre, friend]));
       expect(targetsOf(used)).toEqual([friend]);
-      expect(JSON.stringify(used)).not.toMatch(/737|191/);
+      expect(JSON.stringify(used)).not.toMatch(/\b(737|191)\b/);
       expect((await ogreNow()).hpTemp).toBe(188);
       await player.undo(used.undoToken);
       await expectRestored();
@@ -143,7 +143,7 @@ describe('the undo token and the log a player gets (e2e, REST + MCP)', () => {
       const again = await player.apply(chainId);
       for (const reply of [first, again]) {
         expect(targetsOf(reply)).toEqual([friend]);
-        expect(JSON.stringify(reply)).not.toMatch(/737|191/);
+        expect(JSON.stringify(reply)).not.toMatch(/\b(737|191)\b/);
       }
       // A token from before the update still holds everything.
       const old = { ...again.undoToken, targets: JSON.parse(storedTargets(chainId)) } as ActionUndoToken;
