@@ -1660,6 +1660,8 @@ CREATE TABLE IF NOT EXISTS ai_dm_seats (
   campaign_id INTEGER PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,
   mode TEXT NOT NULL DEFAULT 'off',
   enabled INTEGER NOT NULL DEFAULT 0,
+  -- While the AI runs the game, every change it makes waits for a DM.
+  approve_changes INTEGER NOT NULL DEFAULT 1,
   model TEXT NOT NULL DEFAULT '',
   instructions TEXT NOT NULL DEFAULT '',
   token_budget INTEGER NOT NULL DEFAULT 0,
@@ -1716,10 +1718,8 @@ CREATE TABLE IF NOT EXISTS ai_driver_control_state (
   -- them, so finding one here on boot means that turn never returned; hydration reconciles it to
   -- 'active' and announces the loss rather than pretending a summary is still coming.
   phase TEXT NOT NULL DEFAULT 'active',
-  -- Issue #1051: collaborative handoff is on (the AI narrates, a DM decides mechanics). Its own
-  -- column rather than a ladder-state value, because the state column is one slot that a pause,
-  -- a takeover, or a stuck seat legitimately takes over -- and a mode that vanished when a DM
-  -- paused for five minutes would silently restore full autonomy on resume.
+  -- No longer used. Until migration 0194 this said whether every change waits for a DM (#1051);
+  -- that is ai_dm_seats.approve_changes now.
   collaborative INTEGER NOT NULL DEFAULT 0,
   aftermath_grant_window TEXT,
   last_turn_actions TEXT,

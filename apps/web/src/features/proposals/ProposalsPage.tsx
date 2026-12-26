@@ -6,7 +6,9 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import type { Proposal } from '@campfire/schema';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { AI_EXTERNAL_PROVIDER_PRIVACY, type Proposal } from '@campfire/schema';
 import { api, API, ApiError } from '../../lib/api';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { Card, Chip, Btn, TextInput, EmptyState, Skeleton, ErrorNote } from '../../components/ui';
@@ -60,6 +62,7 @@ function EntityTitle({ slug, children }: { slug: string; children: ReactNode }) 
 }
 
 export default function ProposalsPage() {
+  const { t } = useTranslation();
   useTimeTick();
   const { campaignId } = useParams<{ campaignId: string }>();
   const cid = Number(campaignId);
@@ -105,14 +108,14 @@ export default function ProposalsPage() {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setForbidden(true);
       } else {
-        setError(err instanceof ApiError ? err.message : "Couldn't load proposals.");
+        setError(err instanceof ApiError ? err.message : t('proposals.loadFailed'));
         // An empty list from before says nothing about now.
         setPending((current) => (current?.length ? current : null));
       }
     } finally {
       setLoading(false);
     }
-  }, [cid]);
+  }, [cid, t]);
 
   useEffect(() => {
     if (Number.isFinite(cid) && isDm) void load();
@@ -140,7 +143,7 @@ export default function ProposalsPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : `Couldn't ${action} this proposal.`);
+      setError(err instanceof ApiError ? err.message : t(`proposals.${action}Failed`));
     }
   }
 
@@ -164,11 +167,15 @@ export default function ProposalsPage() {
       setSelected(new Set(failedIds));
       await load();
       if (failedIds.length > 0) {
-        setError(`${failedIds.length} of ${ids.length} couldn't be ${action === 'approve' ? 'approved' : 'rejected'}: ${firstFailure?.error ?? 'unknown error'}`);
+        setError(t(action === 'approve' ? 'proposals.someNotApproved' : 'proposals.someNotRejected', {
+          failed: failedIds.length,
+          total: ids.length,
+          reason: firstFailure?.error ?? t('proposals.unknownError'),
+        }));
       }
       setBatchConfirmation(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : `Couldn't ${action} the selected proposals.`);
+      setError(err instanceof ApiError ? err.message : t(`proposals.${action}SelectedFailed`));
       setBatchConfirmation(null);
     } finally {
       setBatchBusy(false);
@@ -189,11 +196,9 @@ export default function ProposalsPage() {
     setSelected(new Set(nextScope.selectedIds));
     setAiOnly(nextAiOnly);
     if (nextScope.hiddenSelectedIds.length > 0) {
-      const cleared = nextScope.hiddenSelectedIds.length;
-      const remaining = nextScope.selectedCount;
       announce(
-        `AI drafts filter cleared ${cleared} hidden ${cleared === 1 ? 'selection' : 'selections'}. ` +
-          `${remaining} visible ${remaining === 1 ? 'proposal remains' : 'proposals remain'} selected.`,
+        `${t('proposals.filterCleared', { count: nextScope.hiddenSelectedIds.length })} ` +
+          t('proposals.filterRemaining', { count: nextScope.selectedCount }),
       );
     }
   }
@@ -201,7 +206,7 @@ export default function ProposalsPage() {
   if (!Number.isFinite(cid)) {
     return (
       <div className="max-w-3xl cf-page">
-        <ErrorNote message="No campaign selected." />
+        <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
@@ -216,7 +221,7 @@ export default function ProposalsPage() {
     return (
       <div className="max-w-3xl cf-page">
         <Card>
-          <EmptyState icon="padlock" title="You don't have access to this campaign" />
+          <EmptyState icon="padlock" title={t('proposals.noAccess')} />
         </Card>
       </div>
     );
@@ -224,7 +229,7 @@ export default function ProposalsPage() {
 
   const header = (
     <ReviewHeader>
-      AI and collaborator edits land here as pending changes. Nothing touches canon until you approve it.{' '}
+      {t('proposals.intro')}{' '}
       <TermHelp termId="proposals" />
     </ReviewHeader>
   );
@@ -248,14 +253,14 @@ export default function ProposalsPage() {
     <div className="max-w-3xl cf-page space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
       {header}
       <p className="text-muted text-xs m-0">
-        AI scribe <TermHelp termId="scribe" /> = any MCP-capable assistant (like Claude) connected with an API token — set up in{' '}
-        <Link to="/tokens" className="text-purple-400 hover:underline">API tokens</Link>.
+        {t('proposals.scribeName')} <TermHelp termId="scribe" /> {t('proposals.scribeSetup')}{' '}
+        <Link to="/tokens" className="text-purple-400 hover:underline">{t('proposals.apiTokens')}</Link>.
       </p>
 
       {error && <ErrorNote message={error} onRetry={load} />}
 
       {pending === null ? null : pending.length === 0 ? (
-        <EmptyState icon="crystal-ball" title="No pending proposals" hint="Approved & rejected proposals show up below." />
+        <EmptyState icon="crystal-ball" title={t('proposals.emptyTitle')} hint={t('proposals.emptyHint')} />
       ) : (
         <div className="space-y-3">
           {(aiPendingCount > 0 || aiOnly) && (
@@ -269,7 +274,7 @@ export default function ProposalsPage() {
                 onChange={(event) => setAiFilter(event.target.checked)}
                 disabled={batchBusy}
               />
-              <GameIcon slug="robot-golem" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" /> AI drafts only ({aiPendingCount})
+              <GameIcon slug="robot-golem" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" /> {t('proposals.aiOnly', { count: aiPendingCount })}
             </label>
           )}
           {canDmWrite && (
@@ -287,7 +292,7 @@ export default function ProposalsPage() {
           />
           )}
           {visiblePending.length === 0 ? (
-            <EmptyState icon="robot-golem" title="No AI drafts pending" hint="Turn off the filter to see the rest of the queue." />
+            <EmptyState icon="robot-golem" title={t('proposals.emptyAiTitle')} hint={t('proposals.emptyAiHint')} />
           ) : (
             visiblePending.map((p) => (
               <ProposalCard
@@ -319,7 +324,7 @@ export default function ProposalsPage() {
 
       {history.length > 0 && (
         <section className="space-y-2">
-          <p className="text-[10px] font-bold text-secondary uppercase tracking-wide">History</p>
+          <p className="text-[10px] font-bold text-secondary uppercase tracking-wide">{t('proposals.history')}</p>
           {history.map((p) => (
             <HistoryRow key={p.id} proposal={p} />
           ))}
@@ -327,30 +332,26 @@ export default function ProposalsPage() {
       )}
 
       <p className="text-[11px] text-secondary">
-        Future AI-DM mode uses this exact queue: story beats, generated NPCs, and maps all arrive as proposals. An
-        env flag can allow trusted DM-scoped tokens to write directly (audited).
+        {t('proposals.footer')}
       </p>
     </div>
   );
 }
 
-const actionVerb: Record<Proposal['action'], string> = {
-  create: 'Create',
-  update: 'Update',
-  delete: 'Delete',
-};
-
-function entityTypeLabel(entityType: string): string {
-  return entityType.replaceAll('_', ' ');
+function actionLabel(t: TFunction, action: Proposal['action']): string {
+  return t(`proposals.action.${action}`);
 }
 
-function proposalTitle(p: Proposal): string {
-  const verb = actionVerb[p.action];
-  const entityLabel = entityTypeLabel(p.entityType);
+function entityTypeLabel(t: TFunction, entityType: string): string {
+  return t(`proposals.type.${entityType}`, { defaultValue: entityType.replaceAll('_', ' ') });
+}
+
+function proposalTitle(t: TFunction, p: Proposal): string {
+  const words = { action: actionLabel(t, p.action), type: entityTypeLabel(t, p.entityType) };
   const source = p.action === 'delete' ? (p.snapshot ?? {}) : p.payload;
   const name = typeof source.name === 'string' ? source.name : typeof source.title === 'string' ? source.title : null;
-  if (name) return `${verb} ${entityLabel} "${name}"`;
-  return `${verb} ${entityLabel}${p.entityId ? ` #${p.entityId}` : ''}`;
+  if (name) return t('proposals.titleNamed', { ...words, name });
+  return p.entityId ? t('proposals.titleNumbered', { ...words, id: p.entityId }) : t('proposals.titlePlain', words);
 }
 
 /** Bulk approve/reject bar for the pending queue (#98) — select many, resolve in one call. */
@@ -373,6 +374,7 @@ function BatchBar({
   onApprove: () => void;
   onReject: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2.5 flex-wrap px-1">
       <label className="flex items-center gap-2 text-[12px] text-slate-400 cursor-pointer select-none">
@@ -385,15 +387,15 @@ function BatchBar({
           }}
           onChange={(e) => onToggleAll(e.target.checked)}
         />
-        {selectedCount > 0 ? `${selectedCount} of ${total} selected` : `Select all (${total})`}
+        {selectedCount > 0 ? t('proposals.selectedOf', { selected: selectedCount, total }) : t('proposals.selectAll', { total })}
       </label>
       {selectedCount > 0 && (
         <div className="flex items-center gap-2 ml-auto">
           <Btn density="xs" ghost className="text-xs" onClick={onReject} disabled={busy}>
-            Reject {selectedCount}
+            {t('proposals.rejectCount', { total: selectedCount })}
           </Btn>
           <Btn density="xs" className="text-xs" onClick={onApprove} disabled={busy}>
-            Approve {selectedCount}
+            {t('proposals.approveCount', { total: selectedCount })}
           </Btn>
         </div>
       )}
@@ -414,38 +416,35 @@ function BatchConfirmationDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   const summary = summarizeProposalBatch(proposals);
-  const verb = action === 'approve' ? 'Approve' : 'Reject';
-  const pastVerb = action === 'approve' ? 'approved' : 'rejected';
 
   return (
     <ConfirmDialog
-      title={`${verb} ${summary.total} selected ${summary.total === 1 ? 'proposal' : 'proposals'}?`}
-      confirmLabel={`${verb} ${summary.total} ${summary.total === 1 ? 'proposal' : 'proposals'}`}
+      title={t(`proposals.batch.${action}Title`, { count: summary.total })}
+      confirmLabel={t(`proposals.batch.${action}Confirm`, { count: summary.total })}
+      pendingLabel={t('common.saving')}
       danger={action === 'reject' || summary.destructiveCount > 0}
       busy={busy}
       onConfirm={onConfirm}
       onCancel={onCancel}
       body={(
         <div className="space-y-2">
-          <p>
-            Only these {summary.total} visible selected {summary.total === 1 ? 'proposal' : 'proposals'} will be {pastVerb}.
-          </p>
-          <ul className="list-disc pl-5 space-y-1" aria-label="Selected proposal types">
+          <p>{t(`proposals.batch.${action}Scope`, { count: summary.total })}</p>
+          <ul className="list-disc pl-5 space-y-1" aria-label={t('proposals.batch.types')}>
             {summary.actions.map((item) => (
               <li key={item.action}>
-                <strong className="capitalize">{item.action}</strong>: {item.count}{' '}
-                {item.count === 1 ? 'proposal' : 'proposals'} ({item.entityCounts.map(({ entityType, count }) =>
-                  `${count} ${entityTypeLabel(entityType)}`,
-                ).join(', ')})
+                <strong>{actionLabel(t, item.action)}</strong>: {t('proposals.batch.count', { count: item.count })} (
+                {item.entityCounts
+                  .map(({ entityType, count }) => t('proposals.batch.typeCount', { count, type: entityTypeLabel(t, entityType) }))
+                  .join(t('proposals.batch.typeSeparator'))}
+                )
               </li>
             ))}
           </ul>
           {summary.destructiveCount > 0 && (
             <p className="text-rose-400">
-              {action === 'approve'
-                ? `${summary.destructiveCount} delete ${summary.destructiveCount === 1 ? 'proposal is' : 'proposals are'} destructive and will permanently remove the target.`
-                : `${summary.destructiveCount} delete ${summary.destructiveCount === 1 ? 'proposal is' : 'proposals are'} included; rejecting keeps the target unchanged.`}
+              {t(`proposals.batch.${action}Delete`, { count: summary.destructiveCount })}
             </p>
           )}
         </div>
@@ -475,6 +474,7 @@ function ProposalCard({
   onApprove: (note: string, payload?: Record<string, unknown>) => void;
   onReject: (note: string) => void;
 }) {
+  const { t } = useTranslation();
   const [note, setNote] = useKeptInReview(`proposal.${proposal.id}`, '');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -518,33 +518,35 @@ function ProposalCard({
           className="mt-1.5"
           checked={selected}
           onChange={onSelectChange}
-          aria-label={`Select proposal ${proposal.id}`}
+          aria-label={t('proposals.selectOne', { id: proposal.id })}
         />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="card-title text-[15px] m-0">
-              <EntityTitle slug={iconFor(proposal.entityType)}>{proposalTitle(proposal)}</EntityTitle>
+              <EntityTitle slug={iconFor(proposal.entityType)}>{proposalTitle(t, proposal)}</EntityTitle>
             </p>
-            {isDelete && <Chip variant="proposal">delete</Chip>}
-            {isAi && <Chip variant="ai"><span className="inline-flex items-center gap-1"><GameIcon slug="robot-golem" size={UI_ICON_SIZE.xs} /> drafted by AI</span></Chip>}
+            {isDelete && <Chip variant="proposal">{t('proposals.deleteChip')}</Chip>}
+            {isAi && <Chip variant="ai"><span className="inline-flex items-center gap-1"><GameIcon slug="robot-golem" size={UI_ICON_SIZE.xs} /> {t('proposals.draftedByAi')}</span></Chip>}
             <Chip variant="proposal">{proposal.proposer}</Chip>
           </div>
           <p className="text-muted text-xs m-0 mt-0.5">
-            {actionVerb[proposal.action]} {entityTypeLabel(proposal.entityType)}
+            {t('proposals.titlePlain', { action: actionLabel(t, proposal.action), type: entityTypeLabel(t, proposal.entityType) })}
             {href ? (
               <>
                 {' '}
-                · <Link to={href} className="text-purple-400 hover:underline">view target</Link>
+                · <Link to={href} className="text-purple-400 hover:underline">{t('proposals.viewTarget')}</Link>
               </>
             ) : null}
             {' '}· {timeAgo(proposal.createdAt)}
           </p>
           {isAi && (
             <p className="text-[11px] m-0 mt-1" style={{ color: 'var(--color-accent-2-300)' }}>
-              AI-drafted — review closely before approving.{' '}
+              {t('proposals.reviewClosely')}{' '}
               {isGenerated
-                ? 'Approving re-runs the generator with the pinned seed shown below.'
-                : `Approving ${proposal.action === 'update' ? 'updates the existing' : 'creates the'} ${entityTypeLabel(proposal.entityType)} through the normal write path.`}
+                ? t('proposals.approveGenerates')
+                : t(proposal.action === 'update' ? 'proposals.approveUpdates' : 'proposals.approveCreates', {
+                    type: entityTypeLabel(t, proposal.entityType),
+                  })}
             </p>
           )}
           {proposal.generationProvenance && <GenerationProvenanceView proposal={proposal} />}
@@ -568,19 +570,19 @@ function ProposalCard({
       {canResolve && expanded && (
         <div className="space-y-1">
           <label htmlFor={noteId} className="text-[11px] font-semibold text-secondary">
-            Note (optional)
+            {t('proposals.noteLabel')}
           </label>
           <TextInput
             id={noteId}
             density="compact"
             className="text-sm"
             aria-describedby={noteHelpId}
-            placeholder="Visible to the proposer once resolved…"
+            placeholder={t('proposals.notePlaceholder')}
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
           <p id={noteHelpId} className="text-[10px] text-secondary m-0">
-            Shown to the proposer alongside the approve/reject decision.
+            {t('proposals.noteHelp')}
           </p>
         </div>
       )}
@@ -588,7 +590,7 @@ function ProposalCard({
       <div className="flex items-center gap-2 justify-end flex-wrap">
         {canResolve && (
         <button type="button" className="text-[11px] text-secondary hover:text-white mr-auto" onClick={onToggle}>
-          {expanded ? 'Hide note field' : '+ note'}
+          {expanded ? t('proposals.hideNote') : t('proposals.addNote')}
         </button>
         )}
         {canResolve && (
@@ -599,14 +601,14 @@ function ProposalCard({
             className="text-[11px] text-secondary hover:text-white"
             onClick={() => setEditing((cur) => !cur)}
           >
-            {editing ? 'Cancel edit' : 'Edit payload'}
+            {editing ? t('proposals.cancelEdit') : t('proposals.editPayload')}
           </button>
         )}
         <Btn density="xs" ghost className="text-xs" onClick={() => act(onReject, false)} disabled={busy}>
-          Reject
+          {t('proposals.reject')}
         </Btn>
         <Btn density="xs" className="text-xs" onClick={() => act(onApprove, true)} disabled={busy}>
-          {editing ? 'Approve edited' : 'Approve'}
+          {editing ? t('proposals.approveEdited') : t('proposals.approve')}
         </Btn>
         </>
         )}
@@ -616,42 +618,58 @@ function ProposalCard({
 }
 
 function GenerationProvenanceView({ proposal }: { proposal: Proposal }) {
+  const { t } = useTranslation();
   const p = proposal.generationProvenance;
   if (!p) return null;
   const consent = p.consent;
+  // The server records the notice in English. Show the reader's language while it still says the same.
+  const retention = p.retentionNotice === AI_EXTERNAL_PROVIDER_PRIVACY.retentionNote
+    ? t('settings.aiPrivacy.retentionNote')
+    : p.retentionNotice;
   return (
     <div className="cf-inset p-2 mt-2 text-[11px] text-secondary space-y-1">
-      <p className="m-0 text-slate-200 font-semibold">AI generation provenance</p>
+      <p className="m-0 text-slate-200 font-semibold">{t('proposals.provenance.title')}</p>
       <p className="m-0">
-        Provider: {p.provider}
-        {p.providerType ? ` (${p.providerType})` : ''} · Model: {p.model || 'default'} · Endpoint: {p.endpoint.scope}
-        {p.endpoint.baseUrl ? ` (${p.endpoint.baseUrl})` : ''}
+        {t('proposals.provenance.provider', { provider: p.providerType ? `${p.provider} (${p.providerType})` : p.provider })}
+        {' · '}
+        {t('proposals.provenance.model', { model: p.model || t('proposals.provenance.defaultModel') })}
+        {' · '}
+        {t('proposals.provenance.endpoint', {
+          endpoint: p.endpoint.baseUrl ? `${p.endpoint.scope} (${p.endpoint.baseUrl})` : p.endpoint.scope,
+        })}
       </p>
       <p className="m-0">
-        Prompt: {p.promptVersion} · {p.promptHash.slice(0, 12)}… · Source hash:{' '}
-        {p.sourceHash ? `${p.sourceHash.slice(0, 12)}…` : 'n/a'}
+        {t('proposals.provenance.prompt', { version: p.promptVersion, hash: p.promptHash.slice(0, 12) })}
+        {' · '}
+        {t('proposals.provenance.sourceHash', {
+          hash: p.sourceHash ? `${p.sourceHash.slice(0, 12)}…` : t('proposals.provenance.none'),
+        })}
       </p>
       {consent && (
         <p className="m-0">
-          Consent: policy {consent.campaignPolicy}; included {consent.includedInboxCount} inbox note
-          {consent.includedInboxCount === 1 ? '' : 's'}, excluded {consent.excludedInboxByConsent} by consent
-          {consent.excludedInboxPrivate ? `, ${consent.excludedInboxPrivate} private` : ''}.
+          {t('proposals.provenance.consent', {
+            policy: consent.campaignPolicy,
+            included: consent.includedInboxCount,
+            excluded: consent.excludedInboxByConsent,
+          })}
+          {consent.excludedInboxPrivate ? ` ${t('proposals.provenance.consentPrivate', { count: consent.excludedInboxPrivate })}` : ''}
         </p>
       )}
-      <p className="m-0">Retention: {p.retentionNotice}</p>
+      <p className="m-0">{t('proposals.provenance.retention', { notice: retention })}</p>
     </div>
   );
 }
 
 /** Delete proposals carry no payload — show the snapshot of what would be removed. */
 function DeleteView({ snapshot }: { snapshot: Record<string, unknown> | null }) {
+  const { t } = useTranslation();
   if (snapshot === null) {
-    return <p className="text-xs text-secondary">This entity will be permanently deleted.</p>;
+    return <p className="text-xs text-secondary">{t('proposals.willDeleteEntity')}</p>;
   }
   const entries = Object.entries(snapshot).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && v.length === 0));
   return (
     <div className="border border-[var(--color-divider)] rounded-[var(--radius-md)] overflow-hidden">
-      <div className="px-3 py-1.5 text-[11px] text-red-400 border-b border-[var(--color-divider)]">Will be deleted</div>
+      <div className="px-3 py-1.5 text-[11px] text-red-400 border-b border-[var(--color-divider)]">{t('proposals.willDelete')}</div>
       {entries.slice(0, 8).map(([key, value], i) => (
         <div
           key={key}
@@ -667,9 +685,10 @@ function DeleteView({ snapshot }: { snapshot: Record<string, unknown> | null }) 
 }
 
 function DiffView({ payload, snapshot }: { payload: Record<string, unknown>; snapshot: Record<string, unknown> | null }) {
+  const { t } = useTranslation();
   const entries = Object.entries(payload);
   if (entries.length === 0) {
-    return <p className="text-xs text-secondary">No fields in this proposal.</p>;
+    return <p className="text-xs text-secondary">{t('proposals.noFields')}</p>;
   }
   // `snapshot` is the entity's state captured at propose time (update proposals only —
   // null for creates and for proposals recorded before the server grew snapshots), so
@@ -695,7 +714,7 @@ function DiffView({ payload, snapshot }: { payload: Record<string, unknown>; sna
             <span style={{ color: 'var(--color-accent-300)' }} className="whitespace-pre-wrap break-all">
               {unchanged ? formatValue(value) : `→ ${formatValue(value)}`}
             </span>
-            {unchanged && <span className="text-[10px] text-secondary shrink-0">unchanged</span>}
+            {unchanged && <span className="text-[10px] text-secondary shrink-0">{t('proposals.unchanged')}</span>}
           </div>
         );
       })}
@@ -721,6 +740,7 @@ function formatValue(value: unknown): string {
  * (with the DM's note), or was withdrawn — and can withdraw a still-pending one.
  */
 function MyProposalsView({ campaignId }: { campaignId: number }) {
+  const { t } = useTranslation();
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -731,9 +751,9 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
       const rows = await api.get<Proposal[]>(`${API}/campaigns/${campaignId}/proposals`);
       setProposals(rows);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't load your proposals.");
+      setError(err instanceof ApiError ? err.message : t('proposals.mine.loadFailed'));
     }
-  }, [campaignId]);
+  }, [campaignId, t]);
 
   useEffect(() => {
     if (Number.isFinite(campaignId)) void load();
@@ -746,7 +766,7 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
       await api.post(`${API}/proposals/${id}/withdraw`, {});
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't withdraw this proposal.");
+      setError(err instanceof ApiError ? err.message : t('proposals.mine.withdrawFailed'));
     } finally {
       setBusyId(null);
     }
@@ -758,8 +778,8 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
   return (
     <div className="max-w-3xl cf-page space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
       <PageHeader
-        title="My proposals"
-        subtitle="Changes you suggest to the DM land here. Nothing touches the campaign until the DM approves it — you can withdraw anything that's still pending."
+        title={t('proposals.mine.title')}
+        subtitle={t('proposals.mine.subtitle')}
       >
         <TermHelp termId="proposals" />
       </PageHeader>
@@ -773,14 +793,14 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
       ) : proposals.length === 0 ? (
         <EmptyState
           icon="crystal-ball"
-          title="You haven't proposed anything yet"
-          hint="Use “Suggest to the DM” on a quest, NPC, or location to send a change here for approval."
+          title={t('proposals.mine.emptyTitle')}
+          hint={t('proposals.mine.emptyHint')}
         />
       ) : (
         <>
           {pending.length > 0 && (
             <section className="space-y-3">
-              <p className="text-[10px] font-bold text-secondary uppercase tracking-wide">Pending</p>
+              <p className="text-[10px] font-bold text-secondary uppercase tracking-wide">{t('proposals.mine.pending')}</p>
               {pending.map((p) => (
                 <MyProposalCard
                   key={p.id}
@@ -795,7 +815,7 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
           )}
           {resolved.length > 0 && (
             <section className="space-y-2">
-              <p className="text-[10px] font-bold text-secondary uppercase tracking-wide">Resolved</p>
+              <p className="text-[10px] font-bold text-secondary uppercase tracking-wide">{t('proposals.mine.resolved')}</p>
               {resolved.map((p) => (
                 <HistoryRow key={p.id} proposal={p} />
               ))}
@@ -821,6 +841,7 @@ function MyProposalCard({
   onWithdraw: () => void;
   onRevised: () => void;
 }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -847,7 +868,7 @@ function MyProposalCard({
       setEditing(false);
       onRevised();
     } catch (err) {
-      setEditError(err instanceof ApiError ? err.message : "Couldn't revise proposal.");
+      setEditError(err instanceof ApiError ? err.message : t('proposals.mine.reviseFailed'));
     } finally {
       setSaving(false);
     }
@@ -857,16 +878,16 @@ function MyProposalCard({
     <Card className="space-y-2.5">
       <div className="flex items-center gap-2 flex-wrap">
         <p className="card-title text-[15px] m-0">
-          <EntityTitle slug={iconFor(proposal.entityType)}>{proposalTitle(proposal)}</EntityTitle>
+          <EntityTitle slug={iconFor(proposal.entityType)}>{proposalTitle(t, proposal)}</EntityTitle>
         </p>
-        <Chip variant="proposal">pending</Chip>
+        <Chip variant="proposal">{t('proposals.status.pending')}</Chip>
       </div>
       <p className="text-muted text-xs m-0">
-        {actionVerb[proposal.action]} {entityTypeLabel(proposal.entityType)}
+        {t('proposals.titlePlain', { action: actionLabel(t, proposal.action), type: entityTypeLabel(t, proposal.entityType) })}
         {href ? (
           <>
             {' '}
-            · <Link to={href} className="text-purple-400 hover:underline">view target</Link>
+            · <Link to={href} className="text-purple-400 hover:underline">{t('proposals.viewTarget')}</Link>
           </>
         ) : null}
         {' '}· {timeAgo(proposal.createdAt)}
@@ -895,16 +916,16 @@ function MyProposalCard({
               setEditError(null);
             }}
           >
-            {editing ? 'Cancel edit' : 'Edit payload'}
+            {editing ? t('proposals.cancelEdit') : t('proposals.editPayload')}
           </button>
         )}
         {editing ? (
           <Btn density="xs" className="text-xs" onClick={saveRevision} disabled={busy || saving}>
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('common.saving') : t('common.save')}
           </Btn>
         ) : (
           <Btn density="xs" ghost className="text-xs" onClick={onWithdraw} disabled={busy || saving}>
-            Withdraw
+            {t('proposals.mine.withdraw')}
           </Btn>
         )}
       </div>
@@ -913,20 +934,23 @@ function MyProposalCard({
 }
 
 function HistoryRow({ proposal }: { proposal: Proposal }) {
+  const { t } = useTranslation();
   const approved = proposal.status === 'approved';
   // Rejected (a DM decision, carries a note) and withdrawn (the proposer pulled it)
   // are both neutral outcomes; only an approval is accented.
   const label =
     proposal.status === 'rejected'
-      ? `Rejected${proposal.note ? ` — ${proposal.note}` : ''}`
+      ? proposal.note
+        ? t('proposals.status.rejectedNote', { note: proposal.note })
+        : t('proposals.status.rejected')
       : proposal.status === 'withdrawn'
-        ? 'Withdrawn'
-        : 'Approved';
+        ? t('proposals.status.withdrawn')
+        : t('proposals.status.approved');
   return (
     <Card density="compact" className="flex items-center justify-between gap-2 opacity-70">
       <p className="text-sm text-slate-400 m-0">
-        <EntityTitle slug={iconFor(proposal.entityType)}>{proposalTitle(proposal)}</EntityTitle>{' '}
-        {isAiProposal(proposal) && <Chip variant="ai" className="mx-1"><span className="inline-flex items-center gap-1"><GameIcon slug="robot-golem" size={UI_ICON_SIZE.xs} /> AI</span></Chip>}
+        <EntityTitle slug={iconFor(proposal.entityType)}>{proposalTitle(t, proposal)}</EntityTitle>{' '}
+        {isAiProposal(proposal) && <Chip variant="ai" className="mx-1"><span className="inline-flex items-center gap-1"><GameIcon slug="robot-golem" size={UI_ICON_SIZE.xs} /> {t('proposals.ai')}</span></Chip>}
         <span className="text-secondary">· {proposal.proposer}</span>
       </p>
       <span className={`tag ${approved ? 'tag-accent' : 'tag-neutral'}`}>{label}</span>

@@ -4,6 +4,7 @@
  */
 import { forwardRef, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ElementType, type ForwardedRef, type ReactNode, type RefObject, type ButtonHTMLAttributes, type InputHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { GameIcon } from './GameIcon';
 import { chipClass, type ChipVariant } from './chipVariants';
 import { densityClass, elevClass, type UiDensity, type UiElevation } from './density';
@@ -371,7 +372,7 @@ function SkeletonBar({
 function SkeletonStatus({
   children,
   testId,
-  label = 'Loading…',
+  label,
   className = 'space-y-2',
 }: {
   children: ReactNode;
@@ -379,6 +380,7 @@ function SkeletonStatus({
   label?: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   return (
     <div
       className={className}
@@ -386,7 +388,7 @@ function SkeletonStatus({
       aria-busy="true"
       data-testid={testId}
     >
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{label ?? t('common.loading')}</span>
       {children}
     </div>
   );
@@ -408,9 +410,10 @@ export const SkeletonInline = Skeleton;
 
 /** Route-level lazy-page placeholder — preserves page title + body geometry. */
 export function SkeletonRoute({ lines = 5 }: { lines?: number }) {
+  const { t } = useTranslation();
   return (
     <div className="max-w-4xl cf-page" data-testid={SKELETON_TEST_IDS.route}>
-      <SkeletonStatus label="Loading page…" className="space-y-3">
+      <SkeletonStatus label={t('common.loadingPage')} className="space-y-3">
         <SkeletonBar width="38%" className="h-5" />
         {Array.from({ length: lines }, (_, i) => (
           <SkeletonBar key={i} width={`${92 - i * 10}%`} />
@@ -460,10 +463,11 @@ export function SkeletonConditionalRegion({
   preset: SkeletonConditionalPreset;
   label?: string;
 }) {
+  const { t } = useTranslation();
   if (preset === 'scribe') {
     return (
       <section className="cf-card cf-density-default space-y-3" data-testid={SKELETON_TEST_IDS['conditional-region']} data-skeleton-preset={preset}>
-        <SkeletonStatus label={label ?? 'Loading AI scribe…'} className="flex items-center gap-2 flex-wrap">
+        <SkeletonStatus label={label ?? t('common.loadingScribe')} className="flex items-center gap-2 flex-wrap">
           <SkeletonBar width="18px" className="h-[18px]" />
           <SkeletonBar width="88px" className="h-3.5" />
           <SkeletonBar width="120px" className="h-5" />
@@ -477,7 +481,7 @@ export function SkeletonConditionalRegion({
   if (preset === 'attendance') {
     return (
       <section className="cf-card cf-density-default space-y-2" data-testid={SKELETON_TEST_IDS['conditional-region']} data-skeleton-preset={preset}>
-        <SkeletonStatus label={label ?? 'Loading attendance…'} className="space-y-2">
+        <SkeletonStatus label={label ?? t('common.loadingAttendance')} className="space-y-2">
           <div className="flex items-center gap-2">
             <SkeletonBar width="84px" className="h-3" />
             <div className="flex-1" />
@@ -495,7 +499,7 @@ export function SkeletonConditionalRegion({
 
   return (
     <div data-testid={SKELETON_TEST_IDS['conditional-region']} data-skeleton-preset={preset}>
-      <SkeletonStatus label={label ?? 'Loading provider settings…'} className="space-y-3">
+      <SkeletonStatus label={label ?? t('common.loadingProvider')} className="space-y-3">
         <div className="flex gap-2 flex-wrap">
           <SkeletonBar width="120px" className="h-9" />
           <SkeletonBar width="min(100%, 220px)" className="h-9 flex-1" />
@@ -515,7 +519,7 @@ export function ErrorNote({
   message,
   onRetry,
   onDismiss,
-  dismissLabel = 'Dismiss',
+  dismissLabel,
   pending = false,
   context,
   density = 'default',
@@ -531,6 +535,7 @@ export function ErrorNote({
   context?: string;
   density?: UiDensity;
 }) {
+  const { t } = useTranslation();
   return (
     // `data-testid` distinguishes a real error banner from the app's other role="alert"
     // live regions (turn announcements and the like), so a test can assert "no error"
@@ -556,7 +561,7 @@ export function ErrorNote({
           aria-busy={pending || undefined}
           className="font-semibold text-[var(--cf-accent)] hover:underline disabled:opacity-60 disabled:no-underline"
         >
-          {pending ? 'Retrying…' : 'Retry'}
+          {pending ? t('common.retrying') : t('common.retry')}
         </button>
       )}
       {onDismiss && (
@@ -565,7 +570,7 @@ export function ErrorNote({
           onClick={onDismiss}
           className="ml-2 font-semibold text-[var(--color-neutral-500)] hover:underline"
         >
-          {dismissLabel}
+          {dismissLabel ?? t('common.dismiss')}
         </button>
       )}
     </div>

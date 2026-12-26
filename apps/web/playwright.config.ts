@@ -59,6 +59,9 @@ export default defineConfig({
     url: `${BASE_URL}/healthz`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
+    // Playwright's default is SIGKILL, which gives the launcher no chance to remove
+    // the data folder of this run.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     env: { CAMPFIRE_E2E_PORT: String(PORT) },
   },
 });

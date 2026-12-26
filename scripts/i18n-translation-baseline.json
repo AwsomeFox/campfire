@@ -1,13 +1,13 @@
 {
   "apps/web/src/i18n/locales/ar/admin.json": 54,
-  "apps/web/src/i18n/locales/ar/aiOnboarding.json": 103,
+  "apps/web/src/i18n/locales/ar/aiOnboarding.json": 67,
   "apps/web/src/i18n/locales/ar/common.json": 4,
   "apps/web/src/i18n/locales/ar/compendium.json": 7,
   "apps/web/src/i18n/locales/ar/dice.json": 119,
-  "apps/web/src/i18n/locales/ar/encounters.json": 127,
+  "apps/web/src/i18n/locales/ar/encounters.json": 121,
   "apps/web/src/i18n/locales/ar/errors.json": 47,
   "apps/web/src/i18n/locales/ar/factions.json": 5,
-  "apps/web/src/i18n/locales/ar/glossary.json": 48,
+  "apps/web/src/i18n/locales/ar/glossary.json": 41,
   "apps/web/src/i18n/locales/ar/home.json": 1,
   "apps/web/src/i18n/locales/ar/inventory.json": 58,
   "apps/web/src/i18n/locales/ar/keyboard.json": 24,
@@ -25,5 +25,5 @@
   "apps/web/src/i18n/locales/ar/sessionZero.json": 28,
   "apps/web/src/i18n/locales/ar/sessions.json": 29,
   "apps/web/src/i18n/locales/ar/settings.json": 13,
-  "apps/web/src/i18n/locales/ar/table.json": 119
+  "apps/web/src/i18n/locales/ar/table.json": 116
 }

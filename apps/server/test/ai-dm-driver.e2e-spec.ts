@@ -87,7 +87,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
     );
 
     await h.configureProvider(campaignId);
-    const mode = await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 20_000 });
+    const mode = await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 20_000 });
     expect(mode.status).toBe(200);
 
     const ready = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/readiness`).set(dm);
@@ -124,7 +124,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
     // try/catch, so there is one resolution per request and its failure is already handled.
     const campaignId = await h.createCampaign('AI Readiness 1065 undecryptable key');
     await h.configureProvider(campaignId);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 20_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 20_000 });
 
     // Corrupt the stored ciphertext in place — the observable equivalent of the server's
     // AI config key having changed under a row that was written with the old one.
@@ -160,7 +160,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
     const campaignId = await h.createCampaign('AI Readiness 519 mode off');
     await h.configureProvider(campaignId);
     // Arm every driver prerequisite, then switch the operating mode back off.
-    const armed = await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 20_000 });
+    const armed = await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 20_000 });
     expect(armed.status).toBe(200);
     const ready = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/readiness`).set(dm);
     expect(ready.body.driverOk).toBe(true);
@@ -206,7 +206,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
     // missing from the English catalog would silently fall back to the server's English.
     const campaignId = await h.createCampaign('AI Readiness 519 i18n');
     await h.configureProvider(campaignId);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 20_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 20_000 });
     const res = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/readiness`).set(dm);
     expect(res.status).toBe(200);
 
@@ -263,7 +263,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#312 driver: a scripted tool call executes a real campfire tool and feeds the result back', async () => {
     const campaignId = await h.createCampaign('Driver ToolLoop');
-    await h.configureSeat(campaignId, { mode: 'driver', instructions: 'Be terse.', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, instructions: 'Be terse.', tokenBudget: 100_000 });
 
     // Turn 1: the model rolls dice (a REAL direct-write tool). Turn 2: it narrates the outcome.
     h.script(
@@ -299,7 +299,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#2231 driver: hands the provider its private data back with the results, and shows it nowhere', async () => {
     const campaignId = await h.createCampaign('Driver Provider State');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const owner = {};
     const providerState = new AiProviderTurnState(owner, { reasoning: 'PRIVATE-REASONING' });
     h.script(
@@ -318,7 +318,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#1021 driver: executes loot/treasury tools end-to-end and persists aftermath state', async () => {
     const campaignId = await h.createCampaign('Driver Loot Aftermath');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Start a live encounter so successful grants append to the combat log (#1021).
     const hero = await request(h.server)
@@ -437,7 +437,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#1021 driver: blocks treasury spends at execution time', async () => {
     const campaignId = await h.createCampaign('Driver Treasury Guard');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     h.script(
       {
@@ -458,7 +458,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#312 driver: multi-step tool loop terminates on a stop turn and audits each step', async () => {
     const campaignId = await h.createCampaign('Driver Audit');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     h.script(
       { text: 'rolling', toolCalls: [{ id: 'c1', name: 'roll_dice', arguments: { campaignId, expr: '2d6' } }] },
@@ -479,7 +479,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#312 driver: a canon write it cannot make directly becomes a PROPOSAL', async () => {
     const campaignId = await h.createCampaign('Driver Proposals');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // The model tries to create a quest (canon). The runtime forces it onto the proposal path.
     h.script(
@@ -506,7 +506,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#312 driver: streams narration token-by-token over the SSE channel', async () => {
     const campaignId = await h.createCampaign('Driver Stream');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Subscribe to the in-process narration stream (what GET /ai-dm/stream fans out over SSE).
     const streamSvc = h.ctx.app.get(AiDmStreamService);
@@ -538,7 +538,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#312 driver: budget is a HARD stop — the loop halts and the next turn 403s', async () => {
     const campaignId = await h.createCampaign('Driver Budget');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 200 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 200 });
 
     // Step 1 overruns the whole budget AND asks for another tool → the loop must stop before step 2.
     h.script(
@@ -563,7 +563,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#1076 driver: estimates budget usage when provider omits streaming usage and narration is done-only', async () => {
     const campaignId = await h.createCampaign('Driver Usage Estimate');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const narration = 'The oracle speaks only in the final frame.';
     h.script({
@@ -608,7 +608,7 @@ describe('ai-dm driver runtime — gating + access (e2e)', () => {
   });
 
   it('a viewer cannot drive the seat but can watch the session state', async () => {
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000 });
     const drive = await request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/message`).set(viewer).send({ input: 'go' });
     expect(drive.status).toBe(403);
     const session = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/session`).set(viewer);
@@ -661,7 +661,7 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
 
   async function armDriverWithHumanControl(name: string): Promise<number> {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const grant = await h.lever(campaignId, 'grant-takeover', { note: 'table freeze' }, dm);
     expect(grant.status).toBe(201);
     expect(grant.body.state).toBe('human_control');
@@ -699,7 +699,7 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
 
   it('switching to co_dm clears stuck/vote/status and re-selecting Driver starts clean', async () => {
     const campaignId = await h.createCampaign('Teardown CoDM');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Park the seat with stuck + an open vote so teardown has more than actingDm to clear.
     // Three failed steps in a row park the seat (#2232).
@@ -734,7 +734,7 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
     expect(events.some((e) => e.type === 'state' && e.state === 'running')).toBe(true);
 
     // Re-select Driver — must run turns without a handback.
-    const back = await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    const back = await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     expect(back.status).toBe(200);
     expect(back.body.mode).toBe('driver');
 
@@ -753,7 +753,7 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
     [{ enabled: true }, { mode: 'co_dm' }, { enabled: true, mode: 'co_dm' }],
   ])('saving %j does not undo %j, chosen while the provider was still being checked', async (slow, choice, seat) => {
     const campaignId = await h.createCampaign('Two Saves At Once');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const config = h.ctx.app.get(AiProviderConfigService);
     const real = config.resolveExecutionModel.bind(config);
     const check = jest.spyOn(config, 'resolveExecutionModel').mockImplementationOnce(async (...args) => {
@@ -785,7 +785,7 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
 
   it('teardown mid-turn detaches the orphaned turn so a replacement session can run cleanly', async () => {
     const campaignId = await h.createCampaign('Teardown Mid-Turn Race');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const driver = h.ctx.app.get(AiDriverService);
     const streamSvc = h.ctx.app.get(AiDmStreamService);
@@ -847,7 +847,7 @@ describe('ai-dm driver — provider streaming failure unlocks composers (#1046)'
 
   it('emits turn.end with provider_error, audits, and parks awaiting_players', async () => {
     const campaignId = await h.createCampaign('Driver Provider Error');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const streamSvc = h.ctx.app.get(AiDmStreamService);
     const events: CampaignEvent[] = [];
@@ -925,7 +925,7 @@ describe('ai-dm driver — stream idle timeout recovery (#1063)', () => {
 
   it('a stream that stalls mid-body aborts, emits turn.end, and does not permanently 409', async () => {
     const campaignId = await h.createCampaign('Driver Idle Stall');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const streamSvc = h.ctx.app.get(AiDmStreamService);
     const events: CampaignEvent[] = [];
@@ -987,7 +987,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('failure before output emits turn.error/end, marks usage unknown, and offers recovery levers', async () => {
     const campaignId = await h.createCampaign('Driver Provider Failure Before Output');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const seatBefore = await h.getSeat(campaignId);
     const usedBefore = seatBefore.body.tokensUsed as number;
@@ -1031,7 +1031,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('meters partial usage after partial streamed text', async () => {
     const campaignId = await h.createCampaign('Driver Provider Failure Partial Text');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const seatBefore = await h.getSeat(campaignId);
     const usedBefore = seatBefore.body.tokensUsed as number;
@@ -1054,7 +1054,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('meters reported usage when failure happens after a usage frame', async () => {
     const campaignId = await h.createCampaign('Driver Provider Failure After Usage');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const seatBefore = await h.getSeat(campaignId);
     const usedBefore = seatBefore.body.tokensUsed as number;
@@ -1077,7 +1077,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('meters estimated usage when failure happens during tool-call fragments', async () => {
     const campaignId = await h.createCampaign('Driver Provider Failure Tool Call');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     h.script({
       text: '',
@@ -1094,7 +1094,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('continue-without-ai lets a DM take human control after provider_error', async () => {
     const campaignId = await h.createCampaign('Driver Continue Without AI');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // #1052: two failures, so the retry budget is exhausted and the seat genuinely lands on
     // the stuck ladder — which is the precondition this lever test needs.
@@ -1113,7 +1113,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('#1500 a length-truncated turn (finishReason length, no tool calls) is truncated, not complete', async () => {
     const campaignId = await h.createCampaign('Driver Truncated Turn');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // The provider hit the per-step token cap mid-sentence: partial prose, no tool calls.
     h.script({ text: 'The dragon opens its mout', finishReason: 'length' });
@@ -1136,7 +1136,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('#1500 the iteration cap ends the loop at max_steps without consuming the next scripted turn', async () => {
     const campaignId = await h.createCampaign('Driver Step Cap');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Four scripted turns that each keep the loop going (a tool call, so it never exits via
     // 'complete'). Drive with maxSteps: 3 — the cap must fire on the third step.
@@ -1164,7 +1164,7 @@ describe('ai-dm driver — provider failure termination + partial usage (#560)',
 
   it('#1500 the eval-harness guards fail loudly once the mock echo-passes (no silent green)', async () => {
     const campaignId = await h.createCampaign('Driver Echo Guard');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Script nothing for this turn: the driver's single provider call overshoots the canned queue
     // and the mock serves its echo fallback (`echo: <prompt>`, finishReason 'stop', no tool calls) —

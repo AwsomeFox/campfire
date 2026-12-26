@@ -39,7 +39,7 @@ describe('ai-dm driver — encounter authoring (#1022, e2e)', () => {
 
   it('creates a fight from nothing and then begins it — the whole point of #1022', async () => {
     const campaignId = await h.createCampaign('Authoring — full flow');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Turn 1: originate the encounter and staff it. The model asks for a PUBLIC encounter
     // (hidden:false) — the guard silently makes it DM-only prep instead, so the call still
@@ -110,7 +110,7 @@ describe('ai-dm driver — encounter authoring (#1022, e2e)', () => {
 
   it('refuses to reveal an encounter — including one the seat created itself', async () => {
     const campaignId = await h.createCampaign('Authoring — reveal refused');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     h.script({
       text: 'A shape in the dark.',
@@ -138,7 +138,7 @@ describe('ai-dm driver — encounter authoring (#1022, e2e)', () => {
 
   it('reshapes its own creation but refuses to rewrite the DM’s prepared encounter', async () => {
     const campaignId = await h.createCampaign('Authoring — reshape containment');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // A fight the human DM prepared by hand.
     const dmBuilt = await request(h.server)
@@ -182,7 +182,7 @@ describe('ai-dm driver — encounter authoring (#1022, e2e)', () => {
 
   it('offers encounter authoring in the tool schema and advertises it in the system prompt', async () => {
     const campaignId = await h.createCampaign('Authoring — advertised');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     h.script({ text: 'Looking around.' });
     expect((await h.sendMessage(campaignId, { input: 'what do I see' })).status).toBe(201);

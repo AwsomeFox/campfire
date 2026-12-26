@@ -115,11 +115,10 @@ test.describe('print layouts (#667)', () => {
       const sheet = page.locator('.cf-character-sheet-root');
       await expect(sheet.getByTestId('character-draft-banner')).toBeVisible();
       // A value that can be rolled is a button too, and belongs on paper. Everything else does not.
-      // "Add combat action" at an item still prints too; it is not hidden yet.
-      const value = /^(Roll |to hit |2d10 fire|Add a combat action for )/;
+      const value = /^(Roll |to hit |2d10 fire)/;
       const visibleButtons = () => sheet.locator('button:visible, [role="button"]:visible').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label') ?? button.textContent!.trim()));
       // Texts that say something about using the screen.
-      const screenOnly = ['you can edit', 'normal roll', 'tap a score to roll a check', 'tap the ● to toggle proficiency', 'tap the ○/●/★ to cycle proficiency',
+      const screenOnly = ['you can edit', 'normal roll', 'tap a score to roll a check', 'tap a save to roll a d20', 'tap a skill to roll', 'view party stash', 'tap the ● to toggle proficiency', 'tap the ○/●/★ to cycle proficiency',
         'are set in edit sheet', 'click or drop to change', 'import from a public sheet'];
       const onScreen = await visibleButtons();
       let screenText = await sheet.innerText();
@@ -133,7 +132,7 @@ test.describe('print layouts (#667)', () => {
       await expect(sheet.getByRole('textbox', { name: 'Story' })).toHaveValue('Born in a lighthouse.');
 
       for (const name of ['Add', 'Remove poisoned', 'Remove resistant to cold', 'Edit Fire bolt', 'Remove Fire bolt', 'INT save proficiency, selected. Activate to remove',
-        'Arcana proficiency, proficient. Activate to cycle', '✎ Edit slots', 'Use', 'Spend', '⬆ Level up', 'Make active', 'Portrait', '+ Add item']) {
+        'Arcana proficiency, proficient. Activate to cycle', '✎ Edit slots', 'Use', 'Spend', '⬆ Level up', 'Make active', 'Portrait', '+ Add item', 'Add a combat action for Printed dagger']) {
         expect(onScreen).toContain(name);
       }
 

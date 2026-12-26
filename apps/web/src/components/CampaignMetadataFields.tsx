@@ -121,7 +121,7 @@ export function CampaignMetadataFields({
           value={description}
           onChange={(e) => onDescriptionChange(e.target.value)}
           maxLength={CAMPAIGN_DESC_MAX}
-          aria-describedby={descHelpId}
+          aria-describedby={[descHelpId, describedBy].filter(Boolean).join(' ')}
           disabled={disabled}
         />
         <p id={descHelpId} className="text-muted" style={{ margin: 0, fontSize: 12 }}>
@@ -150,6 +150,7 @@ export function CampaignMetadataFields({
             className="input"
             value={dangerLevel}
             onChange={(e) => onDangerLevelChange(e.target.value as DangerLevel)}
+            aria-describedby={describedBy}
             disabled={disabled}
           >
             {DANGER_LEVELS.map((level) => (

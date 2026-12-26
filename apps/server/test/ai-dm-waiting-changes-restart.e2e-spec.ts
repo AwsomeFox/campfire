@@ -48,7 +48,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
 
   async function table({ coDm = true } = {}) {
     const campaignId = await h.createCampaign('Restart');
-    expect((await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 })).status).toBe(200);
+    expect((await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 })).status).toBe(200);
     const mira = await made(`campaigns/${campaignId}/characters`, {
       name: 'Mira', ac: 5, hpCurrent: 90, hpMax: 90, stats: { DEX: 10 }, ownerUserId: 'ai-eval-player',
     });
@@ -528,7 +528,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     seatRow(t, false);
     const inCampaign = await t.answer(entry.id);
     expect(inCampaign.status).toBe(409);
-    expect(inCampaign.body.message).toContain('switched off in this campaign');
+    expect(inCampaign.body.message).toContain('does not run the game in this campaign');
     expect(await t.hp()).toBe(90);
     seatRow(t, true);
     expect(await t.waiting()).toEqual([entry]);

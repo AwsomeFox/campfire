@@ -68,7 +68,7 @@ describe('ai-dm driver — transient provider failure retry + failover (#1052)',
 
   async function armedCampaign(name: string): Promise<number> {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     return campaignId;
   }
 
@@ -228,7 +228,7 @@ describe('ai-dm driver — transient provider failure retry + failover (#1052)',
   it('a retry storm cannot outrun the token budget the DM set', async () => {
     const campaignId = await h.createCampaign('Retry budget');
     // Enough for the first attempt's reservation and no more.
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 60 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 60 });
     h.script(
       { throwError: transientError(), usage: { promptTokens: 60, completionTokens: 0, totalTokens: 60 } },
       { throwError: transientError() },
@@ -291,7 +291,7 @@ describe('ai-dm driver — transient provider failure retry + failover (#1052)',
     try {
       await solo.enableExperimental();
       const campaignId = await solo.createCampaign('No fallback out-of-credits');
-      await solo.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+      await solo.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
       solo.script({ throwError: outOfCreditsError() }, { text: 'never reached' });
 
       const res = await solo.sendMessage(campaignId, { input: 'go' });
@@ -311,7 +311,7 @@ describe('ai-dm driver — transient provider failure retry + failover (#1052)',
     try {
       await solo.enableExperimental();
       const campaignId = await solo.createCampaign('No fallback');
-      await solo.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+      await solo.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
       solo.script({ throwError: transientError() }, { throwError: transientError() }, { text: 'third attempt' });
 
       const res = await solo.sendMessage(campaignId, { input: 'go' });

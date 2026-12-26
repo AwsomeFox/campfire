@@ -15,7 +15,7 @@ import { createAiEvalHarness, type AiEvalHarness } from './ai-eval-harness';
  * assert, by reading the request the provider received.
  */
 
-const seat = { mode: 'driver' as const, instructions: 'Be terse.', tokenBudget: 500_000 };
+const seat = { mode: 'driver' as const, approveChanges: false, instructions: 'Be terse.', tokenBudget: 500_000 };
 
 /** Every user-role message of a captured request, in order. */
 function userMessages(req: { messages: { role: string; content?: string }[] }): string[] {

@@ -114,7 +114,7 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     await made(`campaigns/${campaignId}/members`, { userId: playerId, role: 'player' });
     await made(`campaigns/${campaignId}/members`, { userId: coDmId, role: 'dm' });
     await made(`campaigns/${campaignId}/characters`, { name: 'Mira', hpCurrent: 20, hpMax: 20, ownerUserId: String(playerId) });
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 1_000_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 1_000_000 });
   });
   afterAll(() => h.close());
 

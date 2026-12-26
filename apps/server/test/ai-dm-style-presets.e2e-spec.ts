@@ -15,7 +15,7 @@ import { createAiEvalHarness, type AiEvalHarness } from './ai-eval-harness';
  * to assert.
  */
 
-const seat = { mode: 'driver' as const, instructions: 'Be terse.', tokenBudget: 500_000 };
+const seat = { mode: 'driver' as const, approveChanges: false, instructions: 'Be terse.', tokenBudget: 500_000 };
 
 describe('ai-dm structured table style (#1049, e2e)', () => {
   let h: AiEvalHarness;

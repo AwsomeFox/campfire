@@ -23,7 +23,7 @@ export function AiDmPresenceTag({ turnActive }: { turnActive: boolean }) {
     <span
       className="tag tag-accent"
       style={{ fontSize: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-      title={turnActive ? 'The AI DM is mid-turn' : 'The AI DM holds this seat (Driver mode)'}
+      title={turnActive ? 'The AI DM is mid-turn' : 'The AI runs the game'}
       data-ai-dm-active={turnActive ? 'true' : 'false'}
     >
       <span

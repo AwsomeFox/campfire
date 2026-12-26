@@ -8,7 +8,7 @@
  *  - a fresh, isolated temp DATA_DIR per run, so every run starts from an empty
  *    DB and first-run /auth/setup succeeds deterministically (global-setup seeds
  *    it). The dir is created here and its path exported so nothing leaks into the
- *    repo `data/` dir.
+ *    repo `data/` dir. This launcher also removes it, once the server has ended.
  *  - ALLOW_INSECURE_HTTP=1: over plain http://127.0.0.1 the default helmet CSP
  *    `upgrade-insecure-requests` would rewrite every asset/`/api` request to
  *    https:// (where nothing listens) and the session cookie would be `Secure`
@@ -22,7 +22,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +30,13 @@ const repoWebRoot = resolve(here, '..'); // apps/web
 const serverEntry = resolve(repoWebRoot, '../server/dist/main.js');
 const webDist = resolve(repoWebRoot, 'dist');
 
-const dataDir = mkdtempSync(resolve(tmpdir(), 'campfire-e2e-'));
+// One folder for everything this run writes: the data, and what the server puts in
+// the temp folder (uploaded backups, for example).
+const runDir = mkdtempSync(resolve(tmpdir(), 'campfire-e2e-'));
+const dataDir = resolve(runDir, 'data');
+const serverTmpDir = resolve(runDir, 'tmp');
+mkdirSync(dataDir);
+mkdirSync(serverTmpDir);
 const port = process.env.CAMPFIRE_E2E_PORT || '8123';
 
 const child = spawn(process.execPath, [serverEntry], {
@@ -39,6 +45,7 @@ const child = spawn(process.execPath, [serverEntry], {
     ...process.env,
     NODE_ENV: 'development',
     DATA_DIR: dataDir,
+    TMPDIR: serverTmpDir,
     WEB_DIST: webDist,
     PORT: port,
     ALLOW_INSECURE_HTTP: '1',
@@ -61,11 +68,13 @@ const child = spawn(process.execPath, [serverEntry], {
   },
 });
 
-const shutdown = () => {
-  if (!child.killed) child.kill('SIGTERM');
-};
+// SIGKILL: the data is thrown away, so there is nothing to wait for or to save.
+const shutdown = () => child.kill('SIGKILL');
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 process.on('exit', shutdown);
 
-child.on('exit', (code) => process.exit(code ?? 0));
+child.on('exit', (code) => {
+  rmSync(runDir, { recursive: true, force: true, maxRetries: 5 });
+  process.exit(code ?? 0);
+});

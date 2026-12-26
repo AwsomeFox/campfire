@@ -40,6 +40,9 @@ export default defineConfig({
     // this regression test into a false pass, so this project always owns port.
     reuseExistingServer: false,
     timeout: 60_000,
+    // Playwright's default is SIGKILL, which gives the launcher no chance to remove
+    // the data folder of this run.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     env: { CAMPFIRE_E2E_PORT: String(PORT) },
   },
 });

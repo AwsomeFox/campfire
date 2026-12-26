@@ -1,10 +1,8 @@
 import { CombatLog } from './CombatLog';
-import { ApplyDamageBar, BattleMap, type EncounterGridPatch } from './map/BattleMap';
+import { ApplyDamageBar } from './map/BattleMap';
 import { AddCombatantPanel } from './combat/AddCombatantPanel';
-import { CombatantRow, type CombatantRowProps } from './combat/CombatantRow';
+import { CombatantRow } from './combat/CombatantRow';
 import { combatantPatchUrl } from './combat/combatantPatchUrl';
-import { useCombatantDragReorder } from './combat/useCombatantDragReorder';
-import { afterCombatantIdForMoveDown, afterCombatantIdForMoveUp, isAwaitingReorderResync, reorderMenuTargets, shouldArmReorderResyncLatch } from './combatantReorder';
 import { duplicateCombatantName } from './duplicateCombatantName';
 import { CombatantStatblock } from './combat/CombatantStatblock';
 import { dismissKillPrompt, shouldShowKillPrompt } from './combat/statblockReveal';
@@ -17,15 +15,15 @@ import {
 } from './lifecycleGate';
 import { classifyDeathSaveOutcome, deathSaveSpectatorToastInfo, type DeathSaveOutcome } from './combat/deathSaveOutcome';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
-import type { ActionSpec, ActionUndoToken, AoeTemplate, CampaignMember, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, FogState, GenerateMapParams, GeneratedMapResult, HpResyncDirection, HpSyncConflict, MapObjectCreate, MapObjectUpdate, MapPing, RulePack, TokenSize, UsableAction } from '@campfire/schema';
-import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, fogStatesEqual, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
+import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
+import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { rulesetCapabilitiesForSelection } from '../../lib/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, API, ApiError, isAmbiguousMutation, isReadTimeout, isStaleWrite, isTransientError, translateApiError } from '../../lib/api';
+import { api, API, ApiError, isAmbiguousMutation, isReadTimeout, isTransientError, translateApiError } from '../../lib/api';
 import { formatDateTime, formatTime, useFormattingLocale, useTimeFormat } from '../../lib/format';
 import { PauseTableButton } from '../../components/SafetyHoldBar';
 import { queryKeys, invalidateCampaignCharacters, invalidateCampaignCheckRequests, invalidateEncounter, invalidateEncounterActions, invalidateTableSafety, useTableSafety } from '../../lib/query';
@@ -35,8 +33,7 @@ import { useCampaignEvents, type CampaignEventsStatus } from '../../lib/useCampa
 import { inlineCharacterSheetsInteractive, inlineCharacterSheetsStatusLabel, shouldInvalidateInlineCharacters } from './inlineCharacterCards';
 import { applyOptimisticSpellSlotDelta } from './optimisticSpellSlots';
 import { hasRestoredTrashedEncounter, isCurrentCombatantUndoEncounter, REMOVE_COMBATANT_CONFIRM_BODY } from './combatantLifecycle';
-import { encounterPatchKey, isAdjacentDuplicateEncounterPatch, observedEncounterPatchRevision, preferNewerEncounterSnapshot, reconcileEncounterPatchResponse, rollbackEncounterPatchError, type QueuedEncounterPatch } from './encounterPatchQueue';
-import { pendingFogForEncounter, type ScopedPendingFog } from './fogSyncState';
+import { preferNewerEncounterSnapshot, reconcileEncounterPatchResponse, type QueuedEncounterPatch } from './encounterPatchQueue';
 import { EncounterAftermathPanel } from './EncounterAftermathPanel';
 import { DifficultyBadge, EncounterLinks } from './EncounterFacts';
 import { MutationReconcileBanner, SyncOverridePrompts, ViewerReadOnlyBanner } from './EncounterBanners';
@@ -44,11 +41,15 @@ import { EncounterBackLinks, EncounterPrintSheet, EncounterRoundMeta, EncounterS
 import { LifecycleGuidance, ReopenFightDialog } from './EncounterLifecycle';
 import { FightMoreMenu } from './FightMoreMenu';
 import { ConcentrationCheckCard, EncounterEndedSummary, EscalationDieCard, LairActionCard } from './FightCards';
+import { FightMap } from './FightMap';
 import { EncounterDiceTray } from './EncounterDiceTray';
 import { InitiativeStrip } from './InitiativeStrip';
+import { useEncounterPatchQueue } from './useEncounterPatchQueue';
 import { useHitPointQueue } from './useHitPointQueue';
+import { useMapPings } from './useMapPings';
+import { useInitiativeReorder } from './useInitiativeReorder';
+import { useTurnRowInView } from './useTurnRowInView';
 import { PlayerDisplayControls, usePlayerDisplayWindow } from './PlayerDisplayWindow';
-import { missingGridDefaults, gridDefaultAttemptKey } from './gridDefaults';
 import { hpLogActorId, hpPatchWithActor, HP_LOG_PATCH_KEYS } from './hpLogActor';
 import { TurnWorkspace } from './TurnWorkspace';
 import { PlayerVitalsHeader } from './PlayerVitalsHeader';
@@ -61,7 +62,7 @@ import { RulesLookupPanel } from './RulesLookupPanel';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
 import { ResourceTrackerPanel } from "./ResourceTrackerPanel";
 import { MapObjectsPanel } from './MapObjectsPanel';
-import { useMapObjectsApi, type MapObjectPlacementArm } from './mapObjectsApi';
+import { type MapObjectPlacementArm } from './mapObjectsApi';
 import { shouldRevealInitiative } from './initiativeReveal';
 import { CheckRequestPanel, GroupCheckBoard } from './CheckRequests';
 import { EncounterQuickWhisperPanel } from './EncounterQuickWhisperPanel';
@@ -75,7 +76,6 @@ import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
 import { GroupActionRunner } from './GroupActionRunner.tsx';
 import { Card, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
-import { type MapReplaceAlignment } from '../../components/MapReplaceDialog';
 import { NotFoundState } from '../../components/NotFoundState';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
@@ -99,7 +99,7 @@ import { resolveGridCalibration } from './mapRenderedBounds';
 import { prefersReducedMotion, scrollBehavior } from '../../lib/prefersReducedMotion';
 import { deleteConfirmCopy, dmLifecycleActions, isLifecycleConfirmValid } from './encounterLifecycleActions';
 import { CONNECTING_GRACE_MS, deriveEncounterSyncState, ENCOUNTER_OVERRIDE_INACTIVE, encounterActionsBlocked, encounterOverrideAuthorized, encounterOverrideOfferable, encounterSyncBannerMessage, encounterSyncChipClass, encounterSyncChipLabel, encounterSyncOverrideBannerKey, encounterSyncRevisionFromUpdatedAt, ENCOUNTER_SYNC_CHIP_TESTID, gateForWrite, isConnectingGraceElapsed, revokeEncounterOverrideIfUnauthorized, settleEncounterOverride, type EncounterOverrideAuthority, type EncounterOverrideState, type EncounterSyncRevision } from './encounterSyncState';
-import { tokenIdentityBackground, pingIdentityColor } from './tokenIdentity';
+import { tokenIdentityBackground } from './tokenIdentity';
 
 export { BattleMap } from './map/BattleMap';
 
@@ -133,12 +133,6 @@ export default function RunSessionPage() {
   // Issue #1904: the per-combatant "Roll initiative" action animates through the same
   // shared dice overlay/toast as every other campaign roll.
   const { beginRollAnimation, cancelRollAnimation, showRoll } = useRollResultToast();
-  // #1589 — read from `attemptGridDefaults`, which can run from inside a mutation's
-  // `onSettled` callback (see `gridDefaultRetryOnFree`) rather than only from render, so it
-  // needs the CURRENT permission rather than whatever was in scope when that callback closure
-  // was created.
-  const canDmWriteRef = useRef(canDmWrite);
-  canDmWriteRef.current = canDmWrite;
   const campaign = useCampaign(Number.isFinite(cid) ? cid : undefined);
   const { refresh: refreshCampaigns } = useCampaigns();
   const announce = useAnnounce();
@@ -214,16 +208,7 @@ export default function RunSessionPage() {
   // Issue #430: structured so Refresh/dismiss/navigation can clear stale banners
   // without relying solely on the Retry path. Passive SSE/poll must not wipe it.
   const [actionError, setActionError] = useState<ActionErrorState>(null);
-  const [encounterPatchConflict, setEncounterPatchConflict] = useState<string | null>(null);
-  const [pendingFog, setPendingFog] = useState<ScopedPendingFog | undefined>(undefined);
-  // Issue #1917: hoisted out of BattleMap's `pendingFog` JSX prop, which called this at the
-  // call site on every render. `pendingFogForEncounter` itself already returns a referentially
-  // stable value (either `undefined` or the SAME `pendingFog.fog` object already held in
-  // state) — the useMemo here is a belt-and-braces guard against that invariant silently
-  // breaking later, and documents the prop as intentionally stabilized for BattleMap's memo.
-  const battleMapPendingFog = useMemo(() => pendingFogForEncounter(pendingFog, eid), [pendingFog, eid]);
   const pendingEncounterPatches = useRef(new Map<string, QueuedEncounterPatch>());
-  const lastLocalEncounterRevision = useRef(new Map<number, string>());
   // A damage/heal amount just rolled from a character card, awaiting a one-tap target
   // pick (issue: wire actions → dice → damage). Cleared on apply or dismiss.
   const [pendingApply, setPendingApply] = useState<{
@@ -269,34 +254,7 @@ export default function RunSessionPage() {
   const [actionImpactTargetIds, setActionImpactTargetIds] = useState<number[]>([]);
   const actionImpactTimerRef = useRef<number | null>(null);
   const [actionUndo, setActionUndo] = useState<{ token: ActionUndoToken; label: string } | null>(null);
-  // Live battle-map pings (issue #238) — transient markers pushed over SSE, each auto-expires
-  // after a short lifetime. A monotonic key disambiguates simultaneous pings at the same spot.
-  const [pings, setPings] = useState<Array<{ key: number; x: number; y: number; senderName: string | null; color: string | null; label: string | null }>>([]);
-  const pingSeq = useRef(0);
-  const addPing = useCallback((ping: { x: number; y: number; senderName?: string | null; color?: string | null; label?: string | null }) => {
-    const key = ++pingSeq.current;
-    // Issue #1937: a labeled ping (an intent chosen from the long-press/right-click
-    // menu) announces the intent alongside the sender; a plain tap keeps the original
-    // wording unchanged. Issue #2048: this composes exactly as BattleMap's visible ping
-    // log does — same two keys, same `unknownSender` fallback — so the announcement a
-    // screen-reader user hears is the sentence that is on screen, in one language.
-    // Composing the null-sender case separately is what previously left it as a bare
-    // English literal that also silently dropped the intent label.
-    const senderName = ping.senderName || t('encounters.map.ping.log.unknownSender');
-    announce(
-      ping.label
-        ? t('encounters.map.ping.log.labeled', { name: senderName, label: ping.label })
-        : t('encounters.map.ping.log.plain', { name: senderName }),
-    );
-    setPings((prev) => {
-      const next = [...prev, { key, x: ping.x, y: ping.y, senderName: ping.senderName || null, color: ping.color || null, label: ping.label || null }];
-      return next.slice(-10);
-    });
-    setTimeout(() => setPings((prev) => prev.filter((p) => p.key !== key)), 10000);
-  }, [announce, t]);
-  const dismissPing = useCallback((key: number) => {
-    setPings((prev) => prev.filter((p) => p.key !== key));
-  }, []);
+  const { pings, addPing, dismissPing } = useMapPings();
   useEffect(() => () => {
     if (actionImpactTimerRef.current != null) window.clearTimeout(actionImpactTimerRef.current);
   }, []);
@@ -932,7 +890,8 @@ export default function RunSessionPage() {
     refetchEncounter();
   }, [refetchEncounter]);
   // Post-attach map-setup guidance (issue #409) — shown right after a generated map is
-  // attached, dismissible, and reset when navigating to a different encounter.
+  // attached, dismissible, and reset when navigating to a different encounter. Kept here:
+  // `FightMap` is taken down while another fight loads, and a map can be finished after that.
   const [showMapGuidance, setShowMapGuidance] = useState(false);
   // Drop action errors (and any lingering map-attach guidance) when navigating to a
   // different encounter.
@@ -1643,149 +1602,6 @@ export default function RunSessionPage() {
     },
   });
 
-  /**
-   * Issue #2116 — see `isAwaitingReorderResync`'s doc comment in `combatantReorder.ts` for
-   * the full defect this gate closes, and why it is not gated on `encounterQuery.isFetching`
-   * (true for any refetch, so it would silently swallow a completed drag).
-   *
-   * `reorderResyncArmedAt` is REACT STATE, not a ref (review round 2), so `isAwaitingReorderResyncNow`
-   * below is reactive: `buildReorderControls`'s `busy` and `InitiativeStrip`'s `canReorder`
-   * get a fresh value every render instead of silently swallowing an action on a control that
-   * still LOOKED enabled.
-   *
-   * The clearing effect's dependency is `encounterDataUpdateCount` (defined below) — NOT
-   * `encounterReadRevision` (round 5), NOT `encounter` itself (round 6), and NOT
-   * `encounterQuery.dataUpdatedAt` (round 7, reopened as issue #2140). All three were tried and
-   * all three failed:
-   *
-   * - Round 5's failure: `encounterReadRevisionRef`/`encounterReadRevision` are bumped by OUR
-   *   OWN code, synchronously inside `queryFn`, BEFORE that function returns — strictly before
-   *   TanStack's separate cache-update-and-notify step publishes the `encounter` a component
-   *   renders. A render could see the bumped revision but the still-stale `encounter`.
-   * - Round 6's failure: gating on `encounter`'s object REFERENCE changing gets stuck armed
-   *   forever when a reorder fails without changing server state (the concrete case: the server
-   *   rejects a move of the current combatant) — the follow-up GET returns a payload identical to
-   *   what's cached, and `@tanstack/query-core`'s `replaceEqualDeep` (verified against its actual
-   *   source: on a full deep-equal match it returns the OLD reference `a`, not the new one)
-   *   preserves the OLD `encounter` reference, so an effect keyed on `encounter` never re-fires.
-   * - Round 7's failure (issue #2140): `dataUpdatedAt` looked like it dodged both of the above —
-   *   it advances on every completed fetch, independent of reference identity. But
-   *   `@tanstack/query-core`'s `successState()` (verified against `query.js`) computes it as
-   *   `dataUpdatedAt ?? Date.now()` — millisecond-resolution wall-clock time with NO uniqueness
-   *   guarantee. Two accepted results landing in the same millisecond (this reorder's own
-   *   `onSettled` invalidate-refetch racing an unrelated `encounter.updated` SSE refetch, for
-   *   example) stamp an IDENTICAL value. React compares effect dependencies with `Object.is`; an
-   *   unchanged dependency does not re-run the effect, so the gate stayed armed until some later,
-   *   UNRELATED cache write happened to land in a different millisecond. Browsers that coarsen
-   *   clock precision (Spectre mitigations) widen that collision window well past 1ms.
-   *
-   * (`replaceEqualDeep` also rules out comparing `encounter`'s reference against
-   * `latestEncounterReadRef.current.encounter`, the raw pre-structural-sharing value `queryFn`
-   * captured: on a genuine content change it returns neither the old reference nor that literal
-   * new value, but a freshly reconstructed wrapper object, so that comparison would almost never
-   * match even right after an authentic update.)
-   *
-   * `encounterDataUpdateCount` reads `queryClient.getQueryState(queryKeys.encounter(eid))
-   * ?.dataUpdateCount` — `@tanstack/query-core`'s own per-query counter. Verified against
-   * `query.js`'s `#dispatch` reducer: `dataUpdateCount: state.dataUpdateCount + 1` is applied
-   * UNCONDITIONALLY inside the same `"success"` branch that publishes `data`/`dataUpdatedAt`, for
-   * BOTH a real completed fetch (`Query#fetch`'s own `this.setData(data)`) and a local optimistic
-   * `queryClient.setQueryData` write (`manual: true`, which skips only the `fetchStatus: "idle"`
-   * reset a few lines down — the `dataUpdateCount` bump itself is not conditioned on `manual`).
-   * Two properties follow directly from that reducer shape, and together they are exactly what
-   * round 7 was missing:
-   *
-   * - It CANNOT collide: it is a plain integer incremented by exactly 1 on every accepted result,
-   *   never re-derived from a clock. Two accepted results in the same millisecond still produce
-   *   two DIFFERENT counter values, so `Object.is` always sees a change and the effect always
-   *   re-runs — round 7's failure is structurally impossible here, not just less likely.
-   * - It IS published atomically with `data`: `dataUpdateCount` and `data`/`dataUpdatedAt` are set
-   *   by the SAME object spread inside the SAME reducer action, so they live on the identical
-   *   `query.state` snapshot. `queryClient.getQueryState(...)` (below) reads that exact `state`
-   *   object `useQuery`'s own observer builds `encounterQuery` from, so there is no path where one
-   *   updates in an earlier render than the other — round 5's lead-the-render hazard cannot recur.
-   *
-   * `dataUpdateCount` is deliberately NOT read off `encounterQuery` itself: verified against
-   * `queryObserver.js`'s `createResult`, it is used internally to derive `isFetchedAfterMount`
-   * but is never copied into the `QueryObserverResult` `useQuery` returns. `queryClient.
-   * getQueryState` is the only way to reach it, so that read happens once per render, right below,
-   * and is passed into this effect's dependency array as a plain number.
-   *
-   * Like `dataUpdatedAt` before it, `encounterDataUpdateCount` ALSO advances on a local optimistic
-   * write (see above) — so on its own it still does not distinguish a real GET from an optimistic
-   * one. It doesn't need to: exactly as established at round 3, it is consulted here purely as a
-   * "something in the query settled — go re-examine" WAKE-UP, never as the gating comparison
-   * itself. The actual decision is still `encounterReadRevisionRef.current` (bumped ONLY by a
-   * real, non-aborted GET inside `queryFn`, never by `setQueryData`) versus `reorderResyncArmedAt`,
-   * unchanged since round 5. An optimistic write firing this effect still finds
-   * `encounterReadRevisionRef` unchanged and leaves the gate armed — it just wakes the check, it
-   * does not answer it.
-   */
-  const encounterDataUpdateCount = queryClient.getQueryState<EncounterWithCombatants>(queryKeys.encounter(eid))?.dataUpdateCount ?? 0;
-  const [reorderResyncArmedAt, setReorderResyncArmedAt] = useState<number | null>(null);
-  const isAwaitingReorderResyncNow = reorderResyncArmedAt !== null;
-  useEffect(() => {
-    if (reorderResyncArmedAt !== null && !isAwaitingReorderResync(reorderResyncArmedAt, encounterReadRevisionRef.current)) {
-      setReorderResyncArmedAt(null);
-    }
-    // See the doc comment above for why `encounterDataUpdateCount` — not `encounterReadRevision`,
-    // not `encounter`, and not `encounterQuery.dataUpdatedAt` — is the correct dependency here.
-  }, [encounterDataUpdateCount, reorderResyncArmedAt]);
-
-  /**
-   * Manual initiative reorder (issue #1923) — drag (InitiativeStrip + roster) and the
-   * accessible fallback menu both funnel through this one mutation. `expectedTurnVersion`
-   * is passed explicitly at call time (not resolved from an outer closure) so a caller
-   * that queued the request before a turn advance lands still sends the value IT last
-   * rendered — the server's own CAS is what turns that into a 409, not a client guess.
-   * A 409 (or any other failure) still refetches via `onSettled` below, so the roster
-   * always re-renders server-authoritative order — the "refetch" half of "409 → refetch +
-   * toast"; `reportError` below is the toast half.
-   *
-   * `encounterId` is threaded through the mutation variables for the same reason as
-   * `expectedTurnVersion`, but the hazard it closes is sharper (issue #2116 review round 7):
-   * this page is REUSED across encounters — the route has no `key={encounterId}`, so
-   * navigating from encounter A to encounter B re-renders this same component instance
-   * instead of remounting it. `useMutation`'s effect calls `observer.setOptions(options)` on
-   * every render (`@tanstack/react-query`'s `useMutation.js`), and
-   * `MutationObserver.setOptions` splices those newest options straight into the in-flight
-   * `Mutation` instance whenever `state.status === 'pending'` (`@tanstack/query-core`'s
-   * `mutationObserver.js`) — so `onSettled` below, if it closed over `eid`, would run with
-   * whichever encounter happens to be on screen when the request FINISHES, not the one the
-   * write actually belongs to. Reading `encounterId` from `variables` instead is safe: variables
-   * are fixed as the argument to the mutation's one `execute()` call and are never subject to
-   * that options swap (see `handleReorderDrop`'s call site, which passes the `eid` that was
-   * active at the moment of the drag).
-   */
-  const reorderCombatant = useMutation({
-    mutationFn: ({ combatantId, afterCombatantId, expectedTurnVersion, encounterId }: { combatantId: number; afterCombatantId: number | 'top'; expectedTurnVersion: number; encounterId: number }) =>
-      api.post<Combatant>(`${API}/encounters/${encounterId}/combatants/${combatantId}/reorder`, { afterCombatantId, expectedTurnVersion }),
-    onMutate: ({ combatantId }) => {
-      setActionError(null);
-      markCombatantPending(combatantId, true);
-    },
-    onSuccess: (updated) => {
-      announce(t('encounters.reorder.announcement', 'Moved {{name}} in the initiative order.', { name: updated.name }));
-    },
-    onError: reportError,
-    onSettled: (_data, _err, { combatantId, encounterId }) => {
-      markCombatantPending(combatantId, false);
-      // Only re-arm the resync latch when the write's encounter is STILL the one on screen —
-      // see `shouldArmReorderResyncLatch`'s own doc comment (and this mutation's, above) for
-      // why arming it for a write that belongs to an encounter the DM has since navigated away
-      // from would spuriously disable the CURRENTLY DISPLAYED encounter's reorder affordances
-      // for a drag it never made.
-      if (shouldArmReorderResyncLatch(encounterId, activeEncounterIdRef.current)) {
-        setReorderResyncArmedAt(encounterReadRevisionRef.current);
-      }
-      // Invalidate the encounter the write actually belongs to, not whatever `eid` this
-      // callback's closure happens to carry — see the doc comment above. Invalidating a
-      // currently-inactive query key just marks it stale for its next mount; it does not
-      // force a refetch of an encounter the DM is no longer looking at.
-      invalidateEncounter(queryClient, encounterId);
-    },
-  });
-
   // Issue #1900: the in-combat Spellbook's slot spend/restore. Optimistically flips the
   // affected pip in the SHARED /turn cache entry (the same `queryKeys.encounterTurn(eid)`
   // TurnWorkspace itself now reads, since the duplicate child query was removed) so a click
@@ -2098,11 +1914,6 @@ export default function RunSessionPage() {
     (combatantId: number, patch: Record<string, unknown>) => combatantTurnState.mutate({ combatantId, patch }),
     [combatantTurnState],
   );
-  // Issue #1917: hoisted out of BattleMap's `onMoveFt` JSX prop.
-  const handleMoveFt = useCallback(
-    (combatantId: number, moveFt: number) => patchCombatantTurnState(combatantId, { moveFt }),
-    [patchCombatantTurnState],
-  );
 
   /** One server roll drives both the death-save outcome and its shared dice-log entry. */
   const rollDeathSave = useCallback(
@@ -2263,178 +2074,12 @@ export default function RunSessionPage() {
     activeEncounterIdRef.current = eid;
     setPendingCombatantUndo(null);
     setPendingCombatantIds(new Set());
-    // A stale baseline from the PREVIOUS encounter must not gate a drag on this one — see
-    // `reorderResyncArmedAt`'s own doc comment.
-    setReorderResyncArmedAt(null);
   }, [eid]);
 
-  // Battle map (issue #39): attach/clear the encounter's map image (DM only). Also the seam
-  // for the VTT grid config + fog of war writes (issue #40) — all DM-only PATCHes to the
-  // encounter; the SSE `encounter.updated` signal then propagates them to every other client.
-  const encounterPatchQueue = useRef<Promise<void>>(Promise.resolve());
-  const encounterPatchSequence = useRef(0);
   const activeEncounterIdRef = useRef(eid);
   activeEncounterIdRef.current = eid;
-  const gridDefaultAttempts = useRef(new Set<string>());
-  // #1589 — a default-normalization attempt that DEDUPES against another in-flight PATCH
-  // owning the same pending key (see `queueEncounterPatch` below) registers a wake-up here,
-  // keyed by that pending key. The bug this fixes: the dedup branch returns before recording
-  // any default-attempt intent, so nothing marked that a retry was still owed. The retry used
-  // to happen to work anyway, but only because the OWNING request's optimistic write (when it
-  // was itself a default attempt) diverged the query cache, and the eventual failure-driven
-  // refetch — differing from that diverged cache — changed `encounter`'s object reference and
-  // re-ran the effect below. When the owning request is a plain user edit instead (no
-  // optimistic write) and fresh server truth already arrived showing the same missing fields
-  // before that edit settles, the settle's own refetch reports THE SAME missing fields the
-  // effect already saw: React Query's structural sharing keeps the same reference, the effect
-  // never re-runs, and the retry is lost — permanently, for the life of the page. See
-  // `attemptGridDefaults` below: it is invoked BOTH by the effect (on a real reference change)
-  // and by this wake-up (the instant the pending key frees), so the retry no longer depends on
-  // which of those two things happens to occur.
-  const gridDefaultRetryOnFree = useRef(new Map<string, () => void>());
-  const setMap = useMutation({
-    mutationFn: ({
-      encounterId,
-      patch,
-      expectedUpdatedAt,
-    }: {
-      encounterId: number;
-      patch: Record<string, unknown>;
-      queueId: string;
-      pendingKey: string;
-      defaultAttemptKey?: string;
-      expectedUpdatedAt?: string;
-    }) => api.patch<EncounterWithCombatants>(`${API}/encounters/${encounterId}`, { ...patch, expectedUpdatedAt }),
-    onMutate: (variables) => {
-      if (variables.encounterId !== activeEncounterIdRef.current) return;
-      setActionError(null);
-      setEncounterPatchConflict(null);
-    },
-    onError: (error, variables) => {
-      if (variables.defaultAttemptKey) gridDefaultAttempts.current.delete(variables.defaultAttemptKey);
-      if (variables.encounterId !== activeEncounterIdRef.current) return;
-      if (isStaleWrite(error)) {
-        if (!variables.defaultAttemptKey) {
-          setEncounterPatchConflict('Another device saved a newer encounter version. Your edit was not applied; the latest encounter has been reloaded.');
-        }
-      } else reportError(error);
-    },
-    onSuccess: (updated, variables) => {
-      lastLocalEncounterRevision.current.set(variables.encounterId, updated.updatedAt);
-      queryClient.setQueryData<EncounterWithCombatants>(queryKeys.encounter(variables.encounterId), (current) =>
-        preferNewerEncounterSnapshot(
-          current,
-          reconcileEncounterPatchResponse(updated, pendingEncounterPatches.current.values(), variables.queueId, variables.encounterId),
-        ),
-      );
-    },
-    onSettled: (_data, error, variables) => {
-      const failedEntry = pendingEncounterPatches.current.get(variables.queueId);
-      pendingEncounterPatches.current.delete(variables.queueId);
-      if (error && failedEntry && !variables.defaultAttemptKey) {
-        queryClient.setQueryData<EncounterWithCombatants>(queryKeys.encounter(variables.encounterId), (current) =>
-          current
-            ? rollbackEncounterPatchError(current, failedEntry, pendingEncounterPatches.current.values(), variables.encounterId)
-            : current,
-        );
-      }
-      if (!Array.from(pendingEncounterPatches.current.values()).some((entry) => entry.encounterId === variables.encounterId)) {
-        lastLocalEncounterRevision.current.delete(variables.encounterId);
-      }
-      const hasLaterPendingFog = Array.from(pendingEncounterPatches.current.values()).some(
-        (entry) => entry.encounterId === variables.encounterId && Object.prototype.hasOwnProperty.call(entry.patch, 'fog'),
-      );
-      // #1589 — wake a default attempt that deduped against this exact pending key, but ONLY
-      // when the request that just settled was NOT itself a default attempt.
-      //
-      // A default attempt routinely dedupes against ITS OWN prior dispatch: its optimistic
-      // write (below) changes the cached encounter, which re-runs the normalization effect
-      // with data that now looks complete, which clears `gridDefaultAttempts`, so the NEXT
-      // refetch showing the (still genuinely pending) real fields computes the identical
-      // patch/attemptKey again and calls back in here — deduping against itself via the exact
-      // pendingKey it is still occupying. If this settle-hook fired the wake unconditionally,
-      // that self-dedup registration would fire the instant the original attempt succeeds,
-      // racing ahead of the success invalidate below and its refetch: `attemptGridDefaults`
-      // would run against cache that has not yet caught up with the write that just landed,
-      // see the fields as still missing, and dispatch a genuine duplicate PATCH.
-      //
-      // A default attempt's own settle is already handled correctly without this hook: success
-      // invalidates unconditionally (below) and the resulting fresh data drives the effect;
-      // failure deliberately withholds invalidate so the retry waits for real server truth
-      // (see the comment below). Restricting the wake to `error && !variables.defaultAttemptKey`
-      // targets exactly the case #1589 is about: another, non-default write owned the key and
-      // failed, leaving the retry dependent on this wake-up rather than a success refetch.
-      const wake = gridDefaultRetryOnFree.current.get(variables.pendingKey);
-      if (wake) gridDefaultRetryOnFree.current.delete(variables.pendingKey);
-      if (wake && error && !variables.defaultAttemptKey) wake();
-      if (!hasLaterPendingFog && Object.prototype.hasOwnProperty.call(variables.patch, 'fog')) {
-        const settledFog = variables.patch.fog as FogState | null;
-        setPendingFog((current) =>
-          current?.encounterId === variables.encounterId && fogStatesEqual(current.fog, settledFog) ? undefined : current,
-        );
-      }
-      // A failed default write keeps its optimistic intent until a poll/SSE refresh supplies
-      // server truth. That fresh missing-field snapshot is what permits the next retry, rather
-      // than mutation-render churn immediately creating an unbounded failure loop.
-      if (!variables.defaultAttemptKey || !error) invalidateEncounter(queryClient, variables.encounterId);
-    },
-  });
-
-  const attemptGridDefaultsRef = useRef<() => void>(() => {});
-
-  const queueEncounterPatch = useCallback(
-    (patch: Record<string, unknown>, defaultAttemptKey?: string): Promise<void> | false => {
-      const pendingKey = `${eid}:${encounterPatchKey(patch)}`;
-      if (isAdjacentDuplicateEncounterPatch(pendingEncounterPatches.current.values(), eid, pendingKey)) {
-        // #1589 — dedup against the in-flight request that already owns this exact body. A
-        // default-normalization attempt (`defaultAttemptKey` set) that loses this race must
-        // still get its retry once the owning request frees the key — see the ref's doc
-        // comment above for why the effect's own re-run cannot be trusted to do that alone.
-        if (defaultAttemptKey) {
-          gridDefaultRetryOnFree.current.set(pendingKey, () => attemptGridDefaultsRef.current());
-        }
-        return false;
-      }
-      const queueId = `${pendingKey}:${++encounterPatchSequence.current}`;
-      const currentEncounter = queryClient.getQueryData<EncounterWithCombatants>(queryKeys.encounter(eid));
-      const observedUpdatedAt = observedEncounterPatchRevision(
-        pendingEncounterPatches.current.values(),
-        eid,
-        currentEncounter?.updatedAt,
-      );
-      const previousValues: Record<string, unknown> = {};
-      if (currentEncounter) {
-        for (const key of Object.keys(patch)) {
-          previousValues[key] = (currentEncounter as Record<string, unknown>)[key];
-        }
-      }
-      pendingEncounterPatches.current.set(queueId, { encounterId: eid, queueId, pendingKey, observedUpdatedAt, patch, previousValues });
-      if (defaultAttemptKey) gridDefaultAttempts.current.add(defaultAttemptKey);
-
-      // Make every encounter patch optimistic. Fog edits in particular need their cache value
-      // to survive the next poll while the write is in flight; the version token below turns a
-      // real remote collision into an explicit conflict rather than last-writer-wins.
-      queryClient.setQueryData<EncounterWithCombatants>(queryKeys.encounter(eid), (current) =>
-        current ? { ...current, ...patch } : current,
-      );
-
-      // Serialize local writes. Each queued patch reads the version only when it is about
-      // to dispatch, after the preceding success has installed its returned revision in
-      // the cache. Different fog bodies therefore cannot race each other with the same CAS
-      // token and discard the later local edit as a false stale-write conflict.
-      const queuedEncounterId = eid;
-      const mutateQueuedPatch = setMap.mutateAsync;
-      const queued = encounterPatchQueue.current
-        .catch(() => undefined)
-        .then(async () => {
-          const expectedUpdatedAt = lastLocalEncounterRevision.current.get(queuedEncounterId) ?? observedUpdatedAt;
-          await mutateQueuedPatch({ encounterId: queuedEncounterId, queueId, patch, pendingKey, defaultAttemptKey, expectedUpdatedAt });
-        });
-      encounterPatchQueue.current = queued.catch(() => undefined);
-      return queued;
-    },
-    [eid, queryClient, setMap.mutateAsync],
-  );
+  const { queueEncounterPatch, encounterPatchSaving, encounterPatchConflict, setEncounterPatchConflict, battleMapPendingFog, setEncounterFog } =
+    useEncounterPatchQueue({ eid, encounter, canDmWrite, pendingEncounterPatches, activeEncounterIdRef, setActionError, reportError });
 
   const showEncounterToPlayers = () => {
     focusFightTitle();
@@ -2465,248 +2110,12 @@ export default function RunSessionPage() {
     if (answer === 'keepHidden' && !started.hidden) surfaceActionError(t('encounters.run.startedInView'));
   };
 
-  // #1589 — the single place that decides "is a grid default still missing, and have we not
-  // already attempted it". Reads the QUERY CLIENT directly rather than a closed-over
-  // `encounter` value, so it gives the same answer whether it runs from the effect below (on a
-  // real data change) or from the `gridDefaultRetryOnFree` wake-up above (fired from inside a
-  // mutation callback, where the component's own render-scoped `encounter` may be stale).
-  const attemptGridDefaults = useCallback(() => {
-    const current = queryClient.getQueryData<EncounterWithCombatants>(queryKeys.encounter(eid));
-    if (!canDmWriteRef.current || !current || current.status === 'ended') return;
-    const patch = missingGridDefaults(current);
-    const encounterPrefix = `${current.id}:`;
-    if (!patch) {
-      for (const key of gridDefaultAttempts.current) {
-        if (key.startsWith(encounterPrefix)) gridDefaultAttempts.current.delete(key);
-      }
-      return;
-    }
-    const attemptKey = gridDefaultAttemptKey(current.id, patch);
-    if (gridDefaultAttempts.current.has(attemptKey)) return;
-    queueEncounterPatch(patch, attemptKey);
-  }, [eid, queryClient, queueEncounterPatch]);
-  attemptGridDefaultsRef.current = attemptGridDefaults;
-
-  const setEncounterMap = useCallback(
-    (attachmentId: number | null, alignment: MapReplaceAlignment = 'preserve') =>
-      queueEncounterPatch({ mapAttachmentId: attachmentId, mapAlignment: alignment }),
-    [queueEncounterPatch],
-  );
-  // Issue #1917: hoisted out of BattleMap's `onImportMap`/`onDismissGuidance` JSX props —
-  // both were freshly bound arrows every render, defeating BattleMap's new React.memo.
-  const handleImportMap = useCallback(
-    (id: number) => {
-      setEncounterMap(id);
-      setShowMapGuidance(true);
-      announce('Map imported. Check the grid, set fog, then place tokens.');
-    },
-    [setEncounterMap, announce],
-  );
-  const handleDismissMapGuidance = useCallback(() => setShowMapGuidance(false), []);
-  // Grid config (issue #40, phase 2) — any subset of gridSize/gridScale/gridUnit/gridSnap.
-  const setEncounterGrid = useCallback((patch: EncounterGridPatch) => queueEncounterPatch(patch), [queueEncounterPatch]);
-  // Fog of war (issue #40, phase 3) — replace the whole fog state (null clears it).
-  const setEncounterFog = useCallback((fog: FogState | null) => {
-    if (queueEncounterPatch({ fog })) setPendingFog({ encounterId: eid, fog });
-  }, [eid, queueEncounterPatch]);
-  // Shared AoE templates (issue #238) — replace the whole template list (DM only, server-enforced).
-  const setEncounterAoe = useCallback((aoe: AoeTemplate[]) => queueEncounterPatch({ aoe }), [queueEncounterPatch]);
-  // Player declarations use scoped routes so the server, not the browser, owns
-  // declarer attribution and per-template authorization (#1913).
-  const declareAoeTemplate = useCallback(async (template: Omit<AoeTemplate, 'declaredByUserId'>) => {
-    setActionError(null);
-    await api.post(`${API}/encounters/${eid}/aoe-templates`, template);
-    invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  const updateAoeTemplate = useCallback(async (templateId: string, patch: Partial<Omit<AoeTemplate, 'id' | 'declaredByUserId'>>) => {
-    setActionError(null);
-    queryClient.setQueryData<EncounterWithCombatants>(queryKeys.encounter(eid), (current) =>
-      current
-        ? { ...current, aoe: current.aoe.map((template) => (template.id === templateId ? { ...template, ...patch } : template)) }
-        : current,
-    );
-    try {
-      await api.patch(`${API}/encounters/${eid}/aoe-templates/${encodeURIComponent(templateId)}`, patch);
-    } catch (error) {
-      // A refetch is a rollback that does not clobber a later local nudge that
-      // may already have updated the same cache entry.
-      invalidateEncounter(queryClient, eid);
-      throw error;
-    }
-    invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  const removeAoeTemplate = useCallback(async (templateId: string) => {
-    setActionError(null);
-    await api.delete(`${API}/encounters/${eid}/aoe-templates/${encodeURIComponent(templateId)}`);
-    invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  const clearPlayerAoeTemplates = useCallback(async () => {
-    const playerTemplates = (encounter?.aoe ?? []).filter((template) => template.declaredByUserId != null);
-    if (playerTemplates.length === 0) return;
-    setActionError(null);
-    const results = await Promise.allSettled(playerTemplates.map((template) => api.delete(`${API}/encounters/${eid}/aoe-templates/${encodeURIComponent(template.id)}`)));
-    invalidateEncounter(queryClient, eid);
-    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failed) throw failed.reason;
-  }, [eid, encounter?.aoe, queryClient]);
-
-  // Issue #1917: `BattleMap`'s `onDeclareAoe`/`onUpdateAoe`/`onRemoveAoe`/`onClearPlayerAoe`
-  // props each wrapped an already-stable mutator (above) in a fresh inline arrow at the JSX
-  // call site — hoisted here so BattleMap's React.memo boundary sees stable references.
-  const handleDeclareAoe = useCallback(
-    (template: Omit<AoeTemplate, 'declaredByUserId'>) => {
-      void declareAoeTemplate(template).catch(reportError);
-    },
-    [declareAoeTemplate, reportError],
-  );
-  const handleUpdateAoe = useCallback(
-    async (templateId: string, patch: Partial<Omit<AoeTemplate, 'id' | 'declaredByUserId'>>) => {
-      try {
-        await updateAoeTemplate(templateId, patch);
-      } catch (error) {
-        reportError(error);
-        throw error;
-      }
-    },
-    [updateAoeTemplate, reportError],
-  );
-  const handleRemoveAoe = useCallback(
-    (templateId: string) => {
-      void removeAoeTemplate(templateId).catch(reportError);
-    },
-    [removeAoeTemplate, reportError],
-  );
-  const handleClearPlayerAoe = useCallback(() => {
-    void clearPlayerAoeTemplates().catch(reportError);
-  }, [clearPlayerAoeTemplates, reportError]);
-
-  // Issue #2175: map-object canvas interactions (click-to-place / drag / resize). The same
-  // scoped `/encounters/:id/map-objects` endpoints the "Set pieces" panel uses, centralized in
-  // `useMapObjectsApi` and threaded to BattleMap as stable callbacks beside the AoE ones above.
-  // `mapObjectPlacementArm` is the shared click-to-place arming state between the panel (arms
-  // with the chosen icon) and BattleMap (consumes the next map press and clears the arm).
-  const mapObjectsApi = useMapObjectsApi(eid);
+  // Issue #2175: the shared click-to-place arming state between the "Set pieces" panel (arms
+  // with the chosen icon) and the map (consumes the next map press and clears the arm).
   const [mapObjectPlacementArm, setMapObjectPlacementArm] = useState<MapObjectPlacementArm | null>(null);
-  const handlePlaceMapObject = useCallback(
-    (create: MapObjectCreate) => {
-      setMapObjectPlacementArm(null);
-      void mapObjectsApi.place(create).catch(reportError);
-    },
-    [mapObjectsApi, reportError],
-  );
-  const handleUpdateMapObject = useCallback(
-    (objectId: string, patch: MapObjectUpdate) => {
-      void mapObjectsApi.update(objectId, patch).catch(reportError);
-    },
-    [mapObjectsApi, reportError],
-  );
   const handleMapObjectPlacementArmChange = useCallback((arm: MapObjectPlacementArm | null) => {
     setMapObjectPlacementArm(arm);
   }, []);
-
-  // First-party map-generation wizard (issue #409). "Use this map" replays the previewed
-  // seed through POST /encounters/:id/generate-map, which ATOMICALLY generates the map,
-  // saves it hidden (never on the player Handouts card), sets it as the encounter's battle
-  // map, and aligns the VTT grid/scale — all server-side, in one call. We then refresh and
-  // guide the DM through grid check → fog → token placement. (`showMapGuidance` state is
-  // declared earlier, beside the other transient encounter UI state.)
-  const generateAndAttachMap = useCallback(
-    async (params: GenerateMapParams) => {
-      setActionError(null);
-      await api.post<GeneratedMapResult>(`${API}/encounters/${eid}/generate-map`, params);
-      invalidateEncounter(queryClient, eid);
-      setShowMapGuidance(true);
-      announce('Generated map attached. Check the grid, set fog, then place tokens.');
-    },
-    [eid, queryClient, announce],
-  );
-
-  // Issue #865: normalize placeholder grid defaults once per encounter + missing-field set.
-  // This lives beside the mutation/cache boundary instead of inside BattleMap's render tree.
-  //
-  // #1589 — this is now ONE of two triggers for `attemptGridDefaults`, not the only one. This
-  // effect catches a genuine data change (the common case); `gridDefaultRetryOnFree` (declared
-  // above, by `queueEncounterPatch`) catches the case where the previous attempt deduped
-  // against another in-flight request and the settle of THAT request is the only signal a
-  // retry is owed — which does not always also produce a new `encounter` reference for this
-  // effect to react to. See that ref's doc comment for the full mechanism.
-  useEffect(() => {
-    if (!canDmWrite || !encounter || encounter.status === 'ended') return;
-    attemptGridDefaults();
-  }, [encounter, canDmWrite, attemptGridDefaults]);
-
-  // Transient battle-map ping (issue #238). Fire-and-forget POST; the server broadcasts an
-  // `encounter.ping` SSE signal that every client — including this one — renders and fades, so
-  // there's no optimistic local echo to manage. Any writing member may ping (a live gesture).
-  const pingMap = useMutation({
-    mutationFn: (ping: MapPing) => api.post(`${API}/encounters/${eid}/ping`, ping),
-    onError: reportError,
-  });
-  // Issue #1937: color carries per-user identity (not per-combatant — the same person
-  // keeps the same ping color across every combatant they might be playing). label is
-  // set only when the caller chose an intent from the long-press/right-click menu; a
-  // plain tap keeps sending null, byte-identical to before this issue. senderId/senderName
-  // stay null — the server stamps the authenticated caller's identity (issue #869/#1636).
-  // Issue #1917: hoisted from an inline JSX arrow into a stable useCallback — BattleMap is
-  // now React.memo-wrapped, so a fresh function identity here on every render would defeat it.
-  const sendPing = useCallback(
-    (x: number, y: number, label: string | null = null) =>
-      pingMap.mutate({ x, y, color: pingIdentityColor(String(myUserId ?? '')), label, senderId: null, senderName: null } as unknown as MapPing),
-    [pingMap, myUserId],
-  );
-
-  // Move a combatant's token on the battle map. The server clamps to 0–100 and gates on
-  // role (DM moves any; a player only their own character's token).
-  const moveToken = useCallback(
-    (combatantId: number, x: number, y: number) => patchCombatant(eid, combatantId, { tokenX: x, tokenY: y }),
-    [patchCombatant, eid],
-  );
-  const tokenUndoKeys = useRef(new Map<string, string>());
-  const tokenBatchApplyIntents = useRef(new Map<string, { previewToken: string; idempotencyKey: string }>());
-  // Batch map changes deliberately use the preview/apply protocol rather than a loop of
-  // individual PATCHes: either every token lands or the roster remains unchanged.
-  const batchMoveTokens = useCallback(async (placements: Array<{ combatantId: number; x: number; y: number }>, mapAspect: number) => {
-    const intentKey = JSON.stringify({ placements, mapAspect });
-    let intent = tokenBatchApplyIntents.current.get(intentKey);
-    if (!intent) {
-      const preview = await api.post<{ previewToken: string }>(`${API}/encounters/${eid}/token-batches/preview`, { placements, mapAspect });
-      intent = { previewToken: preview.previewToken, idempotencyKey: newOperationId() };
-      tokenBatchApplyIntents.current.set(intentKey, intent);
-    }
-    try {
-      const applied = await api.post<{ undoToken: string }>(`${API}/encounters/${eid}/token-batches/apply`, {
-        previewToken: intent.previewToken,
-        idempotencyKey: intent.idempotencyKey,
-      });
-      tokenBatchApplyIntents.current.delete(intentKey);
-      await invalidateEncounter(queryClient, eid);
-      return applied;
-    } catch (err) {
-      // A definitive 4xx means the preview is stale; drop the intent so the next
-      // attempt creates a fresh preview. Keep it for ambiguous network failures.
-      if (err instanceof ApiError) tokenBatchApplyIntents.current.delete(intentKey);
-      throw err;
-    }
-  }, [eid, queryClient]);
-  const undoTokenBatch = useCallback(async (undoToken: string) => {
-    const idempotencyKey = tokenUndoKeys.current.get(undoToken) ?? newOperationId();
-    tokenUndoKeys.current.set(undoToken, idempotencyKey);
-    await api.post(`${API}/encounters/${eid}/token-batches/undo`, { undoToken, idempotencyKey });
-    tokenUndoKeys.current.delete(undoToken);
-    await invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  // Unplace a token (issue #271): clear its position back to null so it returns to the
-  // "Unplaced" tray WITHOUT deleting the combatant (its HP/conditions/initiative survive).
-  // An explicit null is required — `undefined` would be a no-op patch server-side.
-  const unplaceToken = useCallback(
-    (combatantId: number) => patchCombatant(eid, combatantId, { tokenX: null, tokenY: null }),
-    [patchCombatant, eid],
-  );
-  // Token size category (issue #40, phase 2) — DM-only, server-enforced.
-  const setTokenSize = useCallback(
-    (combatantId: number, size: TokenSize) => patchCombatant(eid, combatantId, { tokenSize: size }),
-    [patchCombatant, eid],
-  );
 
   // Header run-control group shares one pending flag (see runControl above).
   // `reconcileBlocks` folds into the same busy flag the header already honors (issue
@@ -2848,194 +2257,10 @@ export default function RunSessionPage() {
       : previous);
   }, [charactersQuery.dataUpdatedAt, currentCombatant, currentCombatantId, triggerOwnedTurnFeedback, turnBeat?.combatantId, turnBeat?.key, turnBeat?.kind, turnWorkspace?.current?.combatantId, turnWorkspace?.isYourTurn]);
 
-  const combatantRowRefs = useRef(new Map<number, HTMLElement>());
-  const setCombatantRowRef = useCallback((combatantId: number, el: HTMLElement | null) => {
-    if (el) combatantRowRefs.current.set(combatantId, el);
-    else combatantRowRefs.current.delete(combatantId);
-  }, []);
-  // Issue #1917 stage 1: `CombatantRow` is now `React.memo`-wrapped, so a per-row `rowRef`
-  // callback recreated inline in the roster `.map()` below (`(el) => setCombatantRowRef(c.id,
-  // el)`) would be a fresh function identity every render and defeat the memo for that prop
-  // alone. `setCombatantRowRef` itself is already a stable (`[]` deps) top-level callback, so
-  // a cached per-combatant-id binding can never become *wrong* — the thing it closes over
-  // never changes identity.
-  //
-  // It can still make the cache *grow*. `RunSessionPage` is reused across encounters, so with
-  // no reset every combatant id the session has ever shown would accumulate here for the life
-  // of the page. Correct-forever and bounded are separate properties, and only the first
-  // follows from the stable closure; the effect below clears both maps on `eid`, matching the
-  // other per-encounter resets in this file.
-  const combatantRowRefCallbacks = useRef(new Map<number, (el: HTMLElement | null) => void>());
-  const getCombatantRowRef = useCallback(
-    (combatantId: number) => {
-      const cache = combatantRowRefCallbacks.current;
-      let bound = cache.get(combatantId);
-      if (!bound) {
-        bound = (el: HTMLElement | null) => setCombatantRowRef(combatantId, el);
-        cache.set(combatantId, bound);
-      }
-      return bound;
-    },
-    [setCombatantRowRef],
-  );
+  const { combatantRowRefs, getCombatantRowRef } = useTurnRowInView({ eid, encounter, currentCombatantId, panelTab, panelOpen });
 
-  // Manual initiative reorder (issue #1923). `handleReorderDrop` is the single write
-  // path both InitiativeStrip's drag and the roster's drag-handle/menu funnel through —
-  // `encounter.turnVersion` is read HERE, at call time, not memoized into a stale
-  // closure, so the CAS token sent is always the one this render actually showed the DM.
-  const rosterOrderedIds = useMemo(() => encounter?.combatants.map((c) => c.id) ?? [], [encounter]);
-  const canReorderCombatants = canDmWrite && encounter != null && encounter.status !== 'ended';
-  const handleReorderDrop = useCallback(
-    (combatantId: number, afterCombatantId: number | 'top') => {
-      if (!encounter) return;
-      // The sync/in-flight gate lives HERE rather than only on each entry point's
-      // enabled-ness (#2074 review finding 3). `buildReorderControls` below already
-      // withholds the roster row's drag handle and menu on exactly these conditions, but
-      // `InitiativeStrip` was handed `canReorder={canEditEncounter}` — the DM/not-ended
-      // check alone — and funnels into this same mutation, so during an SSE outage that
-      // disabled every other conflict-prone write on the page a strip drag still went to
-      // the server, and a second drag could start before the first was confirmed.
-      // Gating the two entry points separately is what let them drift; gating the single
-      // write path they share makes them agree by construction.
-      // `reorderCombatant.isPending`, NOT `pendingCombatantIds.has(combatantId)`. A reorder is a
-      // TOPOLOGY-wide write: it renumbers the whole roster. The per-row pending set is the right
-      // granularity for an HP tick, which is why `buildReorderControls` uses it — but copying
-      // that shape here meant dragging combatant B while A's reorder was still in flight sailed
-      // past the guard, and both requests carried the SAME rendered `turnVersion`, so one came
-      // back TURN_VERSION_MISMATCH instead of being prevented.
-      //
-      // `isAwaitingReorderResyncNow` (issue #2116, see that value's own doc comment):
-      // `reorderCombatant.isPending` alone still leaves a window open between this
-      // mutation's `onSettled` and its triggered refetch actually landing, during which a drag
-      // would be authored against the pre-reorder roster.
-      if (reconcileBlocks || riskyBlocked || reorderCombatant.isPending || isAwaitingReorderResyncNow) return;
-      reorderCombatant.mutate({ combatantId, afterCombatantId, expectedTurnVersion: encounter.turnVersion, encounterId: eid });
-    },
-    // `reorderCombatant` covers `.isPending` — the mutation object is a new reference on each
-    // status change, so the closure re-forms when pending flips. `isAwaitingReorderResyncNow`
-    // is plain state (not a ref), so it MUST be listed here too, or a stale closure would keep
-    // authoring drags against it after it flips. `eid` is read directly at the moment of the
-    // drag (not resolved later) — see `reorderCombatant`'s own doc comment for why `onSettled`
-    // must consult this captured value instead of its own closure.
-    [encounter, reorderCombatant, reconcileBlocks, riskyBlocked, isAwaitingReorderResyncNow, eid],
-  );
-  const rosterDragReorder = useCombatantDragReorder({
-    axis: 'y',
-    orderedIds: rosterOrderedIds,
-    // Issue #2084 finding 4: `reconcileBlocks`/`riskyBlocked` were already folded into
-    // `buildReorderControls`' `busy` below (issue #2074 review finding 3), which
-    // withholds `dragHandleProps` on the row — but withholding props off an ELEMENT
-    // THAT STAYS MOUNTED only drops the DOM listeners; it never told this hook a
-    // gesture already in flight had gone stale, so `gestureRef` stayed populated and
-    // every later drag on every row was refused until reload. Folding the same gate
-    // into `enabled` here lets the hook's own enabled-transition effect reset (and
-    // release pointer capture on) an in-progress gesture directly, independent of
-    // whatever the caller's props end up doing with `busy`. `isAwaitingReorderResyncNow`
-    // (issue #2116) joins the same gate for the same reason: if the roster's resync arms
-    // mid-gesture, an in-progress drag must be reset rather than left to complete and
-    // author itself against the pre-reorder topology.
-    enabled: canReorderCombatants && !reconcileBlocks && !riskyBlocked && !isAwaitingReorderResyncNow,
-    elementsRef: combatantRowRefs,
-    onDrop: handleReorderDrop,
-  });
-  const buildReorderControls = useCallback(
-    (combatant: Combatant): CombatantRowProps['reorder'] => {
-      if (!canReorderCombatants || !encounter) return null;
-      const ids = rosterOrderedIds;
-      const moveUpTarget = afterCombatantIdForMoveUp(ids, combatant.id);
-      const moveDownTarget = afterCombatantIdForMoveDown(ids, combatant.id);
-      return {
-        canMoveUp: moveUpTarget !== null,
-        canMoveDown: moveDownTarget !== null,
-        onMoveUp: () => { if (moveUpTarget !== null) handleReorderDrop(combatant.id, moveUpTarget); },
-        onMoveDown: () => { if (moveDownTarget !== null) handleReorderDrop(combatant.id, moveDownTarget); },
-        menuTargets: reorderMenuTargets(encounter.combatants, combatant.id).map((c) => ({ id: c.id, name: c.name })),
-        onMoveAfter: (afterCombatantId) => handleReorderDrop(combatant.id, afterCombatantId),
-        dragHandleProps: rosterDragReorder.handleProps(combatant.id),
-        isDragging: rosterDragReorder.draggingId === combatant.id,
-        isDropTarget: rosterDragReorder.overId === combatant.id,
-        // Issue #2074 review finding 3: reorder performs a write (POST .../reorder), so
-        // it must consult the live-sync gate (`riskyBlocked`) the same way every other
-        // write control on this row does — see CombatantRowProps.syncBlocked's own doc
-        // ("EVERY control that performs a write must consult both"). Omitting it left the
-        // drag handle and ReorderMenu draggable/clickable during an SSE outage that blocks
-        // every other conflict-prone write on the row.
-        //
-        // Issue #2116 review round 2: `isAwaitingReorderResyncNow` must ALSO be here, not
-        // just in `handleReorderDrop`'s guard — otherwise the drag handle and ReorderMenu
-        // (move up/down, move after) stay visibly enabled while `reorderCombatant.isPending`
-        // has cleared but the resync is still outstanding, so a click or completed drag is
-        // silently swallowed by that guard with no feedback at all: exactly the "recoverable,
-        // visible 409 traded for a silent no-op" trade the issue rejects for
-        // `encounterQuery.isFetching`.
-        busy: pendingCombatantIds.has(combatant.id) || reconcileBlocks || riskyBlocked || isAwaitingReorderResyncNow,
-      };
-    },
-    [canReorderCombatants, encounter, rosterOrderedIds, handleReorderDrop, rosterDragReorder, pendingCombatantIds, reconcileBlocks, riskyBlocked, isAwaitingReorderResyncNow],
-  );
-  // Drop the previous encounter's cached ref bindings on switch, so the cache stays bounded
-  // across a long session.
-  //
-  // ONLY the callback cache. Clearing `combatantRowRefs` here too is actively wrong (#2083
-  // review): with the target encounter already in the React Query cache, `encounter` is
-  // non-null in the same render `eid` changes, so rows mount and attach their refs during that
-  // commit — and this passive effect, running afterwards, would drop refs for rows that are
-  // still mounted. React does not re-invoke a ref until its identity changes, so those entries
-  // would stay missing until the next render and the turn auto-scroll would silently fall back
-  // to a `querySelector`. React already clears that map on unmount by invoking each ref with
-  // null, so the belt-and-braces line was not harmless.
-  useEffect(() => {
-    combatantRowRefCallbacks.current.clear();
-  }, [eid]);
-  const autoScrollSkipped = useRef(false);
-  // `RunSessionPage` is reused across encounters; reset the first-load latch so
-  // each new encounter starts with the header controls visible.
-  useEffect(() => {
-    autoScrollSkipped.current = false;
-  }, [eid]);
-  useLayoutEffect(() => {
-    if (encounter?.status !== 'running' || currentCombatantId == null) return;
-    // The first time the current combatant resolves we are still at the top of the
-    // encounter page; auto-scrolling now would hide the header controls on phones
-    // and tablets. Only auto-scroll on subsequent turn changes.
-    if (!autoScrollSkipped.current) {
-      autoScrollSkipped.current = true;
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const el =
-          combatantRowRefs.current.get(currentCombatantId) ??
-          document.querySelector<HTMLElement>(
-            `[data-testid="combatant-row-${currentCombatantId}"][data-current-turn="true"]`,
-          );
-        if (!el) return;
-        // The roster scrolls inside the cockpit's panel, and the page itself is locked —
-        // a `window.scrollTo` computed against the viewport moves nothing, leaving the new
-        // actor off-screen. Ask the row to bring itself into view instead, which scrolls
-        // whichever ancestor actually scrolls, and judge "already visible" against that
-        // container rather than the window.
-        const scroller = el.closest<HTMLElement>('.cf-vtt-panel-body');
-        const rect = el.getBoundingClientRect();
-        const bounds = scroller?.getBoundingClientRect();
-        const top = bounds?.top ?? 0;
-        const bottom = bounds?.bottom ?? window.innerHeight;
-        if (rect.bottom > top && rect.top < bottom) return;
-        if (scroller && fightPageScrolls()) {
-          // Move the roster only. A DM looking at the map should not be pulled away from it.
-          scroller.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior: scrollBehavior() });
-          return;
-        }
-        el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-    // `panelTab`/`panelOpen` are dependencies because a turn can advance while the roster
-    // is hidden — another tab, or the panel collapsed. `scrollIntoView` does nothing
-    // through a `display: none` ancestor, so without re-running when the roster comes
-    // back the new actor stays off-screen in a long list. The in-view check below makes
-    // the extra runs free when it is already visible.
-  }, [encounter?.status, currentCombatantId, panelTab, panelOpen]);
+  const { handleReorderDrop, buildReorderControls, isAwaitingReorderResyncNow } =
+    useInitiativeReorder({ eid, encounter, canDmWrite, riskyBlocked, reconcileBlocks, pendingCombatantIds, markCombatantPending, combatantRowRefs, activeEncounterIdRef, encounterReadRevisionRef, setActionError, reportError });
 
   // Issue #1917: `ApplyDamageBar` is now React.memo-wrapped, so its `targets`/`aoeHitContext`
   // array/object props and its `onApply`/`onApplyToAll`/`onDismiss` handlers are hoisted out
@@ -3379,66 +2604,35 @@ export default function RunSessionPage() {
       }
       bannerSlot={encounterBanners}
       mapSlot={
-        (isDm || encounter.mapAttachmentId != null) ? (
-          <BattleMap
-            layout="vtt"
-            encounter={encounter}
-            campaignId={cid}
-            isDm={isDm}
-            viewerUserId={myUserId != null ? String(myUserId) : null}
-            canDmWrite={canEditEncounter}
-            busy={setMap.isPending}
-            canMoveToken={canEditCombatant}
-            colorVisionAssist={me?.user.colorVisionAssist ?? false}
-            onSetMap={setEncounterMap}
-            onMoveToken={moveToken}
-            currentTurnCombatantId={encounter.status === 'running' ? turnWorkspace?.current?.combatantId ?? null : null}
-            currentTurnMovementMaxFt={turnWorkspace?.movement?.maxFt ?? null}
-            onMoveFt={handleMoveFt}
-            onBatchTokens={batchMoveTokens}
-            onUndoTokenBatch={undoTokenBatch}
-            dismissTokenUndoNonce={dismissTokenUndoNonce}
-            onBeginTokenBatchUndo={dismissRecoveryUndosForTokenBatch}
-            onUnplaceToken={unplaceToken}
-            onSetTokenSize={setTokenSize}
-            onSetGrid={setEncounterGrid}
-            onSetFog={setEncounterFog}
-            pendingFog={battleMapPendingFog}
-            onSetAoe={setEncounterAoe}
-            aoeDeclarerNames={aoeDeclarerNames}
-            canDeclareAoe={!riskyBlocked && encounter.status !== 'ended' && (canDmWrite || canPlayerWrite)}
-            onDeclareAoe={handleDeclareAoe}
-            onUpdateAoe={handleUpdateAoe}
-            onRemoveAoe={handleRemoveAoe}
-            onClearPlayerAoe={canEditEncounter ? handleClearPlayerAoe : undefined}
-            onPlaceMapObject={canEditEncounter ? handlePlaceMapObject : undefined}
-            onUpdateMapObject={canEditEncounter ? handleUpdateMapObject : undefined}
-            mapObjectPlacementArm={canEditEncounter ? mapObjectPlacementArm : null}
-            onMapObjectPlacementArmChange={canEditEncounter ? handleMapObjectPlacementArmChange : undefined}
-            hpFeedbackByCombatant={hpFeedbackByCombatant}
-            onGenerateMap={canEditEncounter ? generateAndAttachMap : undefined}
-            onImportMap={canEditEncounter ? handleImportMap : undefined}
-            showGuidance={showMapGuidance}
-            onDismissGuidance={handleDismissMapGuidance}
-            onPing={sendPing}
-            pings={pings}
-            onDismissPing={dismissPing}
-            onError={surfaceActionError}
-            onAoeHitLayoutChange={onAoeHitLayoutChange}
-            ruleSystem={ruleSystem}
-            customMechanicsProfile={campaign?.customMechanicsProfile}
-            targeting={battleMapTargeting}
-            impactTargetIds={actionImpactTargetIds}
-          />
-        ) : (
-          <div className="cf-vtt-canvas-empty">
-            <EmptyState
-              icon="treasure-map"
-              title={t('encounters.vtt.noMapTitle')}
-              hint={t('encounters.vtt.noMapHint')}
-            />
-          </div>
-        )
+        <FightMap
+          encounter={encounter}
+          campaignId={cid}
+          turnWorkspace={turnWorkspace}
+          riskyBlocked={riskyBlocked}
+          canEditCombatant={canEditCombatant}
+          patchCombatant={patchCombatant}
+          patchCombatantTurnState={patchCombatantTurnState}
+          queueEncounterPatch={queueEncounterPatch}
+          encounterPatchSaving={encounterPatchSaving}
+          battleMapPendingFog={battleMapPendingFog}
+          setEncounterFog={setEncounterFog}
+          pings={pings}
+          dismissPing={dismissPing}
+          mapObjectPlacementArm={mapObjectPlacementArm}
+          onMapObjectPlacementArmChange={handleMapObjectPlacementArmChange}
+          showMapGuidance={showMapGuidance}
+          setShowMapGuidance={setShowMapGuidance}
+          aoeDeclarerNames={aoeDeclarerNames}
+          hpFeedbackByCombatant={hpFeedbackByCombatant}
+          battleMapTargeting={battleMapTargeting}
+          actionImpactTargetIds={actionImpactTargetIds}
+          dismissTokenUndoNonce={dismissTokenUndoNonce}
+          dismissRecoveryUndosForTokenBatch={dismissRecoveryUndosForTokenBatch}
+          onAoeHitLayoutChange={onAoeHitLayoutChange}
+          setActionError={setActionError}
+          surfaceActionError={surfaceActionError}
+          reportError={reportError}
+        />
       }
       mapOverlaySlot={
         <div className="cf-vtt-strip" data-testid="encounter-vtt-turn-bar">
@@ -3925,7 +3119,7 @@ export default function RunSessionPage() {
                       onRemoveCondition={(cond) => patchCombatant(eid, c.id, { removeConditions: [cond] })}
                       onRename={(name) => patchCombatant(eid, c.id, { name })}
                       onSetHpMax={(value) => patchCombatant(eid, c.id, { hpMax: value })}
-                      onSetTokenSize={(size) => setTokenSize(c.id, size)}
+                      onSetTokenSize={(size) => patchCombatant(eid, c.id, { tokenSize: size })}
                       onPatchCombatant={(patch, targetEncounterId) => patchCombatant(targetEncounterId, c.id, patch)}
                       members={membersQuery.data}
                       onSetControllerUserId={canDmWrite ? (userId) => patchCombatant(eid, c.id, { controllerUserId: userId }) : undefined}

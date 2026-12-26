@@ -102,7 +102,7 @@ test.describe('encounterPatchQueue unit tests — rollbackEncounterPatchError', 
 /**
  * Issue #1916 scenario 4 — queue CAS-base composition at the dispatch boundary.
  *
- * `RunSessionPage.queueEncounterPatch` computes each queued patch's `observedUpdatedAt`
+ * `useEncounterPatchQueue` computes each queued patch's `observedUpdatedAt`
  * via `observedEncounterPatchRevision` AT ENQUEUE TIME, against whatever else is still
  * pending — then dispatches with `expectedUpdatedAt = lastLocalEncounterRevision.get(id)
  * ?? observedUpdatedAt` (RunSessionPage.tsx's `mutateQueuedPatch` call). `lastLocalRevision`

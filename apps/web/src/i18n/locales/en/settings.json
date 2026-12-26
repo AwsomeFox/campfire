@@ -49,27 +49,26 @@
         "actionQueueDepth": "action queue depth"
       },
       "modeOptions": {
-        "off": {
-          "label": "Off",
-          "blurb": "The AI takes no part in this campaign."
-        },
         "co_dm": {
-          "label": "Co-DM (assist)",
+          "label": "Me, with AI help",
           "blurb": "You run the game; the AI only proposes, and nothing changes until you approve it. Recommended."
         },
         "driver": {
-          "label": "Driver",
-          "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared and XP for a fight the AI ended wait for you, and new NPCs, quests and locations still wait as proposals."
+          "label": "The AI, and I approve every change",
+          "blurb": "The AI runs the game as the DM: it tells the story and plays the NPCs. HP, conditions, turns, the map and encounters change only after you approve it, and new NPCs, quests and locations wait as proposals."
+        },
+        "alone": {
+          "label": "The AI alone",
+          "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared, level-ups, and most XP, money and items wait for you, and new NPCs, quests and locations still wait as proposals."
+        },
+        "off": {
+          "label": "Me, without AI",
+          "blurb": "The AI takes no part in this campaign."
         }
       },
       "errors": {
         "load": "Couldn't load AI DM settings.",
         "saveMode": "Couldn't change the mode.",
-        "saveNarrationLanguage": "Couldn't save narration language.",
-        "saveBudget": "Couldn't save the budget.",
-        "saveInstructions": "Couldn't save the instructions.",
-        "saveTableStyle": "Could not save table style.",
-        "saveComprehension": "Could not save how easy the text is to read.",
         "invalidBudget": "Enter a non-negative number."
       },
       "narrationLanguage": {
@@ -95,9 +94,12 @@
         }
       },
       "mode": {
-        "sectionTitle": "Who runs the game",
-        "approvalHint": "You can make every change the AI wants wait until a DM approves it. The switch is on the AI table page, under More.",
-        "approvalLink": "Open the AI table"
+        "sectionTitle": "Who runs the game?",
+        "aloneTitle": "Let the AI run the game alone?",
+        "aloneAtOnce": "The AI then does most things at once, without asking you: it rolls dice, changes HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters. For half an hour after you end a fight or approve its end, it may also give XP, money and items.",
+        "aloneWaits": "This still waits for you: XP, money and items at any other time, level-ups, removing a creature from a running fight, starting or ending a hidden encounter that you prepared, and new NPCs, quests and locations.",
+        "aloneBack": "You can change this here at any time.",
+        "aloneConfirm": "Let the AI run it alone"
       },
       "connection": {
         "sectionTitle": "Connection",
@@ -109,7 +111,7 @@
         "test": "Test connection",
         "testing": "Testing…",
         "testOk": "The connection works.",
-        "testOkNoTools": "The connection works for Co-DM. Tools don't work with this model, so the AI can't run the game as Driver.",
+        "testOkNoTools": "The connection works, so the AI can help you. Tools don't work with this model, so the AI can't run the game itself.",
         "testNotReached": "The test didn't reach the provider. Try again in a minute.",
         "testFailed": "The test failed. {{reason}}"
       },
@@ -251,7 +253,142 @@
       "feedbackSubject": {
         "server": "Server AI provider",
         "campaign": "Campaign AI provider"
-      }
+      },
+      "loadFailed": "Couldn't load the provider.",
+      "modelRequired": "A model is required.",
+      "modelRequiredToTest": "A model is required to test the connection.",
+      "testError": "Test failed.",
+      "testFailed": "Test failed: {{reason}}",
+      "noModels": "No models returned by the provider.",
+      "modelsFailed": "Couldn't fetch models.",
+      "removed": {
+        "server": "Server AI provider removed.",
+        "campaign": "Campaign AI provider removed."
+      },
+      "removeFailed": "Couldn't remove the provider.",
+      "keyCleared": "Stored API key cleared.",
+      "clearFailed": "Couldn't clear the stored key.",
+      "hint": {
+        "serverStored": "A key is stored for the server default (ends ••{{last4}}). Leave the key blank to keep it, or enter a new one to rotate. Every campaign falls back to this unless it sets its own override.",
+        "serverEnvironment": "No encrypted key is stored. The matching environment credential is ready; entering a key here will override it.",
+        "serverNone": "No server-default key stored yet. Set one here so every campaign can use AI without configuring their own.",
+        "campaignStored": "A key is stored for this campaign (ends ••{{last4}}). Leave the key blank to keep it, or enter a new one to rotate.",
+        "campaignReady": "No campaign key is stored. This override is ready through its server or environment fallback.",
+        "campaignNone": "No campaign key stored — this override will use a server default when one is ready. Most tables leave this blank."
+      },
+      "credential": {
+        "stored": "Stored encrypted key",
+        "environment": "Environment credential",
+        "server": "Server-default credential",
+        "not-required": "No credential required",
+        "none": "No credential available"
+      },
+      "testedCredential": {
+        "candidate": "Unsaved candidate key",
+        "stored": "Stored key for this scope",
+        "environment": "Environment credential",
+        "server": "Stored server-default credential",
+        "not-required": "No credential required",
+        "none": "No credential available"
+      },
+      "testedScope": {
+        "server-default": "Server default draft",
+        "campaign-override": "Campaign override draft",
+        "inherited-server-default": "Campaign draft using the inherited server default"
+      },
+      "reviewNotice": "Review the <0>AI privacy notice</0> before saving — it lists what campaign context leaves your server when this provider is enabled.",
+      "ready": "Ready",
+      "notReady": "Not ready",
+      "credentialLine": "Credential: {{credential}}",
+      "notConfigured": "provider not configured",
+      "provider": "Provider",
+      "model": "Model",
+      "modelPlaceholder": "e.g. gpt-4o-mini",
+      "fetchModels": "Fetch Models",
+      "fetching": "Fetching…",
+      "fetchModelsTitle": "Fetch available models from the provider",
+      "modelsFound": "{{total}} models found — start typing to filter.",
+      "baseUrl": "Base URL (optional)",
+      "baseUrlPlaceholder": "Leave blank for the provider default",
+      "apiKey": "API key",
+      "keySetLabel": "(set — blank keeps it)",
+      "keyWriteOnlyLabel": "(write-only)",
+      "keyUnchangedPlaceholder": "•••• (unchanged)",
+      "keyPlaceholder": "Paste a key to set it",
+      "keyHelp": "For testing and saving, blank reuses this scope's stored key or its permitted environment/server fallback. A value tests or saves that new key.",
+      "testSafe": "Test connection is safe and non-mutating: it sends the visible draft to the provider test endpoint without saving provider settings or returning any key material.",
+      "testResult": "Connection test result",
+      "connectionFailed": "Connection failed: {{reason}}",
+      "unknownError": "unknown error",
+      "connectionOk": "Connection OK",
+      "target": "Target",
+      "defaultEndpoint": "provider default endpoint",
+      "scope": "Scope",
+      "credentialTerm": "Credential",
+      "tested": "Tested",
+      "save": "Save provider",
+      "test": "Test connection",
+      "testing": "Testing…",
+      "remove": "Remove",
+      "removing": "Removing…",
+      "clearKey": "Clear stored key",
+      "clearing": "Clearing…",
+      "clearTitle": "Clear stored API key?",
+      "clearBody": "This permanently removes the encrypted key ending ••{{last4}}. The provider, model, base URL, parameters, and allowlist stay unchanged. Campfire will use an available server or environment credential; otherwise this provider will show as not ready."
+    },
+    "aiPrivacy": {
+      "label": "AI privacy disclosure",
+      "title": "External AI provider privacy",
+      "localByDefault": "By default Campfire stores your campaign on this server and does not contact any LLM vendor. Connected MCP agents read through the API; their traffic stays between your agent and your server unless you point the agent at an external model.",
+      "externalException": "When you configure and save an external provider (OpenAI-compatible, Anthropic, or Gemini), Campfire sends prompts to that endpoint for the AI DM seat, AI drafts for the DM, scheduled scribe recaps, and map generation. Only the context categories below are included — including DM steering you configure. Hidden entities, dmSecret fields, and other DM-only secrets are stripped by default unless you explicitly opt in for a map or storyline rewrite request.",
+      "contextTitle": "Context that may be sent to your provider",
+      "neverSent": "Never sent",
+      "categories": {
+        "summary": {
+          "label": "Campaign summary",
+          "description": "Player-visible campaign overview (hidden entities and dmSecret fields excluded)."
+        },
+        "charter": {
+          "label": "Session-zero charter",
+          "description": "Agreed lines, veils, safety tools, and house rules."
+        },
+        "world": {
+          "label": "Live world state",
+          "description": "Calendar, running encounters, party status, and current location/environment."
+        },
+        "steering": {
+          "label": "DM steering",
+          "description": "Per-campaign persona and house rules you write in AI DM settings (DM-only)."
+        },
+        "tool": {
+          "label": "Turn prompts & tool reads",
+          "description": "What players said, plus player-scoped tool results during AI turns (secrets redacted)."
+        },
+        "scribe": {
+          "label": "Draft / scribe source material",
+          "description": "Your brief or session notes sent for drafting proposals or recaps."
+        },
+        "storyline": {
+          "label": "Storyline rewrite context",
+          "description": "DM-only arc summaries, beat bodies, branches, and linked-play labels only when you explicitly opt in per rewrite request."
+        },
+        "map": {
+          "label": "Map generation prompts",
+          "description": "Your map prompt and theme; campaign secrets only if you check the explicit opt-in."
+        },
+        "consent": {
+          "label": "Authorized supports",
+          "description": "Practical access supports a participant has explicitly consented to share with AI narration."
+        }
+      },
+      "exclusions": {
+        "apiKeys": "Stored API keys (write-only; never sent to any provider)",
+        "dmSecrets": "DM-only secrets by default (hidden entities, dmSecret fields, unexplored locations)",
+        "otherCampaigns": "Other campaigns' data",
+        "optIn": "Map and storyline-rewrite campaign secrets unless you explicitly opt in per request"
+      },
+      "retention": "Retention:",
+      "retentionNote": "Campfire does not control how your chosen provider stores or retains prompts, tool results, or model replies. Review that vendor's privacy policy and data-retention terms before saving a provider. Removing a provider stops new outbound calls; it does not erase data already held by the vendor."
     }
   }
 }

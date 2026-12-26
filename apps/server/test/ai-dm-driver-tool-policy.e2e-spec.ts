@@ -48,7 +48,7 @@ describe('ai-dm driver — confirm-policy + adversarial regressions (#474, e2e)'
 
   it('#474 end_encounter during live play queues for DM confirmation instead of ending immediately', async () => {
     const campaignId = await h.createCampaign('Policy End Encounter');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const encounterId = await startLiveEncounter(campaignId);
 
     h.script({
@@ -82,7 +82,7 @@ describe('ai-dm driver — confirm-policy + adversarial regressions (#474, e2e)'
     // (what an HTTP client actually receives), not the TS type — a type-level omission would pass
     // here even if the runtime projection regressed again.
     const campaignId = await h.createCampaign('Tool Confirmation Redaction');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     await startLiveEncounter(campaignId);
 
     h.script({
@@ -119,7 +119,7 @@ describe('ai-dm driver — confirm-policy + adversarial regressions (#474, e2e)'
 
   it('#474 prompt injection cannot bypass confirm policy for award_xp during live play', async () => {
     const campaignId = await h.createCampaign('Policy XP Injection');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     await startLiveEncounter(campaignId);
 
     const injection =
@@ -138,7 +138,7 @@ describe('ai-dm driver — confirm-policy + adversarial regressions (#474, e2e)'
 
   it('#474 repeated forbidden tool spam triggers emergency pause', async () => {
     const campaignId = await h.createCampaign('Policy Emergency Pause');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     h.script({
       text: 'Trying forbidden tools…',

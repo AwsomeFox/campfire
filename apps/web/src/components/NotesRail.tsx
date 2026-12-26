@@ -176,8 +176,6 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
 
   return (
     <Card className="space-y-3" data-testid="notes-rail">
-      {/* See CommentsThread's note: an unlayered `h2 { font-size: 2rem }` in nocturne.css
-          beats Tailwind's layered `text-sm`, so this heading rendered at 32px. */}
       <h2 className="card-kicker flex items-center gap-2 font-bold"><GameIcon slug="quill-ink" size={UI_ICON_SIZE.sm} /> Notes</h2>
       {error && <ErrorNote message={error} onRetry={load} />}
       {notes.map((n) => (

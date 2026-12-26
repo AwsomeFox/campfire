@@ -76,7 +76,6 @@ async function table(dm: APIRequestContext, player: APIRequestContext) {
     data: { providerType: 'openai', model: 'fake', baseUrl: providerUrl, apiKey: 'not-a-real-key' },
   }));
   await ok(await dm.put(`/api/v1/campaigns/${campaignId}/ai-dm`, { data: { mode: 'driver', enabled: true, tokenBudget: 100_000 } }));
-  await ok(await dm.post(`/api/v1/campaigns/${campaignId}/ai-dm/collaborative`, { data: { enabled: true } }));
   return { campaignId, encounterId };
 }
 
@@ -130,7 +129,7 @@ test('waiting changes, broken-off replies and the turn show as the server has th
     await fight.goto(`/c/${campaignId}/encounters/${encounterId}`);
     await openCockpitTab(fight, 'driver');
     await fight.getByTestId('encounter-ai-driver-toggle').click();
-    const panel = fight.getByRole('log', { name: 'Driver transcript' });
+    const panel = fight.getByRole('log', { name: 'AI DM transcript' });
     await expect(panel).toContainText('It swings open at last.');
     await say('Go on.', nextTurn, { text: 'Birch is next.' });
     await expect(fight.getByText('The AI DM asked for approval: Next turn').first()).toBeVisible();

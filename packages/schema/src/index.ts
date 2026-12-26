@@ -9151,7 +9151,7 @@ export const AI_EXTERNAL_PROVIDER_PRIVACY = {
   localByDefault:
     'By default Campfire stores your campaign on this server and does not contact any LLM vendor. Connected MCP agents read through the API; their traffic stays between your agent and your server unless you point the agent at an external model.',
   externalException:
-    'When you configure and save an external provider (OpenAI-compatible, Anthropic, or Gemini), Campfire sends prompts to that endpoint for the AI DM seat, Co-DM drafts, scheduled scribe recaps, and map generation. Only the context categories below are included — including DM steering you configure. Hidden entities, dmSecret fields, and other DM-only secrets are stripped by default unless you explicitly opt in for a map or storyline rewrite request.',
+    'When you configure and save an external provider (OpenAI-compatible, Anthropic, or Gemini), Campfire sends prompts to that endpoint for the AI DM seat, AI drafts for the DM, scheduled scribe recaps, and map generation. Only the context categories below are included — including DM steering you configure. Hidden entities, dmSecret fields, and other DM-only secrets are stripped by default unless you explicitly opt in for a map or storyline rewrite request.',
   contextCategories: [
     {
       label: 'Campaign summary',
@@ -9179,7 +9179,7 @@ export const AI_EXTERNAL_PROVIDER_PRIVACY = {
       copyKeyword: 'tool',
     },
     {
-      label: 'Co-DM / scribe source material',
+      label: 'Draft / scribe source material',
       description: 'Your brief or session notes sent for drafting proposals or recaps.',
       copyKeyword: 'scribe',
     },
@@ -9472,6 +9472,8 @@ export const AiDmSeat = z.object({
   campaignId: Id,
   mode: AiDmMode.default('off'), // operating mode: off / co_dm / driver (issue #311); always off while not enabled
   enabled: z.boolean().default(false), // per-campaign on/off (in addition to the server flag)
+  /** While the AI runs the game (`driver`), every change it makes waits for a DM's approval. */
+  approveChanges: z.boolean().default(true),
   model: z.string().max(120).default(''), // informational label of the model/agent occupying the seat
   instructions: z.string().max(20_000).default(''), // the DM persona / house rules the connected agent should follow
   // Per-campaign metering, in tokens. tokenBudget is a HARD cap enforced by
@@ -9687,6 +9689,7 @@ export type AiDmSeatInheritedField = (typeof AI_DM_SEAT_INHERITED_FIELDS)[number
 export const AI_DM_SEAT_NON_INHERITED_FIELDS = {
   campaignId: 'Identity of the row itself; inheriting it would point a seat at another campaign.',
   enabled: 'Consent to spend. A new campaign must be switched on by a human, never by a default.',
+  approveChanges: 'Letting the AI change the game alone is a DM’s decision, never a server default.',
   model: 'An informational label derived from the effective provider, which already inherits on its own.',
   proactiveSettings: 'Consent to spend AUTONOMOUSLY — the same reason `enabled` does not travel, and sharper.',
   // #1049. Style is pure prompt guidance and costs nothing to inherit, so this is NOT the
@@ -9719,6 +9722,7 @@ export const AI_DM_SEAT_NON_INHERITED_FIELDS = {
 export const AiDmSeatUpdate = z.object({
   mode: AiDmMode.optional(), // operating mode (issue #311); driver has server-side preconditions
   enabled: z.boolean().optional(),
+  approveChanges: z.boolean().optional(), // while the AI runs the game, every change waits for a DM
   model: z.string().max(120).optional(),
   instructions: z.string().max(20_000).optional(),
   tokenBudget: z.number().int().min(0).max(1_000_000_000).optional(),

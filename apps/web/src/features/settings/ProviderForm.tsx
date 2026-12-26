@@ -13,7 +13,7 @@
  * and the plaintext is never retained in state after a save.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import {
   AI_EXTERNAL_PROVIDER_PRIVACY,
   sameAiProviderDestination,
@@ -173,7 +173,7 @@ export function ProviderForm({
         if (alive) hydrate(p);
       })
       .catch((err) => {
-        if (alive) setLoadError(err instanceof ApiError ? err.message : "Couldn't load the provider.");
+        if (alive) setLoadError(err instanceof ApiError ? err.message : t('settings.providerForm.loadFailed'));
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -187,7 +187,7 @@ export function ProviderForm({
   async function save() {
     if (!model.trim()) {
       setActionNotice(null);
-      feedback.fail('A model is required.');
+      feedback.fail(t('settings.providerForm.modelRequired'));
       return;
     }
     invalidateTestForAction();
@@ -207,7 +207,7 @@ export function ProviderForm({
       if (err instanceof ApiError) {
         feedback.fail(err.message);
       } else {
-        feedback.fail("Couldn't save the provider.", { generic: true });
+        feedback.fail();
       }
     }
   }
@@ -216,7 +216,7 @@ export function ProviderForm({
     if (!model.trim()) {
       invalidateTestForAction();
       // Non-mutating validation — do not claim a save failed.
-      setActionNotice({ role: 'alert', text: 'A model is required to test the connection.' });
+      setActionNotice({ role: 'alert', text: t('settings.providerForm.modelRequiredToTest') });
       feedback.syncDirty(isProviderDraftDirty(provider, { providerType, model, baseUrl, apiKey }));
       return;
     }
@@ -240,7 +240,7 @@ export function ProviderForm({
       if (currentDraftFingerprint.current === fingerprint) setTestResult(r);
     } catch (err) {
       if (currentDraftFingerprint.current === fingerprint) {
-        setTestError(err instanceof ApiError ? err.message : 'Test failed.');
+        setTestError(err instanceof ApiError ? err.message : t('settings.providerForm.testError'));
       }
     } finally {
       if (currentDraftFingerprint.current === fingerprint) setTesting(false);
@@ -259,9 +259,9 @@ export function ProviderForm({
         ...(apiKey ? { apiKey } : {}),
       });
       setAvailableModels(result.models ?? []);
-      if ((result.models ?? []).length === 0) setModelsError('No models returned by the provider.');
+      if ((result.models ?? []).length === 0) setModelsError(t('settings.providerForm.noModels'));
     } catch (err) {
-      setModelsError(err instanceof ApiError ? err.message : "Couldn't fetch models.");
+      setModelsError(err instanceof ApiError ? err.message : t('settings.providerForm.modelsFailed'));
     } finally {
       setFetchingModels(false);
     }
@@ -278,12 +278,12 @@ export function ProviderForm({
       onChanged?.(null);
       setActionNotice({
         role: 'status',
-        text: `${scope === 'server' ? 'Server' : 'Campaign'} AI provider removed.`,
+        text: t(`settings.providerForm.removed.${scope}`),
       });
     } catch (err) {
       setActionNotice({
         role: 'alert',
-        text: err instanceof ApiError ? err.message : "Couldn't remove the provider.",
+        text: err instanceof ApiError ? err.message : t('settings.providerForm.removeFailed'),
       });
       syncCurrentDraftFeedback();
     } finally {
@@ -302,11 +302,11 @@ export function ProviderForm({
       editDraft('apiKey', '');
       setConfirmClear(false);
       onChanged?.(updated);
-      setActionNotice({ role: 'status', text: 'Stored API key cleared.' });
+      setActionNotice({ role: 'status', text: t('settings.providerForm.keyCleared') });
     } catch (err) {
       setActionNotice({
         role: 'alert',
-        text: err instanceof ApiError ? err.message : "Couldn't clear the stored key.",
+        text: err instanceof ApiError ? err.message : t('settings.providerForm.clearFailed'),
       });
       syncCurrentDraftFeedback();
     } finally {
@@ -324,65 +324,47 @@ export function ProviderForm({
   // The server only reuses a stored key for the provider and address it was saved with.
   const keyNeededAgain = !!provider?.configured && !sameAiProviderDestination(provider, { providerType, baseUrl });
 
+  const last4 = provider?.keyLast4 ?? '????';
   const hint =
     scope === 'server'
       ? provider?.configured
-        ? `A key is stored for the server default (ends ••${provider.keyLast4 ?? '????'}). Leave the key blank to keep it, or enter a new one to rotate. Every campaign falls back to this unless it sets its own override.`
+        ? t('settings.providerForm.hint.serverStored', { last4 })
         : provider?.credentialSource === 'environment'
-          ? 'No encrypted key is stored. The matching environment credential is ready; entering a key here will override it.'
-          : 'No server-default key stored yet. Set one here so every campaign can use AI without configuring their own.'
+          ? t('settings.providerForm.hint.serverEnvironment')
+          : t('settings.providerForm.hint.serverNone')
       : provider?.configured
-        ? `A key is stored for this campaign (ends ••${provider.keyLast4 ?? '????'}). Leave the key blank to keep it, or enter a new one to rotate.`
+        ? t('settings.providerForm.hint.campaignStored', { last4 })
         : provider?.ready
-          ? 'No campaign key is stored. This override is ready through its server or environment fallback.'
-          : 'No campaign key stored — this override will use a server default when one is ready. Most tables leave this blank.';
-
-  const credentialLabel: Record<AiProviderConfigView['credentialSource'], string> = {
-    stored: 'Stored encrypted key',
-    environment: 'Environment credential',
-    server: 'Server-default credential',
-    'not-required': 'No credential required',
-    none: 'No credential available',
-  };
-
-  const testedCredentialLabel: Record<AiProviderTestResult['credentialSource'], string> = {
-    candidate: 'Unsaved candidate key',
-    stored: 'Stored key for this scope',
-    environment: 'Environment credential',
-    server: 'Stored server-default credential',
-    'not-required': 'No credential required',
-    none: 'No credential available',
-  };
-  const testedScopeLabel: Record<AiProviderTestResult['testedTarget'], string> = {
-    'server-default': 'Server default draft',
-    'campaign-override': 'Campaign override draft',
-    'inherited-server-default': 'Campaign draft using the inherited server default',
-  };
+          ? t('settings.providerForm.hint.campaignReady')
+          : t('settings.providerForm.hint.campaignNone');
 
   return (
     <>
       <div className="flex flex-col gap-2" data-testid={`ai-provider-form-${scope}`}>
         <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-          Review the{' '}
-          <a href={`#${AI_EXTERNAL_PROVIDER_PRIVACY.settingsAnchorId}`} className="text-muted" style={{ textDecoration: 'underline' }}>
-            AI privacy notice
-          </a>{' '}
-          before saving — it lists what campaign context leaves your server when this provider is enabled.
+          <Trans
+            i18nKey="settings.providerForm.reviewNotice"
+            components={[
+              <a key="0" href={`#${AI_EXTERNAL_PROVIDER_PRIVACY.settingsAnchorId}`} className="text-muted" style={{ textDecoration: 'underline' }} />,
+            ]}
+          />
         </p>
         {/* The campaign's AI settings show the notice in their own privacy group. */}
         {scope === 'server' && <AiProviderPrivacyNotice />}
         <div className="flex gap-2 items-center flex-wrap" aria-live="polite">
           <span className={`tag ${provider?.ready ? 'tag-accent' : 'tag-neutral'}`} style={{ fontSize: 10 }}>
-            {provider?.ready ? 'Ready' : 'Not ready'}
+            {provider?.ready ? t('settings.providerForm.ready') : t('settings.providerForm.notReady')}
           </span>
           <span className="text-muted" style={{ fontSize: 11.5 }}>
-            Credential: {provider ? credentialLabel[provider.credentialSource] : 'provider not configured'}
+            {t('settings.providerForm.credentialLine', {
+              credential: provider ? t(`settings.providerForm.credential.${provider.credentialSource}`) : t('settings.providerForm.notConfigured'),
+            })}
           </span>
         </div>
         {!keyNeededAgain && <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>{hint}</p>}
         <div className="flex gap-2 flex-wrap">
           <div className="field" style={{ maxWidth: 160 }}>
-            <label htmlFor={`ai-provider-type-${scope}`}>Provider</label>
+            <label htmlFor={`ai-provider-type-${scope}`}>{t('settings.providerForm.provider')}</label>
             <select
               id={`ai-provider-type-${scope}`}
               className="input"
@@ -391,13 +373,13 @@ export function ProviderForm({
               aria-describedby={feedback.statusId}
               onChange={(e) => editDraft('providerType', e.target.value)}
             >
-              {PROVIDER_TYPES.map((t) => (
-                <option key={t} value={t}>{t}</option>
+              {PROVIDER_TYPES.map((type) => (
+                <option key={type} value={type}>{type}</option>
               ))}
             </select>
           </div>
           <div className="field" style={{ flex: 1, minWidth: 160 }}>
-            <label htmlFor={`ai-provider-model-${scope}`}>Model</label>
+            <label htmlFor={`ai-provider-model-${scope}`}>{t('settings.providerForm.model')}</label>
             <div className="flex gap-1">
               <input
                 id={`ai-provider-model-${scope}`}
@@ -406,7 +388,7 @@ export function ProviderForm({
                 aria-describedby={feedback.statusId}
                 disabled={saving || clearing || removing}
                 onChange={(e) => editDraft('model', e.target.value)}
-                placeholder="e.g. gpt-4o-mini"
+                placeholder={t('settings.providerForm.modelPlaceholder')}
                 list={`ai-provider-models-${scope}`}
                 style={{ flex: 1 }}
               />
@@ -416,9 +398,9 @@ export function ProviderForm({
                 style={{ fontSize: 11, whiteSpace: 'nowrap', padding: '4px 8px' }}
                 disabled={fetchingModels || saving || clearing || removing}
                 onClick={() => void fetchModels()}
-                title="Fetch available models from the provider"
+                title={t('settings.providerForm.fetchModelsTitle')}
               >
-                {fetchingModels ? 'Fetching…' : 'Fetch Models'}
+                {fetchingModels ? t('settings.providerForm.fetching') : t('settings.providerForm.fetchModels')}
               </button>
             </div>
             <datalist id={`ai-provider-models-${scope}`}>
@@ -427,11 +409,11 @@ export function ProviderForm({
               ))}
             </datalist>
             {modelsError && <p className="text-danger" style={{ fontSize: 11, margin: '2px 0 0' }}>{modelsError}</p>}
-            {availableModels.length > 0 && <p className="text-muted" style={{ fontSize: 11, margin: '2px 0 0' }}>{availableModels.length} models found — start typing to filter.</p>}
+            {availableModels.length > 0 && <p className="text-muted" style={{ fontSize: 11, margin: '2px 0 0' }}>{t('settings.providerForm.modelsFound', { total: availableModels.length })}</p>}
           </div>
         </div>
         <div className="field">
-          <label htmlFor={`ai-provider-baseurl-${scope}`}>Base URL (optional)</label>
+          <label htmlFor={`ai-provider-baseurl-${scope}`}>{t('settings.providerForm.baseUrl')}</label>
           <input
             id={`ai-provider-baseurl-${scope}`}
             className="input"
@@ -439,17 +421,17 @@ export function ProviderForm({
             disabled={saving || clearing || removing}
             aria-describedby={feedback.statusId}
             onChange={(e) => editDraft('baseUrl', e.target.value)}
-            placeholder="Leave blank for the provider default"
+            placeholder={t('settings.providerForm.baseUrlPlaceholder')}
           />
         </div>
         <div className="field">
           <label htmlFor={`ai-provider-key-${scope}`}>
-            API key{' '}
+            {t('settings.providerForm.apiKey')}{' '}
             {keyNeededAgain
               ? t('settings.providerForm.keyNeededAgainLabel')
               : provider?.configured
-                ? '(set — blank keeps it)'
-                : '(write-only)'}
+                ? t('settings.providerForm.keySetLabel')
+                : t('settings.providerForm.keyWriteOnlyLabel')}
           </label>
           <input
             id={`ai-provider-key-${scope}`}
@@ -460,7 +442,7 @@ export function ProviderForm({
             value={apiKey}
             disabled={saving || clearing || removing}
             onChange={(e) => editDraft('apiKey', e.target.value)}
-            placeholder={provider?.configured && !keyNeededAgain ? '•••• (unchanged)' : 'Paste a key to set it'}
+            placeholder={provider?.configured && !keyNeededAgain ? t('settings.providerForm.keyUnchangedPlaceholder') : t('settings.providerForm.keyPlaceholder')}
           />
           <p
             id={`ai-provider-key-help-${scope}`}
@@ -470,18 +452,17 @@ export function ProviderForm({
           >
             {keyNeededAgain
               ? t('settings.providerForm.keyNeededAgain')
-              : "For testing and saving, blank reuses this scope's stored key or its permitted environment/server fallback. A value tests or saves that new key."}
+              : t('settings.providerForm.keyHelp')}
           </p>
         </div>
         <p className="text-muted" style={{ margin: 0, fontSize: 11 }}>
-          Test connection is safe and non-mutating: it sends the visible draft to the provider test endpoint without
-          saving provider settings or returning any key material.
+          {t('settings.providerForm.testSafe')}
         </p>
-        {testError && <p role="alert" className="text-sm" style={{ color: '#f87171' }}>Test failed: {testError}</p>}
+        {testError && <p role="alert" className="text-sm" style={{ color: '#f87171' }}>{t('settings.providerForm.testFailed', { reason: testError })}</p>}
         {testResult && (
           <div
             role="status"
-            aria-label="Connection test result"
+            aria-label={t('settings.providerForm.testResult')}
             className="text-sm"
             style={{
               color: !testResult.ok ? '#f87171' : testResult.actions === 'failed' ? '#fbbf24' : 'var(--color-accent, #4ade80)',
@@ -489,10 +470,10 @@ export function ProviderForm({
           >
             <p style={{ margin: 0, fontWeight: 600 }}>
               {!testResult.ok
-                ? `Connection failed: ${testResult.error ?? 'unknown error'}`
+                ? t('settings.providerForm.connectionFailed', { reason: testResult.error ?? t('settings.providerForm.unknownError') })
                 : testResult.actions === 'failed'
                   ? t('settings.providerForm.actionsFailed')
-                  : 'Connection OK'}
+                  : t('settings.providerForm.connectionOk')}
             </p>
             {testResult.ok && testResult.actions === 'failed' && (
               <p style={{ margin: '2px 0 0' }}>
@@ -504,15 +485,15 @@ export function ProviderForm({
               <p style={{ margin: '2px 0 0' }}>{t('settings.providerForm.actionsNotTested')}</p>
             )}
             <dl style={{ margin: '4px 0 0', display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '2px 8px' }}>
-              <dt>Target</dt>
+              <dt>{t('settings.providerForm.target')}</dt>
               <dd style={{ margin: 0 }}>
-                {testResult.providerType} / {testResult.model} · {testResult.baseUrl ?? 'provider default endpoint'}
+                {testResult.providerType} / {testResult.model} · {testResult.baseUrl ?? t('settings.providerForm.defaultEndpoint')}
               </dd>
-              <dt>Scope</dt>
-              <dd style={{ margin: 0 }}>{testedScopeLabel[testResult.testedTarget]}</dd>
-              <dt>Credential</dt>
-              <dd style={{ margin: 0 }}>{testedCredentialLabel[testResult.credentialSource]}</dd>
-              <dt>Tested</dt>
+              <dt>{t('settings.providerForm.scope')}</dt>
+              <dd style={{ margin: 0 }}>{t(`settings.providerForm.testedScope.${testResult.testedTarget}`)}</dd>
+              <dt>{t('settings.providerForm.credentialTerm')}</dt>
+              <dd style={{ margin: 0 }}>{t(`settings.providerForm.testedCredential.${testResult.credentialSource}`)}</dd>
+              <dt>{t('settings.providerForm.tested')}</dt>
               <dd style={{ margin: 0 }}>
                 <time dateTime={testResult.testedAt}>{formatDateTime(testResult.testedAt)}</time>
               </dd>
@@ -526,7 +507,7 @@ export function ProviderForm({
             disabled={saving || clearing || removing}
             onClick={() => void save()}
           >
-            {saving ? 'Saving…' : 'Save provider'}
+            {saving ? t('common.saving') : t('settings.providerForm.save')}
           </button>
           <button
             className="btn btn-secondary"
@@ -534,7 +515,7 @@ export function ProviderForm({
             disabled={testing || clearing || saving || removing}
             onClick={() => void test()}
           >
-            {testing ? 'Testing…' : 'Test connection'}
+            {testing ? t('settings.providerForm.testing') : t('settings.providerForm.test')}
           </button>
           {provider && (
             <button
@@ -544,7 +525,7 @@ export function ProviderForm({
               aria-busy={removing || undefined}
               onClick={() => void remove()}
             >
-              {removing ? 'Removing…' : 'Remove'}
+              {removing ? t('settings.providerForm.removing') : t('settings.providerForm.remove')}
             </button>
           )}
           {provider?.configured && (
@@ -554,7 +535,7 @@ export function ProviderForm({
               disabled={clearing || removing || saving}
               onClick={() => setConfirmClear(true)}
             >
-              {clearing ? 'Clearing…' : 'Clear stored key'}
+              {clearing ? t('settings.providerForm.clearing') : t('settings.providerForm.clearKey')}
             </button>
           )}
           {feedback.announcement}
@@ -572,15 +553,14 @@ export function ProviderForm({
       </div>
       {confirmClear && provider?.configured && (
         <ConfirmDialog
-          title="Clear stored API key?"
+          title={t('settings.providerForm.clearTitle')}
           body={
             <p style={{ margin: 0 }}>
-              This permanently removes the encrypted key ending ••{provider.keyLast4 ?? '????'}. The provider,
-              model, base URL, parameters, and allowlist stay unchanged. Campfire will use an available server or
-              environment credential; otherwise this provider will show as not ready.
+              {t('settings.providerForm.clearBody', { last4 })}
             </p>
           }
-          confirmLabel="Clear stored key"
+          confirmLabel={t('settings.providerForm.clearKey')}
+          pendingLabel={t('common.saving')}
           busy={clearing}
           onConfirm={() => void clearStoredKey()}
           onCancel={() => setConfirmClear(false)}

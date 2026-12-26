@@ -69,7 +69,6 @@ test('approve all, tap, and the AI goes on knowing the outcome', async ({ page, 
       providerType: 'openai', model: 'fake', apiKey: 'fake-key', baseUrl: `http://127.0.0.1:${(ai.address() as AddressInfo).port}/v1`,
     });
     await ok('put', `${at}/ai-dm`, { enabled: true, mode: 'driver', tokenBudget: 1_000_000 });
-    await ok('post', `${at}/ai-dm/collaborative`, { enabled: true });
 
     await page.goto(`/c/${campaign.id}/table`);
     const story = page.getByRole('log', { name: 'Table transcript' });

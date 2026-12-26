@@ -30,6 +30,7 @@ import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignEventsService } from '../events/campaign-events.service';
 import { AiDriverService, toPublicAiDmSessionState, toPublicAiDmSessionStateForRole, toPublicAiDmToolConfirmation, type AiDmTurnRunResult } from './ai-driver.service';
 import { AiDmStreamService } from './ai-driver-stream.service';
+import { AiDmService } from '../ai-dm/ai-dm.service';
 import { MAX_PENDING_TOOL_CONFIRMATIONS } from './driver-tool-policy';
 import { ProactiveService } from './proactive.service';
 import { DriverGroundingService } from './driver-grounding.service';
@@ -264,6 +265,7 @@ export class AiDriverController {
     private readonly proactive: ProactiveService,
     private readonly transcript: AiDmTranscriptService,
     private readonly groundingStore: DriverGroundingService,
+    private readonly aiDm: AiDmService,
   ) {}
 
   @Post('message')
@@ -422,8 +424,8 @@ export class AiDriverController {
       'confirm-policy queue (#474) until a DM resolves it via POST /ai-dm/tool-confirmation. Only ' +
       'reads, plain rolls (shown to the DMs only) and AI map previews run at once. At most 20 ' +
       'changes wait; a further one is refused and the AI is told so. ' +
-      'Idempotent. Survives pause, takeover, stuck states and restarts, so autonomy is never ' +
-      'restored as a side effect of some unrelated control.',
+      'Idempotent. Sets `approveChanges` of the seat (PUT /ai-dm), so it survives pause, takeover, stuck ' +
+      'states, restarts, switching the AI off and on, copies and exports.',
   })
   @ApiResponse({ status: 200, description: 'The updated session state.' })
   @ApiResponse({ status: 403, description: 'Not a DM, or called with a token.' })
@@ -434,7 +436,8 @@ export class AiDriverController {
   ) {
     await this.access.requireRole(user, id, 'dm');
     assertSignedInPerson(user);
-    return toPublicAiDmSessionState(this.driver.setCollaborative(id, body.enabled));
+    await this.aiDm.configure(id, { approveChanges: body.enabled }, user);
+    return toPublicAiDmSessionState(this.driver.getSession(id));
   }
 
   @Post('trigger')

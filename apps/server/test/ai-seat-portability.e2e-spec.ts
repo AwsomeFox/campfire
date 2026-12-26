@@ -77,6 +77,7 @@ const TOKEN_BUDGET_MAX = (() => {
 const NON_DEFAULT = {
   mode: 'co_dm',
   enabled: true,
+  approveChanges: false,
   model: 'seat-model',
   instructions: 'Play it bleak.',
   tokenBudget: 12_345,
