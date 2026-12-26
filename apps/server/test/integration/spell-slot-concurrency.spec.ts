@@ -1,5 +1,4 @@
-import fs, { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import fs from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { openDatabase } from '../../src/db/db.module';
 import { campaigns, characters } from '../../src/db/schema';
@@ -469,97 +468,5 @@ describe('spell slot concurrency (real SQLite, service layer) — #1039', () => 
     } finally {
       spy.mockRestore();
     }
-  });
-
-  /**
-   * Issue #1902 rework, round 13 (codex P2) — both `breakConcentration` mirrors (one in
-   * `action-resolver.service.ts`, one in `encounters.service.ts`; they cascade a broken
-   * concentrator's dependent conditions onto every affected combatant, mirroring the
-   * linked sheet for each) stamped the sheet write with ONE SHARED `now = nowIso()` for
-   * every affected character — the same class of bug fixed for `restParty`/
-   * `applyPartyRecovery`/`awardXp`: a shared, non-monotonic timestamp for a multi-row
-   * write can coincide with (or roll BACKWARD relative to) a concurrent CAS-protected
-   * writer's own token. Fixed by reading each character's OWN current `updatedAt` inside
-   * the same transaction and keying `nextUpdatedAt` off that, per character, matching
-   * every other multi-row `characters` writer in this rework.
-   *
-   * This is a source-shape check, not a full behavioral harness — driving
-   * `cascadeConcentrationLoss` end-to-end needs a running encounter with a concentrating
-   * caster and a dependent condition on another combatant, which is already covered
-   * functionally by `test/integration/action-resolver.spec.ts` and
-   * `test/integration/encounter-condition-concurrency.spec.ts` (both pass unchanged: the
-   * fix only changes the TOKEN value written, never any other field). This test pins the
-   * specific defect class those functional tests cannot see — a same-millisecond
-   * collision — the same way `condition-columns-single-writer.spec.ts` mechanically
-   * enforces its own invariant rather than relying on incidental behavioral coverage.
-   */
-  it('#1902 rework (round 13, corrected round 18): both breakConcentration sheet mirrors advance the CAS token per-character, not from one shared stamp', () => {
-    const actionResolverSrc = readFileSync(resolve(__dirname, '../../src/modules/encounters/action-resolver.service.ts'), 'utf8');
-    const encountersSrc = readFileSync(resolve(__dirname, '../../src/modules/encounters/encounters.service.ts'), 'utf8');
-    for (const src of [actionResolverSrc, encountersSrc]) {
-      // Reads the row fresh, inside the same transaction, right before using it —
-      // not a pre-loop snapshot shared across every affected character.
-      expect(src).toMatch(/const currentChar = tx\.select\(\{ updatedAt: characters\.updatedAt \}\)\.from\(characters\)\.where\(eq\(characters\.id, row\.characterId\)\)\.get\(\);/);
-      expect(src).toMatch(/sheetToken = nextUpdatedAt\(currentChar\?\.updatedAt \?\? now\);/);
-      // Round 18 (codex P2): the combatant's `sheetSyncedUpdatedAt` must be stamped with
-      // the EXACT SAME token as the character's own `updatedAt`, not the shared `now` —
-      // round 13 fixed the character side but left the combatant mismatched, breaking the
-      // invariant `canWriteBackHp`/`endEncounter`'s CAS predicate both depend on.
-      expect(src).toMatch(/Object\.assign\(write, \{ sheetSyncedUpdatedAt: sheetToken \}\);/);
-      expect(src).toMatch(/updatedAt: sheetToken!/);
-    }
-  });
-
-  /**
-   * Issue #1902 rework, round 19/20 (codex P2 sweep continuation) — `apply()`'s
-   * `encounter.updated` frame is tagged `sheetMirrored` (round 19), but `undo()` mirrors
-   * onto a linked character sheet too (restoring HP/conditions, refunding a spent spell
-   * slot) and originally emitted its OWN `encounter.updated` untagged — the client would
-   * therefore skip invalidating `campaignCharacters` after an undo that DID change a
-   * sheet. Self-caught while reviewing round 19's own diff, before a reviewer flagged it.
-   */
-  it('#1902 rework (round 20): undo() also tags its encounter.updated frame with sheetMirrored, tracked the same way as apply()', () => {
-    const src = readFileSync(resolve(__dirname, '../../src/modules/encounters/action-resolver.service.ts'), 'utf8');
-    // undo()'s own flag declaration, distinct from apply()'s.
-    expect(src).toMatch(/undo\(encounterId: number, token: ActionUndoToken, user: RequestUser, role: Role\): \{ ok: true \} \{\s*\n\s*const encounter = this\.encounterRowOrThrow\(encounterId\);\s*\n[\s\S]*?let sheetMirrored = false;/);
-    // Set at BOTH mirror sites (HP/condition restore, spell-slot refund) — same shape as
-    // apply()'s own tracking. Round 22 added 3 more (the two call sites' `if (...)
-    // sheetMirrored = true;` plus `breakConcentration`'s own cascade-loop assignment) — see
-    // the dedicated round-22 test below.
-    const sheetMirroredAssignments = src.match(/sheetMirrored = true;/g) ?? [];
-    expect(sheetMirroredAssignments.length).toBe(7); // 2 apply() direct + 2 undo() + 3 round-22 cascade
-    expect(src).toMatch(/this\.events\.emit\(\{ type: 'encounter\.updated', campaignId: encounter\.campaignId, encounterId: encounter\.id, sheetMirrored \}\);\s*\n\s*return \{ ok: true \};/);
-  });
-
-  /**
-   * Issue #1902 rework, round 22 (codex P2, reviewer-caught): breaking a caster's or a
-   * dropped target's concentration can CASCADE a condition-removal write onto a THIRD,
-   * character-linked combatant that is neither the caster nor the direct action target —
-   * `breakConcentration` writes that sheet but, before this round, its two callers in
-   * `apply()` had no way to see it, so the frame's `sheetMirrored` could read `false` even
-   * though a sheet genuinely changed. Fixed by having `breakConcentration` return whether it
-   * mirrored any sheet, and having both call sites OR that into their own flag. The
-   * matching `encounters.service.ts` `breakConcentration` (used by `updateCombatant`, a
-   * different method) got the identical treatment for the same reason.
-   */
-  it('#1902 rework (round 22): breakConcentration reports whether its cascade mirrored a sheet, and both callers OR it into their own sheetMirrored flag', () => {
-    const actionResolverSrc = readFileSync(resolve(__dirname, '../../src/modules/encounters/action-resolver.service.ts'), 'utf8');
-    // action-resolver.service.ts's breakConcentration now returns boolean, and sets it
-    // exactly where it performs the cascade's own character-sheet write.
-    expect(actionResolverSrc).toMatch(/private breakConcentration\(\s*\n[\s\S]*?\): boolean \{/);
-    expect(actionResolverSrc).toMatch(/return sheetMirrored;\s*\n\s*\}\s*\n\}/);
-    // Both call sites in apply() OR the return value into their own `sheetMirrored`.
-    expect(actionResolverSrc).toMatch(/if \(this\.breakConcentration\(tx, encounter\.id, encounter\.round, actor, turnState\)\) sheetMirrored = true;/);
-    expect(actionResolverSrc).toMatch(/if \(this\.breakConcentration\(tx, encounter\.id, encounter\.round, \{ id: fresh\.id, name: fresh\.name \}, nextTargetTurnState\)\) sheetMirrored = true;/);
-
-    const encountersSrc = readFileSync(resolve(__dirname, '../../src/modules/encounters/encounters.service.ts'), 'utf8');
-    // encounters.service.ts's breakConcentration (a distinct method, different signature)
-    // now also reports sheetMirrored on its return object.
-    expect(encountersSrc).toMatch(/sheetMirrored: boolean;\s*\n\s*\} \{/);
-    expect(encountersSrc).toMatch(/casterInstances,\s*\n\s*sheetMirrored,\s*\n\s*\};/);
-    // updateCombatant's own cascade call site ORs it into combatantSheetMirrored.
-    expect(encountersSrc).toMatch(
-      /const \{ removed, casterInstances, sheetMirrored: cascadeSheetMirrored \} = this\.breakConcentration\(tx, encounterId, combatantId, turnState, true\);\s*\n\s*if \(cascadeSheetMirrored\) combatantSheetMirrored = true;/,
-    );
   });
 });

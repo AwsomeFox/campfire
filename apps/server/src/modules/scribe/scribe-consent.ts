@@ -101,10 +101,9 @@ function withoutPerformedByUserId(
  *
  * Exactly one today (`token_batch`, written by `applyTokenBatch`/`undoTokenBatch` as
  * `actor: user.name, actorId: null`), but the set — not the single string — is the contract,
- * because the failure mode here is a future producer quietly adding a second one. A guard
- * test in `scribe-consent.spec.ts` scans every `insert(encounterEvents)` call in the server
- * for `actor: user.name` and requires each such event type to appear in this set, so adding
- * a producer without adding it here fails rather than silently leaking a display name.
+ * because the failure mode here is a future producer quietly adding a second one.
+ * `scribe-fight-names.e2e-spec.ts` runs a fight and looks for the member's name in the
+ * recap source; add a step there when a new kind of event is written.
  *
  * Stripping (rather than redacting per consent) matches `performedBy.userId`'s treatment and
  * for the same reason: a recap never renders a token-placement actor — `buildRecapDraft`

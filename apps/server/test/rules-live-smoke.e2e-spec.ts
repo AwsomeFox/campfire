@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import request from 'supertest';
 import type { Server } from 'node:http';
@@ -393,13 +393,13 @@ function importerModulesOnDisk(): string[] {
     .sort();
 }
 
-/** Every `export const X_DEFAULT_BASE_URL` declared across the importer modules, by module. */
+/** Every `X_DEFAULT_BASE_URL` the loaded importer modules export, by module. */
 function declaredDefaultBaseUrlConsts(): Array<{ module: string; constName: string }> {
   const found: Array<{ module: string; constName: string }> = [];
   for (const mod of importerModulesOnDisk()) {
-    const src = readFileSync(path.join(RULES_SRC_DIR, `${mod}.ts`), 'utf8');
-    for (const m of src.matchAll(/^export const (\w+_DEFAULT_BASE_URL)\b/gm)) {
-      found.push({ module: mod, constName: m[1] });
+    const exported = jest.requireActual<Record<string, unknown>>(path.join(RULES_SRC_DIR, mod));
+    for (const constName of Object.keys(exported)) {
+      if (constName.endsWith('_DEFAULT_BASE_URL')) found.push({ module: mod, constName });
     }
   }
   return found;
