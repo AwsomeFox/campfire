@@ -105,15 +105,18 @@ describe('the undo token and the log a player gets (e2e, REST + MCP)', () => {
     encounterId = encounter.id;
     hero = encounter.combatants.find((c) => c.name === 'Hero')!.id;
     friend = encounter.combatants.find((c) => c.name === 'Friend')!.id;
-    ogre = (await rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'monster', name: 'Ogre', hpMax: 973 })).id;
-    for (const [id, initiative] of [[hero, 20], [friend, 15], [ogre, 10]]) {
+    for (const [id, initiative] of [[hero, 20], [friend, 15]]) {
       await rest('dm', 'patch', `/encounters/${encounterId}/combatants/${id}`, { initiative });
     }
     await rest('dm', 'post', `/encounters/${encounterId}/start`, {});
-    await rest('dm', 'post', `/encounters/${encounterId}/combatants/${ogre}/turn-state`, { concentration: 'Hold Person' });
   });
 
-  beforeEach(() => patchOgre({ hpSet: 737, hpTemp: 191 }));
+  // A new ogre each time, because how often one has dropped counts for the whole fight.
+  beforeEach(async () => {
+    ogre = (await rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'monster', name: 'Ogre', hpMax: 973 })).id;
+    await rest('dm', 'post', `/encounters/${encounterId}/combatants/${ogre}/turn-state`, { concentration: 'Hold Person' });
+    await patchOgre({ initiative: 10, hpSet: 737, hpTemp: 191 });
+  });
 
   afterAll(async () => {
     await playerClient.close().catch(() => undefined);
@@ -188,6 +191,55 @@ describe('the undo token and the log a player gets (e2e, REST + MCP)', () => {
       expect((await player.log()).filter((e) => e.phase === 'consequence').map((e) => e.detail)).toContain('took 40 damage');
       await player.undo(used.undoToken);
     });
+  });
+
+  it.each(['REST', 'MCP'] as const)('does not let use and undo search for the hit points of a creature (%s)', async (surface) => {
+    const player = surfaces[surface];
+    const hit = (flat: number) =>
+      player.resolve({ actorCombatantId: hero, actionName: 'Probe', targetIds: [ogre], commit: true, spec: { ...area('Probe', { damage: [{ flat, type: 'force' }] }).spec } });
+    await showHp('hidden');
+
+    // One mistaken kill can be taken back, and so can any number of hits that leave it standing.
+    for (const flat of [999, 100, 100]) {
+      await player.undo((await hit(flat)).undoToken);
+      await expectRestored();
+    }
+    // A second drop stays, also when the creature is healed first or an earlier hit is undone.
+    const early = await hit(500);
+    const late = await hit(500);
+    await expect(player.undo(late.undoToken)).rejects.toThrow('ask the DM');
+    await player.resolve(useOn('Mend', [ogre]));
+    await expect(player.undo(late.undoToken)).rejects.toThrow('ask the DM');
+    await expect(player.undo(early.undoToken)).rejects.toThrow('ask the DM');
+    expect((await ogreNow()).hpCurrent).toBeGreaterThan(400);
+
+    // Whoever may read the hit points can take it back, and so can the DM.
+    await showHp('exact');
+    await player.undo(late.undoToken);
+    await showHp('hidden');
+    await rest('dm', 'post', `/encounters/${encounterId}/actions/undo`, early.undoToken);
+    await expectRestored();
+  });
+
+  it('logs what the DM entered for a creature, not what the creature had left', async () => {
+    await showHp('hidden');
+    const known = (await surfaces.REST.log()).at(-1)!.id;
+    await patchOgre({ hpDelta: -5000 });
+    await patchOgre({ hpDelta: 5000 });
+    await patchOgre({ hpDelta: -9 });
+    await patchOgre({ hpSet: 0 });
+    await rest('dm', 'patch', `/encounters/${encounterId}/combatants/${friend}`, { hpDelta: -50 });
+    await rest('dm', 'patch', `/encounters/${encounterId}/combatants/${friend}`, { hpDelta: 50 });
+    const details = (await surfaces.REST.log()).filter((e) => e.id > known).map((e) => e.detail);
+    expect(details.filter((d) => /took|healed|dropped/.test(d))).toEqual([
+      'took 5000 damage',
+      'dropped to 0 HP',
+      'healed 5000 HP',
+      'took 9 damage',
+      'dropped to 0 HP',
+      'took 40 damage',
+      'healed 40 HP',
+    ]);
   });
 
   it('gives the DM the whole token', async () => {

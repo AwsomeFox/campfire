@@ -2956,10 +2956,44 @@ export class ActionResolverService {
   }
 
   /**
+   * Everyone sees when a creature drops, so an action with a chosen amount and an undo, over and
+   * over, would find its exact hit points. A player may take back one mistaken kill of a creature
+   * whose hit points they cannot read. After its second drop in the fight, only the DM can undo.
+   */
+  private assertUndoIsNoSearch(
+    encounter: typeof encounters.$inferSelect,
+    storedTargets: StoredUndoTarget[],
+    token: ActionUndoToken,
+    user: RequestUser,
+    role: Role,
+  ): void {
+    const restoredIds = storedTargets.filter((t) => !t.isCascadeSnapshot).map((t) => t.combatantId);
+    const drops = this.db
+      .select({ targetId: encounterEvents.targetId })
+      .from(encounterEvents)
+      .where(and(eq(encounterEvents.encounterId, encounter.id), eq(encounterEvents.type, 'death'), inArray(encounterEvents.targetId, restoredIds)))
+      .all();
+    const droppedTwice = this.db
+      .select()
+      .from(combatants)
+      .where(and(eq(combatants.encounterId, encounter.id), inArray(combatants.id, restoredIds)))
+      .all()
+      .some(
+        (c) =>
+          !showsExactHp({ ...c, kind: c.kind as CombatantKind }, encounter.monsterHpDisplay as MonsterHpDisplay, user.id) &&
+          drops.filter((d) => d.targetId === c.id).length > 1,
+      );
+    if (!droppedTwice) return;
+    this.auditRejectedUndo(encounter, token, user, role, 'creature_dropped_twice');
+    throw new ForbiddenException('This creature has dropped more than once in this fight, so you cannot undo this. Please ask the DM to correct its hit points.');
+  }
+
+  /**
    * Reverse an applied resolution (issue #414 undo). Restores each target's HP / temp HP /
    * death-save state / conditions to the pre-apply snapshot, removes the effects the apply
    * added, and refunds the actor's action-economy slot, spell slot, and concentration. The DM
-   * may undo any resolution; a player only one whose actor is their own character.
+   * may undo any resolution; a player only one whose actor is their own character, and not on a
+   * creature that has dropped twice (see `assertUndoIsNoSearch`).
    *
    * Issue #1449: `token` is a LOOKUP KEY, not a source of truth. Only `token.chainId` is
    * trusted; every other field the client echoes back (actor, targets, hpBefore, costs,
@@ -3021,6 +3055,7 @@ export class ActionResolverService {
     const targetsAllow: ActionTargetAllow = targetsAllowParsed.success ? targetsAllowParsed.data : 'any';
     const storedTargets = fromJsonText<StoredUndoTarget[]>(chain.targetsJson, []);
     const actorIsStoredTarget = storedTargets.some((t) => t.combatantId === actor.id && !t.isCascadeSnapshot);
+    if (role !== 'dm') this.assertUndoIsNoSearch(encounter, storedTargets, token, user, role);
     // Issue #1449: re-run the same target-allow gate `apply()` enforced at commit time, for
     // defense in depth — every stored target that still EXISTS is scoped to this encounter
     // and legality-checked before anything is written. A target combatant can legitimately

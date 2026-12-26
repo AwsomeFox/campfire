@@ -5816,6 +5816,8 @@ export class EncountersService {
     // Kept for the combat log so a DM can see the final rule-adjusted result (including
     // immunity, which has a zero HP delta and would otherwise leave no visible feedback).
     let directDamageSummary: string | null = null;
+    // The change that was asked for, after resistances and the like but before 0 and the maximum cut it off.
+    let requestedHpDelta: number | undefined;
     // Condition snapshots captured inside the tx (off the fresh row + the write
     // result) so combat-log events derive from the actual committed before/after
     // state, not a stale pre-await read (issue #747, mirroring the HP snapshots).
@@ -6155,6 +6157,7 @@ export class EncountersService {
             }
             return -final;
           })();
+          requestedHpDelta = effectiveHpDelta;
           const result = applyCombatantHp(
             state,
             {
@@ -6474,9 +6477,13 @@ export class EncountersService {
 
     // HP damage/heal — only when an HP change was actually requested (not a pure temp-HP
     // grant or a death-save toggle). Compare the TOTAL pool (hp + temp) so temp-HP
-    // absorption shows as the real change; record only the magnitude.
-    if (patch.hpDelta !== undefined || patch.hpSet !== undefined) {
-      const poolDelta = afterHp + afterTemp - (beforeHp + beforeTemp);
+    // absorption shows as the real change; record only the magnitude. A creature's line says what
+    // was entered, as an action's does: what it lost would tell how much it had left. Set to 0, it
+    // only gets the "dropped" line below.
+    const isCreature = existing.kind !== 'character';
+    const creatureSetToZero = isCreature && patch.hpSet !== undefined && afterHp <= 0;
+    if ((patch.hpDelta !== undefined || patch.hpSet !== undefined) && !creatureSetToZero) {
+      const poolDelta = (isCreature && patch.hpSet === undefined ? requestedHpDelta : undefined) ?? afterHp + afterTemp - (beforeHp + beforeTemp);
       if (poolDelta < 0 || directDamageSummary !== null) {
         await this.appendEvent(encounterId, round, 'damage', {
           actor: actorName,
