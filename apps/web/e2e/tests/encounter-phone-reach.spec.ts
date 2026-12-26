@@ -245,6 +245,10 @@ test.describe('a fight players cannot see', () => {
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('fight-more-menu')).toBeVisible();
       expect(await unreachableControls(header)).toEqual([]);
+      // Escape closes it from More itself, and from inside the row.
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('fight-more-menu')).toHaveCount(0);
+      await page.keyboard.press('Enter');
       await page.keyboard.press('Tab');
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('fight-more-menu')).toHaveCount(0);

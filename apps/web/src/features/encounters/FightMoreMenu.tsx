@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PrintControl } from '../../components/PrintControl';
 import { useDisclosure } from '../../components/useDisclosure';
@@ -26,10 +27,12 @@ export function FightMoreMenu({ timerShown, timerDisabled, turnTimerSeconds, onS
     triggerRef.current?.focus({ preventScroll: true });
     setOpen(false);
   };
+  /** On the button too: opening the row leaves the focus there. */
+  const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
 
   return (
     <>
-      <Btn type="button" ghost className="text-xs" aria-label={t('encounters.moreMenu.label')} {...buttonProps}>
+      <Btn type="button" ghost className="text-xs" aria-label={t('encounters.moreMenu.label')} {...buttonProps} onKeyDown={closeOnEscape}>
         {t('encounters.moreMenu.button')}
       </Btn>
       {open && (
@@ -37,7 +40,7 @@ export function FightMoreMenu({ timerShown, timerDisabled, turnTimerSeconds, onS
           {...regionProps}
           className="cf-fight-more-menu"
           data-testid="fight-more-menu"
-          onKeyDown={(event) => { if (event.key === 'Escape') close(); }}
+          onKeyDown={closeOnEscape}
         >
           {timerShown && (
             <TurnTimerControl
@@ -50,7 +53,7 @@ export function FightMoreMenu({ timerShown, timerDisabled, turnTimerSeconds, onS
             <Btn type="button" ghost density="compact" className="text-xs" onClick={() => { onRefresh(); close(); }}>
               ↻ {t('encounters.moreMenu.refresh')}
             </Btn>
-            <PrintControl />
+            <PrintControl onPrinted={close} />
           </div>
         </div>
       )}

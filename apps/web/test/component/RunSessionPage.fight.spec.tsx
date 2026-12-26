@@ -219,8 +219,21 @@ describe('what the page keeps folded away', () => {
     fireEvent.click(more());
     fireEvent.click(more());
     expect(menu()).toBeNull();
+    // The focus is still on More right after it opened, and in the row after a Tab.
+    for (const focused of [more, () => within(menu()!).getByText('90s')]) {
+      fireEvent.click(more());
+      fireEvent.keyDown(focused(), { key: 'Escape' });
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(more());
+    }
+  });
+
+  test('More closes once Print was pressed, and gives the focus back', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    await openFight();
     fireEvent.click(more());
-    fireEvent.keyDown(within(menu()!).getByText('90s'), { key: 'Escape' });
+    fireEvent.click(button('Print / Save PDF'));
+    expect(print).toHaveBeenCalledTimes(1);
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(more());
   });
