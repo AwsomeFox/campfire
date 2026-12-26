@@ -482,6 +482,7 @@ condition lasts.
 - **Proposals for your world are on the same card**, but only those the AI filed in that turn. Open one to
   read what is new or what changes. **Approve all** approves them last. One that cannot be applied, for
   example because somebody has edited the quest since, stays open and says why; the others are approved.
+  A change from the same turn is not such an edit, unless the proposal would take it back.
   If you want to edit one before you approve it, do that on the Proposals page.
 - It covers only the changes on your screen. What the AI asks for meanwhile waits for its own answer.
   The buttons are off for a moment after the list has changed, so that a second tap does not approve

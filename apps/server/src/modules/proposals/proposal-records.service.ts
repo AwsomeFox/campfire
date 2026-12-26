@@ -761,6 +761,21 @@ export class ProposalRecordsService {
   }
 
   /**
+   * Take a newer state of the target as the one that a pending proposal is about (#2484). What it
+   * proposes stays the same, so `updatedAt` does too: it is the version that the DM read.
+   */
+  async rebase(id: number, snapshot: Record<string, unknown>): Promise<void> {
+    await this.db
+      .update(proposals)
+      .set({
+        snapshot: toJsonText(snapshot),
+        baseUpdatedAt: typeof snapshot.updatedAt === 'string' ? snapshot.updatedAt : null,
+        baseSnapshotHash: hashProposalSnapshot(snapshot),
+      })
+      .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')));
+  }
+
+  /**
    * Backfill the created entity's id onto an approved create-proposal (issue #124):
    * once the create applies, the proposal record points at the row it produced, so
    * canon provenance survives acceptance. Guarded on `entity_id IS NULL` so it never

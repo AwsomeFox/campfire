@@ -28,6 +28,7 @@ import { ProposalPayloadEditor, type ProposalPayloadEditorHandle } from './Propo
 import { timeAgo, useTimeTick } from '../../lib/format';
 import { setPendingProposalsBadge } from '../../lib/proposalsBadgeBus';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
+import { useMoving } from '../../lib/useMoving';
 import { PageHeader } from '../../components/PageHeader';
 import { ReviewHeader } from '../../app/ReviewHeader';
 import { forgetInReview, useKeptInReview } from '../../app/reviewNotes';
@@ -56,7 +57,13 @@ export default function ProposalsPage() {
   // proposals so a DM can triage what the AI wrote separately from human/collab edits.
   const [aiOnly, setAiOnly] = useState(false);
 
-  /** `quiet`: nobody asked for it on this page, so a message that stands there stays. */
+  // This page also reloads by itself, so a card can move under the finger of a DM (#2484).
+  const [moving] = useMoving(pending?.map((p) => `${p.id}@${p.updatedAt}`).join(' '));
+
+  /**
+   * `quiet`: nobody asked for it on this page. A message that stands there stays, and so does the version
+   * of a suggestion that the DM may be reading. To approve that one is refused, with the reason (#2470).
+   */
   const load = useCallback(async (quiet = false) => {
     setLoading(true);
     if (!quiet) setError(null);
@@ -67,7 +74,9 @@ export default function ProposalsPage() {
         api.get<Proposal[]>(`${API}/campaigns/${cid}/proposals?status=approved`),
         api.get<Proposal[]>(`${API}/campaigns/${cid}/proposals?status=rejected`),
       ]);
-      setPending(pendingList);
+      setPending((current) => (quiet
+        ? pendingList.map((p) => current?.find((read) => read.id === p.id && read.updatedAt !== p.updatedAt) ?? p)
+        : pendingList));
       setPendingProposalsBadge(pendingList.length, cid);
       // A proposal may be resolved by another DM or agent while this page is open.
       // Never retain an invisible, no-longer-pending id after the refresh.
@@ -286,6 +295,7 @@ export default function ProposalsPage() {
                 proposal={p}
                 campaignId={cid}
                 canResolve={canDmWrite}
+                moving={moving}
                 expanded={expandedId === p.id}
                 selected={selected.has(p.id)}
                 onSelectChange={() => toggleSelected(p.id)}
@@ -427,6 +437,7 @@ function ProposalCard({
   proposal,
   campaignId,
   canResolve,
+  moving,
   expanded,
   selected,
   onSelectChange,
@@ -437,6 +448,8 @@ function ProposalCard({
   proposal: Proposal;
   campaignId: number;
   canResolve: boolean;
+  /** The list has just changed, so a press may be meant for what stood here before. */
+  moving: boolean;
   expanded: boolean;
   selected: boolean;
   onSelectChange: () => void;
@@ -459,6 +472,8 @@ function ProposalCard({
   // 'map' isn't (yet) a member of the shared EntityType enum — see the `targetHref`
   // comment above — hence the string cast rather than a plain literal comparison.
   const isGenerated = proposal.entityType === 'encounter' || (proposal.entityType as string) === 'map';
+  // Not `disabled`: that would take the focus away.
+  const decision = (press: () => void) => ({ 'aria-disabled': moving || undefined, onClick: () => { if (!moving) press(); } });
   const noteId = `proposal-${proposal.id}-note`;
   const noteHelpId = `${noteId}-help`;
 
@@ -574,10 +589,10 @@ function ProposalCard({
             {editing ? t('proposals.cancelEdit') : t('proposals.editPayload')}
           </button>
         )}
-        <Btn density="xs" ghost className="text-xs" onClick={() => act(onReject, false)} disabled={busy}>
+        <Btn density="xs" ghost className="text-xs" disabled={busy} {...decision(() => void act(onReject, false))}>
           {t('proposals.reject')}
         </Btn>
-        <Btn density="xs" className="text-xs" onClick={() => act(onApprove, true)} disabled={busy}>
+        <Btn density="xs" className="text-xs" disabled={busy} {...decision(() => void act(onApprove, true))}>
           {editing ? t('proposals.approveEdited') : t('proposals.approve')}
         </Btn>
         </>
