@@ -41,6 +41,14 @@ test.describe('transcript feed scroll follow (#590)', () => {
     expect(followAfterScroll(following, { top: 940, max: 940 })).toEqual({ follows: true, mark: 940 });
   });
 
+  test('a feed that got taller and grew at once has not been moved by the reader', () => {
+    // The keyboard gave back 200 px, the browser moved the feed to 700, then text came in.
+    expect(followAfterScroll(following, { top: 700, max: 1000, end: 700 })).toEqual({ follows: true, mark: 700 });
+    expect(followAfterScroll(following, { top: 690, max: 1000, end: 700 }).follows).toBe(false);
+    // It had grown under a finger before, so the end was still below and nothing but the finger moved it.
+    expect(followAfterScroll(following, { top: 880, max: 1000, end: 950 }).follows).toBe(false);
+  });
+
   test('rounding is not a move, but small steps add up', () => {
     // Where a screen with a scale of 2.625 stops when the keyboard closes; the height says 900.
     let feed = followAfterScroll({ follows: true, mark: 1200 }, { top: 899.33, max: 900 });

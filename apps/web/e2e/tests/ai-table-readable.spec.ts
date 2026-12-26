@@ -735,6 +735,22 @@ test.describe('AI table controls', () => {
     await raiseKeyboard(page, 0);
     await expect.poll(storyPx).toBe(full);
     await expect.poll(distance).toBeLessThanOrEqual(2);
+    // The keyboard closes and new text comes in before the page looks at the story again.
+    await story(page).evaluate((el) => { el.style.marginBottom = '200px'; });
+    await expect.poll(storyPx).toBeLessThan(full - 150);
+    await expect.poll(distance).toBeLessThanOrEqual(2);
+    const moved = await story(page).evaluate((el) => {
+      const before = el.scrollTop;
+      el.style.marginBottom = '';
+      const moved = before - el.scrollTop;
+      const line = document.createElement('p');
+      line.style.height = '300px';
+      el.firstElementChild!.append(line);
+      return moved;
+    });
+    expect(moved, 'the browser moved the story to its new end').toBeGreaterThan(150);
+    await expect.poll(distance).toBeLessThanOrEqual(2);
+    await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
 
     await story(page).evaluate((el) => { el.scrollTop = 0; });
     await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
@@ -1026,6 +1042,11 @@ test.describe('AI table under a finger', () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onLastLine(page)] });
       const top = await story(page).evaluate((el) => el.scrollTop);
       await expect.poll(() => distance(page)).toBeGreaterThan(100);
+      expect(await story(page).evaluate((el) => el.scrollTop)).toBe(top);
+      // Nor when the story gets narrower under it.
+      const behind = await distance(page);
+      await story(page).evaluate((el) => { el.style.marginRight = '40px'; });
+      await expect.poll(() => distance(page)).toBeGreaterThan(behind + 50);
       expect(await story(page).evaluate((el) => el.scrollTop)).toBe(top);
       // They have not moved up, so there is nothing to jump from.
       await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
