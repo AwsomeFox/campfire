@@ -5912,7 +5912,7 @@ export class McpToolsService {
           .optional()
           .describe('Absolute per-denomination values to set'),
         expectedUpdatedAt: ExpectedUpdatedAt.describe(
-          'Required with `set`: the `updatedAt` from get_treasury. If the coins changed since then, the call fails with 409 and changes nothing.',
+          'Only for `set`, which needs it: the `updatedAt` from get_treasury. If the coins changed since then, the call fails with 409 and changes nothing. Leave it out with `delta`.',
         ),
       },
       async ({ campaignId, delta, set, expectedUpdatedAt }) => {
