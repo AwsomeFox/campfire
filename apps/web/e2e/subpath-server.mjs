@@ -21,7 +21,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -45,7 +45,12 @@ if (!existsSync(subpathDist) || process.env.CAMPFIRE_SUBPATH_REBUILD) {
   });
 }
 
-const dataDir = mkdtempSync(resolve(tmpdir(), 'campfire-subpath-e2e-'));
+// One folder for everything this run writes, removed below (see e2e/server.mjs).
+const runDir = mkdtempSync(resolve(tmpdir(), 'campfire-subpath-e2e-'));
+const dataDir = resolve(runDir, 'data');
+const serverTmpDir = resolve(runDir, 'tmp');
+mkdirSync(dataDir);
+mkdirSync(serverTmpDir);
 const backendPort = process.env.CAMPFIRE_SUBPATH_BACKEND_PORT || '8131';
 const proxyPort = process.env.CAMPFIRE_SUBPATH_PROXY_PORT || '8132';
 
@@ -55,6 +60,7 @@ const backend = spawn(process.execPath, [serverEntry], {
     ...process.env,
     NODE_ENV: 'development',
     DATA_DIR: dataDir,
+    TMPDIR: serverTmpDir,
     WEB_DIST: subpathDist,
     PORT: backendPort,
     // The browser hits the proxy over plain http on localhost.
@@ -79,17 +85,19 @@ const proxy = spawn(process.execPath, [resolve(here, 'subpath-proxy.mjs')], {
 });
 
 const shutdown = () => {
-  if (!backend.killed) backend.kill('SIGTERM');
-  if (!proxy.killed) proxy.kill('SIGTERM');
+  backend.kill('SIGKILL');
+  proxy.kill('SIGKILL');
 };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 process.on('exit', shutdown);
 
-const exitOn = (child) =>
-  child.on('exit', (code) => {
-    shutdown();
-    process.exit(code ?? 0);
-  });
-exitOn(backend);
-exitOn(proxy);
+// Whichever ends first takes the other with it. Only the backend writes to runDir.
+proxy.on('exit', (code) => {
+  process.exitCode ??= code ?? 0;
+  shutdown();
+});
+backend.on('exit', (code) => {
+  rmSync(runDir, { recursive: true, force: true, maxRetries: 5 });
+  process.exit(process.exitCode ?? code ?? 0);
+});

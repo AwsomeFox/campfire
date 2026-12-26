@@ -42,7 +42,8 @@ Specs then `test.use({ storageState })` (via `stateFor(role)`) and land
 already-authenticated. `.auth/` is git-ignored.
 
 The server itself is booted by `e2e/server.mjs` (Playwright `webServer`):
-built server + `WEB_DIST` pointed at `apps/web/dist`, a fresh temp `DATA_DIR`,
+built server + `WEB_DIST` pointed at `apps/web/dist`, a fresh temp `DATA_DIR`
+(removed when the server stops),
 `ALLOW_INSECURE_HTTP=1` (drops HSTS / `upgrade-insecure-requests` so plain-http
 localhost works and the session cookie isn't `Secure`-dropped). `DEV_AUTH` is
 deliberately **off** — the suite needs real memberships, which the dev-header
