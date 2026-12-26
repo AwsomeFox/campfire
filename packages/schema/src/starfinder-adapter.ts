@@ -195,7 +195,8 @@ export function applyStarfinderDamage(
     const overflowPastZero = remainingDmg - hpCurrent;
     hpCurrent = Math.max(0, hpCurrent - remainingDmg);
 
-    if (hpCurrent === 0) {
+    // Without a maximum the hit points are not filled in yet, so 0 says nothing about dying.
+    if (hpCurrent === 0 && hpMax > 0) {
       if (wasAtZeroHp || overflowPastZero >= hpMax) {
         // Taking damage while down or massive damage: loses 1 RP.
         rpCurrent = Math.max(0, rpCurrent - 1);

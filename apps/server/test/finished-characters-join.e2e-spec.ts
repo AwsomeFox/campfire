@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { auditLog } from '../src/db/schema';
+import { auditLog, campaigns } from '../src/db/schema';
 
 type Agent = ReturnType<typeof request.agent>;
 type Send = (id: number | undefined, fields: object) => Promise<Character>;
@@ -146,5 +146,23 @@ describe('finished characters join fights (issue #2323)', () => {
     expect(added.status).toBe(201);
     expect(added.body).toMatchObject({ name: 'Eda', characterId: id });
     expect((await dm.get(`/api/v1/characters/${id}`)).body.status).toBe('draft');
+  });
+
+  it.each(['open5e-srd', 'pf2e', 'starfinder-1e'])('%s: damage or healing does not kill a character without hit points', async (ruleSystem) => {
+    const campaign = (await dm.post('/api/v1/campaigns').send({ name: 'Blank' })).body.id;
+    await ctx.app.get<DrizzleDb>(DB).update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaign));
+    const character = (await dm.post(`/api/v1/campaigns/${campaign}/characters`).send({ name: 'Eda' })).body.id;
+    const fight = (await dm.post(`/api/v1/campaigns/${campaign}/encounters`).send({ name: 'Fight' })).body.id;
+    const combatant = (await dm.post(`/api/v1/encounters/${fight}/combatants`).send({ kind: 'character', characterId: character })).body;
+    expect(combatant).toMatchObject({ hpCurrent: 0, hpMax: 0 });
+    await dm.patch(`/api/v1/encounters/${fight}/combatants/${combatant.id}`).send({ initiative: 10 });
+    expect((await dm.post(`/api/v1/encounters/${fight}/start`)).status).toBeLessThan(300);
+    for (const hpDelta of [-5, 5, -1]) {
+      const changed = await dm.patch(`/api/v1/encounters/${fight}/combatants/${combatant.id}`).send({ hpDelta });
+      expect(changed.status).toBe(200);
+      expect(changed.body).toMatchObject({ hpCurrent: 0, deathState: 'none', deathSaveFailures: 0 });
+    }
+    expect((await dm.post(`/api/v1/encounters/${fight}/end`).send({})).status).toBeLessThan(300);
+    expect((await dm.get(`/api/v1/characters/${character}`)).body).toMatchObject({ status: 'draft', deathState: 'none' });
   });
 });
