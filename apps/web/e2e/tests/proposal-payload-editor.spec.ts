@@ -233,7 +233,7 @@ test.describe('proposal payload editor', () => {
 
     const titleField = page.getByLabel('Title', { exact: true });
     await titleField.focus();
-    await page.keyboard.press('Control+A');
+    await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('Keyboard title');
     await expect(titleField).toHaveValue('Keyboard title');
 
