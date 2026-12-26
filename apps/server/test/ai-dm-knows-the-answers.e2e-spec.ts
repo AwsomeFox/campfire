@@ -141,7 +141,7 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(next).toContain('crossed the marsh');
     });
 
-    it('lists its own proposals when the AI asks, but no draft for the DM and nothing hidden', async () => {
+    it('lists its own proposals when the AI asks, but no draft for the DM and none that says it is hidden', async () => {
       const { campaignId, ai } = await table();
       await ai([
         ['upsert_npc', { campaignId, name: 'Old Sela', dmSecret: 'Sela is the spy.' }],

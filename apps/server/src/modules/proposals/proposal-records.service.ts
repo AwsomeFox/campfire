@@ -629,8 +629,9 @@ export class ProposalRecordsService {
    * result to a single submitter — the proposer self-view (issue #124): a non-DM
    * member sees only what they authored, while the DM (no filter) sees everyone's.
    * `opts.aiProposer` is for the AI that runs the game, which reads as a player does. It shares its
-   * id with the AI that drafts for the DM, so its name counts too. And it may tell the players what
-   * it reads, so changes to hidden things are left out.
+   * id with the AI that drafts for the DM, so its name counts too. Proposals that themselves say
+   * "hidden" or "unexplored" are left out. One that says nothing about it is listed, also when the
+   * thing is hidden once approved: these are the AI's own words, and it is told the DM's answer anyway.
    * `role` drives snapshot/payload projection (#817).
    */
   async listForCampaign(
