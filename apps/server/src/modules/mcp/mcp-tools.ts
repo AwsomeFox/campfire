@@ -1400,7 +1400,10 @@ export class McpToolsService {
       async ({ campaignId, status }) => {
         // Any member may list; the DM sees all, a non-DM member sees only their own.
         const role = await this.access.requireMember(user, campaignId as number);
-        const opts = role === 'dm' ? undefined : { proposerUserId: user.id };
+        // The in-app AI files its proposals under another id than the one it reads with.
+        const ai = user.proposalAttribution;
+        const own = ai ? { proposerUserId: ai.proposerUserId, aiProposer: ai.proposer } : { proposerUserId: user.id };
+        const opts = role === 'dm' ? undefined : own;
         return this.proposals.listForCampaign(campaignId as number, status as string | undefined, role, opts);
       },
     );

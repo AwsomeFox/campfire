@@ -4365,11 +4365,7 @@ export class AiDriverService {
         campaignId,
         adminEnabled: false,
       },
-      proposalAttribution: {
-        proposer: 'AI Dungeon Master (driver)',
-        proposerUserId: `ai-dm:${campaignId}`,
-        proposerToken: null,
-      },
+      proposalAttribution: this.proposalAttribution(campaignId),
     };
   }
 
@@ -4396,7 +4392,14 @@ export class AiDriverService {
         campaignId,
         adminEnabled: false,
       },
+      // It files nothing. This is how it finds the proposals the seat filed.
+      proposalAttribution: this.proposalAttribution(campaignId),
     };
+  }
+
+  /** Who the proposals of the AI that runs the game are from. */
+  private proposalAttribution(campaignId: number): NonNullable<RequestUser['proposalAttribution']> {
+    return { proposer: 'AI Dungeon Master (driver)', proposerUserId: `ai-dm:${campaignId}`, proposerToken: null };
   }
 
   /** System-level actor for proactive (non-player-triggered) turns. */
