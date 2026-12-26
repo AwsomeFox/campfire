@@ -82,6 +82,25 @@ describe('combatant statblock expansion (issue #425)', () => {
     expect(isResolvableSpec(action.spec)).toBe(true);
   });
 
+  it.each([
+    ['fixes its gaze on one creature it can see within 10 feet. The target must succeed on a DC 18 Wisdom saving throw or be frightened.', 1],
+    ['Wisdom Saving Throw: DC 18, one creature the lich can see within 60 feet. Failure: Frightened. Then each creature nearby cries.', 1],
+    ['One Medium or smaller creature must make a DC 12 Strength saving throw.', 1],
+    ['Each creature in a 60-foot line must make a DC 18 Dexterity saving throw. One creature may stand behind cover.', 0],
+    ['chooses one or more creatures. Each target must succeed on a DC 14 Wisdom saving throw.', 0],
+    ['targets up to three creatures, or one creature twice. It must succeed on a DC 14 Wisdom saving throw.', 0],
+    ['The target must succeed on a DC 14 Wisdom saving throw.', 0],
+  ])('reads from the text whether a save is aimed at one creature: %s', (desc, count) => {
+    const action = expandRawStatblockAction({ name: 'Gaze', desc, savingThrow: { dc: 14, ability: 'Wisdom' } }, 'action');
+    expect(action.spec!.targets.count).toBe(count);
+  });
+
+  it.each([[undefined, 1], [0, 1], [2, 2], ['3', 3], [99, 1]])('a legendary action with the printed cost %s costs %s', (legendaryActionCost, count) => {
+    const raw = { name: 'Tail', attackBonus: 9, legendaryActionCost };
+    expect(expandRawStatblockAction(raw, 'legendary').spec!.cost).toEqual({ slot: 'legendary', count });
+    expect(expandRawStatblockAction(raw, 'action').spec!.cost).toEqual({ slot: 'action', count: 1 });
+  });
+
   it('leaves multiattack as prose-only when no attack numbers exist', () => {
     const action = expandRawStatblockAction(
       { name: 'Multiattack', desc: 'The creature makes two claw attacks.' },

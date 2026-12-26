@@ -425,6 +425,29 @@ function costSlotForSource(source: string): string {
   return 'action';
 }
 
+/** What using the action costs. A legendary action can cost more than one ("Costs 2 Actions"). */
+function costFrom(item: Record<string, unknown>, source: string): ActionCost {
+  const slot = costSlotForSource(source);
+  const count = source === 'legendary' ? (numberOrNull(item.legendaryActionCost ?? item.legendary_action_cost) ?? 1) : 1;
+  const cost = ActionCost.safeParse({ slot, count: Math.max(1, count) });
+  return cost.success ? cost.data : { slot, count: 1 };
+}
+
+/**
+ * Whether the text aims a save at one creature ("one creature it can see within 10 feet"). Only the
+ * text up to the sentence with the DC counts. Anything else may be an area, where the table chooses.
+ */
+function savesOneTarget(desc: string): boolean {
+  const dc = /\bDC\s*\d+/i.exec(desc);
+  if (!dc) return false;
+  const end = desc.indexOf('.', dc.index);
+  const text = end < 0 ? desc : desc.slice(0, end);
+  return (
+    /\bone (?:[\w'-]+ ){0,3}?(?:creature|target|humanoid|enemy)\b/i.test(text) &&
+    !/\b(?:each|every|all|any|creatures|targets of|or more|up to)\b/i.test(text)
+  );
+}
+
 /** Expand one raw statblock action into a {@link CharacterAction} with optional spec. */
 export function expandRawStatblockAction(raw: unknown, source: string, ruleSystem = ''): CharacterAction {
   const item = asRecord(raw) ?? {};
@@ -473,7 +496,7 @@ export function expandRawStatblockAction(raw: unknown, source: string, ruleSyste
     spec = ActionSpec.parse({
       mode: 'attack',
       attack: { bonus: toHit },
-      cost: { slot: costSlotForSource(source), count: 1 },
+      cost: costFrom(item, source),
       uses: usesSpec,
       targets: { count: 1, allow: 'enemy' },
       outcomes,
@@ -490,9 +513,9 @@ export function expandRawStatblockAction(raw: unknown, source: string, ruleSyste
     spec = ActionSpec.parse({
       mode: 'save',
       save: { ability: save.ability, dc: { kind: 'fixed', dc: save.dc } },
-      cost: { slot: costSlotForSource(source), count: 1 },
+      cost: costFrom(item, source),
       uses: usesSpec,
-      targets: { count: 0, allow: 'enemy' },
+      targets: { count: savesOneTarget(desc) ? 1 : 0, allow: 'enemy' },
       outcomes,
       provenance: { ruleSystem, source: 'statblock' },
     });
@@ -787,8 +810,6 @@ function copyStatblockAction(
   if (cost !== null) read.add('legendaryActionCost').add('legendary_action_cost');
   if (cost !== null && cost > 1) {
     limits.push(`Costs ${cost} legendary actions`);
-    const paid = ActionCost.safeParse({ slot: action.spec?.cost.slot, count: cost });
-    if (action.spec && source === 'legendary' && paid.success) action = { ...action, spec: { ...action.spec, cost: paid.data } };
   }
   if (save && action.spec?.mode !== 'save' && !new RegExp(`\\bDC\\s*${save.dc}\\b`, 'i').test(desc)) {
     limits.push(['DC', save.dc, saveAbility, 'save'].filter(Boolean).join(' '));
