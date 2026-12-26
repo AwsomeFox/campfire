@@ -96,6 +96,7 @@
     "reportCancel": "Cancel",
     "mutesHeading": "Muted members",
     "mutesEmpty": "Nobody is muted",
+    "mutesLoadFailed": "Couldn't load the muted members.",
     "mutesUntil": "until {{when}}",
     "mutesIndefinite": "indefinitely",
     "reportSentAdminBody": "This is about a DM, so it went to the server administrators instead of this campaign's DMs, and they get a notification. The person you reported isn't told about it. If the campaign has another DM, the activity log shows them that you made this report, what it is about and the reason you picked, but not what you wrote. You can follow it under {{page}}.",

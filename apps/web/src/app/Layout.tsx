@@ -47,6 +47,7 @@ import { EntityDeepLinkFocus } from './EntityDeepLinkFocus';
 import { RecentVisitRecorder } from './RecentVisitRecorder';
 import { RouteChangeFocus } from './RouteChangeFocus';
 import { PlaceStrip } from './PlaceStrip';
+import { useForgetAfterReview } from './reviewNotes';
 import { SkipToMainLink } from './SkipToMainLink';
 import { MAIN_CONTENT_ID } from './routeFocus';
 import { useMembershipLiveSync } from '../features/auth/useMembershipLiveSync';
@@ -956,6 +957,7 @@ function LayoutContent() {
   const onAdminRoute = location.pathname.startsWith('/admin');
   const adminNavGroups = isAdmin && onAdminRoute ? buildAdminNavGroups(t) : [];
   const openPlace = navPlaceForPath([...campaignNavGroups, ...adminNavGroups], location.pathname, campaignId);
+  useForgetAfterReview(openPlace?.key === 'review' ? campaignId : undefined);
   const phoneBarPlaces = navGroupsForPhoneBar(campaignNavGroups);
   // During a fight the Live button leads to the fight alone, so it is current only there. The other
   // pages of Play are then in the More sheet, and More is marked for them as for Review and Settings.
