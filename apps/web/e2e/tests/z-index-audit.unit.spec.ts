@@ -144,7 +144,7 @@ const AUDITED_RAW_LITERALS: Array<Declaration & { note: string }> = [
     value: '20',
     note: 'A grid item ordered among .cf-vtt’s own header/banners/body/children siblings, entirely inside .cf-vtt’s own local stacking context (41). Never compared to anything outside it.',
   },
-  { selector: '.cf-vtt-actions--pinned', value: '15', note: 'Phone layout only: the DM’s turn buttons, pinned to the top of the scrolling fight. Above everything that scrolls under them (the map rail is the highest, 10), below the turn-timer choices (20).' },
+  { selector: '.cf-vtt-actions--pinned', value: '15', note: 'Phone layout only: the DM’s turn buttons, pinned to the top of the scrolling fight. Above everything that scrolls under them (the map rail is the highest, 10).' },
   { selector: 'html:not(.cf-vtt-chrome-overflow) .cf-vtt .cf-pause-table', value: '16', note: 'Phone layout from 768px: the pause button, beside the pinned turn buttons and above their bar (15).' },
   { selector: '.cf-vtt-prompt-below', value: '16', note: 'A child of .cf-vtt: the button that leads to a waiting prompt, over whatever scrolls under it.' },
   { selector: '.cf-vtt-panel-reopen', value: '12', note: 'VTT cockpit local nesting order (issue #2163 body) — the side-panel reopen tab.' },

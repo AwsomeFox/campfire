@@ -37,10 +37,15 @@
       "spectatorOutcomeSuccess": "success",
       "spectatorOutcomeFailure": "failure"
     },
+    "moreMenu": {
+      "button": "More",
+      "label": "More for this fight",
+      "refresh": "Refresh"
+    },
+    "lifecycleSteps": "Steps of a fight",
     "turnTimer": {
       "elapsed": "Turn elapsed {{elapsed}}",
       "elapsedOfLimit": "Turn elapsed {{elapsed}} of {{limit}}",
-      "settingsLabel": "Turn timer settings",
       "settingsTitle": "Turn timer",
       "settingsHint": "Social pacing cue only — never auto-advances or blocks anyone.",
       "off": "Off",
