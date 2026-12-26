@@ -324,7 +324,7 @@ function NarrationLanguageSection({
       if (err instanceof ApiError) {
         feedback.fail(err.message);
       } else {
-        feedback.fail(t('settings.aiDm.errors.saveNarrationLanguage'), { generic: true });
+        feedback.fail();
       }
     }
   }
@@ -609,7 +609,7 @@ function BudgetSection({
       if (err instanceof ApiError) {
         feedback.fail(err.message);
       } else {
-        feedback.fail(t('settings.aiDm.errors.saveBudget'), { generic: true });
+        feedback.fail();
       }
     }
   }
@@ -728,7 +728,7 @@ function InstructionsSection({
       if (err instanceof ApiError) {
         feedback.fail(err.message);
       } else {
-        feedback.fail(t('settings.aiDm.errors.saveInstructions'), { generic: true });
+        feedback.fail();
       }
     }
   }
@@ -806,7 +806,7 @@ function TableStyleSection({
       if (e instanceof ApiError) {
         feedback.fail(e.message);
       } else {
-        feedback.fail(t('settings.aiDm.errors.saveTableStyle'), { generic: true });
+        feedback.fail();
       }
     }
   }
@@ -891,7 +891,7 @@ function ComprehensionProfileSection({
       if (e instanceof ApiError) {
         feedback.fail(e.message);
       } else {
-        feedback.fail(t('settings.aiDm.errors.saveComprehension'), { generic: true });
+        feedback.fail();
       }
     }
   }

@@ -36,6 +36,7 @@ const open = (ui: ReactElement, path?: string) => {
     'GET /campaigns': () => [campaign()],
     'GET /campaigns/1': () => campaign(),
     'GET /campaigns/1/ai-dm': () => AiDmSeat.parse({ campaignId: 1, createdAt: AT, updatedAt: AT }),
+    'PUT /campaigns/1/ai-dm': () => { throw new TypeError('Failed to fetch'); },
     'GET /campaigns/1/ai-dm/readiness': () => null,
     'GET /campaigns/1/ai-provider': () => null,
     'GET /campaigns/1/export/preview': () => null,
@@ -59,23 +60,21 @@ function change(field: Field): string {
   return field.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
 }
 const fieldsIn = (el: ParentNode) => [...el.querySelectorAll<Field>('input, select, textarea')];
-/** The description and the danger level of a campaign are not linked to the note yet. */
-const linkedDetails = (el: ParentNode) => fieldsIn(el).filter((field) => !/-(desc|danger)$/.test(field.id));
 
 test('the campaign details on the dashboard', async () => {
   const summary = { campaign: campaign(), currentLocation: null, quests: [], characters: [], sessions: [] } as unknown as CampaignSummary;
   open(<StatusHeader campaignId={1} summary={summary} role="dm" onChange={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: '✎ Edit' }));
-  const fields = linkedDetails(screen.getByLabelText('Edit campaign details'));
-  expect(fields).toHaveLength(1);
+  const fields = fieldsIn(screen.getByLabelText('Edit campaign details'));
+  expect(fields).toHaveLength(3);
   for (const field of fields) expect(change(field)).toContain('Campaign details has unsaved changes.');
 });
 
 test('the campaign details in the settings', async () => {
   open(<Routes><Route path="/c/:campaignId/settings" element={<CampaignSettingsPage />} /></Routes>, '/c/1/settings');
   await screen.findByLabelText('DM controls progression');
-  const fields = linkedDetails(document.getElementById('campaign-general')!);
-  expect(fields).toHaveLength(3);
+  const fields = fieldsIn(document.getElementById('campaign-general')!);
+  expect(fields).toHaveLength(5);
   for (const field of fields) expect(change(field)).toContain('Campaign details has unsaved changes.');
 });
 
@@ -97,6 +96,15 @@ test('the AI settings of a campaign', async () => {
   const subjects = new Set(fields.map((field) => change(field).match(/^(.*) has unsaved changes\./)?.[1]));
   expect(subjects.size).toBe(5);
   expect(subjects).not.toContain(undefined);
+});
+
+test('AI instructions that do not reach the server are still there, and the note says so', async () => {
+  open(<AiDmCard campaignId={1} campaign={campaign()} onCampaignSaved={() => {}} />);
+  const text = await screen.findByLabelText<HTMLTextAreaElement>('Instructions for the AI', { selector: 'textarea' });
+  fireEvent.change(text, { target: { value: 'Be terse.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save instructions' }));
+  expect(await screen.findByText('Save failed for AI instructions. Your edits are still here; try again.')).toBeTruthy();
+  expect(text.value).toBe('Be terse.');
 });
 
 test('the AI console: the limit and the allowed models', async () => {

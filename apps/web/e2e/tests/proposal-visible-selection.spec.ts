@@ -118,8 +118,8 @@ test.describe('proposal visible selection', () => {
     const dialog = page.getByRole('dialog', { name: 'Approve 2 selected proposals?' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('Only these 2 visible selected proposals will be approved.')).toBeVisible();
-    await expect(dialog.getByRole('list', { name: 'Selected proposal types' })).toContainText('update: 1 proposal (1 npc)');
-    await expect(dialog.getByRole('list', { name: 'Selected proposal types' })).toContainText('delete: 1 proposal (1 location)');
+    await expect(dialog.getByRole('list', { name: 'Selected proposal types' })).toContainText('Update: 1 proposal (1 npc)');
+    await expect(dialog.getByRole('list', { name: 'Selected proposal types' })).toContainText('Delete: 1 proposal (1 location)');
     await expect(dialog.getByText('1 delete proposal is destructive and will permanently remove the target.')).toBeVisible();
     await dialog.getByRole('button', { name: 'Approve 2 proposals' }).click();
 

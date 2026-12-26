@@ -15,6 +15,7 @@
  *   it once via a polite live region
  */
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Btn, Dialog } from './ui';
 import { resolveBusyConfirmLabel } from './confirmDialogLabel';
 
@@ -24,7 +25,7 @@ export function ConfirmDialog({
   error,
   confirmLabel = 'Confirm',
   pendingLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   danger = true,
   busy = false,
   confirmDisabled = false,
@@ -49,6 +50,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useRef(`confirm-dialog-title-${Math.random().toString(36).slice(2)}`).current;
   const busyLabel = resolveBusyConfirmLabel(confirmLabel, pendingLabel);
@@ -93,7 +95,7 @@ export function ConfirmDialog({
       actions={
         <>
           <Btn ghost ref={cancelRef} onClick={onCancel} disabled={busy}>
-            {cancelLabel}
+            {cancelLabel ?? t('common.cancel')}
           </Btn>
           {/* Explicit busy||confirmDisabled — Btn also ORs busy into disabled; keep
               both so double-submit prevention stays obvious at the call site. */}

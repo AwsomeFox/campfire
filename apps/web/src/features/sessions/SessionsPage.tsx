@@ -1356,7 +1356,7 @@ function SessionDetail({
         <div className="space-y-3">
           <Card>
             {recapLoading ? (
-              <Skeleton lines={4} label="Loading recap…" />
+              <Skeleton lines={4} label={t('common.loadingRecap')} />
             ) : recap ? (
               <Markdown>{recap}</Markdown>
             ) : (
