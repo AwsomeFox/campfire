@@ -9567,6 +9567,8 @@ export const AiDmToolConfirmation = z.object({
         name: z.string(),
         /** Only when another in the same fight or party has the same name: hit points, to tell them apart. */
         hp: z.object({ current: z.number().int(), max: z.number().int() }).optional(),
+        /** Only when the change asks for more hit points than the maximum: the maximum, which is what they become. */
+        hpMax: z.number().int().optional(),
       }),
     )
     .optional(),

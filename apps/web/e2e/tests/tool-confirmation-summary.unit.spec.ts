@@ -106,6 +106,20 @@ test.describe('summariseToolConfirmation (#1558)', () => {
     expect([seenIn(9), seenIn(8)]).toEqual(['Start the encounter', 'Start the encounter · Fight: Cave']);
   });
 
+  test('says what the hit points become when more than the maximum is asked for (#2477)', async () => {
+    const names = { characterId: { name: 'Thorne', hpMax: 20 }, combatantId: { name: 'Ogre', hpMax: 30 } };
+    const hero = () => summariseToolConfirmation('update_character_hp', { characterId: 3, set: 999 }, names);
+    expect(hero()).toEqual({ headline: "Set Thorne's HP to 20, the maximum (999 was asked for)", omittedKeys: [] });
+    expect(summariseToolConfirmation('update_combatant', { combatantId: 8, hpSet: 31 }, names).headline)
+      .toBe("Set Ogre's HP to 30, the maximum (31 was asked for)");
+    await i18next.changeLanguage('ar');
+    try {
+      expect(hero().headline).toBe('ضبط نقاط حياة Thorne على 20، وهو الحد الأقصى (المطلوب: 999)');
+    } finally {
+      await i18next.changeLanguage('en');
+    }
+  });
+
   test('tells two with the same name apart (#2371)', () => {
     expect(summariseToolConfirmation('remove_combatant', { combatantId: 12 }, { combatantId: { name: 'Goblin', hp: { current: 0, max: 7 } } }).headline)
       .toBe('Remove Goblin (#12, HP 0 of 7) from the encounter');
