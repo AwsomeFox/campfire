@@ -18,7 +18,8 @@ import { seed, stateFor } from './seed';
  *
  * Serial — shares one seeded backend with every other spec, so a status change
  * that escapes cleanup would poison downstream tests. Each test restores the
- * campaign to Active before finishing.
+ * campaign to Active before finishing. Archiving also suspends its invites, and Active does not
+ * bring those back, so they are switched on again at the end.
  */
 
 const STATUS_URL = (campaignId: number) => `/c/${campaignId}/settings#status`;
@@ -27,6 +28,12 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('campaign status confirmation + undo (#640)', () => {
   test.use({ storageState: stateFor('dm') });
+
+  test.afterEach(async ({ page }) => {
+    const campaign = `/api/v1/campaigns/${seed().campaignId}`;
+    expect((await page.request.patch(campaign, { data: { status: 'active' } })).ok()).toBe(true);
+    expect((await page.request.put(`${campaign}/invites/policy`, { data: { enabled: true } })).ok()).toBe(true);
+  });
 
   test('archiving requires a preview + consequence confirmation, not fire-on-change', async ({ page }) => {
     const { campaignId } = seed();
