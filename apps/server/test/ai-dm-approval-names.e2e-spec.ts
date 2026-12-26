@@ -177,6 +177,8 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
     await ai(
       ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: own }],
       ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: foreign }],
+      ['update_combatant', { encounterId, combatantId: goblin, addConditionInstance: { id: 'c1', name: 'Stunned' } }],
+      ['update_combatant', { encounterId, combatantId: goblin, addConditionInstance: { id: 'c2', name: 'Stunned' } }],
     );
     const here = { encounterId: { name: 'Road' }, combatantId: { name: 'Goblin' } };
     expect(await names()).toEqual([
@@ -188,6 +190,9 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
       {},
       { encounterId: { name: 'Road' }, ruleEntryId: { name: 'Bog Toad' } },
       { encounterId: { name: 'Road' } },
+      // It would take the place of that one; the next has an id of its own.
+      { ...here, 'addConditionInstance.id': { name: 'Prone' } },
+      here,
     ]);
   });
 

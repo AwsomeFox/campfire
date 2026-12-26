@@ -194,7 +194,11 @@ export function summariseToolConfirmation(
         const add = strings(args.addConditions);
         if (add.length > 0) take('addConditions');
         const added = record(args.addConditionInstance);
-        if (str(added.name)) {
+        // The creature has a condition with this id: the new one takes its place.
+        const replaced = str(added.name) ? names?.['addConditionInstance.id'] : undefined;
+        const restarted = replaced?.name.trim().toLowerCase() === str(added.name)?.toLowerCase();
+        if (replaced && restarted) parts.push(say('detail.changeCondition', { who, what: replaced.name }));
+        else if (str(added.name)) {
           add.push(String(added.name));
           // How long it lasts and the like is not in the sentence.
           if (Object.keys(added).every((key) => key === 'id' || key === 'name')) take('addConditionInstance');
@@ -202,6 +206,7 @@ export function summariseToolConfirmation(
         if (add.length > 0) parts.push(say('detail.addConditions', { who, list: add.join(', ') }));
         const remove = strings(args.removeConditions);
         if (remove.length > 0) take('removeConditions');
+        if (replaced && !restarted) remove.push(replaced.name);
         const removed = str(args.removeConditionInstanceId) ? names?.removeConditionInstanceId : undefined;
         if (removed) {
           take('removeConditionInstanceId');
@@ -317,7 +322,8 @@ export function summariseToolConfirmation(
       const coins = Object.entries(record(args.delta)).filter(([, amount]) => amount !== undefined);
       if (coins.length === 0 || args.set !== undefined || coins.some(([, amount]) => (num(amount) ?? 0) <= 0)) return plain();
       take('delta');
-      return done(say('detail.coins', { list: coins.map(([coin, amount]) => `${amount} ${coin}`).join(', ') }));
+      // The invisible marks keep each number with its coin in a right-to-left sentence.
+      return done(say('detail.coins', { list: coins.map(([coin, amount]) => `\u2068${amount} ${coin}\u2069`).join(', ') }));
     }
     case 'level_up_character': {
       const who = whoIs(args, names, 'characterId');

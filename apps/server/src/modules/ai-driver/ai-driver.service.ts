@@ -7660,7 +7660,13 @@ export class AiDriverService {
       const fighter = fighters.find((row) => row.id === args.combatantId);
       const conditions = fighter ? readConditionInstances(fighter.conditionInstances, fighter.conditions) : [];
       const changed = args.updateConditionInstance as { id?: unknown } | null | undefined;
-      for (const [key, id] of [['removeConditionInstanceId', args.removeConditionInstanceId], ['updateConditionInstance.id', changed?.id]] as const) {
+      // Named only when the creature has one with that id, which the new one then replaces.
+      const added = args.addConditionInstance as { id?: unknown } | null | undefined;
+      for (const [key, id] of [
+        ['removeConditionInstanceId', args.removeConditionInstanceId],
+        ['updateConditionInstance.id', changed?.id],
+        ['addConditionInstance.id', added?.id],
+      ] as const) {
         const condition = conditions.find((row) => row.id === id);
         if (condition) names[key] = { name: condition.name };
       }

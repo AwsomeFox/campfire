@@ -147,6 +147,11 @@ test.describe('summariseToolConfirmation (#1558)', () => {
       change({ hpDelta: -2, initiative: 3, hpMax: 9 }, "Deal 2 damage to Goblin · Set Goblin's initiative to 3", ['hpMax']),
       change({ deathState: 'dead' }, 'Change Goblin', ['deathState']),
     ]);
+    // The creature already has a condition with that id, so the new one takes its place.
+    check({ combatantId: { name: 'Goblin' }, 'addConditionInstance.id': { name: 'Prone' } }, [
+      change({ addConditionInstance: { id: 'c1', name: 'Stunned' } }, 'Give Goblin: Stunned · Remove from Goblin: Prone'),
+      change({ addConditionInstance: { id: 'c1', name: 'prone' } }, 'Change "Prone" on Goblin', ['addConditionInstance']),
+    ]);
     // A condition that the server does not find is left out, not made up.
     check({ combatantId: { name: 'Goblin' } }, [change({ removeConditionInstanceId: 'x' }, 'Change Goblin', ['removeConditionInstanceId'])]);
   });
@@ -180,7 +185,7 @@ test.describe('summariseToolConfirmation (#1558)', () => {
       ['transfer_encounter_aftermath_loot', { itemId: 'loot-1', qty: 2 }, 'Put an item from the fight in the party stash', ['itemId', 'qty']],
       // Coins that the call does not name are given as well, so the numbers alone would be untrue.
       ['transfer_encounter_aftermath_loot', { transferCoins: { gp: 5 } }, 'Add coins from the fight to the party treasury', ['transferCoins']],
-      ['adjust_treasury', { delta: { gp: 50, sp: 3 } }, 'Add to the party treasury: 50 gp, 3 sp'],
+      ['adjust_treasury', { delta: { gp: 50, sp: 3 } }, 'Add to the party treasury: \u206850 gp\u2069, \u20683 sp\u2069'],
       ['adjust_treasury', { delta: { gp: -50 } }, 'Adjust the party treasury', ['delta']],
       ['add_inventory_item', { name: 'Potion', qty: 3, notes: 'red' }, 'Add "3 × Potion" to the party stash', ['notes']],
       ['update_inventory_item', { itemId: 6, qtyDelta: 2 }, 'Add 2 more of "Potion" to the inventory'],

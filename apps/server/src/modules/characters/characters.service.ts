@@ -1991,8 +1991,8 @@ export class CharactersService {
     const existing = await this.getRowOrThrow(id);
     this.assertCanWrite(existing, user, role);
 
-    const current = new Set(fromJsonText<string[]>(existing.conditions, []));
-    for (const c of patch.remove ?? []) current.delete(c);
+    const removed = new Set((patch.remove ?? []).map((c) => c.trim().toLowerCase()));
+    const current = new Set(fromJsonText<string[]>(existing.conditions, []).filter((c) => !removed.has(c.trim().toLowerCase())));
     for (const c of patch.add ?? []) current.add(c);
 
     // Issue #1902 rework (round 9): nextUpdatedAt, not nowIso — see `update()`'s doc comment.
