@@ -261,7 +261,7 @@ test.describe('encounter Driver live session (#1318)', () => {
     await composer.getByRole('button', { name: 'Send' }).click();
     await postPromise;
 
-    const transcript = page.getByRole('log', { name: 'Driver transcript' });
+    const transcript = page.getByRole('log', { name: 'AI DM transcript' });
     await expect(transcript).toContainText('I lift the gate.');
     await expect(transcript).toContainText('The portcullis groans open.', { timeout: 15_000 });
     await expect(transcript.getByRole('link', { name: 'Next turn' })).toHaveAttribute('href', `/c/${campaignId}/encounters/${encounterId}`);

@@ -49,17 +49,21 @@
         "actionQueueDepth": "action queue depth"
       },
       "modeOptions": {
-        "off": {
-          "label": "Off",
-          "blurb": "The AI takes no part in this campaign."
-        },
         "co_dm": {
-          "label": "Co-DM (assist)",
+          "label": "Me, with AI help",
           "blurb": "You run the game; the AI only proposes, and nothing changes until you approve it. Recommended."
         },
         "driver": {
-          "label": "Driver",
+          "label": "The AI, and I approve every change",
+          "blurb": "The AI runs the game as the DM: it tells the story and plays the NPCs. HP, conditions, turns, the map and encounters change only after you approve it, and new NPCs, quests and locations wait as proposals."
+        },
+        "alone": {
+          "label": "The AI alone",
           "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared and XP for a fight the AI ended wait for you, and new NPCs, quests and locations still wait as proposals."
+        },
+        "off": {
+          "label": "Me, without AI",
+          "blurb": "The AI takes no part in this campaign."
         }
       },
       "errors": {
@@ -95,9 +99,12 @@
         }
       },
       "mode": {
-        "sectionTitle": "Who runs the game",
-        "approvalHint": "Every change the AI wants can wait until a DM approves it. That is on when you first let the AI run the game. The switch is on the AI table page, under More.",
-        "approvalLink": "Open the AI table"
+        "sectionTitle": "Who runs the game?",
+        "aloneTitle": "Let the AI run the game alone?",
+        "aloneAtOnce": "The AI then does this at once, without asking you: it rolls dice, changes HP and conditions, gives XP, moves the turns on, uncovers the map, and creates, starts and ends encounters.",
+        "aloneWaits": "This still waits for you: a hidden encounter that you prepared, XP for a fight the AI ended, and new NPCs, quests and locations.",
+        "aloneBack": "You can change this here at any time.",
+        "aloneConfirm": "Let the AI run it alone"
       },
       "connection": {
         "sectionTitle": "Connection",
@@ -109,7 +116,7 @@
         "test": "Test connection",
         "testing": "Testing…",
         "testOk": "The connection works.",
-        "testOkNoTools": "The connection works for Co-DM. Tools don't work with this model, so the AI can't run the game as Driver.",
+        "testOkNoTools": "The connection works, so the AI can help you. Tools don't work with this model, so the AI can't run the game itself.",
         "testNotReached": "The test didn't reach the provider. Try again in a minute.",
         "testFailed": "The test failed. {{reason}}"
       },

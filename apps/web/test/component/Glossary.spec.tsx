@@ -15,7 +15,7 @@ afterEach(() => {
 
 const words = {
   cast: 'Cast', scribe: 'Scribe', proposals: 'Proposals', compendium: 'Compendium', sessionZero: 'Session Zero',
-  storylines: 'Storylines', coDm: 'co-DM', driver: 'Driver', dangerLevel: 'Campaign danger level',
+  storylines: 'Storylines', coDm: 'DM with AI help', driver: 'AI runs the game', dangerLevel: 'Campaign danger level',
 };
 
 test('the page has one entry per word: what it means, who sees it and when one needs it', () => {

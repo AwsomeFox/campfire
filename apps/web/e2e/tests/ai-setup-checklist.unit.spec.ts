@@ -49,7 +49,7 @@ test.describe('AI setup checklist readiness (#519)', () => {
     const { checkTitles, fixLabels, checkDetails } = catalog.aiOnboarding.checklist;
     expect(checkTitles.mode).toBeTruthy();
     expect(fixLabels.mode).toBeTruthy();
-    expect(Object.keys(checkDetails.mode).sort()).toEqual(['coDm', 'driver', 'off']);
+    expect(Object.keys(checkDetails.mode).sort()).toEqual(['alone', 'coDm', 'driver', 'off']);
   });
 
   test('numeric detail params are grouped for the active locale, strings pass through', () => {

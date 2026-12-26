@@ -46,7 +46,7 @@
       "proposals": {
         "label": "Proposals",
         "short": "Proposals are pending edits waiting for DM approval before they become canon.",
-        "definition": "Proposals are suggested campaign changes from players, collaborators, Scribe, or co-DM mode. A human DM approves or rejects them; pending proposals do not change canon."
+        "definition": "Proposals are suggested campaign changes from players, other members, Scribe, or the AI. A human DM approves or rejects them; pending proposals do not change canon."
       },
       "compendium": {
         "label": "Compendium",
@@ -64,19 +64,19 @@
         "definition": "Storylines are a DM-only planning space for arcs, beats, branches, and future reveals. They are prep material and can contain secrets players should not see."
       },
       "coDm": {
-        "label": "co-DM",
-        "short": "co-DM proposes changes for a human DM; it never applies canon directly.",
-        "definition": "co-DM is the AI assist mode where the AI asks instead of acts. It drafts suggestions and proposals, then a human DM decides what becomes canon."
+        "label": "DM with AI help",
+        "short": "The DM runs the game; the AI only proposes changes and never applies them.",
+        "definition": "The DM runs the game, and the AI asks instead of acts. It drafts suggestions and proposals, then a human DM decides what becomes canon."
       },
       "driver": {
-        "label": "Driver",
-        "short": "Driver lets the AI run live play directly, while canon edits still go through proposals.",
-        "definition": "Driver is the AI mode where the AI holds the DM seat for live play: narrating, rolling dice, applying HP and conditions, and advancing turns within its budget. Durable canon edits such as new NPCs, quests, or locations still become proposals for DM review."
+        "label": "AI runs the game",
+        "short": "The AI acts as the DM in live play, alone or with every change approved by a DM.",
+        "definition": "The AI acts as the DM in live play: narrating, rolling dice, applying HP and conditions, and advancing turns within its budget. The DM chooses whether every change waits for approval or the AI acts alone. Durable canon edits such as new NPCs, quests, or locations become proposals for DM review either way."
       },
       "dangerLevel": {
         "label": "Campaign danger level",
         "short": "Campaign danger level sets the whole campaign's tone and baseline challenge — it is not a live threat meter.",
-        "definition": "Campaign danger level is a DM-set backdrop for the whole campaign's intended tone and baseline challenge, not any single scene, session, or encounter. It stays as set until the DM changes it in Settings or the dashboard, and only colors the AI Driver's narration when set above Low. It is distinct from encounter difficulty (a computed budget for one specific fight), a combatant's HP band (their current wound state), and the Session Zero safety charter (the table's agreed content and safety boundaries)."
+        "definition": "Campaign danger level is a DM-set backdrop for the whole campaign's intended tone and baseline challenge, not any single scene, session, or encounter. It stays as set until the DM changes it in Settings or the dashboard, and only colors the AI's narration when set above Low. It is distinct from encounter difficulty (a computed budget for one specific fight), a combatant's HP band (their current wound state), and the Session Zero safety charter (the table's agreed content and safety boundaries)."
       }
     }
   }

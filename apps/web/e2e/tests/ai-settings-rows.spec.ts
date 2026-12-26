@@ -115,13 +115,13 @@ for (const defaultMode of ['co_dm', 'driver'] as const) test(`a campaign that fo
     // The AI table page says the same, and has the setup steps.
     await page.goto(`/c/${campaignId}/table`);
     await expect(page.getByText('The AI DM is off', { exact: true })).toBeVisible();
-    const tools = page.getByRole('listitem').filter({ hasText: 'Driver tool capability' });
+    const tools = page.getByRole('listitem').filter({ hasText: 'Tools for running the game' });
     await expect(tools).toContainText('the AI needs a provider that can use tools');
     await expect(tools.getByRole('link')).toHaveCount(0); // The provider step above comes first.
 
     await page.goto(`/c/${campaignId}/settings#ai-dm`);
     const mode = page.locator('#ai-dm-mode');
-    await expect(mode.getByRole('radio', { name: /^Off/ })).toBeChecked();
+    await expect(mode.getByRole('radio', { name: /^Me, without AI/ })).toBeChecked();
     await expect(page.getByLabel('Token budget')).toHaveValue('50000');
     await expect(page.locator('#ai-dm-budget')).toContainText('0 used · 50,000 left');
     await expect(page.getByTestId('ai-budget-empty')).toHaveCount(0);
@@ -133,7 +133,7 @@ for (const defaultMode of ['co_dm', 'driver'] as const) test(`a campaign that fo
       await page.getByLabel('Token budget').fill(limit);
       await page.getByRole('button', { name: 'Save budget' }).click();
       await expect(page.locator('#ai-dm-budget')).toContainText(`${Number(limit).toLocaleString('en-US')} left`);
-      await expect(mode.getByRole('radio', { name: /^Off/ })).toBeChecked();
+      await expect(mode.getByRole('radio', { name: /^Me, without AI/ })).toBeChecked();
     }
 
     const coDm = mode.locator('#ai-dm-mode-co_dm');
@@ -256,7 +256,7 @@ test("when the server's provider fails the test, a DM reads what to ask the serv
   await expect(connection.getByRole('button', { name: 'Copy request' })).toBeVisible();
 });
 
-test('a provider without tools is ready for Co-DM, and not for Driver', async ({ page }) => {
+test('a provider without tools is ready to help the DM, and not to run the game', async ({ page }) => {
   await withProvider(page, { ready: true, source: 'server' });
   let mode: AiDmSeat['mode'] = 'co_dm';
   await page.route(`**/api/v1/campaigns/${seed().campaignId}/ai-dm`, async (route) => {
@@ -269,7 +269,7 @@ test('a provider without tools is ready for Co-DM, and not for Driver', async ({
   const connection = page.locator('#ai-dm-connection');
   await page.goto(`/c/${seed().campaignId}/settings#ai-dm`);
   await connection.getByRole('button', { name: 'Test connection' }).click();
-  await expect(connection.getByRole('status')).toContainText('The connection works for Co-DM.');
+  await expect(connection.getByRole('status')).toContainText('The connection works, so the AI can help you.');
   await expect(connection).toContainText('Ready: openai / a-model, from the server.');
   await expect(connection.getByRole('button', { name: 'Copy request' })).toHaveCount(0);
 

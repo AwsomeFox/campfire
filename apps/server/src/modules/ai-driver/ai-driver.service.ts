@@ -7835,7 +7835,7 @@ export class AiDriverService {
     find();
     if (!aiOn) await this.refuseApproval(campaignId, granter, pending, 'AI is turned off on this server. A server admin can turn it on.');
     if (!this.seatDrives(campaignId)) {
-      await this.refuseApproval(campaignId, granter, pending, 'the AI DM is switched off in this campaign, or not in Driver mode.');
+      await this.refuseApproval(campaignId, granter, pending, 'the AI does not run the game in this campaign now.');
     }
     // The change may have waited since an older version of the server. It is judged by the profile it
     // was asked for in: that the fight has ended since then does not take it from the DM.

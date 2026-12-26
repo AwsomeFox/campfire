@@ -135,13 +135,13 @@ test.describe('AI mode disclosure accessibility', () => {
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto(`/c/${campaignId}`);
 
-    const trigger = page.getByRole('button', { name: 'An AI is co-DMing this campaign — it only proposes; a human DM approves. What that means' });
+    const trigger = page.getByRole('button', { name: 'DM with AI help — the AI only proposes; a human DM approves. What that means' });
     await trigger.focus();
     await page.keyboard.press('Enter');
 
     const controlledId = await trigger.getAttribute('aria-controls');
     expect(controlledId).toBeTruthy();
-    const popover = page.getByRole('dialog', { name: 'AI Co-DM explanation' });
+    const popover = page.getByRole('dialog', { name: 'What the AI does in this campaign' });
     await expect(popover).toBeVisible();
     await expect(popover).toBeFocused();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');

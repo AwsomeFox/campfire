@@ -43,7 +43,7 @@ export const FEATURES: { icon: string; title: string; body: string }[] = [
   {
     icon: 'rolling-dices',
     title: 'An AI Dungeon Master',
-    body: 'Two modes, plainly different. As a co-DM it only proposes — every change waits in a queue for a human DM to approve before anything is applied. In Driver mode it holds the DM seat and acts directly — narrating, rolling dice, moving HP and conditions, and running the table within the limits you set.',
+    body: 'Three ways to play. You run the game with AI help: it only proposes, and nothing changes until you approve it. Or the AI runs the game and acts as the DM — narrating, rolling dice, moving HP and conditions within the limits you set — while you approve every change. Or the AI runs it alone.',
   },
   {
     icon: 'treasure-map',
