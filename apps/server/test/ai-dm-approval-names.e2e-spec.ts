@@ -40,7 +40,7 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
   const ai = async (...calls: Call[]) => {
     h.resetMock();
     h.script(
-      ...calls.map(([name, args]) => ({ text: '', toolCalls: [{ id: 'call_0', name, arguments: args }] })),
+      { text: '', toolCalls: calls.map(([name, args], i) => ({ id: `call_${i}`, name, arguments: args })) },
       { text: `The air crackles (${Math.random()}).` },
     );
     expect((await h.sendMessage(campaignId, { input: 'Go on.' }, player)).status).toBe(201);
@@ -173,8 +173,6 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
       ['update_inventory_item', { itemId: potion, qtyDelta: 1 }],
       ['update_inventory_item', { itemId: ring, notes: 'gold' }],
       ['update_inventory_item', { itemId: idol, qtyDelta: 1 }],
-    );
-    await ai(
       ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: own }],
       ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: foreign }],
       ['update_combatant', { encounterId, combatantId: goblin, addConditionInstance: { id: 'c1', name: 'Stunned' } }],
@@ -199,7 +197,9 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
   it('the first AI turn is turn 1', async () => {
     const mira = await character('Mira');
     await ai(['update_character_hp', { characterId: mira, delta: -1 }]);
+    const [first] = await waiting();
+    await made(`campaigns/${campaignId}/ai-dm/tool-confirmation`, { action: 'reject', confirmationId: first.id });
     await ai(['update_character_hp', { characterId: mira, delta: -2 }]);
-    expect((await waiting()).map((entry) => entry.turnNumber)).toEqual([1, 2]);
+    expect([first, ...(await waiting())].map((entry) => entry.turnNumber)).toEqual([1, 2]);
   });
 });

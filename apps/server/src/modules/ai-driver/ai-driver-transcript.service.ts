@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, count, desc, eq, gt, inArray, lt, max } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, lt, max, or, sql } from 'drizzle-orm';
 import {
   AI_DM_TRANSCRIPT_LIST_DEFAULT_LIMIT,
   AI_DM_TRANSCRIPT_LIST_MAX_LIMIT,
@@ -14,7 +14,7 @@ import {
   type Role,
 } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDmTranscriptEvents } from '../../db/schema';
+import { aiDmTranscriptEvents, proposals } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { buildCursorListPage, clampListLimit, decodeCursorRaw, encodeCursor } from '../../common/cursor-pagination';
 import { AiDmStreamService } from './ai-driver-stream.service';
@@ -160,12 +160,13 @@ export function projectTranscriptEventForRole(
 
   // Field-level: a `tool` event carries the encounter it mutated plus an INTERNAL
   // `encounterHidden` hint. Non-DMs never learn a DM-prep encounter's id, and the hint
-  // itself never leaves the server for anyone.
-  const { encounterHidden, encounterId, ...restPayload } = event.payload as {
+  // itself never leaves the server for anyone. Nor does `held` (#2452).
+  const { encounterHidden, encounterId, held, ...restPayload } = event.payload as {
     encounterHidden?: unknown;
     encounterId?: unknown;
+    held?: unknown;
   } & Record<string, unknown>;
-  if (encounterHidden === undefined && encounterId === undefined) return event;
+  if (encounterHidden === undefined && encounterId === undefined && held === undefined) return event;
 
   const reveal = encounterId !== undefined && (isDm || encounterHidden !== true);
   return { ...event, payload: reveal ? { ...restPayload, encounterId } : restPayload };
@@ -200,14 +201,32 @@ export const AI_DM_PROMPT_HISTORY_KINDS: readonly AiDmTranscriptEventKind[] = ['
  * therefore cannot contain a secret the model was never handed". History is prompt context
  * like any other, so it obeys the same rule.
  *
- * Nothing narrative is lost by that choice. Today the ONLY `visibility: 'dm'` rows are
- * secret-read approval control lines, which name a hidden entity and record access-control
- * bookkeeping — they are not story, and {@link AI_DM_PROMPT_HISTORY_KINDS} would drop them
- * anyway. The visibility filter is belt-and-braces so that a future DM-only NARRATION row
- * cannot silently start leaking into player-visible prose.
+ * A story that players never got (#2452) is left out for the same reason: the AI must not go on from
+ * something that did not happen. What became of its changes it is told by the turn journal.
  */
 export function isPromptHistoryEvent(kind: string, visibility: AiDmTranscriptVisibility): boolean {
   return visibility === 'all' && (AI_DM_PROMPT_HISTORY_KINDS as readonly string[]).includes(kind);
+}
+
+/** What the server notes on a change that the AI asked for (#2452): `payload.held` of its `tool` event. */
+export interface HeldChange {
+  /** The proposal that it filed. Its answer is read from there. 0: not known, so it never counts as approved. */
+  proposalId?: number;
+}
+
+/**
+ * The last change of a turn that was refused, as its place in the story, or 0 (#2452). Players do not get
+ * what the AI wrote up to there: it may tell of that change. A later change does not lift this, because
+ * nobody can say whether it is the same one put right.
+ */
+function lastRefusedAt(rows: readonly TranscriptRow[]): number {
+  return Math.max(0, ...rows
+    .filter((row) => row.kind === 'tool')
+    .filter((row) => {
+      const { isError, held } = parsePayload(row.payload);
+      return isError === true && held !== undefined;
+    })
+    .map((row) => row.seq));
 }
 
 @Injectable()
@@ -331,6 +350,128 @@ export class AiDmTranscriptService {
       // Best-effort, like record(): the decision itself must not fail over its line in the story.
       this.logger.warn(`AI-DM transcript outcome not written for campaign ${campaignId}: ${String(err)}`);
     }
+  }
+
+  /**
+   * A turn whose text only DMs can read (#2452): what became of its changes, the proposals it filed,
+   * the parts of that text up to a refused change and after it, and why the turn ended (nothing when the
+   * server stopped in the middle of it).
+   */
+  heldTurn(campaignId: number, turnId: string): {
+    outcomes: AiDmChangeOutcome[];
+    proposalIds: number[];
+    /** How many parts stay with the DMs for good, because they may tell of a refused change. */
+    unsafeParts: number;
+    /** How many players may get. */
+    safeParts: number;
+    stopReason: unknown;
+  } {
+    const rows = this.turnRows(this.db, campaignId, turnId);
+    const outcomes: AiDmChangeOutcome[] = [];
+    const proposalIds: number[] = [];
+    for (const row of rows) {
+      if (row.kind !== 'tool') continue;
+      const { outcome, isError, held } = parsePayload(row.payload) as { outcome?: AiDmChangeOutcome; isError?: unknown; held?: HeldChange };
+      if (outcome !== undefined) outcomes.push(outcome);
+      else if (held?.proposalId !== undefined) proposalIds.push(held.proposalId);
+      // Approval was switched on or off in the middle of the turn, so this one ran at once.
+      else if (held && isError !== true) outcomes.push('applied');
+    }
+    const refusedAt = lastRefusedAt(rows);
+    const text = rows.filter((row) => row.kind === 'narration' && row.visibility === 'dm');
+    const safeParts = text.filter((row) => row.seq > refusedAt).length;
+    return {
+      outcomes,
+      proposalIds,
+      unsafeParts: text.length - safeParts,
+      safeParts,
+      stopReason: rows.filter((row) => row.kind === 'turn.ended').map((row) => parsePayload(row.payload).stopReason)[0],
+    };
+  }
+
+  private turnRows(db: Pick<DrizzleDb, 'select'>, campaignId: number, turnId: string): TranscriptRow[] {
+    return db
+      .select()
+      .from(aiDmTranscriptEvents)
+      .where(and(eq(aiDmTranscriptEvents.campaignId, campaignId), eq(aiDmTranscriptEvents.turnId, turnId)))
+      .orderBy(asc(aiDmTranscriptEvents.seq))
+      .all();
+  }
+
+  /**
+   * From now on only DMs follow this turn (#2452), so the proposals that it has already filed hold its
+   * text as well: {@link turnOfProposal} looks for the lines that only DMs can read.
+   */
+  holdProposalsOf(campaignId: number, turnId: string): void {
+    const e = aiDmTranscriptEvents;
+    this.db
+      .update(e)
+      .set({ visibility: 'dm' })
+      .where(and(eq(e.campaignId, campaignId), eq(e.turnId, turnId), sql`json_extract(${e.payload}, '$.held.proposalId') IS NOT NULL`))
+      .run();
+  }
+
+  /** The turn that filed one of these proposals, if only DMs could follow it (#2452). */
+  turnOfProposal(campaignId: number, proposalIds: readonly number[]): string | null {
+    const e = aiDmTranscriptEvents;
+    const proposalId = sql<number>`json_extract(${e.payload}, '$.held.proposalId')`;
+    const row = this.db
+      .select({ turnId: e.turnId })
+      .from(e)
+      .where(and(eq(e.campaignId, campaignId), eq(e.kind, 'tool'), eq(e.visibility, 'dm'), inArray(proposalId, [...proposalIds])))
+      .limit(1)
+      .get();
+    return row?.turnId ?? null;
+  }
+
+  /**
+   * Whether a proposal of a turn that only DMs could follow is still open (#2452). `beingApproved` are
+   * those whose change is being made now: it can still fail.
+   */
+  proposalWaits(campaignId: number, beingApproved: readonly number[]): boolean {
+    const waiting = this.db
+      .select({ id: proposals.id })
+      .from(proposals)
+      .where(and(eq(proposals.campaignId, campaignId), or(eq(proposals.status, 'pending'), inArray(proposals.id, [...beingApproved]))))
+      .all();
+    // Asked on every read of the session, so the story is only searched when there is something to find.
+    return waiting.length > 0 && this.turnOfProposal(campaignId, waiting.map((row) => row.id)) !== null;
+  }
+
+  /** Whether the players never got the last thing that the AI wrote (#2452). */
+  lastReplyUnread(campaignId: number): boolean {
+    const row = this.db
+      .select({ visibility: aiDmTranscriptEvents.visibility })
+      .from(aiDmTranscriptEvents)
+      .where(and(eq(aiDmTranscriptEvents.campaignId, campaignId), eq(aiDmTranscriptEvents.kind, 'narration')))
+      .orderBy(desc(aiDmTranscriptEvents.seq))
+      .limit(1)
+      .get();
+    return row?.visibility === 'dm';
+  }
+
+  /**
+   * Give everybody the text of a turn that only DMs could read (#2452), and return its last part. What
+   * the AI wrote up to a refused change stays with the DMs, and so do the tools of the turn.
+   *
+   * Each part gets a new `seq`: a player who comes back asks for what is newer than the last thing they
+   * have, and would never be told of an old one. A DM who has it already knows it by its `eventId`.
+   */
+  publishTurn(campaignId: number, turnId: string): string | null {
+    const ofCampaign = eq(aiDmTranscriptEvents.campaignId, campaignId);
+    const parts = this.db.transaction((tx) => {
+      const rows = this.turnRows(tx, campaignId, turnId);
+      const refusedAt = lastRefusedAt(rows);
+      const held = rows.filter((row) => row.kind === 'narration' && row.visibility === 'dm' && row.seq > refusedAt);
+      const newest = tx.select({ value: max(aiDmTranscriptEvents.seq) }).from(aiDmTranscriptEvents).where(ofCampaign).get();
+      return held.map((row, i) => {
+        const seq = (newest?.value ?? 0) + 1 + i;
+        tx.update(aiDmTranscriptEvents).set({ seq, visibility: 'all' }).where(eq(aiDmTranscriptEvents.id, row.id)).run();
+        return toDomain({ ...row, seq });
+      });
+    });
+    for (const event of parts) this.stream.emit({ type: 'transcript', campaignId, event, visibility: 'all' });
+    return parts.length > 0 ? String(parts[parts.length - 1].payload.text ?? '') : null;
   }
 
   /**

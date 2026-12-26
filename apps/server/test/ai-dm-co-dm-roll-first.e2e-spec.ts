@@ -78,13 +78,13 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
       encounterId, actorCombatantId: id[actor], actionName: 'Fire Bolt', spec: attack, targetIds: targets.map((t) => id[t]), commit: true, ...more,
     });
     let n = 0;
-    /** The AI makes these calls, one after another, for one message. */
+    /** The AI makes these calls, one after another, for one message. A DM sends it, and reads at once what became of them. */
     const ai = async (...calls: Array<[string, object]>) => {
       h.script(
         ...calls.map(([tool, args]) => ({ text: '', toolCalls: [{ id: 'call_0', name: tool, arguments: args as Record<string, unknown> }] })),
         { text: `The air crackles (${++n}).` },
       );
-      const res = await h.sendMessage(campaignId, { input: `go ${n}` }, player);
+      const res = await h.sendMessage(campaignId, { input: `go ${n}`, maxSteps: Math.max(6, calls.length + 1) });
       expect(res.status).toBe(201);
       return res.body.toolCalls as Array<{ name: string; isError: boolean; pendingConfirmation?: boolean }>;
     };
@@ -152,9 +152,9 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     const frames: unknown[] = [];
     const stream = h.ctx.app.get(AiDmStreamService);
     const emit = stream.emit.bind(stream);
-    jest.spyOn(stream, 'emit').mockImplementation((event) => {
-      frames.push(event);
-      emit(event);
+    jest.spyOn(stream, 'emit').mockImplementation((...args) => {
+      frames.push(args[0]);
+      emit(...args);
     });
     const save = {
       mode: 'save', save: { ability: 'DEX', dc: { kind: 'fixed', dc: 60 } }, targets: { count: 3, allow: 'any' },
@@ -207,6 +207,24 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     await made(`encounters/${f.encounterId}/actions/resolve`, f.act('Goblin', ['Mira'], { commit: false, encounterId: undefined }));
     expect((await f.answer(entry.id)).body.result).toMatchObject({ isError: false });
     expect((await f.creature('Mira')).hpCurrent).toBe(900 - damageIn(entry.summary));
+  });
+
+  it('a preview that fails holds no text back, and one that works is applied with it (#2452)', async () => {
+    const f = await fight('Failed preview');
+    const { chainId } = await made(`encounters/${f.encounterId}/actions/resolve`, { ...f.act('Mira', ['Goblin'], { commit: false }), encounterId: undefined });
+    const calls = (name: string, args: object) => [{ id: 'call_0', name, arguments: args as Record<string, unknown> }];
+    h.script(
+      { text: 'Mira hurls fire at the goblin.', toolCalls: calls('resolve_action', f.act('Mira', [], { commit: false })) },
+      { text: '', toolCalls: calls('apply_action', { encounterId: f.encounterId, chainId }) },
+      { text: 'Your move.' },
+    );
+    const res = await h.sendMessage(f.campaignId, { input: 'go' });
+    expect(res.body.toolCalls).toMatchObject([REFUSED, PENDING]);
+    const read = async () => JSON.stringify((await api('get', `campaigns/${f.campaignId}/ai-dm/transcript?limit=200`, undefined, player)).body);
+    expect(await read()).not.toMatch(/hurls fire|Your move/);
+    await approved(f, (await f.waiting())[0]);
+    expect(await read()).toContain('Mira hurls fire at the goblin.');
+    expect(await read()).toContain('Your move.');
   });
 
   it('gives a result that is gone, or from an earlier turn, back to the AI instead of asking the DM', async () => {
@@ -343,6 +361,7 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     expect(await f.waiting()).toHaveLength(0);
     // Its action is not affected, and may be rolled ahead.
     expect(await f.ai(['resolve_action', f.act('Goblin', ['Mira'])])).toMatchObject([PENDING]);
+    await f.answer((await f.waiting())[0].id, 'reject');
     await pass(f, 2);
     expect(await f.ai(riposte)).toMatchObject([PENDING]);
   });
@@ -444,25 +463,34 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     expect(Mira).toBeLessThan(900);
   });
 
-  it('a second round can be queued while the first still waits', async () => {
+  it('a second round can be queued in the same reply', async () => {
     const f = await duel('Two rounds');
     const round = [swing(f, 'Mira', 'Goblin'), next(f), swing(f, 'Goblin', 'Mira'), next(f)];
-    expect(await f.ai(...round)).toMatchObject(Array(4).fill(PENDING));
-    expect(await f.ai(...round)).toMatchObject(Array(4).fill(PENDING));
+    expect(await f.ai(...round, ...round)).toMatchObject(Array(8).fill(PENDING));
     const queue = await f.waiting();
     await approveAll(f, { Mira: 900, Goblin: 900 });
     expect(queue.filter((entry) => entry.summary)).toHaveLength(4);
     expect((await api('get', `encounters/${f.encounterId}`)).body.round).toBe(3);
   });
 
-  it('the next round can be queued when the DM has approved only a part', async () => {
+  it('the next round can be queued when the DM has approved only a part while the AI still writes', async () => {
     const f = await duel('Half approved');
-    await f.ai(swing(f, 'Mira', 'Goblin'), next(f), swing(f, 'Goblin', 'Mira'), next(f));
-    const [first, turn] = await f.waiting();
-    await approved(f, first);
-    await approved(f, turn);
-    const Goblin = 900 - damageIn(first.summary);
-    expect(await f.ai(swing(f, 'Mira', 'Goblin'), next(f), swing(f, 'Goblin', 'Mira'))).toMatchObject(Array(3).fill(PENDING));
+    const real = h.mock.stream.bind(h.mock);
+    let asked = 0;
+    let Goblin = 900;
+    const stream: typeof h.mock.stream = async function* (req, opts) {
+      if ((asked += 1) === 5) {
+        const [first, turn] = await f.waiting();
+        await approved(f, first);
+        await approved(f, turn);
+        Goblin -= damageIn(first.summary);
+      }
+      yield* real(req, opts);
+    };
+    jest.spyOn(h.mock, 'stream').mockImplementation(stream);
+    const round = [swing(f, 'Mira', 'Goblin'), next(f), swing(f, 'Goblin', 'Mira')];
+    expect(await f.ai(...round, next(f), ...round)).toMatchObject(Array(7).fill(PENDING));
+    expect(Goblin).toBeLessThan(900);
     await approveAll(f, { Mira: 900, Goblin });
   });
 
@@ -506,9 +534,8 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
 
   it('a correction is refused with advice, and waits once the DM has rejected the wrong attack', async () => {
     const f = await fight('Correction');
-    await f.ai(swing(f, 'Mira', 'Goblin'));
     const right = swing(f, 'Mira', 'Vashra the Lich');
-    expect(await f.ai(right)).toMatchObject([REFUSED]);
+    expect(await f.ai(swing(f, 'Mira', 'Goblin'), right)).toMatchObject([PENDING, REFUSED]);
     const advice = 'If this replaces an action that still waits, ask the DM to reject that one first.';
     expect(told()).toContain(advice);
     expect((await f.answer((await f.waiting())[0].id, 'reject')).status).toBe(201);
@@ -573,7 +600,7 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     expect((await f.creature('Goblin')).hpCurrent).toBe(hpCurrent);
   });
 
-  it('Retry never rolls again for an action that waits, was approved or was rejected', async () => {
+  it('Retry never rolls again for an action that was approved or was rejected', async () => {
     const f = await fight('Retry');
     const swing: [string, object] = ['resolve_action', f.act('Goblin', ['Mira'])];
     await f.ai(swing);
@@ -584,7 +611,8 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
       expect(told()).toContain('not_repeated');
       expect(told()).toContain(`${damageIn(entry.summary)} damage`);
     };
-    await retry();
+    // While it waits there is no retry at all (#2452).
+    expect((await h.lever(f.campaignId, 'nudge', {}, player)).body).toMatchObject({ code: 'AI_DM_WAITING_FOR_DM' });
     expect(await f.waiting()).toEqual([entry]);
     expect(stored(f.encounterId)).toBe(1);
     await f.answer(entry.id);
@@ -603,8 +631,13 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     const f = await fight('No roll');
     expect(await f.ai(['resolve_action', f.act('Goblin', [])])).toMatchObject([{ isError: true }]);
     expect(told()).toContain('needs at least one target');
-    const next: [string, object] = ['next_turn', { encounterId: f.encounterId }];
-    for (let i = 0; i < MAX_PENDING_TOOL_CONFIRMATIONS / 5; i++) await f.ai(next, next, next, next, next);
+    // Only an AI that acts alone goes on while something waits, so only its list can fill up.
+    const approval = (enabled: boolean) => api('post', `campaigns/${f.campaignId}/ai-dm/collaborative`, { enabled });
+    const { body: later } = await api('post', `campaigns/${f.campaignId}/encounters`, { name: 'Later', hidden: true });
+    await approval(false);
+    const start: [string, object] = ['begin_encounter', { encounterId: later.id }];
+    for (let i = 0; i < MAX_PENDING_TOOL_CONFIRMATIONS / 2; i++) await f.ai(start, start);
+    await approval(true);
     expect(await f.waiting()).toHaveLength(MAX_PENDING_TOOL_CONFIRMATIONS);
     expect(await f.ai(['resolve_action', f.act('Goblin', ['Mira'])])).toMatchObject([{ isError: true }]);
     expect(told()).toContain('approval_queue_full');

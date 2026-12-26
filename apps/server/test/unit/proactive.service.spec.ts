@@ -141,6 +141,27 @@ describe('ProactiveService', () => {
     expect(driver.runTurn).not.toHaveBeenCalled();
   });
 
+  it('skips while a change of the AI waits for a DM, and that does not start the cooldown (#2452)', async () => {
+    const session = { status: 'idle', state: 'collaborative', pendingToolConfirmations: { a: { everyChangeWaited: true } } };
+    driver.getSession.mockReturnValue(session as any);
+
+    service.startWatching(1, {
+      enabled: true,
+      triggers: { encounterEnded: true, hpCritical: false, objectiveCompleted: false, npcTurn: false },
+      cooldownSeconds: 300,
+      maxProactiveTokensPerHour: 5000,
+    });
+
+    eventStream.next({ type: 'encounter.ended' } as any);
+    await new Promise(setImmediate);
+    expect(driver.runTurn).not.toHaveBeenCalled();
+
+    driver.getSession.mockReturnValue({ ...session, pendingToolConfirmations: {} } as any);
+    eventStream.next({ type: 'encounter.ended' } as any);
+    await new Promise(setImmediate);
+    expect(driver.runTurn).toHaveBeenCalledTimes(1);
+  });
+
   it('does not trigger hpCritical when HP data is missing', async () => {
     service.startWatching(1, {
       enabled: true,

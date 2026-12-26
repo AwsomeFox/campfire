@@ -24,6 +24,7 @@
  *
  * Still a PURE reducer plus small (de)serialization helpers — no React, no network.
  */
+import { ApiError } from '../../lib/api';
 import { AiDmChangeOutcome, type AiDmTranscriptEvent, type CampaignEvent as AiDmStreamEvent } from '@campfire/schema';
 import {
   isTranscriptRememberEnabled,
@@ -1091,6 +1092,16 @@ export function transcriptReducer(state: TranscriptState, action: TranscriptActi
  */
 export function newClientRef(): string {
   return makeId();
+}
+
+/**
+ * Whether a message is in the story although its request failed (#2452). The request stays open until the
+ * AI has answered, so while a DM thinks, a proxy or the browser may cut it off. The AI answers all the
+ * same. When the server itself refused, the error has a code.
+ */
+export function messageArrived(state: TranscriptState, clientRef: string, err: unknown): boolean {
+  return !(err instanceof ApiError && err.code !== undefined)
+    && state.entries.some((entry) => entry.kind === 'player' && entry.clientRef === clientRef);
 }
 
 /**

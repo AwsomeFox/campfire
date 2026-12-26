@@ -62,6 +62,8 @@ export function TranscriptRow({
 
   if (entry.kind === 'dm') {
     const text = dmEntryText(entry);
+    // #2452: a reply that is over and that this reader does not get, or not yet.
+    if (!text && entry.status === 'done' && !entry.meta?.errorMessage) return null;
     return (
       <div className="flex flex-col items-start">
         <div className="text-[11px] font-semibold text-[var(--color-accent)] mb-0.5">DM</div>
