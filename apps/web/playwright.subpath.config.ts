@@ -55,6 +55,9 @@ export default defineConfig({
     url: `http://127.0.0.1:${PROXY_PORT}/campfire/healthz`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
+    // Playwright's default is SIGKILL, which gives the launcher no chance to remove
+    // the data folder of this run.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     env: {
       CAMPFIRE_SUBPATH_PROXY_PORT: String(PROXY_PORT),
     },

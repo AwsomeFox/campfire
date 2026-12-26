@@ -18,6 +18,8 @@ module.exports = {
   moduleNameMapper: {
     '^@campfire/schema$': '<rootDir>/../../packages/schema/src/index.ts',
   },
+  // One temp folder for the whole run, removed when it ends, however it ends.
+  globalSetup: '<rootDir>/test/own-temp-folder.cjs',
   // A test server without an address listens on 127.0.0.1 only, so a request can
   // never reach another program that has the same port there (issue #2295).
   setupFiles: ['<rootDir>/test/listen-on-loopback.cjs'],
