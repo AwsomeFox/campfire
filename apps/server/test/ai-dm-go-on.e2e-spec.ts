@@ -71,6 +71,10 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
       campaignId,
       at,
       hit: (delta: number): Call => ['update_character_hp', { characterId: mira, delta }],
+      xp: ['award_xp', { campaignId, characterId: mira, amount: 50 }] as Call,
+      miraXp: async (): Promise<number> => (await ok('get', `characters/${mira}`)).xp,
+      /** From here on only what is important waits for a DM. */
+      fewerApprovals: () => ok('post', `${at}/ai-dm/collaborative`, { enabled: false }),
       ai: async (calls: Call[], input = MESSAGE) => {
         script(calls, { text: `The air crackles (${Math.random()}).` });
         expect((await h.sendMessage(campaignId, { input }, player)).status).toBe(201);
@@ -298,6 +302,21 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     await t.expectNoOffer();
   });
 
+  it('Retry does not go on from an answer that came after the failed turn: only a DM does', async () => {
+    const t = await table();
+    await t.ai([t.hit(-1)]);
+    await t.approveAll();
+    script([t.hit(-2)], OUTAGE);
+    expect((await t.tap()).body.stopReason).toBe('provider_error');
+    await t.approveAll();
+    expect(await t.offered()).toBe(true);
+    script([t.hit(-1), t.hit(-2), t.hit(-2)], { text: 'Dust settles.' });
+    expect((await h.lever(t.campaignId, 'nudge', {}, player)).body.stopReason).toBe('complete');
+    expect(sent()).not.toContain('lets you go on');
+    expect(await t.waiting()).toEqual([]);
+    expect(await t.hp()).toBe(87);
+  });
+
   it.each(['pause', 'safety stop', 'restart'])('is offered again when a %s cut the turn short before the AI wrote anything', async (how) => {
     const t = await table();
     await t.ai([t.hit(-1)]);
@@ -392,6 +411,18 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
           { encounterId, actorCombatantId: idOf(name), actionIndex: 0, targetIds: [idOf('Mira')], commit: true },
         ],
         next: ['next_turn', { encounterId }] as Call,
+        /** Send the last turn again, one call in each reply: nothing is made, and nothing asked for. */
+        expectNothingAgain: async (calls: Call[]) => {
+          const state = async () => [await now(), await t.waiting(), await t.miraXp()];
+          const before = await state();
+          script(calls, { text: `Silence (${Math.random()}).` });
+          expect((await t.tap()).body.stopReason).toBe('complete');
+          expect(await state()).toEqual(before);
+        },
+        remove: async (name: string) => {
+          expect((await request(h.server).delete(`/api/v1/encounters/${encounterId}/combatants/${idOf(name)}`).set(dm)).status).toBeLessThan(300);
+        },
+        end: () => ok('post', `encounters/${encounterId}/end`, {}),
         nextTurn: () => ok('post', `encounters/${encounterId}/next-turn`, {}),
         asked: async () => (await t.waiting()).map((c) => (c as unknown as { tool: string }).tool),
         turnOf: async (): Promise<string> => {
@@ -442,6 +473,90 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
       await t.approveAll();
       expect(await t.miraHp()).toBeLessThan(hp);
       expect(await t.turnOf()).toBe('2 Birch');
+    });
+
+    it('two equal hits sent again, one in each reply, are not made a third time', async () => {
+      const t = await fight();
+      await t.fewerApprovals();
+      const turn = [t.hit(-3), t.hit(-3), t.xp];
+      await t.ai(turn);
+      expect(await t.asked()).toEqual(['award_xp']);
+      expect(await t.hp()).toBe(84);
+      await t.approveAll();
+      await t.expectNothingAgain(turn);
+      expect(await t.hp()).toBe(84);
+    });
+
+    it('sending a turn again that begins with the end of a turn ends no other one', async () => {
+      const t = await fight();
+      await t.fewerApprovals();
+      const turn = [t.next, t.attack('Birch'), t.next, t.xp];
+      await t.ai(turn);
+      expect(await t.turnOf()).toBe('1 Cedar');
+      await t.approveAll();
+      await t.expectNothingAgain(turn);
+      expect(await t.turnOf()).toBe('1 Cedar');
+    });
+
+    it('a creature whose turn the DM did not let end can do something else and end it', async () => {
+      const t = await fight();
+      await t.ai([t.attack('Ash'), t.next]);
+      for (const { id } of await t.waiting()) await t.answer(id, 'reject', 'Hit harder.');
+      script([t.hit(-5), t.next], { text: 'Ash swings again.' });
+      await t.tap();
+      expect(await t.asked()).toEqual(['update_character_hp', 'next_turn']);
+      await t.approveAll();
+      expect(await t.turnOf()).toBe('1 Birch');
+    });
+
+    it('a turn the DM did not let end can end later, when the DM has done the rest', async () => {
+      const t = await fight();
+      await t.ai([t.next]);
+      await t.answer((await t.waiting())[0].id, 'reject', 'Wait.');
+      script([t.next, t.next], { text: 'Ash steps back.' });
+      await t.tap();
+      expect(sent(1)).toContain('send this same call again');
+      expect(await t.asked()).toEqual(['next_turn']);
+    });
+
+    it.each(['approve', 'reject'] as const)('a round later, XP and notes are as old as before (%s)', async (action) => {
+      const t = await fight();
+      const turn = [t.xp, t.hit(-2), ['add_note', { campaignId: t.campaignId, body: 'A bell rings.' }] as Call];
+      await t.ai(turn);
+      expect(await t.waiting()).toHaveLength(3);
+      for (const { id } of await t.waiting()) await t.answer(id, action);
+      for (let i = 0; i < 4; i += 1) await t.nextTurn();
+      expect(await t.turnOf()).toBe('2 Ash');
+      await t.expectNothingAgain(turn);
+    });
+
+    it('a creature can attack a round later although another one has left', async () => {
+      const t = await fight();
+      for (let i = 0; i < 2; i += 1) await t.nextTurn();
+      await t.ai([t.attack('Cedar'), t.next]);
+      const [attack, next] = await t.waiting();
+      await t.answer(attack.id, 'reject', 'Held this round.');
+      await t.answer(next.id, 'approve');
+      await t.remove('Ash');
+      for (let i = 0; i < 2; i += 1) await t.nextTurn();
+      expect(await t.turnOf()).toBe('2 Cedar');
+      script([t.attack('Cedar'), t.next], { text: 'Cedar strikes.' });
+      await t.tap();
+      expect(await t.asked()).toEqual(['resolve_action', 'next_turn']);
+    });
+
+    it('XP that a DM had to approve needs approval again, also right after the fight', async () => {
+      const t = await fight();
+      await t.fewerApprovals();
+      await t.ai([t.xp]);
+      await t.approveAll();
+      await t.end();
+      script([t.xp, t.xp], { text: 'The dust settles.' });
+      await t.tap();
+      expect(await t.miraXp()).toBe(50);
+      expect(await t.asked()).toEqual(['award_xp']);
+      await t.approveAll();
+      expect(await t.miraXp()).toBe(100);
     });
   });
 

@@ -2,6 +2,7 @@ import { describeDriverActionError } from '../../src/modules/ai-driver/driver-ac
 import {
   driverStepKey,
   findRepeatedStep as findByKey,
+  finishDriverTurn,
   newDriverTurnJournal,
   nextDriverTurnJournal,
   noteAccountTold,
@@ -10,8 +11,11 @@ import {
   parseDriverTurnJournal,
   renderDriverChangeAccount,
   renderDriverRecoverySection,
+  repeatedStepResult,
   startDriverTurnRecovery,
+  type DriverFightTurn,
   type DriverStepOutcome,
+  type DriverTurnJournal,
   type DriverTurnRecovery,
   type DriverTurnStep,
 } from '../../src/modules/ai-driver/driver-turn-journal';
@@ -76,54 +80,91 @@ describe('driver turn journal (#2232)', () => {
     expect(findRepeatedStep(committed, 'resolve_action', commit)).not.toBeNull();
   });
 
-  it('going on after the answers rolls anew, and never asks again for what the DM just turned down (#2381)', () => {
-    const roll = { expr: '1d20' };
+  describe('going on after the answers (#2381)', () => {
     const turn = { encounterId: 1 };
-    const goOn = (finished: boolean, ...steps: DriverTurnStep[]) =>
-      startDriverTurnRecovery({ ...newDriverTurnJournal(), finished, steps }, false, true);
-    expect(findRepeatedStep(goOn(true, step('roll_dice', roll, 'applied')), 'roll_dice', roll)).toBeNull();
-    // The reply broke off, so nobody has used that roll yet.
-    expect(findRepeatedStep(goOn(false, step('roll_dice', roll, 'applied')), 'roll_dice', roll)).not.toBeNull();
-
-    const refused = goOn(true, step('next_turn', turn, 'rejected'));
-    for (let i = 0; i < 3; i += 1) expect(findRepeatedStep(refused, 'next_turn', turn)?.outcome).toBe('rejected');
-    // After another change the turn may well be over.
-    refused.journal.steps.push(step('update_character_hp', {}, 'applied'));
-    findRepeatedStep(refused, 'next_turn', turn);
-    expect(findRepeatedStep(refused, 'next_turn', turn)).toBeNull();
-  });
-
-  it('going on, a step stops an equal one only until the fight has moved on (#2381)', () => {
-    const at = (round: number, turnIndex: number, turnVersion = round * 3 + turnIndex) => ({ encounterId: 1, round, turnIndex, turnVersion });
-    const blocks = (tool: string, outcome: DriverStepOutcome, now?: ReturnType<typeof at>) => {
-      const done = { ...step(tool, {}, outcome), fight: at(1, 1) };
-      return findRepeatedStep(startDriverTurnRecovery({ ...newDriverTurnJournal(), steps: [done] }, false, true, now), tool, {}) !== null;
-    };
-    for (const outcome of ['applied', 'rejected'] as const) {
-      expect(blocks('next_turn', outcome, at(1, 1))).toBe(true);
-      expect(blocks('next_turn', outcome, at(1, 2))).toBe(false);
-      // An attack can be made again when its turn comes round.
-      for (const now of [at(1, 2), at(2, 0), { ...at(2, 1), encounterId: 2 }, undefined]) expect(blocks('resolve_action', outcome, now)).toBe(true);
-      for (const now of [at(2, 1), at(3, 0)]) expect(blocks('resolve_action', outcome, now)).toBe(false);
-    }
-  });
-
-  it('going on, an equal change runs only after the AI has read why it did not (#2381)', () => {
     const hit = { characterId: 1, delta: -3 };
-    const turn = { encounterId: 1 };
-    const goOn = (...steps: DriverTurnStep[]) => startDriverTurnRecovery({ ...newDriverTurnJournal(), finished: true, steps }, false, true);
-    const recovery = goOn(step('update_character_hp', hit, 'applied'), step('next_turn', turn, 'applied'));
-    for (let i = 0; i < 2; i += 1) expect(findRepeatedStep(recovery, 'update_character_hp', hit)).not.toBeNull();
-    expect(findRepeatedStep(recovery, 'next_turn', turn)).not.toBeNull();
-    noteResultsRead(recovery);
-    for (let i = 0; i < 2; i += 1) expect(findRepeatedStep(recovery, 'update_character_hp', hit)).toBeNull();
+    /** The turn that took these steps has ended normally. */
+    const ended = (...steps: DriverTurnStep[]) => {
+      const journal = { ...newDriverTurnJournal(), steps };
+      finishDriverTurn(journal);
+      return journal;
+    };
+    const goOn = (journal: DriverTurnJournal, now?: DriverFightTurn) => startDriverTurnRecovery(journal, false, true, now);
+    /** Send a call this often, one in each reply: how often it is stopped. */
+    const stops = (recovery: DriverTurnRecovery, tool: string, args: Record<string, unknown>, times = 5) => {
+      let count = 0;
+      for (let i = 0; i < times; i += 1) {
+        noteResultsRead(recovery);
+        if (findRepeatedStep(recovery, tool, args)) count += 1;
+      }
+      return count;
+    };
 
-    // What the DM turned down is not asked for again.
-    const refused = goOn(step('update_character_hp', hit, 'rejected'));
-    for (let i = 0; i < 2; i += 1) {
-      expect(findRepeatedStep(refused, 'update_character_hp', hit)?.outcome).toBe('rejected');
-      noteResultsRead(refused);
-    }
+    it('rolls anew, but not for a turn that broke off', () => {
+      const roll = (result: string) => ({ ...step('roll_dice', turn, 'applied'), result });
+      const journal = ended(roll('told already'));
+      expect(findRepeatedStep(goOn(journal), 'roll_dice', turn)).toBeNull();
+      journal.steps.push(roll('nobody has used it'));
+      journal.finished = false;
+      const again = goOn(journal);
+      expect(findRepeatedStep(again, 'roll_dice', turn)?.result).toBe('nobody has used it');
+      expect(findRepeatedStep(again, 'roll_dice', turn)).toBeNull();
+    });
+
+    it('an equal change runs once the AI has read as many refusals as its last turn made', () => {
+      const hits = (n: number) => Array.from({ length: n }, () => step('update_character_hp', hit, 'applied'));
+      for (const n of [1, 2, 3]) expect(stops(goOn(ended(...hits(n))), 'update_character_hp', hit)).toBe(n);
+      // All in one reply: it has read nothing yet.
+      const recovery = goOn(ended(...hits(2)));
+      for (let i = 0; i < 4; i += 1) expect(findRepeatedStep(recovery, 'update_character_hp', hit)).not.toBeNull();
+      expect(stops(recovery, 'update_character_hp', hit)).toBe(0);
+      // It does not take more and more refusals as the scene goes on.
+      const journal = ended(...hits(3));
+      finishDriverTurn(journal);
+      expect(stops(goOn(journal), 'update_character_hp', hit)).toBe(1);
+      journal.steps.push(...hits(2));
+      expect(stops(goOn(journal), 'update_character_hp', hit)).toBe(2);
+    });
+
+    it('never sends again what the DM turned down, except the end of a turn', () => {
+      for (const tool of ['update_character_hp', 'resolve_action', 'saving_throw']) {
+        expect(stops(goOn(ended({ ...step(tool, hit, 'rejected'), confirmationId: 'c1' })), tool, hit)).toBe(5);
+      }
+      expect(stops(goOn(ended(step('next_turn', turn, 'rejected'))), 'next_turn', turn)).toBe(1);
+      expect(repeatedStepResult(step('next_turn', turn, 'rejected'), { redecide: false, goesOn: true })).toContain('send this same call again');
+      // Trying again and a dispute stop it once, whatever became of it.
+      for (const redecide of [false, true]) {
+        expect(stops(startDriverTurnRecovery(ended(step('next_turn', turn, 'rejected')), redecide), 'next_turn', turn)).toBe(1);
+      }
+    });
+
+    it('a turn can end right after a new change, and not after a refused one', () => {
+      const recovery = goOn(ended(step('next_turn', turn, 'applied'), step('update_character_hp', hit, 'applied'), step('next_turn', turn, 'rejected')));
+      expect(findRepeatedStep(recovery, 'update_character_hp', { ...hit, delta: -1 })).toBeNull();
+      expect(findRepeatedStep(recovery, 'next_turn', turn)).toBeNull();
+      expect(findRepeatedStep(recovery, 'update_character_hp', hit)).not.toBeNull();
+      expect(findRepeatedStep(recovery, 'next_turn', turn)).not.toBeNull();
+    });
+
+    it("a creature's action is new a round later, and nothing else is", () => {
+      const at = (round: number, turnIndex: number, combatantId = turnIndex) => ({ encounterId: 1, round, turnIndex, combatantId });
+      const blocks = (tool: string, outcome: DriverStepOutcome, now?: DriverFightTurn) =>
+        findRepeatedStep(goOn(ended({ ...step(tool, {}, outcome), fight: at(1, 2) }), now), tool, {}) !== null;
+      for (const outcome of ['applied', 'rejected'] as const) {
+        for (const now of [at(1, 3), at(2, 1), { ...at(2, 2), encounterId: 2 }, undefined]) expect(blocks('resolve_action', outcome, now)).toBe(true);
+        // The last one: another creature has left, so its own place in the order has moved up.
+        for (const now of [at(2, 2), at(3, 0), at(2, 1, 2)]) expect(blocks('resolve_action', outcome, now)).toBe(false);
+        for (const tool of ['award_xp', 'add_inventory_item', 'add_note', 'update_character_hp']) expect(blocks(tool, outcome, at(3, 2))).toBe(true);
+      }
+    });
+
+    it('stops at every step whose result is unknown, not only at the first', () => {
+      const lost = (round: number) => ({ ...step('resolve_action', turn, 'unknown'), fight: { encounterId: 1, round, turnIndex: 0, combatantId: 1 } });
+      const recovery = goOn(ended(lost(1)), lost(2).fight);
+      expect(findRepeatedStep(recovery, 'resolve_action', turn)).toBeNull();
+      recovery.journal.steps.push(lost(2));
+      expect(stops(recovery, 'resolve_action', turn)).toBe(5);
+    });
   });
 
   it('lists the steps that were taken, not the ones that were refused', () => {

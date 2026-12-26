@@ -142,6 +142,7 @@ import {
   nextDriverTurnJournal,
   noteAccountTold,
   notePreview,
+  neededApproval,
   newAnswers,
   noteProposalAnswers,
   noteResultsRead,
@@ -6391,7 +6392,7 @@ export class AiDriverService {
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
       const fight = await this.fightForPolicy(campaignId, call.name, call.arguments ?? {});
       const everyChangeWaits = session.collaborative;
-      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, fight) : null;
+      let policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, fight) : null;
       const runsFightAlone = DRIVER_FIGHT_TOOLS.has(call.name) && policyDecision?.policy === 'auto';
       seatPrincipal.runsFightAlone = runsFightAlone;
 
@@ -6484,6 +6485,7 @@ export class AiDriverService {
           });
           continue;
         }
+        if (policyDecision?.policy === 'auto' && neededApproval(recovery, stepKey)) policyDecision = { ...policyDecision, policy: 'confirm' };
       }
 
       // (1b) Battle-map live-play guards (#488 / #474 policy-lite): bounded generate_map budget,
@@ -7104,9 +7106,9 @@ export class AiDriverService {
     return this.db
       ?.select({
         encounterId: encounters.id,
-        turnVersion: encounters.turnVersion,
         round: encounters.round,
         turnIndex: encounters.turnIndex,
+        combatantId: encounters.currentCombatantId,
       })
       .from(encounters)
       .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running')))
@@ -7746,6 +7748,7 @@ export class AiDriverService {
     const before = { list: session.pendingToolConfirmations, step: { note: undefined, answered: undefined, ...step } };
     this.removeConfirmation(session, dropped);
     if (step) Object.assign(step, dropped.mayHaveHappened ? {} : answer, { answered: true });
+    this.turnJournalFor(session.campaignId).goingOn = false;
     if (this.persistControlState(session)) return;
     session.pendingToolConfirmations = before.list;
     if (step) Object.assign(step, before.step);
@@ -7934,6 +7937,7 @@ export class AiDriverService {
     if (step) {
       step.outcome = outcome;
       step.answered = true;
+      this.turnJournalFor(campaignId).goingOn = false;
       step.result = !failure
         ? (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(toldToAi)))
         : outcome === 'failed'
@@ -8076,7 +8080,8 @@ export class AiDriverService {
    * inside runTurn 403s a nudge once the budget is gone.
    */
   async nudge(campaignId: number, user: RequestUser, hint?: string, role: Role = 'player'): Promise<AiDmTurnRunResult> {
-    // #2381: when a DM let the AI go on and that turn failed, trying again means going on again.
+    // #2381: when a DM let the AI go on and that turn failed, trying again means going on again. Not when a
+    // DM has answered something since: only a DM lets the AI go on from that.
     const goesOn = this.hasNewAnswers(campaignId, this.ensureSession(campaignId)) && this.turnJournalFor(campaignId).goingOn;
     const base = goesOn ? '' : this.requireReplayInput(campaignId);
     const replayOf = this.turnJournalFor(campaignId).id;
