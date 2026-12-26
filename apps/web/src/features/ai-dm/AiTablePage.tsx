@@ -743,7 +743,8 @@ export default function AiTablePage() {
     el.addEventListener('scroll', () => settle(true), { passive: true, signal });
     // A lower window can close the page up, so that the story is taller until `useAiTableLayout`
     // sizes it again. The browser moves it to its end for that moment, which is not the reader.
-    window.addEventListener('resize', () => settle(false), { signal });
+    // Someone who reads back is left alone: all of a short story can fit for that moment.
+    window.addEventListener('resize', () => { if (followRef.current.follows) settle(false); }, { signal });
     // A screen reader scrolls without any of these: its jump follows no swipe, and holds nothing.
     const byHand = ({ target }: Event) => {
       jumpWinsUntilRef.current = 0;

@@ -786,7 +786,7 @@ for (const role of ['dm', 'player'] as const) {
   test.describe(`only the height of the window changes, ${role}`, () => {
     test.use({ storageState: stateFor(role) });
 
-    test('a reader at the end stays there, and one who reads back keeps the place (#2461)', async ({ page }) => {
+    test('a reader at the end stays there, and one who reads further up keeps the place (#2461)', async ({ page }) => {
       test.slow();
       const { campaignId } = seed();
       // Below 700 px the page closes up. For a moment the story is then taller and the browser moves it
@@ -831,6 +831,43 @@ for (const role of ['dm', 'player'] as const) {
         expect(Math.abs(await line() - read), `reading back, ${height} px high`).toBeLessThanOrEqual(2);
         await expect(jump, `reading back, ${height} px high`).toBeVisible();
       }
+    });
+
+    test('a reader at the start of a short story stays there, also when all of it fits for a moment (#2461)', async ({ page }) => {
+      test.slow();
+      const { campaignId } = seed();
+      let fitted = 0;
+      for (const [from, to] of [
+        [{ width: 1280, height: 780 }, { width: 1280, height: 590 }],
+        [{ width: 375, height: 812 }, { width: 812, height: 375 }],
+      ]) {
+        for (const lines of [5, 6, 7, 8, 9]) {
+          const at = `${lines} lines, ${from.width}x${from.height} to ${to.width}x${to.height}`;
+          await mockAiTable(page, campaignId, 'long', { lines });
+          await page.setViewportSize(from);
+          await page.goto(`/c/${campaignId}/table`);
+          await expect(story(page).getByText(`Story line ${lines}:`)).toBeVisible();
+          await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+          const jump = page.getByTestId('transcript-jump-latest');
+          const scrolls = await story(page).evaluate((el) => {
+            window.addEventListener('resize', () => {
+              el.toggleAttribute('data-fitted', el.scrollHeight <= el.clientHeight + 1);
+            }, { once: true });
+            el.scrollTop = 0;
+            return el.scrollHeight > el.clientHeight + 60;
+          });
+          if (scrolls) {
+            await expect(jump, at).toBeVisible();
+            await page.setViewportSize(to);
+            await page.waitForTimeout(300);
+            if (await story(page).getAttribute('data-fitted') !== null) fitted += 1;
+            expect(await story(page).evaluate((el) => el.scrollTop), at).toBeLessThanOrEqual(4);
+            await expect(jump, at).toBeVisible();
+          }
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+        }
+      }
+      expect(fitted, 'stories that fitted for a moment').toBeGreaterThan(0);
     });
   });
 }
