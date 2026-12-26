@@ -426,7 +426,7 @@ everything, for example how much gold.
 - A change that may already have happened is not part of it. Check the game and dismiss it by itself.
 
 **You can say why you reject something.** Press **Say why not** and write up to 500 characters. The
-AI reads it with the next message; players never see it. It goes with the next change you reject in
+AI reads it before it writes again; players never see it. It goes with the next change you reject in
 that turn, or with all of them. Without a reason, rejecting is one press.
 
 **The turn does not stop while one waits.** The AI is told the action is pending and carries on
@@ -438,9 +438,16 @@ and why the panel is a list.
 then says whether it was approved and made, rejected, or failed, or that its result is unknown. It
 never shows players the details.
 
-**The AI hears your answer with the next message**: what was approved, with the ids of what was made,
-what was rejected or failed, with the reason you gave, and what still waits. Proposals for your
-world are part of it, with the note you wrote. A restart in between does not lose it.
+**You can let the AI go on.** When everything its last turn asked for is answered, a button takes the
+place of the changes: **Let the AI go on**. One tap starts one turn, with the same limits as any other.
+The AI does what is left. It never makes an approved change again, and never asks again for exactly
+what you rejected. Nothing goes on by itself. Only DMs see the button, and only while the AI is on and
+is not writing, paused or taken over. A new message takes it away, because the AI then answers that. If
+the same turn also sent a proposal for your world, answer that too, and the button appears.
+
+**The AI hears your answer when you let it go on, or with the next message**: what was approved, with
+the ids of what was made, what was rejected or failed, with the reason you gave, and what still waits.
+Proposals for your world are part of it, with the note you wrote. A restart in between does not lose it.
 
 **If you are not on the running encounter, you still get told.** The first pending action
 of an AI turn raises a notification for the campaign's DMs, which is delivered immediately and cannot

@@ -41,6 +41,8 @@ export interface DriverTurnStep {
   created?: Record<string, number>;
   /** The answer to this change that the AI has already been told (#2310). */
   told?: DriverStepOutcome;
+  /** A DM has answered this change and no turn has begun since, so the AI may go on from it (#2381). */
+  answered?: boolean;
 }
 
 export interface DriverTurnJournal {
@@ -96,20 +98,14 @@ const MAX_SECTION_TEXT = 24_000;
 /** Arguments that differ between two attempts at the same change, or never affect it. */
 const IGNORED_ARGS = new Set(['campaignId', 'propose', 'idempotencyKey', 'expectedUpdatedAt']);
 
+const ROLL_TOOLS = ['roll_dice', 'roll_action_dice', 'roll_check', 'roll_creature_check', 'saving_throw'];
+
 /**
  * Calls that are normal to make several times with the same arguments in one turn. The recorded
  * result answers the first repeat (so a retry cannot fish for a better roll) and later ones run.
  * Every other change is never made twice by a retry.
  */
-const ANSWER_ONCE_TOOLS = new Set([
-  'roll_dice',
-  'roll_action_dice',
-  'roll_check',
-  'roll_creature_check',
-  'saving_throw',
-  'next_turn',
-  'end_turn',
-]);
+const ANSWER_ONCE_TOOLS = new Set([...ROLL_TOOLS, 'next_turn', 'end_turn']);
 
 export function newDriverTurnJournal(): DriverTurnJournal {
   return { id: randomUUID(), complete: true, finished: false, steps: [], earlier: [], changes: [] };
@@ -182,6 +178,7 @@ export function noteProposalAnswers(
     step.outcome = record.status === 'approved' ? 'applied' : record.status === 'rejected' ? 'rejected' : 'failed';
     // Until now this was the proposal as it was filed.
     step.result = record.note ? `Note from the DM: ${record.note}` : null;
+    step.answered = true;
     if (step.outcome === 'applied' && record.action === 'create' && record.entityId !== null) {
       step.created = { [record.entityType === 'rule_entry' ? 'entryId' : `${record.entityType}Id`]: record.entityId };
     }
@@ -207,16 +204,46 @@ export function finishDriverTurn(journal: DriverTurnJournal): void {
   journal.earlier = [];
 }
 
+/**
+ * Whether a DM has answered what the last turn asked for, and the AI has not had a turn since (#2381).
+ * That nothing is left on the list of approvals is for the caller to check. Proposals count for the last
+ * turn only: an older one can wait for days, and answering it is no reason to go on.
+ */
+export function canGoOn(journal: DriverTurnJournal): boolean {
+  const answered = confirmedSteps(journal).some((s) => s.answered && (s.confirmationId || journal.steps.includes(s)));
+  return answered && !journal.steps.some(isWaiting);
+}
+
+/** A turn begins, and it is told the answers. */
+export function noteTurnBegun(journal: DriverTurnJournal): void {
+  for (const step of confirmedSteps(journal)) delete step.answered;
+}
+
 /** Whether a step counts as taken. A refused or taken-back step changed nothing in the end. */
 function stands(step: DriverTurnStep): boolean {
   return step.outcome !== 'failed' && step.outcome !== 'reversed';
 }
 
-export function startDriverTurnRecovery(journal: DriverTurnJournal, redecide = false): DriverTurnRecovery {
+export function startDriverTurnRecovery(
+  journal: DriverTurnJournal,
+  redecide = false,
+  /** The AI goes on after a DM's answers (#2381), rather than doing the same message over. */
+  goesOn = false,
+): DriverTurnRecovery {
+  if (goesOn) {
+    // An answer can be for a change from before the last message. That one is not repeated either.
+    const older = new Set(journal.changes.filter((step) => !isWaiting(step)));
+    const others = (steps: DriverTurnStep[]) => steps.filter((step) => !older.has(step));
+    journal.steps = [...older, ...others(journal.steps)];
+    journal.earlier = others(journal.earlier);
+    journal.changes = others(journal.changes);
+  }
+  // A reply that was finished has used its rolls: what comes next is rolled anew.
+  const used = goesOn && journal.finished ? journal.steps.filter((step) => ROLL_TOOLS.includes(step.tool) && !step.confirmationId) : [];
   return {
     journal,
     carried: new Set(journal.steps.filter(stands)),
-    answered: new Set(),
+    answered: new Set(used),
     redecide,
     refused: new Set(),
     previews: new Map(),
@@ -285,6 +312,9 @@ export function findRepeatedStep(recovery: DriverTurnRecovery, tool: string, key
   const standing = steps.filter((step) => step.key === key && stands(step));
   const unknown = standing.find((step) => step.outcome === 'unknown');
   if (ANSWER_ONCE_TOOLS.has(tool)) {
+    // The DM has just said no to exactly this, and nothing has changed since (#2381).
+    const no = standing.at(-1);
+    if (no?.outcome === 'rejected' && !steps.slice(steps.indexOf(no) + 1).some(isAppliedChange)) return no;
     const step = standing.find((s) => (recovery.carried.has(s) || s === unknown) && !recovery.answered.has(s)) ?? null;
     if (step) recovery.answered.add(step);
     return step;
@@ -356,6 +386,8 @@ export function renderDriverRecoverySection(
   wrapUntrusted: (input: string) => string,
   /** Changes the AI is told about by {@link renderDriverChangeAccount} in the same request. */
   accounted: ReadonlyMap<DriverTurnStep, DriverStepOutcome> = new Map(),
+  /** Its reply is in the story already, so it tells only what comes next (#2381). */
+  goesOn = false,
 ): string {
   // A refused step changed nothing and may be tried again, so it is not listed.
   const taken = (steps: DriverTurnStep[]): DriverTurnStep[] => steps.filter((step) => step.outcome !== 'failed');
@@ -407,7 +439,7 @@ export function renderDriverRecoverySection(
       ...ownLines,
       'Never repeat a step listed here, and do not roll again for something already rolled.',
       'To correct a step, undo it or make a new opposite change.',
-      'Continue with what is left, then narrate the whole outcome.',
+      goesOn ? 'Go on with what is left.' : 'Continue with what is left, then narrate the whole outcome.',
     );
   }
   out.push('## About earlier steps', 'People may have changed things since. The current state always wins over these lists.');
@@ -588,6 +620,7 @@ export function parseDriverTurnJournal(
         note: typeof s.note === 'string' ? s.note : undefined,
         chainId: typeof s.chainId === 'string' ? s.chainId : undefined,
         created: isIdMap(s.created) ? s.created : undefined,
+        answered: s.answered === true ? true : undefined,
         told: s.told && Object.hasOwn(OUTCOMES, s.told) ? s.told : undefined,
         outcome: s.outcome === 'pending' && !waitingIds.has(String(s.confirmationId)) ? 'failed' : s.outcome,
       }));

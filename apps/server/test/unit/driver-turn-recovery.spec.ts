@@ -75,6 +75,23 @@ describe('driver turn journal (#2232)', () => {
     expect(findRepeatedStep(committed, 'resolve_action', commit)).not.toBeNull();
   });
 
+  it('going on after the answers rolls anew, and never asks again for what the DM just turned down (#2381)', () => {
+    const roll = { expr: '1d20' };
+    const turn = { encounterId: 1 };
+    const goOn = (finished: boolean, ...steps: DriverTurnStep[]) =>
+      startDriverTurnRecovery({ ...newDriverTurnJournal(), finished, steps }, false, true);
+    expect(findRepeatedStep(goOn(true, step('roll_dice', roll, 'applied')), 'roll_dice', roll)).toBeNull();
+    // The reply broke off, so nobody has used that roll yet.
+    expect(findRepeatedStep(goOn(false, step('roll_dice', roll, 'applied')), 'roll_dice', roll)).not.toBeNull();
+
+    const refused = goOn(true, step('next_turn', turn, 'rejected'));
+    for (let i = 0; i < 3; i += 1) expect(findRepeatedStep(refused, 'next_turn', turn)?.outcome).toBe('rejected');
+    // After another change the turn may well be over.
+    refused.journal.steps.push(step('update_character_hp', {}, 'applied'));
+    findRepeatedStep(refused, 'next_turn', turn);
+    expect(findRepeatedStep(refused, 'next_turn', turn)).toBeNull();
+  });
+
   it('lists the steps that were taken, not the ones that were refused', () => {
     const { journal } = recoverFrom(step('add_combatant', {}, 'failed'), step('update_character_hp', {}, 'applied'));
     const text = renderDriverRecoverySection(journal, (s) => `<${s}>`);
