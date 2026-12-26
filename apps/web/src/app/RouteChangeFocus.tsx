@@ -44,6 +44,28 @@ export function RouteChangeFocus({ mainRef, campaignName = null }: Props) {
   const previousPathnameRef = useRef<string | null>(null);
   const campaignRef = useRef(campaignName);
   campaignRef.current = campaignName;
+  /** The address whose page is on screen. While the next page loads, the browser is already ahead. */
+  const shownAddressRef = useRef<string | null>(null);
+  /** What had the focus at the first key or click while the page at `address` was loading. */
+  const leftAtRef = useRef<{ address: string; focused: Element | null } | null>(null);
+
+  // Keys and clicks only, not every focus change: a dialog that closes with a navigation gives the
+  // focus back to its button, and that is not the person moving on.
+  useEffect(() => {
+    const remember = () => {
+      const address = window.location.pathname;
+      if (address === shownAddressRef.current) leftAtRef.current = null;
+      else if (leftAtRef.current?.address !== address) {
+        leftAtRef.current = { address, focused: document.activeElement };
+      }
+    };
+    document.addEventListener('keydown', remember, true);
+    document.addEventListener('pointerdown', remember, true);
+    return () => {
+      document.removeEventListener('keydown', remember, true);
+      document.removeEventListener('pointerdown', remember, true);
+    };
+  }, []);
 
   useEffect(() => {
     const main = mainRef.current;
@@ -51,6 +73,10 @@ export function RouteChangeFocus({ mainRef, campaignName = null }: Props) {
 
     const previousPathname = previousPathnameRef.current;
     previousPathnameRef.current = location.pathname;
+    const address = window.location.pathname;
+    const leftAt = leftAtRef.current?.address === address ? leftAtRef.current.focused : null;
+    shownAddressRef.current = address;
+    leftAtRef.current = null;
 
     // Pathname unchanged (query/hash-only) — leave title/focus to the page.
     if (previousPathname === location.pathname) return;
@@ -74,7 +100,7 @@ export function RouteChangeFocus({ mainRef, campaignName = null }: Props) {
         location.hash,
       ),
       // This runs after the first page is on screen, so its buttons may already have been used.
-      focusedBefore: previousPathname === null ? document.body : document.activeElement,
+      focusedBefore: previousPathname === null ? document.body : (leftAt ?? document.activeElement),
       graceMs: readRouteFocusGraceMsOverride(),
     });
   }, [location.pathname, location.hash, mainRef]);
