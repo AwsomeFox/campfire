@@ -5,6 +5,7 @@ import { createAiEvalHarness, dm, player, viewer, type AiEvalHarness } from './a
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import { GO_ON_PROMPT } from '../src/modules/ai-driver/ai-driver.service';
 import { CampaignEventsService } from '../src/modules/events/campaign-events.service';
+import { CampaignAccessService } from '../src/modules/membership/campaign-access.service';
 import type { MockAiProvider } from '../src/modules/ai-dm/providers/mock-provider';
 
 /** #2452 — while a DM approves every change, players read the AI's story only once it is true. */
@@ -410,6 +411,8 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
 
   it('somebody who is no DM any more is sent nothing for DMs from then on, on the page that is open', async () => {
     const t = await table();
+    // The page asks for the role again once it hears of a change.
+    jest.spyOn(h.ctx.app.get(CampaignAccessService), 'effectiveRole').mockResolvedValue('player');
     h.ctx.app.get(CampaignEventsService).emit({
       type: 'membership.updated', campaignId: t.campaignId, userId: `dev:${dm['x-dev-user']}`, memberId: 1, role: 'player',
     });
