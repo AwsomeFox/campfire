@@ -298,8 +298,8 @@ Do not rely on the refusal. These start on a newer database without a word and c
 - versions before 0.15.0;
 - 0.15.0 to 0.15.3, when the newer version was at most 0.15.4: all of these call themselves
   0.14.1;
-- an image you built yourself without `--build-arg APP_VERSION=…`, when the newer one was built
-  that way too. Both call themselves 0.14.1.
+- an image you built yourself, when the newer one calls itself by the same version. That number
+  changes only with a release.
 
 ### Behaviour change: AI scribe member consent
 
