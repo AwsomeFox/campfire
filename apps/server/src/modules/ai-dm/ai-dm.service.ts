@@ -230,16 +230,16 @@ function withComprehensionProfile(instructions: string, profile: AiDmSeat['compr
   return instructions ? `${instructions}\n\n${section}` : section;
 }
 
-type DriverSessionTeardown = (campaignId: number, by: RequestUser, keepSession: boolean) => void;
+type DriverSessionTeardown = (campaignId: number, by: RequestUser) => void;
 
 @Injectable()
 export class AiDmService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AiDmService.name);
 
   /**
-   * Optional hook invoked when configure switches the driver off (#1071), or on (#2292,
-   * `keepSession`). Wired by AiDriverService at construction so the seat path can tear
-   * down the live driver session without creating an AiDm→AiDriver DI cycle.
+   * Optional hook invoked when configure switches the driver off (#1071) or on (#2292).
+   * Wired by AiDriverService at construction so the seat path can tear down the live driver
+   * session without creating an AiDm→AiDriver DI cycle.
    */
   private driverSessionTeardown?: DriverSessionTeardown;
   private proactiveSettingsCallback?: (
@@ -1085,6 +1085,9 @@ export class AiDmService implements OnApplicationBootstrap {
     // the budget while it is on) is. While the AI is off, any budget can be saved (#2325).
     if (driverOn && (nextEnabled !== undefined || input.tokenBudget !== undefined)) {
       await this.assertDriverAllowed(campaignId, input.tokenBudget ?? current.tokenBudget);
+      // That can wait for a name lookup. If somebody used the switch meanwhile, start from what they chose.
+      const now = await this.findRow(campaignId);
+      if (now?.mode !== existing?.mode || now?.enabled !== existing?.enabled) return this.configure(campaignId, input, user);
     }
 
     if (!existing) {
@@ -1116,8 +1119,7 @@ export class AiDmService implements OnApplicationBootstrap {
       await this.db
         .update(aiDmSeats)
         .set({
-          mode: nextMode,
-          ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
+          ...(nextEnabled !== undefined ? { mode: nextMode, enabled: nextEnabled } : {}),
           ...(input.model !== undefined ? { model: input.model } : {}),
           ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
           ...(input.tokenBudget !== undefined ? { tokenBudget: input.tokenBudget } : {}),
@@ -1145,10 +1147,10 @@ export class AiDmService implements OnApplicationBootstrap {
     // Leaving Driver must drop the live in-memory session (status/state/actingDm/vote/stuck),
     // by whichever switch. Otherwise a driver→off→driver cycle can strand the seat behind a
     // human_control handback the DM has no reason to perform (#1071).
-    // One that is switched on keeps what it has, but nothing from before may still wait (#2292).
+    // Switched on, it starts afresh too: older versions kept the session of a seat that was disabled.
     const drove = current.enabled && storedMode === 'driver';
     if (drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver')) {
-      this.driverSessionTeardown?.(campaignId, user, driverOn);
+      this.driverSessionTeardown?.(campaignId, user);
     }
 
     return this.getSeat(campaignId);

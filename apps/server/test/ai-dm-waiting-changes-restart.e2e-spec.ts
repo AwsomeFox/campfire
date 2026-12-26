@@ -341,6 +341,15 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect((await h.getSeat(t.campaignId)).body).toMatchObject({ enabled: false, mode: 'off' });
   });
 
+  it('a seat that an older version disabled while a person ran the game starts afresh when it is switched on', async () => {
+    const t = await table();
+    await made(`campaigns/${t.campaignId}/ai-dm/grant-takeover`);
+    seatRow(t, false);
+    await restart();
+    expect((await api('put', `campaigns/${t.campaignId}/ai-dm`, { enabled: true })).body).toMatchObject({ enabled: true, mode: 'driver' });
+    await t.ai();
+  });
+
   it('still runs what waited because a DM approves every change, after a restart, with that switched off and another fight ended (#2303)', async () => {
     const t = await table();
     const fight = async () => {
