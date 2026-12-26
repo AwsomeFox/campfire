@@ -78,9 +78,12 @@ test('a question shows the full name in its title', () => {
 test.each<[string, ReactElement, string, unknown]>([
   ['quests', <QuestListPage />, 'quests', { ...Quest.parse({ id: 5, title: 'Ring', body: 'tale '.repeat(9_000), ...saved }), objectiveProgress: { completed: 0, total: 0 }, nextObjective: null }],
   ['NPCs', <NpcListPage />, 'npcs', Npc.parse({ ...named, body: 'tale '.repeat(9_000) })],
+  ['places without a kind', <LocationListPage />, 'locations', Location.parse({ ...named, body: 'tale '.repeat(9_000) })],
 ])('the list of %s shows the start of a long description, not all of it', async (_list, page, list, item) => {
   const { container } = open(page, list, [item]);
   const preview = await screen.findByText(/^tale tale .*…$/);
   expect(preview.textContent!.length).toBeLessThanOrEqual(CARD_EXCERPT_MAX + 1);
+  // This class shows two lines of it, on a touch screen too.
+  expect(preview.classList.contains('cf-card-excerpt')).toBe(true);
   expect(container.innerHTML.match(/tale/g)!.length).toBeLessThan(200);
 });

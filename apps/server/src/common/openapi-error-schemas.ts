@@ -35,7 +35,8 @@ export const FIELD_ERROR_SCHEMA = {
  */
 export const ERROR_RESPONSE_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
+  // Some errors carry more fields, such as `currentUpdatedAt` with STALE_WRITE.
+  additionalProperties: true,
   required: ['status', 'code', 'message', 'requestId'],
   properties: {
     type: {
@@ -100,11 +101,8 @@ export const ERROR_RESPONSE_SCHEMA = {
 export const ERROR_RESPONSE_SCHEMA_NAME = 'ErrorResponse';
 export const FIELD_ERROR_SCHEMA_NAME = 'FieldError';
 
-/**
- * The body of every error response. registerErrorSchemas() leaves a response that a
- * controller declares itself alone, so such a declaration has to name this body too.
- */
-export const ERROR_RESPONSE_CONTENT = {
+/** The body of every error response that AllExceptionsFilter sends. */
+const ERROR_RESPONSE_CONTENT = {
   'application/json': { schema: { $ref: `#/components/schemas/${ERROR_RESPONSE_SCHEMA_NAME}` } },
   'application/problem+json': { schema: { $ref: `#/components/schemas/${ERROR_RESPONSE_SCHEMA_NAME}` } },
 };
@@ -113,10 +111,19 @@ export const ERROR_RESPONSE_CONTENT = {
 const DEFAULT_ERROR_STATUSES = [400, 401, 403, 404, 409, 413, 422, 429, 500] as const;
 
 /**
+ * Whether a declared error is sent without the ErrorResponse body: the map routes answer 416
+ * with no body, and the health probes keep their own small one.
+ */
+function hasOwnErrorBody(path: string, status: string): boolean {
+  return status === '416' || path === '/healthz' || path === '/readyz';
+}
+
+/**
  * Register the error schema components in the OpenAPI document and attach a
  * default 4xx/5xx ErrorResponse reference to every operation that doesn't
- * already declare one. Mutates the document in place — called by setupApiDocs()
- * in main.ts right after SwaggerModule.createDocument().
+ * already declare one. A declared error keeps its description and gets the body.
+ * Mutates the document in place — called by setupApiDocs() in main.ts right after
+ * SwaggerModule.createDocument().
  *
  * Idempotent: safe to call more than once (subsequent calls overwrite the same
  * components / response entries with identical values, never duplicating).
@@ -137,7 +144,7 @@ export function registerErrorSchemas(document: {
   document.components.schemas[ERROR_RESPONSE_SCHEMA_NAME] = ERROR_RESPONSE_SCHEMA;
 
   if (!document.paths) return;
-  for (const operations of Object.values(document.paths)) {
+  for (const [path, operations] of Object.entries(document.paths)) {
     if (!operations || typeof operations !== 'object') continue;
     // Each path item is `{ get?, post?, ... }` plus Swagger extensions like
     // `parameters`; iterate over its OWN enumerable keys (avoiding inherited
@@ -146,8 +153,11 @@ export function registerErrorSchemas(document: {
     const pathItem = operations as Record<string, unknown>;
     for (const op of Object.values(pathItem)) {
       if (!op || typeof op !== 'object') continue;
-      const operation = op as { responses?: Record<string, unknown> };
+      const operation = op as { responses?: Record<string, { description?: string; content?: unknown }> };
       if (!operation.responses) continue;
+      for (const [status, response] of Object.entries(operation.responses)) {
+        if (Number(status) >= 400 && !hasOwnErrorBody(path, status)) response.content ??= ERROR_RESPONSE_CONTENT;
+      }
       for (const status of DEFAULT_ERROR_STATUSES) {
         const key = String(status);
         if (operation.responses[key] === undefined) {

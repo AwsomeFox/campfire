@@ -16,7 +16,7 @@ import { summariseToolConfirmation } from './toolConfirmationSummary';
 type Action = 'approve' | 'reject';
 
 /** A press on a decision counts only when the list has been the same for this long. */
-const SETTLE_MS = 700;
+export const SETTLE_MS = 700;
 
 /** An answer that did not work, and the change it was for. It can come after the DM went to another campaign. */
 export type ConfirmationFailure = {

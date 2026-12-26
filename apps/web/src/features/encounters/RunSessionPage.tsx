@@ -21,7 +21,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate, useParams } from 'react-router-dom';
 import { PrintControl } from '../../components/PrintControl';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
-import type { ActionSpec, ActionUndoToken, AoeTemplate, CampaignMember, CastSessionCreated, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, FogState, GenerateMapParams, GeneratedMapResult, HpResyncDirection, HpSyncConflict, MapObjectCreate, MapObjectUpdate, MapPing, RulePack, TokenSize, UsableAction } from '@campfire/schema';
+import type { ActionSpec, ActionUndoToken, AoeTemplate, CampaignMember, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, FogState, GenerateMapParams, GeneratedMapResult, HpResyncDirection, HpSyncConflict, MapObjectCreate, MapObjectUpdate, MapPing, RulePack, TokenSize, UsableAction } from '@campfire/schema';
 import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, fogStatesEqual, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { rulesetCapabilitiesForSelection } from '../../lib/rules';
@@ -54,6 +54,7 @@ import { LifecycleGuidance, ReopenFightDialog } from './EncounterLifecycle';
 import { ConcentrationCheckCard, EncounterEndedSummary, EscalationDieCard, LairActionCard } from './FightCards';
 import { EncounterDiceTray } from './EncounterDiceTray';
 import { InitiativeStrip } from './InitiativeStrip';
+import { PlayerDisplayControls, usePlayerDisplayWindow } from './PlayerDisplayWindow';
 import { missingGridDefaults, gridDefaultAttemptKey } from './gridDefaults';
 import { hpLogActorId, hpPatchWithActor, HP_LOG_PATCH_KEYS } from './hpLogActor';
 import { TurnWorkspace } from './TurnWorkspace';
@@ -80,7 +81,7 @@ import { fightPageScrolls, focusFightTitle, scrollPanelBodyTo } from './vtt/cock
 import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
 import { GroupActionRunner } from './GroupActionRunner.tsx';
-import { Card, Btn, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
+import { Card, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
 import { type MapReplaceAlignment } from '../../components/MapReplaceDialog';
 import { NotFoundState } from '../../components/NotFoundState';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -96,10 +97,7 @@ import { AiDmPresenceTag, AiDmToolActivityRow } from '../ai-dm/AiDmActivityChip'
 import { resolveToolActivity, toolActivityText, toolResource } from '../ai-dm/toolActivity';
 import { useEncounterPresence } from './useEncounterPresence';
 import { EncounterPresenceIndicator } from './EncounterPresenceIndicator';
-import { GameIcon } from '../../components/GameIcon';
-import { TermHelp } from '../../components/TermHelp';
 import { useWakeLock } from '../screen/useWakeLock';
-import { CAST_DISPLAY_CHANNEL, type CastDisplayStatus, displayStatusLabel, focusCastWindow, isCastDisplayStatusForCampaign, navigateCastWindow, openCastWindow, type CastWindowState } from '../screen/castWindow';
 import { advanceCombatLogAnnouncements, formatCombatLogAnnouncementBatch, type CombatLogAnnouncementCursor } from './combatLogAccessibility';
 import { makeActionError, type ActionErrorState } from './encounterActionError';
 import { type AoeHitLayout } from './aoeHitTest';
@@ -109,7 +107,6 @@ import { prefersReducedMotion, scrollBehavior } from '../../lib/prefersReducedMo
 import { deleteConfirmCopy, dmLifecycleActions, isLifecycleConfirmValid } from './encounterLifecycleActions';
 import { CONNECTING_GRACE_MS, deriveEncounterSyncState, ENCOUNTER_OVERRIDE_INACTIVE, encounterActionsBlocked, encounterOverrideAuthorized, encounterOverrideOfferable, encounterSyncBannerMessage, encounterSyncChipClass, encounterSyncChipLabel, encounterSyncOverrideBannerKey, encounterSyncRevisionFromUpdatedAt, ENCOUNTER_SYNC_CHIP_TESTID, gateForWrite, isConnectingGraceElapsed, revokeEncounterOverrideIfUnauthorized, settleEncounterOverride, type EncounterOverrideAuthority, type EncounterOverrideState, type EncounterSyncRevision } from './encounterSyncState';
 import { tokenIdentityBackground, pingIdentityColor } from './tokenIdentity';
-import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 export { BattleMap } from './map/BattleMap';
 
@@ -458,138 +455,7 @@ export default function RunSessionPage() {
     setConnectingGraceElapsed(false);
     setEncounterSyncOverride(ENCOUNTER_OVERRIDE_INACTIVE);
   }
-  // The player display is deliberately a separate browsing context: navigating this
-  // cockpit to `/screen` used to strand the DM without initiative or turn controls.
-  // Keep only the window handle and non-secret status here; cast capabilities never
-  // cross BroadcastChannel/postMessage (issue #762 / #547).
-  const castWindowRef = useRef<Window | null>(null);
-  const castConnectionSequenceRef = useRef(0);
-  const [castWindowState, setCastWindowState] = useState<CastWindowState>('idle');
-  const [castFollowedEncounter, setCastFollowedEncounter] = useState<{ id: number | null; name: string | null }>({ id: null, name: null });
-  const [castDisplayNotice, setCastDisplayNotice] = useState<string | null>(null);
-
-  // Navigating between campaigns reuses this component, so any display state from
-  // the previous campaign must be discarded (issue #762 review).
-  useEffect(() => {
-    castWindowRef.current = null;
-    castConnectionSequenceRef.current = 0;
-    setCastWindowState('idle');
-    setCastFollowedEncounter({ id: null, name: null });
-    setCastDisplayNotice(null);
-  }, [cid]);
-
-  const receiveCastDisplayStatus = useCallback((status: CastDisplayStatus) => {
-    if (status.campaignId !== cid) return;
-    if (status.type === 'ready') {
-      setCastWindowState('ready');
-      setCastFollowedEncounter({ id: status.encounterId, name: status.encounterName });
-      return;
-    }
-    setCastWindowState('window-closed');
-  }, [cid]);
-
-  useEffect(() => {
-    if (!Number.isFinite(cid)) return;
-    const onMessage = (event: MessageEvent<unknown>) => {
-      if (event.origin !== window.location.origin || !event.data || typeof event.data !== 'object') return;
-      if (isCastDisplayStatusForCampaign(event.data, cid)) receiveCastDisplayStatus(event.data);
-    };
-    window.addEventListener('message', onMessage);
-    // BroadcastChannel is an enhancement, not the only protocol: opener postMessage
-    // keeps named-window focus/status functional in older embedded/tablet browsers.
-    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CAST_DISPLAY_CHANNEL);
-    if (channel) channel.onmessage = (event: MessageEvent<unknown>) => {
-      if (isCastDisplayStatusForCampaign(event.data, cid)) receiveCastDisplayStatus(event.data);
-    };
-    return () => {
-      window.removeEventListener('message', onMessage);
-      channel?.close();
-    };
-  }, [cid, receiveCastDisplayStatus]);
-
-  const mintCastLink = useCallback(async (): Promise<string> => {
-    const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
-    const created = await api.post<CastSessionCreated>(`${API}/campaigns/${cid}/cast-sessions`, {
-      label: 'Player display',
-      expiresAt,
-    });
-    return new URL(created.url, window.location.origin).href;
-  }, [cid]);
-
-  const connectPlayerDisplay = useCallback((target: Window) => {
-    const sequence = ++castConnectionSequenceRef.current;
-    setCastWindowState('opening');
-    setCastDisplayNotice(null);
-    void mintCastLink()
-      .then((url) => {
-        if (sequence !== castConnectionSequenceRef.current) return;
-        if (!navigateCastWindow(target, url)) {
-          setCastWindowState('window-closed');
-          setCastDisplayNotice('The display window closed before it could connect. Open display to try again.');
-        }
-      })
-      .catch((error: unknown) => {
-        if (sequence !== castConnectionSequenceRef.current) return;
-        setCastWindowState('idle');
-        const prefix = t('encounters.errors.actionFailed');
-        setCastDisplayNotice(error instanceof Error ? `${prefix}: ${error.message}` : prefix);
-      });
-  }, [mintCastLink, t]);
-
-  const openPlayerDisplay = useCallback(() => {
-    // `openCastWindow` intentionally happens before any await: this is the user
-    // gesture that prevents popup blockers from stealing the display workflow.
-    const target = openCastWindow();
-    if (!target) {
-      setCastWindowState('popup-blocked');
-      setCastDisplayNotice('The browser blocked the player display. Allow popups for Campfire, then try Open display again.');
-      return;
-    }
-    castWindowRef.current = target;
-    connectPlayerDisplay(target);
-  }, [connectPlayerDisplay]);
-
-  const copyPlayerDisplayLink = useCallback(() => {
-    setCastDisplayNotice(null);
-    // Preserve the click's user activation by handing `clipboard.write` a Promise
-    // that resolves to the link text once the server mints it (Safari/WebKit).
-    const textPromise = mintCastLink().then((url) => new Blob([url], { type: 'text/plain' }));
-    const ClipboardItemCtor = (typeof window !== 'undefined' && (window as unknown as { ClipboardItem: typeof ClipboardItem }).ClipboardItem) as typeof ClipboardItem | undefined;
-    const writePromise =
-      ClipboardItemCtor && navigator.clipboard?.write
-        ? navigator.clipboard.write([new ClipboardItemCtor({ 'text/plain': textPromise })])
-        : textPromise
-            .then((blob) => blob.text())
-            .then((url) => {
-              if (!navigator.clipboard?.writeText) {
-                throw new Error('Clipboard access is unavailable; open the display and copy its address instead.');
-              }
-              return navigator.clipboard.writeText(url);
-            });
-    void writePromise
-      .then(() => setCastDisplayNotice('A safe player-display link was copied. It expires in 8 hours.'))
-      .catch((error: unknown) => {
-        setCastDisplayNotice(error instanceof Error ? error.message : t('encounters.errors.actionFailed'));
-      });
-  }, [mintCastLink, t]);
-
-  const reconnectPlayerDisplay = useCallback(() => {
-    const target = castWindowRef.current;
-    if (castWindowState === 'ready' && focusCastWindow(target)) {
-      setCastDisplayNotice('Focused the existing player display.');
-      return;
-    }
-    // A live blank/expired/error page cannot be healed by focus alone. Re-mint a
-    // capability and navigate that same named handle; only a truly closed handle
-    // needs a fresh popup (which happens synchronously in openPlayerDisplay).
-    if (target && !target.closed) {
-      focusCastWindow(target);
-      connectPlayerDisplay(target);
-      return;
-    }
-    setCastWindowState('window-closed');
-    openPlayerDisplay();
-  }, [castWindowState, connectPlayerDisplay, openPlayerDisplay]);
+  const playerDisplay = usePlayerDisplayWindow(cid);
 
   // Reads via TanStack Query (issue #73). Each is polled while the tab is visible
   // (refetchInterval pauses in the background by default) as a backstop to the SSE
@@ -4597,46 +4463,7 @@ export default function RunSessionPage() {
               {/* Player display / Cast controls (issue #547). In the cockpit these live
                   with the other table-wide setup rather than in the 54px header, which the
                   design reserves for identity, round state and the turn controls. */}
-              {isDm && (
-                <>
-                  <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Player display">
-                    {/* Open synchronously from this button's click stack. The newly minted
-                        #547 capability navigates only that separate window, never the DM cockpit. */}
-                    <Btn density="xs" ghost className="text-xs" onClick={openPlayerDisplay}>
-                      <GameIcon slug="tv" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />Open display
-                    </Btn>
-                    <Btn density="xs" ghost className="text-xs" onClick={copyPlayerDisplayLink}>
-                      Copy link
-                    </Btn>
-                    <Btn density="xs" ghost className="text-xs" onClick={reconnectPlayerDisplay}>
-                      Reconnect/focus
-                    </Btn>
-                    <TermHelp termId="cast" />
-                    <span
-                      className={`tag ${castWindowState === 'ready' ? 'tag-accent' : 'tag-neutral'}`}
-                      role="status"
-                      data-testid="player-display-status"
-                      title={castDisplayNotice ?? undefined}
-                    >
-                      {displayStatusLabel(
-                        castWindowState,
-                        castWindowState === 'ready'
-                          ? {
-                              encounterId: castFollowedEncounter.id,
-                              encounterName: castFollowedEncounter.name,
-                              isCurrentEncounter: castFollowedEncounter.id === encounter?.id,
-                            }
-                          : null,
-                      )}
-                    </span>
-                  </div>
-                  {castDisplayNotice && (
-                    <p className="text-xs text-muted m-0" role="status" data-testid="player-display-notice">
-                      {castDisplayNotice}
-                    </p>
-                  )}
-                </>
-              )}
+              {isDm && <PlayerDisplayControls {...playerDisplay} currentEncounterId={encounter.id} />}
             {canEditEncounter && (
               <VisibleToPlayersBar
                 visible={!encounter.hidden}

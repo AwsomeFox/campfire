@@ -11,7 +11,7 @@ import '../../src/i18n';
 import AiTablePage from '../../src/features/ai-dm/AiTablePage';
 import { EncounterAiDriverPanel } from '../../src/features/ai-dm/EncounterAiDriverPanel';
 import { AiDmLiveActivityProvider, useAiDmLiveActivityState } from '../../src/features/ai-dm/useAiDmLiveActivity';
-import { AT, renderAs, serve, type Routes as ServerRoutes } from './support/appServer';
+import { AT, refuse, renderAs, serve, type Routes as ServerRoutes } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 
 beforeAll(installBrowserStubs);
@@ -23,6 +23,7 @@ afterEach(() => {
 
 const SESSION = '/campaigns/1/ai-dm/session';
 const CONFIRMATIONS = '/campaigns/1/ai-dm/tool-confirmations';
+const GO_ON = '/campaigns/1/ai-dm/go-on';
 const session = {
   campaignId: 1, status: 'idle', state: 'running', phase: 'active', scene: null, lastNarration: null,
   lastTurnAt: null, turnCount: 0, stuck: null, levers: [], actingDm: null, vote: null, takeoverRequestedBy: null,
@@ -201,5 +202,80 @@ describe('changes that wait for the DM', () => {
     openTable('player');
     await waitFor(async () => expect((await box()).disabled).toBe(false));
     expect(api.to('GET', CONFIRMATIONS)).toHaveLength(0);
+  });
+});
+
+describe.each(SURFACES)('letting the AI go on after the answers, on %s (#2381)', (_name, open) => {
+  const change = {
+    id: 'c1', tool: 'begin_encounter', args: { encounterId: 3 }, toolCallId: 'c1', profile: 'live', policy: 'confirm', requestedAt: AT,
+    actor: 'ai-dm-seat:7', triggeredBy: 'u1', turnNumber: 2,
+  };
+  const goOn = () => screen.findByRole('button', { name: 'Let the AI go on' });
+  const ready = async () => {
+    const button = await goOn();
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull(), { timeout: 3000 });
+    return button;
+  };
+
+  test('is offered once the last change is answered, not under a finger that still taps, and starts one turn', async () => {
+    let waiting = [change];
+    let offered = false;
+    let finish = () => {};
+    const api = server({
+      [`GET ${CONFIRMATIONS}`]: () => waiting,
+      [`GET ${GO_ON}`]: () => ({ offered }),
+      'POST /campaigns/1/ai-dm/tool-confirmation': () => {
+        waiting = [];
+        offered = true;
+        return { confirmation: null };
+      },
+      [`POST ${GO_ON}`]: () => new Promise((resolve) => { finish = () => resolve({}); }),
+    });
+    await open('dm');
+    const approve = await screen.findByTestId('ai-tool-confirmation-approve');
+    await waitFor(() => expect(api.listening()).toBe(true));
+    expect(screen.queryByTestId('ai-go-on')).toBeNull();
+    fireEvent.click(approve);
+
+    const button = await goOn();
+    expect(screen.queryByTestId('ai-tool-confirmation-row')).toBeNull();
+    expect(helpOf(button)).toBe('What the AI asked for is answered. It goes on when you let it, or with the next message.');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button);
+    expect(api.to('POST', GO_ON)).toHaveLength(0);
+
+    await ready();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    offered = false;
+    await api.live({ type: 'turn.start' });
+    await waitFor(() => expect(screen.queryByTestId('ai-go-on')).toBeNull());
+    finish();
+    await waitFor(() => expect(api.to('GET', GO_ON).length).toBeGreaterThan(3));
+    expect(api.to('POST', GO_ON)).toHaveLength(1);
+    expect(screen.queryByTestId('ai-go-on')).toBeNull();
+  });
+
+  test('goes away when a turn begins, and says when it did not work', async () => {
+    let offered = true;
+    const api = server({
+      [`GET ${GO_ON}`]: () => ({ offered }),
+      [`POST ${GO_ON}`]: () => refuse(503, 'The AI is paused.'),
+    });
+    await open('dm');
+    fireEvent.click(await ready());
+    expect((await screen.findByText('The AI is paused.')).getAttribute('role')).toBe('alert');
+    await waitFor(() => expect(api.listening()).toBe(true));
+    offered = false;
+    await api.live({ type: 'turn.start' }); // somebody wrote a message
+    await waitFor(() => expect(screen.queryByTestId('ai-go-on')).toBeNull());
+  });
+
+  test('a player does not even ask whether it can', async () => {
+    const api = server({ [`GET ${GO_ON}`]: () => ({ offered: true }) });
+    await open('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(false));
+    expect(api.to('GET', GO_ON)).toHaveLength(0);
+    expect(screen.queryByTestId('ai-go-on')).toBeNull();
   });
 });

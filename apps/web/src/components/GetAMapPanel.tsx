@@ -135,13 +135,13 @@ export function GetAMapPanel({
 
   return (
     <div className="cf-inset" style={{ padding: '10px 12px', marginTop: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         {hasSources ? (
           <button
             type="button"
             data-testid="get-a-map-toggle"
             {...buttonProps}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, cursor: 'pointer', background: 'none', border: 0, padding: 0 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 auto', cursor: 'pointer', background: 'none', border: 0, padding: 0 }}
           >
             <span className="card-kicker">Get a map</span>
             <span className="text-muted" style={{ fontSize: 11 }}>

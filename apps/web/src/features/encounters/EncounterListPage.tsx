@@ -339,7 +339,7 @@ function EncounterCard({
       style={{ color: 'var(--color-text)', textDecoration: 'none', gap: 10 }}
     >
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="card-title" style={{ fontSize: 15 }}>
+        <span className="card-title min-w-0" style={{ fontSize: 15 }}>
           {encounter.name}
         </span>
       </div>

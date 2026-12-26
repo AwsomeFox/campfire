@@ -7,6 +7,7 @@ import { aiProviderConfigs } from '../src/db/schema';
 import { createAiEvalHarness, dm, player, viewer, type AiEvalHarness } from './ai-eval-harness';
 import { mcpToolsToAiSchemas } from '../src/modules/ai-dm/providers/tool-registry';
 import { AiProviderTurnState } from '../src/modules/ai-dm/providers/turn-state';
+import { AiProviderConfigService } from '../src/modules/ai-provider-config/ai-provider-config.service';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import {
   AiDriverService,
@@ -743,11 +744,38 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
     expect(resumed.body.narration).toBe('A clean table. The story continues.');
   });
 
-  it('driver→off→driver after human_control does not require handback', async () => {
+  const put = (campaignId: number, seat: object) =>
+    request(h.server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send(seat);
+
+  it.each([
+    [{ tokenBudget: 200_000 }, { mode: 'co_dm' }, { enabled: true, mode: 'co_dm' }],
+    [{ tokenBudget: 200_000 }, { mode: 'off' }, { enabled: false, mode: 'off' }],
+    [{ enabled: true }, { mode: 'co_dm' }, { enabled: true, mode: 'co_dm' }],
+  ])('saving %j does not undo %j, chosen while the provider was still being checked', async (slow, choice, seat) => {
+    const campaignId = await h.createCampaign('Two Saves At Once');
+    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    const config = h.ctx.app.get(AiProviderConfigService);
+    const real = config.resolveExecutionModel.bind(config);
+    const check = jest.spyOn(config, 'resolveExecutionModel').mockImplementationOnce(async (...args) => {
+      expect((await put(campaignId, choice)).body).toMatchObject(seat);
+      return real(...args);
+    });
+    expect((await put(campaignId, slow)).body).toMatchObject({ ...slow, ...seat });
+    expect(check).toHaveBeenCalled();
+    check.mockRestore();
+    // A seat that is off shows no mode. Switched on, it shows which one was stored.
+    expect((await put(campaignId, { enabled: true })).body).toMatchObject({ enabled: true, mode: 'co_dm' });
+  });
+
+  it.each([
+    [{ mode: 'off' }, { mode: 'driver' }],
+    [{ enabled: false }, { enabled: true }],
+  ])('driver→off (%j)→driver after human_control does not require handback', async (off, on) => {
     const campaignId = await armDriverWithHumanControl('Teardown Cycle');
 
-    await h.configureSeat(campaignId, { mode: 'off' });
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    expect((await put(campaignId, off)).body).toMatchObject({ enabled: false, mode: 'off' });
+    expect((await h.getDriverSession(campaignId)).body).toMatchObject({ status: 'idle', state: 'running', actingDm: null });
+    expect((await put(campaignId, on)).body).toMatchObject({ enabled: true, mode: 'driver' });
 
     h.script({ text: 'Fresh seat, no stranded handback.' });
     const res = await h.sendMessage(campaignId, { input: 'begin' });

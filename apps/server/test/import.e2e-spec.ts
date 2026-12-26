@@ -1926,3 +1926,85 @@ describe('campaign import — monsterHpDisplay round-trip (issue #1925)', () => 
     expect(importedHiddenMode.monsterHpDisplay).toBe('band');
   });
 });
+
+describe('campaign import — how a character is doing', () => {
+  let ctx: TestAppContext;
+  let dm: ReturnType<typeof request.agent>;
+
+  beforeAll(async () => {
+    ctx = await createTestAppNoDevAuth();
+    dm = request.agent(ctx.app.getHttpServer());
+    await dm.post('/api/v1/auth/setup').send({ username: 'state-dm', password: 'dm-password-1' });
+  });
+  afterAll(async () => {
+    await closeTestApp(ctx);
+  });
+
+  const stats = { STR: 16, DEX: 14, CON: 14, INT: 10, WIS: 12, CHA: 8 };
+  const made = async (path: string, body: object) => {
+    const res = await dm.post(`/api/v1${path}`).send(body);
+    expect(res.status).toBe(201);
+    return res.body;
+  };
+  const partyOf = async (id: number): Promise<Array<Record<string, unknown> & { id: number; name: string }>> =>
+    (await dm.get(`/api/v1/campaigns/${id}/characters`)).body;
+  const exported = async (id: number) => (await dm.get(`/api/v1/campaigns/${id}/export?format=json`)).body;
+
+  it('keeps drafts, dead and retired characters, and everything else on the sheet', async () => {
+    const source = (await made('/campaigns', { name: 'Long road' })).id;
+    const add = (body: object) => made(`/campaigns/${source}/characters`, body);
+    await add({ name: 'Blank' });
+    await add({ name: 'Held', className: 'Fighter', stats, ac: 16, hpMax: 12, status: 'draft' });
+    await add({ name: 'Fallen', hpMax: 12, hpCurrent: 0, status: 'dead', deathState: 'dead', deathSaveFailures: 3 });
+    await add({ name: 'Retired', status: 'retired' });
+    await add({ name: 'Away', status: 'inactive' });
+    await add({
+      name: 'Active', hpMax: 12, hpTemp: 4, eac: 14, kac: 15, spMax: 9, spCurrent: 3, rpMax: 5, rpCurrent: 2,
+      resistances: ['fire'], vulnerabilities: ['cold'], immunities: ['poison'],
+      resources: { rage: { max: 3, used: 1, name: 'Rage' } },
+    });
+
+    const copy = (await made('/campaigns/import', await exported(source))).id;
+    const before = await partyOf(source);
+    const after = await partyOf(copy);
+    expect(after.map((c) => [c.name, c.status])).toEqual(before.map((c) => [c.name, c.status]));
+    const installLocal = { id: null, campaignId: null, ownerUserId: null, createdAt: null, updatedAt: null };
+    expect(after.map((c) => ({ ...c, ...installLocal }))).toEqual(before.map((c) => ({ ...c, ...installLocal })));
+
+    // Only the active character joins a new fight.
+    const fight = await made(`/campaigns/${copy}/encounters`, { name: 'Next' });
+    expect(fight.combatants.map((c: { name: string }) => c.name)).toEqual(['Active']);
+    // A full sheet that was a draft on purpose stays one after an edit.
+    const held = after.find((c) => c.name === 'Held')!;
+    expect((await dm.patch(`/api/v1/characters/${held.id}`).send({ notes: 'Not yet.' })).body.status).toBe('draft');
+  });
+
+  it('a handoff keeps where the party got to; a published copy starts fresh', async () => {
+    const source = (await made('/campaigns', { name: 'Handed on' })).id;
+    const sheet = {
+      hpMax: 12, hpCurrent: 7, spMax: 9, spCurrent: 6, rpMax: 5, rpCurrent: 4,
+      resistances: ['fire'], vulnerabilities: ['cold'], immunities: ['poison'],
+      resources: { rage: { max: 3, used: 2, name: 'Rage' } },
+    };
+    await made(`/campaigns/${source}/characters`, { name: 'Ada', ...sheet });
+    const file = async (query: string) => (await dm.get(`/api/v1/campaigns/${source}/export?format=json&${query}`)).body;
+    const arrives = async (doc: object) => (await partyOf((await made('/campaigns/import', doc)).id))[0];
+    const handoff = await file('profile=handoff');
+    const full = { hpCurrent: 12, spCurrent: 9, rpCurrent: 5 };
+
+    expect(await arrives(handoff)).toMatchObject(sheet);
+    expect(await arrives(await file('profile=publish&playerContent=true')))
+      .toMatchObject({ ...sheet, ...full, resources: { rage: { max: 3, used: 0, name: 'Rage' } } });
+    // Files made before this carry the maximum only.
+    const { spCurrent, rpCurrent, ...old } = handoff.characters[0];
+    expect([spCurrent, rpCurrent]).toEqual([6, 4]);
+    expect(await arrives({ ...handoff, characters: [old] })).toMatchObject({ ...sheet, spCurrent: 9, rpCurrent: 5 });
+  });
+
+  it('reads a missing or invalid value as that of a new sheet', async () => {
+    const characters = [{ name: 'Old file' }, { name: 'Edited file', status: 'ghost', deathState: 7, hpTemp: -3, spMax: 'many', resources: [], immunities: 'fire' }];
+    const id = (await made('/campaigns/import', { campaign: { name: 'Odd' }, characters })).id;
+    const fresh = { status: 'active', deathState: 'none', hpTemp: 0, spMax: 0, resources: {}, immunities: [] };
+    expect(await partyOf(id)).toMatchObject([fresh, fresh]);
+  });
+});

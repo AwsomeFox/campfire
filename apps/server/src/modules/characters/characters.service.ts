@@ -1343,6 +1343,12 @@ export class CharactersService {
         existing.hpMax < 1 || (existing.status === 'draft' && existing.hpCurrent === existing.hpMax);
       const rawHpCurrent = input.hpCurrent ?? (staysFull ? finalHpMax : existing.hpCurrent);
       update.hpCurrent = clampHpCurrent(rawHpCurrent, finalHpMax);
+      // Being dead or dying without a maximum said nothing about the character (issue #2395).
+      if (existing.hpMax < 1 && update.hpCurrent > 0) {
+        update.deathState = 'none';
+        update.deathSaveSuccesses = 0;
+        update.deathSaveFailures = 0;
+      }
     }
     // Issue #1492: the death/temp-HP subsystem and bounded resources are valid CharacterUpdate
     // keys (the schema accepts them and MCP advertises them), but the field-copy block below
@@ -1521,9 +1527,9 @@ export class CharactersService {
       // is authoritative during a fight and only reconciled on /end.
       await this.syncActiveCombatants(id, row.hpCurrent, input.hpMax !== undefined ? row.hpMax : undefined, {
         campaignId: existing.campaignId,
-        ...(input.deathState !== undefined ? { deathState: row.deathState } : {}),
-        ...(input.deathSaveSuccesses !== undefined ? { deathSaveSuccesses: row.deathSaveSuccesses } : {}),
-        ...(input.deathSaveFailures !== undefined ? { deathSaveFailures: row.deathSaveFailures } : {}),
+        ...(update.deathState !== undefined ? { deathState: row.deathState } : {}),
+        ...(update.deathSaveSuccesses !== undefined ? { deathSaveSuccesses: row.deathSaveSuccesses } : {}),
+        ...(update.deathSaveFailures !== undefined ? { deathSaveFailures: row.deathSaveFailures } : {}),
         ...(input.hpTemp !== undefined ? { hpTemp: row.hpTemp } : {}),
         ...(input.spCurrent !== undefined ? { spCurrent: row.spCurrent } : {}),
         ...(input.spMax !== undefined ? { spMax: row.spMax } : {}),

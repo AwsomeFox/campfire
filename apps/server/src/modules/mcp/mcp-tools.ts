@@ -1400,7 +1400,10 @@ export class McpToolsService {
       async ({ campaignId, status }) => {
         // Any member may list; the DM sees all, a non-DM member sees only their own.
         const role = await this.access.requireMember(user, campaignId as number);
-        const opts = role === 'dm' ? undefined : { proposerUserId: user.id };
+        // The in-app AI files its proposals under another id than the one it reads with.
+        const ai = user.proposalAttribution;
+        const own = ai ? { proposerUserId: ai.proposerUserId, aiProposer: ai.proposer } : { proposerUserId: user.id };
+        const opts = role === 'dm' ? undefined : own;
         return this.proposals.listForCampaign(campaignId as number, status as string | undefined, role, opts);
       },
     );
@@ -5887,7 +5890,7 @@ export class McpToolsService {
       user,
       'adjust_treasury',
       'player: adjust the party treasury coins. Pass exactly one of `delta` (relative per-denomination change; result ' +
-        'must stay >= 0) or `set` (absolute per-denomination values). Omitted denominations are left untouched. ' +
+        'must stay >= 0) or `set` (absolute per-denomination values; needs `expectedUpdatedAt`). Omitted denominations are left untouched. ' +
         'Denominations: cp, sp, ep, gp, pp.',
       {
         campaignId: CampaignIdArg,
@@ -5911,12 +5914,15 @@ export class McpToolsService {
           })
           .optional()
           .describe('Absolute per-denomination values to set'),
+        expectedUpdatedAt: ExpectedUpdatedAt.describe(
+          'Only for `set`, which needs it: the `updatedAt` from get_treasury. If the coins changed since then, the call fails with 409 and changes nothing. Leave it out with `delta`.',
+        ),
       },
-      async ({ campaignId, delta, set }) => {
+      async ({ campaignId, delta, set, expectedUpdatedAt }) => {
         if ((delta === undefined) === (set === undefined)) {
           throw new BadRequestException('Pass exactly one of delta or set');
         }
-        const validated = TreasuryPatch.parse(delta !== undefined ? { delta } : { set });
+        const validated = TreasuryPatch.parse(delta !== undefined ? { delta } : { set, expectedUpdatedAt });
         const role = await this.access.requireRole(user, campaignId as number, 'player');
         return this.inventory.patchTreasury(campaignId as number, validated, user, role);
       },

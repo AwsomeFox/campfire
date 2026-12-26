@@ -49,6 +49,8 @@ import {
   targetLabel,
 } from './moderationQueueState';
 import { PageHeader } from '../../components/PageHeader';
+import { ReviewHeader } from '../../app/ReviewHeader';
+import { reportsChanged } from '../../lib/proposalsBadgeBus';
 
 function shortDate(iso: string | null): string {
   if (!iso) return '—';
@@ -80,6 +82,8 @@ export default function ModerationQueuePage() {
         const res = await api.get<ModerationReportPage>(`${API}/campaigns/${cid}/moderation/reports${query}`);
         setPage(res);
         setRows((prev) => (cursor ? [...prev, ...res.items] : res.items));
+        // The list is fresh, so the number on the tab must be too, also after Retry.
+        if (!cursor) reportsChanged();
       } catch (err) {
         setError(translateApiError(err, t, { fallbackKey: 'moderation.loadFailed' }));
       }
@@ -109,6 +113,7 @@ export default function ModerationQueuePage() {
         { action, ...extra },
       );
       setRows((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      reportsChanged();
       announce(t('moderation.actionDone'));
     } catch (err) {
       const message = translateApiError(err, t, { fallbackKey: 'moderation.actionFailed' });
@@ -124,7 +129,9 @@ export default function ModerationQueuePage() {
 
   return (
     <div className="max-w-5xl cf-page space-y-4">
-      <PageHeader title={heading} subtitle={subtitle} />
+      {isDm
+        ? <ReviewHeader>{subtitle}</ReviewHeader>
+        : <PageHeader title={heading} subtitle={subtitle} />}
 
       {error && <ErrorNote message={error} onRetry={() => void load()} />}
 

@@ -293,6 +293,7 @@ export function readPortableAiSeat(
   src: Record<string, unknown>,
   { str, boolOf, intOr, warn }: ImportCoercers,
 ): PortableAiSeat {
+  const mode = enumOrDefault(AiDmMode, src.mode, 'off', 'mode', warn);
   return {
     // VALIDATED against its enum, not merely coerced to a string (#1049 review).
     //
@@ -306,13 +307,14 @@ export function readPortableAiSeat(
     //
     // Falls back to `off` rather than to `co_dm`: a mode we could not read is not consent to
     // arm the seat, and `off` is the only value that gate treats as disarmed.
-    mode: enumOrDefault(AiDmMode, src.mode, 'off', 'mode', warn),
+    mode,
     // `enabled` needs no equivalent to `mode`'s enum check and gets none — deliberately, not
     // by oversight. `boolOf` is TOTAL (anything not `true` becomes `false`), so a boolean has
     // no unrepresentable value left to admit. The two closed-domain scalars are handled by
     // their own guards: `mode` is parsed against `AiDmMode`, and `tokenBudget` is clamped to
     // `AiDmSeat.shape.tokenBudget` immediately below.
-    enabled: boolOf(src.enabled),
+    // A seat with mode 'off' is not on, though, whatever an older archive says.
+    enabled: boolOf(src.enabled) && mode !== 'off',
     model: str(src.model),
     instructions: str(src.instructions),
     // CLAMPED to `AiDmSeat`'s own `tokenBudget` bounds (issue #1593), not merely floored at 0.

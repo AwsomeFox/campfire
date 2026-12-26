@@ -1170,6 +1170,9 @@ h1, h2, h3, h4, h5, h6 {
   margin-block-start: 1.25rem;
   margin-inline: max(0px, (100% - 80rem) / 2) auto;
   padding-inline: 1rem;
+  /* A word that is longer than its line breaks, so it cannot make the page wider than the
+     screen (issue #2386). A flex or grid item needs `min-w-0` too, to get that narrow. */
+  overflow-wrap: break-word;
 }
 
 /* Signed-in ambient layer — fixed behind scrollable content, never traps focus. */
@@ -3038,6 +3041,13 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   font-weight: 600;
   box-shadow: inset 0 -2px 0 var(--color-accent);
 }
+/* As tabs under the title of a page: also on a computer, and as wide as the page. */
+.cf-place-tabs {
+  --cf-place-strip-h: 45px;
+}
+.cf-place-tabs .cf-place-strip {
+  padding-inline: 0;
+}
 /* The strip clips what sticks out, so the ring goes inside. */
 .cf-place-strip a:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -3047,7 +3057,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   :root {
     --cf-place-strip-h: 0px;
   }
-  .cf-place-strip {
+  .cf-place-strip-frame:not(.cf-place-tabs) {
     display: none;
   }
 }

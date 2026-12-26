@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { auditLog } from '../src/db/schema';
+import { auditLog, campaigns } from '../src/db/schema';
 
 type Agent = ReturnType<typeof request.agent>;
 type Send = (id: number | undefined, fields: object) => Promise<Character>;
@@ -146,5 +146,49 @@ describe('finished characters join fights (issue #2323)', () => {
     expect(added.status).toBe(201);
     expect(added.body).toMatchObject({ name: 'Eda', characterId: id });
     expect((await dm.get(`/api/v1/characters/${id}`)).body.status).toBe('draft');
+  });
+
+  it.each(['open5e-srd', 'pf2e', 'starfinder-1e'])('%s: damage or healing does not kill a character without hit points', async (ruleSystem) => {
+    const campaign = (await dm.post('/api/v1/campaigns').send({ name: 'Blank' })).body.id;
+    await ctx.app.get<DrizzleDb>(DB).update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaign));
+    const character = (await dm.post(`/api/v1/campaigns/${campaign}/characters`).send({ name: 'Eda' })).body.id;
+    const fight = (await dm.post(`/api/v1/campaigns/${campaign}/encounters`).send({ name: 'Fight' })).body.id;
+    const combatant = (await dm.post(`/api/v1/encounters/${fight}/combatants`).send({ kind: 'character', characterId: character })).body;
+    expect(combatant).toMatchObject({ hpCurrent: 0, hpMax: 0 });
+    await dm.patch(`/api/v1/encounters/${fight}/combatants/${combatant.id}`).send({ initiative: 10 });
+    expect((await dm.post(`/api/v1/encounters/${fight}/start`)).status).toBeLessThan(300);
+    for (const hpDelta of [-5, 5, -1]) {
+      const changed = await dm.patch(`/api/v1/encounters/${fight}/combatants/${combatant.id}`).send({ hpDelta });
+      expect(changed.status).toBe(200);
+      expect(changed.body).toMatchObject({ hpCurrent: 0, deathState: 'none', deathSaveFailures: 0 });
+    }
+    expect((await dm.post(`/api/v1/encounters/${fight}/end`).send({})).status).toBeLessThan(300);
+    expect((await dm.get(`/api/v1/characters/${character}`)).body).toMatchObject({ status: 'draft', deathState: 'none' });
+  });
+
+  it.each(['open5e-srd', 'pf2e', 'starfinder-1e'])('%s: a character without hit points is at full once they are filled in during a fight', async (ruleSystem) => {
+    const campaign = (await dm.post('/api/v1/campaigns').send({ name: 'Blank' })).body.id;
+    await ctx.app.get<DrizzleDb>(DB).update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaign));
+    const character = (await dm.post(`/api/v1/campaigns/${campaign}/characters`).send({ name: 'Eda' })).body.id;
+    const fight = (await dm.post(`/api/v1/campaigns/${campaign}/encounters`).send({ name: 'Fight' })).body.id;
+    const combatant = (await dm.post(`/api/v1/encounters/${fight}/combatants`).send({ kind: 'character', characterId: character })).body.id;
+    const change = async (fields: object) => (await dm.patch(`/api/v1/encounters/${fight}/combatants/${combatant}`).send(fields)).body;
+    expect(await change({ hpMax: 20 })).toMatchObject({ hpCurrent: 20, hpMax: 20, deathState: 'none' });
+    expect((await dm.get(`/api/v1/characters/${character}`)).body.deathState).toBe('none');
+    // Changing a maximum that was there still leaves the current hit points alone.
+    await change({ hpDelta: -5 });
+    expect(await change({ hpMax: 30 })).toMatchObject({ hpCurrent: 15, hpMax: 30 });
+  });
+
+  it('brings back a character that died without hit points when its sheet is filled in', async () => {
+    const { id } = await rest(undefined, { name: 'Eda' });
+    const fight = (await dm.post(`/api/v1/campaigns/${campaignId}/encounters`).send({ name: 'Fight' })).body.id;
+    await dm.post(`/api/v1/encounters/${fight}/combatants`).send({ kind: 'character', characterId: id });
+    await rest(id, { deathState: 'dead', deathSaveFailures: 3 });
+    await rest(id, { status: 'active' });
+    const alive = { hpCurrent: 12, hpMax: 12, deathState: 'none', deathSaveFailures: 0 };
+    expect(await rest(id, essentials)).toMatchObject({ status: 'active', ...alive });
+    const { combatants } = (await dm.get(`/api/v1/encounters/${fight}`)).body;
+    expect(combatants.find((c: { characterId: number }) => c.characterId === id)).toMatchObject(alive);
   });
 });

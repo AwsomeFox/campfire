@@ -1281,6 +1281,30 @@ describe('action resolver (real SQLite, service layer)', () => {
     expect(result.totalDamage).toBe(14);
   });
 
+  const basicSave = {
+    mode: 'save',
+    save: { ability: 'DEX', dc: { kind: 'fixed', dc: 15 } },
+    outcomes: {
+      failure: { damage: [{ formula: '2d6', flat: 3, type: 'fire' }] },
+      success: { halfDamage: true, effects: [{ condition: 'dazzled', rounds: 1 }] },
+    },
+  };
+
+  it('a PF2e critical success on a basic save takes no damage, but keeps what a success does', () => {
+    const result = resolvePinnedPf2eTarget(ActionSpec.parse(basicSave), { '1d20': 20, '2d6': 7 });
+    expect(result).toMatchObject({ degree: 'criticalSuccess', damage: [], totalDamage: 0, effects: [{ condition: 'dazzled' }] });
+  });
+
+  it('an ordinary PF2e success on a basic save still takes half damage', () => {
+    const result = resolvePinnedPf2eTarget(ActionSpec.parse(basicSave), { '1d20': 16, '2d6': 7 });
+    expect(result).toMatchObject({ degree: 'success', totalDamage: 5 });
+  });
+
+  it('a PF2e critical success uses its own branch when there is one', () => {
+    const spec = ActionSpec.parse({ ...basicSave, outcomes: { ...basicSave.outcomes, critSuccess: { damage: [{ flat: 1, type: 'fire' }] } } });
+    expect(resolvePinnedPf2eTarget(spec, { '1d20': 20, '2d6': 7 })).toMatchObject({ degree: 'criticalSuccess', totalDamage: 1 });
+  });
+
   it('returns a concentration save request for effective structured-action damage', () => {
     const { orm, service, encounterId, actor, drake, bob: bobCombat } = seed();
     // A structured condition on any target is the canonical source of truth for who

@@ -4,7 +4,8 @@ import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { importJobs, ruleEntries, rulePacks } from '../src/db/schema';
 import { eq } from 'drizzle-orm';
-import { startFakeOpen5e, type FakeOpen5e } from './fake-open5e';
+import { startFakeOpen5e, startFakeOpen5eFlaky, type FakeOpen5e } from './fake-open5e';
+import { ALL_OPEN5E_SECTIONS } from '../src/modules/rules/open5e-importer';
 import { RulesService } from '../src/modules/rules/rules.service';
 
 const admin = { 'x-dev-role': 'dm', 'x-dev-user': 'admin-1' };
@@ -143,6 +144,60 @@ describe('Issue #737: persistent import job state (e2e)', () => {
       const packsRes2 = await request(server).get('/api/v1/rules/packs').set(admin);
       const pack2 = packsRes2.body.find((p: { slug: string }) => p.slug === 'open5e-srd');
       expect(pack2.entryCount).toBe(countAfterFirst);
+    });
+  });
+
+  describe('the same install while one is running', () => {
+    // Two failed answers and the waits after them keep the first download running meanwhile.
+    let slow: Awaited<ReturnType<typeof startFakeOpen5eFlaky>>;
+    const install = async (body: object) => {
+      const res = await request(ctx.app.getHttpServer()).post('/api/v1/rules/packs/install').set(admin).send(body);
+      expect(res.status).toBe(202);
+      return res.body.id as string;
+    };
+
+    beforeEach(async () => {
+      slow = await startFakeOpen5eFlaky();
+    });
+    afterEach(() => slow.close());
+
+    it('joins it instead of downloading everything again', async () => {
+      const all = { source: 'open5e', url: slow.baseUrl };
+      const [first, second] = await Promise.all([install(all), install(all)]);
+      expect(second).toBe(first);
+      expect(await install({ ...all, sections: [...ALL_OPEN5E_SECTIONS].reverse() })).toBe(first);
+
+      const job = await pollJob(ctx.app.getHttpServer(), admin, first);
+      expect(job.status).toBe('completed');
+      expect(slow.spellsRequestCount()).toBe(3);
+      // Once it has ended, installing again looks for updates as before.
+      const later = await install(all);
+      expect(later).not.toBe(first);
+      await pollJob(ctx.app.getHttpServer(), admin, later);
+    });
+
+    it('starts its own download when it wants something else or the running one was cancelled', async () => {
+      const spells = { source: 'open5e', url: slow.baseUrl, sections: ['spells'] };
+      const first = await install(spells);
+      const conditions = await install({ ...spells, sections: ['conditions'] });
+      expect(conditions).not.toBe(first);
+      await request(ctx.app.getHttpServer()).post(`/api/v1/rules/packs/install-jobs/${first}/cancel`).set(admin).expect(200);
+      const again = await install(spells);
+      expect([first, conditions]).not.toContain(again);
+      for (const id of [conditions, again]) await pollJob(ctx.app.getHttpServer(), admin, id);
+    });
+
+    it('is not held up by an unfinished job that came with a restored backup', async () => {
+      const db = ctx.app.get<DrizzleDb>(DB);
+      const body = { source: 'open5e', url: slow.baseUrl, sections: ['conditions'] };
+      const ts = new Date().toISOString();
+      db.insert(importJobs)
+        .values({ id: 'restored-job', source: 'open5e', input: JSON.stringify(body), status: 'running', updatedAt: ts, createdAt: ts })
+        .run();
+      const id = await install(body);
+      expect(id).not.toBe('restored-job');
+      await pollJob(ctx.app.getHttpServer(), admin, id);
+      db.delete(importJobs).where(eq(importJobs.id, 'restored-job')).run();
     });
   });
 

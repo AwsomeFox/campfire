@@ -10,7 +10,7 @@
  * (the block starting at the `inApp` sc-if, just above "Dashboard").
  * Campaign-scoped nav only renders inside /c/:campaignId routes.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -46,6 +46,7 @@ import { GLOSSARY_TERMS } from '../features/glossary/glossaryTerms';
 import { EntityDeepLinkFocus } from './EntityDeepLinkFocus';
 import { RecentVisitRecorder } from './RecentVisitRecorder';
 import { RouteChangeFocus } from './RouteChangeFocus';
+import { PlaceStrip } from './PlaceStrip';
 import { SkipToMainLink } from './SkipToMainLink';
 import { MAIN_CONTENT_ID } from './routeFocus';
 import { useMembershipLiveSync } from '../features/auth/useMembershipLiveSync';
@@ -58,7 +59,7 @@ import {
 } from '../lib/connectionSync';
 import { KeyboardCommandProvider, useKeyboardCommands, useKeyboardCommandHint } from '../components/KeyboardCommandProvider';
 import { PauseTableButton, SafetyHoldBar } from '../components/SafetyHoldBar';
-import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet } from '../lib/proposalsBadgeBus';
+import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet, onReportsChanged } from '../lib/proposalsBadgeBus';
 import {
   buildAccountNavItems,
   buildAdminNavGroups,
@@ -67,6 +68,7 @@ import {
   navGroupsForMoreSheet,
   navGroupsForPhoneBar,
   navPlaceForPath,
+  navPlaceTo,
   type NavGroup,
   type NavItem,
 } from './campaignNav';
@@ -419,7 +421,7 @@ function SidebarNavButton({
 }: {
   item: NavItem;
   active: boolean;
-  /** The item is a place, and its pages are listed below it. */
+  /** The item is the place you are in. */
   open?: boolean;
   onClick?: () => void;
   ariaKeyshortcuts?: string;
@@ -554,11 +556,11 @@ function SidebarPlaces({
             style={{ borderColor: 'var(--color-divider)' }}
           >
             <SidebarNavButton
-              item={{ key: group.key, label: group.label, to: group.items[0].to, badge: group.badge }}
-              active={false}
+              item={{ key: group.key, label: group.label, to: navPlaceTo(group), badge: group.badge }}
+              active={open && !!group.tabs}
               open={open}
             />
-            {open && (
+            {open && !group.tabs && (
               <div
                 role="group"
                 aria-label={group.label}
@@ -574,74 +576,6 @@ function SidebarPlaces({
         );
       })}
     </nav>
-  );
-}
-
-/** Tells the style sheet how much of the strip is hidden at each end, so that it can mark the edge. */
-function markStripEdges(strip: HTMLElement) {
-  const { style } = strip.parentElement!; // The arrows stand outside the part that scrolls.
-  const before = Math.abs(strip.scrollLeft); // negative from right to left
-  const after = strip.scrollWidth - strip.clientWidth - before;
-  style.setProperty('--hidden-before', `${before}px`);
-  style.setProperty('--hidden-after', `${Math.max(0, after)}px`);
-}
-
-/** Phone: the pages of the place you are in, on one line that scrolls sideways (issue #2300). */
-function PlaceStrip({ place, isActivePath }: { place: NavGroup; isActivePath: (to?: string) => boolean }) {
-  const stripRef = useRef<HTMLElement>(null);
-  /** How this component last left the strip: its position, and how far it could scroll. */
-  const ownScrollRef = useRef({ left: 0, max: 0 });
-  const scrolledByHandRef = useRef(false);
-  const currentKey = place.items.find((item) => isActivePath(item.to))?.key;
-  const itemKeys = place.items.map((item) => item.key).join();
-
-  useLayoutEffect(() => {
-    scrolledByHandRef.current = false;
-  }, [place.key, currentKey]);
-
-  // Bring the current page's link into view, again whenever a count, a font or a new link changes
-  // the widths, but not once the reader has scrolled. `scrollIntoView` could move the whole page.
-  useLayoutEffect(() => {
-    const strip = stripRef.current;
-    if (!strip) return;
-    const update = () => {
-      const link = strip.querySelector('[aria-current="page"]');
-      if (link && !scrolledByHandRef.current) {
-        const box = strip.getBoundingClientRect();
-        const target = link.getBoundingClientRect();
-        const clear = parseFloat(getComputedStyle(strip).scrollPaddingLeft) || 0;
-        if (target.left < box.left + clear) strip.scrollLeft += target.left - box.left - clear;
-        else if (target.right > box.right - clear) strip.scrollLeft += target.right - box.right + clear;
-      }
-      ownScrollRef.current = { left: strip.scrollLeft, max: strip.scrollWidth - strip.clientWidth };
-      markStripEdges(strip);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    for (const el of [strip, ...strip.children]) observer.observe(el);
-    return () => observer.disconnect();
-  }, [place.key, currentKey, itemKeys]);
-
-  const onScroll = (event: UIEvent<HTMLElement>) => {
-    const strip = event.currentTarget;
-    const own = ownScrollRef.current;
-    // The browser also moves the strip when its links get narrower. That is not the reader.
-    const sameWidths = strip.scrollWidth - strip.clientWidth === own.max;
-    if (sameWidths && Math.abs(strip.scrollLeft - own.left) > 1) scrolledByHandRef.current = true;
-    markStripEdges(strip);
-  };
-
-  return (
-    <div className="cf-place-strip-frame cf-print-chrome">
-      <nav ref={stripRef} className="cf-place-strip" aria-label={place.label} onScroll={onScroll}>
-        {place.items.map((item) => (
-          <Link key={item.key} to={item.to!} aria-current={item.key === currentKey ? 'page' : undefined}>
-            {item.label}
-            {!!item.badge && <span className="tag tag-accent" style={{ fontSize: 9.5 }}>{item.badge}</span>}
-          </Link>
-        ))}
-      </nav>
-    </div>
   );
 }
 
@@ -693,6 +627,8 @@ function LayoutContent() {
   const [lostAccess, setLostAccess] = useState(false);
   const [inboxCount, setInboxCount] = useState(0);
   const [pendingProposals, setPendingProposals] = useState(0);
+  const [openReports, setOpenReports] = useState(0);
+  const [reportsVersion, setReportsVersion] = useState(0);
   const [trashCount, setTrashCount] = useState(0);
   const [desktopLayout, setDesktopLayout] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches,
@@ -834,6 +770,30 @@ function LayoutContent() {
     };
   }, [campaignId, isDm, location.pathname]);
 
+  // Reports that are not settled yet, on the DM's Moderation tab. The list endpoint leaves out what a
+  // DM may not see (reports about them, and those that went to the server admins), so the count does too.
+  useEffect(() => {
+    if (campaignId === undefined || !isDm) {
+      setOpenReports(0);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const pages = await Promise.all((['open', 'acknowledged'] as const).map((status) =>
+          api.get<{ total: number }>(`${API}/campaigns/${campaignId}/moderation/reports?status=${status}&limit=1`)));
+        if (!cancelled) setOpenReports(pages.reduce((sum, page) => sum + page.total, 0));
+      } catch {
+        if (!cancelled) setOpenReports(0);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [campaignId, isDm, location.pathname, reportsVersion]);
+
+  useEffect(() => onReportsChanged(() => setReportsVersion((n) => n + 1)), []);
+
   // Campaign Trash badge (issue #638) — dm-only recovery surface. Same best-effort
   // pattern as inbox/proposals: empty or failed fetch means no badge. Re-checks on
   // campaign switch and route change so restoring an item clears the count.
@@ -891,8 +851,8 @@ function LayoutContent() {
   }, [isDm, campaignId]);
 
   // Same staleness problem as the proposals badge above, for the inbox count itself
-  // (issue #1679 review): a sweep resolves items while the DM stays on /inbox, which
-  // changes none of this badge's own re-fetch dependencies (campaignId/isDm/pathname).
+  // (issue #1679 review): resolving items while the DM stays on /inbox changes none of
+  // this badge's own re-fetch dependencies (campaignId/isDm/pathname).
   useEffect(() => {
     if (!isDm) return;
     return onInboxCountBadgeSet((total, sourceCampaignId) => {
@@ -984,10 +944,11 @@ function LayoutContent() {
             aiRunsGame,
             inboxCount,
             pendingProposals,
+            openReports,
             trashCount,
           })
         : [],
-    [campaignId, t, role, isDm, canDmWrite, aiRunsGame, inboxCount, pendingProposals, trashCount],
+    [campaignId, t, role, isDm, canDmWrite, aiRunsGame, inboxCount, pendingProposals, openReports, trashCount],
   );
 
   const accountNavItems = campaignId !== undefined ? buildAccountNavItems(t, campaignId, { isDm }) : [];
@@ -1250,7 +1211,7 @@ function LayoutContent() {
             <Link to="/glossary" className="btn btn-ghost" style={{ fontSize: 12.5 }}>
               {t('glossary.navLabel')}
             </Link>
-            <span className="text-muted" style={{ fontSize: 12 }}>{displayName}</span>
+            <span dir="auto" className="text-muted min-w-0 shrink-[99] truncate" title={displayName} style={{ fontSize: 12 }}>{displayName}</span>
             <button className="btn btn-ghost" style={{ fontSize: 12 }} onClick={onLogout}>
               {t('nav.signOut')}
             </button>
@@ -1296,7 +1257,7 @@ function LayoutContent() {
           </div>
         )}
 
-        {!desktopLayout && openPlace && openPlace.items.length > 1 && !onFullWindowPage && (
+        {!desktopLayout && openPlace && !openPlace.tabs && openPlace.items.length > 1 && !onFullWindowPage && (
           <PlaceStrip place={openPlace} isActivePath={isActivePath} />
         )}
 
@@ -1311,7 +1272,8 @@ function LayoutContent() {
             <EntityDeepLinkFocus />
             <RecentVisitRecorder />
             {campaignId !== undefined && <CheckRequestPrompts campaignId={campaignId} />}
-            <Outlet />
+            {/* The review pages show their place as tabs (ReviewHeader). */}
+            <Outlet context={openPlace} />
           </MentionsProvider>
         </main>
       </div>
@@ -1465,7 +1427,14 @@ function MoreSheet({
           </button>
         </div>
         <div className="flex flex-col overflow-y-auto" style={{ gap: 4, margin: '0 -4px', padding: '0 4px' }}>
-          {navGroups.map((group) => (
+          {navGroups.map((group) => group.tabs ? (
+            <MoreSheetItem
+              key={group.key}
+              item={{ key: group.key, label: group.label, to: navPlaceTo(group), badge: group.badge }}
+              active={group.items.some((item) => isActivePath(item.to))}
+              onNavigate={onClose}
+            />
+          ) : (
             <div key={group.key}>
               <div className="text-muted uppercase tracking-wide px-2.5 pt-2 pb-1" style={{ fontSize: 10.5 }}>
                 {group.label}

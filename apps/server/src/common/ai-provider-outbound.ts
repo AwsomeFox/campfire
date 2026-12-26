@@ -12,8 +12,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import net from 'node:net';
-import { Readable, Transform } from 'node:stream';
-import { finished } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 import type { FetchInit, FetchLike, FetchResponse } from '../modules/ai-dm/providers/http';
 import { AiProviderError } from '../modules/ai-dm/providers/errors';
 import {
@@ -151,29 +150,10 @@ export async function validateAiProviderOutboundUrl(
 
 function wrapNodeResponse(res: IncomingMessage): FetchResponse {
   const status = res.statusCode ?? 0;
-  const chunks: Buffer[] = [];
-  const tee = new Transform({
-    transform(chunk, _enc, cb) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      cb(null, chunk);
-    },
-  });
-  res.pipe(tee);
-  const body = Readable.toWeb(tee) as ReadableStream<Uint8Array>;
-  const readBuffered = async (): Promise<string> => {
-    // Issue #1602: propagate a body-stream failure instead of swallowing it. `finished`
-    // rejects when the transfer ends early — the socket died mid-body, or the request was
-    // aborted. The old `.catch(() => undefined)` returned the partial bytes anyway, which
-    // made a TRUNCATED body indistinguishable from a complete non-JSON one; `readJsonBody`
-    // then classified a retryable transport fault as the deterministic `invalid_response`.
-    // This wrapper is the production path — `defaultFetchImpl` hands every adapter the
-    // guarded fetch, and `validateAiProviderOutboundUrl` pins addresses on every success —
-    // so the swallow made that classification unreachable exactly where it matters.
-    // Both readers of this (`readJsonBody`, and `safeText` via its own try/catch) handle a
-    // rejection; nothing depends on the partial-bytes-on-error behaviour.
-    await finished(res);
-    return Buffer.concat(chunks).toString('utf8');
-  };
+  // Read the response itself, not a pipe behind it. `pipe` does not pass on that the connection
+  // broke, so a reader waited for its timeout, and it stops once nobody drains it, so `text()` never
+  // came back for a large body such as a generated image.
+  const body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
   return {
     ok: status >= 200 && status < 300,
     status,
@@ -187,7 +167,8 @@ function wrapNodeResponse(res: IncomingMessage): FetchResponse {
     },
     // #1602: no `json()` — `FetchResponse` no longer declares one, so that adapters
     // cannot parse a body outside the classifying `readJsonBody` helper.
-    text: readBuffered,
+    // It rejects when the transfer ends early, so that a cut-off body is not taken for a complete one.
+    text: () => new Response(body).text(),
     body,
   };
 }

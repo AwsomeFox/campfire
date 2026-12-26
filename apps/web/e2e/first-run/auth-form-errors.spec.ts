@@ -162,6 +162,22 @@ test.describe('auth form error accessibility (issue #449)', () => {
     await expect(page.getByLabel('Username')).not.toHaveAttribute('aria-invalid', 'true');
   });
 
+  test('login says so when the browser does not keep the session cookie (issue #2405)', async ({ page }) => {
+    // Accepted, but the next request is not signed in: what a browser that blocks cookies does.
+    await mockSignedOutLogin(page, { loginStatus: 201 });
+    await page.goto('/login');
+    const password = page.getByLabel('Password', { exact: true });
+    await page.getByLabel('Username').fill('returning-player');
+    await password.fill('correct-password');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+
+    const alert = page.locator('#login-error');
+    await expect(alert).toContainText('Allow cookies for this address');
+    await expect(alert).toBeFocused();
+    await expect(password).toHaveValue('correct-password');
+    await expect(password).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   test('login keyboard submit surfaces the same accessible credential error', async ({ page }) => {
     await mockSignedOutLogin(page, { loginStatus: 401 });
     await page.goto('/login');

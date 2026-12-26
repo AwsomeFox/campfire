@@ -1217,17 +1217,16 @@ export class ActionResolverService {
       // #1600 — PF2e/SF2e critical failures double damage for basic saves: the selected
       // damage is the fallback failure branch, and ordinary success is "half that damage".
       // Checks and explicit critFailure branches carry their own degree-specific consequences.
+      const basicSave = spec.mode === 'save' && successBranch?.halfDamage === true && successBranch.damage.length === 0;
       const basicSaveCriticalFailure =
-        spec.mode === 'save' &&
-        base.degree === 'criticalFailure' &&
-        outcomes.critFailure === undefined &&
-        outcomes.failure === damageBranch &&
-        successBranch?.halfDamage === true &&
-        successBranch.damage.length === 0;
+        basicSave && base.degree === 'criticalFailure' && outcomes.critFailure === undefined && outcomes.failure === damageBranch;
+      // The other end of the same rule: a critical success on a basic save takes no damage. Without
+      // a branch of its own it borrows `success`, whose half damage is for an ordinary success only.
+      const basicSaveCriticalSuccess = basicSave && base.degree === 'criticalSuccess' && outcomes.critSuccess === undefined;
       // #1053: the crit rule is the SYSTEM's, not 5e's. `criticalDamageRuleForAdapter` returns
       // 'double-dice' for any adapter that has not declared one, so 5e and every unaudited
       // system keep the behaviour they had; PF2e/SF2e now double the total as their rules say.
-      const rolled = rollBranchDamage(damageBranch, roll, { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter), areaDice });
+      const rolled = rollBranchDamage(basicSaveCriticalSuccess ? { ...damageBranch, damage: [] } : damageBranch, roll, { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter), areaDice });
       for (const part of rolled.parts) {
         const { final, applied } = applyDamageModifiers(part.amount, part.type, defenses, { half });
         base.damage.push({ type: part.type, amount: final, applied });

@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import {
   PF2E_PACK_SLUG,
   SF2E_PACK_SLUG,
@@ -732,6 +732,7 @@ export class RulesService implements OnModuleInit {
     const payload = JSON.stringify(persistedInput);
     const sourceHash = createHash('sha256').update(payload).digest('hex').slice(0, 16);
     this.db.insert(importJobs).values({ id, source, sourceHash, input: payload, status: 'queued', progress: JSON.stringify(progress), cursor: null, actorId: user.id, startedAt: null, updatedAt: ts, completedAt: null, outcome: null, errors: '[]', createdAt: ts }).run();
+    this.runningJobs.set(id, { cancelled: false });
     return this.getJobOrThrow(id);
   }
 
@@ -839,9 +840,6 @@ export class RulesService implements OnModuleInit {
     if (this.isJobCancelled(jobId)) {
       this.runningJobs.delete(jobId);
       return;
-    }
-    if (!this.runningJobs.has(jobId)) {
-      this.runningJobs.set(jobId, { cancelled: false });
     }
     try {
       const result = await this.importJobContext.run(jobId, work);
@@ -954,6 +952,25 @@ export class RulesService implements OnModuleInit {
     }
   }
 
+  /** What an install downloads. No sections means all of them; `other` is Open5e by another name. */
+  private static installKey({ source, url, sections, system }: RulePackInstall): string {
+    const wanted = new Set<string>(sections?.length ? sections : RulesService.SECTIONS_BY_SOURCE[source]);
+    return JSON.stringify([source === 'other' ? 'open5e' : source, url, system, [...wanted].sort()]);
+  }
+
+  /** The job that already downloads exactly this, so that a second request does not do it again. */
+  private findUnfinishedInstall(input: RulePackInstall): RulePackInstallJob | undefined {
+    const key = RulesService.installKey(input);
+    const row = this.db
+      .select()
+      .from(importJobs)
+      .where(and(inArray(importJobs.status, ['queued', 'running']), ne(importJobs.source, 'upload')))
+      .all()
+      // A restored backup can hold an unfinished job that nobody works on.
+      .find((job) => this.runningJobs.has(job.id) && RulesService.installKey(JSON.parse(job.input) as RulePackInstall) === key);
+    return row && this.rowToJob(row);
+  }
+
   /**
    * Dispatch an install to the right importer by `source` (issue #345). Validates the
    * source/section combination and any required URL synchronously (400 before enqueue),
@@ -967,6 +984,8 @@ export class RulesService implements OnModuleInit {
     if (input.source === 'osr' && input.url && !input.system) {
       throw new BadRequestException('An OSR install from a custom URL requires an explicit "system" so the pack license and attribution cannot be inferred from another publisher.');
     }
+    const same = this.findUnfinishedInstall(input);
+    if (same) return same;
     switch (input.source) {
       case 'pf2e':
         return this.enqueuePf2eInstall(input, user);

@@ -1061,7 +1061,7 @@ export function applyCombatantHp(
         hpCurrent = Math.max(0, hpCurrent - dmg);
         // 5e massive-damage instant death (issue #1503): gated on the adapter's hpModel so a
         // system without it drops to 0 HP ("down") instead of dying on a single big hit.
-        if (hpModel.massiveDamageInstantDeath && isCharacter && hpCurrent === 0 && overflow >= hpMax) instantDeath = true;
+        if (hpModel.massiveDamageInstantDeath && isCharacter && hpMax > 0 && hpCurrent === 0 && overflow >= hpMax) instantDeath = true;
       }
     } else {
       hpCurrent = Math.min(hpMax, hpCurrent + patch.hpDelta);
@@ -1071,7 +1071,8 @@ export function applyCombatantHp(
   // #114) pulls an over-max hpCurrent down with it.
   hpCurrent = clamp(hpCurrent, 0, hpMax);
 
-  // 3. death-state recompute.
+  // 3. death-state recompute. A character without a maximum (a blank draft the DM added) is at 0
+  //    because its hit points are not filled in yet, so 0 says nothing about dying.
   if (!isCharacter) {
     // Monsters never track death saves — 0 HP is simply "down" (isDown / hpBand).
     const damage = patch.hpSet === undefined && patch.hpDelta !== undefined && patch.hpDelta < 0 ? -patch.hpDelta : 0;
@@ -1105,6 +1106,7 @@ export function applyCombatantHp(
       fail = 0;
     } else if (
       hpModel.dyingAtZeroHp &&
+      hpMax > 0 &&
       deathState === 'none' &&
       // Only flag 'dying' when THIS patch actually produced the zero — an explicit absolute-set
       // (hpSet) or real damage (a negative hpDelta). updateCombatant sets recomputeHp for ANY
@@ -1144,7 +1146,7 @@ export function applyCombatantHp(
     fail = 0;
   } else if (instantDeath) {
     deathState = 'dead';
-  } else {
+  } else if (hpMax > 0) {
     // At 0 HP. Taking damage while already down is an automatic death-save failure;
     // damage to a STABLE creature un-stabilizes it (its save slate resets first).
     if (damagedWhileDown && deathState !== 'dead') {

@@ -343,6 +343,16 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await api.post<Me>(`${API}/auth/login`, { username, password });
+      // The password was right. A 401 now means that the browser dropped the session cookie;
+      // refresh() would only show this empty form again (issue #2405).
+      const cookieDropped = await api.get<Me>(`${API}/me`).then(
+        () => false,
+        (err: unknown) => err instanceof ApiError && err.status === 401,
+      );
+      if (cookieDropped) {
+        setError({ kind: 'form', message: t('nav.signInNotKept') });
+        return;
+      }
       await refresh();
       navigate(redirectTo, { replace: true });
     } catch (err) {

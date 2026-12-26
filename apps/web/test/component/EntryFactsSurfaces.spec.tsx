@@ -110,7 +110,8 @@ describe('the stats of an entry that is not a creature', () => {
 
   test('on the item that is about to be taken from the compendium', async () => {
     show(<CompendiumItemPickerModal campaignId={7} owners={[]} onClose={vi.fn()} onCreated={vi.fn()} />);
-    const choice = await screen.findByText('Autotarget Rifle', { selector: 'p' });
+    const choice = await screen.findByRole('button', { name: /Autotarget Rifle.*Select/ });
+    expect(choice.querySelector('button, a, [tabindex]')).toBeNull();
     expect(screen.queryByTestId('entry-facts')).toBeNull();
     fireEvent.click(choice);
     await expectStats();

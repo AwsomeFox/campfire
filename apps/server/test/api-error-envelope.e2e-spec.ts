@@ -308,9 +308,12 @@ describe('Issue #682 — OpenAPI error schema publication (e2e)', () => {
     expect(spec.components?.schemas?.FieldError).toBeTruthy();
     const errorResponse = spec.components!.schemas!.ErrorResponse as {
       required?: string[];
+      additionalProperties?: boolean;
       properties?: { code?: { type?: string; description?: string } };
     };
     expect(errorResponse.required).toContain('requestId');
+    // STALE_WRITE and others add fields of their own, so a strict client must not refuse them.
+    expect(errorResponse.additionalProperties).toBe(true);
     expect(errorResponse.properties?.code?.type).toBe('string');
     expect(errorResponse.properties?.code?.description).toContain('bad_request');
   });
@@ -329,17 +332,24 @@ describe('Issue #682 — OpenAPI error schema publication (e2e)', () => {
     expect(notFound.content?.['application/json']?.schema?.$ref).toBe('#/components/schemas/ErrorResponse');
   });
 
-  it('does NOT clobber an explicitly-declared 4xx (e.g. maps controller 413)', () => {
-    // The maps controller explicitly declares @ApiResponse({ status: 413 }).
-    // registerErrorSchemas() must leave an explicitly-declared response alone.
-    const mapsPath = Object.keys(spec.paths!).find((p) => p.includes('/maps-sources') && p.endsWith('import'));
-    if (mapsPath) {
-      const post = spec.paths![mapsPath]!.post;
-      const four13 = post?.responses?.['413'] as { description?: string } | undefined;
-      expect(four13).toBeTruthy();
-      // Either the original description OR our default — but the key must exist.
-      expect(typeof four13!.description).toBe('string');
-    }
+  it('names the body of every declared error, and none for the few that are sent without it', () => {
+    const responses = Object.entries(spec.paths!).flatMap(([path, methods]) =>
+      Object.entries(methods).flatMap(([verb, operation]) =>
+        Object.entries(operation.responses ?? {})
+          .filter(([status]) => Number(status) >= 400)
+          .map(([status, response]) => ({ where: `${status} ${verb} ${path}`, content: (response as { content?: unknown }).content })),
+      ),
+    );
+    expect(responses.filter(({ content }) => !content).map(({ where }) => where).sort()).toEqual([
+      '416 get /api/v1/cast/{token}/encounters/{encounterId}/map',
+      '416 get /api/v1/encounters/{id}/map',
+      '503 get /readyz',
+    ]);
+  });
+
+  it('keeps the description a route gives its error', () => {
+    const upload = spec.paths!['/api/v1/campaigns/{campaignId}/attachments']!.post;
+    expect(upload?.responses?.['413']).toMatchObject({ description: 'File exceeds the max upload size.' });
   });
 
   it.each([

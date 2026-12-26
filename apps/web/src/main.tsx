@@ -1,3 +1,4 @@
+import "./lib/blockedStorage"; // stays first
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 // Self-hosted Inter (issue #433): load font faces before app CSS so typography

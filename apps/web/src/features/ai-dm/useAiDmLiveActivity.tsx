@@ -377,6 +377,8 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
           dispatchTranscript({ type: 'stream', event: event as any });
         }
         if (campaignId === undefined) return;
+        // #2381: a turn takes back the offer to let the AI go on, whoever started it.
+        if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmToolConfirmations(queryClient, campaignId);
         if (event.type === 'tool') {
           invalidateForToolEvent(queryClient, event, {
             campaignId,

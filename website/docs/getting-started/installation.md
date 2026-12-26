@@ -127,6 +127,7 @@ layered on when those variables are set.
 
 ## Upgrading
 
-Pull a newer image tag and recreate the container. Schema migrations run
+Take a backup, pull a newer image tag and recreate the container. Schema migrations run
 automatically on boot and are idempotent. Your `/data` volume carries everything
-across the upgrade. See [Backups & upgrades](../administration/operations.md).
+across the upgrade. Without that backup you
+[cannot go back to an older version](../administration/operations.md#going-back-to-an-older-version).
