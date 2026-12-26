@@ -1146,7 +1146,15 @@ export default function PlayerDisplayPage() {
       {role === 'dm' && sceneNotSent && (
         <p className="cf-screen-fullscreen-notice error" role="alert" data-testid="cf-scene-not-sent">
           {t('screen.sceneNotSent', { scene: SCENE_LABEL[sceneNotSent] })}{' '}
-          <button type="button" className="btn btn-primary" onClick={() => void selectScene(sceneNotSent)}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              // This button goes away now; the one for the same scene stays.
+              controlsRef.current?.querySelector<HTMLElement>(`[data-testid="cf-scene-btn-${sceneNotSent}"]`)?.focus();
+              void selectScene(sceneNotSent);
+            }}
+          >
             {t('common.retry')}
           </button>
         </p>

@@ -99,7 +99,10 @@ describe('a scene the DM picks', () => {
     expect(notice()!.textContent).toContain('Blackout did not reach the other screens.');
     expect([shown(), marked(), localStorage.getItem(STORED)]).toEqual(['map', ['Map'], null]);
 
+    screen.getByRole('button', { name: 'Retry' }).focus();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    // The Retry button is gone, so the keyboard goes on from the button of the scene.
+    expect(document.activeElement).toBe(screen.getByTestId('cf-scene-btn-blackout'));
     await answer((request) => request.resolve());
     expect(sent()).toEqual(['blackout', 'blackout']);
     expect(notice()).toBeNull();
