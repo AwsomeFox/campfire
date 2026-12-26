@@ -73,6 +73,8 @@ export function RouteChangeFocus({ mainRef, campaignName = null }: Props) {
         location.pathname,
         location.hash,
       ),
+      // This runs after the first page is on screen, so its buttons may already have been used.
+      focusedBefore: previousPathname === null ? document.body : document.activeElement,
       graceMs: readRouteFocusGraceMsOverride(),
     });
   }, [location.pathname, location.hash, mainRef]);
