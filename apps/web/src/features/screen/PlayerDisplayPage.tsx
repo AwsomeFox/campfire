@@ -589,6 +589,10 @@ export default function PlayerDisplayPage() {
     serverHas(summary.displayScene);
   }, [summary, serverHas]);
 
+  // A server that was restarted has no scene until the DM picks one: this page keeps the one it
+  // shows, but a display that is opened now starts with the default.
+  const markedScene = summary?.displayScene || scene === DEFAULT_SCENE ? scene : null;
+
   // Cross-tab producer control: a private DM cockpit tab writes the scene to
   // localStorage once the server has it; a separate public display tab (mirrored TV / OBS source on the
   // same origin) follows via the standard `storage` event. The write does not echo
@@ -1091,9 +1095,9 @@ export default function PlayerDisplayPage() {
               <button
                 key={id}
                 type="button"
-                className={`btn btn-ghost cf-scene-btn${scene === id ? ' active' : ''}`}
+                className={`btn btn-ghost cf-scene-btn${markedScene === id ? ' active' : ''}`}
                 data-testid={`cf-scene-btn-${id}`}
-                aria-pressed={scene === id}
+                aria-pressed={markedScene === id}
                 aria-busy={sendingScene === id}
                 onClick={() => void selectScene(id)}
               >

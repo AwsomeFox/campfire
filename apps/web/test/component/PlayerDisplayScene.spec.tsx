@@ -158,6 +158,24 @@ describe('a scene the DM picks', () => {
     expect(notice()).toBeNull();
   });
 
+  test('is not marked after a restart of the server, which then has no scene', async () => {
+    serverScene = null;
+    localStorage.setItem(STORED, 'map');
+    await open();
+    expect([shown(), marked()]).toEqual(['map', []]);
+
+    // Pressing it gives it to the server and the other displays again.
+    press('map');
+    await answer((request) => request.resolve());
+    expect([sent(), shown(), marked()]).toEqual([['map'], 'map', ['Map']]);
+  });
+
+  test('is the turn order for the server and every new display before the first one', async () => {
+    serverScene = null;
+    await open();
+    expect([shown(), marked()]).toEqual(['initiative', ['Initiative']]);
+  });
+
   test('is still sent when the DM leaves the page at once', async () => {
     const page = await open();
     press('party');
