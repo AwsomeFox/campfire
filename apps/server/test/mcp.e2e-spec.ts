@@ -534,6 +534,17 @@ describe('mcp endpoint (e2e, real sessions + PATs)', () => {
     expect(treasuryRes.isError).toBeFalsy();
     expect((parseResult(treasuryRes) as { gp: number }).gp).toBe(50);
 
+    // `set` names the version it was based on, as the web app does.
+    const { updatedAt } = parseResult(await dmClient.callTool({ name: 'get_treasury', arguments: { campaignId } })) as { updatedAt: string };
+    const set = (expectedUpdatedAt?: string) => dmClient.callTool({ name: 'adjust_treasury', arguments: { campaignId, set: { sp: 7 }, expectedUpdatedAt } });
+    expect(((await set()).content as TextContent[])[0].text).toContain('expectedUpdatedAt');
+    const setRes = await set(updatedAt);
+    expect(setRes.isError).toBeFalsy();
+    expect(parseResult(setRes)).toMatchObject({ gp: 50, sp: 7 });
+    const stale = await set(updatedAt);
+    expect(stale.isError).toBe(true);
+    expect((stale.content as TextContent[])[0].text).toContain('409');
+
     // viewer PAT may READ inventory + treasury…
     const listRes = await viewerClient.callTool({ name: 'list_inventory', arguments: { campaignId } });
     expect(listRes.isError).toBeFalsy();
