@@ -34,6 +34,41 @@ test.describe('loading skeleton slow-network surfaces (issue #677)', () => {
     await expect(attendanceSkeleton).toBeHidden({ timeout: 15_000 });
   });
 
+  test('the recap keeps its place and says so while it is delayed', async ({ page }) => {
+    const { campaignId, navigation } = seed();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`**/api/v1/sessions/${navigation.sessionId}`, async (route) => {
+      await gate;
+      await route.continue();
+    });
+
+    await page.goto(`/c/${campaignId}/sessions?session=${navigation.sessionId}`);
+    const loading = page.getByRole('status').filter({ hasText: 'Loading recap…' });
+    await expect(loading).toBeVisible();
+    expect((await loading.boundingBox())!.height).toBeGreaterThan(30);
+
+    release();
+    await expect(page.getByText('The party crossed the moon gate.').first()).toBeVisible();
+    await expect(loading).toHaveCount(0);
+  });
+
+  test('a page whose program is still on its way says so', async ({ page }) => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/assets/PreferencesPage*.js', async (route) => {
+      await gate;
+      await route.continue();
+    });
+
+    await page.goto('/preferences', { waitUntil: 'commit' });
+    await expect(page.getByTestId('skeleton-route').getByRole('status')).toHaveText('Loading page…');
+
+    release();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('skeleton-route')).toHaveCount(0);
+  });
+
   test('campaign settings AI card shows a card skeleton while AI DM settings are delayed', async ({ page }) => {
     const { campaignId } = seed();
     let releaseAiDm: () => void = () => {};

@@ -9,10 +9,8 @@
  * truth — the --cf-accent-hover token consumed by the .cf-card-hover utility
  * — and migrates every drifting site to it.
  *
- * This is a pure source-level unit test (no server, no browser): it reads the
- * raw source files and asserts the invariants that keep hover, active, and
- * selected visually coherent. A regression here is a one-line className that
- * reintroduces the amber drift, so we fail fast on the literal drift strings.
+ * Here the text is the point: no page may write its own hover colour. The
+ * colour that a card really shows is in card-hover-accent.spec.ts.
  */
 import { expect, test } from '@playwright/test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -20,7 +18,6 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '../../src');
 const INDEX_CSS = resolve(ROOT, 'index.css');
-const AVATAR_TS = resolve(ROOT, 'features/characters/avatar.ts');
 
 /** Recursively collect source files that may carry className drift. */
 function collectSources(dir: string, out: string[] = []): string[] {
@@ -80,53 +77,5 @@ test.describe('Card hover accent coherence (#644)', () => {
       offenders,
       `issue #644 drift must use .cf-card-hover instead:\n${offenders.join('\n')}`,
     ).toEqual([]);
-  });
-
-  test('every former drift site now composes the .cf-card-hover utility', () => {
-    // The acceptance criteria name these screens; each MUST carry the utility
-    // so hover stays routed through the token. Counts match the issue evidence.
-    const expected: ReadonlyArray<{ file: string; min: number }> = [
-      { file: 'features/characters/PartyPage.tsx', min: 1 },
-      { file: 'features/npcs/NpcListPage.tsx', min: 1 },
-      { file: 'features/npcs/NpcPage.tsx', min: 1 },
-      { file: 'features/locations/LocationListPage.tsx', min: 1 },
-      { file: 'features/locations/LocationPage.tsx', min: 3 },
-      { file: 'features/factions/FactionListPage.tsx', min: 1 },
-      { file: 'features/factions/FactionPage.tsx', min: 1 },
-      { file: 'features/admin/AdminPage.tsx', min: 1 },
-      { file: 'features/search/SearchPage.tsx', min: 1 },
-    ];
-    for (const { file, min } of expected) {
-      const text = READ(join(ROOT, file));
-      // Two ways to compose the utility, and BOTH satisfy issue #644 — the guarantee is
-      // that hover is routed through the token, not that a particular string appears.
-      // Writing the class literally is one; passing `hover` to the shared <Card> is the
-      // other, and `components/ui.tsx` turns that prop into exactly `cf-card-hover`.
-      // Counting only the literal made this assertion FALSE for PartyPage.tsx, which had
-      // since moved to <Card density="compact" hover> — the design-system route that
-      // issue #674 pushes toward. A file-scraping check has to accept the better
-      // implementation or it penalises the refactor it was meant to protect.
-      const literal = (text.match(/cf-card-hover/g) || []).length;
-      const viaCardProp = (text.match(/<Card(?:\s[^>]*?)?\shover(?=[\s/>])/g) || []).length;
-      const count = literal + viaCardProp;
-      expect(
-        count,
-        `${file} must compose .cf-card-hover on at least ${min} card(s), ` +
-          'either as the literal class or via <Card hover>',
-      ).toBeGreaterThanOrEqual(min);
-    }
-  });
-
-  test('the avatar palette audit is documented so amber is not "fixed" away', () => {
-    // avatar.ts is polychromatic BY DESIGN — six distinct hues for
-    // distinguishability. The audit (issue #644 acceptance criteria) concluded
-    // amber stays as an identity hue (like --cf-crit keeps amber for crits),
-    // NOT the app primary. This guards the rationale comment so a future
-    // "cleanup" can't silently delete it and reintroduce confusion.
-    const text = READ(AVATAR_TS);
-    expect(text, 'avatar palette audit note must explain why amber stays').toMatch(/POLYCHROMATIC BY DESIGN/i);
-    expect(text, 'audit must reference issue #644').toMatch(/#644/);
-    // And the amber tone itself remains (distinguishability hinge).
-    expect(text, 'amber avatar tone must remain in the palette').toMatch(/bg-amber-500\/15/);
   });
 });

@@ -3,10 +3,9 @@
  *
  * After trashing a character from the party roster, the shared UndoSnackbar
  * must sit above the measured mobile tab bar, keep 44×44 Undo/Dismiss targets,
- * and wrap rather than overflow at 320px with large text. Safe-area arithmetic
- * is pinned in undo-snackbar-layout.unit.spec.ts; here we simulate a tall
- * bottom inset by inflating the tab bar's padding so the measured clearance
- * path is exercised end-to-end.
+ * and wrap rather than overflow at 320px with large text. The phone has a bar
+ * for going home at its lower edge (34px): the tab bar grows by it, and the
+ * snackbar and the result of a roll have to stay above both.
  */
 import { expect, test, request, type APIRequestContext, type Page } from '@playwright/test';
 import { seed, stateFor } from './seed';
@@ -52,6 +51,23 @@ async function restore(baseURL: string, id: number) {
   }
 }
 
+/** As on a phone without a home button. */
+async function withSafeArea(page: Page) {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34 } });
+}
+
+async function expectAboveTabBar(page: Page, testId: string) {
+  // The strip really makes room for the edge, otherwise this would prove nothing.
+  await expect(page.locator('.cf-tabbar a').first()).toHaveCSS('padding-bottom', '34px');
+  await expect.poll(async () => {
+    const box = await page.getByTestId(testId).boundingBox();
+    const tabBar = await page.locator('.cf-tabbar').boundingBox();
+    return box && tabBar ? tabBar.y - (box.y + box.height) : null;
+  }).toBeGreaterThanOrEqual(-1);
+}
+
 async function openUndoSnackbar(page: Page, name: string) {
   const { campaignId } = seed();
   await page.goto(`/c/${campaignId}/party`);
@@ -80,32 +96,36 @@ test.describe('Undo snackbar mobile chrome clearance (issue #794)', () => {
     if (characterId) await restore(baseURL!, characterId);
   });
 
+  test('the result of a roll sits above the tab bar too', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await withSafeArea(page);
+    await page.goto(`/c/${seed().campaignId}/characters/${characterId}`);
+    await page.getByRole('button', { name: /^Roll .*save \(/ }).first().click();
+    await expect(page.getByTestId('roll-result-toast')).toBeVisible();
+    await expectAboveTabBar(page, 'roll-result-toast');
+  });
+
   test('sits above the tab bar with 44×44 targets at 320px and large text', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 720 });
+    await withSafeArea(page);
     const snackbar = await openUndoSnackbar(page, name);
 
-    // Large text + simulated bottom safe-area (taller tab bar padding). Resize
-    // republishes --cf-tabbar-content-height from the ResizeObserver / listener.
+    // Large text. Resize republishes --cf-tabbar-content-height from the ResizeObserver / listener.
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '20px';
       document.documentElement.setAttribute('data-reading-mode', 'large');
     });
-    await page.addStyleTag({
-      content: `
-        .cf-tabbar a, .cf-tabbar button {
-          padding-bottom: 34px !important;
-        }
-      `,
-    });
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
-    await expect.poll(async () => {
-      const snack = page.getByTestId('undo-snackbar');
-      const tab = page.locator('.cf-tabbar');
-      const snackBox = await snack.boundingBox();
-      const tabBox = await tab.boundingBox();
-      if (!snackBox || !tabBox) return false;
-      return snackBox.y + snackBox.height <= tabBox.y + 1;
-    }).toBe(true);
+    await expectAboveTabBar(page, 'undo-snackbar');
+
+    // The keyboard of the phone lifts it by the same height.
+    const bottom = async () => {
+      const box = (await snackbar.boundingBox())!;
+      return box.y + box.height;
+    };
+    const without = await bottom();
+    await page.evaluate(() => document.documentElement.style.setProperty('--cf-keyboard-inset', '200px'));
+    expect(await bottom()).toBeCloseTo(without - 200, 0);
+    await page.evaluate(() => document.documentElement.style.setProperty('--cf-keyboard-inset', '0px'));
 
     const undo = snackbar.getByRole('button', { name: 'Undo' });
     const dismiss = snackbar.getByRole('button', { name: 'Dismiss' });

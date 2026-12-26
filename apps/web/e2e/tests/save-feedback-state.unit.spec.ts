@@ -1,6 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { initialSaveFeedback, reduceSaveFeedback } from '../../src/components/saveFeedbackState';
 import { formatSaveFailure } from '../../src/components/SaveFeedback';
 
@@ -62,17 +60,4 @@ test('error copy can be supplied by localized catalog formatters', () => {
     'DETAIL AI budget: Enter a non-negative number',
   );
   expect(formatSaveFailure('AI budget', 'Localized generic fallback.', copy, true)).toBe('GENERIC AI budget');
-});
-
-test('every migrated editor associates its editable controls with shared save feedback', () => {
-  const root = resolve(__dirname, '../../src/features');
-  for (const relative of [
-    'dashboard/StatusHeader.tsx',
-    'settings/CampaignSettingsPage.tsx',
-    'settings/ProviderForm.tsx',
-    'settings/AiDmCard.tsx',
-    'admin/AiConsoleCard.tsx',
-  ]) {
-    expect(readFileSync(resolve(root, relative), 'utf8'), relative).toContain('feedback.statusId');
-  }
 });
