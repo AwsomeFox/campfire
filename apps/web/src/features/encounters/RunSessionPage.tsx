@@ -16,16 +16,16 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
-import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, CombatantRemoveResult, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
+import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
 import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { rulesetCapabilitiesForSelection } from '../../lib/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, API, ApiError, isAmbiguousMutation, isReadTimeout, isTransientError, translateApiError } from '../../lib/api';
+import { api, API, ApiError, isReadTimeout, isTransientError, translateApiError } from '../../lib/api';
 import { formatDateTime, formatTime, useFormattingLocale, useTimeFormat } from '../../lib/format';
 import { PauseTableButton } from '../../components/SafetyHoldBar';
 import { queryKeys, invalidateCampaignCharacters, invalidateCampaignCheckRequests, invalidateEncounter, invalidateEncounterActions, invalidateTableSafety, useTableSafety } from '../../lib/query';
-import { newOperationId, useKeyedMutation } from '../../lib/keyedMutation';
+import { useKeyedMutation } from '../../lib/keyedMutation';
 import { beginReconcile, blocksFurtherActions, clearReconcile, completeReconcile, IDLE_RECONCILE, isAmbiguousOutcome, type ReconcileState } from '../../lib/ambiguousMutation';
 import { useCampaignEvents, type CampaignEventsStatus } from '../../lib/useCampaignEvents';
 import { inlineCharacterSheetsInteractive, inlineCharacterSheetsStatusLabel, shouldInvalidateInlineCharacters } from './inlineCharacterCards';
@@ -43,6 +43,7 @@ import { FightMap } from './FightMap';
 import { EncounterDiceTray } from './EncounterDiceTray';
 import { InitiativeStrip } from './InitiativeStrip';
 import { useCombatantChanges } from './useCombatantChanges';
+import { useCombatantRemoval } from './useCombatantRemoval';
 import { useCombatantRolls } from './useCombatantRolls';
 import { useEncounterPatchQueue } from './useEncounterPatchQueue';
 import { useHitPointQueue } from './useHitPointQueue';
@@ -328,15 +329,11 @@ export default function RunSessionPage() {
   const [hpResyncChoices, setHpResyncChoices] = useState<Record<number, HpResyncDirection>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingTrashUndo, setPendingTrashUndo] = useState<{ encounterId: number } | null>(null);
+  const activeEncounterIdRef = useRef(eid);
+  activeEncounterIdRef.current = eid;
   const trashedEncounterIdsRef = useRef(new Set<number>());
   const trashedEncounterRevisionsRef = useRef(new Map<number, string>());
-  // Keep one key for a remove intent until a definite response. If its success
-  // response is lost, pressing Remove again must replay the same receipt rather
-  // than turn the retry into a 404 after the original delete committed.
-  const combatantRemovalKeys = useRef(new Map<string, string>());
-  const [pendingCombatantUndo, setPendingCombatantUndo] = useState<{ name: string; undoToken: string; encounterId: number } | null>(null);
   const [dismissTokenUndoNonce, setDismissTokenUndoNonce] = useState(0);
-  const [confirmRemoveCombatantId, setConfirmRemoveCombatantId] = useState<number | null>(null);
   const [eventStatus, setEventStatus] = useState<CampaignEventsStatus | null>(null);
   const [encounterReadStale, setEncounterReadStale] = useState(false);
   const [resyncPending, setResyncPending] = useState(false);
@@ -1458,17 +1455,22 @@ export default function RunSessionPage() {
     onError: reportError,
   });
 
-  const dismissCompetingRecoveryUndos = useCallback(() => {
+  const dismissActionAndTokenUndos = useCallback(() => {
     setActionUndo(null);
-    setPendingCombatantUndo(null);
     setDismissTokenUndoNonce((nonce) => nonce + 1);
   }, []);
+  const { confirmRemoveCombatantId, setConfirmRemoveCombatantId, removeCombatant, pendingCombatantUndo, setPendingCombatantUndo, undoRemoveCombatant } =
+    useCombatantRemoval({ eid, encounter, activeEncounterIdRef, trashedEncounterIdsRef, markCombatantPending, dismissOtherUndos: dismissActionAndTokenUndos, setActionError, reportError });
+  const dismissCompetingRecoveryUndos = useCallback(() => {
+    dismissActionAndTokenUndos();
+    setPendingCombatantUndo(null);
+  }, [dismissActionAndTokenUndos, setPendingCombatantUndo]);
   const dismissRecoveryUndosForTokenBatch = useCallback(() => {
     if (!isCurrentCombatantUndoEncounter(eid, activeEncounterIdRef.current) || trashedEncounterIdsRef.current.has(eid)) return false;
     setActionUndo(null);
     setPendingCombatantUndo(null);
     return true;
-  }, [eid]);
+  }, [eid, setPendingCombatantUndo]);
 
   // Encounter-level run controls (roll-initiative / start / next-turn / end / reopen).
   // These are mutually exclusive DM header actions, so one shared pending flag gating
@@ -1761,65 +1763,6 @@ export default function RunSessionPage() {
     if (!isLifecycleConfirmValid('delete', encounterStatus)) setConfirmDelete(false);
   }, [encounterStatus]);
 
-  const removeCombatant = (combatantId: number) => {
-    const snapshot = encounter?.combatants.find((combatant) => combatant.id === combatantId);
-    const requestEncounterId = eid;
-    const removalKey = `${requestEncounterId}:${combatantId}`;
-    const idempotencyKey = combatantRemovalKeys.current.get(removalKey) ?? newOperationId();
-    combatantRemovalKeys.current.set(removalKey, idempotencyKey);
-    setActionError(null);
-    markCombatantPending(combatantId, true);
-    api
-      .delete<CombatantRemoveResult>(`${API}/encounters/${requestEncounterId}/combatants/${combatantId}`, { json: { idempotencyKey } })
-      .then(({ undoToken }) => {
-        combatantRemovalKeys.current.delete(removalKey);
-        if (
-          !isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current) ||
-          trashedEncounterIdsRef.current.has(requestEncounterId)
-        ) return;
-        setConfirmRemoveCombatantId(null);
-        dismissCompetingRecoveryUndos();
-        setPendingCombatantUndo({ name: snapshot?.name ?? 'Combatant', undoToken, encounterId: requestEncounterId });
-        invalidateEncounter(queryClient, requestEncounterId);
-      })
-      .catch((error) => {
-        // A response from the application conclusively rejected the intent. Keep
-        // the key for transient failures (including retryable HTTP 408/425/429) and
-        // ambiguous mutation timeouts, so Retry remains a safe replay even when the
-        // server committed first.
-        if (!isTransientError(error) && !isAmbiguousMutation(error)) combatantRemovalKeys.current.delete(removalKey);
-        if (isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current)) reportError(error);
-      })
-      .finally(() => {
-        if (isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current)) markCombatantPending(combatantId, false);
-      });
-  };
-
-  async function undoRemoveCombatant() {
-    if (!pendingCombatantUndo) return;
-    if (pendingCombatantUndo.encounterId !== eid) {
-      setPendingCombatantUndo(null);
-      return;
-    }
-    const requestEncounterId = pendingCombatantUndo.encounterId;
-    const undoToken = pendingCombatantUndo.undoToken;
-    try {
-      await api.post(`${API}/encounters/${requestEncounterId}/combatants/undo-remove`, { undoToken });
-      setPendingCombatantUndo((pending) => pending?.undoToken === undoToken ? null : pending);
-      await invalidateEncounter(queryClient, requestEncounterId);
-    } catch (err) {
-      if (isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current)) reportError(err);
-      throw err;
-    }
-  }
-
-  useEffect(() => {
-    activeEncounterIdRef.current = eid;
-    setPendingCombatantUndo(null);
-  }, [eid]);
-
-  const activeEncounterIdRef = useRef(eid);
-  activeEncounterIdRef.current = eid;
   const { queueEncounterPatch, encounterPatchSaving, encounterPatchConflict, setEncounterPatchConflict, battleMapPendingFog, setEncounterFog } =
     useEncounterPatchQueue({ eid, encounter, canDmWrite, pendingEncounterPatches, activeEncounterIdRef, setActionError, reportError });
 
