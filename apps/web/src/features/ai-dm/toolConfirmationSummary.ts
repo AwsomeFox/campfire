@@ -40,14 +40,28 @@ export interface ToolConfirmationSummary {
 /** Who the argument `key` points to; null when it points to nobody. */
 function whoIs(args: Record<string, unknown>, names: Names, key: 'characterId' | 'combatantId' | 'actorCombatantId'): string | null {
   const id = num(args[key]);
-  if (id === null) return null;
-  const known = names?.[key];
-  if (!known) return say(key === 'characterId' ? 'unknownCharacter' : 'unknownCombatant', { id });
+  return id === null ? null : called(id, names?.[key], key === 'characterId' ? 'unknownCharacter' : 'unknownCombatant');
+}
+
+function called(id: number, known: NonNullable<Names>[string] | undefined, unknown: 'unknownCharacter' | 'unknownCombatant'): string {
+  if (!known) return say(unknown, { id });
   return known.hp ? say('sameName', { name: known.name, id, ...known.hp }) : known.name;
+}
+
+/** Everybody in `characterIds`, once each; empty when that is not a list of characters. */
+function everyone(args: Record<string, unknown>, names: Names): string[] {
+  const ids = Array.isArray(args.characterIds) ? args.characterIds.map(num) : [];
+  if (ids.includes(null)) return [];
+  return [...new Set(ids.map((id, i) => called(Number(id), names?.[`characterIds.${i}`], 'unknownCharacter')))];
 }
 
 function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** "3 × Goblin"; the name alone when there is one, or no number. */
+function times(count: number | null, name: string): string {
+  return count === null || count === 1 ? name : `${count} × ${name}`;
 }
 
 function str(value: unknown): string | null {
@@ -57,6 +71,10 @@ function str(value: unknown): string | null {
 /** A sentence from the card's catalogue; the keys are `table.confirmations.<key>`. */
 function say(key: string, values: Record<string, string | number> = {}): string {
   return i18n.t(`table.confirmations.${key}`, { ...values, interpolation: { escapeValue: false } });
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function strings(value: unknown): string[] {
@@ -133,6 +151,104 @@ export function summariseToolConfirmation(
       }
       return done(parts.join(' · '));
     }
+    case 'update_combatant': {
+      const who = whoIs(args, names, 'combatantId');
+      if (who === null) return plain();
+      take('combatantId');
+      const parts: string[] = [];
+      // First, as on the server: damage in the same call comes off these.
+      if (num(args.hpTemp) !== null) parts.push(say('detail.setTempHp', { who, value: Number(take('hpTemp')) }));
+      const delta = num(args.hpDelta);
+      if (num(args.hpSet) !== null && args.hpDelta !== undefined) {
+        // They exclude each other, and what comes of both depends on the rules: say neither.
+      } else if (num(args.hpSet) !== null) {
+        parts.push(say('detail.setHp', { who, value: Number(take('hpSet')) }));
+      } else if (delta !== null && delta > 0) {
+        take('hpDelta');
+        parts.push(say('detail.heal', { who, amount: delta }));
+      } else if (delta) {
+        take('hpDelta');
+        let amount = -delta;
+        if (args.isCrit === true && num(args.damageDice) !== null) {
+          take('isCrit');
+          amount += Number(take('damageDice'));
+        }
+        let damage = say('detail.damage', { who, amount });
+        if (args.saveOutcome === 'half') {
+          take('saveOutcome');
+          damage = say('detail.halved', { what: damage });
+        }
+        if (str(args.damageType)) damage = say('detail.damageType', { what: damage, type: String(take('damageType')) });
+        parts.push(damage);
+      }
+      if (Array.isArray(args.conditionInstances)) {
+        // Replaces all of them, whatever else the call says about conditions.
+        const all = args.conditionInstances.map((condition) => str(record(condition).name));
+        if (all.length === 0) {
+          take('conditionInstances');
+          parts.push(say('detail.clearConditions', { who }));
+        } else if (!all.includes(null)) {
+          parts.push(say('detail.setConditions', { who, list: all.join(', ') }));
+        }
+      } else {
+        const add = strings(args.addConditions);
+        if (add.length > 0) take('addConditions');
+        const added = record(args.addConditionInstance);
+        if (str(added.name)) {
+          add.push(String(added.name));
+          // How long it lasts and the like is not in the sentence.
+          if (Object.keys(added).every((key) => key === 'id' || key === 'name')) take('addConditionInstance');
+        }
+        if (add.length > 0) parts.push(say('detail.addConditions', { who, list: add.join(', ') }));
+        const remove = strings(args.removeConditions);
+        if (remove.length > 0) take('removeConditions');
+        const removed = str(args.removeConditionInstanceId) ? names?.removeConditionInstanceId : undefined;
+        if (removed) {
+          take('removeConditionInstanceId');
+          remove.push(removed.name);
+        }
+        if (remove.length > 0) parts.push(say('detail.removeConditions', { who, list: remove.join(', ') }));
+        const changed = str(record(args.updateConditionInstance).id) ? names?.['updateConditionInstance.id'] : undefined;
+        if (changed) parts.push(say('detail.changeCondition', { who, what: changed.name }));
+      }
+      if (args.initiative === null) {
+        take('initiative');
+        parts.push(say('detail.clearInitiative', { who }));
+      } else if (num(args.initiative) !== null) {
+        parts.push(say('detail.setInitiative', { who, value: Number(take('initiative')) }));
+      }
+      // Where to is a pair of numbers that says nothing to a DM, so it counts as left out.
+      if (num(args.tokenX) !== null || num(args.tokenY) !== null) parts.push(say('detail.move', { who }));
+      return done(parts.length > 0 ? parts.join(' · ') : say('detail.changeCombatant', { who }));
+    }
+    case 'adjust_combatant_resource':
+    case 'adjust_spell_slots': {
+      const slots = tool === 'adjust_spell_slots';
+      const who = whoIs(args, names, slots ? 'characterId' : 'combatantId');
+      const level = num(slots ? args.level : args.spellLevel);
+      const resource = slots ? null : str(args.key);
+      const delta = !slots && args.delta === undefined ? 1 : num(args.delta);
+      // One of the two: the server refuses both and neither.
+      if (who === null || !delta || (level === null) === (resource === null)) return plain();
+      for (const key of [slots ? 'characterId' : 'combatantId', slots ? 'level' : 'spellLevel', 'key', 'delta']) take(key);
+      const what = level === null ? `"${resource}"` : say('detail.spellSlots', { level });
+      return done(say(delta > 0 ? 'detail.useResource' : 'detail.restoreResource', { who, what, amount: Math.abs(delta) }));
+    }
+    case 'roll_combatant_initiative':
+    case 'roll_death_save':
+    case 'set_turn_state': {
+      const who = whoIs(args, names, 'combatantId');
+      if (who === null) return plain();
+      take('combatantId');
+      return done(say(`detail.${{ roll_combatant_initiative: 'rollInitiative', roll_death_save: 'deathSave', set_turn_state: 'turnState' }[tool]}`, { who }));
+    }
+    case 'long_rest':
+    case 'short_rest': {
+      const who = everyone(args, names).join(', ');
+      if (!who) return plain();
+      take('characterIds');
+      return done(say(tool === 'long_rest' ? 'detail.longRest' : 'detail.shortRest', { who }));
+    }
     case 'apply_action':
     case 'resolve_action': {
       const action = str(args.actionName);
@@ -152,21 +268,56 @@ export function summariseToolConfirmation(
       return done(say('detail.removeCombatant', { who }));
     }
     case 'add_combatant': {
-      const name = str(args.name);
-      if (name === null) return plain();
-      take('name');
-      return done(say('detail.addCombatant', { name }));
-    }
-    case 'award_xp': {
-      const amount = num(args.amount);
-      if (amount === null) return plain();
-      take('amount');
-      const who = whoIs(args, names, 'characterId');
-      if (who !== null) {
+      let name = str(args.name);
+      if (name) take('name');
+      else if (args.kind === 'character') {
+        name = whoIs(args, names, 'characterId');
         take('characterId');
-        return done(say('detail.xpTo', { who, amount }));
+      } else if (args.kind === 'monster' && names?.ruleEntryId) {
+        name = names.ruleEntryId.name;
+        take('ruleEntryId');
       }
-      return done(say(Array.isArray(args.characterIds) ? 'detail.xpSome' : 'detail.xpParty', { amount }));
+      if (!name) return plain();
+      const count = args.kind === 'monster' && args.characterId === undefined && args.npcId === undefined ? num(args.count) : null;
+      if (count !== null) take('count');
+      return done(say('detail.addCombatant', { name: times(count, name) }));
+    }
+    case 'award_xp':
+    case 'apply_encounter_aftermath_xp': {
+      const afterFight = tool !== 'award_xp';
+      const amount = num(args.amount);
+      // After a fight the amount can be left to the server.
+      if (amount === null || (afterFight && args.characterId !== undefined)) return plain();
+      if (args.characterId === undefined && args.characterIds === undefined) {
+        take('amount');
+        return done(say(afterFight ? 'detail.xpFighters' : 'detail.xpParty', { amount }));
+      }
+      const one = whoIs(args, names, 'characterId');
+      const who = args.characterIds === undefined ? (one === null ? [] : [one]) : everyone(args, names);
+      // One or a list: the server refuses both.
+      if (who.length === 0 || (one !== null && args.characterIds !== undefined)) return plain();
+      for (const key of ['amount', 'characterId', 'characterIds']) take(key);
+      return done(say(who.length > 1 ? 'detail.xpEach' : 'detail.xpTo', { who: who.join(', '), amount }));
+    }
+    case 'transfer_encounter_aftermath_loot': {
+      const parts: string[] = [];
+      // Which item and how many coins only the fight knows, so both count as left out.
+      if (str(args.itemId)) {
+        const toCharacter = args.ownerType === 'character';
+        const who = toCharacter ? whoIs(args, names, 'characterId') : null;
+        if (toCharacter && who === null) return plain();
+        take('ownerType');
+        if (who !== null) take('characterId');
+        parts.push(who === null ? say('detail.lootParty') : say('detail.lootTo', { who }));
+      }
+      if (typeof args.transferCoins === 'object' && args.transferCoins !== null) parts.push(say('detail.lootCoins'));
+      return parts.length > 0 ? done(parts.join(' · ')) : plain();
+    }
+    case 'adjust_treasury': {
+      const coins = Object.entries(record(args.delta)).filter(([, amount]) => amount !== undefined);
+      if (coins.length === 0 || args.set !== undefined || coins.some(([, amount]) => (num(amount) ?? 0) <= 0)) return plain();
+      take('delta');
+      return done(say('detail.coins', { list: coins.map(([coin, amount]) => `${amount} ${coin}`).join(', ') }));
     }
     case 'level_up_character': {
       const who = whoIs(args, names, 'characterId');
@@ -178,7 +329,20 @@ export function summariseToolConfirmation(
       const name = str(args.name);
       if (name === null) return plain();
       take('name');
-      return done(say('detail.addItem', { name }));
+      const qty = num(args.qty);
+      if (qty !== null) take('qty');
+      const toParty = args.ownerType === undefined || args.ownerType === 'party';
+      if (toParty) take('ownerType');
+      return done(say(toParty ? 'detail.addPartyItem' : 'detail.addItem', { name: times(qty, name) }));
+    }
+    case 'update_inventory_item': {
+      const name = names?.itemId?.name;
+      if (!name) return plain();
+      take('itemId');
+      const more = num(args.qtyDelta) ?? 0;
+      if (more <= 0) return done(say('detail.changeItem', { name }));
+      take('qtyDelta');
+      return done(say('detail.moreItems', { name, amount: more }));
     }
     case 'add_note':
     case 'whisper_to_player': {

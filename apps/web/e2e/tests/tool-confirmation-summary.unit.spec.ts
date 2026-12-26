@@ -35,7 +35,6 @@ test.describe('summariseToolConfirmation (#1558)', () => {
     expect(say('set_character_conditions', { characterId: 3, add: ['prone'], remove: ['poisoned'] }).headline).toBe(
       'Give Thorne: prone · Remove from Thorne: poisoned',
     );
-    expect(say('award_xp', { campaignId: 1, characterIds: [3, 4], amount: 50 }).headline).toBe('Award 50 XP to some characters');
     expect(say('resolve_action', { encounterId: 1, actorCombatantId: 4, actionName: 'Dagger' }).headline).toBe(
       'Try out "Dagger" by Mira without applying it',
     );
@@ -100,8 +99,8 @@ test.describe('summariseToolConfirmation (#1558)', () => {
       omittedKeys: [],
     });
     expect(summariseToolConfirmation('update_combatant', { encounterId: 9, combatantId: 8 }, names)).toEqual({
-      headline: 'Change a combatant · Fight: Cave',
-      omittedKeys: ['combatantId'],
+      headline: 'Change Goblin · Fight: Cave',
+      omittedKeys: [],
     });
     const seenIn = (id: number) => summariseToolConfirmation('begin_encounter', { encounterId: 9 }, names, id).headline;
     expect([seenIn(9), seenIn(8)]).toEqual(['Start the encounter', 'Start the encounter · Fight: Cave']);
@@ -110,6 +109,85 @@ test.describe('summariseToolConfirmation (#1558)', () => {
   test('tells two with the same name apart (#2371)', () => {
     expect(summariseToolConfirmation('remove_combatant', { combatantId: 12 }, { combatantId: { name: 'Goblin', hp: { current: 0, max: 7 } } }).headline)
       .toBe('Remove Goblin (#12, HP 0 of 7) from the encounter');
+  });
+
+  /** Each call, the sentence, and the arguments that the card must still say are left out. */
+  const check = (names: Parameters<typeof summariseToolConfirmation>[2], rows: Array<[string, Record<string, unknown>, string, string[]?]>) => {
+    for (const [tool, args, headline, omittedKeys = []] of rows) {
+      expect(summariseToolConfirmation(tool, args, names), headline).toEqual({ headline, omittedKeys });
+    }
+  };
+
+  test('says what changes about a creature in the fight (#2380)', () => {
+    const change = (rest: Record<string, unknown>, headline: string, omitted?: string[]) =>
+      ['update_combatant', { combatantId: 8, ...rest }, headline, omitted] as [string, Record<string, unknown>, string, string[]?];
+    check({ combatantId: { name: 'Goblin' }, removeConditionInstanceId: { name: 'prone' }, 'updateConditionInstance.id': { name: 'stunned' } }, [
+      change({ hpDelta: -7 }, 'Deal 7 damage to Goblin'),
+      change({ hpDelta: 4 }, 'Heal Goblin for 4'),
+      change({ hpSet: 0 }, "Set Goblin's HP to 0"),
+      change({ hpSet: 3, hpDelta: -7 }, 'Change Goblin', ['hpSet', 'hpDelta']),
+      change({ hpDelta: -7, damageType: 'fire' }, 'Deal 7 damage to Goblin (fire, before resistances)'),
+      change({ hpDelta: -9, damageType: 'fire', saveOutcome: 'half' }, 'Deal 9 damage to Goblin, halved by a saving throw (fire, before resistances)'),
+      change({ hpDelta: -9, saveOutcome: 'full' }, 'Deal 9 damage to Goblin', ['saveOutcome']),
+      // A critical hit counts the dice once more.
+      change({ hpDelta: -9, isCrit: true, damageDice: 6 }, 'Deal 15 damage to Goblin'),
+      change({ hpDelta: -9, isCrit: true }, 'Deal 9 damage to Goblin', ['isCrit']),
+      change({ hpDelta: -9, damageDice: 6 }, 'Deal 9 damage to Goblin', ['damageDice']),
+      change({ hpTemp: 5 }, "Set Goblin's temporary HP to 5"),
+      change({ addConditions: ['blinded'], removeConditions: ['poisoned'] }, 'Give Goblin: blinded · Remove from Goblin: poisoned'),
+      change({ addConditionInstance: { id: 'a', name: 'burning' } }, 'Give Goblin: burning'),
+      change({ addConditionInstance: { id: 'a', name: 'burning', durationRounds: 3 } }, 'Give Goblin: burning', ['addConditionInstance']),
+      change({ removeConditionInstanceId: 'x' }, 'Remove from Goblin: prone'),
+      change({ updateConditionInstance: { id: 'y', durationRounds: 2 } }, 'Change "stunned" on Goblin', ['updateConditionInstance']),
+      change({ conditionInstances: [] }, 'Remove all conditions from Goblin'),
+      change({ conditionInstances: [{ id: 'a', name: 'burning' }], addConditionInstance: { id: 'b', name: 'prone' } }, "Set Goblin's conditions to: burning", ['conditionInstances', 'addConditionInstance']),
+      change({ initiative: 17 }, "Set Goblin's initiative to 17"),
+      change({ initiative: null }, "Clear Goblin's initiative"),
+      change({ tokenX: 10, tokenY: 20 }, 'Move Goblin on the map', ['tokenX', 'tokenY']),
+      change({ hpDelta: -2, initiative: 3, hpMax: 9 }, "Deal 2 damage to Goblin · Set Goblin's initiative to 3", ['hpMax']),
+      change({ deathState: 'dead' }, 'Change Goblin', ['deathState']),
+    ]);
+    // A condition that the server does not find is left out, not made up.
+    check({ combatantId: { name: 'Goblin' } }, [change({ removeConditionInstanceId: 'x' }, 'Change Goblin', ['removeConditionInstanceId'])]);
+  });
+
+  test('says who uses, rolls or rests (#2380)', () => {
+    check({ combatantId: { name: 'Goblin' }, characterId: { name: 'Thorne' }, 'characterIds.0': { name: 'Thorne' }, 'characterIds.1': { name: 'Mira' } }, [
+      // Without a number one is used.
+      ['adjust_combatant_resource', { combatantId: 8, key: 'ki' }, `Use 1 of Goblin's "ki"`],
+      ['adjust_combatant_resource', { combatantId: 8, spellLevel: 2, delta: -1 }, "Restore 1 of Goblin's level 2 spell slots"],
+      ['adjust_combatant_resource', { combatantId: 8, key: 'ki', spellLevel: 2 }, "Use or restore a fighter's resource", ['combatantId', 'key', 'spellLevel']],
+      ['adjust_spell_slots', { characterId: 3, level: 1, delta: 2 }, "Use 2 of Thorne's level 1 spell slots"],
+      ['roll_combatant_initiative', { combatantId: 8 }, 'Roll initiative for Goblin'],
+      ['roll_death_save', { combatantId: 8 }, 'Roll a death save for Goblin'],
+      ['set_turn_state', { combatantId: 8, action: true }, 'Change what Goblin has used or readied this turn', ['action']],
+      ['long_rest', { characterIds: [3, 4] }, 'Long rest for Thorne, Mira'],
+      ['short_rest', { characterIds: [3], hitDice: [1] }, 'Short rest for Thorne', ['hitDice']],
+    ]);
+  });
+
+  test('says who gets what after a fight (#2380)', () => {
+    const names = { characterId: { name: 'Thorne' }, 'characterIds.0': { name: 'Thorne' }, 'characterIds.1': { name: 'Mira' }, itemId: { name: 'Potion' }, ruleEntryId: { name: 'Ogre' } };
+    check(names, [
+      ['award_xp', { amount: 50, characterIds: [3, 4, 5] }, 'Award 50 XP each to Thorne, Mira, unknown character #5'],
+      ['award_xp', { amount: 50, characterIds: [3] }, 'Award 50 XP to Thorne'],
+      ['award_xp', { amount: 50, characterId: 3 }, 'Award 50 XP to Thorne'],
+      ['award_xp', { amount: 50 }, 'Award 50 XP to each active character'],
+      ['award_xp', { amount: 50, characterIds: 'all' }, 'Award XP', ['amount', 'characterIds']],
+      ['apply_encounter_aftermath_xp', { amount: 50 }, 'Award 50 XP to each character in the fight'],
+      ['apply_encounter_aftermath_xp', { amount: 50, characterIds: [3, 4], milestoneNote: 'x' }, 'Award 50 XP each to Thorne, Mira', ['milestoneNote']],
+      ['transfer_encounter_aftermath_loot', { itemId: 'loot-1', ownerType: 'character', characterId: 3 }, 'Give Thorne an item from the fight', ['itemId']],
+      ['transfer_encounter_aftermath_loot', { itemId: 'loot-1', qty: 2 }, 'Put an item from the fight in the party stash', ['itemId', 'qty']],
+      // Coins that the call does not name are given as well, so the numbers alone would be untrue.
+      ['transfer_encounter_aftermath_loot', { transferCoins: { gp: 5 } }, 'Add coins from the fight to the party treasury', ['transferCoins']],
+      ['adjust_treasury', { delta: { gp: 50, sp: 3 } }, 'Add to the party treasury: 50 gp, 3 sp'],
+      ['adjust_treasury', { delta: { gp: -50 } }, 'Adjust the party treasury', ['delta']],
+      ['add_inventory_item', { name: 'Potion', qty: 3, notes: 'red' }, 'Add "3 × Potion" to the party stash', ['notes']],
+      ['update_inventory_item', { itemId: 6, qtyDelta: 2 }, 'Add 2 more of "Potion" to the inventory'],
+      ['update_inventory_item', { itemId: 6, name: 'Elixir' }, 'Change "Potion" in the inventory', ['name']],
+      ['add_combatant', { ruleEntryId: 5, kind: 'monster', count: 3 }, 'Add 3 × Ogre to the encounter', ['kind']],
+      ['add_combatant', { kind: 'character', characterId: 3 }, 'Add Thorne to the encounter', ['kind']],
+    ]);
   });
 
   test('reports every argument it did not put in the sentence', () => {
@@ -142,9 +220,11 @@ test.describe('summariseToolConfirmation (#1558)', () => {
       { characterId: 3, add: 'poisoned' },
       { characterId: 3, delta: -1, set: 4 },
       { actorCombatantId: {}, actionName: 42 },
+      { combatantId: 4, addConditionInstance: null, conditionInstances: [null], updateConditionInstance: 'x', delta: null },
+      { itemId: {}, transferCoins: 5, characterIds: ['x', null], amount: 5 },
       {},
     ] as Array<Record<string, unknown>>) {
-      for (const tool of ['update_character_hp', 'set_character_conditions', 'apply_action', 'award_xp']) {
+      for (const tool of Object.keys(tableEn.table.confirmations.action)) {
         expect(() => summariseToolConfirmation(tool, args, PARTY)).not.toThrow();
         expect(summariseToolConfirmation(tool, args, PARTY).headline.length).toBeGreaterThan(0);
       }

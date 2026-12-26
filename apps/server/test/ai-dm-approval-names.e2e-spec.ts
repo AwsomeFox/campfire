@@ -149,6 +149,48 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
     expect(await names()).toEqual([{ characterId: { name: 'Mirabel' } }, { encounterId: { name: 'Road' }, combatantId: { name: 'Goblin' } }]);
   });
 
+  it('names everybody in a list, and what else only has an id: a condition, an item, a creature from the rules (#2380)', async () => {
+    const [mira, thorne] = [await character('Mira'), await character('Thorne')];
+    const { encounterId, ids: [goblin] } = await fight('Road', 'Goblin');
+    const combatant = `encounters/${encounterId}/combatants/${goblin}`;
+    expect((await api('patch', combatant, { addConditionInstance: { id: 'c1', name: 'Prone' } })).status).toBe(200);
+    const potion = (await made(`campaigns/${campaignId}/inventory`, { name: 'Potion' })).id;
+    const ring = (await made(`campaigns/${campaignId}/inventory`, { name: 'Ring', ownerType: 'character', characterId: mira })).id;
+    const toad = async () =>
+      (await made(`campaigns/${campaignId}/homebrew`, { slug: 'bog-toad', name: 'Bog Toad', type: 'monster', data: { hit_points: 5, armor_class: 11 } })).id;
+    const own = await toad();
+    const mine = campaignId;
+    campaignId = await h.createCampaign('Elsewhere');
+    const stranger = await character('Stranger');
+    const foreign = await toad();
+    const idol = (await made(`campaigns/${campaignId}/inventory`, { name: 'Idol' })).id;
+    campaignId = mine;
+
+    await ai(
+      ['award_xp', { campaignId, amount: 50, characterIds: [thorne, stranger, mira] }],
+      ['update_combatant', { encounterId, combatantId: goblin, removeConditionInstanceId: 'c1' }],
+      ['update_combatant', { encounterId, combatantId: goblin, updateConditionInstance: { id: 'c1', durationRounds: 2 } }],
+      ['update_inventory_item', { itemId: potion, qtyDelta: 1 }],
+      ['update_inventory_item', { itemId: ring, notes: 'gold' }],
+      ['update_inventory_item', { itemId: idol, qtyDelta: 1 }],
+    );
+    await ai(
+      ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: own }],
+      ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: foreign }],
+    );
+    const here = { encounterId: { name: 'Road' }, combatantId: { name: 'Goblin' } };
+    expect(await names()).toEqual([
+      { 'characterIds.0': { name: 'Thorne' }, 'characterIds.2': { name: 'Mira' } },
+      { ...here, removeConditionInstanceId: { name: 'Prone' } },
+      { ...here, 'updateConditionInstance.id': { name: 'Prone' } },
+      { itemId: { name: 'Potion' } },
+      { itemId: { name: 'Ring (Mira)' } },
+      {},
+      { encounterId: { name: 'Road' }, ruleEntryId: { name: 'Bog Toad' } },
+      { encounterId: { name: 'Road' } },
+    ]);
+  });
+
   it('the first AI turn is turn 1', async () => {
     const mira = await character('Mira');
     await ai(['update_character_hp', { characterId: mira, delta: -1 }]);
