@@ -2,8 +2,6 @@
   "personalNavigation": {
     "bookmarksTitle": "الإشارات المرجعية",
     "recentTitle": "عُرض مؤخرًا",
-    "empty": "لا توجد إشارات مرجعية بعد — احفظ واحدة من صفحة العنصر للوصول السريع.",
-    "recentEmpty": "لا توجد عناصر عُرضت مؤخرًا بعد.",
     "remove": "إزالة الإشارة المرجعية لـ {{label}}",
     "removeButton": "إزالة",
     "clearHistory": "مسح",

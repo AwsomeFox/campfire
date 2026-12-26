@@ -90,6 +90,71 @@ test.describe('print layouts (#667)', () => {
     }
   });
 
+  test('a sheet with everything on it prints its values, and nothing that only works on screen (#1761)', async ({ browser }) => {
+    const context = await browser.newContext({ storageState: stateFor('player') });
+    const page = await context.newPage();
+    const { campaignId } = seed();
+    const created = await page.request.post(`/api/v1/campaigns/${campaignId}/characters`, {
+      data: {
+        name: 'Printed Pia', className: 'Wizard', level: 5, xp: 6500, status: 'draft', notes: 'Born in a lighthouse.',
+        stats: { STR: 8, DEX: 14, CON: 12, INT: 18, WIS: 10, CHA: 13 }, ac: 13, hpCurrent: 20, hpMax: 27,
+        saveProficiencies: ['INT'], skills: { Arcana: 'proficient' }, weaponProficiencies: { Dagger: 'proficient' },
+        resistances: ['cold'], conditions: ['poisoned'],
+        actions: [{ name: 'Fire bolt', kind: 'spell', toHit: '+7', damage: '2d10 fire', notes: '' }],
+        spellSlots: { 1: { max: 4, used: 1 } },
+      },
+    });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { id } = await created.json() as { id: number };
+    try {
+      const item = await page.request.post(`/api/v1/campaigns/${campaignId}/inventory`, {
+        data: { name: 'Printed dagger', ownerType: 'character', characterId: id, qty: 1 },
+      });
+      expect(item.ok(), await item.text()).toBe(true);
+      await page.goto(`/c/${campaignId}/characters/${id}`);
+      const sheet = page.locator('.cf-character-sheet-root');
+      await expect(sheet.getByTestId('character-draft-banner')).toBeVisible();
+      // A value that can be rolled is a button too, and belongs on paper. Everything else does not.
+      // "Add combat action" at an item still prints too; it is not hidden yet.
+      const value = /^(Roll |to hit |2d10 fire|Add a combat action for )/;
+      const visibleButtons = () => sheet.locator('button:visible, [role="button"]:visible').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label') ?? button.textContent!.trim()));
+      // Texts that say something about using the screen.
+      const screenOnly = ['you can edit', 'normal roll', 'tap a score to roll a check', 'tap the ● to toggle proficiency', 'tap the ○/●/★ to cycle proficiency',
+        'are set in edit sheet', 'click or drop to change', 'import from a public sheet'];
+      const onScreen = await visibleButtons();
+      let screenText = await sheet.innerText();
+      await sheet.getByRole('tab', { name: 'Build' }).click();
+      await expect(sheet.getByTestId('character-sheet-panel-build')).toBeVisible();
+      onScreen.push(...await visibleButtons());
+      screenText += await sheet.innerText();
+      for (const text of screenOnly) expect(screenText.toLowerCase()).toContain(text);
+      // The story is open for editing: paper then shows the text, not the text field.
+      await sheet.getByRole('button', { name: '✎ Edit', exact: true }).click();
+      await expect(sheet.getByRole('textbox', { name: 'Story' })).toHaveValue('Born in a lighthouse.');
+
+      for (const name of ['Add', 'Remove poisoned', 'Remove resistant to cold', 'Edit Fire bolt', 'Remove Fire bolt', 'INT save proficiency, selected. Activate to remove',
+        'Arcana proficiency, proficient. Activate to cycle', '✎ Edit slots', 'Use', 'Spend', '⬆ Level up', 'Make active', 'Portrait', '+ Add item']) {
+        expect(onScreen).toContain(name);
+      }
+
+      await page.emulateMedia({ media: 'print' });
+      const onPaper = await visibleButtons();
+      expect.soft(onPaper.filter((name) => !value.test(name))).toEqual([]);
+      expect.soft(new Set(onPaper)).toEqual(new Set(onScreen.filter((name) => value.test(name))));
+      await expect.soft(sheet.locator('input:visible, select:visible, textarea:visible')).toHaveCount(0);
+      await expect.soft(sheet.getByTestId('character-draft-banner')).toBeHidden();
+      // Leaves out what is hidden.
+      const paper = await sheet.innerText();
+      for (const text of ['20 / 27 HP', 'poisoned', 'cold', 'Fire bolt', '+7', '2d10 fire', 'Dagger', '3/4', '6,500 / 14,000 XP', 'Born in a lighthouse.', 'Printed dagger']) {
+        expect.soft(paper).toContain(text);
+      }
+      for (const text of screenOnly) expect.soft(paper.toLowerCase()).not.toContain(text);
+    } finally {
+      await page.request.delete(`/api/v1/characters/${id}`);
+      await context.close();
+    }
+  });
+
   test('prints a session recap without its editing controls', async ({ browser }) => {
     const context = await browser.newContext({ storageState: stateFor('dm') });
     const page = await context.newPage();

@@ -11,7 +11,7 @@
  * drops the field from one that works. This test drives the real rendered
  * checkbox and Save button and asserts on the actual PATCH payload sent.
  */
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { Me } from '@campfire/schema';
@@ -212,5 +212,58 @@ describe('trying out an accent colour (issue #795)', () => {
     expect(sampleColour()).not.toBe(saved);
     fireEvent.click(byId('accent-apply'));
     await waitFor(() => expect(patchMock.mock.calls.map(([, body]) => body)).toEqual([{ accentColor: null }]));
+  });
+});
+
+describe('the dice', () => {
+  const theme = (name: string) => screen.getByRole('button', { name: new RegExp(`${name}$`) });
+  const active = () => screen.getByText(/^Active skin: /).textContent;
+  /** Answers each save by hand, in any order. */
+  function holdSaves() {
+    const saves: { body: unknown; accept: () => void; refuse: () => void }[] = [];
+    patchMock.mockImplementation((_path, body) => new Promise((resolve, reject) => {
+      saves.push({ body, accept: () => resolve({}), refuse: () => reject(new Error('refused')) });
+    }));
+    return saves;
+  }
+  const settle = (answer: () => void) => act(async () => answer());
+
+  beforeEach(() => {
+    patchMock.mockReset();
+  });
+  afterEach(() => cleanup());
+
+  test('a look that the server refuses goes back to the one before (#1534)', async () => {
+    renderWithAuth(baseMe());
+    const saves = holdSaves();
+    const before = active();
+    fireEvent.click(theme('Dragon Ruby'));
+    expect(active()).toBe('Active skin: Dragon Ruby');
+    expect(saves.map(({ body }) => body)).toEqual([{ diceTheme: 'dragon_ruby' }]);
+    await settle(saves[0]!.refuse);
+    expect(active()).toBe(before);
+  });
+
+  test('a refusal that comes late does not undo a newer choice (#1534)', async () => {
+    renderWithAuth(baseMe());
+    const saves = holdSaves();
+    fireEvent.click(theme('Dragon Ruby'));
+    fireEvent.click(theme('Eldritch Void'));
+    await settle(saves[1]!.accept);
+    await settle(saves[0]!.refuse);
+    expect(active()).toBe('Active skin: Eldritch Void');
+  });
+
+  test("showing others' rolls is saved at once, and goes back when the server refuses (#1899)", async () => {
+    renderWithAuth(baseMe());
+    const saves = holdSaves();
+    const box = document.getElementById('prefs-animate-others') as HTMLInputElement;
+    expect(box.labels?.[0]?.textContent).toBe("Animate others' rolls");
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    expect(saves.map(({ body }) => body)).toEqual([{ animateOthersRolls: false }]);
+    await settle(saves[0]!.refuse);
+    expect(box.checked).toBe(true);
   });
 });
