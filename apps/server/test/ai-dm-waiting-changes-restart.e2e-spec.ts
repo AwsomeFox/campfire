@@ -528,7 +528,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     seatRow(t, false);
     const inCampaign = await t.answer(entry.id);
     expect(inCampaign.status).toBe(409);
-    expect(inCampaign.body.message).toContain('switched off in this campaign');
+    expect(inCampaign.body.message).toContain('does not run the game in this campaign');
     expect(await t.hp()).toBe(90);
     seatRow(t, true);
     expect(await t.waiting()).toEqual([entry]);
