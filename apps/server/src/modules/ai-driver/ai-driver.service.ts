@@ -1482,7 +1482,7 @@ const PHASE_DIRECTION: Partial<Record<AiDmSessionPhase, string>> = {
 
 /**
  * The server-authored prompt behind POST /ai-dm/go-on (#2381). It follows the account of what became of
- * the changes. Like the lifecycle prompts it is recognised by its text when a Retry repeats it.
+ * the changes.
  */
 export const GO_ON_PROMPT = [
   'A DM has answered the changes you asked for and lets you go on. This is not a message from the players.',
@@ -4872,6 +4872,8 @@ export class AiDriverService {
     if (!opts.replayOf) this.turnJournals.set(campaignId, nextDriverTurnJournal(this.turnJournals.get(campaignId), opts.goOn));
     const recovery = startDriverTurnRecovery(this.turnJournalFor(campaignId), opts.lever === 'flag');
     recovery.journal.finished = false;
+    // Set with `lastInputs` above on every turn: a dispute puts a player's words in its place.
+    recovery.journal.serverPrompt = opts.proactive === true;
     const earlierSteps = recovery.journal.earlier;
     this.persistControlState(session);
     const prevNarration = session.lastNarration;
@@ -8401,8 +8403,8 @@ export class AiDriverService {
     if (replayPhase) {
       return this.runLifecycleTurn(campaignId, user, role, replayPhase, base, settledPhaseFor(replayPhase), hint);
     }
-    // #2381: the prompt for going on is the server's own as well.
-    const proactive = base === GO_ON_PROMPT;
+    // A prompt of the server's own, for going on (#2381) or because the AI acted by itself.
+    const proactive = this.turnJournalFor(campaignId).serverPrompt === true;
     return this.runTurn(campaignId, user, base, { lever: 'nudge', proactive, replayOf, ...(hint ? { untrustedNote: hint } : {}) });
   }
 
@@ -8472,7 +8474,7 @@ export class AiDriverService {
     const replayOf = this.turnJournalFor(campaignId).id;
     const session = this.ensureSession(campaignId);
     // The server's own prompt is not something a player wrote, and what follows is sent as such.
-    const message = base === GO_ON_PROMPT || lifecyclePhaseForInput(base) ? '' : `${base}\n\n`;
+    const message = this.turnJournalFor(campaignId).serverPrompt || lifecyclePhaseForInput(base) ? '' : `${base}\n\n`;
     const lastRuling = session.lastNarration ? `Your last ruling was: "${excerpt(session.lastNarration, 400)}"\n\n` : '';
     const input = `${message}${lastRuling}[A player DISPUTES that ruling as wrong or unfair: ${objection}. Reconsider it, cite the rule or fact you rely on, and re-decide.]`;
     await this.audit.log({
