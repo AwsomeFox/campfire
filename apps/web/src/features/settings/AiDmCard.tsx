@@ -48,7 +48,7 @@ import { AI_DM_BUDGET_INPUT_ID, AI_DM_BUDGET_SECTION_ID } from './aiDmBudgetIds'
 import { AI_DM_STYLE_SECTION_ID, aiDmStyleSelectId } from './aiDmStyleIds';
 import { AI_DM_COMPREHENSION_SECTION_ID, aiDmComprehensionSelectId } from './aiDmComprehensionIds';
 import { ProviderForm } from './ProviderForm';
-import { invalidateAiDm, queryKeys } from '../../lib/query';
+import { invalidateAiDm, queryKeys, useAiDmSeat } from '../../lib/query';
 import { useAuth } from '../../app/auth';
 import { AiCheckNote, AiCheckWarning, AiTransparencyNote, ProviderRepair } from '../ai-dm/AiSetupChecklist';
 import { gameRunner, type GameRunner } from '../ai-dm/aiRunsGame';
@@ -91,7 +91,7 @@ export const MODES: { value: GameRunner; seat: { mode: AiDmMode; approveChanges?
     seat: { mode: 'driver', approveChanges: false },
     label: 'The AI alone',
     blurb:
-      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared and XP for a fight the AI ended wait for you, and new NPCs, quests and locations still wait as proposals.',
+      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared, level-ups, and most XP, money and items wait for you, and new NPCs, quests and locations still wait as proposals.',
   },
   {
     value: 'off',
@@ -149,6 +149,15 @@ export default function AiDmCard({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Another DM, or the AI table page, can change who runs the game while this page is open. Only that
+  // is taken over: the other sections hold what is being typed.
+  const { data: latest, dataUpdatedAt } = useAiDmSeat(campaignId);
+  useEffect(() => {
+    if (!latest) return;
+    const { mode, enabled, approveChanges } = latest;
+    setSeat((s) => s && { ...s, mode, enabled, approveChanges });
+  }, [latest, dataUpdatedAt]);
 
   if (loading && !seat) {
     return <SkeletonCard sections={3} lines={2} label={t('settings.aiDm.loading')} />;

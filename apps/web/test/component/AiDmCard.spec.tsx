@@ -3,7 +3,7 @@
  * its id, so every id on the card must be there once. The browser spec `ai-dm-budget-ids` follows
  * such a link to the budget.
  */
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { AI_DM_COMPREHENSION_PROFILE_AXES, AiDmSeat, Campaign } from '@campfire/schema';
 import '../../src/i18n';
@@ -92,4 +92,25 @@ test('one choice says who runs the game, saves it in one request, and asks befor
   fireEvent.click(none);
   await chosen(none);
   expect(saved).toEqual([{ mode: 'co_dm' }, { mode: 'off' }]);
+});
+
+test('an open page shows it when approval was switched off elsewhere, and keeps what is being typed', async () => {
+  let seat = AiDmSeat.parse({ campaignId: 1, mode: 'driver', enabled: true, createdAt: AT, updatedAt: AT });
+  serve({
+    'GET /campaigns/1/ai-dm': () => seat,
+    'GET /campaigns/1/ai-provider/effective': () => null,
+    'GET /campaigns/1/ai-dm/readiness': () => null,
+  });
+  const campaign = Campaign.parse({ id: 1, name: 'Emberfall', createdAt: AT, updatedAt: AT });
+  renderAs('dm', <AiDmCard campaignId={1} campaign={campaign} onCampaignSaved={() => {}} />);
+  await screen.findByRole('heading', { name: 'Who runs the game?' });
+  const chosen = () => document.querySelector<HTMLInputElement>('input[name="ai-dm-mode"]:checked')?.id;
+  expect(chosen()).toBe('ai-dm-mode-driver');
+  const budget = document.getElementById('ai-dm-budget-input') as HTMLInputElement;
+  fireEvent.change(budget, { target: { value: '1234' } });
+
+  seat = { ...seat, approveChanges: false, tokenBudget: 9000 };
+  act(() => { window.dispatchEvent(new Event('visibilitychange')); });
+  await waitFor(() => expect(chosen()).toBe('ai-dm-mode-alone'));
+  expect(budget.value).toBe('1234');
 });

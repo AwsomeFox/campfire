@@ -238,6 +238,19 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
     ).toEqual([]);
   });
 
+  test('the question before the AI plays alone says what still waits for a DM', () => {
+    // PROFILE_TOOL_OVERRIDES in driver-tool-policy.ts: XP, money and items run without a DM only
+    // for half an hour after a fight that a person ended or let end.
+    const { aloneAtOnce, aloneWaits } = settingsEn.settings.aiDm.mode;
+    const [always, afterFight] = aloneAtOnce.split('For half an hour after');
+    for (const reward of ['XP', 'money', 'items']) {
+      expect(always).not.toContain(reward);
+      expect(afterFight).toContain(reward);
+      expect(aloneWaits).toContain(reward);
+    }
+    for (const waits of ['level-ups', 'removing a creature']) expect(aloneWaits).toContain(waits);
+  });
+
   test('both modes still route canon edits through DM-approved proposals', () => {
     // The one thing the two modes SHARE: new canon (NPCs, quests, locations) always
     // becomes a proposal. The trust copy must keep this honest alongside Driver's
