@@ -1268,9 +1268,10 @@ export function CompendiumItemPickerModal({
                       {isSelected ? (
                         <span className="text-xs font-semibold text-[var(--color-accent)]">{t('inventory.selectItem')} ✓</span>
                       ) : (
-                        <Btn density="xs" ghost type="button" className="text-xs">
+                        // Looks like a button, but the whole row is the button: one cannot hold another.
+                        <span className="cf-btn cf-density-xs cf-btn-ghost text-xs">
                           {t('common.select', { defaultValue: 'Select' })}
-                        </Btn>
+                        </span>
                       )}
                     </button>
                   </li>

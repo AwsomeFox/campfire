@@ -98,8 +98,11 @@ test.describe('Player Display battle map (issue #484)', () => {
     await expect(page.getByTestId(`map-aoe-shape-${AOE_ID}`)).toBeVisible();
     await expect(page.getByTestId(`map-aoe-${AOE_ID}`)).toHaveCount(0);
     const condition = page.getByTestId(`map-token-condition-${bossId}-0`);
-    await expect(condition).toHaveAttribute('tabindex', '-1');
+    await expect(condition).toHaveRole('img');
     await expect(condition).toHaveCSS('pointer-events', 'none');
+    // Nobody operates this screen, so a token is no button and holds none.
+    await expect(page.getByTestId(`map-token-${bossId}`)).toHaveRole('group');
+    await expect(page.getByTestId(`map-token-${bossId}`).locator('button, [tabindex]')).toHaveCount(0);
   });
 
   test('never shows fog-hidden tokens or unrevealed AoE on /screen', async ({ page, baseURL }) => {
