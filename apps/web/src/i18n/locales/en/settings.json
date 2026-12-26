@@ -59,7 +59,7 @@
         },
         "alone": {
           "label": "The AI alone",
-          "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared and XP for a fight the AI ended wait for you, and new NPCs, quests and locations still wait as proposals."
+          "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared, level-ups, and most XP, money and items wait for you, and new NPCs, quests and locations still wait as proposals."
         },
         "off": {
           "label": "Me, without AI",
@@ -101,8 +101,8 @@
       "mode": {
         "sectionTitle": "Who runs the game?",
         "aloneTitle": "Let the AI run the game alone?",
-        "aloneAtOnce": "The AI then does this at once, without asking you: it rolls dice, changes HP and conditions, gives XP, moves the turns on, uncovers the map, and creates, starts and ends encounters.",
-        "aloneWaits": "This still waits for you: a hidden encounter that you prepared, XP for a fight the AI ended, and new NPCs, quests and locations.",
+        "aloneAtOnce": "The AI then does most things at once, without asking you: it rolls dice, changes HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters. For half an hour after you end a fight or approve its end, it may also give XP, money and items.",
+        "aloneWaits": "This still waits for you: XP, money and items at any other time, level-ups, removing a creature from a running fight, starting or ending a hidden encounter that you prepared, and new NPCs, quests and locations.",
         "aloneBack": "You can change this here at any time.",
         "aloneConfirm": "Let the AI run it alone"
       },

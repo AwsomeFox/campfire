@@ -84,8 +84,9 @@ A DM answers this question for each campaign, under **Settings → AI Dungeon Ma
   **proposal queue** for the DM to approve or reject; it never writes canon directly.
 - **The AI, and I approve every change** — the AI **runs the live session** as the DM, and
   [every change to the game waits for you](#you-approve-every-change-the-ai-narrates-you-rule).
-- **The AI alone** — the AI runs the live session and changes the game at once, without
-  asking. Campfire asks you once before it lets the AI do this, and says what that means.
+- **The AI alone** — the AI runs the live session and makes most changes at once, without
+  asking; [some still wait for you](#approving-what-the-ai-asks-to-do). Campfire asks you once
+  before it lets the AI do this, and says what that means.
 - **Me, without AI** — the AI takes no part in the campaign.
 
 In the REST API and MCP the stored values are `co_dm`, `driver` (with `approveChanges` on or

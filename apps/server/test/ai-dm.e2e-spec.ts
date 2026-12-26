@@ -456,6 +456,18 @@ describe('ai-dm operating modes (e2e)', () => {
     expect(res.body.tokenBudget).toBe(50_000);
   });
 
+  it('approval can be switched on while the provider is missing, with the mode named again', async () => {
+    const seat = `/api/v1/campaigns/${campaignId}/ai-dm`;
+    await request(server).put(seat).set(modeDm).send({ approveChanges: false }).expect(200);
+    await request(server).delete(`/api/v1/campaigns/${campaignId}/ai-provider`).set(modeDm).expect(204);
+
+    const res = await request(server).put(seat).set(modeDm).send({ mode: 'driver', approveChanges: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ mode: 'driver', approveChanges: true });
+    // A new budget is still checked.
+    await request(server).put(seat).set(modeDm).send({ mode: 'driver', tokenBudget: 1_000 }).expect(409);
+  });
+
   it('switching back to Off / Co-DM is always allowed (no preconditions)', async () => {
     const off = await request(server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(modeDm).send({ mode: 'off' });
     expect(off.status).toBe(200);

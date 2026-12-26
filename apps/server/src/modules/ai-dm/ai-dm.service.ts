@@ -1093,11 +1093,14 @@ export class AiDmService implements OnApplicationBootstrap {
         ? (input.enabled ?? true) && nextMode !== 'off'
         : undefined;
     const driverOn = nextMode === 'driver' && (nextEnabled ?? current.enabled);
+    const drove = current.enabled && storedMode === 'driver';
     // Re-validate the driver preconditions only when this write actually touches the
     // switch or the budget — so editing e.g. `instructions` on an already-driver seat is
     // never blocked by a later provider/budget change, but switching Driver on (or lowering
     // the budget while it is on) is. While the AI is off, any budget can be saved (#2325).
-    if (driverOn && (nextEnabled !== undefined || input.tokenBudget !== undefined)) {
+    // The settings name the mode again when a DM only asks to approve every change: also not blocked.
+    const onlyAsksFirst = drove && input.mode === 'driver' && input.approveChanges === true;
+    if (driverOn && ((nextEnabled !== undefined && !onlyAsksFirst) || input.tokenBudget !== undefined)) {
       await this.assertDriverAllowed(campaignId, input.tokenBudget ?? current.tokenBudget);
       // That can wait for a name lookup. If somebody used the switch meanwhile, start from what they chose.
       const now = await this.findRow(campaignId);
@@ -1153,7 +1156,6 @@ export class AiDmService implements OnApplicationBootstrap {
         .run();
     }
     // Switched on, a seat starts afresh: older versions kept the session of a seat that was disabled.
-    const drove = current.enabled && storedMode === 'driver';
     const startsAfresh = drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver');
     if (input.approveChanges !== undefined && input.approveChanges !== approvedBefore) {
       this.driverApprovalChanged?.(campaignId, input.approveChanges, !startsAfresh);

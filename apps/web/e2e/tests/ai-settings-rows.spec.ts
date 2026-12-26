@@ -6,7 +6,8 @@ import { seed, stateFor } from './seed';
  * Issue #2325 — a campaign's AI settings show three rows and fold the rest away: every setting is
  * still there, a link to one opens its fold, and closing a fold keeps what was typed.
  */
-test.use({ storageState: stateFor('dm') });
+// The answers stubbed here must also count after a reload, which the service worker would then make.
+test.use({ storageState: stateFor('dm'), serviceWorkers: 'block' });
 
 const openFolds = (page: Page) => page.locator('#ai-dm details[open]');
 
