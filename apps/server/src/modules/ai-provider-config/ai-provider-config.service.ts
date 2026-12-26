@@ -322,6 +322,17 @@ export class AiProviderConfigService {
     if (!sameAiProviderDestination(row, next)) throw new BadRequestException(STORED_KEY_NEEDS_REENTRY);
   }
 
+  /**
+   * Whether a test asks for exactly the provider this campaign uses now. The address of the
+   * server's provider is hidden from campaigns, so for that one the test must not name any.
+   */
+  async isCampaignProvider(campaignId: number, input: TestInput): Promise<boolean> {
+    const campaign = await this.campaignRow(campaignId);
+    const server = campaign ? undefined : await this.serverRow();
+    const inUse = campaign ?? (server && { ...server, baseUrl: null });
+    return !!inUse && !input.apiKey?.trim() && input.model === inUse.model && sameAiProviderDestination(inUse, input);
+  }
+
   private async upsert(
     scope: Scope,
     campaignId: number | null,

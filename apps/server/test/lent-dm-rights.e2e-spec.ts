@@ -1,11 +1,13 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 
 const REFUSED = 'Temporary DM rights do not cover this. Ask a permanent DM of this campaign.';
 const EVERYTHING = ['dm', 'membership_admin', 'destructive'];
 
-/** Lent DM rights run a game. They give nobody a way in, and no copy of the campaign, that outlasts them. */
-describe('lent DM rights: no invites, no copy of the campaign and no new DMs', () => {
+/** Lent DM rights run a game. They give nobody a way in, no copy of the campaign and no other AI provider that outlasts them. */
+describe('lent DM rights: no invites, no copy of the campaign, no new DMs and no other AI provider', () => {
   let ctx: TestAppContext;
   let server: ReturnType<TestAppContext['app']['getHttpServer']>;
   let owner: ReturnType<typeof request.agent>;
@@ -204,5 +206,177 @@ describe('lent DM rights: no invites, no copy of the campaign and no new DMs', (
     const seat = (await guest.get('/api/v1/me').expect(200)).body.memberships.find((m: { campaignId: number }) => m.campaignId === campaignId);
     expect(seat).toMatchObject({ role: 'dm' });
     expect(seat.lentDm).toBeUndefined();
+  });
+
+  describe("the campaign's AI provider", () => {
+    const OWNER_KEY = 'sk-test-owner-1111';
+    const GUEST_KEY = 'sk-test-guest-2222';
+    /** Local stand-ins for AI providers: the campaign's own, and one the guest runs. */
+    let home: Awaited<ReturnType<typeof fakeProvider>>;
+    let theirs: Awaited<ReturnType<typeof fakeProvider>>;
+
+    async function fakeProvider() {
+      const seen: string[] = [];
+      const provider: Server = createServer((req, res) => {
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', () => {
+          seen.push(`${req.headers.authorization} ${body}`);
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(
+            req.url?.endsWith('/models')
+              ? '{"data":[{"id":"model-a"}]}'
+              : JSON.stringify({
+                  model: 'model-a',
+                  status: 'completed',
+                  output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '{"name":"Mirela"}' }] }],
+                  usage: { input_tokens: 5, output_tokens: 5, total_tokens: 10 },
+                }),
+          );
+        });
+      });
+      await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
+      return {
+        url: `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`,
+        seen,
+        close: () => new Promise((resolve) => provider.close(resolve)),
+      };
+    }
+
+    const setUp = () => ({ providerType: 'openai', model: 'model-a', baseUrl: home.url });
+    const guests = () => ({ providerType: 'openai', model: 'model-a', baseUrl: theirs.url, apiKey: GUEST_KEY });
+    /** Every request that sets, removes or tries out another provider. */
+    const changes = (): Array<['put' | 'post' | 'delete', string, object?]> => [
+      ['put', '', guests()],
+      ['put', '', { ...setUp(), model: 'model-b' }],
+      ['put', '/fallback', guests()],
+      ['delete', '/key'],
+      ['delete', '/fallback'],
+      ['delete', ''],
+      ['post', '/test', guests()],
+      ['post', '/test', { ...setUp(), baseUrl: theirs.url }],
+      ['post', '/test', { ...setUp(), apiKey: GUEST_KEY }],
+      ['post', '/test', { ...setUp(), model: 'model-b' }],
+      ['post', '/models', guests()],
+      ['post', '/models', setUp()],
+    ];
+    const tryAll = async (as: (test: request.Test) => request.Test, from: typeof guest) => {
+      const out: Array<[string, number, string]> = [];
+      for (const [method, path, body] of changes()) {
+        const res = await as(from[method](`${at}/ai-provider${path}`)).send(body);
+        out.push([`${method} ${path}`, res.status, res.body.message]);
+      }
+      return out;
+    };
+    const refused = (message: string) => changes().map(([method, path]) => [`${method} ${path}`, 403, message]);
+    const saved = async () => [
+      (await owner.get(`${at}/ai-provider`).expect(200)).body,
+      (await owner.get(`${at}/ai-provider/fallback`).expect(200)).body,
+    ];
+    const askAi = (who: typeof guest) => who.post(`${at}/ai-dm/draft`).send({ target: 'npc', prompt: 'the secret heir' });
+
+    beforeAll(async () => {
+      home = await fakeProvider();
+      theirs = await fakeProvider();
+      await owner.post('/api/v1/settings/ai/kill').send({ enabled: true }).expect(200);
+    });
+    afterAll(async () => {
+      await Promise.all([home?.close(), theirs?.close()]);
+    });
+    beforeEach(async () => {
+      await owner.put(`${at}/ai-provider`).send({ ...setUp(), apiKey: OWNER_KEY }).expect(200);
+      await owner.put(`${at}/ai-provider/fallback`).send({ ...setUp(), apiKey: OWNER_KEY }).expect(200);
+      await owner.put(`${at}/ai-dm`).send({ mode: 'co_dm', tokenBudget: 1_000_000 }).expect(200);
+      home.seen.length = 0;
+      theirs.seen.length = 0;
+    });
+
+    it("does not send the campaign's later play to a provider of the guest", async () => {
+      const grantId = await lend(['dm']);
+      const answer = await guest.put(`${at}/ai-provider`).send(guests());
+      await owner.post(`${at}/members/grants/${grantId}/revoke`).expect(201);
+
+      await askAi(owner).expect(201);
+      expect(theirs.seen).toEqual([]);
+      expect(home.seen).toEqual([expect.stringMatching(new RegExp(`^Bearer ${OWNER_KEY} .*the secret heir`))]);
+      expect([answer.status, answer.body.message]).toEqual([403, REFUSED]);
+    });
+
+    it.each([[['dm']], [EVERYTHING]])('refuses a guest DM with %j every change to it, by session and by token', async (scopes) => {
+      const before = await saved();
+      const grantId = await lend(scopes);
+      const token = await mint(guest, {});
+
+      expect(await tryAll((test) => test, guest)).toEqual(refused(REFUSED));
+      expect(await tryAll((test) => test.set('Authorization', `Bearer ${token}`), request(server) as unknown as typeof guest)).toEqual(refused(REFUSED));
+      expect([...theirs.seen, ...home.seen]).toEqual([]);
+      expect(await saved()).toEqual(before);
+
+      await owner.post(`${at}/members/grants/${grantId}/revoke`).expect(201);
+      expect(await tryAll((test) => test, guest)).toEqual(refused('Requires role: dm'));
+    });
+
+    it('has no MCP tool for these settings', async () => {
+      const list = await request(server)
+        .post('/mcp')
+        .set({ Authorization: `Bearer ${await mint(owner, {})}`, Accept: 'application/json, text/event-stream' })
+        .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+        .expect(200);
+      const tools = list.body.result.tools as Array<{ name: string; inputSchema: { properties?: object } }>;
+      expect(tools.length).toBeGreaterThan(100);
+      const takesProvider = tools.filter((t) => Object.keys(t.inputSchema.properties ?? {}).some((p) => /^(providerType|baseUrl|apiKey)$/.test(p)));
+      expect([...takesProvider.map((t) => t.name), ...tools.map((t) => t.name).filter((n) => /ai_provider/.test(n))]).toEqual([]);
+    });
+
+    it('lets a guest DM use, see and test the AI that is set up, and switch who runs the game', async () => {
+      await lend(['dm']);
+      await guest.put(`${at}/ai-dm`).send({ mode: 'off' }).expect(200);
+      await guest.put(`${at}/ai-dm`).send({ mode: 'co_dm' }).expect(200);
+      await askAi(guest).expect(201);
+
+      const own = await guest.get(`${at}/ai-provider`).expect(200);
+      const inUse = await guest.get(`${at}/ai-provider/effective`).expect(200);
+      expect(inUse.body).toMatchObject({ configured: true, ready: true, source: 'campaign' });
+      expect(JSON.stringify([own.body, inUse.body])).not.toContain(OWNER_KEY);
+
+      const played = home.seen.length;
+      const tested = await guest.post(`${at}/ai-provider/test`).send(setUp()).expect(201);
+      expect(tested.body).toMatchObject({ testedTarget: 'campaign-override', credentialSource: 'stored' });
+      expect([played, home.seen.length > played]).toEqual([1, true]);
+      expect(home.seen.every((line) => line.startsWith(`Bearer ${OWNER_KEY} `))).toBe(true);
+    });
+
+    it("lets a guest DM test the server's provider, but at no address of their own", async () => {
+      await owner.delete(`${at}/ai-provider`).expect(204);
+      const provider = { providerType: 'openai', model: 'model-a' };
+      await owner.put('/api/v1/settings/ai-provider').send({ ...setUp(), apiKey: OWNER_KEY }).expect(200);
+      try {
+        await lend(['dm']);
+        const tested = await guest.post(`${at}/ai-provider/test`).send(provider).expect(201);
+        expect(tested.body).toMatchObject({ testedTarget: 'inherited-server-default', credentialSource: 'server' });
+        expect(home.seen.length).toBeGreaterThan(0);
+        for (const other of [{ baseUrl: theirs.url }, { apiKey: GUEST_KEY }, { providerType: 'anthropic' }, { model: 'model-b' }]) {
+          await guest.post(`${at}/ai-provider/test`).send({ ...provider, ...other }).expect(403);
+        }
+        expect(theirs.seen).toEqual([]);
+      } finally {
+        await owner.delete('/api/v1/settings/ai-provider').expect(204);
+      }
+    });
+
+    it('a DM with their own seat keeps all of it, also when somebody lent them the rights as well', async () => {
+      const memberId = (await owner.get(`${at}/members`).expect(200)).body.find((m: { userId: number }) => m.userId === guestId).id;
+      await lend(['dm']);
+      await owner.patch(`${at}/members/${memberId}`).send({ role: 'dm' }).expect(200);
+      const token = await mint(guest, {});
+      await guest.post(`${at}/ai-provider/test`).send(guests()).expect(201);
+      await guest.post(`${at}/ai-provider/models`).send(guests()).expect(201);
+      await guest.put(`${at}/ai-provider`).send(guests()).expect(200);
+      await guest.put(`${at}/ai-provider/fallback`).send(guests()).expect(200);
+      await request(server).delete(`${at}/ai-provider/key`).set('Authorization', `Bearer ${token}`).expect(200);
+      await guest.delete(`${at}/ai-provider/fallback`).expect(204);
+      await guest.delete(`${at}/ai-provider`).expect(204);
+      expect(await saved()).toEqual([{}, {}]);
+    });
   });
 });

@@ -183,7 +183,7 @@ describe('a stored AI provider key stays with the address it was saved with (e2e
     });
   });
 
-  it('holds for everyone with DM authority, and nobody else reaches the routes', async () => {
+  it('holds for every DM with their own seat, and nobody else reaches the routes', async () => {
     const draft = moves().address;
     const outcome: Record<string, number> = {};
     for (const name of ['owner', 'codm', 'guestdm', 'player', 'admin']) {
@@ -193,7 +193,7 @@ describe('a stored AI provider key stays with the address it was saved with (e2e
     outcome.dmToken = (await http.post(`${campaignPath()}/models`).set('Authorization', `Bearer ${dmToken}`).send(draft)).status;
     outcome.codmOnServer = (await agents.codm.post(`${serverPath}/models`).send(draft)).status;
     expect(other.keys).toEqual([]);
-    expect(outcome).toEqual({ owner: 400, codm: 400, guestdm: 400, dmToken: 400, player: 403, admin: 403, codmOnServer: 403 });
+    expect(outcome).toEqual({ owner: 400, codm: 400, guestdm: 403, dmToken: 400, player: 403, admin: 403, codmOnServer: 403 });
   });
 
   it('never sends an inherited server key to an address the campaign chose', async () => {

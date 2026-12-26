@@ -1,18 +1,19 @@
 /**
- * A temporary DM may not let people in, make someone a DM or take a copy of the campaign along. The pages say so
- * instead of offering buttons that the server refuses.
+ * A temporary DM may not let people in, make someone a DM, take a copy of the campaign along or choose its AI
+ * provider. The pages say so instead of offering buttons and fields that the server refuses.
  */
 import type { ReactElement } from 'react';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { AiDmReadiness, AiDmSeat } from '@campfire/schema';
 import '../../src/i18n';
 import { CampaignAccessProvider } from '../../src/app/CampaignAccessContext';
 import { CampaignProvider } from '../../src/app/CampaignContext';
 import { BackupCard } from '../../src/features/admin/BackupCard';
 import MembersPage from '../../src/features/admin/MembersPage';
 import CampaignSettingsPage from '../../src/features/settings/CampaignSettingsPage';
-import { AT, refuse, renderAs, serve } from './support/appServer';
+import { AT, refuse, renderAs, serve, type Routes as ApiRoutes } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 import { campaign } from './support/fight';
 
@@ -31,7 +32,7 @@ const seat = (id: number, role: string) => ({
   id, campaignId: 1, userId: id, role, characterId: null, aiExternalUseConsent: false, primaryOwner: false,
   interactiveGuest: false, username: `user${id}`, displayName: '', disabled: false, createdAt: AT, updatedAt: AT,
 });
-function open(ui: ReactElement, path: string, lentDm?: true) {
+function open(ui: ReactElement, path: string, lentDm?: true, more: ApiRoutes = {}) {
   const api = serve({
     'GET /campaigns': () => [suspended],
     'GET /campaigns/1': () => suspended,
@@ -42,6 +43,7 @@ function open(ui: ReactElement, path: string, lentDm?: true) {
     'GET /campaigns/1/ai-dm': () => refuse(404),
     'GET /campaigns/1/ai-dm/readiness': () => null,
     'GET /campaigns/1/ai-provider': () => null,
+    ...more,
   });
   renderAs('dm', (
     <CampaignProvider><CampaignAccessProvider campaignId={1}>
@@ -90,6 +92,45 @@ test.each([[true], [undefined]] as const)('the campaign settings, temporary DM: 
     screen.getByTestId('export-settings');
     expect(document.getElementById('duplicate')).not.toBeNull();
   }
+});
+
+test.each([[true], [undefined]] as const)('the AI settings, temporary DM: %s', async (lentDm) => {
+  const provider = { providerType: 'openai', model: 'model-a', credentialSource: 'stored', ready: true };
+  const api = open(<CampaignSettingsPage />, '/c/1/settings#ai-dm-provider', lentDm, {
+    'GET /campaigns/1/ai-dm': () => AiDmSeat.parse({ campaignId: 1, mode: 'co_dm', enabled: true, createdAt: AT, updatedAt: AT }),
+    'GET /campaigns/1/ai-dm/readiness': () => AiDmReadiness.parse({
+      campaignId: 1, ok: true, driverOk: false, mode: 'co_dm', budgetRemaining: 5, checks: [],
+      estimatedCost: { estimatedTotalTokens: 10, note: '' }, provider: { ...provider, configured: true, source: 'campaign' },
+    }),
+    'GET /campaigns/1/ai-provider': () => ({
+      ...provider, scope: 'campaign', campaignId: 1, baseUrl: 'http://ai.test/v1', params: {}, configured: true, keyLast4: '1111',
+      allowedModels: [], createdBy: 'user2', createdAt: AT, updatedAt: AT,
+    }),
+    'POST /campaigns/1/ai-provider/test': () => ({ ok: true, actions: 'ok' }),
+  });
+
+  // Everybody who runs the game sees what is set up, and may switch who runs it.
+  await screen.findByText("Ready: openai / model-a, this campaign's own.");
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: /^Off / }).disabled).toBe(false);
+
+  const limit = "You are a temporary DM here. You can use the AI that is set up, but only a permanent DM can choose this campaign's AI provider, model or key.";
+  if (lentDm) {
+    expect(within(document.getElementById('ai-dm-provider')!).getByText(limit)).toBeTruthy();
+    expect(screen.queryByTestId('ai-provider-form-campaign')).toBeNull();
+    expect(screen.queryByLabelText(/API key/)).toBeNull();
+    expect(api.to('GET', '/campaigns/1/ai-provider')).toEqual([]);
+  } else {
+    await screen.findByTestId('ai-provider-form-campaign');
+    expect(screen.queryByText(limit)).toBeNull();
+  }
+
+  // This button tests exactly what is set up, which the server also lets a temporary DM do.
+  const connection = within(document.getElementById('ai-dm-connection')!);
+  fireEvent.click(connection.getByRole('button', { name: 'Test connection' }));
+  await connection.findByText('The connection works.');
+  expect(api.to('POST', '/campaigns/1/ai-provider/test').map((r) => r.body)).toEqual([
+    { providerType: 'openai', model: 'model-a', baseUrl: 'http://ai.test/v1' },
+  ]);
 });
 
 test('the server backup page does not offer a campaign that is only lent', async () => {
