@@ -513,7 +513,7 @@ test.describe('actionSpecEffects — player-safe branch prose, kept under its ow
    * `basicSaveCriticalFailure` then rolls that branch under the system's critical rule — so a
    * PF2e basic save really does double on a critical failure, which the disclosure omitted.
    */
-  test('a PF2e basic save discloses the critical failure it doubles', () => {
+  test('a PF2e basic save discloses both critical results', () => {
     const basicSave = ActionSpec.parse({
       mode: 'save',
       save: { ability: 'REF', dc: { kind: 'fixed', dc: 20 } },
@@ -523,6 +523,7 @@ test.describe('actionSpecEffects — player-safe branch prose, kept under its ow
       },
     });
     expect(actionSpecEffects(basicSave, 'double-total', true, true)).toEqual([
+      { outcome: 'critSuccess', label: 'On a critical success', lines: ['No damage'] },
       { outcome: 'success', label: 'On a success', lines: ['Half damage'] },
       { outcome: 'failure', label: 'On a failure', lines: ['8d6 fire damage'] },
       { outcome: 'critFailure', label: 'On a critical failure', lines: ['8d6 fire damage, total doubled on a critical'] },
