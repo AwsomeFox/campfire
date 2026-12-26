@@ -604,7 +604,7 @@ export function ItemRow({
               <Btn
                 density="xs"
                 ghost
-                className="text-xs self-start"
+                className="text-xs self-start cf-print-hide"
                 disabled={actionBusy}
                 onClick={openActionEditor}
                 aria-label={t(committed.equippedAction ? 'inventory.equip.editActionAria' : 'inventory.equip.addActionAria', { name: committed.name })}
