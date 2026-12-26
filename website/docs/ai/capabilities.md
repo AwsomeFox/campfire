@@ -298,7 +298,8 @@ What waits, and what does not:
 
 Edits to your world (quests, NPCs, places) become proposals, as before. In this mode session recaps
 become proposals too, instead of being saved at once. The AI waits for your answer to its proposals as
-for the other changes, and the AI table links to the page where you give it.
+for the other changes. You find them among the other changes of the turn, on the AI table and in the AI
+panel of a fight, and on the Proposals page. Answer them in either place.
 
 A plain roll produces a *number*; nothing changes until something applies it, so it does not
 wait. The AI's own rolls go to the DMs only in this mode, so the dice log does not give away a
@@ -478,6 +479,11 @@ condition lasts.
 
 - **Approve all** makes the changes in the order the AI asked for them. If one cannot be made, it
   stops there and says how many were made and why it stopped. The rest keep waiting.
+- **Proposals for your world are on the same card**, but only those the AI filed in that turn. Open one to
+  read what is new or what changes. **Approve all** approves them last. One that cannot be applied, for
+  example because somebody has edited the quest since, stays open and says why; the others are approved.
+  A change from the same turn is not such an edit, unless the proposal would take it back.
+  If you want to edit one before you approve it, do that on the Proposals page.
 - It covers only the changes on your screen. What the AI asks for meanwhile waits for its own answer.
   The buttons are off for a moment after the list has changed, so that a second tap does not approve
   what has just moved under your finger.

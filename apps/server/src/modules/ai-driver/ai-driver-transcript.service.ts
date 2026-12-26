@@ -229,6 +229,18 @@ function lastRefusedAt(rows: readonly TranscriptRow[]): number {
     .map((row) => row.seq));
 }
 
+/** The turn that filed each of these proposals, for those whose turn only DMs could follow (#2452). */
+export function turnsOfProposals(db: Pick<DrizzleDb, 'select'>, campaignId: number, proposalIds: readonly number[]): Map<number, string> {
+  const e = aiDmTranscriptEvents;
+  const proposalId = sql<number>`json_extract(${e.payload}, '$.held.proposalId')`;
+  const rows = db
+    .select({ proposalId, turnId: e.turnId })
+    .from(e)
+    .where(and(eq(e.campaignId, campaignId), eq(e.kind, 'tool'), eq(e.visibility, 'dm'), inArray(proposalId, [...proposalIds])))
+    .all();
+  return new Map(rows.flatMap((row) => (row.turnId === null ? [] : [[row.proposalId, row.turnId]])));
+}
+
 @Injectable()
 export class AiDmTranscriptService {
   private readonly logger = new Logger(AiDmTranscriptService.name);
@@ -413,15 +425,8 @@ export class AiDmTranscriptService {
 
   /** The turn that filed one of these proposals, if only DMs could follow it (#2452). */
   turnOfProposal(campaignId: number, proposalIds: readonly number[]): string | null {
-    const e = aiDmTranscriptEvents;
-    const proposalId = sql<number>`json_extract(${e.payload}, '$.held.proposalId')`;
-    const row = this.db
-      .select({ turnId: e.turnId })
-      .from(e)
-      .where(and(eq(e.campaignId, campaignId), eq(e.kind, 'tool'), eq(e.visibility, 'dm'), inArray(proposalId, [...proposalIds])))
-      .limit(1)
-      .get();
-    return row?.turnId ?? null;
+    const [turnId] = turnsOfProposals(this.db, campaignId, proposalIds).values();
+    return turnId ?? null;
   }
 
   /**

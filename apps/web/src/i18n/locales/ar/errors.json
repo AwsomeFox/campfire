@@ -18,6 +18,7 @@
     "internal_error": "Something went wrong on the server.",
     "STALE_WRITE": "Someone else saved changes since you loaded — reload and try again.",
     "PROPOSAL_CHANGED": "تغيّر هذا الاقتراح بعد أن قرأته، لذلك لم تتم الموافقة عليه. تعرض القائمة الآن النسخة الجديدة.",
+    "STALE_PROPOSAL_TARGET": "تغيّر المحتوى الذي يخصه هذا الاقتراح بعد تقديمه، لذلك لم تتم الموافقة عليه. ارفضه، وأجرِ التغيير بنفسك إذا كنت ما زلت تريده.",
     "CHARACTER_SEAT_TAKEN": "That character seat is already taken.",
     "ENCOUNTER_ALREADY_RUNNING": "Another encounter is already running for this campaign.",
     "COMBATANT_IDENTITY_CONFLICT": "That combatant identity is already on the roster.",

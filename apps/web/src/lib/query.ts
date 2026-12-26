@@ -17,9 +17,10 @@
  * Reads still go through {@link api} (cookie auth + dev-role headers + ApiError); Query
  * only owns caching, dedupe, polling, and optimistic writes on top of it.
  */
-import { QueryClient, useQuery, type QueryKey, type UseQueryResult } from '@tanstack/react-query';
-import type { AiDmGoOnOffer, AiDmSeat, AiDmToolConfirmation, AiPortraitReadiness, DriverLastUndoableCommit, TableSafetyHold } from '@campfire/schema';
+import { QueryClient, queryOptions, useQuery, type QueryKey, type UseQueryResult } from '@tanstack/react-query';
+import type { AiDmGoOnOffer, AiDmSeat, AiDmToolConfirmation, AiPortraitReadiness, DriverLastUndoableCommit, Proposal, TableSafetyHold } from '@campfire/schema';
 import { api, API, ApiError } from './api';
+import { setPendingProposalsBadge } from './proposalsBadgeBus';
 
 /**
  * Canonical query-key registry. Keeping keys here (rather than inline string arrays
@@ -74,6 +75,8 @@ export const queryKeys = {
   aiDmGrounding: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'grounding'] as const,
   /** #1558 — confirm-policy tool calls waiting on a DM's approval. */
   aiDmToolConfirmations: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'tool-confirmations'] as const,
+  /** #2484 — the proposals of a turn that waits for a DM. Read again whenever the changes are. */
+  aiTurnProposals: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'tool-confirmations', 'proposals'] as const,
   /** #2381 — whether the AI can go on. Below the confirmations, because every answer changes it. */
   aiDmGoOn: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'tool-confirmations', 'go-on'] as const,
   /** #599 — the table safety hold (X-Card). Read by every campaign surface, not just the table. */
@@ -207,8 +210,6 @@ export interface AiDmSession {
   collaborative: boolean;
   /** Changes wait for a DM, and the AI takes no new turn until they are answered (#2452). */
   waitingForDm?: boolean;
-  /** DMs only: something of that waits on the Proposals page. */
-  proposalWaits?: boolean;
   scene: string | null;
   lastNarration: string | null;
   lastTurnAt: string | null;
@@ -314,6 +315,32 @@ export function useAiDmToolConfirmations(
   });
 }
 
+/** A proposal that a DM answers together with the other changes of an AI turn. */
+export type AiTurnProposal = Proposal & { aiTurnId: string };
+
+/** The proposals that the AI running the game filed in a turn that waits for a DM (#2484). They are on the Proposals page too. */
+export function aiTurnProposalsQuery(campaignId: number) {
+  return queryOptions({
+    queryKey: queryKeys.aiTurnProposals(campaignId),
+    queryFn: async () => {
+      const pending = await api.get<Proposal[]>(`${API}/campaigns/${campaignId}/proposals?status=pending`);
+      setPendingProposalsBadge(pending.length, campaignId);
+      return pending.filter((p): p is AiTurnProposal => p.aiTurnId !== undefined);
+    },
+    staleTime: 0,
+  });
+}
+
+/** Watched like the changes that wait, and for the same reason. DMs only: a player gets their own proposals here. */
+export function useAiTurnProposals(campaignId: number | undefined, enabled: boolean): UseQueryResult<AiTurnProposal[]> {
+  return useQuery({
+    ...aiTurnProposalsQuery(campaignId ?? 0),
+    enabled: enabled && campaignId !== undefined && Number.isFinite(campaignId),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
 /**
  * Whether the DM can let the AI go on (#2381). The server decides. Read again like the confirmations,
  * and with the session, because a pause or a takeover ends the offer. It takes the place of the changes,
@@ -367,6 +394,7 @@ export function invalidateAiDm(client: QueryClient, campaignId: number): void {
   void client.invalidateQueries({ queryKey: queryKeys.aiDmSeat(campaignId) });
   void client.invalidateQueries({ queryKey: queryKeys.aiDmReadiness(campaignId) });
   void client.invalidateQueries({ queryKey: queryKeys.aiDmGoOn(campaignId) });
+  void client.invalidateQueries({ queryKey: queryKeys.aiTurnProposals(campaignId) });
 }
 
 export const queryClient = new QueryClient({

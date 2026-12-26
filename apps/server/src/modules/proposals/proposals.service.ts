@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import {
   QuestCreate,
@@ -48,7 +48,7 @@ import {
 } from '../storylines/storylines.service';
 import { RulesService } from '../rules/rules.service';
 import { ProposalRecordsService, isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
-import { assertProposalTargetFresh, staleProposalTarget } from './proposal-snapshot';
+import { assertProposalTargetFresh, hashProposalSnapshot, stableStringify, staleProposalTarget } from './proposal-snapshot';
 
 type ProposalResolveInput = z.infer<typeof ProposalResolve>;
 type ProposalApproveInput = z.infer<typeof ProposalApprove>;
@@ -85,7 +85,7 @@ function revisionUserForApprovedProposal(
 /** One entry in a batch approve/reject result — success carries the resolved proposal, failure the reason. */
 export type BatchResolveResult =
   | { id: number; ok: true; proposal: Proposal }
-  | { id: number; ok: false; status: number; error: string };
+  | { id: number; ok: false; status: number; error: string; /** As in the answer to a single one, e.g. `PROPOSAL_CHANGED`. */ code?: string };
 
 export { isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
 
@@ -168,6 +168,39 @@ export class ProposalsService {
     return this.inApproval;
   }
 
+  /**
+   * Call this before a change that a DM approved is made, with the proposals of the same AI turn, and
+   * call what it returns once the change is made (#2484). That change is no edit by somebody else, so a
+   * proposal for the same character, NPC or place does not count as outdated because of it.
+   *
+   * One that was outdated before stays so. So does one that would take back what the change has just done.
+   */
+  async followChange(ids: readonly number[]): Promise<() => Promise<void>> {
+    const target = async (id: number) => {
+      const row = await this.records.getRowOrThrow(id);
+      if (row.status !== 'pending' || row.entityId === null || !isProposableEntityType(row.entityType)) return null;
+      const now = await this.records.getCurrentAuthorizedSnapshot(row.campaignId, row.entityType, row.entityId, 'dm');
+      return now && { row, now };
+    };
+    const upToDate: Array<{ id: number; before: Record<string, unknown> }> = [];
+    for (const id of ids) {
+      const found = await target(id);
+      if (found && hashProposalSnapshot(found.now) === found.row.baseSnapshotHash) upToDate.push({ id, before: found.now });
+    }
+    return async () => {
+      for (const { id, before } of upToDate) {
+        const found = await target(id);
+        if (!found) continue;
+        const { row, now } = found;
+        const payload = fromJsonText<Record<string, unknown>>(row.payload, {});
+        const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
+        if (Object.keys(payload).every((key) => same(now[key], before[key]) || same(now[key], payload[key]))) {
+          await this.records.rebase(id, now);
+        }
+      }
+    };
+  }
+
   async listForCampaign(
     campaignId: number,
     status: string | undefined,
@@ -175,6 +208,12 @@ export class ProposalsService {
     opts?: { proposerUserId?: string },
   ): Promise<Proposal[]> {
     return this.records.listForCampaign(campaignId, status, role, opts);
+  }
+
+  /** What a person or an app reads, over REST and MCP. */
+  async list(campaignId: number, status: string | undefined, role: Role, opts?: { proposerUserId?: string; aiProposer?: string }): Promise<Proposal[]> {
+    const list = await this.records.listForCampaign(campaignId, status, role, opts);
+    return role === 'dm' ? this.records.withAiTurns(campaignId, list) : list;
   }
 
   /**
@@ -696,7 +735,9 @@ export class ProposalsService {
       } catch (err) {
         const status = typeof (err as { getStatus?: () => number }).getStatus === 'function' ? (err as { getStatus: () => number }).getStatus() : 500;
         const error = err instanceof Error ? err.message : String(err);
-        results.push({ id, ok: false, status, error });
+        const body = err instanceof HttpException ? err.getResponse() : null;
+        const code = body !== null && typeof body === 'object' && 'code' in body && typeof body.code === 'string' ? { code: body.code } : {};
+        results.push({ id, ok: false, status, error, ...code });
       }
     }
     return results;

@@ -17,7 +17,7 @@
 // `StarfinderAdapter` with a two-line change. See #275 (candidate rulesets), #70 (the
 // RuleSystemAdapter seam), #295-300 (sibling rulesets following the same pattern).
 
-import type { AbilityRepresentation, MonsterStatblockData, RuleSystemAdapter, StatblockPresentation } from './index';
+import type { AbilityRepresentation, CombatantKind, MonsterStatblockData, RuleSystemAdapter, StatblockPresentation } from './index';
 import { initModDescThenSortOrderAsc } from './initiative-tiebreak';
 import { DEFAULT_STARFINDER_REST_OPTIONS } from './rest';
 
@@ -182,12 +182,18 @@ export interface StarfinderDamageResult {
   hpDamageTaken: number;
 }
 
+/**
+ * Only characters are dying or dead, and lose Resolve when they are hit while down. A creature at 0 hit
+ * points is simply down, as in every other system here, also when it has Resolve.
+ */
 export function applyStarfinderDamage(
-  state: StarfinderDamageState,
+  state: StarfinderDamageState & { kind: CombatantKind },
   damageAmount: number,
 ): StarfinderDamageResult {
   let { hpCurrent, spCurrent, rpCurrent, hpTemp, deathState } = state;
   const { hpMax } = state;
+  const isCharacter = state.kind === 'character';
+  if (!isCharacter) deathState = 'none';
   let remainingDmg = Math.max(0, damageAmount);
 
   let spDamageTaken = 0;
@@ -213,7 +219,7 @@ export function applyStarfinderDamage(
     hpCurrent = Math.max(0, hpCurrent - remainingDmg);
 
     // Without a maximum the hit points are not filled in yet, so 0 says nothing about dying.
-    if (hpCurrent === 0 && hpMax > 0) {
+    if (isCharacter && hpCurrent === 0 && hpMax > 0) {
       if (wasAtZeroHp || overflowPastZero >= hpMax) {
         // Taking damage while down or massive damage: loses 1 RP.
         rpCurrent = Math.max(0, rpCurrent - 1);
