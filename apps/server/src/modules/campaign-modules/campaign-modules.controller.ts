@@ -121,7 +121,7 @@ export class CampaignModulesController {
     @Body() body: ModuleUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true });
+    await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true, notAGameChange: true });
     return this.modules.previewUpdate(campaignId, installId, body);
   }
 
@@ -243,7 +243,7 @@ export class ModuleUpdatesController {
     const allowed = new Set<number>();
     for (const campaignId of body.campaignIds) {
       try {
-        await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true });
+        await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true, notAGameChange: true });
         allowed.add(campaignId);
       } catch {
         // Not a dm (or the campaign is gone) — reported as a skip by the service, so a

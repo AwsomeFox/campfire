@@ -60,7 +60,7 @@ export class SupportPreferencesController {
     @Body() body: ParticipantSupportPreferenceUpsertDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId, { notAGameChange: true });
     return this.supports.upsert(campaignId, body, user, role);
   }
 
@@ -68,7 +68,7 @@ export class SupportPreferencesController {
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete your own support preference' })
   async remove(@Param('campaignId', ParseIntPipe) campaignId: number, @CurrentUser() user: RequestUser): Promise<void> {
-    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId, { notAGameChange: true });
     await this.supports.removeOwn(campaignId, user, role);
   }
 }

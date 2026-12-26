@@ -9014,9 +9014,12 @@ export type ProposalRevise = z.infer<typeof ProposalRevise>;
 // proposed create/update body before it's applied through the normal write path.
 // Ignored for `delete` proposals (which carry no payload). Omit `payload` to apply
 // the proposal exactly as submitted.
+// `expectedUpdatedAt` is the `updatedAt` of the proposal the DM read: the proposer can
+// still revise it, and a version nobody read must not be applied (409 PROPOSAL_CHANGED).
 export const ProposalApprove = z.object({
   note: z.string().max(1000).optional(),
   payload: z.record(z.string(), z.unknown()).optional(),
+  expectedUpdatedAt: ExpectedUpdatedAt,
 });
 export type ProposalApprove = z.infer<typeof ProposalApprove>;
 // Batch resolve: approve or reject up to 100 pending proposals in one request. Each
@@ -9027,6 +9030,12 @@ export const ProposalBatchResolve = z.object({
   note: z.string().max(1000).optional(),
 });
 export type ProposalBatchResolve = z.infer<typeof ProposalBatchResolve>;
+export const ProposalBatchApprove = ProposalBatchResolve.extend({
+  expectedUpdatedAt: z
+    .record(z.string(), z.string().max(64))
+    .optional()
+    .describe('By proposal id: the `updatedAt` of the version you read. One that was revised since is not approved.'),
+});
 
 // ---------- experimental: server-side AI Dungeon Master (issue #28) ----------
 // Plumbing for an AI that holds the DM seat of a campaign: everyone else plays,

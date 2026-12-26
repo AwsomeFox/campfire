@@ -1,6 +1,7 @@
 import { Injectable, type CanActivate, type ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { patchRequestContext } from '../request-context';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import {
   NO_CONNECTED_APPS_KEY,
@@ -29,8 +30,8 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  *  - 'none'    — read-only: every mutating request is rejected.
  *
  * Requests with no tokenContext (session cookies, dev-auth) and 'direct' tokens
- * are unaffected — this guard only ever tightens propose/none tokens, so existing
- * behavior and tests are preserved.
+ * are unaffected — this guard only ever tightens propose/none tokens. A 'direct'
+ * token may still be held to suggestions in one campaign, by CampaignAccessService.
  *
  * Apps signed in over OAuth are held to two more rules (issue #2233): none of
  * them may use a @NoConnectedApps() route, and @WriteModeExempt() does not let a
@@ -52,6 +53,10 @@ export class WriteModeGuard implements CanActivate {
     if (tokenContext.connectedApp && marked(NO_CONNECTED_APPS_KEY)) {
       throw new ForbiddenException('Connected apps cannot use this. Sign in to Campfire to do it yourself.');
     }
+
+    // For CampaignAccessService, which knows the campaign: where the AI runs the game and a DM
+    // approves every change, it holds a direct token to suggestions too.
+    patchRequestContext({ changesNothing: READ_METHODS.has(req.method) || marked(WRITE_MODE_EXEMPT_KEY) === true });
 
     const writeScope = tokenContext.writeScope;
     if (writeScope === 'direct') return true; // default / back-compat: unchanged.

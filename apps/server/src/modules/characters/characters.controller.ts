@@ -7,7 +7,6 @@ import type { RequestUser } from '../../common/user.types';
 import { parsePageParams } from '../../common/pagination';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { ProposalRecordsService } from '../proposals/proposal-records.service';
-import { requireWriteMode } from '../../common/proposed.util';
 import { Proposable } from '../../common/decorators/proposable.decorator';
 import { CharactersService, CHECK_REQUEST_LIST_MAX_LIMIT } from './characters.service';
 import { SessionMentionsService } from '../sessions/session-mentions.service';
@@ -55,8 +54,8 @@ export class CampaignCharactersController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId);
+    if (await this.access.requireWriteMode(user, campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId, { notAGameChange: true });
       const validated = CharacterCreate.parse(body);
       const proposal = await this.proposals.create(campaignId, 'character', null, 'create', validated, user, role);
       res.status(202);
@@ -185,8 +184,8 @@ export class CharactersController {
     // path intentionally never forwards the guard: a queued/proposed edit is applied later
     // by the DM, so the caller's `expectedUpdatedAt` would be stale-by-design.
     const { expectedUpdatedAt, ...fields } = body;
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = CharacterUpdate.parse(fields);
       const proposal = await this.proposals.create(row.campaignId, 'character', id, 'update', validated, user, role);
       res.status(202);
@@ -214,8 +213,8 @@ export class CharactersController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const row = await this.characters.getRowOrThrow(id);
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const proposal = await this.proposals.create(row.campaignId, 'character', id, 'delete', {}, user, role);
       res.status(202);
       return { proposal };

@@ -57,7 +57,7 @@ export class CatchUpController {
     // (the web client only dismisses it on a successful POST). Other member
     // writes (RSVP, proposal withdraw/revise) DO mutate shared table state and
     // stay archive-gated via requireMemberOnWritableCampaign().
-    await this.access.requireMember(user, campaignId);
+    await this.access.requireMember(user, campaignId, { notAGameChange: true });
     const userId = numericUserId(user.id);
     if (userId === null) {
       throw new BadRequestException('Catch-up cursor requires a real user account.');

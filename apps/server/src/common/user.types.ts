@@ -127,6 +127,11 @@ export function auditActor(user: RequestUser): string {
   return tokenId !== 0 && /^\s*ai-dm-seat:/i.test(name) ? `token:${name} (not the AI)` : `token:${name}`;
 }
 
+/** The built-in AI game master. The server makes its identity itself: a stored token never has the id 0. */
+export function isAiSeat(user: RequestUser): boolean {
+  return user.tokenContext?.tokenId === 0;
+}
+
 /** The id of the AI game master of a campaign, which is also the token name it acts under. */
 export function aiSeatId(campaignId: number): string {
   return `ai-dm-seat:${campaignId}`;

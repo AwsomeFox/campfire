@@ -181,6 +181,7 @@
       "off": "Off",
       "onMeaning": "On: nothing the AI wants to change in the game happens until a DM approves it. Until then, only DMs read that part of the story.",
       "offMeaning": "Off: most of the AI's changes happen at once. Some, such as starting a fight, still wait for a DM.",
+      "apps": "While this is on, apps and scripts that use a token can only send suggestions too.",
       "waiting": "Switching this off neither approves nor cancels changes that are already waiting. A DM still has to answer them.",
       "refused": "The server refused to change the approval setting, so it stays as it was. {{reason}}",
       "noAnswer": "The server did not confirm the approval setting. It may or may not have changed. The switch shows what the server last reported.",

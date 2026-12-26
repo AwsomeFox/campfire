@@ -84,7 +84,7 @@ export const MODES: { value: GameRunner; seat: { mode: AiDmMode; approveChanges?
     seat: { mode: 'driver', approveChanges: true },
     label: 'The AI, and I approve every change',
     blurb:
-      'The AI runs the game as the DM: it tells the story and plays the NPCs. HP, conditions, turns, the map and encounters change only after you approve it, and new NPCs, quests and locations wait as proposals.',
+      'The AI runs the game as the DM: it tells the story and plays the NPCs. HP, conditions, turns, the map and encounters change only after you approve it, and new NPCs, quests and locations wait as proposals. Apps and scripts that use a token can then only send suggestions too.',
   },
   {
     value: 'alone',

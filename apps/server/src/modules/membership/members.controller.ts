@@ -109,7 +109,7 @@ export class MembersController {
     @Body() body: MemberAiConsentUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireMember(user, campaignId);
+    await this.access.requireMember(user, campaignId, { notAGameChange: true });
     return this.members.updateOwnAiConsent(campaignId, body, user);
   }
 

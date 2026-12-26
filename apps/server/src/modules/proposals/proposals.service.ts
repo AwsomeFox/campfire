@@ -129,6 +129,13 @@ const UPDATE_SCHEMAS: Record<ProposableEntityType, z.ZodTypeAny> = {
   timeline_event: TimelineEventUpdate.strict(),
 };
 
+/** The proposer revised it after the DM read it. Nothing is applied; the DM reads it again. */
+const proposalChanged = () =>
+  new ConflictException({
+    code: 'PROPOSAL_CHANGED',
+    message: 'This suggestion was changed after you read it, so it was not approved. Read it again first.',
+  });
+
 @Injectable()
 export class ProposalsService {
   /** Already `approved` in the table while the change is being made. It can still fail (#2452). */
@@ -398,6 +405,8 @@ export class ProposalsService {
       throw new BadRequestException(`Unsupported proposal entityType: ${existing.entityType}`);
     }
 
+    if (input.expectedUpdatedAt && input.expectedUpdatedAt !== existing.updatedAt) throw proposalChanged();
+
     const action = existing.action as ProposalAction;
     const service = this.serviceFor(existing.entityType);
     // Edit-before-approve: an amended payload replaces the stored one (create/update only).
@@ -455,10 +464,11 @@ export class ProposalsService {
     }
 
     // Atomically claim the proposal (pending -> approved). A null return means it was
-    // already resolved or a concurrent request won the race — do not apply the write.
-    const resolved = await this.records.markResolved(id, 'approved', input.note ?? '', user);
+    // already resolved, revised, or a concurrent request won the race — do not apply the write.
+    const resolved = await this.records.markResolved(id, 'approved', input.note ?? '', user, existing.updatedAt);
     if (!resolved) {
       const current = await this.records.getRowOrThrow(id);
+      if (current.status === 'pending') throw proposalChanged();
       throw new ConflictException(`Proposal ${id} is already ${current.status}`);
     }
 
@@ -671,6 +681,7 @@ export class ProposalsService {
     note: string | undefined,
     user: RequestUser,
     resolveAccess: (campaignId: number) => Promise<Role>,
+    expectedUpdatedAt: Record<string, string> = {},
   ): Promise<BatchResolveResult[]> {
     const results: BatchResolveResult[] = [];
     for (const id of ids) {
@@ -679,7 +690,7 @@ export class ProposalsService {
         const role = await resolveAccess(row.campaignId);
         const proposal =
           action === 'approve'
-            ? await this.approve(id, { note }, user, role)
+            ? await this.approve(id, { note, expectedUpdatedAt: expectedUpdatedAt[id] }, user, role)
             : await this.reject(id, { note }, user, role);
         results.push({ id, ok: true, proposal });
       } catch (err) {
