@@ -28,10 +28,10 @@ export class MembersController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Add a member to a campaign', description: 'dm role required. Role `dm` needs a signed-in person; a token or connected app may add players and viewers.' })
+  @ApiOperation({ summary: 'Add a member to a campaign', description: 'dm role required. Role `dm` needs a signed-in person; a token or connected app may add players and viewers, and so may a guest DM with the membership-admin scope.' })
   @ApiResponse({ status: 201, description: 'Created membership.' })
   @ApiResponse({ status: 400, description: 'Target user is disabled or character link is invalid.' })
-  @ApiResponse({ status: 403, description: 'Not a dm, or a token tried to add a dm.' })
+  @ApiResponse({ status: 403, description: 'Not a dm, or a token or guest DM tried to add a dm.' })
   @ApiResponse({ status: 404, description: 'Target user does not exist.' })
   async create(
     @Param('campaignId', ParseIntPipe) campaignId: number,
@@ -39,6 +39,7 @@ export class MembersController {
     @CurrentUser() user: RequestUser,
   ) {
     await this.access.requireCampaignPermission(user, campaignId, 'membership_admin');
+    if (body.role === 'dm') await this.access.requirePermanentDm(user, campaignId);
     return this.members.create(campaignId, body, user);
   }
 
@@ -54,16 +55,16 @@ export class MembersController {
   @ApiOperation({
     summary: 'Grant temporary guest/co-DM authority',
     description:
-      'Membership-admin campaign permission required. Default scope grants time-bounded DM play authority but excludes membership administration and destructive campaign lifecycle actions. Needs a signed-in person; a token or connected app is refused.',
+      'A dm with their own seat only; a guest DM grant is not enough. Default scope grants time-bounded DM play authority but excludes membership administration and destructive campaign lifecycle actions. No scope covers making someone a dm, lending DM authority on, creating or re-enabling invites, or copying or exporting the campaign. Needs a signed-in person; a token or connected app is refused.',
   })
   @ApiResponse({ status: 201, description: 'Created grant.' })
-  @ApiResponse({ status: 403, description: 'No membership-admin permission, or a token was used.' })
+  @ApiResponse({ status: 403, description: 'Not a dm with their own seat, or a token was used.' })
   async createGuestDmGrant(
     @Param('campaignId', ParseIntPipe) campaignId: number,
     @Body() body: GuestDmGrantCreateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireCampaignPermission(user, campaignId, 'membership_admin');
+    await this.access.requirePermanentDm(user, campaignId);
     return this.members.createGuestDmGrant(campaignId, body, user);
   }
 
@@ -113,10 +114,10 @@ export class MembersController {
   }
 
   @Patch(':memberId')
-  @ApiOperation({ summary: "Update a member's role/character link", description: 'dm role required. Promoting to `dm` needs a signed-in person; a token or connected app may still demote members and set the other fields.' })
+  @ApiOperation({ summary: "Update a member's role/character link", description: 'dm role required. Promoting to `dm` needs a signed-in person; a token or connected app may still demote members and set the other fields, and so may a guest DM with the membership-admin scope.' })
   @ApiResponse({ status: 200, description: 'Updated membership.' })
   @ApiResponse({ status: 400, description: 'Cannot promote a disabled account to DM, or character link is invalid.' })
-  @ApiResponse({ status: 403, description: 'Not a dm, or a token tried to promote a member to dm.' })
+  @ApiResponse({ status: 403, description: 'Not a dm, or a token or guest DM tried to give the dm role.' })
   @ApiResponse({ status: 409, description: 'Would demote the last enabled DM.' })
   async update(
     @Param('campaignId', ParseIntPipe) campaignId: number,
@@ -125,6 +126,7 @@ export class MembersController {
     @CurrentUser() user: RequestUser,
   ) {
     await this.access.requireCampaignPermission(user, campaignId, 'membership_admin');
+    if (body.role === 'dm') await this.access.requirePermanentDm(user, campaignId);
     return this.members.update(campaignId, memberId, body, user);
   }
 

@@ -1139,7 +1139,7 @@ function SessionDetail({
           // apply. Use plain :focus with an explicit ring (not focus:outline-none)
           // so the landing is never invisible, matching that established
           // convention instead of diverging from it.
-          className="text-[1.375rem] font-extrabold text-white m-0 focus:outline focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--color-accent)]"
+          className="text-[1.375rem] font-extrabold text-white m-0 min-w-0 break-words focus:outline focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--color-accent)]"
         >
           {session.title || 'Untitled session'}
         </h2>

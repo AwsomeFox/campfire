@@ -46,7 +46,7 @@ export class ExportController {
       'exportFilename' | 'streamMarkdownZip' | 'buildExportInventory' | 'buildProfileExport' | 'buildMemberExport' | 'memberExportFilename'
     >,
     @Inject(CampaignAccessService)
-    private readonly access: Pick<CampaignAccessService, 'requireRole' | 'requireMember'>,
+    private readonly access: Pick<CampaignAccessService, 'requirePermanentDm' | 'requireMember'>,
     @Inject(CampaignsService)
     private readonly campaigns: Pick<CampaignsService, 'getOrThrow'>,
   ) {}
@@ -61,7 +61,7 @@ export class ExportController {
   @ApiOperation({
     summary: 'Preview what an export profile would include and redact',
     description:
-      'dm role required. Returns the pre-export inventory for the selected profile: per-module included/redacted row ' +
+      'A dm with their own seat only; a guest DM grant is not enough. Returns the pre-export inventory for the selected profile: per-module included/redacted row ' +
       'counts, the fields the allowlist withholds, attachment handling (filename neutralization, metadata stripping, ' +
       'withheld bytes), the identifier scan result, and the honest limitations of the redaction. No campaign content is ' +
       'returned — only counts and policy.',
@@ -81,7 +81,7 @@ export class ExportController {
     @Query('playerContent') playerContent: string | undefined,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true });
+    await this.access.requirePermanentDm(user, campaignId, { allowArchived: true });
     const options: ExportProfileOptions = {
       includeDmSecrets: boolQuery(dmSecrets),
       includePlayedState: boolQuery(playedState),
@@ -100,7 +100,7 @@ export class ExportController {
   @ApiOperation({
     summary: 'Export a campaign',
     description:
-      "dm role required. `profile` selects what travels (issue #586). 'backup' (default) is the full DM backup — " +
+      "A dm with their own seat only; a guest DM grant is not enough. `profile` selects what travels (issue #586). 'backup' (default) is the full DM backup — " +
       'campaign, quests, npcs, locations, characters, sessions, notes, comments, members, encounters, attachment ' +
       'metadata, factions, storyArcs, timelineEvents, timelineCalendar, sessionZero, inventory, treasury, revisions, ' +
       'proposals plus audit history with auditMeta disclosure (not a full-server backup — see auditNote). ' +
@@ -141,7 +141,7 @@ export class ExportController {
     try {
       if (abortController?.signal.aborted) return;
       // allowArchived: exporting an archived (read-only) campaign is a primary archive use case.
-      await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true });
+      await this.access.requirePermanentDm(user, campaignId, { allowArchived: true });
       if (abortController?.signal.aborted) return;
       const campaign = await this.campaigns.getOrThrow(campaignId);
       if (abortController?.signal.aborted) return;

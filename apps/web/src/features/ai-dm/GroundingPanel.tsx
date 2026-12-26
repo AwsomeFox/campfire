@@ -154,7 +154,8 @@ export function GroundingPanel({ campaignId, isDm, collapsible = false }: Ground
                       </Link>
                     ) : (
                       <span className="text-secondary">
-                        {cite.type} #{cite.id} —{' '}
+                        {/* The server sends 0 when there is no number to show. */}
+                        {cite.type}{cite.id > 0 && ` #${cite.id}`} —{' '}
                         {t(`table.grounding.reason.${cite.reason}`, { defaultValue: cite.reason })}
                       </span>
                     )}

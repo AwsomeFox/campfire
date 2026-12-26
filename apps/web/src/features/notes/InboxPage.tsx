@@ -35,6 +35,7 @@ import { ENTITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
 import { entityHref as targetHref, entityTargetProps } from '../../lib/entityLinks';
 import { buildNoteBodiesMap, resolveSweepItemBody } from './inboxSweepLookup';
 import { ReviewHeader } from '../../app/ReviewHeader';
+import { forgetInReview, useKeptInReview } from '../../app/reviewNotes';
 
 interface InboxListState {
   items: Note[];
@@ -109,7 +110,7 @@ export default function InboxPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useKeptInReview<number | null>('inbox.open', null);
   const fetchGeneration = useRef(0);
 
   // Inbox sweep (issue #1646) — a real DM-facing control for the server orchestration
@@ -333,7 +334,7 @@ export default function InboxPage() {
     return () => {
       cancelled = true;
     };
-  }, [deepInboxId, openList.items, historyList.items, loading]);
+  }, [deepInboxId, openList.items, historyList.items, loading, setExpandedId]);
 
   async function resolve(item: Note, resolvedNote: string, link: { entityType: EntityTypeValue; entityId: number } | null) {
     try {
@@ -341,6 +342,7 @@ export default function InboxPage() {
         resolvedNote,
         ...(link ? { entityType: link.entityType, entityId: link.entityId } : {}),
       });
+      forgetInReview(`inbox.${item.id}`);
       await load();
       setExpandedId(null);
     } catch {
@@ -467,12 +469,13 @@ export default function InboxPage() {
   // review): openList starts at EMPTY_LIST (total 0) while loading is true, so without
   // this a DM opening a large/slow inbox briefly sees a false "the inbox is empty"
   // message and disabled button before the real count arrives. Disable-without-a-
-  // misleading-reason during that window instead.
+  // misleading-reason during that window instead. The same goes for an inbox that did not
+  // load (issue #2456): the page does not know whether it is empty.
   const sweepDisabledReason = !canDmWrite
     ? archivedWriteBlockedReason(campaign)
     : aiOff
       ? t('common.aiOffServerWide')
-      : loading
+      : loading || error
         ? null
         : openList.total === 0
           ? t('notes.sweepNothingToSweep')
@@ -536,7 +539,7 @@ export default function InboxPage() {
           <Skeleton lines={4} />
         </Card>
       ) : view === 'open' ? (
-        openList.items.length === 0 ? (
+        openList.items.length === 0 ? !error && (
           <EmptyState icon="envelope" title={t('notes.inboxClearTitle')} hint={t('notes.inboxClearHint')} />
         ) : (
           <div className="space-y-3">
@@ -547,14 +550,14 @@ export default function InboxPage() {
                 item={item}
                 canWrite={canDmWrite}
                 expanded={expandedId === item.id}
-                onToggle={() => setExpandedId((cur) => (cur === item.id ? null : item.id))}
+                onToggle={() => setExpandedId(expandedId === item.id ? null : item.id)}
                 onResolve={(note, link) => resolve(item, note, link)}
                 onDismiss={() => resolve(item, 'dismissed', null)}
               />
             ))}
           </div>
         )
-      ) : historyList.items.length === 0 ? (
+      ) : historyList.items.length === 0 ? !error && (
         <EmptyState icon="archive-register" title={t('notes.noHistoryTitle')} hint={t('notes.noHistoryHint')} />
       ) : (
         <div className="space-y-3">
@@ -832,7 +835,7 @@ function InboxItem({
   onDismiss: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [resolutionNote, setResolutionNote] = useState('');
+  const [resolutionNote, setResolutionNote] = useKeptInReview(`inbox.${item.id}`, '');
   const [busy, setBusy] = useState(false);
   const [linkType, setLinkType] = useState<EntityTypeValue | ''>('');
   const [linkId, setLinkId] = useState<number | ''>('');

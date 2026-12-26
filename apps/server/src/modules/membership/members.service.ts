@@ -496,7 +496,7 @@ export class MembersService {
     input: GuestDmGrantCreateInput,
     actor: RequestUser,
   ): Promise<GuestDmGrant> {
-    // Every scope, not only 'dm': 'membership_admin' lets the grantee make themselves a DM.
+    // Every scope, not only 'dm': each one hands on powers of a DM.
     assertMayGiveDmRole(actor);
     const ts = nowIso();
     const startsAt = input.startsAt ?? ts;

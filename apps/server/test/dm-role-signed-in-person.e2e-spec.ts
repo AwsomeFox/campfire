@@ -243,17 +243,16 @@ describe('making someone a DM (e2e)', () => {
       db.select().from(campaignGuestDmGrants).where(eq(campaignGuestDmGrants.granteeUserId, guest)).orderBy(campaignGuestDmGrants.id);
     /** The three places that decide it: the campaign, /me, and being a DM anywhere. */
     const authority = async () => {
-      const seat = await memberId(guest);
-      const promoted = await guestSession.patch(`/api/v1${members()}/${seat}`).send({ role: 'dm' });
+      const manages = await guestSession.get(`/api/v1${members()}/grants`);
       const me = await guestSession.get('/api/v1/me').expect(200);
       const lookup = await guestSession.get('/api/v1/users/lookup?query=player');
       return {
-        promoted: promoted.status,
+        manages: manages.status,
         me: me.body.memberships.find((m: { campaignId: number }) => m.campaignId === campaignId).role,
         lookup: lookup.status,
       };
     };
-    const NONE = { promoted: 403, me: 'viewer', lookup: 403 };
+    const NONE = { manages: 403, me: 'viewer', lookup: 403 };
     const addBack = () => send('direct token', 'post', members()).send({ userId: guest, role: 'viewer' }).expect(201);
     const end: Record<string, () => Promise<unknown>> = {
       'removed over REST': async () => send('direct token', 'delete', `${members()}/${await memberId(guest)}`).expect(204),
@@ -334,7 +333,7 @@ describe('making someone a DM (e2e)', () => {
         .post(`/api/v1${members()}/grants`)
         .send({ granteeUserId: guest, expiresAt: new Date(Date.now() + 3_600_000).toISOString() })
         .expect(201);
-      expect(await authority()).toEqual({ promoted: 403, me: 'dm', lookup: 200 });
+      expect(await authority()).toEqual({ manages: 403, me: 'dm', lookup: 200 });
     });
 
     it.each([true, false])('ends when the account is disabled (grant revoked by then: %s)', async (current) => {
@@ -364,7 +363,7 @@ describe('making someone a DM (e2e)', () => {
       await send('admin token', 'patch', `/users/${guest}`).send({ displayName: 'Guest', disabled: false }).expect(200);
       await send('direct token', 'delete', `/campaigns/${campaignId}`).expect((res) => expect(res.status).toBeLessThan(300));
       await send('direct token', 'post', `/campaigns/${campaignId}/restore`).expect((res) => expect(res.status).toBeLessThan(300));
-      expect(await authority()).toEqual({ promoted: 200, me: 'dm', lookup: 200 });
+      expect(await authority()).toEqual({ manages: 200, me: 'dm', lookup: 200 });
     });
   });
 

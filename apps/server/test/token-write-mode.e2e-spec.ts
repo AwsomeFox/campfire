@@ -306,4 +306,48 @@ describe('Issue #158: server-enforced token write-mode (e2e)', () => {
       expect(res.body.apiToken.writeScope).toBe('none');
     });
   });
+
+  describe('the safety pause', () => {
+    const as = (token: string, method: 'post' | 'put' | 'delete', path: string) =>
+      request(ctx.app.getHttpServer())[method](`/api/v1/campaigns/${campaignId}${path}`).set('Authorization', `Bearer ${token}`);
+    const state = async () => ({
+      paused: (await dmAgent.get(`/api/v1/campaigns/${campaignId}/safety`)).body.active,
+      veils: (await dmAgent.get(`/api/v1/campaigns/${campaignId}/session-zero`)).body.veils,
+    });
+    const lift = { recovery: 'veil', veil: 'spiders' };
+
+    it.each(['none', 'propose', 'direct'])('any %s token may pause the table; only a direct one may lift it', async (writeScope) => {
+      const mint = async (scope: string) =>
+        (await dmAgent.post('/api/v1/tokens').send({ name: `pause-${scope}`, scope, writeScope })).body.token as string;
+      const dmToken = await mint('dm');
+      for (const token of [await mint('viewer'), dmToken]) {
+        expect((await as(token, 'post', '/safety/hold').send({})).status).toBe(200);
+        expect(await state()).toEqual({ paused: true, veils: [] });
+      }
+
+      if (writeScope !== 'direct') {
+        for (const [method, path, body] of [
+          ['post', '/safety/release', lift],
+          ['post', '/safety/release', { recovery: 'resume' }],
+          ['put', '/session-zero', { veils: ['spiders'] }],
+          ['post', '/ai-dm/resume', {}],
+          ['post', '/ai-dm/pause', { paused: false }],
+          ['post', '/ai-dm/handback', {}],
+          ['delete', '/moderation/mutes/1', {}],
+        ] as const) {
+          expect([path, (await as(dmToken, method, path).send(body)).status]).toEqual([path, 403]);
+        }
+        const mcp = await request(ctx.app.getHttpServer())
+          .post('/mcp')
+          .set({ Authorization: `Bearer ${dmToken}`, Accept: 'application/json, text/event-stream' })
+          .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'update_session_zero', arguments: { campaignId, veils: ['spiders'] } } });
+        expect(mcp.body.result.isError).toBe(true);
+        expect(await state()).toEqual({ paused: true, veils: [] });
+        expect((await dmAgent.post(`/api/v1/campaigns/${campaignId}/safety/release`).send({ recovery: 'resume' })).status).toBe(200);
+      } else {
+        expect((await as(dmToken, 'post', '/safety/release').send(lift)).status).toBe(200);
+        expect(await state()).toEqual({ paused: false, veils: ['spiders'] });
+      }
+    });
+  });
 });

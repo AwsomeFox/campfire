@@ -29,6 +29,7 @@ import { timeAgo, useTimeTick } from '../../lib/format';
 import { setPendingProposalsBadge } from '../../lib/proposalsBadgeBus';
 import { PageHeader } from '../../components/PageHeader';
 import { ReviewHeader } from '../../app/ReviewHeader';
+import { forgetInReview, useKeptInReview } from '../../app/reviewNotes';
 
 type EntityType = Proposal['entityType'];
 
@@ -73,7 +74,7 @@ export default function ProposalsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useKeptInReview<number | null>('proposals.open', null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchConfirmation, setBatchConfirmation] = useState<{
@@ -108,6 +109,8 @@ export default function ProposalsPage() {
         setForbidden(true);
       } else {
         setError(err instanceof ApiError ? err.message : t('proposals.loadFailed'));
+        // An empty list from before says nothing about now.
+        setPending((current) => (current?.length ? current : null));
       }
     } finally {
       setLoading(false);
@@ -132,6 +135,7 @@ export default function ProposalsPage() {
       if (action === 'approve' && amendedPayload) body.payload = amendedPayload;
       await api.post(`${API}/proposals/${proposal.id}/${action}`, body);
       setExpandedId(null);
+      forgetInReview(`proposal.${proposal.id}`);
       setSelected((cur) => {
         const next = new Set(cur);
         next.delete(proposal.id);
@@ -255,7 +259,7 @@ export default function ProposalsPage() {
 
       {error && <ErrorNote message={error} onRetry={load} />}
 
-      {(pending ?? []).length === 0 ? (
+      {pending === null ? null : pending.length === 0 ? (
         <EmptyState icon="crystal-ball" title={t('proposals.emptyTitle')} hint={t('proposals.emptyHint')} />
       ) : (
         <div className="space-y-3">
@@ -299,7 +303,7 @@ export default function ProposalsPage() {
                 expanded={expandedId === p.id}
                 selected={selected.has(p.id)}
                 onSelectChange={() => toggleSelected(p.id)}
-                onToggle={() => setExpandedId((cur) => (cur === p.id ? null : p.id))}
+                onToggle={() => setExpandedId(expandedId === p.id ? null : p.id)}
                 onApprove={(note, payload) => resolve(p, 'approve', note, payload)}
                 onReject={(note) => resolve(p, 'reject', note)}
               />
@@ -471,7 +475,7 @@ function ProposalCard({
   onReject: (note: string) => void;
 }) {
   const { t } = useTranslation();
-  const [note, setNote] = useState('');
+  const [note, setNote] = useKeptInReview(`proposal.${proposal.id}`, '');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<ProposalPayloadEditorHandle | null>(null);
@@ -782,7 +786,7 @@ function MyProposalsView({ campaignId }: { campaignId: number }) {
 
       {error && <ErrorNote message={error} onRetry={load} />}
 
-      {proposals === null ? (
+      {proposals === null ? !error && (
         <Card>
           <Skeleton lines={4} />
         </Card>

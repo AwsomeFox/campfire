@@ -43,7 +43,7 @@ type ExportServiceDouble = Pick<
   ExportService,
   'exportFilename' | 'streamMarkdownZip' | 'buildExportInventory' | 'buildProfileExport' | 'buildMemberExport' | 'memberExportFilename'
 >;
-type CampaignAccessServiceDouble = Pick<CampaignAccessService, 'requireRole' | 'requireMember'>;
+type CampaignAccessServiceDouble = Pick<CampaignAccessService, 'requirePermanentDm' | 'requireMember'>;
 type CampaignsServiceDouble = Pick<CampaignsService, 'getOrThrow'>;
 
 /** Full-shape export service double. Methods this file's tests don't exercise are
@@ -62,7 +62,7 @@ function exportServiceDouble(overrides: Partial<ExportServiceDouble> = {}): Expo
 
 function accessDouble(overrides: Partial<CampaignAccessServiceDouble> = {}): CampaignAccessServiceDouble {
   return {
-    requireRole: jest.fn().mockResolvedValue(undefined),
+    requirePermanentDm: jest.fn().mockResolvedValue(undefined),
     requireMember: jest.fn(),
     ...overrides,
   };
@@ -85,14 +85,14 @@ describe('ExportController markdown ZIP streaming', () => {
     const res = response({ destroyed: true, writableEnded: true });
 
     await expect(subject.export(1, 'mdzip', undefined, undefined, undefined, undefined, USER, res)).resolves.toBeUndefined();
-    expect(access.requireRole).not.toHaveBeenCalled();
+    expect(access.requirePermanentDm).not.toHaveBeenCalled();
     expect(campaigns.getOrThrow).not.toHaveBeenCalled();
     expect(streamMarkdownZip).not.toHaveBeenCalled();
   });
 
   it('cancels before campaign lookup when the client closes during authorization', async () => {
     let releaseRole!: () => void;
-    const requireRole = jest.fn(() => new Promise<Role>((resolve) => { releaseRole = () => resolve('dm'); }));
+    const requirePermanentDm = jest.fn(() => new Promise<Role>((resolve) => { releaseRole = () => resolve('dm'); }));
     const getOrThrow = jest.fn().mockResolvedValue({ name: 'Campaign' });
     const streamMarkdownZip = jest.fn();
     const exportService = exportServiceDouble({ streamMarkdownZip });
@@ -104,7 +104,7 @@ describe('ExportController markdown ZIP streaming', () => {
     });
     const subject = new ExportController(
       exportService,
-      accessDouble({ requireRole }),
+      accessDouble({ requirePermanentDm }),
       { getOrThrow },
     );
 

@@ -312,7 +312,7 @@ export class OpenAiProvider implements AiProvider {
     if (!res.ok) throw new AiProviderError('invalid_request', `${this.name}: models request failed (${res.status})`, { provider: this.name });
     // `getJson` has no retry loop (model lists are not transient), so the parse guard is
     // applied at the call site rather than through `postAndReadJson`.
-    const data = await readJsonBody<{ data?: Array<{ id: string }> }>(res, this.name);
+    const data = await readJsonBody<{ data?: Array<{ id: string }> }>(res, this.name, this.timeoutMs);
     return (data.data ?? []).map((m) => m.id).sort();
   }
 }

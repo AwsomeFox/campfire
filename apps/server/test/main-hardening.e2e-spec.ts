@@ -5,7 +5,7 @@ import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { AppModule } from '../src/app.module';
-import { configureApp, resolveCorsOrigin } from '../src/main';
+import { configureApp, resolveCorsOrigin, startListening } from '../src/main';
 
 /**
  * Punch list item 6 (prod hardening): helmet, an explicit express.json body-size limit,
@@ -132,6 +132,31 @@ describe('main.ts hardening: CORS origin resolution (unit, resolveCorsOrigin())'
     delete process.env.ORIGIN;
     process.env.NODE_ENV = 'production';
     expect(resolveCorsOrigin()).toBeUndefined();
+  });
+});
+
+describe('main.ts hardening: where the server listens (startListening())', () => {
+  const originalDevAuth = process.env.DEV_AUTH;
+  const originalNodeEnv = process.env.NODE_ENV;
+
+  afterEach(() => {
+    if (originalDevAuth === undefined) delete process.env.DEV_AUTH;
+    else process.env.DEV_AUTH = originalDevAuth;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  });
+
+  // What is asked for, not what is bound: listen-on-loopback.cjs binds 127.0.0.1 for every test server.
+  it.each([
+    { devAuth: '1', nodeEnv: 'development', asked: [8080, '127.0.0.1'] },
+    { devAuth: '1', nodeEnv: 'production', asked: [8080] },
+    { devAuth: '', nodeEnv: 'development', asked: [8080] },
+  ])('DEV_AUTH=$devAuth, NODE_ENV=$nodeEnv listens on $asked', async ({ devAuth, nodeEnv, asked }) => {
+    process.env.DEV_AUTH = devAuth;
+    process.env.NODE_ENV = nodeEnv;
+    const listen = jest.fn<Promise<void>, unknown[]>().mockResolvedValue(undefined);
+    await startListening({ listen }, 8080);
+    expect(listen.mock.calls).toEqual([asked]);
   });
 });
 

@@ -50,14 +50,14 @@ export class CampaignInvitesController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create an invite link', description: 'dm role required. Role is capped to player/viewer; the code always expires (default 7 days) and may be use-capped. Refused while public invites are suspended (#857).' })
+  @ApiOperation({ summary: 'Create an invite link', description: 'A dm with their own seat only; a guest DM grant is not enough. Role is capped to player/viewer; the code always expires (default 7 days) and may be use-capped. Refused while public invites are suspended (#857).' })
   @ApiResponse({ status: 201, description: 'Created invite, including its join code.' })
   async create(
     @Param('campaignId', ParseIntPipe) campaignId: number,
     @Body() body: InviteCreateDto,
     @CurrentUser() user: RequestUser,
   ): Promise<CampaignInvite> {
-    await this.access.requireRole(user, campaignId, 'dm');
+    await this.access.requirePermanentDm(user, campaignId);
     return this.invites.create(campaignId, body, user);
   }
 
@@ -79,7 +79,7 @@ export class CampaignInvitesController {
   @ApiOperation({
     summary: 'Set the campaign public-invite policy',
     description:
-      'dm role required. Disabling suspends every outstanding code without deleting rows; re-enabling is deliberate and refused while the campaign is archived or trashed so restore cannot accidentally revive links (#857).',
+      'dm role required. Disabling suspends every outstanding code without deleting rows; re-enabling is deliberate and refused while the campaign is archived or trashed so restore cannot accidentally revive links (#857). A guest DM grant is enough to disable invites, but not to enable them again.',
   })
   @ApiResponse({ status: 200, description: 'Policy updated.' })
   async setPolicy(
@@ -87,7 +87,8 @@ export class CampaignInvitesController {
     @Body() body: InvitePolicyUpdateDto,
     @CurrentUser() user: RequestUser,
   ): Promise<InviteMutationResult> {
-    await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true });
+    if (body.enabled) await this.access.requirePermanentDm(user, campaignId, { allowArchived: true });
+    else await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true });
     return this.invites.setPolicy(campaignId, body.enabled, user);
   }
 

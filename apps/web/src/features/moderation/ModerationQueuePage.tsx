@@ -68,7 +68,8 @@ export default function ModerationQueuePage() {
 
   const [page, setPage] = useState<ModerationReportPage | null>(null);
   const [rows, setRows] = useState<ModerationReport[]>([]);
-  const [mutes, setMutes] = useState<ModerationMute[]>([]);
+  const [mutes, setMutes] = useState<ModerationMute[] | null>(null); // null: not known
+  const [mutesFailed, setMutesFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [resolving, setResolving] = useState<ModerationReport | null>(null);
@@ -95,14 +96,21 @@ export default function ModerationQueuePage() {
     void load();
   }, [load]);
 
-  useEffect(() => {
+  const loadMutes = useCallback(async () => {
     if (!Number.isFinite(cid) || !isDm) return;
     // Mutes are DM-only; a player request would 403 and produce a spurious error.
-    void api
-      .get<ModerationMute[]>(`${API}/campaigns/${cid}/moderation/mutes`)
-      .then(setMutes)
-      .catch(() => setMutes([]));
-  }, [cid, isDm, busyId]);
+    setMutesFailed(false);
+    try {
+      setMutes(await api.get<ModerationMute[]>(`${API}/campaigns/${cid}/moderation/mutes`));
+    } catch {
+      setMutes(null);
+      setMutesFailed(true);
+    }
+  }, [cid, isDm]);
+
+  useEffect(() => {
+    void loadMutes();
+  }, [loadMutes, busyId]);
 
   async function act(report: ModerationReport, action: ModerationActionType, extra: Record<string, unknown> = {}) {
     setBusyId(report.id);
@@ -133,9 +141,9 @@ export default function ModerationQueuePage() {
         ? <ReviewHeader>{subtitle}</ReviewHeader>
         : <PageHeader title={heading} subtitle={subtitle} />}
 
-      {error && <ErrorNote message={error} onRetry={() => void load()} />}
+      {error && <ErrorNote message={error} onRetry={() => { void load(); void loadMutes(); }} />}
 
-      <Card>
+      {(page || !error) && <Card>
         {page === null ? (
           <Skeleton lines={4} />
         ) : rows.length === 0 ? (
@@ -183,12 +191,16 @@ export default function ModerationQueuePage() {
             </Btn>
           </div>
         )}
-      </Card>
+      </Card>}
 
-      {isDm && (
+      {isDm && (mutes || !error) && (
         <Card>
           <h2 className="text-sm font-bold mb-2">{t('moderation.mutesHeading')}</h2>
-          {mutes.length === 0 ? (
+          {mutesFailed ? (
+            <ErrorNote message={t('moderation.mutesLoadFailed')} onRetry={() => void loadMutes()} />
+          ) : mutes === null ? (
+            <Skeleton lines={1} />
+          ) : mutes.length === 0 ? (
             <p className="text-xs text-secondary">{t('moderation.mutesEmpty')}</p>
           ) : (
             <ul className="text-sm space-y-1">

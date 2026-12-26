@@ -120,6 +120,14 @@ describe('#1552 secret-approval is withheld from non-DMs', () => {
   });
 });
 
+describe('a change that waits for a DM is announced to DMs only', () => {
+  it('sends no frame to a player or viewer, and the full one to the DM', () => {
+    const waiting = SAMPLES.find((s) => s.type === 'tool-confirmation')!;
+    for (const role of NON_DM_ROLES) expect(projectCampaignEventForRole(waiting, role)).toBeNull();
+    expect(projectCampaignEventForRole(waiting, 'dm')).toEqual(waiting);
+  });
+});
+
 describe('#1552 the previously-projected frames still behave', () => {
   it('strips a hidden encounter id from a tool frame for non-DMs, keeps it for the DM', () => {
     const tool = SAMPLES.find((s) => s.type === 'tool')!;

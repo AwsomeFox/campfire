@@ -273,7 +273,10 @@ free-text string, not a FK).
   guest grant or through an admin route, needs a signed-in person: every token
   gets a 403. So does enabling the disabled account of a dm. A guest grant ends
   with the seat it was given to, and when the account is disabled; it does not
-  come back when the user is added again.
+  come back when the user is added again. Whatever its scopes, a guest grant is
+  not enough to give someone the dm role or lend DM rights on, to create or
+  re-enable invites, or to clone or export the campaign: those need a dm with
+  their own seat (`CampaignAccessService.requirePermanentDm`).
 
 ### OIDC / SSO login
 
@@ -450,7 +453,7 @@ domain modules. If the domain modules imported `ProposalsModule` directly
 
 ### Export
 
-`GET /campaigns/:id/export?format=json|mdzip` — dm only.
+`GET /campaigns/:id/export?format=json|mdzip` — dm only, and not with a guest grant.
 
 - **json** (default): single JSON object `{campaign, quests(+objectives),
   npcs, locations, sessions, characters, notes, members, audit, proposals}`.

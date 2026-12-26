@@ -318,6 +318,21 @@ describe('ai-dm driver — grounding: creative narration vs. factual claims (#57
     expect(res.body.grounding.claims[0].citations[0]).toMatchObject({ id: 0, redacted: true });
   });
 
+  it('does not tell a player the id of a hidden encounter that the AI cites without reading it', async () => {
+    const campaignId = await armedCampaign('Grounding unread citation');
+    const made = await request(h.server).post(`/api/v1/campaigns/${campaignId}/encounters`).set(dm).send({ name: 'Ambush', hidden: true });
+    expect(made.status).toBe(201);
+    const cite = { type: 'encounter', id: made.body.id as number };
+    h.script({ text: 'The tunnel is quiet.' + groundingBlock([{ text: 'The tunnel is quiet.', kind: 'canon', cites: [cite] }]) });
+    const res = await h.sendMessage(campaignId, { input: 'Is it safe?' }, player);
+
+    const read = async (headers: Record<string, string>) =>
+      (await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/grounding`).set(headers)).body[0].citations;
+    const unread = { ...cite, status: 'unsupported', reason: 'not_retrieved' };
+    for (const citations of [res.body.grounding.claims[0].citations, await read(player)]) expect(citations).toEqual([{ ...unread, id: 0 }]);
+    expect(await read(dm)).toEqual([unread]);
+  });
+
   it('never publishes a DM-only cited id to a player, on either delivery path', async () => {
     const campaignId = await armedCampaign('Grounding DM-only citation');
 

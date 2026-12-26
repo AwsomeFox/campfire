@@ -1236,7 +1236,9 @@ export class EncountersController {
       'player-safe text separated from DM-only mechanics. A player may resolve only their OWN active character’s action (a ' +
       'monster/NPC action is DM-only) but may target anyone — so a player can finish an attack against a monster ' +
       'end-to-end. Pass `commit: true` to apply atomically in the same call when the campaign policy permits (automatic); ' +
-      'otherwise the result is a declaration the DM applies (dm-confirmed / player-declares). An unsupported action shape ' +
+      'otherwise the result is a declaration the DM applies (dm-confirmed / player-declares). A player who looks ' +
+      'again in the same turn, also at another action, sees the same dice for each target until an action is used, and ' +
+      'only the last look can be applied; a declaration is always a new roll and is in the audit log. A player’s inline `spec` needs `commit: true`. An unsupported action shape ' +
       'is a 400 (fall back to its statblock — never silent math). Every response carries ' +
       '`systemMathSupported` and `mathProfile` (issue #1928): the flag is false whenever this ' +
       'campaign’s rule system has NOT been audited end-to-end against the resolver’s maths, and it ' +

@@ -2,7 +2,7 @@ import { describe, it, expect } from '@jest/globals';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { readJsonBody, parseSse, postAndReadJson, DEFAULT_RETRY } from '../../src/modules/ai-dm/providers/http';
-import type { FetchLike, FetchResponse } from '../../src/modules/ai-dm/providers/http';
+import type { FetchInit, FetchLike, FetchResponse } from '../../src/modules/ai-dm/providers/http';
 import { createAiProviderGuardedFetch } from '../../src/common/ai-provider-outbound';
 import { AiProviderError } from '../../src/modules/ai-dm/providers/errors';
 import { OpenAiProvider } from '../../src/modules/ai-dm/providers/openai-provider';
@@ -53,19 +53,19 @@ async function expectInvalidResponse(p: Promise<unknown>): Promise<AiProviderErr
 
 describe('readJsonBody — unparseable bodies are deterministic (#1602)', () => {
   it('classifies an HTML error page served with a 200 as invalid_response', async () => {
-    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse(HTML_BODY, 200, { 'content-type': 'text/html' }), 'openai'));
+    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse(HTML_BODY, 200, { 'content-type': 'text/html' }), 'openai', 1000));
     expect(typed.provider).toBe('openai');
     expect(typed.status).toBe(200);
     expect(typed.cause).toBeInstanceOf(SyntaxError);
   });
 
   it('classifies an empty body as invalid_response rather than letting JSON.parse("") escape', async () => {
-    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse(''), 'anthropic'));
+    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse(''), 'anthropic', 1000));
     expect(typed.message).toContain('0 bytes');
   });
 
   it('classifies a truncated JSON payload as invalid_response', async () => {
-    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse('{"choices":[{"message":{"content":"half a se'), 'openai'));
+    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse('{"choices":[{"message":{"content":"half a se'), 'openai', 1000));
     expect(typed.message).toContain('not valid JSON');
   });
 
@@ -73,7 +73,7 @@ describe('readJsonBody — unparseable bodies are deterministic (#1602)', () => 
     // The message reaches the whole table verbatim as `turn.error.message`, and the log
     // line is written per failure — neither may carry an unbounded upstream body.
     const huge = `<html>${'x'.repeat(50_000)}</html>`;
-    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse(huge), 'openai'));
+    const typed = await expectInvalidResponse(readJsonBody(nonJsonResponse(huge), 'openai', 1000));
     expect(typed.message).not.toContain('xxxx');
     expect(typed.rawBody?.length).toBeLessThanOrEqual(1001); // 1000 chars + the ellipsis
     expect(typed.rawBody?.endsWith('…')).toBe(true);
@@ -84,7 +84,7 @@ describe('readJsonBody — an incomplete transfer stays retryable (#1602)', () =
   it('classifies a body read that rejects as transport, not as a parse failure', async () => {
     // undici raises a TypeError here; other runtimes raise something else. We classify on
     // WHERE the failure happened (the socket read), never on the native error's type.
-    const err = await readJsonBody(bodyReadFailureResponse(new TypeError('terminated')), 'openai').then(
+    const err = await readJsonBody(bodyReadFailureResponse(new TypeError('terminated')), 'openai', 1000).then(
       () => undefined,
       (e: unknown) => e,
     );
@@ -95,7 +95,7 @@ describe('readJsonBody — an incomplete transfer stays retryable (#1602)', () =
 
   it('propagates a typed error raised by the guarded fetch layer without re-wrapping it', async () => {
     const guard = new AiProviderError('auth', 'ai: outbound URL blocked by server policy', { retryable: false });
-    await expect(readJsonBody(bodyReadFailureResponse(guard), 'openai')).rejects.toBe(guard);
+    await expect(readJsonBody(bodyReadFailureResponse(guard), 'openai', 1000)).rejects.toBe(guard);
   });
 });
 
@@ -298,8 +298,74 @@ describe('the real guarded fetch reads what arrives, and notices when nothing mo
     const image = 'A'.repeat(4_000_000);
     const read = await get(
       (_req, res) => res.end(JSON.stringify({ image })),
-      (res) => readJsonBody<{ image: string }>(res, 'mock'),
+      (res) => readJsonBody<{ image: string }>(res, 'mock', 1000),
     );
     expect(read).toEqual({ image });
   }, 10_000);
+});
+
+/**
+ * The time limit for the headers ends when they arrive. The body needs one of its own, or a provider
+ * that stops in the middle of an image or a model list keeps the request open for good. Real sockets
+ * through the real guarded fetch, with a limit short enough to wait for.
+ */
+describe('a provider that stops in the middle of an answer does not hang the request', () => {
+  const noRetry = { ...DEFAULT_RETRY, maxRetries: 0 };
+  const image = { prompt: 'x', n: 1, width: 256, height: 256, model: 'm' };
+
+  async function withProvider(answer: http.RequestListener, run: (baseUrl: string, fetchImpl: FetchLike) => Promise<unknown>): Promise<unknown> {
+    const server = http.createServer(answer);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    const guarded = createAiProviderGuardedFetch({ allowPrivateHosts: true, allowHosts: [], allowCidrs: [], denyHosts: [] });
+    try {
+      return await run(`http://127.0.0.1:${port}`, (url: string, init: FetchInit) => guarded(url, init));
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  it.each<[string, (baseUrl: string, fetchImpl: FetchLike) => Promise<unknown>]>([
+    ['an image', (baseUrl, fetchImpl) =>
+      new OpenAiImageProvider({ apiKey: 'k', model: 'm', baseUrl, fetchImpl, retry: noRetry, timeoutMs: 200 }).generateImage(image)],
+    ['an OpenAI model list', (baseUrl, fetchImpl) =>
+      new OpenAiProvider({ apiKey: 'k', model: 'm', baseUrl, fetchImpl, timeoutMs: 200 }).listModels()],
+    ['a Gemini model list', (baseUrl, fetchImpl) =>
+      new GeminiProvider({ apiKey: 'k', model: 'm', baseUrl, fetchImpl, timeoutMs: 200 }).listModels()],
+  ])('%s: it fails as a timeout, and the connection is closed', async (_, ask) => {
+    let closed!: () => void;
+    const connectionClosed = new Promise<void>((resolve) => (closed = resolve));
+    await withProvider((_req, res) => {
+      res.on('close', closed);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"data":[');
+    }, async (baseUrl, fetchImpl) => {
+      await expect(ask(baseUrl, fetchImpl)).rejects.toMatchObject({ kind: 'timeout', retryable: true });
+      await connectionClosed;
+    });
+  }, 5_000);
+
+  it('an error answer that stops in the middle is still reported by its status', async () => {
+    await withProvider((_req, res) => {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.write('{"error":');
+    }, async (baseUrl, fetchImpl) => {
+      const ask = new OpenAiImageProvider({ apiKey: 'k', model: 'm', baseUrl, fetchImpl, retry: noRetry, timeoutMs: 200 }).generateImage(image);
+      await expect(ask).rejects.toMatchObject({ kind: 'auth', status: 401 });
+    });
+  }, 5_000);
+
+  it('an answer that keeps coming may take longer than the limit, and letters cut in two stay whole', async () => {
+    const pieces = Buffer.from(JSON.stringify({ data: [{ id: 'модель' }] }));
+    const models = await withProvider((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      let at = 0;
+      const timer = setInterval(() => {
+        res.write(pieces.subarray(at, (at += 5)));
+        if (at >= pieces.length) { clearInterval(timer); res.end(); }
+      }, 60);
+    }, (baseUrl, fetchImpl) => new OpenAiProvider({ apiKey: 'k', model: 'm', baseUrl, fetchImpl, timeoutMs: 250 }).listModels());
+    expect(models).toEqual(['модель']);
+  }, 5_000);
 });

@@ -266,6 +266,17 @@ export function setupApiDocs(app: INestApplication): void {
   });
 }
 
+/**
+ * Start to listen on every address of this computer, as a server for a table must. With DEV_AUTH
+ * everybody without credentials is server admin, so then only programs on this computer can
+ * connect. Clients that resolve `localhost` to ::1 first (Vite's proxy, browsers, curl) fall back
+ * to 127.0.0.1.
+ */
+export async function startListening(app: Pick<INestApplication, 'listen'>, port: number): Promise<void> {
+  if (isDevAuthActive()) await app.listen(port, '127.0.0.1');
+  else await app.listen(port);
+}
+
 async function bootstrap() {
   // bodyParser: false — Nest's default body-parser registration has no size limit, and
   // registering our own express.json()/urlencoded() afterward would just double-parse (Nest's
@@ -285,8 +296,8 @@ async function bootstrap() {
   if (isDevAuthActive()) {
     new Logger('Bootstrap').warn(
       'DEV_AUTH=1 is ACTIVE — authentication is bypassed and every uncredentialed request ' +
-        'is granted server-admin. This is for e2e tests/local dev only; NEVER enable it on a ' +
-        'reachable server. (Ignored entirely when NODE_ENV=production.)',
+        'is granted server-admin. So the server listens on 127.0.0.1 only: other devices cannot reach it. ' +
+        '(Ignored entirely when NODE_ENV=production.)',
     );
   } else if (process.env.DEV_AUTH === '1') {
     new Logger('Bootstrap').warn('DEV_AUTH=1 is set but IGNORED because NODE_ENV=production (issue #119).');
@@ -309,7 +320,7 @@ async function bootstrap() {
   );
 
   const port = process.env.PORT ? Number(process.env.PORT) : 8080;
-  await app.listen(port);
+  await startListening(app, port);
   // eslint-disable-next-line no-console
   console.log(`Campfire API listening on port ${port}`);
 }

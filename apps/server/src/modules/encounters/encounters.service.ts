@@ -966,8 +966,8 @@ export class EncountersService {
 
   /**
    * In-memory idempotency map for the generated-encounter commit (issue #412):
-   * `${campaignId}:${idempotencyKey}` -> committed encounter id. A retried commit with the
-   * same key returns the SAME encounter instead of creating a duplicate. Single-instance,
+   * `${campaignId}:${userId}:${idempotencyKey}` -> committed encounter id. A retried commit of the
+   * same person with the same key returns the SAME encounter instead of creating a duplicate. Single-instance,
    * mirroring the AI map job store; a still-in-flight retry serializes on `commitInFlight`.
    */
   private readonly commitIdempotency = new Map<string, number>();
@@ -4367,7 +4367,7 @@ export class EncountersService {
     user: RequestUser,
     role: Role,
   ): Promise<{ encounter: EncounterWithCombatants; idempotent: boolean }> {
-    const idemKey = `${campaignId}:${input.idempotencyKey}`;
+    const idemKey = `${campaignId}:${user.id}:${input.idempotencyKey}`;
 
     // Fast path: a completed commit with this key returns the same encounter (if it still exists).
     const existingId = this.commitIdempotency.get(idemKey);

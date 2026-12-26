@@ -96,6 +96,7 @@
     "reportCancel": "إلغاء",
     "mutesHeading": "Muted members",
     "mutesEmpty": "Nobody is muted",
+    "mutesLoadFailed": "تعذّر تحميل الأعضاء المكتومين.",
     "mutesUntil": "until {{when}}",
     "mutesIndefinite": "indefinitely",
     "reportSentAdminBody": "هذا البلاغ عن DM، لذلك ذهب إلى مسؤولي الخادم بدلًا من مديري هذه الحملة، وسيصلهم إشعار. لا يُبلَّغ الشخص الذي أبلغتَ عنه بذلك. إذا كان للحملة DM آخر، فسيُظهر له سجل النشاط أنك قدّمت هذا البلاغ وموضوعه والسبب الذي اخترته، لكن ليس ما كتبته. يمكنك متابعته في «{{page}}».",

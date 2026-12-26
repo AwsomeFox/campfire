@@ -116,9 +116,15 @@ export function minWriteScope(a: WriteScope, b: WriteScope): WriteScope {
   return WRITE_SCOPE_RANK[a] <= WRITE_SCOPE_RANK[b] ? a : b;
 }
 
-/** Audit-log / proposer actor string: `token:<name>` when acting via a PAT, else the user id. */
+/**
+ * Audit-log / proposer actor string: `token:<name>` when acting via a PAT, else the user id. People
+ * choose the names of their tokens, and the log also decides which fights the AI made, so a token
+ * that is named like the seat of the AI is marked. The seat itself has no stored token (id 0).
+ */
 export function auditActor(user: RequestUser): string {
-  return user.tokenContext ? `token:${user.tokenContext.name}` : user.id;
+  if (!user.tokenContext) return user.id;
+  const { tokenId, name } = user.tokenContext;
+  return tokenId !== 0 && /^\s*ai-dm-seat:/i.test(name) ? `token:${name} (not the AI)` : `token:${name}`;
 }
 
 /** The id of the AI game master of a campaign, which is also the token name it acts under. */

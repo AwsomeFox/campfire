@@ -1224,7 +1224,7 @@ describe('action resolver (real SQLite, service layer)', () => {
     const prof = (service as any).proficiencyBonus(adapter, level);
     const fixedRoller = (expr: string) => ({ total: fixed[expr] ?? 0, rolls: [fixed[expr] ?? 0] });
 
-    return (service as any).resolveOneTarget(spec, 'Test Save Spell', adapter, encounter, actorRow, stats, prof, fixedRoller, targetRow);
+    return (service as any).resolveOneTarget(spec, 'Test Save Spell', adapter, encounter, actorRow, stats, prof, () => fixedRoller, targetRow);
   }
 
   it('#1600: a PF2e critical save FAILURE doubles damage (double-total), not just an attack crit', () => {
@@ -2508,7 +2508,8 @@ describe('action resolver (real SQLite, service layer)', () => {
       .where(eq(actionPendingResolutions.id, preview.chainId))
       .run();
 
-    service.resolve(encounterId, ActionResolveRequest.parse({ actorCombatantId: actor, actionIndex: 0, targetIds: [drake], commit: false }), alice, 'player');
+    // By the DM: another look of the player would take the place of the first one anyway.
+    service.resolve(encounterId, ActionResolveRequest.parse({ actorCombatantId: actor, actionIndex: 0, targetIds: [drake], commit: false }), dmUser, 'dm');
 
     expect(orm.select().from(actionPendingResolutions).where(eq(actionPendingResolutions.id, preview.chainId)).get()).toBeUndefined();
   });

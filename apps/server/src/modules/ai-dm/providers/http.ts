@@ -161,7 +161,7 @@ export function postAndReadJson<T>(
   opts: PostJsonOptions,
 ): Promise<T> {
   return postWithRetry(fetchImpl, url, headers, bodyObj, { ...opts, finalizeConsumesBody: true }, (res) =>
-    readJsonBody<T>(res, opts.provider, opts.signal),
+    readJsonBody<T>(res, opts.provider, opts.timeoutMs, opts.signal),
   );
 }
 
@@ -232,7 +232,7 @@ async function postWithRetry<T>(
     t.cleanup();
 
     // Non-2xx: classify from status + body, retry the retryable ones.
-    const bodyText = await safeText(res);
+    const bodyText = await safeText(res, opts);
     const kind = classifyHttpStatus(res.status, bodyText);
     const statusText = getHttpStatusText(res.status);
     // Issue #2215: a 429 (and a couple of other statuses) can mean several different things —
@@ -332,10 +332,10 @@ const MAX_RAW_BODY_CHARS = 1000;
  * verbatim as `turn.error.message`; the offending prefix goes to `rawBody` and the server
  * log, truncated, so a provider streaming megabytes of HTML cannot flood either.
  */
-export async function readJsonBody<T>(res: FetchResponse, provider: string, signal?: AbortSignal): Promise<T> {
+export async function readJsonBody<T>(res: FetchResponse, provider: string, idleTimeoutMs: number, signal?: AbortSignal): Promise<T> {
   let text: string;
   try {
-    text = await res.text();
+    text = await readText(res, { provider, idleTimeoutMs, signal });
   } catch (cause) {
     // A guarded fetch already speaks the taxonomy — do not re-wrap and lose its kind.
     if (cause instanceof AiProviderError) throw cause;
@@ -388,9 +388,34 @@ export function notAReply(provider: string): AiProviderError {
   return new AiProviderError('invalid_response', `${provider}: the server answered, but with no usable reply`, { provider });
 }
 
-async function safeText(res: FetchResponse): Promise<string> {
+/**
+ * Read a whole body. As in {@link parseSse}, the limit is on the silence between two pieces, so a
+ * large image on a slow line still arrives, and a provider that stops in the middle does not hang.
+ * Callers pass the request's own time limit: a provider may be silent as long as it may take to
+ * answer at all, because some send the headers first and only then start to work.
+ */
+async function readText(
+  res: FetchResponse,
+  opts: { provider: string; idleTimeoutMs: number; signal?: AbortSignal },
+): Promise<string> {
+  // A streamed reply is read by parseSse; here `body` is only missing in responses without one.
+  if (!res.body) return res.text();
+  const reader = res.body.getReader();
+  const cancel = () => void reader.cancel().catch(() => undefined);
+  const chunks: Uint8Array[] = [];
+  for (;;) {
+    const read = reader.read();
+    // After a stop, raceRead answers without looking at this read, and its failure has no one else.
+    read.catch(() => undefined);
+    const { value, done } = await raceRead(read, { ...opts, onIdle: cancel });
+    if (done) return new TextDecoder().decode(Buffer.concat(chunks));
+    chunks.push(value);
+  }
+}
+
+async function safeText(res: FetchResponse, opts: PostJsonOptions): Promise<string> {
   try {
-    return await res.text();
+    return await readText(res, { provider: opts.provider, idleTimeoutMs: opts.timeoutMs, signal: opts.signal });
   } catch {
     return '';
   }

@@ -2228,10 +2228,10 @@ export class McpToolsService {
       'export_campaign',
       'DM only: export the full campaign (campaign, quests, npcs, locations, sessions, characters, notes, members, ' +
         'audit log, proposals, encounters incl. combatants) as JSON, with dmSecret fields included. Returned as text ' +
-        '— the caller may treat it as a JSON string to parse or archive.',
+        '— the caller may treat it as a JSON string to parse or archive. A guest DM grant is not enough.',
       { campaignId: CampaignIdArg },
       async ({ campaignId }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
+        await this.access.requirePermanentDm(user, campaignId as number, { allowArchived: true });
         return this.exportService.buildExport(campaignId as number, user);
       },
     );
@@ -4276,11 +4276,12 @@ export class McpToolsService {
       user,
       'add_member',
       'DM only: add a campaign member by user id, with a role (dm|player|viewer) and optional linked characterId. Tokens ' +
-        'and connected apps may add players and viewers only; role dm needs a person signed in to Campfire.',
+        'and connected apps may add players and viewers only; role dm needs a person signed in to Campfire, and a guest DM grant is not enough for it.',
       { campaignId: CampaignIdArg, ...MemberCreate.shape },
       async ({ campaignId, ...fields }) => {
         await this.access.requireCampaignPermission(user, campaignId as number, 'membership_admin');
         const validated = MemberCreate.parse(fields);
+        if (validated.role === 'dm') await this.access.requirePermanentDm(user, campaignId as number);
         return this.members.create(campaignId as number, validated, user);
       },
     );
@@ -4290,10 +4291,10 @@ export class McpToolsService {
       user,
       'create_invite',
       'DM only: create a shareable invite link. Role is capped to player/viewer; the code always expires (default 7 ' +
-        'days) and may be use-capped. Refused while public invites are suspended.',
+        'days) and may be use-capped. Refused while public invites are suspended. A guest DM grant is not enough.',
       { campaignId: CampaignIdArg, ...InviteCreate.shape },
       async ({ campaignId, ...fields }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm');
+        await this.access.requirePermanentDm(user, campaignId as number);
         const validated = InviteCreate.parse(fields);
         return this.invites.create(campaignId as number, validated, user);
       },
@@ -4329,10 +4330,11 @@ export class McpToolsService {
       user,
       'set_invite_policy',
       'DM only: enable or disable the campaign public-invite policy. Disabling suspends every outstanding code without ' +
-        'deleting rows; re-enabling is refused while archived or trashed.',
+        'deleting rows; re-enabling is refused while archived or trashed, and with only a guest DM grant.',
       { campaignId: CampaignIdArg, ...InvitePolicyUpdate.shape },
       async ({ campaignId, enabled }) => {
-        await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
+        if (enabled) await this.access.requirePermanentDm(user, campaignId as number, { allowArchived: true });
+        else await this.access.requireRole(user, campaignId as number, 'dm', { allowArchived: true });
         return this.invites.setPolicy(campaignId as number, enabled as boolean, user);
       },
     );
@@ -4352,11 +4354,12 @@ export class McpToolsService {
       user,
       'update_member',
       'DM only: update a campaign member\'s role and/or linked characterId. Cannot demote the campaign\'s last dm. ' +
-        'Promoting someone to dm needs a person signed in to Campfire; tokens and connected apps are refused.',
+        'Promoting someone to dm needs a person signed in to Campfire; tokens and connected apps are refused, and so is a guest DM grant.',
       { campaignId: CampaignIdArg, memberId: Id.describe('Member id — from list_members'), ...MemberUpdate.shape },
       async ({ campaignId, memberId, ...fields }) => {
         await this.access.requireCampaignPermission(user, campaignId as number, 'membership_admin');
         const validated = MemberUpdate.parse(fields);
+        if (validated.role === 'dm') await this.access.requirePermanentDm(user, campaignId as number);
         return this.members.update(campaignId as number, memberId as number, validated, user);
       },
     );
@@ -5549,7 +5552,9 @@ export class McpToolsService {
         'resolve only their OWN active character\'s action (a monster/NPC action is DM-only) but may target anyone — so a ' +
         'player can finish an attack against a monster end-to-end. Pass commit:true to apply atomically in the same ' +
         'call when the campaign policy permits (automatic); otherwise the result is a declaration the DM applies via ' +
-        'apply_action (dm-confirmed / player-declares). An unsupported action shape is refused (fall back to its ' +
+        'apply_action (dm-confirmed / player-declares). A player who looks again in the same turn, ' +
+        'also at another action, sees the same dice for each target until an action is used, and only the last look can ' +
+        'be applied; a declaration is always a new roll and is in the audit log. A player\'s inline `spec` needs commit:true. An unsupported action shape is refused (fall back to its ' +
         'statblock). Returns { resolution, applied, canApply, policy, undoToken, systemMathSupported, mathProfile }. ' +
         '`systemMathSupported` is false whenever this campaign\'s system has NOT been audited end-to-end against the ' +
         'resolver\'s maths — it does NOT mean 5e math was necessarily used. Some adapters (OSR, Open Legend) supply ' +

@@ -29,7 +29,7 @@ import type {
   RulePack,
 } from '@campfire/schema';
 import { api, ApiError, API } from '../../lib/api';
-import { useAuth } from '../../app/auth';
+import { hasLentDm, useAuth } from '../../app/auth';
 import { adminRulesHref } from '../../lib/adminNavigation';
 import { useCampaigns } from '../../app/CampaignContext';
 import { Card, ErrorNote, Skeleton } from '../../components/ui';
@@ -77,9 +77,10 @@ import { useSaveFeedback } from '../../components/SaveFeedback';
 export default function CampaignSettingsPage() {
   const { campaignId } = useParams<{ campaignId: string }>();
   const id = Number(campaignId);
-  const { roleIn, isAdmin } = useAuth();
+  const { me, roleIn, isAdmin } = useAuth();
   const role = roleIn(id);
   const isDm = role === 'dm';
+  const lentDm = hasLentDm(me, id);
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
@@ -289,6 +290,7 @@ export default function CampaignSettingsPage() {
               <PublicInvitesCard
                 key={`invites-${campaign.id}`}
                 campaign={campaign}
+                lentDm={lentDm}
                 onChanged={(enabled) => {
                   setCampaign((c) => (c?.id === id ? { ...c, publicInvitesEnabled: enabled } : c));
                   void refreshCampaigns();
@@ -352,6 +354,11 @@ export default function CampaignSettingsPage() {
               title={t('settings.categories.data.label')}
               description={t('settings.categories.data.description')}
             >
+              {lentDm ? (
+                <Card id="export" density="compact" elev="sm" className="settings-anchor" tabIndex={-1} data-testid="temporary-dm-no-copy">
+                  <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>{t('settings.temporaryDm.copy')}</p>
+                </Card>
+              ) : (<>
               <ExportCard key={`export-${campaign.id}`} campaignId={id} />
               <Fold
                 key={`advanced-data-${campaign.id}`}
@@ -367,6 +374,7 @@ export default function CampaignSettingsPage() {
                   }}
                 />
               </Fold>
+              </>)}
             </SettingsCategory>
 
             <SettingsCategory
@@ -585,7 +593,8 @@ function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; o
  * switch deliberately. Suspend keeps invite rows (same codes can work again);
  * revoke-all deletes them permanently.
  */
-function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChanged: (enabled: boolean) => void }) {
+function PublicInvitesCard({ campaign, lentDm, onChanged }: { campaign: Campaign; lentDm: boolean; onChanged: (enabled: boolean) => void }) {
+  const { t } = useTranslation();
   const [confirming, setConfirming] = useState<'suspend' | 'revoke' | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -655,7 +664,7 @@ function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChan
           <button className="btn" disabled={busy} aria-busy={busy || undefined} onClick={() => setConfirming('suspend')}>
             Suspend invites
           </button>
-        ) : (
+        ) : !lentDm && (
           <button
             className="btn btn-primary"
             // Not disabled while busy: that would drop keyboard focus to the page.
@@ -670,7 +679,10 @@ function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChan
           Revoke all links
         </button>
       </div>
-      {!campaign.publicInvitesEnabled && !canEnable && (
+      {lentDm && (
+        <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>{t('settings.temporaryDm.invites')}</p>
+      )}
+      {!campaign.publicInvitesEnabled && !canEnable && !lentDm && (
         <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
           Unarchive the campaign before re-enabling public invites.
         </p>

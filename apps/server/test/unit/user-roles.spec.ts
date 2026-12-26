@@ -3,6 +3,7 @@ import {
   ROLE_RANK,
   roleAtLeast,
   minRole,
+  aiSeatId,
   auditActor,
   auditActorRole,
   hasServerAdminPower,
@@ -83,6 +84,16 @@ describe('roles — auditActor', () => {
 
   it('uses token:<name> when acting through a PAT', () => {
     expect(auditActor(user({ tokenContext: tokenCtx({ name: 'ci-bot' }) }))).toBe('token:ci-bot');
+  });
+});
+
+describe('roles — auditActor and the AI game master', () => {
+  it('keeps the name of the seat for the AI alone', () => {
+    const seat = tokenCtx({ tokenId: 0, name: aiSeatId(5) });
+    expect(auditActor(user({ id: aiSeatId(5), tokenContext: seat }))).toBe('token:ai-dm-seat:5');
+    for (const name of ['ai-dm-seat:5', ' AI-DM-seat:5']) {
+      expect(auditActor(user({ id: '3', tokenContext: tokenCtx({ tokenId: 9, name }) }))).toBe(`token:${name} (not the AI)`);
+    }
   });
 });
 

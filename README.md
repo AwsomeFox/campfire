@@ -87,8 +87,10 @@ Real auth (local username/password, and optionally OIDC/SSO) is fully wired —
 see `apps/server/README.md`'s "Authentication & authorization" section. For quick
 local API poking without going through `/auth/setup`/`/auth/login`, the server
 also accepts two headers, but **only when the server is started with `DEV_AUTH=1`
-in its environment** (unset/`0` by default in `just dev`, and never set in a
-production deployment):
+in its environment** (unset/`0` by default in `just dev`, and ignored in
+production). `DEV_AUTH=1` is for this computer only: it makes everybody without
+credentials a server admin, so the server then listens on `127.0.0.1` and other
+devices cannot reach it:
 
 ```bash
 DEV_AUTH=1 npm run dev -w apps/server   # or: DEV_AUTH=1 just dev-server

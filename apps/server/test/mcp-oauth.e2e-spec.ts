@@ -632,7 +632,12 @@ describe('mcp oauth authorization flow (e2e)', () => {
     expect(message(await personal('post', `${at}/ai-maps/readiness`, {}))).not.toBe(readOnly);
     expect((await personal('post', `${at}/maps/generate/preview`, {})).status).toBe(201);
     expect((await personal('post', `${at}/safety/hold`, {})).status).toBe(200);
-    expect((await personal('post', `${at}/safety/release`, { recovery: 'resume' })).status).toBe(200);
+    // Raising a pause must never fail. Lifting one is a write like any other.
+    const lift = await personal('post', `${at}/safety/release`, { recovery: 'veil', veil: 'spiders' });
+    expect([lift.status, message(lift)]).toEqual([403, readOnly]);
+    expect((await agent.get(`/api/v1${at}/safety`)).body.active).toBe(true);
+    expect((await agent.get(`/api/v1${at}/session-zero`)).body.veils).toEqual([]);
+    expect((await agent.post(`/api/v1${at}/safety/release`).send({ recovery: 'resume' })).status).toBe(200);
   });
 
   it('a connected app that may write cannot answer waiting AI changes, set the AI mode or switch approval off', async () => {

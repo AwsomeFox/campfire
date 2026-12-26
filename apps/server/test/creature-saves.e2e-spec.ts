@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { ActionResolveResult, Combatant, EncounterEvent, ResolvedTarget, RollCheckDefinition } from '@campfire/schema';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import open5e from './fixtures/open5e-srd-5.2-creatures.json';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { campaigns, combatants as combatantRows, ruleEntries, rulePacks } from '../src/db/schema';
+import { actionPendingResolutions, auditLog, campaigns, combatants as combatantRows, ruleEntries, rulePacks } from '../src/db/schema';
 import { mapCreature } from '../src/modules/rules/open5e-importer';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 
@@ -692,5 +692,177 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     // Nothing links a removed creature to its kind any more, so its total stays hidden.
     await rest('dm', 'delete', `/encounters/${encounterId}/combatants/${creatures[1]}`);
     for (const events of await logs('player')) expect(totals(events)).toEqual([[friendId, FACE + 2]]);
+  });
+
+  /** A running fight on the player's turn. */
+  async function heroTurn(actions: object[], settings: object = {}) {
+    const at = await fight('open5e-srd');
+    await rest('dm', 'post', `/campaigns/${at.campaignId}/members`, { userId: playerUserId, role: 'player' });
+    await patch(`/campaigns/${at.campaignId}`, settings);
+    await rest('dm', 'post', `/campaigns/${at.campaignId}/characters`, {
+      name: 'Hero',
+      hpCurrent: 40,
+      hpMax: 40,
+      stats: { DEX: 14 },
+      ownerUserId: String(playerUserId),
+      actions,
+    });
+    const encounterId = await id(rest('dm', 'post', `/campaigns/${at.campaignId}/encounters`, { name: 'Looks', hidden: false }));
+    const { combatants } = (await rest('dm', 'get', `/encounters/${encounterId}`)) as { combatants: Array<{ id: number }> };
+    const heroId = combatants[0].id;
+    const creature = await add(encounterId, { statblock: { ac: 12, abilityScores: { DEX: 18 } } });
+    const other = await add(encounterId, { statblock: { ac: 12, abilityScores: { DEX: 10 } } });
+    await patch(`/encounters/${encounterId}/combatants/${heroId}`, { initiative: 20 });
+    for (const c of [creature, other]) await patch(`/encounters/${encounterId}/combatants/${c}`, { initiative: 5 });
+    await rest('dm', 'post', `/encounters/${encounterId}/start`, {});
+    return { campaignId: at.campaignId, encounterId, heroId, creature, other };
+  }
+  /** What the server rolled, which only the DM may read. */
+  const storedTargets = (chainId: string): ResolvedTarget[] =>
+    (JSON.parse(db.select().from(actionPendingResolutions).where(eq(actionPendingResolutions.id, chainId)).get()!.resolutionJson) as { targets: ResolvedTarget[] }).targets;
+
+  it('a player who looks at the same action again sees the same roll, and not the die of the creature', async () => {
+    const { encounterId, heroId, creature } = await heroTurn([{ ...saveAction('DEX'), name: 'Flame' }, { ...saveAction('WIS'), name: 'Whisper' }]);
+    const face = (value: number) => (jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock).mockImplementation(() => value);
+    const rolled = (chainId: string): number => storedTargets(chainId)[0].naturalRoll!;
+    const flame = { actorCombatantId: heroId, actionName: 'Flame', targetIds: [creature] };
+
+    for (const [, resolve] of surfaces) {
+      face(3);
+      const first = await resolve('player', encounterId, flame);
+      expect(first.resolution.targets[0]).toMatchObject({ outcome: 'failure', naturalRoll: null, saveTotal: null });
+      expect(rolled(first.chainId)).toBe(3);
+      face(17);
+      for (const [, again] of surfaces) {
+        const same = await again('player', encounterId, flame);
+        expect(same.chainId).toBe(first.chainId);
+        expect(rolled(same.chainId)).toBe(3);
+      }
+      // A save with another ability has its own die.
+      expect(rolled((await resolve('player', encounterId, { ...flame, actionName: 'Whisper' })).chainId)).toBe(17);
+      // The numbers are still worked out anew: the DM just corrected the creature.
+      await patch(`/encounters/${encounterId}/combatants/${creature}`, { statblock: { abilityScores: { DEX: 64 } } });
+      const corrected = await resolve('player', encounterId, flame);
+      expect(corrected.resolution.targets[0].outcome).toBe('success');
+      expect(rolled(corrected.chainId)).toBe(3);
+      await patch(`/encounters/${encounterId}/combatants/${creature}`, { statblock: { abilityScores: { DEX: 18 } } });
+      // Using the action counts as the look, and only then is there a new roll.
+      const used = await resolve('player', encounterId, { ...flame, commit: true });
+      expect(used).toMatchObject({ applied: true, chainId: corrected.chainId, resolution: { targets: [{ naturalRoll: 3 }] } });
+      const next = await resolve('player', encounterId, flame);
+      expect(next.chainId).not.toBe(corrected.chainId);
+      expect(rolled(next.chainId)).toBe(17);
+      await rest('player', 'post', `/encounters/${encounterId}/actions/apply`, { chainId: next.chainId });
+
+      // A DM may roll as often as they like.
+      const [a, b] = [await resolve('dm', encounterId, flame), await resolve('dm', encounterId, flame)];
+      expect(a.chainId).not.toBe(b.chainId);
+      expect(a.resolution.targets[0].naturalRoll).toBe(17);
+      db.delete(actionPendingResolutions).run();
+    }
+  });
+
+  it('a player who looks at an action in another way still sees the same die of each creature', async () => {
+    const burst = { ...saveAction('DEX'), name: 'Burst' };
+    burst.spec.targets.count = 0;
+    burst.spec.outcomes.failure.damage = [{ formula: '1d6', type: 'fire' } as never];
+    const { encounterId, heroId, creature, other } = await heroTurn([burst, { ...saveAction('WIS'), name: 'Whisper' }]);
+    const dice = (...faces: number[]) => {
+      (jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock).mockImplementation(() => faces.shift() ?? 20);
+    };
+    const look = { actorCombatantId: heroId, actionName: 'Burst' };
+    for (const [, resolve] of surfaces) {
+      // The creature rolls 3, the damage is 5, its save against Whisper is 14, and the other creature rolls 8.
+      dice(3, 5, 14, 8);
+      const first = await resolve('player', encounterId, { ...look, targetIds: [creature] });
+      let last = first;
+      const variants = [{ targetIds: [creature, other] }, { targetIds: [other, creature] }, { targetIds: [other] }, { targetIds: [creature], rollMode: 'crit' }];
+      for (const variant of variants) {
+        // Neither does a look at another action in between change that.
+        await resolve('player', encounterId, { ...look, actionName: 'Whisper', targetIds: [creature] });
+        last = await resolve('player', encounterId, { ...look, ...variant });
+        expect(last.chainId).not.toBe(first.chainId);
+        const seen = storedTargets(last.chainId).map((t) => [t.combatantId, t.naturalRoll, t.totalDamage]);
+        expect(seen).toEqual(variant.targetIds.map((t) => (t === creature ? [creature, 3, 5] : [other, 8, 5])));
+      }
+      // These dice are good for one use: the last look took the place of the ones before.
+      await expect(rest('player', 'post', `/encounters/${encounterId}/actions/apply`, { chainId: first.chainId })).rejects.toThrow('unknown');
+      await rest('player', 'post', `/encounters/${encounterId}/actions/apply`, { chainId: last.chainId });
+
+      await expect(resolve('player', encounterId, { ...look, targetIds: [creature, creature] })).rejects.toThrow('only once');
+      // A player picks every number of an inline spec, so it cannot be looked at first.
+      const inline = { actorCombatantId: heroId, spec: burst.spec, targetIds: [creature] };
+      await expect(resolve('player', encounterId, inline)).rejects.toThrow('commit: true');
+      expect(await resolve('player', encounterId, { ...inline, commit: true })).toMatchObject({ applied: true });
+      expect(await resolve('dm', encounterId, { ...inline, targetIds: [creature, creature] })).toMatchObject({ applied: false });
+    }
+  });
+
+  it('a player who copies or changes an action on their sheet still sees the same dice', async () => {
+    const attack = (name: string, changes: object = {}, formula = '1d8') => ({
+      name,
+      kind: 'melee',
+      spec: { mode: 'attack', attack: { bonus: '+5' }, cost: { slot: '' }, targets: { count: 1, allow: 'any' }, outcomes: { hit: { damage: [{ formula, type: 'slashing' }] } }, ...changes },
+    });
+    const save = (name: string, ability: string, dc = 30) => ({ ...saveAction(ability), name, spec: { ...saveAction(ability).spec, save: { ability, dc: { kind: 'fixed', dc } } } });
+    const copies = [attack('Sword 2', { targets: { count: 2, allow: 'any' } }), attack('Sword 3', { attack: { bonus: '+6' } }), attack('Sword 4', {}, '1d8+0')];
+    const saves = [save('Flame', 'DEX'), save('Flame 2', 'DEX', 1), save('Flame 3', 'Reflex')];
+    const { encounterId, heroId, creature } = await heroTurn([attack('Sword'), ...copies, ...saves, save('Odd', 'Luck'), save('Odd 2', 'Fate')]);
+    let faces: number[] = [];
+    (jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock).mockImplementation(() => faces.shift() ?? 20);
+    for (const [, resolve] of surfaces) {
+      const look = (actionName: string, more: object = {}) => resolve('player', encounterId, { actorCombatantId: heroId, actionName, targetIds: [creature], ...more });
+      const seen = async (actionName: string, more: object = {}) => {
+        const { chainId } = await look(actionName, more);
+        const [{ naturalRoll, totalDamage }] = storedTargets(chainId);
+        return [naturalRoll, totalDamage];
+      };
+      // The attack rolls 9 and 4 damage. Everything after that would be a 20.
+      faces = [9, 4];
+      expect(await seen('Sword')).toEqual([9, 4]);
+      for (const { name } of copies) expect(await seen(name)).toEqual([9, 4]);
+      // The second die of these is the only new one.
+      faces = [15];
+      expect(await seen('Sword', { rollMode: 'disadvantage' })).toEqual([9, 4]);
+      expect(await seen('Sword', { rollMode: 'advantage' })).toEqual([15, 4]);
+      // A save has a die of its own, which the attack does not give away.
+      faces = [7];
+      for (const { name } of saves) expect((await seen(name))[0]).toBe(7);
+      faces = [6];
+      for (const name of ['Odd', 'Odd 2']) expect((await seen(name))[0]).toBe(6);
+      // Using an action without a look, also one that is on no sheet, takes the dice that were seen.
+      const inline = await resolve('player', encounterId, { actorCombatantId: heroId, spec: attack('Sword').spec, targetIds: [creature], commit: true });
+      expect(inline).toMatchObject({ applied: true, resolution: { targets: [{ naturalRoll: 9, totalDamage: 4 }] } });
+      faces = [11, 2];
+      expect(await seen('Sword')).toEqual([11, 2]);
+      db.delete(actionPendingResolutions).run();
+    }
+  });
+
+  it('a player who declares the same attack twice for the DM gets two rolls, and both count', async () => {
+    const sword = {
+      name: 'Sword',
+      kind: 'melee',
+      spec: { mode: 'attack', attack: { bonus: '+5' }, cost: { slot: '' }, targets: { count: 1, allow: 'any' }, outcomes: { hit: { damage: [{ flat: 3, type: 'slashing' }] } } },
+    };
+    const { campaignId, encounterId, heroId, creature } = await heroTurn([sword], { requireDmTurnConfirmation: true });
+    const face = (value: number) => (jest.spyOn(crypto, 'randomInt') as unknown as jest.Mock).mockImplementation(() => value);
+    const hp = async () => ((await rest('dm', 'get', `/encounters/${encounterId}`)) as { combatants: Combatant[] }).combatants.find((c) => c.id === creature)!.hpCurrent!;
+    const chains: string[] = [];
+    for (const [, resolve] of surfaces) {
+      const before = await hp();
+      const declared: ActionResolveResult[] = [];
+      for (const value of [11, 12]) {
+        face(value);
+        declared.push(await resolve('player', encounterId, { actorCombatantId: heroId, actionName: 'Sword', targetIds: [creature] }));
+      }
+      expect(declared.map((d) => [d.canApply, d.resolution.targets[0].naturalRoll])).toEqual([[false, 11], [false, 12]]);
+      for (const { chainId } of declared) await rest('dm', 'post', `/encounters/${encounterId}/actions/apply`, { chainId });
+      expect(await hp()).toBe(before - 6);
+      chains.push(...declared.map((d) => d.chainId));
+    }
+    // The DM can see every declaration.
+    const log = db.select().from(auditLog).where(and(eq(auditLog.campaignId, campaignId), eq(auditLog.action, 'encounter.action.declared'))).all();
+    expect(log.map((row) => (JSON.parse(row.detail!) as { chainId: string }).chainId).sort()).toEqual(chains.sort());
   });
 });

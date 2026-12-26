@@ -64,12 +64,12 @@ export function serve(routes: Routes) {
   };
 }
 
-/** Mounts a page as the app does, signed in with a role in campaign 1. */
-export function renderAs(role: Role | null, ui: ReactElement, path = '/') {
+/** Mounts a page as the app does, signed in with a role in campaign 1; `lentDm` when it is a temporary DM's. */
+export function renderAs(role: Role | null, ui: ReactElement, path = '/', lentDm?: true) {
   const auth: AuthState = {
     me: Me.parse({
       user: { id: 1, username: 'robin', createdAt: AT, updatedAt: AT },
-      memberships: role ? [{ campaignId: 1, role, characterId: null }] : [],
+      memberships: role ? [{ campaignId: 1, role, characterId: null, lentDm }] : [],
       instance: { instanceId: 'test', dataGeneration: 0 },
     }),
     ready: true,

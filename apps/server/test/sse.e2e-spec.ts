@@ -1,6 +1,8 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
+import { DB_HOLDER, type DbHolder } from '../src/db/db.module';
+import { CampaignEventsService } from '../src/modules/events/campaign-events.service';
 import { setHeartbeatMsForTests } from '../src/modules/events/events.controller';
 import { createTestApp, createTestAppNoDevAuth, closeTestApp, type TestAppContext } from './test-app';
 
@@ -1011,5 +1013,58 @@ describe('campaign events SSE membership.updated (e2e, real auth) — issue #437
 
     expect(playerConn.ended).toBe(false);
     expect(bystanderConn.ended).toBe(false);
+  });
+
+  it('an open stream follows the role: no DM frame after a demotion, or after guest DM rights run out', async () => {
+    const server = ctx.app.getHttpServer();
+    const events = ctx.app.get(CampaignEventsService);
+    /** Two frames for DMs, by both ways that keep them from players, and one for everybody. */
+    let sent = 0;
+    const send = () => {
+      sent += 1;
+      events.emit({ type: 'secret-approval', campaignId, action: 'granted', tool: 'get_npc', entityId: sent });
+      events.emitForAudience({ type: 'encounter.updated', campaignId, encounterId: sent }, (viewer) => viewer.role === 'dm');
+      events.emit({ type: 'dice.rolled', campaignId, rollId: sent });
+    };
+    const received = async (conn: SseConnection): Promise<unknown[]> => {
+      send();
+      const mine = sent;
+      await conn.waitFor((e) => e.type === 'dice.rolled' && e.rollId === mine);
+      return (conn.events as Array<Record<string, unknown>>)
+        .filter((e) => e.entityId === mine || e.encounterId === mine)
+        .map((e) => e.type);
+    };
+    const DM_FRAMES = ['secret-approval', 'encounter.updated'];
+    const setRole = (role: string) =>
+      request(server).patch(`/api/v1/campaigns/${campaignId}/members/${playerMemberId}`).set('Cookie', dmCookie).send({ role }).expect(200);
+
+    setHeartbeatMsForTests(50);
+    try {
+      await setRole('dm');
+      const conn = await connectSse(port, `/api/v1/campaigns/${campaignId}/events`, { cookie: playerCookie });
+      open.push(conn);
+      expect(await received(conn)).toEqual(DM_FRAMES);
+      await setRole('player');
+      expect(await received(conn)).toEqual([]);
+      await setRole('dm');
+      expect(await received(conn)).toEqual(DM_FRAMES);
+      await setRole('player');
+
+      const grant = await request(server)
+        .post(`/api/v1/campaigns/${campaignId}/members/grants`)
+        .set('Cookie', dmCookie)
+        .send({ granteeUserId: playerUserId, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+      expect(grant.status).toBe(201);
+      expect(await received(conn)).toEqual(DM_FRAMES);
+      // The hour is over: nobody does anything, and nothing announces it.
+      ctx.app.get<DbHolder>(DB_HOLDER).raw.prepare('UPDATE campaign_guest_dm_grants SET expires_at = ?').run(new Date(Date.now() - 1000).toISOString());
+      const pings = () => conn.events.filter((e) => (e as { type?: string }).type === 'ping').length;
+      const before = pings();
+      while (pings() < before + 2) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(await received(conn)).toEqual([]);
+      expect(conn.ended).toBe(false);
+    } finally {
+      setHeartbeatMsForTests(25_000);
+    }
   });
 });
