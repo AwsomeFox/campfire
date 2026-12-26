@@ -8789,7 +8789,9 @@ export const Me = z.object({
   // EFFECTIVE view: role is capped to min(token scope, membership role) and a
   // campaign-bound token only lists that campaign. Cookie sessions see raw
   // membership roles and no `token` field.
-  memberships: z.array(z.object({ campaignId: Id, role: Role, characterId: Id.nullable() })),
+  // `lentDm`: role is 'dm' only through a temporary grant, so what needs a DM's own seat
+  // (invites, copying, exporting) is refused.
+  memberships: z.array(z.object({ campaignId: Id, role: Role, characterId: Id.nullable(), lentDm: z.literal(true).optional() })),
   // Server instance + data-generation identity (issue #723) — see
   // ServerInstance. Always present on a proven-live /me; the web client
   // namespaces the SW runtime cache by this so a restore invalidates stale

@@ -228,4 +228,17 @@ export class CampaignAccessService {
     if (!opts?.allowArchived) await this.assertWritable(campaignId);
     return memberRole;
   }
+
+  /**
+   * Requires a DM with their own seat. Lent DM rights never pass, whatever scopes they carry:
+   * this is for what would outlast them: making someone a DM, lending the rights on, letting
+   * people in by invite, and taking a copy with the DM's secrets along.
+   */
+  async requirePermanentDm(user: RequestUser, campaignId: number, opts?: CampaignAccessOpts): Promise<Role> {
+    const role = await this.requireRole(user, campaignId, 'dm', opts);
+    if ((await this.roleResolver.permanentEffectiveRole(user, campaignId)) !== 'dm') {
+      throw new ForbiddenException('Temporary DM rights do not cover this. Ask a permanent DM of this campaign.');
+    }
+    return role;
+  }
 }

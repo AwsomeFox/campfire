@@ -238,7 +238,7 @@ function keptIndices(rolls: number[], keep: KeepSpec): number[] {
   return picked.sort((a, b) => a - b);
 }
 
-function rollOne(sides: number): number {
+export function rollOne(sides: number): number {
   // randomInt's max is exclusive -> [1, sides]
   return randomInt(1, sides + 1);
 }
@@ -310,8 +310,10 @@ export interface RollTermBreakdown {
  * is the signed sum across all terms. `terms` carries the per-term breakdown and is only
  * present for a genuinely compound expression (2+ terms), so single-term rolls keep the
  * exact legacy shape (no `terms` key).
+ *
+ * `rollDie` lets a caller remember single dice.
  */
-export function rollDice(expr: string): RollResult {
+export function rollDice(expr: string, rollDie: (sides: number) => number = rollOne): RollResult {
   const terms = parseCompoundDiceExpr(expr);
   const isCompound = terms.length > 1;
 
@@ -339,7 +341,7 @@ export function rollDice(expr: string): RollResult {
     // (and the breakdown value) is negated. rollOne is always positive.
     const mul = t.sign === '-' ? -1 : 1;
     // Roll ALL dice first, then keep/drop — full set is recorded and attestable.
-    const rolls = Array.from({ length: t.count }, () => rollOne(t.sides));
+    const rolls = Array.from({ length: t.count }, () => rollDie(t.sides));
     allRolls.push(...rolls);
     if (!t.keep) {
       const sum = mul * rolls.reduce((s, r) => s + r, 0);

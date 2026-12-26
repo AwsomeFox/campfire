@@ -26,6 +26,10 @@
         "description": "Archive, resume, or move this campaign to the Trash."
       }
     },
+    "temporaryDm": {
+      "invites": "You are a temporary DM here. You can suspend or revoke invite links, but only a permanent DM can create them or switch them back on.",
+      "copy": "You are a temporary DM here. Only a permanent DM can export or copy this campaign."
+    },
     "advanced": {
       "title": "Advanced",
       "campaignSummary": "Public recap links, export requests, the server's campaign list, and links for a shared screen.",

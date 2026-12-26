@@ -58,6 +58,11 @@
       "bulkCampaigns": "Couldn't run the bulk operation.",
       "savePrivacyPolicy": "Couldn't save the catalog privacy default."
     },
+    "temporaryDm": {
+      "invites": "You are a temporary DM here. Only a permanent DM can create invite links or switch them back on. You can still revoke links.",
+      "never": "No option lets them make someone a DM, create invite links, or copy or export the campaign.",
+      "lend": "You are a temporary DM here. Only a permanent DM can make someone a DM or lend DM rights."
+    },
     "actorRole": {
       "serverAdmin": "Server admin",
       "serverAdminTitle": "Server admin — a privileged operator action (server-scoped)",

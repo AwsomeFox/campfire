@@ -342,7 +342,10 @@ describe('hidden creature names in combat replies (e2e, REST + MCP)', () => {
     for (const preview of [viaRest, viaMcp]) expect(preview).toMatchObject({ resolution: { actorName: UNKNOWN_COMBATANT_LABEL } });
     const [applied] = (await expectMasked([rest('player', 'post', `${base}/actions/apply`, { chainId: viaRest.chainId })])) as Array<{ undoToken: object }>;
     await expectMasked([rest('player', 'post', `${base}/actions/undo`, applied.undoToken)]);
-    const [again] = (await expectMasked([mcp('player', 'apply_action', { encounterId, chainId: viaMcp.chainId })])) as Array<{ undoToken: Record<string, unknown> }>;
+    // Both looks were at one roll, which is used now, so the other surface asks again.
+    expect(viaMcp.chainId).toBe(viaRest.chainId);
+    const [next] = (await expectMasked([mcp('player', 'resolve_action', { encounterId, ...req })])) as Array<{ chainId: string }>;
+    const [again] = (await expectMasked([mcp('player', 'apply_action', { encounterId, chainId: next.chainId })])) as Array<{ undoToken: Record<string, unknown> }>;
     await expectMasked([mcp('player', 'undo_action', again.undoToken)]);
     const end = { expectedCurrentCombatantId: minionId, idempotencyKey: 'hidden-name-end-1' };
     await expectMasked([rest('player', 'post', `${base}/end-turn`, end)]);
