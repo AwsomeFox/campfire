@@ -129,24 +129,20 @@ import {
 } from './driver-safety';
 import { describeDriverActionError } from './driver-action-error';
 import {
-  canGoOn,
   createdIdFrom,
-  type DriverFightTurn,
   driverCallKey,
   driverJournalAfterReset,
   findConfirmedStep,
   findRepeatedStep,
   finishDriverTurn,
+  hasNewAnswers,
   isAppliedChange,
   isDriverPreview,
   markUndoneSteps,
   nextDriverTurnJournal,
   noteAccountTold,
   notePreview,
-  neededApproval,
-  newAnswers,
   noteProposalAnswers,
-  noteResultsRead,
   parseDriverTurnJournal,
   proposalIdFrom,
   renderDriverChangeAccount,
@@ -852,11 +848,8 @@ export interface RunTurnOptions {
    * than a new one. `input` here is model machinery — the replayed action still carrying
    * its #317 speaker prefix, plus injected framing like the dispute block — and must never
    * reach the shared table log. The lever records its own clean `control` event instead.
-   *
-   * `go_on` (#2381) is not a replay of what somebody said: a DM lets the AI go on after answering
-   * its changes. Its `input` is {@link goOnPrompt}, and it never waits in the action queue.
    */
-  lever?: 'nudge' | 'flag' | 'go_on';
+  lever?: 'nudge' | 'flag';
   /**
    * INTERNAL (#1043): this turn IS a lifecycle transition (start-session / wrap-up) rather than a
    * player action, and the campaign-wide phase has already been moved for it.
@@ -866,6 +859,8 @@ export interface RunTurnOptions {
    * the queue branch in {@link AiDriverService.runTurn} carries the reasoning.
    */
   lifecycle?: AiDmSessionPhase;
+  /** INTERNAL (#2381): a DM lets the AI go on. Refused rather than queued unless it can right now. */
+  goOn?: boolean;
   /**
    * Player-authored text accompanying a server-authored or replayed `input` — today, the
    * optional nudge hint (#314).
@@ -1450,21 +1445,16 @@ const PHASE_DIRECTION: Partial<Record<AiDmSessionPhase, string>> = {
   ].join('\n'),
 };
 
-/** What the AI is told when a DM lets it go on after answering its changes (#2381). */
-export const goOnPrompt = (lastTurnFinished: boolean): string => [
-  'A DM has answered the changes you asked for and lets you go on. The players have not said anything new.',
-  ...(lastTurnFinished
-    ? [
-        'What you told them so far is in the story already: do not tell it again. Take it up from there, now that',
-        'you know what really happened, do what is left, and tell only what is new.',
-      ]
-    : [
-        'Your last turn broke off, so they may not know yet what came of their last message. Do what is left, and',
-        'tell them everything that really happened and that the story does not say yet.',
-      ]),
-  'After a rejection you may ask for something else that fits what the DM said, never for the same again. The',
-  'players do not know what the DM rejected or why: keep it that way. When nothing is left to do, say briefly',
-  'where things stand and let the players act.',
+/**
+ * The server-authored prompt behind POST /ai-dm/go-on (#2381). It follows the account of what became of
+ * the changes. Like the lifecycle prompts it is recognised by its text when a Retry repeats it.
+ */
+export const GO_ON_PROMPT = [
+  'A DM has answered the changes you asked for and lets you go on. The players have said nothing new.',
+  'Do what is left of your last turn. Do not repeat what is already made. A new step may look the same,',
+  'for example an attack a round later. Do not ask again for what was rejected; something else that fits',
+  'what the DM said is fine. Tell the players only what the story does not say yet, and never that the DM',
+  'rejected something or why. When nothing is left to do, say briefly where things stand and let them act.',
 ].join('\n');
 
 /** The server-authored prompt behind POST /ai-dm/start-session (#1043). */
@@ -4514,7 +4504,7 @@ export class AiDriverService {
     // handed to a human, or wrapped up while a would-be caller is in the queueing await.
     this.assertTurnAdmissible(campaignId, session, opts);
     // #2381: nothing awaits between this and reserving the slot below, so of two taps one starts a turn.
-    if (opts.lever === 'go_on') this.assertCanGoOn(campaignId, session);
+    if (opts.goOn) this.assertCanGoOn(campaignId, session);
 
     // Serialize turns per campaign (#381): reject a concurrent POST /message while a turn is
     // already streaming. Two interleaved turns would splice their narration.delta events onto the
@@ -4657,31 +4647,21 @@ export class AiDriverService {
       ? (opts.actionSeq ?? null)
       : this.recordPlayerAction(campaignId, triggeredBy, input, opts);
     // #2381: a message that comes in from here on waits in the queue, and gets a turn of its own.
-    const historyEnd =
-      opts.lever === 'go_on' ? (this.transcript.listForPrompt(campaignId, { limit: 1 }).at(-1)?.seq ?? 0) + 1 : actionSeq;
+    const historyEnd = opts.goOn ? (this.transcript.listForPrompt(campaignId, { limit: 1 }).at(-1)?.seq ?? 0) + 1 : actionSeq;
 
     // Remember the input so the retry / nudge / flag levers can replay this turn (#314).
     // #1043: the lifecycle prompts are stored verbatim, so `lifecyclePhaseForInput` can recover
     // what this input was FOR when a lever replays it — including after a restart, since this
     // value is persisted and rehydrated. A player hint never lands here: `nudge` carries it in
     // `opts.untrustedNote` precisely so it cannot accrete onto the replay input.
-    // #2381: going on is part of answering the same message, which a dispute still needs.
-    if (opts.lever !== 'go_on') this.lastInputs.set(campaignId, input);
+    this.lastInputs.set(campaignId, input);
     // #2232: a repeat keeps the steps already taken for its message. A new message starts its own
     // list, and brings along the steps of messages that never finished: people often answer a
     // stopped turn with "go on" rather than Retry. Until this turn ends normally it counts as
     // unfinished too, which is what a crash or a pause leaves behind.
     if (!opts.replayOf) this.turnJournals.set(campaignId, nextDriverTurnJournal(this.turnJournals.get(campaignId)));
-    const goesOn = opts.lever === 'go_on';
-    const recovery = startDriverTurnRecovery(
-      this.turnJournalFor(campaignId),
-      opts.lever === 'flag',
-      goesOn,
-      goesOn ? this.fightTurn(campaignId) : undefined,
-    );
-    // #2381: going on leaves the last turn as it ended until the AI has answered.
-    if (!goesOn) recovery.journal.finished = false;
-    recovery.journal.goingOn = goesOn;
+    const recovery = startDriverTurnRecovery(this.turnJournalFor(campaignId), opts.lever === 'flag');
+    recovery.journal.finished = false;
     const earlierSteps = recovery.journal.earlier;
     this.persistControlState(session);
     const prevNarration = session.lastNarration;
@@ -4822,14 +4802,14 @@ export class AiDriverService {
 
     // Untrusted-input hardening (#317): fence + neutralize the player message so it reads as
     // in-world DATA, not instructions. The system prompt's UNTRUSTED_INPUT_PREAMBLE explains the fence.
-    // Skipped for trusted prompts that the server wrote itself.
+    // Skipped for trusted system-generated proactive prompts.
     // #1038: bounded prior conversation FIRST, then the action being answered. Replayed player
     // text was re-fenced by `buildPromptHistory` through this same wrapper — history that
     // skipped the fence would turn every past message into a standing injection channel.
     const messages: AiMessage[] = [
       ...promptHistory.messages,
       ...(account.text ? [{ role: 'user' as const, content: account.text }] : []),
-      { role: 'user', content: opts.proactive || goesOn ? wrappedInput : wrapUntrustedPlayerInput(wrappedInput) },
+      { role: 'user', content: opts.proactive ? wrappedInput : wrapUntrustedPlayerInput(wrappedInput) },
     ];
     // #317 — a player-authored note riding along with a server-authored input (the nudge hint).
     // ALWAYS fenced, `proactive` or not: the flag says who initiated the turn, which is a
@@ -4847,14 +4827,9 @@ export class AiDriverService {
 
     // #2232 — a repeated message continues from the steps it already took. Plain text rather than
     // replayed tool messages, so it works after a restart and with whichever provider answers now.
-    const recoverySection = renderDriverRecoverySection(recovery.journal, wrapUntrustedPromptData, account.listed, goesOn);
+    const recoverySection = renderDriverRecoverySection(recovery.journal, wrapUntrustedPromptData, account.listed);
     if (recoverySection) messages.push({ role: 'user', content: recoverySection });
 
-    // #2381: an answer is used up by any other turn, but by going on only when that turn has ended
-    // normally. Until then a DM can let the AI go on again, also after a pause or a restart.
-    const answersHeard = newAnswers(recovery.journal);
-    const useAnswers = (): void => answersHeard.forEach((step) => delete step.answered);
-    if (!goesOn) useAnswers();
     // status is already 'running' (reserved synchronously above, #381).
     this.persistControlState(session);
     resetDriverTurnCounters(session);
@@ -5506,7 +5481,6 @@ export class AiDriverService {
           break;
         }
 
-        recovery.journal.finished = false;
         const { text, result, metered } = spend;
         if (metered.usageUnknown) markUsageUnknown(true);
         totalTokens += metered.tokensUsed;
@@ -5621,7 +5595,6 @@ export class AiDriverService {
       // nor act on what the DM answered (#2310). The next request says it again.
       if (stopReason === 'complete' && finalNarration && !opts.lifecycle) {
         noteAccountTold(account.listed);
-        useAnswers();
         finishDriverTurn(recovery.journal);
       }
       // Never write ladder counters onto a detached (replaced) session object.
@@ -6362,7 +6335,6 @@ export class AiDriverService {
     let policyRefused = false;
     // #2232 — at least one call worked, or is waiting for a person to approve it.
     let progressed = false;
-    noteResultsRead(recovery);
     for (const call of toolCalls) {
       const authority = await this.checkGenerationAuthority(campaignId, session, generationSignal);
       if (authority !== 'ok') {
@@ -6393,7 +6365,7 @@ export class AiDriverService {
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
       const fight = await this.fightForPolicy(campaignId, call.name, call.arguments ?? {});
       const everyChangeWaits = session.collaborative;
-      let policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, fight) : null;
+      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, fight) : null;
       const runsFightAlone = DRIVER_FIGHT_TOOLS.has(call.name) && policyDecision?.policy === 'auto';
       seatPrincipal.runsFightAlone = runsFightAlone;
 
@@ -6475,7 +6447,7 @@ export class AiDriverService {
         this.refreshUndoneSteps(recovery.journal);
         const repeated = findRepeatedStep(recovery, call.name, stepKey);
         if (repeated) {
-          appendUntrustedToolResult(messages, call, repeatedStepResult(repeated, recovery));
+          appendUntrustedToolResult(messages, call, repeatedStepResult(repeated, recovery.redecide));
           await this.audit.log({
             actor,
             actorRole: 'dm',
@@ -6486,7 +6458,6 @@ export class AiDriverService {
           });
           continue;
         }
-        if (policyDecision?.policy === 'auto' && neededApproval(recovery, stepKey)) policyDecision = { ...policyDecision, policy: 'confirm' };
       }
 
       // (1b) Battle-map live-play guards (#488 / #474 policy-lite): bounded generate_map budget,
@@ -7061,21 +7032,14 @@ export class AiDriverService {
     }
   }
 
-  /**
-   * Whether a DM has answered everything the AI's last turn asked for, and the AI has not taken that up
-   * since (#2381).
-   */
-  private hasNewAnswers(campaignId: number, session: AiDmSessionState): boolean {
-    if (session.status === 'running' || Object.keys(session.pendingToolConfirmations ?? {}).length > 0) return false;
-    const journal = this.turnJournalFor(campaignId);
-    this.refreshProposedSteps(journal);
-    return canGoOn(journal);
-  }
-
   /** Refuse to let the AI go on (#2381) unless there are new answers and a turn could start now. */
   private assertCanGoOn(campaignId: number, session: AiDmSessionState): void {
     this.assertTurnAdmissible(campaignId, session, {});
-    if (this.hasNewAnswers(campaignId, session)) return;
+    const journal = this.turnJournalFor(campaignId);
+    this.refreshProposedSteps(journal);
+    const waiting = Object.keys(session.pendingToolConfirmations ?? {}).length > 0;
+    // Without a last input the AI has had no turn since it was switched on, so there is nothing to go on with.
+    if (session.status !== 'running' && !waiting && this.lastInputs.has(campaignId) && hasNewAnswers(journal)) return;
     throw new ConflictException('There are no new answers for the AI to go on from. It may be writing already, or something still waits for a DM.');
   }
 
@@ -7089,9 +7053,7 @@ export class AiDriverService {
     outcome: DriverStepOutcome,
     waiting?: AiDmPendingToolConfirmation,
   ): DriverTurnStep {
-    const fight = this.fightTurn(session.campaignId);
     const step: DriverTurnStep = {
-      ...(fight ? { fight } : {}),
       ...(waiting
         ? confirmationStep(waiting, key, args, outcome)
         : { key, tool, outcome, args: journalArgs(args), result: null }),
@@ -7100,20 +7062,6 @@ export class AiDriverService {
     journal.steps.push(step);
     this.persistControlState(session);
     return step;
-  }
-
-  /** Whose turn it is in the running fight, if there is one (#2381). */
-  private fightTurn(campaignId: number): DriverFightTurn | undefined {
-    return this.db
-      ?.select({
-        encounterId: encounters.id,
-        round: encounters.round,
-        turnIndex: encounters.turnIndex,
-        combatantId: encounters.currentCombatantId,
-      })
-      .from(encounters)
-      .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running')))
-      .get();
   }
 
   /** Recognise actions someone has undone since they were applied (#2232). */
@@ -7782,10 +7730,9 @@ export class AiDriverService {
     step: DriverTurnStep | undefined,
     answer: Pick<DriverTurnStep, 'outcome'> & Partial<DriverTurnStep>,
   ): void {
-    const before = { list: session.pendingToolConfirmations, step: { note: undefined, answered: undefined, ...step } };
+    const before = { list: session.pendingToolConfirmations, step: { note: undefined, ...step } };
     this.removeConfirmation(session, dropped);
-    if (step) Object.assign(step, dropped.mayHaveHappened ? {} : answer, { answered: true });
-    this.turnJournalFor(session.campaignId).goingOn = false;
+    if (step && !dropped.mayHaveHappened) Object.assign(step, answer);
     if (this.persistControlState(session)) return;
     session.pendingToolConfirmations = before.list;
     if (step) Object.assign(step, before.step);
@@ -7973,8 +7920,6 @@ export class AiDriverService {
     else this.setChangeOutcome(campaignId, pending, outcome);
     if (step) {
       step.outcome = outcome;
-      step.answered = true;
-      this.turnJournalFor(campaignId).goingOn = false;
       step.result = !failure
         ? (pending.summary ?? summarizeForJournal(redactSecretsFromToolResult(toldToAi)))
         : outcome === 'failed'
@@ -8117,10 +8062,7 @@ export class AiDriverService {
    * inside runTurn 403s a nudge once the budget is gone.
    */
   async nudge(campaignId: number, user: RequestUser, hint?: string, role: Role = 'player'): Promise<AiDmTurnRunResult> {
-    // #2381: when a DM let the AI go on and that turn failed, trying again means going on again. Not when a
-    // DM has answered something since: only a DM lets the AI go on from that.
-    const goesOn = this.hasNewAnswers(campaignId, this.ensureSession(campaignId)) && this.turnJournalFor(campaignId).goingOn;
-    const base = goesOn ? '' : this.requireReplayInput(campaignId);
+    const base = this.requireReplayInput(campaignId);
     const replayOf = this.turnJournalFor(campaignId).id;
     // #317/#1043 — THE HINT IS PLAYER TEXT AND TRAVELS AS PLAYER TEXT. It used to be concatenated
     // into `input`, which was fine only while every nudge took the non-proactive path and had the
@@ -8150,7 +8092,6 @@ export class AiDriverService {
       { control: 'retry', ...(hint ? { hint } : {}) },
       user,
     );
-    if (goesOn) return this.runGoOn(campaignId, user, hint);
     // #1043 — if the turn being replayed was a lifecycle transition, replay it AS ONE.
     //
     // A lifecycle turn is not reproducible from its prompt string: without the phase the
@@ -8169,7 +8110,9 @@ export class AiDriverService {
     if (replayPhase) {
       return this.runLifecycleTurn(campaignId, user, role, replayPhase, base, settledPhaseFor(replayPhase), hint);
     }
-    return this.runTurn(campaignId, user, base, { lever: 'nudge', replayOf, ...(hint ? { untrustedNote: hint } : {}) });
+    // #2381: the prompt for going on is the server's own as well.
+    const proactive = base === GO_ON_PROMPT;
+    return this.runTurn(campaignId, user, base, { lever: 'nudge', proactive, replayOf, ...(hint ? { untrustedNote: hint } : {}) });
   }
 
   /** Whether a DM can let the AI go on now (#2381). The same checks as when they do. */
@@ -8185,12 +8128,12 @@ export class AiDriverService {
   }
 
   /**
-   * Let the AI go on once a DM has answered the changes its last turn asked for (#2381). A turn like any
-   * other, on the same journal as a Retry, so the AI knows what was made and what was not. The story
-   * gets the AI's reply and nothing about the answers.
+   * Let the AI go on once a DM has answered its changes (#2381): a new turn like any other, with the
+   * server's own prompt. The story gets the AI's reply and nothing about the answers.
    */
   async goOn(campaignId: number, user: RequestUser, role: Role): Promise<AiDmTurnRunResult> {
     if (role !== 'dm') throw new ForbiddenException('Only a DM may let the AI DM go on.');
+    await this.aiDm.assertRunnable(campaignId);
     this.assertCanGoOn(campaignId, this.ensureSession(campaignId));
     await this.audit.log({
       actor: auditActor(user),
@@ -8200,12 +8143,7 @@ export class AiDriverService {
       campaignId,
       detail: `asked to go on after the answers by ${user.id}`,
     });
-    return this.runGoOn(campaignId, user);
-  }
-
-  private runGoOn(campaignId: number, user: RequestUser, hint?: string): Promise<AiDmTurnRunResult> {
-    const { id, finished } = this.turnJournalFor(campaignId);
-    return this.runTurn(campaignId, user, goOnPrompt(finished), { lever: 'go_on', replayOf: id, ...(hint ? { untrustedNote: hint } : {}) });
+    return this.runTurn(campaignId, user, GO_ON_PROMPT, { proactive: true, goOn: true });
   }
 
   /**

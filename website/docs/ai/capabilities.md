@@ -442,16 +442,12 @@ never shows players the details.
 
 **You can let the AI go on.** When everything its last turn asked for is answered, a button takes the
 place of the changes: **Let the AI go on**. One tap starts one turn, with the same limits as any other.
-The AI does what is left. It is told which changes are made and what you rejected. If it still sends
-an approved change again, that is stopped once and the AI is told so. If it then sends the same change
-again, it counts as a new one, like a second hit of the same size. When the last turn made two equal
-changes, each of them is stopped once. A change that needed your approval needs it again. What you
-rejected is not asked for again, with one exception: the AI can ask again to end a creature's turn, right
-away after a new change and otherwise once it has been stopped. In a fight, the same attack a round later is always
-a new one. Nothing goes on by itself. Only DMs see the button, and only while the AI is on and is not
-writing, paused or taken over. A new message takes it away, because the AI then answers that. If the turn
-is cut short, by a pause or because the AI service fails, you can let it go on again. If the same turn
-also sent a proposal for your world, answer that too, and the button appears.
+The AI is told what you approved and what you rejected, and does what is left. Nothing goes on by itself.
+Only DMs see the button, and only while the AI could write. A new message takes it away, because the AI
+then answers that. If the turn is cut short, you can let it go on again.
+
+The AI is told not to repeat what is made and not to ask again for what you rejected, but nothing stops
+it if it does. While you approve every change, you see that on the card and can reject it.
 
 **The AI hears your answer when you let it go on, or with the next message**: what was approved, with
 the ids of what was made, what was rejected or failed, with the reason you gave, and what still waits.

@@ -9603,8 +9603,8 @@ export type AiDmToolConfirmationsAnswer = z.infer<typeof AiDmToolConfirmationsAn
 /** Whether a DM can let the AI go on (#2381), from `GET /campaigns/:id/ai-dm/go-on`. */
 export const AiDmGoOnOffer = z.object({
   /**
-   * True when a DM has answered everything the AI's last turn asked for, the AI has not taken that up
-   * since, and a turn could start now.
+   * True when a DM has answered a change that the AI has not heard about, nothing its last turn asked
+   * for still waits, and a turn could start now.
    */
   offered: z.boolean(),
 });
