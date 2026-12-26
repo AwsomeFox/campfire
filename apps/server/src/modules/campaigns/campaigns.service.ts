@@ -23,11 +23,14 @@ import {
   CompendiumRef,
   CompendiumSnapshot,
   normalizeOffsetIsoDateTime,
+  Character,
   CharacterAction,
+  isCharacterSheetComplete,
   isRegisteredRuleSystemSlug,
   isImporterOnlyRuleSystemSlug,
   HomebrewMechanicsProfile,
   MonsterHpDisplay,
+  ruleSystemAdapter,
 } from '@campfire/schema';
 import type { Campaign, CampaignClonePreview, CampaignStatus, CampaignStatusTransition, CampaignSummary, Role, TrashedEntity, CampaignImportPreflight, OnUnresolvedCompendium } from '@campfire/schema';
 import { fromJsonText } from '../../common/json';
@@ -470,6 +473,32 @@ const characterConditionWriteSetForImport = (row: Rec): { conditions: string; co
   const instancesText = jsonCol(row.conditionInstances, '[]');
   if (names) return sheetConditionWriteSetFromNames(names, instancesText);
   return sheetConditionWriteSetFromInstances(readConditionInstances(instancesText, '[]'));
+};
+
+/** The parts of a sheet that say how a character is doing. Each one keeps a new sheet's value when it is missing or invalid. */
+const characterStateForImport = (row: Rec) => {
+  const read = <T>(field: z.ZodType<T, z.ZodTypeDef, unknown>, value: unknown): T => {
+    const parsed = field.safeParse(value);
+    return parsed.success ? parsed.data : field.parse(undefined);
+  };
+  const sheet = Character.shape;
+  return {
+    status: read(sheet.status, row.status),
+    eac: read(sheet.eac, row.eac),
+    kac: read(sheet.kac, row.kac),
+    spCurrent: read(sheet.spCurrent, row.spCurrent),
+    spMax: read(sheet.spMax, row.spMax),
+    rpCurrent: read(sheet.rpCurrent, row.rpCurrent),
+    rpMax: read(sheet.rpMax, row.rpMax),
+    hpTemp: read(sheet.hpTemp, row.hpTemp),
+    deathState: read(sheet.deathState, row.deathState),
+    deathSaveSuccesses: read(sheet.deathSaveSuccesses, row.deathSaveSuccesses),
+    deathSaveFailures: read(sheet.deathSaveFailures, row.deathSaveFailures),
+    resistances: JSON.stringify(read(sheet.resistances, row.resistances)),
+    vulnerabilities: JSON.stringify(read(sheet.vulnerabilities, row.vulnerabilities)),
+    immunities: JSON.stringify(read(sheet.immunities, row.immunities)),
+    resources: JSON.stringify(read(sheet.resources, row.resources)),
+  };
 };
 
 /** Parse JSON without throwing — a malformed stored value compares as null rather than crashing. */
@@ -3410,8 +3439,12 @@ export class CampaignsService {
       }
 
       const charMap = new Map<number, number>();
+      const adapter = ruleSystemAdapter(ruleSystem, fromJsonText<HomebrewMechanicsProfile | null>(customMechanicsProfile, null));
       for (const c of characterRows) {
         const srcId = intOrNull(c.id);
+        const state = characterStateForImport(c);
+        const stats = fromJsonText<Record<string, number>>(jsonCol(c.stats, '{}'), {});
+        const sheet = { ...state, name: str(c.name), className: str(c.className), stats, ac: intOrNull(c.ac), hpMax: intOr(c.hpMax, 10), actions: [] };
         const [row] = tx
           .insert(characters)
           .values({
@@ -3423,6 +3456,9 @@ export class CampaignsService {
             level: intOr(c.level, 1),
             xp: Math.max(0, intOr(c.xp, 0)),
             background: str(c.background),
+            ...state,
+            // Issue #2323: a full sheet that is still a draft is one on purpose, as on create.
+            draftHeld: state.status === 'draft' && isCharacterSheetComplete(sheet, adapter),
             stats: jsonCol(c.stats, '{}'),
             ac: intOrNull(c.ac),
             speed: nonNegativeIntOrNull(c.speed),
