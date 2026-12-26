@@ -68,6 +68,7 @@ export async function openFight({ role = 'dm', encounter = fight(), routes = {} 
       <AsMember role={role} userId={player ? 2 : 1} characterId={player ? 7 : null}>
         <KeyboardCommandProvider campaignId={1}>
           <Link to="/c/1/encounters/2">Go to the other fight</Link>
+          <Link to="/c/2/encounters/3">Go to another campaign</Link>
           <Routes>
             <Route path="/c/:campaignId/encounters/:encounterId" element={<RunSessionPage />} />
             <Route path="*" element={null} />
