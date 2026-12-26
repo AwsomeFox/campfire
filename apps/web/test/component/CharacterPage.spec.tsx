@@ -1,11 +1,12 @@
 /** The character sheet: the list of skills, and what one sees when it cannot be loaded. */
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { Link, Route as At, Routes } from 'react-router-dom';
-import { Character } from '@campfire/schema';
+import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-dom';
+import { Character, isCharacterSheetComplete, StarfinderAdapter } from '@campfire/schema';
 import '../../src/i18n';
 import CharacterPage from '../../src/features/characters/CharacterPage';
-import { AsMember, campaign, installBrowserStubs, refusal, renderInApp, stubServer, type Route } from './support/fight';
+import { AsMember, campaign, installBrowserStubs, refusal, stubServer, type Route } from './support/fight';
 
 beforeAll(installBrowserStubs);
 afterEach(() => {
@@ -18,18 +19,21 @@ const aria = Character.parse({
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 });
 
-function open(sheet: Route) {
+function open(sheet: Route, ruleSystem = 'dnd5e') {
   const server = stubServer({
-    'GET /campaigns': () => [campaign()],
+    'GET /campaigns': () => [campaign({ ruleSystem })],
     'GET /campaigns/1/notes': () => ({ items: [], nextCursor: null }),
     'GET /characters/7': sheet,
   });
-  renderInApp(
-    <AsMember role="player" characterId={7}>
-      <Link to="/c/1/characters/8">Go to Borin</Link>
-      <Routes><At path="/c/:campaignId/characters/:characterId" element={<CharacterPage />} /></Routes>
-    </AsMember>,
-    '/c/1/characters/7',
+  // The edit form asks the router before one leaves it, which needs a data router.
+  const router = createMemoryRouter([{
+    element: <AsMember role="player" characterId={7}><Link to="/c/1/characters/8">Go to Borin</Link><Outlet /></AsMember>,
+    children: [{ path: '/c/:campaignId/characters/:characterId', element: <CharacterPage /> }],
+  }], { initialEntries: ['/c/1/characters/7'] });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
   );
   return server;
 }
@@ -65,4 +69,40 @@ test('going on to a character that cannot be loaded does not leave the first she
   fireEvent.click(screen.getByRole('link', { name: 'Go to Borin' }));
   expect(await screen.findByText('The server is busy.')).toBeTruthy();
   expect(screen.queryByRole('heading', { name: /Aria/ })).toBeNull();
+});
+
+// The sheet's own form is the first on the page; the forms below it have a "Save" too.
+const saveSheet = () => fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+const savedSheets = ({ sent }: ReturnType<typeof open>) => sent.filter(({ method }) => method === 'PATCH').map(({ body }) => body as Partial<Character>);
+
+test('a Starfinder sheet takes both armor classes, and is complete with them', async () => {
+  // Made with the older form: what it called KAC went to the ordinary armor class.
+  const soldier = Character.parse({ ...aria, className: 'Soldier', ac: 14, hpMax: 12, status: 'draft' });
+  expect(isCharacterSheetComplete(soldier, StarfinderAdapter)).toBe(false);
+  const server = open(() => soldier, 'starfinder-1e');
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  const kac = screen.getByLabelText<HTMLInputElement>(/^KAC/);
+  expect(kac.value).toBe('14');
+  fireEvent.change(screen.getByLabelText(/^EAC/), { target: { value: '13' } });
+  fireEvent.change(kac, { target: { value: '15' } });
+  saveSheet();
+  await waitFor(() => expect(savedSheets(server)).toHaveLength(1));
+  const [saved] = savedSheets(server);
+  expect(saved).toMatchObject({ eac: 13, kac: 15, ac: 15 });
+  expect(isCharacterSheetComplete({ ...soldier, ...saved }, StarfinderAdapter)).toBe(true);
+  // The form fills in KAC by itself, so KAC alone must not finish the sheet.
+  expect(isCharacterSheetComplete({ ...soldier, ...saved, eac: null }, StarfinderAdapter)).toBe(false);
+});
+
+test('a sheet of another game has one armor class and sends no other', async () => {
+  const server = open(() => ({ ...aria, ac: 14, hpMax: 12 }));
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  expect(screen.queryByLabelText(/^EAC/)).toBeNull();
+  fireEvent.change(screen.getByLabelText(/^AC/), { target: { value: '15' } });
+  saveSheet();
+  await waitFor(() => expect(savedSheets(server)).toHaveLength(1));
+  const [saved] = savedSheets(server);
+  expect(saved.ac).toBe(15);
+  expect(saved).not.toHaveProperty('eac');
+  expect(saved).not.toHaveProperty('kac');
 });

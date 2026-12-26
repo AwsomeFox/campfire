@@ -103,7 +103,7 @@ function hasDefense(
   adapter: RuleSystemAdapter,
 ): boolean {
   if (adapter.id === STARFINDER_ADAPTER_ID) {
-    return character.eac != null || character.kac != null;
+    return character.eac != null && character.kac != null;
   }
   return character.ac != null;
 }

@@ -253,7 +253,7 @@
       "ended": "ended"
     },
     "systemApprovalOn": "يوافق سيد اللعبة الآن على كل تغيير يريده الذكاء الاصطناعي.",
-    "systemApprovalOff": "عادت معظم تغييرات الذكاء الاصطناعي تحدث فورًا.",
+    "systemApprovalOff": "تحدث معظم تغييرات الذكاء الاصطناعي الآن فورًا.",
     "systemInfo": "State: {{state}}",
     "change": {
       "waiting": "بانتظار موافقة سيد اللعبة",

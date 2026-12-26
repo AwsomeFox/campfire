@@ -336,8 +336,8 @@ An update of Campfire changes nothing for a campaign whose AI already runs the g
 wait for you before, it still does not.
 
 **Turning it off does not answer what is already waiting.** Those changes are neither made nor
-cancelled; approve or reject them as before, because the AI starts no new turn until then. Its next
-changes happen at once again, apart from
+cancelled; approve or reject them as before, because the AI starts no new turn until then. From its
+next turn on, the AI's changes happen at once, apart from
 the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).
 
 !!! tip "Approving the waiting actions"

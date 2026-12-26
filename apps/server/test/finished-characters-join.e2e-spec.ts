@@ -148,6 +148,15 @@ describe('finished characters join fights (issue #2323)', () => {
     expect((await dm.get(`/api/v1/characters/${id}`)).body.status).toBe('draft');
   });
 
+  it('starfinder-1e: a draft needs both armor classes, not only the KAC that the form fills in', async () => {
+    const campaign = (await dm.post('/api/v1/campaigns').send({ name: 'Drift' })).body.id;
+    await ctx.app.get<DrizzleDb>(DB).update(campaigns).set({ ruleSystem: 'starfinder-1e' }).where(eq(campaigns.id, campaign));
+    const { id } = (await dm.post(`/api/v1/campaigns/${campaign}/characters`).send({ name: 'Kei' })).body;
+    const save = async (fields: object) => (await dm.patch(`/api/v1/characters/${id}`).send(fields)).body;
+    expect(await save({ ...essentials, eac: null, kac: 16 })).toMatchObject({ status: 'draft', eac: null, kac: 16 });
+    expect(await save({ eac: 14 })).toMatchObject({ status: 'active', eac: 14, kac: 16 });
+  });
+
   it.each(['open5e-srd', 'pf2e', 'starfinder-1e'])('%s: damage or healing does not kill a character without hit points', async (ruleSystem) => {
     const campaign = (await dm.post('/api/v1/campaigns').send({ name: 'Blank' })).body.id;
     await ctx.app.get<DrizzleDb>(DB).update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaign));
