@@ -1,7 +1,12 @@
+import { cpSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import type { AiDmTranscriptEvent } from '@campfire/schema';
 import { createAiEvalHarness, dm, player, viewer, type AiEvalHarness } from './ai-eval-harness';
 import { CharactersService } from '../src/modules/characters/characters.service';
+import { DB_HOLDER, type DbHolder } from '../src/db/db.module';
+import { AI_PROVIDER_RESOLVER, type AiProviderResolver } from '../src/modules/ai-driver/ai-provider-resolver';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import type { MockAiProvider } from '../src/modules/ai-dm/providers/mock-provider';
 
@@ -265,21 +270,193 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     expect(await t.offered()).toBe(true);
   });
 
-  it('when the AI does not answer, Retry takes over: the same message, with the outcome, and nothing twice', async () => {
+  it.each([
+    ['tap again', false],
+    ['Retry', false],
+    ['tap again, after the AI was switched off and on', true],
+    ['Retry, after the AI was switched off and on', true],
+  ])('when the AI does not answer, it can still go on: %s', async (how, offAndOn) => {
     const t = await table();
     await t.ai([t.hit(-1), t.hit(-2)]);
     const [first, second] = await t.waiting();
     await t.answer(first.id, 'approve');
     await t.answer(second.id, 'reject', 'Not her.');
+    if (offAndOn) {
+      for (const mode of ['off', 'driver'] as const) await h.configureSeat(t.campaignId, { mode, enabled: mode === 'driver', tokenBudget: 10_000_000 });
+    }
     script([], OUTAGE);
     expect((await t.tap()).body.stopReason).toBe('provider_error');
-    await t.expectNoOffer();
+    expect(await t.offered()).toBe(true);
     script([t.hit(-1), t.hit(-2)], { text: 'Dust settles.' });
-    expect((await h.lever(t.campaignId, 'nudge', {}, player)).body.stopReason).toBe('complete');
+    const res = how.startsWith('Retry') ? await h.lever(t.campaignId, 'nudge', {}, player) : await t.tap();
+    expect(res.body.stopReason).toBe('complete');
     expect(sent()).toContain('"noteFromDm":"Not her."');
-    expect(h.mock.received[0].messages.some((m) => m.content?.includes('[PLAYER_MESSAGE_START]\n' + MESSAGE))).toBe(true);
+    expect(sent()).toContain('lets you go on');
+    expect(sent().split(MESSAGE)).toHaveLength(2);
     expect(await t.waiting()).toEqual([]);
     expect(await t.hp()).toBe(89);
+    await t.expectNoOffer();
+  });
+
+  it.each(['pause', 'safety stop', 'restart'])('is offered again when a %s cut the turn short before the AI wrote anything', async (how) => {
+    const t = await table();
+    await t.ai([t.hit(-1)]);
+    await t.approveAll();
+    script([], { text: 'The floor gives way.' });
+    if (how === 'restart') {
+      // The server dies while the AI service is thinking: what is saved then is what counts.
+      const saved = mkdtempSync(join(tmpdir(), 'campfire-go-on-'));
+      cpSync(h.ctx.dataDir, saved, { recursive: true, filter: (file) => !file.includes('campfire.db') });
+      whileWriting(async () => {
+        h.ctx.app.get<DbHolder>(DB_HOLDER).raw.exec(`VACUUM INTO '${join(saved, 'campfire.db')}'`);
+      });
+      await t.tap();
+      await h.close();
+      h = await createAiEvalHarness({ model: 'go-on-model', dataDir: saved });
+    } else {
+      whileWriting(async () => {
+        await (how === 'pause' ? ok('post', `${t.at}/ai-dm/pause`, { paused: true }) : ok('post', `${t.at}/safety/hold`, {}));
+      });
+      expect((await t.tap()).body).toMatchObject({ stopReason: 'frozen', narration: '' });
+      if (how === 'safety stop') await ok('post', `${t.at}/safety/release`, { recovery: 'resume' });
+    }
+    await t.expectNoOffer(503);
+    await ok('post', `${t.at}/ai-dm/pause`, { paused: false });
+    expect(await t.offered()).toBe(true);
+    script([t.hit(-1)], { text: 'The floor gives way.' });
+    expect((await t.tap()).body.stopReason).toBe('complete');
+    expect(sent()).toContain('is in the story already');
+    expect(await t.waiting()).toEqual([]);
+    await t.expectNoOffer();
+  });
+
+  it('asks for the whole story when the last turn broke off before it told anything', async () => {
+    const t = await table();
+    script([t.hit(-1)], OUTAGE);
+    expect((await h.sendMessage(t.campaignId, { input: MESSAGE }, player)).body.stopReason).toBe('provider_error');
+    await t.approveAll();
+    script([], { text: 'A dart hits Mira.' });
+    expect((await t.tap()).body.stopReason).toBe('complete');
+    expect(sent()).toContain('Your last turn broke off');
+    expect(sent()).not.toContain('is in the story already');
+  });
+
+  it('leaves a message that comes in while it starts to the next turn', async () => {
+    const t = await table();
+    await t.ai([t.hit(-1)]);
+    await t.approveAll();
+    script([], { text: 'Dust settles.' });
+    h.script({ text: 'The door is locked.' });
+    const provider = h.ctx.app.get<AiProviderResolver>(AI_PROVIDER_RESOLVER);
+    const resolve = provider.resolve.bind(provider);
+    let message: Promise<unknown> | undefined;
+    jest.spyOn(provider, 'resolve').mockImplementation(async (id: number) => {
+      if (!message) {
+        message = h.sendMessage(t.campaignId, { input: 'I run to the door!' }, player).then((r) => r);
+        for (let i = 0; i < 100 && !JSON.stringify(await t.story()).includes('I run'); i += 1) await new Promise((r) => setTimeout(r, 10));
+      }
+      return resolve(id);
+    });
+    expect((await t.tap()).body.narration).toBe('Dust settles.');
+    await message;
+    expect(h.mock.received).toHaveLength(2);
+    expect(sent(0)).not.toContain('I run to the door!');
+    expect(sent(1)).toContain('I run to the door!');
+  });
+
+  describe('in a fight', () => {
+    async function fight() {
+      const t = await table();
+      const strike = {
+        name: 'Strike', kind: 'melee', toHit: '', damage: '1 bludgeoning', notes: '',
+        spec: {
+          mode: 'save',
+          save: { ability: 'DEX', dc: { kind: 'fixed', dc: 1 } },
+          cost: { slot: 'action', count: 1 },
+          targets: { count: 1, allow: 'any' },
+          outcomes: { failure: { damage: [{ flat: 6, type: 'bludgeoning' }] }, success: { halfDamage: true } },
+        },
+      };
+      for (const name of ['Ash', 'Birch', 'Cedar']) await ok('post', `${t.at}/characters`, { name, hpCurrent: 9, hpMax: 9, actions: [strike] });
+      const { id: encounterId, combatants } = await ok('post', `${t.at}/encounters`, { name: 'Ambush', hidden: false });
+      const idOf = (name: string): number => combatants.find((c: { name: string }) => c.name === name).id;
+      for (const [name, initiative] of Object.entries({ Ash: 20, Birch: 15, Cedar: 10, Mira: 5 })) {
+        await ok('patch', `encounters/${encounterId}/combatants/${idOf(name)}`, { initiative });
+      }
+      await ok('post', `encounters/${encounterId}/start`);
+      const now = () => ok('get', `encounters/${encounterId}`);
+      return {
+        ...t,
+        attack: (name: string): Call => [
+          'resolve_action',
+          { encounterId, actorCombatantId: idOf(name), actionIndex: 0, targetIds: [idOf('Mira')], commit: true },
+        ],
+        next: ['next_turn', { encounterId }] as Call,
+        nextTurn: () => ok('post', `encounters/${encounterId}/next-turn`, {}),
+        asked: async () => (await t.waiting()).map((c) => (c as unknown as { tool: string }).tool),
+        turnOf: async (): Promise<string> => {
+          const { combatants: all, currentCombatantId, round } = await now();
+          return `${round} ${all.find((c: { id: number }) => c.id === currentCombatantId).name}`;
+        },
+        miraHp: async (): Promise<number> => (await now()).combatants.find((c: { name: string }) => c.name === 'Mira').hpCurrent,
+      };
+    }
+
+    it('each creature can end its turn, tap after tap', async () => {
+      const t = await fight();
+      await t.ai([t.attack('Ash'), t.next]);
+      await t.approveAll();
+      for (const [name, turn] of [['Birch', '1 Birch'], ['Cedar', '1 Cedar']]) {
+        expect(await t.turnOf()).toBe(turn);
+        script([t.attack(name), t.next], { text: `${name} strikes.` });
+        expect((await t.tap()).status).toBe(201);
+        expect(await t.asked()).toEqual(['resolve_action', 'next_turn']);
+        await t.approveAll();
+      }
+      expect(await t.turnOf()).toBe('1 Mira');
+    });
+
+    it('sending the whole last turn again makes none of it twice', async () => {
+      const t = await fight();
+      await t.ai([t.attack('Ash'), t.next]);
+      await t.approveAll();
+      const hp = await t.miraHp();
+      script([t.attack('Ash'), t.next], { text: 'Ash grins.' });
+      expect((await t.tap()).status).toBe(201);
+      expect(await t.asked()).toEqual([]);
+      expect(await t.miraHp()).toBe(hp);
+      expect(await t.turnOf()).toBe('1 Birch');
+    });
+
+    it('a creature can make the same attack a round later', async () => {
+      const t = await fight();
+      await t.ai([t.attack('Ash'), t.next]);
+      await t.approveAll();
+      for (let i = 0; i < 3; i += 1) await t.nextTurn();
+      expect(await t.turnOf()).toBe('2 Ash');
+      const hp = await t.miraHp();
+      await restart();
+      script([t.attack('Ash'), t.next], { text: 'Ash strikes again.' });
+      expect((await t.tap()).status).toBe(201);
+      expect(await t.asked()).toEqual(['resolve_action', 'next_turn']);
+      await t.approveAll();
+      expect(await t.miraHp()).toBeLessThan(hp);
+      expect(await t.turnOf()).toBe('2 Birch');
+    });
+  });
+
+  it('can make a new change that looks like an approved one, once it has been told of that one', async () => {
+    const t = await table();
+    await t.ai([t.hit(-3)]);
+    await t.approveAll();
+    const call = (id: string) => ({ text: '', toolCalls: [{ id, name: t.hit(-3)[0], arguments: t.hit(-3)[1] }] });
+    script([t.hit(-3)], call('again'));
+    h.script({ text: 'A second dart hits Mira.' });
+    expect((await t.tap()).status).toBe(201);
+    expect(sent(1)).toContain('send this same call again');
+    expect((await t.waiting()).map((c) => c.args.delta)).toEqual([-3]);
+    await t.approveAll();
+    expect(await t.hp()).toBe(84);
   });
 
   it('waits for a proposal of the same turn, and not for an older one', async () => {

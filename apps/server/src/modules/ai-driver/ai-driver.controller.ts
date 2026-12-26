@@ -662,8 +662,8 @@ export class AiDriverController {
   @ApiOperation({
     summary: 'Ask whether the AI can go on after the answers',
     description:
-      'DM only. `offered` is true when a DM has answered everything the AI\'s last turn asked for, the AI has had no ' +
-      'turn since, and a turn could start now: the AI is on, not writing, paused, stopped for safety or taken over, ' +
+      'DM only. `offered` is true when a DM has answered everything the AI\'s last turn asked for, the AI has not ' +
+      'taken that up since, and a turn could start now: the AI is on, not writing, paused, stopped for safety or taken over, ' +
       'and has tokens left.',
   })
   @ApiResponse({ status: 200, description: 'Whether POST /ai-dm/go-on would start a turn.' })
@@ -679,8 +679,8 @@ export class AiDriverController {
     summary: 'Let the AI go on after its changes were answered',
     description:
       'DM only. Runs one turn, with the same limits as any other, in which the AI knows what was approved and what was ' +
-      'rejected and why. It never makes an approved change again, nor asks again for exactly what was rejected. ' +
-      'It is never queued: of two requests at once only one starts a turn.',
+      'rejected and why. An approved change that it sends again is refused at first; sent once more after that, or a ' +
+      'round later in a fight, it counts as a new one. Exactly what was rejected is not asked for again. It is never queued: of two requests at once only one starts a turn.',
   })
   @ApiResponse({ status: 201, description: 'The turn summary.' })
   @ApiResponse({ status: 403, description: 'Not a DM, feature disabled, or no tokens left.' })

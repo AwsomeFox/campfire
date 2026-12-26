@@ -6,6 +6,7 @@ import {
   nextDriverTurnJournal,
   noteAccountTold,
   noteProposalAnswers,
+  noteResultsRead,
   parseDriverTurnJournal,
   renderDriverChangeAccount,
   renderDriverRecoverySection,
@@ -90,6 +91,39 @@ describe('driver turn journal (#2232)', () => {
     refused.journal.steps.push(step('update_character_hp', {}, 'applied'));
     findRepeatedStep(refused, 'next_turn', turn);
     expect(findRepeatedStep(refused, 'next_turn', turn)).toBeNull();
+  });
+
+  it('going on, a step stops an equal one only until the fight has moved on (#2381)', () => {
+    const at = (round: number, turnIndex: number, turnVersion = round * 3 + turnIndex) => ({ encounterId: 1, round, turnIndex, turnVersion });
+    const blocks = (tool: string, outcome: DriverStepOutcome, now?: ReturnType<typeof at>) => {
+      const done = { ...step(tool, {}, outcome), fight: at(1, 1) };
+      return findRepeatedStep(startDriverTurnRecovery({ ...newDriverTurnJournal(), steps: [done] }, false, true, now), tool, {}) !== null;
+    };
+    for (const outcome of ['applied', 'rejected'] as const) {
+      expect(blocks('next_turn', outcome, at(1, 1))).toBe(true);
+      expect(blocks('next_turn', outcome, at(1, 2))).toBe(false);
+      // An attack can be made again when its turn comes round.
+      for (const now of [at(1, 2), at(2, 0), { ...at(2, 1), encounterId: 2 }, undefined]) expect(blocks('resolve_action', outcome, now)).toBe(true);
+      for (const now of [at(2, 1), at(3, 0)]) expect(blocks('resolve_action', outcome, now)).toBe(false);
+    }
+  });
+
+  it('going on, an equal change runs only after the AI has read why it did not (#2381)', () => {
+    const hit = { characterId: 1, delta: -3 };
+    const turn = { encounterId: 1 };
+    const goOn = (...steps: DriverTurnStep[]) => startDriverTurnRecovery({ ...newDriverTurnJournal(), finished: true, steps }, false, true);
+    const recovery = goOn(step('update_character_hp', hit, 'applied'), step('next_turn', turn, 'applied'));
+    for (let i = 0; i < 2; i += 1) expect(findRepeatedStep(recovery, 'update_character_hp', hit)).not.toBeNull();
+    expect(findRepeatedStep(recovery, 'next_turn', turn)).not.toBeNull();
+    noteResultsRead(recovery);
+    for (let i = 0; i < 2; i += 1) expect(findRepeatedStep(recovery, 'update_character_hp', hit)).toBeNull();
+
+    // What the DM turned down is not asked for again.
+    const refused = goOn(step('update_character_hp', hit, 'rejected'));
+    for (let i = 0; i < 2; i += 1) {
+      expect(findRepeatedStep(refused, 'update_character_hp', hit)?.outcome).toBe('rejected');
+      noteResultsRead(refused);
+    }
   });
 
   it('lists the steps that were taken, not the ones that were refused', () => {
