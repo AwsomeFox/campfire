@@ -1,15 +1,10 @@
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { EncounterBacklink } from '@campfire/schema';
 import { Card } from './ui';
 import { GameIcon } from './GameIcon';
 import { entityHref } from '../lib/entityLinks';
 import { UI_ICON_SIZE } from '../lib/uiIcons';
-
-const STATUS_LABEL: Record<EncounterBacklink['status'], string> = {
-  preparing: 'Preparing',
-  running: 'Running',
-  ended: 'Ended',
-};
 
 /** Linked encounters on a location/quest/session detail page (issue #480). */
 export function EncounterBacklinksCard({
@@ -19,6 +14,7 @@ export function EncounterBacklinksCard({
   campaignId: number;
   encounters: EncounterBacklink[];
 }) {
+  const { t } = useTranslation();
   if (encounters.length === 0) return null;
 
   return (
@@ -35,7 +31,7 @@ export function EncounterBacklinksCard({
               <GameIcon slug="crossed-swords" size={UI_ICON_SIZE.xs} />
               {enc.name}
             </p>
-            <p className="text-xs text-slate-400">{STATUS_LABEL[enc.status]}</p>
+            <p className="text-xs text-slate-400">{t(`encounters.status.${enc.status}`)}</p>
           </Link>
         ))}
       </div>

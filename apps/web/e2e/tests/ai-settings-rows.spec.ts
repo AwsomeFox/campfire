@@ -309,3 +309,24 @@ test('a test that does not reach the provider says to try again, and keeps what 
   await expect(status).toHaveText('The test failed. This model is not allowed.');
   await expect(connection).toContainText('Not ready: openai / a-model');
 });
+
+test('a save that fails after its fold was closed opens it, and the closed fold says it too', async ({ page }) => {
+  const campaign = seed().campaignId;
+  await page.route(`**/api/v1/campaigns/${campaign}/ai-dm`, async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fulfill({ status: 500, json: { code: 'internal_error', message: 'The disk is full.' } });
+  });
+  await page.goto(`/c/${campaign}/settings#ai-dm-instructions`);
+  const summary = page.locator('#ai-dm-instructions');
+  await page.locator('#ai-dm-instructions-input').fill('Be terse');
+  await page.getByRole('button', { name: 'Save instructions' }).click();
+  await summary.click();
+  await expect(openFolds(page)).toHaveCount(0);
+
+  await expect(page.getByRole('alert').filter({ hasText: 'The disk is full.' })).toBeVisible();
+  const note = summary.getByText('Save failed for AI instructions. The disk is full.');
+  await expect(note).toBeHidden(); // Not twice while the fold is open.
+  await summary.click();
+  await expect(note).toBeVisible();
+});

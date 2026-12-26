@@ -6,6 +6,7 @@
  * move pin (numeric X/Y -> PATCH), dmSecret panel, delete.
  * Everyone: header, mini pin map, markdown body, here & connected, notes.
  */
+import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DetailPageWayfinding } from '../../components/DetailPageWayfinding';
@@ -71,6 +72,7 @@ const NEXT_STATUS_LABEL: Record<Location['status'], string> = {
 };
 
 export default function LocationPage() {
+  const { t } = useTranslation();
   const { campaignId, locationId } = useParams<{ campaignId: string; locationId: string }>();
   const cid = Number(campaignId);
   const id = Number(locationId);
@@ -530,7 +532,7 @@ export default function LocationPage() {
       <PrintOnly>
         <section className="cf-print-only cf-print-paper">
           <h1>{location.name}</h1>
-          <p>{location.kind || 'Location'} · {LOCATION_STATUS_LABEL[location.status]}</p>
+          <p>{location.kind || 'Location'} · {t(`locations.statusWord.${location.status}`)}</p>
           <Markdown>{location.body || 'No description yet.'}</Markdown>
           <p><strong>Within:</strong> {ancestors.length > 0 ? ancestors[ancestors.length - 1].name : '—'}</p>
           {isDm && location.dmSecret && <div className="cf-print-secret"><DmPanel>{location.dmSecret}</DmPanel></div>}

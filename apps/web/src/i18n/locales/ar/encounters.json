@@ -83,14 +83,14 @@
     "notFoundDetail": "Encounter not found.",
     "backToList": "← Back to encounters",
     "status": {
-      "preparing": "Preparing",
-      "running": "Running",
-      "ended": "Ended"
+      "preparing": "قيد التحضير",
+      "running": "جارية",
+      "ended": "منتهية"
     },
     "list": {
-      "filterAll": "All",
+      "filterAll": "الكل",
       "searchPlaceholder": "Search by name…",
-      "filterStatus": "Filter by status",
+      "filterStatus": "تصفية حسب الحالة",
       "noResults": "Nothing matches your filters.",
       "resultCount": "{{count}} encounter",
       "resultCount_other": "{{count}} encounters",
@@ -455,9 +455,9 @@
       "close": "إغلاق"
     },
     "wizard": {
-      "step1": "1. Parameters",
-      "step2": "2. Roster",
-      "step3": "3. Save encounter",
+      "step1": "1. الإعدادات",
+      "step2": "2. المخلوقات",
+      "step3": "3. حفظ المواجهة",
       "noCreatures": "No creatures — adjust the filters and regenerate, or add one.",
       "none": "— none —",
       "noStatblock": "No statblock detail — HP/CR may be incomplete.",

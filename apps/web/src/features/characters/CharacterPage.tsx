@@ -81,7 +81,7 @@ import {
 import { DeathSaveTracker } from '../encounters/combat/DeathSaves';
 import { SharedDiceLog } from '../dice/SharedDiceLog';
 import { findLeveledConditionTrack, conditionLevel } from './leveledCondition';
-import { CHARACTER_STATUSES, STATUS_LABEL, StatusTag } from './status';
+import { CHARACTER_STATUSES, StatusTag } from './status';
 import { api, API, ApiError } from '../../lib/api';
 import {
   compositionSafeEscapeHandler,
@@ -1140,7 +1140,7 @@ function SheetEditForm({
         >
           {CHARACTER_STATUSES.map((s) => (
             <option key={s} value={s}>
-              {STATUS_LABEL[s]}
+              {t(`characters.statusWord.${s}`)}
             </option>
           ))}
         </Field>

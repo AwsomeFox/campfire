@@ -5,6 +5,7 @@
  * DM: edit (name/role/disposition/location/body), dmSecret panel, delete.
  * Everyone: header, facts card, markdown body, connected quests, notes.
  */
+import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DetailPageWayfinding } from '../../components/DetailPageWayfinding';
@@ -45,6 +46,7 @@ import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 
 export default function NpcPage() {
+  const { t } = useTranslation();
   const { campaignId, npcId } = useParams<{ campaignId: string; npcId: string }>();
   const cid = Number(campaignId);
   const id = Number(npcId);
@@ -334,6 +336,7 @@ export default function NpcPage() {
     }
   }
 
+  const disposition = npcDispositionPresentation(npc.disposition);
   const revealPreview = buildNpcRevealPreview({
     name: npc.name,
     role: npc.role,
@@ -353,7 +356,7 @@ export default function NpcPage() {
       <PrintOnly>
         <section className="cf-print-only cf-print-paper">
           <h1>{npc.name}</h1>
-          {npc.role && <p>{npc.role} · {npcDispositionPresentation(npc.disposition).label}</p>}
+          {npc.role && <p>{npc.role} · {disposition.labelKey ? t(disposition.labelKey) : disposition.label}</p>}
           <Markdown>{npc.body || 'No description yet.'}</Markdown>
           <p><strong>Faction:</strong> {factionName || 'None'} · <strong>Last seen:</strong> {locationName || 'Unknown'}</p>
           {isDm && npc.dmSecret && <div className="cf-print-secret"><DmPanel>{npc.dmSecret}</DmPanel></div>}
