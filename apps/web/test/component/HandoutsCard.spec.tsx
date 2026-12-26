@@ -1,5 +1,5 @@
 /** What a handout says about itself, and how the DM corrects it. */
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { Attachment, type Role } from '@campfire/schema';
 import '../../src/i18n';
@@ -145,6 +145,37 @@ test('when a handout cannot be revealed, the open question says why; when it can
 
   fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
   expect(await screen.findByText('Attachment not found')).toBeTruthy();
+});
+
+test.each([
+  ['a player', 'player', 'active'],
+  ['the DM of a finished campaign', 'dm', 'completed'],
+] as const)('without handouts, %s sees no card, but does see a failed read', async (_who, role, status) => {
+  const server = stubServer({
+    'GET /campaigns': () => [campaign({ status })],
+    // A portrait is on its character's card, not here.
+    'GET /campaigns/1/attachments': () => (role === 'player' ? [handout({ kind: 'portrait' })] : []),
+  });
+  const { unmount } = renderInApp(<AsMember role={role}><HandoutsCard campaignId={1} /></AsMember>);
+  await waitFor(() => expect(server.to('GET', '/campaigns/1/attachments')).toHaveLength(1));
+  await act(() => new Promise((done) => { setTimeout(done); }));
+  expect(screen.queryByTestId('dashboard-handouts')).toBeNull();
+  unmount();
+
+  server.routes['GET /campaigns/1/attachments'] = () => refusal(500);
+  renderInApp(<AsMember role={role}><HandoutsCard campaignId={1} /></AsMember>);
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
+});
+
+test('without handouts the DM keeps one line that opens the upload', async () => {
+  stubServer({ 'GET /campaigns': () => [campaign()], 'GET /campaigns/1/attachments': () => [] });
+  renderInApp(<AsMember role="dm"><HandoutsCard campaignId={1} /></AsMember>);
+  const add = await screen.findByText('Add a handout');
+  const fold = add.closest('details')!;
+  expect(fold.open).toBe(false);
+  expect(fold.querySelector('input[type="file"]')).toBeTruthy();
+  expect(fold.textContent).toMatch(/hidden attachment until you reveal it/);
+  expect(screen.queryByText('Handouts')).toBeNull();
 });
 
 test('the details typed before an upload are sent with the file', async () => {

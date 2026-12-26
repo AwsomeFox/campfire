@@ -66,7 +66,7 @@ describe('getting a map for one purpose', () => {
 
     choosePurpose(/^World map/);
     expect(use.hasAttribute('disabled')).toBe(true);
-    expect(screen.getByTestId('generate-map-route-required').textContent).toContain('Dashboard world map panel');
+    expect(screen.getByTestId('generate-map-route-required').textContent).toContain('world map on the Locations page');
 
     choosePurpose(/^Encounter battle map/);
     fireEvent.click(use);
