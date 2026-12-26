@@ -2,6 +2,7 @@
   "library": {
     "title": "Campaign library",
     "subtitle": "Search, organize, and reuse campaign material.",
+    "bulk": "Change several entries at once. Selected: {{selected}}",
     "fields": {
       "search": "Search",
       "type": "Type",
