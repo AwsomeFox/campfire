@@ -735,6 +735,22 @@ test.describe('AI table controls', () => {
     await raiseKeyboard(page, 0);
     await expect.poll(storyPx).toBe(full);
     await expect.poll(distance).toBeLessThanOrEqual(2);
+    // The keyboard closes and new text comes in before the page looks at the story again.
+    await story(page).evaluate((el) => { el.style.marginBottom = '200px'; });
+    await expect.poll(storyPx).toBeLessThan(full - 150);
+    await expect.poll(distance).toBeLessThanOrEqual(2);
+    const moved = await story(page).evaluate((el) => {
+      const before = el.scrollTop;
+      el.style.marginBottom = '';
+      const moved = before - el.scrollTop;
+      const line = document.createElement('p');
+      line.style.height = '300px';
+      el.firstElementChild!.append(line);
+      return moved;
+    });
+    expect(moved, 'the browser moved the story to its new end').toBeGreaterThan(150);
+    await expect.poll(distance).toBeLessThanOrEqual(2);
+    await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
 
     await story(page).evaluate((el) => { el.scrollTop = 0; });
     await expect(page.getByTestId('transcript-jump-latest')).toBeVisible();
