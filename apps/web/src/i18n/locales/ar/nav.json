@@ -59,6 +59,7 @@
     "campaignSettings": "إعدادات الحملة",
     "campaignMenu": "قائمة الحملة",
     "waitingForReview": "بانتظار المراجعة: {{count}}",
+    "aiChangesWaiting": "تغييرات يريدها الذكاء الاصطناعي وتنتظر قرارك على طاولته: {{count}}",
     "groupAccount": "الحساب",
     "selfHosted": "self-hosted",
     "roleDm": "DM",

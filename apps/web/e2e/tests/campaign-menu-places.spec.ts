@@ -32,6 +32,9 @@ const PLACES: Record<Role, Record<string, string[]>> = (() => {
   };
 })();
 
+/** Its pages are tabs on the page (review-tabs.spec.ts), so the menu has one line for it. */
+const TABS = 'Review';
+
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Campaign menu' });
 /** A place's link. Its name ends in a number while something waits there ("Review 3"). */
 const place = (page: Page, name: string) =>
@@ -60,12 +63,21 @@ async function expectStripFits(page: Page, what: string) {
   expect(box.pageOverflow, `${what}: the page itself does not scroll sideways`).toBeLessThanOrEqual(0);
 }
 
+/** Review opens the tab where something waits. Other specs leave things there. */
+async function nothingWaits(page: Page) {
+  const empty = { json: { items: [], total: 0, hasMore: false, nextCursor: null, limit: 1 } };
+  await page.route('**/inbox?limit=1', (route) => route.fulfill(empty));
+  await page.route('**/moderation/reports?status=*', (route) => route.fulfill(empty));
+  await page.route('**/proposals?status=pending', (route) => route.fulfill({ json: [] }));
+}
+
 for (const role of ['dm', 'player', 'viewer'] as const) {
   test.describe(`campaign menu, ${role}`, () => {
     test.use({ storageState: stateFor(role) });
 
     test('computer: each place opens its first page and lists its pages, all without scrolling', async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
+      await nothingWaits(page);
       await page.goto(url(''));
       const names = Object.keys(PLACES[role]);
       for (const [i, name] of names.entries()) {
@@ -80,9 +92,11 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
         await expect(page).toHaveURL(at(paths[0]));
         await expect(link).toHaveAttribute('aria-current', 'true');
         const pages = menu(page).getByRole('group', { name, exact: true });
-        await expect(menu(page).getByRole('group')).toHaveCount(1);
-        await expect(pages.locator('[aria-current="page"]')).toHaveCount(1);
-        expect(await pages.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(paths.map(url));
+        await expect(menu(page).getByRole('group')).toHaveCount(name === TABS ? 0 : 1);
+        if (name !== TABS) {
+          await expect(pages.locator('[aria-current="page"]')).toHaveCount(1);
+          expect(await pages.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(paths.map(url));
+        }
         for (const other of names) {
           await expect(place(page, other)).toBeInViewport({ ratio: 1 });
         }
@@ -93,6 +107,7 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
     test('phone: the bar opens each place and the strip its pages', async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 640 });
       await page.route('**/encounters?status=running', (route) => route.fulfill({ json: [] }));
+      await nothingWaits(page);
       await page.goto(url(''));
       const bar = page.locator('.cf-tabbar');
       for (const name of ['Home', 'Play', 'Party', 'World', 'Journal']) {
@@ -115,7 +130,7 @@ for (const role of ['dm', 'player', 'viewer'] as const) {
       const sheet = page.getByRole('dialog', { name: 'More navigation' });
       await expect(sheet).toBeVisible();
       const expected = role === 'dm'
-        ? [...PLACES.dm.Review, ...PLACES.dm.Settings]
+        ? [PLACES.dm.Review[0], ...PLACES.dm.Settings]
         : ['/moderation', '/members'];
       const campaignLinks = (await hrefs(page, '[role="dialog"] a')).filter((h) => h.startsWith('/c/'));
       expect(campaignLinks).toEqual(expected.map(url));
@@ -136,13 +151,15 @@ test.describe('campaign menu, phone details', () => {
       route.fulfill({ json: { items: [], total: waiting, limit: 1, offset: 0 } }));
     await page.route(`**/campaigns/${campaignId}/proposals?status=pending`, (route) =>
       route.fulfill({ json: waiting ? [{ id: 1 }] : [] }));
+    await page.route(`**/campaigns/${campaignId}/moderation/reports?*`, (route) =>
+      route.fulfill({ json: { items: [], total: waiting && route.request().url().includes('status=open') ? 1 : 0 } }));
     await page.goto(url('/party'));
     const more = page.locator('.cf-tabbar').getByRole('button');
-    await expect(more).toHaveAccessibleName('More Waiting for review: 3');
-    await expect(more.locator('.cf-tabbar-count')).toHaveText('3');
+    await expect(more).toHaveAccessibleName('More Waiting for review: 4');
+    await expect(more.locator('.cf-tabbar-count')).toHaveText('4');
     await expect(more.locator('.cf-tabbar-count')).toBeInViewport({ ratio: 1 });
     // Four digits do not fit at 320 px.
-    waiting = 1233;
+    waiting = 1232;
     await page.setViewportSize({ width: 320, height: 640 });
     await page.reload();
     await expect(more).toHaveAccessibleName('More Waiting for review: 1234');
@@ -235,7 +252,7 @@ test.describe('campaign menu, phone details', () => {
       await place(page, name).click();
       await expect(place(page, name)).toHaveAttribute('aria-current', 'true');
       await expect(place(page, name)).toBeInViewport({ ratio: 1 });
-      await expect(menu(page).locator('[aria-current="page"]')).toBeInViewport({ ratio: 1 });
+      if (name !== TABS) await expect(menu(page).locator('[aria-current="page"]')).toBeInViewport({ ratio: 1 });
     }
   });
 
@@ -268,15 +285,15 @@ test.describe('campaign menu, phone details', () => {
     await expect(current).toBeInViewport({ ratio: 1 });
   });
 
-  test('side menu: a long name beside its count is not cut off', async ({ page }) => {
+  test('side menu: a name beside a long count is not cut off', async ({ page }) => {
     await page.route(`**/campaigns/${seed().campaignId}/inbox?limit=1`, (route) =>
       route.fulfill({ json: { items: [], total: 1234, limit: 1, offset: 0 } }));
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(url('/moderation'));
-    const inbox = menu(page).locator(`a[href="${url('/inbox')}"]`);
-    await expect(inbox).toContainText('1234');
-    expect(await inbox.getByText('Scribe inbox', { exact: true }).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    expect((await inbox.boundingBox())!.height).toBeLessThanOrEqual(36);
+    await page.goto(url('/party'));
+    const review = place(page, 'Review');
+    await expect(review).toContainText(/12\d\d/);
+    expect(await review.getByText('Review', { exact: true }).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect((await review.boundingBox())!.height).toBeLessThanOrEqual(36);
   });
 
   test('no strip where it has nothing to offer, and none on paper', async ({ page }) => {

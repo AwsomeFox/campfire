@@ -36,7 +36,7 @@ their queue. _(A dedicated one-tap "leave a note for the DM" inbox button on the
 is a rough edge today — see the [roadmap](../reference/roadmap.md); over the API/MCP
 there's a direct `submit_inbox_item`.)_
 
-**Resolving:** open **Scribe inbox** (DM only; a badge shows the open count). For
+**Resolving:** open **Review**, then the **Scribe inbox** tab (DM only; the tab shows the open count). For
 each item you read the capture and **resolve** it — the moment to spin it into a new
 quest, update an NPC, or drop a line in a recap. Resolving clears it from the queue.
 

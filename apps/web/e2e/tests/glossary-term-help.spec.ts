@@ -113,25 +113,26 @@ test.describe('glossary term help (#518) — DM', () => {
   });
 
   test('dismissing one marker hides every other marker for the same term immediately', async ({ page }) => {
-    // The inbox renders a `scribe` marker in its header while the always-mounted
+    // Session Zero renders a marker in its header while the always-mounted
     // sidebar nav item renders one too, so both are on screen at once. Each instance
     // seeds `dismissed` from localStorage only at mount, so without a cross-instance
     // signal the sidebar copy would survive every route change and only vanish on a
     // full reload — i.e. "Dismiss" would visibly fail to dismiss (issue #518).
-    await page.goto(`/c/${seed().campaignId}/inbox`);
+    await page.goto(`${dashboardUrl()}/session-zero`);
 
-    const scribeTriggers = page.getByTestId('term-help-trigger-scribe');
-    await expect.poll(() => scribeTriggers.count()).toBeGreaterThan(1);
+    const triggers = page.getByTestId('term-help-trigger-sessionZero');
+    await expect.poll(() => triggers.count()).toBeGreaterThan(1);
 
-    await scribeTriggers.first().click();
-    await expect(page.getByTestId('term-help-panel-scribe').first()).toBeVisible();
-    await page.getByTestId('term-help-panel-scribe').first().getByRole('button', { name: 'Dismiss' }).click();
+    await triggers.first().click();
+    await expect(page.getByTestId('term-help-panel-sessionZero').first()).toBeVisible();
+    await page.getByTestId('term-help-panel-sessionZero').first().getByRole('button', { name: 'Dismiss' }).click();
 
     // No reload, no navigation: every sibling marker for this term goes at once.
-    await expect(scribeTriggers).toHaveCount(0);
+    await expect(triggers).toHaveCount(0);
 
     // A different term is unaffected — dismissal is per-term, not global.
-    await expect(page.getByTestId('term-help-trigger-proposals')).toBeVisible();
+    await page.getByRole('link', { name: 'Play', exact: true }).click();
+    await expect(page.getByTestId('term-help-trigger-compendium')).toBeVisible();
   });
 
   test('dismissing the first-use help hides it and the dismissal persists', async ({ page }) => {

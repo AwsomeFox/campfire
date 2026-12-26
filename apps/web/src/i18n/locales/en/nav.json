@@ -59,6 +59,7 @@
     "campaignSettings": "Campaign settings",
     "campaignMenu": "Campaign menu",
     "waitingForReview": "Waiting for review: {{count}}",
+    "aiChangesWaiting": "Changes the AI wants to make, waiting for you at its table: {{count}}",
     "groupAccount": "Account",
     "selfHosted": "self-hosted",
     "roleDm": "DM",

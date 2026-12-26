@@ -24,7 +24,9 @@ import {
 } from './proposalSelection';
 import { ProposalPayloadEditor, type ProposalPayloadEditorHandle } from './ProposalPayloadEditor';
 import { timeAgo, useTimeTick } from '../../lib/format';
+import { setPendingProposalsBadge } from '../../lib/proposalsBadgeBus';
 import { PageHeader } from '../../components/PageHeader';
+import { ReviewHeader } from '../../app/ReviewHeader';
 
 type EntityType = Proposal['entityType'];
 
@@ -90,6 +92,7 @@ export default function ProposalsPage() {
         api.get<Proposal[]>(`${API}/campaigns/${cid}/proposals?status=rejected`),
       ]);
       setPending(pendingList);
+      setPendingProposalsBadge(pendingList.length, cid);
       // A proposal may be resolved by another DM or agent while this page is open.
       // Never retain an invisible, no-longer-pending id after the refresh.
       setSelected((current) => retainPendingSelection(pendingList, current));
@@ -215,9 +218,17 @@ export default function ProposalsPage() {
     );
   }
 
+  const header = (
+    <ReviewHeader>
+      AI and collaborator edits land here as pending changes. Nothing touches canon until you approve it.{' '}
+      <TermHelp termId="proposals" />
+    </ReviewHeader>
+  );
+
   if (loading && pending === null) {
     return (
-      <div className="max-w-3xl cf-page space-y-5">
+      <div className="max-w-3xl cf-page space-y-3" style={{ maxWidth: 760 }}>
+        {header}
         <Card>
           <Skeleton lines={4} />
         </Card>
@@ -231,12 +242,7 @@ export default function ProposalsPage() {
 
   return (
     <div className="max-w-3xl cf-page space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
-      <PageHeader
-        title="Proposals"
-        subtitle="AI and collaborator edits land here as pending changes. Nothing touches canon until you approve it."
-      >
-        <TermHelp termId="proposals" />
-      </PageHeader>
+      {header}
       <p className="text-muted text-xs m-0">
         AI scribe <TermHelp termId="scribe" /> = any MCP-capable assistant (like Claude) connected with an API token — set up in{' '}
         <Link to="/tokens" className="text-purple-400 hover:underline">API tokens</Link>.

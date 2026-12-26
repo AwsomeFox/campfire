@@ -39,7 +39,7 @@ import {
  * Cross-instance dismissal signal (issue #518).
  *
  * A term's help marker can be mounted more than once at the same time — the desktop
- * sidebar nav item and the page header both render one for `scribe`/`proposals`, and
+ * sidebar nav item and the page header both render one for `sessionZero`/`compendium`, and
  * the sidebar is part of the app chrome, so it survives route changes. Each instance
  * seeds its `dismissed` flag from localStorage at mount, so dismissing one would leave
  * its siblings on screen until a full reload. This tiny registry lets a dismissal reach
