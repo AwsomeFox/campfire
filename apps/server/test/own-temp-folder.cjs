@@ -6,12 +6,33 @@
  *
  * Only the folder made here is removed, never one of another run.
  */
+const { spawnSync } = require('node:child_process');
 const diagnosticsChannel = require('node:diagnostics_channel');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 let runDir;
+
+/** Ends the workers and what they started themselves, such as the server of oidc.e2e-spec. */
+function killWithChildren(workers) {
+  // A stopped worker cannot start another process while the list is read.
+  for (const worker of workers) worker.kill('SIGSTOP');
+  const list = String(spawnSync('ps', ['-A', '-o', 'pid=,ppid=']).stdout);
+  const rows = Array.from(list.matchAll(/(\d+) +(\d+)/g), ([, pid, ppid]) => [Number(pid), Number(ppid)]);
+  const pids = Array.from(workers, (worker) => worker.pid);
+  // The list grows on the way, so children of children are found too.
+  for (const parent of pids) {
+    for (const [pid, ppid] of rows) if (ppid === parent) pids.push(pid);
+  }
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // It has ended by itself.
+    }
+  }
+}
 
 module.exports = async function useOwnTempFolder() {
   // Watch mode calls this before every run, in the same process.
@@ -30,7 +51,7 @@ module.exports = async function useOwnTempFolder() {
   process.on('exit', () => {
     // After a normal run there are none left. An interrupted worker would go on
     // writing to the folder.
-    for (const worker of workers) worker.kill('SIGKILL');
+    if (workers.size > 0) killWithChildren(workers);
     fs.rmSync(runDir, { recursive: true, force: true, maxRetries: 5 });
   });
   process.once('SIGINT', () => process.exit(130));
