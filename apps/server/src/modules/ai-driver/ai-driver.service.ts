@@ -7460,7 +7460,7 @@ export class AiDriverService {
       turnNumber: session.turnCount + 1,
       turnId,
       everyChangeWaited,
-      names: this.namesIn(session.campaignId, args),
+      names: this.namesIn(session.campaignId, call.name, args),
       ...waiting,
       ...(session.aftermathGrantWindow
         ? {
@@ -7847,7 +7847,7 @@ export class AiDriverService {
       return {
         ...entry,
         // As they are called now. Whoever is gone meanwhile keeps the name from when the AI asked.
-        names: { ...entry.names, ...this.namesIn(campaignId, entry.args) },
+        names: { ...entry.names, ...this.namesIn(campaignId, entry.tool, entry.args) },
         ...(summary ? { summary } : {}),
       };
     });
@@ -7859,15 +7859,23 @@ export class AiDriverService {
    * The fight is named too, for a DM who is looking at another one, and so are an item, a creature
    * from the rules and a condition, which the AI may only give an id for (#2380).
    * The targets of an action are in its `summary`.
+   * Hit points never go above the maximum, so a change that asks for more than today's comes with it.
+   * A new maximum in the same change is in its arguments.
    */
-  private namesIn(campaignId: number, args: Record<string, unknown>): NonNullable<AiDmToolConfirmation['names']> {
+  private namesIn(campaignId: number, tool: string, args: Record<string, unknown>): NonNullable<AiDmToolConfirmation['names']> {
     const names: NonNullable<AiDmToolConfirmation['names']> = {};
     if (!this.db) return names;
     const add = (key: string, id: unknown, rows: Array<{ id: number; name: string; current: number; max: number }>) => {
       const found = rows.find((row) => row.id === id);
       if (!found) return;
       const { name, current, max } = found;
-      names[key] = rows.some((row) => row !== found && row.name === name) ? { name, hp: { current, max } } : { name };
+      const asked = tool === 'update_character_hp' ? args.set
+        : tool === 'update_combatant' && typeof args.hpMax !== 'number' ? args.hpSet : undefined;
+      names[key] = {
+        name,
+        ...(rows.some((row) => row !== found && row.name === name) ? { hp: { current, max } } : {}),
+        ...(typeof asked === 'number' && asked > max ? { hpMax: max } : {}),
+      };
     };
     if (typeof args.characterId === 'number' || Array.isArray(args.characterIds)) {
       const party = this.db
