@@ -322,8 +322,12 @@ only DMs see its text and what it does; players see "Waiting for the DM".
   either, because it may tell of a change the AI had not asked for yet. If you approve changes of such
   a turn, the AI tells it again.
 - If Campfire refuses a change the AI asks for, for example because the AI got it wrong, everything the
-  AI wrote up to then stays with the DMs, unless it makes that change properly later in the same turn.
-  Players get what it wrote afterwards. A lookup or a roll that fails holds nothing back.
+  AI wrote up to then stays with the DMs for good. If nothing else changes in that turn, players get
+  what it wrote afterwards. If you approve other changes of the turn, also the same one put right, the AI
+  tells it again. A lookup, a preview or a roll that fails holds nothing back.
+- If the AI files two proposals for the same quest, NPC or place, you can approve only one of them,
+  because the first changes what the second was written for. Reject the other one. The AI then tells the
+  story again from what you approved.
 
 The AI starts no new turn while a change or one of these proposals waits. Nobody can send it a message then, and what a player
 has typed stays in the box. Messages sent while it was still writing are answered afterwards. If you

@@ -84,7 +84,7 @@ import {
   DRIVER_TREASURY_SESSION_GRANT_CAP,
   DRIVER_INVENTORY_SESSION_GRANT_CAP,
   DRIVER_UNDOABLE_TOOLS,
-  changeAskedFor,
+  asksForChange,
   isDriverForbiddenToolName,
   isWithinAftermathWindow,
   DRIVER_TURN_CHANGE_TOOLS,
@@ -3717,7 +3717,7 @@ export class AiDriverService {
     const stopped = this.heldTurns.get(turnId);
     if (stopped === null) return 'wait';
     if (Object.values(session.pendingToolConfirmations ?? {}).some((entry) => entry.turnId === turnId)) return 'wait';
-    const { outcomes, proposalIds, hasText, canBeTold, stopReason } = this.transcript.heldTurn(session.campaignId, turnId);
+    const { outcomes, proposalIds, unsafeParts, safeParts, stopReason } = this.transcript.heldTurn(session.campaignId, turnId);
     for (const id of proposalIds) {
       const status = this.proposals?.beingApproved().includes(id) ? 'pending' : this.proposalRow(id)?.status;
       if (status === 'pending') return 'wait';
@@ -3726,8 +3726,11 @@ export class AiDriverService {
     }
     // An AI that was cut off may have told of a change that it did not get to ask for.
     const finished = (stopped ?? stopReason) === 'complete';
-    if (finished && (canBeTold || !hasText) && outcomes.every((outcome) => outcome === 'applied')) return 'tell';
-    return hasText && outcomes.includes('applied') ? 'tell again' : 'never';
+    // What the AI wrote before a refused change stays with the DMs. It may also tell of changes that were
+    // made, and then the players have to hear of those in another way.
+    const toTell = unsafeParts === 0 || (safeParts > 0 && outcomes.length === 0);
+    if (finished && toTell && outcomes.every((outcome) => outcome === 'applied')) return 'tell';
+    return unsafeParts + safeParts > 0 && outcomes.includes('applied') ? 'tell again' : 'never';
   }
 
   private tellStory(session: AiDmSessionState, turnId: string): void {
@@ -4334,7 +4337,10 @@ export class AiDriverService {
     session.collaborative = enabled;
     // #2452: from here on also for the turn that runs.
     const turnId = this.turnIdFor(campaignId);
-    if (enabled && turnId && !this.heldTurns.has(turnId)) this.heldTurns.set(turnId, null);
+    if (enabled && turnId && !this.heldTurns.has(turnId)) {
+      this.heldTurns.set(turnId, null);
+      this.transcript.holdProposalsOf(campaignId, turnId);
+    }
     session.state = deriveLadderState(session.state, enabled);
     session.levers = this.leversFor(session);
     this.stream.emit({ type: 'state', campaignId, state: session.state });
@@ -5722,7 +5728,6 @@ export class AiDriverService {
           ledger,
           recovery,
           turnId,
-          stepNumber,
           opts.lifecycle !== undefined,
         );
         if (authorityStop) {
@@ -6522,8 +6527,6 @@ export class AiDriverService {
     /** #2232 — steps already taken for this message, and where this attempt records its own. */
     recovery: DriverTurnRecovery,
     turnId: string,
-    /** The step of the turn that asked for these calls. */
-    turnStep: number,
     /**
      * #1043 — true when this turn is a lifecycle transition (greeting / wrap-up), whose mutating
      * tools were withheld from the schema. Re-checked here for the same reason every other
@@ -6549,8 +6552,7 @@ export class AiDriverService {
       }
 
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
-      const change = changeAskedFor(tool, call.name, call.arguments ?? {});
-      const asked = change === null ? undefined : { change, step: turnStep };
+      const asked = asksForChange(tool, call.name, call.arguments ?? {}) ? {} : undefined;
       const rateLimit = checkDriverPolicyRateLimits(session, { collaborative: session.collaborative });
       if (!rateLimit.ok) {
         if (rateLimit.emergencyPause) {
@@ -7061,8 +7063,7 @@ export class AiDriverService {
       const filed = proposed && !res.isError ? proposalIdFrom(raw.text) ?? 0 : undefined;
       this.emitToolEvent(
         campaignId, call.name, res.isError, proposed, identity,
-        // A preview that worked has changed nothing, so it does not stand in for a change.
-        asked && !(preview && !res.isError) ? { ...asked, ...(filed !== undefined ? { proposalId: filed } : {}) } : undefined,
+        filed !== undefined ? { proposalId: filed } : asked,
       );
       // #2452: as for a change that waits on the AI table.
       if (filed !== undefined && this.isHeld(campaignId)) this.stream.emit({ type: 'state', campaignId, state: session.state });
@@ -7365,7 +7366,8 @@ export class AiDriverService {
         ...(pendingConfirmation ? { pendingConfirmation: true, outcome: 'waiting' satisfies AiDmChangeOutcome } : {}),
         ...(identity.encounterId !== undefined ? { encounterId: identity.encounterId } : {}),
         ...(identity.encounterHidden !== undefined ? { encounterHidden: identity.encounterHidden } : {}),
-        ...(held && asked ? { held: asked } : {}),
+        // Also while the turn is not held: a DM can ask to approve every change before it ends.
+        ...(asked ? { held: asked } : {}),
       },
     })?.eventId;
   }
@@ -9016,8 +9018,10 @@ export class AiDriverService {
           '  apply_action instead of rolling again.',
           '- The players read your reply only once the DM has approved every change in it. So tell what',
           '  happens as if it were approved, and do not mention that a DM still has to approve it.',
-          '- When a change is refused and you do not get it right in the same turn, the players do not read what',
-          '  you wrote up to then. Tell them again, as it really happened.',
+          '- When a tool refuses a change, the players do not read what you wrote up to then. Go on as if you',
+          '  had not written it, and tell what is still true again.',
+          '- Put all you want to change about one quest, person or place into one call. The DM can approve only',
+          '  one proposal for each of them.',
           '- Your own rolls run at once, but only the DM sees them. Do not read them out.',
         ].join('\n'),
       );

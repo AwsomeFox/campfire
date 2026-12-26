@@ -209,6 +209,24 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
     expect((await f.creature('Mira')).hpCurrent).toBe(900 - damageIn(entry.summary));
   });
 
+  it('a preview that fails holds no text back, and one that works is applied with it (#2452)', async () => {
+    const f = await fight('Failed preview');
+    const { chainId } = await made(`encounters/${f.encounterId}/actions/resolve`, { ...f.act('Mira', ['Goblin'], { commit: false }), encounterId: undefined });
+    const calls = (name: string, args: object) => [{ id: 'call_0', name, arguments: args as Record<string, unknown> }];
+    h.script(
+      { text: 'Mira hurls fire at the goblin.', toolCalls: calls('resolve_action', f.act('Mira', [], { commit: false })) },
+      { text: '', toolCalls: calls('apply_action', { encounterId: f.encounterId, chainId }) },
+      { text: 'Your move.' },
+    );
+    const res = await h.sendMessage(f.campaignId, { input: 'go' });
+    expect(res.body.toolCalls).toMatchObject([REFUSED, PENDING]);
+    const read = async () => JSON.stringify((await api('get', `campaigns/${f.campaignId}/ai-dm/transcript?limit=200`, undefined, player)).body);
+    expect(await read()).not.toMatch(/hurls fire|Your move/);
+    await approved(f, (await f.waiting())[0]);
+    expect(await read()).toContain('Mira hurls fire at the goblin.');
+    expect(await read()).toContain('Your move.');
+  });
+
   it('gives a result that is gone, or from an earlier turn, back to the AI instead of asking the DM', async () => {
     const f = await fight('Old results');
     expect(await f.ai(['apply_action', { encounterId: f.encounterId, chainId: 'chain-expired' }])).toMatchObject([{ isError: true }]);

@@ -72,7 +72,7 @@ describe('AI Driver agent loop (#1497)', () => {
       AiDmTranscriptService,
       'record' | 'listForPrompt' | 'promptHistoryDepth' | 'heldTurn' | 'publishTurn' | 'lastReplyUnread'
     > = {
-      heldTurn: () => ({ outcomes: [], proposalIds: [], hasText: false, canBeTold: false, stopReason: undefined }),
+      heldTurn: () => ({ outcomes: [], proposalIds: [], unsafeParts: 0, safeParts: 0, stopReason: undefined }),
       lastReplyUnread: () => false,
       publishTurn: () => null,
       record: jest.fn<any>().mockImplementation(() => {

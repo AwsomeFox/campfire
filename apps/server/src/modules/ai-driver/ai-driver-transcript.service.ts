@@ -208,38 +208,25 @@ export function isPromptHistoryEvent(kind: string, visibility: AiDmTranscriptVis
   return visibility === 'all' && (AI_DM_PROMPT_HISTORY_KINDS as readonly string[]).includes(kind);
 }
 
-/**
- * What the server notes on a change that the AI asked for while only DMs could follow it (#2452):
- * `payload.held` of its `tool` event.
- */
+/** What the server notes on a change that the AI asked for (#2452): `payload.held` of its `tool` event. */
 export interface HeldChange {
-  /** See `changeAskedFor`. */
-  change: string;
-  /** The step of the turn. What the AI wrote in a step comes before the calls of that step. */
-  step: number;
   /** The proposal that it filed. Its answer is read from there. 0: not known, so it never counts as approved. */
   proposalId?: number;
 }
 
 /**
- * The last change of a turn that was refused and that the AI did not make properly in a later step, as
- * its place in the story, or 0 (#2452). Players do not get what the AI wrote up to there: it may tell of
- * that change.
+ * The last change of a turn that was refused, as its place in the story, or 0 (#2452). Players do not get
+ * what the AI wrote up to there: it may tell of that change. A later change does not lift this, because
+ * nobody can say whether it is the same one put right.
  */
 function lastRefusedAt(rows: readonly TranscriptRow[]): number {
-  const refused: Array<HeldChange & { seq: number }> = [];
-  for (const row of rows) {
-    const { isError, held } = parsePayload(row.payload) as { isError?: unknown; held?: HeldChange };
-    if (row.kind !== 'tool' || !held) continue;
-    if (isError === true) {
-      refused.push({ ...held, seq: row.seq });
-      continue;
-    }
-    // One for one: a change that was made stands in for one refused call, and not for two.
-    const corrected = refused.findIndex((call) => call.change === held.change && call.step < held.step);
-    if (corrected !== -1) refused.splice(corrected, 1);
-  }
-  return refused.at(-1)?.seq ?? 0;
+  return Math.max(0, ...rows
+    .filter((row) => row.kind === 'tool')
+    .filter((row) => {
+      const { isError, held } = parsePayload(row.payload);
+      return isError === true && held !== undefined;
+    })
+    .map((row) => row.seq));
 }
 
 @Injectable()
@@ -367,14 +354,16 @@ export class AiDmTranscriptService {
 
   /**
    * A turn whose text only DMs can read (#2452): what became of its changes, the proposals it filed,
-   * whether there is such a text at all and whether players may get some of it, and why the turn ended
-   * (nothing when the server stopped in the middle of it).
+   * the parts of that text up to a refused change and after it, and why the turn ended (nothing when the
+   * server stopped in the middle of it).
    */
   heldTurn(campaignId: number, turnId: string): {
     outcomes: AiDmChangeOutcome[];
     proposalIds: number[];
-    hasText: boolean;
-    canBeTold: boolean;
+    /** How many parts stay with the DMs for good, because they may tell of a refused change. */
+    unsafeParts: number;
+    /** How many players may get. */
+    safeParts: number;
     stopReason: unknown;
   } {
     const rows = this.turnRows(this.db, campaignId, turnId);
@@ -385,16 +374,17 @@ export class AiDmTranscriptService {
       const { outcome, isError, held } = parsePayload(row.payload) as { outcome?: AiDmChangeOutcome; isError?: unknown; held?: HeldChange };
       if (outcome !== undefined) outcomes.push(outcome);
       else if (held?.proposalId !== undefined) proposalIds.push(held.proposalId);
-      // Approval was switched off in the middle of the turn, so this one ran at once.
+      // Approval was switched on or off in the middle of the turn, so this one ran at once.
       else if (held && isError !== true) outcomes.push('applied');
     }
     const refusedAt = lastRefusedAt(rows);
     const text = rows.filter((row) => row.kind === 'narration' && row.visibility === 'dm');
+    const safeParts = text.filter((row) => row.seq > refusedAt).length;
     return {
       outcomes,
       proposalIds,
-      hasText: text.length > 0,
-      canBeTold: text.some((row) => row.seq > refusedAt),
+      unsafeParts: text.length - safeParts,
+      safeParts,
       stopReason: rows.filter((row) => row.kind === 'turn.ended').map((row) => parsePayload(row.payload).stopReason)[0],
     };
   }
@@ -408,7 +398,20 @@ export class AiDmTranscriptService {
       .all();
   }
 
-  /** The turn that filed one of these proposals while only DMs could follow it (#2452). */
+  /**
+   * From now on only DMs follow this turn (#2452), so the proposals that it has already filed hold its
+   * text as well: {@link turnOfProposal} looks for the lines that only DMs can read.
+   */
+  holdProposalsOf(campaignId: number, turnId: string): void {
+    const e = aiDmTranscriptEvents;
+    this.db
+      .update(e)
+      .set({ visibility: 'dm' })
+      .where(and(eq(e.campaignId, campaignId), eq(e.turnId, turnId), sql`json_extract(${e.payload}, '$.held.proposalId') IS NOT NULL`))
+      .run();
+  }
+
+  /** The turn that filed one of these proposals, if only DMs could follow it (#2452). */
   turnOfProposal(campaignId: number, proposalIds: readonly number[]): string | null {
     const e = aiDmTranscriptEvents;
     const proposalId = sql<number>`json_extract(${e.payload}, '$.held.proposalId')`;

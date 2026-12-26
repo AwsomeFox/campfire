@@ -581,33 +581,144 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect(await t.players()).not.toContain('falls dead');
   });
 
-  it('a change that is refused and then made properly in the same turn: all of it waits, and all of it is told', async () => {
+  // What the server cannot tell apart: a refused change that the AI puts right, and another one like it.
+  it.each<[string, unknown[]]>([
+    ['made properly the second time', ['seven', -7]],
+    ['made properly the third time', ['seven', 'minus 7', -7]],
+    ['followed by another change of the same kind', ['dead', 1]],
+  ])('a change that is refused, %s: once the DM approves, the AI tells it again', async (_what, deltas) => {
     const t = await table();
-    h.script(hit('seven', t.mira, STORY), hit(-7, t.mira), { text: 'Your move.' });
+    h.script(...deltas.map((delta, i) => hit(delta, t.mira, i ? '' : FALLS)), { text: 'Your move.' }, { text: 'Mira still stands. Your move.' });
     await t.say();
-    expect(await t.players()).not.toMatch(/blade|Your move/);
+    expect(await t.players()).not.toMatch(/falls dead|Your move/);
     await t.answerAll('approve');
-    expect(await t.players()).toContain(STORY);
-    expect(await t.players()).toContain('Your move.');
+    await until('the new text', async () => (await t.session()).lastNarration === 'Mira still stands. Your move.');
+    await t.settled();
+    expect(sent(deltas.length + 1)).toContain(REPLY_UNREAD);
+    expect(sent(deltas.length + 1)).not.toContain('falls dead');
+    expect(await t.players()).not.toContain('falls dead');
+    expect(await t.dms()).toContain(FALLS);
+    // That was one turn, and it does not go on from there.
+    expect(h.mock.received).toHaveLength(deltas.length + 2);
+    expect(await t.waiting()).toEqual([]);
   });
 
-  it('another change does not stand in for the refused one, also after a restart', async () => {
+  it('a refused change with nothing said before it holds nothing back', async () => {
     const t = await table();
-    const { id: finn } = await ok('post', `${t.at}/characters`, { name: 'Finn', hpCurrent: 20, hpMax: 20 });
-    const call = (id: string, characterId: number, delta: unknown) => ({ id, name: 'update_character_hp', arguments: { characterId, delta } });
-    h.script(
-      // The second blow on Mira is asked for before the AI knows that the first was refused.
-      { text: FALLS, toolCalls: [call('a', t.mira, 'seven'), call('b', t.mira, -2)] },
-      { text: '', toolCalls: [call('c', finn, -3)] },
-      { text: 'Finn is hurt. Your move.' },
-    );
+    h.script(hit('seven', t.mira), hit(-7, t.mira), { text: STORY });
+    await t.say();
+    expect(await t.players()).not.toContain('blade');
+    await t.answerAll('approve');
+    expect(await t.players()).toContain(STORY);
+    expect(h.mock.received).toHaveLength(3);
+  });
+
+  it('a refused change and one that is rejected, also after a restart: players get nothing of it', async () => {
+    const t = await table();
+    h.script(hit('seven', t.mira, FALLS), hit(-7, t.mira), { text: 'Your move.' });
     await t.say();
     await restart();
-    expect(await storyOf(t.campaignId)).not.toMatch(/falls dead|Finn is hurt/);
+    await t.answerAll('reject');
+    expect(await storyOf(t.campaignId)).not.toMatch(/falls dead|Your move/);
+    expect(h.mock.received).toHaveLength(0);
+  });
+
+  it('a refused change and an approved one, after a restart: the AI tells it again', async () => {
+    const t = await table();
+    const { id: finn } = await ok('post', `${t.at}/characters`, { name: 'Finn', hpCurrent: 20, hpMax: 20 });
+    h.script(hit(-3, finn, 'Finn is cut.'), hit('seven', t.mira, FALLS), { text: 'Your move.' });
+    await t.say();
+    await restart();
+    expect(await storyOf(t.campaignId)).not.toMatch(/falls dead|Finn is cut|Your move/);
+    h.script({ text: 'Finn bleeds. Your move.' });
     await t.answerAll('approve');
-    expect(await storyOf(t.campaignId)).toContain('Finn is hurt. Your move.');
-    expect(await storyOf(t.campaignId)).not.toContain('falls dead');
+    await until('the new text', async () => (await t.session()).lastNarration === 'Finn bleeds. Your move.');
+    expect(await storyOf(t.campaignId)).not.toMatch(/falls dead|Finn is cut/);
     expect(await storyOf(t.campaignId, dm)).toContain('falls dead');
+  });
+
+  it('two proposals for one quest: the second cannot be approved, and the AI tells it again once it is rejected', async () => {
+    const t = await table();
+    const quest = await t.quest('Kill the baron');
+    h.script(
+      { text: '', toolCalls: [
+        { id: 'a', name: 'set_quest_status', arguments: { questId: quest, status: 'completed' } },
+        { id: 'b', name: 'update_quest', arguments: { questId: quest, reward: '100 gp' } },
+      ] },
+      { text: DEAD },
+      { text: 'The baron is dead.' },
+    );
+    await t.say();
+    const { results } = await ok('post', 'proposals/batch/approve', { ids: await t.proposals() });
+    expect(results).toMatchObject([{ ok: true }, { ok: false, status: 409 }]);
+    expect(await t.session()).toMatchObject({ waitingForDm: true });
+    expect(await t.players()).not.toContain(DEAD);
+    await ok('post', `proposals/${(await t.proposals())[0]}/reject`, {});
+    await until('the new text', async () => (await t.session()).lastNarration === 'The baron is dead.');
+    expect(await t.players()).not.toContain(DEAD);
+  });
+
+  describe('approval switched on in the middle of a turn', () => {
+    /** The AI files a proposal on its own, and a DM asks to approve every change before it goes on. */
+    const switched = async () => {
+      const t = await table(false);
+      h.script(done(await t.quest('Kill the baron')), { text: DEAD });
+      whileWriting(async () => {
+        expect(await t.session()).toMatchObject({ waitingForDm: false });
+        await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: true });
+      }, 2);
+      await t.say();
+      expect(await t.players()).not.toMatch(/baron is dead|proposalId/);
+      expect(await t.session()).toMatchObject({ waitingForDm: true });
+      return t;
+    };
+
+    it.each<[string, (id: number) => Promise<unknown>]>([
+      ['approved', (id) => ok('post', `proposals/${id}/approve`, {})],
+      ['approved in a batch', (id) => ok('post', 'proposals/batch/approve', { ids: [id] })],
+    ])('a proposal from before holds the text until it is %s, also after a restart', async (_how, answer) => {
+      const t = await switched();
+      await restart();
+      expect(await storyOf(t.campaignId)).not.toContain('baron is dead');
+      expect((await h.sendMessage(t.campaignId, { input: 'Hello?' }, player)).status).toBe(409);
+      await answer((await t.proposals())[0]);
+      expect(await storyOf(t.campaignId)).toContain(DEAD);
+      expect(await t.session()).toMatchObject({ waitingForDm: false });
+    });
+
+    it.each<[string, (t: Table, id: number) => Promise<unknown>]>([
+      ['rejected', (_t, id) => ok('post', `proposals/${id}/reject`, {})],
+      ['withdrawn', (t, id) => h.ctx.app.get(ProposalsService).withdraw(id, { id: `ai-dm:${t.campaignId}`, name: 'AI', serverRole: 'user' }, 'dm')],
+    ])('when it is %s, players never get the text', async (_how, answer) => {
+      const t = await switched();
+      await answer(t, (await t.proposals())[0]);
+      expect(await t.session()).toMatchObject({ lastNarration: null, waitingForDm: false });
+      expect(await t.players()).not.toContain('baron is dead');
+    });
+
+    it('what the AI had already done alone counts as made, so it is told again after a rejection', async () => {
+      const t = await table(false);
+      h.script(hit(-7, t.mira, 'Steel flashes.'), hit(-2, t.mira, STORY), { text: 'Your move.' });
+      whileWriting(() => ok('post', `${t.at}/ai-dm/collaborative`, { enabled: true }), 2);
+      await t.say();
+      expect(await t.hp()).toBe(83);
+      expect(await t.players()).not.toContain('blade');
+      h.script({ text: 'Mira has a scratch.' });
+      await t.answerAll('reject');
+      await until('the new text', async () => (await t.session()).lastNarration === 'Mira has a scratch.');
+      expect(await t.players()).not.toContain('blade');
+    });
+
+    it('a proposal of an AI that acts alone holds nothing, now or when approval is switched on later', async () => {
+      const t = await table(false);
+      h.script(done(await t.quest('Kill the baron')), { text: DEAD });
+      expect((await t.say()).body).toMatchObject({ narration: DEAD });
+      expect(await t.dms()).not.toContain('"held"');
+      expect(await t.session()).toMatchObject({ waitingForDm: false });
+      await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: true });
+      expect(await t.session()).toMatchObject({ waitingForDm: false });
+      expect(await t.players()).toContain('set_quest_status');
+    });
   });
 
   it('a lookup or a roll that fails holds nothing', async () => {
