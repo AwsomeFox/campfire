@@ -6741,12 +6741,12 @@ export function creatureSaveModifier(
       if (creatureSaveAbility(known, key) === wanted) return modifier;
     }
   }
-  // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
-  const foreign = !known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted);
-  const own = foreign ? undefined : scores;
-  const stated = statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted);
+  // The six d20 scores mean nothing in a system without those abilities, in a hand-made statblock
+  // (which starts with them) and in an entry that holds them.
+  if (!known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted)) return 0;
+  const stated = statedAbilityModifier(adapter, scores, creature.abilityRepresentation, wanted);
   // A statblock copied from an entry leaves out names the system does not know, like Perception.
-  if (stated !== null || (own && known.has(wanted))) return stated ?? 0;
+  if (stated !== null || (scores && known.has(wanted))) return stated ?? 0;
   return (
     statedAbilityModifier(adapter, mapped.abilityBonuses, 'modifier', wanted) ??
     statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted) ??

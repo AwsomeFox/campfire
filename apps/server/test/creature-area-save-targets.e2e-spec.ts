@@ -209,6 +209,22 @@ describe('save actions aimed at several targets (e2e, REST + MCP)', () => {
       await api.undo(undoToken);
     });
 
+    it('a gaze at one creature takes one target, and costs what it says', async () => {
+      const gaze = { actorCombatantId: lich, actionName: 'Frightening Gaze' };
+      await expect(api.resolve({ ...gaze, targetIds: [heroes.slow, heroes.away] })).rejects.toThrow('targets at most 1');
+      const listed = (await rest<UsableAction[]>('dm', 'get', `/encounters/${encounterId}/combatants/${lich}/actions`)).filter((a) =>
+        ['Frightening Gaze', 'Disrupt Life'].includes(a.name),
+      );
+      const facts = listed.map((a) => [a.name, a.spec!.targets.count, a.spec!.cost]);
+      expect(facts).toEqual(
+        expect.arrayContaining([
+          ['Frightening Gaze', 1, { slot: 'legendary', count: 2 }],
+          // "Each non-undead creature within 20 feet" stays an area.
+          ['Disrupt Life', 0, { slot: 'legendary', count: 3 }],
+        ]),
+      );
+    });
+
     it('says that nobody is affected before the breath is spent on nobody', async () => {
       const { resolution, chainId } = await api.resolve({ actorCombatantId: dragon, actionName: 'Acid Breath' });
       expect(resolution.playerSummary).toMatch(/uses Acid Breath\. Nobody is affected\.$/);
