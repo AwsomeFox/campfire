@@ -18,12 +18,7 @@ import { usePageHeaderDraftWithAi } from '../ai-dm/usePageHeaderDraftWithAi';
 import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { RegionMap } from '../dashboard/RegionMap';
-
-function firstLine(body: string): string {
-  const line = body.split('\n').find((l) => l.trim().length > 0);
-  return line?.trim() ?? '';
-}
-
+import { cardExcerpt } from '../../lib/cardExcerpt';
 
 /**
  * Flatten the location hierarchy (#99) into render order: each root followed by its
@@ -277,7 +272,12 @@ export default function LocationListPage() {
                     )}
                     {isDm && loc.dmSecret && <Chip variant="proposal">DM secret</Chip>}
                   </div>
-                  <p className="text-xs text-slate-400 truncate cf-name-reveal mt-0.5" title={loc.kind || firstLine(loc.body) || undefined} aria-label={loc.kind || firstLine(loc.body) || undefined}>{loc.kind || firstLine(loc.body) || ' '}</p>
+                  {loc.kind || !cardExcerpt(loc.body) ? (
+                    <p className="text-xs text-slate-400 truncate cf-name-reveal mt-0.5" title={loc.kind || undefined} aria-label={loc.kind || undefined}>{loc.kind || ' '}</p>
+                  ) : (
+                    // Not read out: the whole card is one link, and its name would hold this text.
+                    <p className="cf-card-excerpt" aria-hidden="true">{cardExcerpt(loc.body)}</p>
+                  )}
                 </div>
                 {loc.mapX != null && loc.mapY != null && (
                   <span className="text-[11px] text-secondary shrink-0">
