@@ -5,7 +5,7 @@
  * unchanged when its token layer is extracted, while the renderer continues to
  * consume the role-shaped Combatant it was handed by the server.
  */
-import type { Combatant, HpBand } from '@campfire/schema';
+import { isCombatantDown, type Combatant, type HpBand } from '@campfire/schema';
 
 export type TokenDetailMode = 'full' | 'minimal' | 'off';
 
@@ -28,7 +28,7 @@ export type TokenHpState = Pick<Combatant, 'hpCurrent' | 'hpMax' | 'hpBand'>;
  */
 export function tokenHpFraction({ hpCurrent, hpMax, hpBand }: TokenHpState): number | null {
   if (hpCurrent != null && hpMax != null) {
-    return hpMax > 0 ? Math.max(0, Math.min(1, hpCurrent / hpMax)) : 0;
+    return hpMax > 0 ? Math.max(0, Math.min(1, hpCurrent / hpMax)) : null;
   }
   return hpBand == null ? null : HP_BAND_FRACTION[hpBand] ?? null;
 }
@@ -142,10 +142,10 @@ export function tokenBadgePlacements(sizePx: number, count: number): TokenBadgeP
   }));
 }
 
-export function tokenDeathMarker(combatant: Pick<Combatant, 'kind' | 'hpCurrent' | 'hpBand' | 'deathState'>): 'dying' | 'dead' | null {
+export function tokenDeathMarker(combatant: Pick<Combatant, 'kind' | 'hpCurrent' | 'hpBand' | 'deathState'> & Partial<Pick<Combatant, 'hpMax'>>): 'dying' | 'dead' | null {
   if (combatant.deathState === 'dying') return 'dying';
   if (combatant.deathState === 'dead') return 'dead';
-  if (combatant.kind !== 'character' && (combatant.hpCurrent != null ? combatant.hpCurrent <= 0 : combatant.hpBand === 'down')) {
+  if (combatant.kind !== 'character' && isCombatantDown(combatant)) {
     return 'dead';
   }
   return null;

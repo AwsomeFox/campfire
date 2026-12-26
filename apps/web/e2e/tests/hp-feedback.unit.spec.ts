@@ -12,6 +12,7 @@ import {
 function combatant(partial: Partial<HpFeedbackSnapshot> & Pick<HpFeedbackSnapshot, 'id'>): HpFeedbackSnapshot {
   return {
     hpCurrent: 20,
+    hpMax: 20,
     hpTemp: 0,
     spCurrent: 0,
     hpBand: null,

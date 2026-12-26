@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { auditLog, campaigns } from '../src/db/schema';
+import { auditLog, campaigns, ruleEntries, rulePacks } from '../src/db/schema';
 
 type Agent = ReturnType<typeof request.agent>;
 type Send = (id: number | undefined, fields: object) => Promise<Character>;
@@ -187,6 +187,50 @@ describe('finished characters join fights (issue #2323)', () => {
     // Changing a maximum that was there still leaves the current hit points alone.
     await change({ hpDelta: -5 });
     expect(await change({ hpMax: 30 })).toMatchObject({ hpCurrent: 15, hpMax: 30 });
+  });
+
+  it.each(['open5e-srd', 'pf2e', 'starfinder-1e', 'starforged'])('%s: a creature without hit points is not defeated (issue #2472)', async (ruleSystem) => {
+    const campaign = (await dm.post('/api/v1/campaigns').send({ name: 'Unknown' })).body.id;
+    await ctx.app.get<DrizzleDb>(DB).update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaign));
+    await dm.post(`/api/v1/campaigns/${campaign}/members`).send({ userId: playerId, role: 'player' });
+    const fight = (await dm.post(`/api/v1/campaigns/${campaign}/encounters`).send({ name: 'Fight', hidden: false })).body.id;
+    const add = async (body: object) => (await dm.post(`/api/v1/encounters/${fight}/combatants`).send(body)).body.id as number;
+    const change = async (id: number, fields: object) => (await dm.patch(`/api/v1/encounters/${fight}/combatants/${id}`).send(fields)).body;
+    const guard = await add({ kind: 'npc', name: 'Guard' });
+    const wolf = await add({ kind: 'monster', name: 'Wolf', hpMax: 5 });
+    expect(await change(guard, { initiative: 10 })).toMatchObject({ hpCurrent: 0, hpMax: 0, deathState: 'none' });
+    await change(wolf, { initiative: 20 });
+    expect((await dm.post(`/api/v1/encounters/${fight}/start`)).body.currentCombatantId).toBe(wolf);
+
+    // It gets its turn, before and after somebody hits it, and nobody reads that it is down.
+    expect((await dm.post(`/api/v1/encounters/${fight}/next-turn`).send({})).body.currentCombatantId).toBe(guard);
+    expect(await change(guard, { hpDelta: -5 })).toMatchObject({ hpCurrent: 0, deathState: 'none' });
+    await dm.post(`/api/v1/encounters/${fight}/next-turn`).send({});
+    expect((await dm.post(`/api/v1/encounters/${fight}/next-turn`).send({})).body.currentCombatantId).toBe(guard);
+    for (const monsterHpDisplay of ['hidden', 'exact', 'band']) {
+      expect((await dm.patch(`/api/v1/encounters/${fight}`).send({ monsterHpDisplay })).body).toMatchObject({ monsterHpDisplay });
+      const { combatants } = (await player.get(`/api/v1/encounters/${fight}`).expect(200)).body;
+      expect(combatants.find((c: { id: number }) => c.id === guard)).toMatchObject({ hpBand: null });
+    }
+
+    // Once the hit points are filled in it is at full, and can fall like any other.
+    expect(await change(guard, { hpMax: 20 })).toMatchObject({ hpCurrent: 20, hpMax: 20 });
+    await change(guard, { hpDelta: -5 });
+    expect(await change(guard, { hpMax: 30 })).toMatchObject({ hpCurrent: 15, hpMax: 30 });
+    await change(guard, { hpSet: 0 });
+    await add({ kind: 'npc', name: 'Ghost' });
+    // A compendium creature whose entry says nothing about hit points.
+    const db = ctx.app.get<DrizzleDb>(DB);
+    const at = { createdAt: '2026-01-01', updatedAt: '2026-01-01' };
+    const pack = db.insert(rulePacks).values({ slug: `blank-${campaign}`, name: 'Blank', installedAt: at.createdAt }).returning().get();
+    const entry = db.insert(ruleEntries).values({ packId: pack.id, slug: 'shade', name: 'Shade', type: 'monster', dataJson: '{}', ...at }).returning().get();
+    await add({ kind: 'monster', ruleEntryId: entry.id });
+    expect((await dm.post(`/api/v1/encounters/${fight}/end`).send({})).status).toBeLessThan(300);
+    const { outcome } = (await dm.get(`/api/v1/encounters/${fight}/aftermath`)).body;
+    expect(outcome.dead.map((c: { name: string }) => c.name)).toEqual(['Guard']);
+    expect(outcome.survivors.map((c: { name: string }) => c.name)).toEqual(['Wolf', 'Ghost', 'Shade']);
+    const { encounters } = (await dm.get(`/api/v1/campaigns/${campaign}/summary`)).body;
+    expect(encounters[0]).toMatchObject({ combatantCount: 4, downCount: 1, monstersDefeated: 0 });
   });
 
   it('brings back a character that died without hit points when its sheet is filled in', async () => {

@@ -8,12 +8,6 @@ import { Btn } from '../../components/ui';
 import { DEATH_STATE_LABEL } from './combat/DeathSaves';
 import { TurnElapsedChip } from './TurnElapsedChip';
 
-const STATUS_LABEL: Record<string, string> = {
-  preparing: 'Preparing',
-  running: 'Running',
-  ended: 'Ended',
-};
-
 const STATUS_TAG_CLASS: Record<string, string> = {
   preparing: 'tag tag-neutral',
   running: 'tag tag-accent',
@@ -71,7 +65,7 @@ export function EncounterStatusTag({ status, runningHidden, canEdit, onShowToPla
     </>
   ) : (
     <span className={STATUS_TAG_CLASS[status]}>
-      {STATUS_LABEL[status]}
+      {t(`encounters.status.${status}`)}
     </span>
   );
 }
@@ -107,11 +101,12 @@ export function EncounterRoundMeta({ encounter, isDm }: {
 
 /** The fight on paper: status, round and roster. */
 export function EncounterPrintSheet({ encounter }: { encounter: EncounterWithCombatants }) {
+  const { t } = useTranslation();
   return (
     <PrintOnly>
       <section className="cf-print-only cf-print-paper" aria-label="Encounter reference sheet">
         <h1>{encounter.name}</h1>
-        <p><strong>Status:</strong> {STATUS_LABEL[encounter.status]} · <strong>Round:</strong> {encounter.round}</p>
+        <p><strong>Status:</strong> {t(`encounters.status.${encounter.status}`)} · <strong>Round:</strong> {encounter.round}</p>
         <table className="cf-print-roster">
           <thead><tr><th>Initiative / order</th><th>Combatant</th><th>Type</th><th>AC</th><th>Current / max / temp HP</th><th>Conditions / status</th><th>Notes / tracking</th></tr></thead>
           <tbody>{encounter.combatants.map((combatant, index) => (

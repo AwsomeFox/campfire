@@ -81,7 +81,7 @@ import {
 import { DeathSaveTracker } from '../encounters/combat/DeathSaves';
 import { SharedDiceLog } from '../dice/SharedDiceLog';
 import { findLeveledConditionTrack, conditionLevel } from './leveledCondition';
-import { CHARACTER_STATUSES, STATUS_LABEL, StatusTag } from './status';
+import { CHARACTER_STATUSES, StatusTag } from './status';
 import { api, API, ApiError } from '../../lib/api';
 import {
   compositionSafeEscapeHandler,
@@ -1140,7 +1140,7 @@ function SheetEditForm({
         >
           {CHARACTER_STATUSES.map((s) => (
             <option key={s} value={s}>
-              {STATUS_LABEL[s]}
+              {t(`characters.statusWord.${s}`)}
             </option>
           ))}
         </Field>
@@ -4044,6 +4044,7 @@ function DmSecretCard({
   onChange: () => void;
   onError: (msg: string | null) => void;
 }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -4086,7 +4087,7 @@ function DmSecretCard({
         background: 'color-mix(in srgb, var(--color-accent) 5%, var(--color-surface))',
       }}
     >
-      <h3 id={`${characterSheetSectionId('dm-secret')}-heading`} className="card-kicker">DM only — hidden from players</h3>
+      <h3 id={`${characterSheetSectionId('dm-secret')}-heading`} className="card-kicker">{t('quests.dmOnly')}</h3>
       {editing ? (
         <div className="space-y-2">
           <TextArea style={{ minHeight: 100 }} value={draft} onChange={(e) => setDraft(e.target.value)} />

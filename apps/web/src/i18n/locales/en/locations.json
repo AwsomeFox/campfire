@@ -1,5 +1,10 @@
 {
   "locations": {
+    "statusWord": {
+      "unexplored": "Unexplored",
+      "explored": "Explored",
+      "current": "Current"
+    },
     "noCampaign": "No campaign selected.",
     "loadFailed": "Couldn't load locations.",
     "createFailed": "Couldn't create the location.",

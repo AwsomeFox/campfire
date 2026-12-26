@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Btn } from './ui';
 
 type PrintControlProps = {
@@ -16,6 +17,7 @@ type PrintControlProps = {
 
 /** A deliberately local print preference: it never survives a page unmount. */
 export function PrintControl({ allowSecrets = false, className = '', resetKey, onPrinted }: PrintControlProps) {
+  const { t } = useTranslation();
   const [includeSecrets, setIncludeSecrets] = useState(false);
 
   // Route components are reused when only :id changes, so reset explicitly.
@@ -38,13 +40,13 @@ export function PrintControl({ allowSecrets = false, className = '', resetKey, o
             type="checkbox"
             checked={includeSecrets}
             onChange={(event) => setIncludeSecrets(event.target.checked)}
-            aria-label="Include DM secrets"
+            aria-label={t('common.printSecrets')}
           />
-          Include DM secrets
+          {t('common.printSecrets')}
         </label>
       )}
       <Btn type="button" ghost density="compact" className="text-xs" onClick={() => { window.print(); onPrinted?.(); }}>
-        Print / Save PDF
+        {t('common.printPdf')}
       </Btn>
     </div>
   );

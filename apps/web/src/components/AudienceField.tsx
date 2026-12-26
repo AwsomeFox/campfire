@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+
 /**
  * Creation-time Audience choice for prep entities (issue #754).
  * Defaults to DM-only so quick-create / AI / Preparing encounters never auto-reveal.
@@ -21,6 +23,7 @@ export function AudienceField({
   entityLabel: string;
   name?: string;
 }) {
+  const { t } = useTranslation();
   return (
     <fieldset className="space-y-2" style={{ border: 0, padding: 0, margin: 0 }}>
       <legend className="text-xs font-bold text-slate-400 uppercase tracking-wide">Audience</legend>
@@ -35,7 +38,7 @@ export function AudienceField({
             className="mt-0.5"
           />
           <span>
-            <strong className="text-slate-200">DM only</strong>
+            <strong className="text-slate-200">{t('common.dmOnly')}</strong>
             <span className="block text-xs text-slate-400">Hidden from players until you reveal it. Default for prep.</span>
           </span>
         </label>
