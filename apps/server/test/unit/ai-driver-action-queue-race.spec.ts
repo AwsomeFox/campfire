@@ -63,7 +63,8 @@ describe('AiDriverService action queue — concurrent enqueue race (#1586)', () 
     let seq = 0;
     transcript = {
       record: jest.fn<any>().mockImplementation(() => ++seq),
-      heldTurn: jest.fn<any>().mockReturnValue({ outcomes: [], hasText: false }),
+      heldTurn: jest.fn<any>().mockReturnValue({ outcomes: [], proposalIds: [], hasText: false, canBeTold: false }),
+      lastReplyUnread: jest.fn<any>().mockReturnValue(false),
       publishTurn: jest.fn<any>().mockReturnValue(null),
     };
     driver = new AiDriverService(

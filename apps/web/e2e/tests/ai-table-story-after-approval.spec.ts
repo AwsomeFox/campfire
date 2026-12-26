@@ -39,6 +39,7 @@ test('the player reads the story when the DM has approved it, and never when it 
     const users = await send<Array<{ id: number; username: string }>>(admin, 'get', 'users');
     await send(dm, 'post', `campaigns/${campaignId}/members`, { userId: users.find((u) => u.username === CREDS.player.username)!.id, role: 'player' });
     const { id: mira } = await send<{ id: number }>(dm, 'post', `campaigns/${campaignId}/characters`, { name: 'Mira', hpCurrent: 20, hpMax: 20 });
+    const { id: questId } = await send<{ id: number }>(dm, 'post', `campaigns/${campaignId}/quests`, { title: 'Stop the baron', status: 'active' });
     await send(dm, 'put', `campaigns/${campaignId}/ai-provider`, { providerType: 'openai', model: 'fake-model', baseUrl: ai.baseUrl, apiKey: 'fake-key' });
     await send(dm, 'put', `campaigns/${campaignId}/ai-dm`, { mode: 'driver', approveChanges: true, tokenBudget: 1_000_000 });
     const hit = { calls: [['update_character_hp', { characterId: mira, delta: -7 }]] as Array<[string, Record<string, unknown>]> };
@@ -112,6 +113,20 @@ test('the player reads the story when the DM has approved it, and never when it 
     await expect(story(playerPage)).toContainText('Mira lands on her feet.');
     await expect(playerPage.locator('body')).not.toContainText('crushes');
     expect(await send(dm, 'get', `characters/${mira}`)).toMatchObject({ hpCurrent: 13 });
+
+    // A change to the world waits on another page. The DM is shown the way.
+    ai.steps.push({ calls: [['set_quest_status', { questId, status: 'completed' }]] }, { say: 'The baron is dead.' });
+    await box(playerPage).fill('I strike the baron.');
+    await press(playerPage);
+    await expect(story(dmPage)).toContainText('The baron is dead.');
+    await expect(box(playerPage)).toBeDisabled();
+    await expect(playerPage.locator('body')).not.toContainText('baron is dead');
+    await expect(playerPage.getByTestId('ai-proposals-waiting')).toHaveCount(0);
+    await dmPage.getByRole('link', { name: 'Open the proposals' }).click();
+    await dmPage.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(story(playerPage)).toContainText('The baron is dead.');
+    await expect(box(playerPage)).toBeEnabled();
+    expect(await send(dm, 'get', `quests/${questId}`)).toMatchObject({ status: 'completed' });
   } finally {
     await send(admin, 'patch', 'settings', { experimentalAiDm: before.experimentalAiDm });
     await admin.dispose();

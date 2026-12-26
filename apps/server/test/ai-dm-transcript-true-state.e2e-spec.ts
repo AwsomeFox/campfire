@@ -57,7 +57,10 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
     await decide(campaignId, waiting.id, action);
     const after = { ...before, payload: { ...before.payload, outcome } };
     expect(sent.mock.calls.flatMap(([e]) => (e.type === 'transcript' && e.event.kind === 'tool' ? [e] : []))).toEqual([
-      expect.objectContaining({ campaignId, event: after, visibility: 'dm' }),
+      // The server notes more on it than it shows to anyone.
+      expect.objectContaining({
+        campaignId, event: { ...after, payload: expect.objectContaining(after.payload) }, visibility: 'dm',
+      }),
     ]);
     sent.mockRestore();
     expect(await lines(campaignId)).toEqual([after]);

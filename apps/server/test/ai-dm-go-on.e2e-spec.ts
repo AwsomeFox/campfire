@@ -8,7 +8,7 @@ import { CharactersService } from '../src/modules/characters/characters.service'
 import { DB_HOLDER, type DbHolder } from '../src/db/db.module';
 import { AI_PROVIDER_RESOLVER, type AiProviderResolver } from '../src/modules/ai-driver/ai-provider-resolver';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
-import { GO_ON_PROMPT } from '../src/modules/ai-driver/ai-driver.service';
+import { GO_ON_PROMPT, REPLY_UNREAD } from '../src/modules/ai-driver/ai-driver.service';
 import type { MockAiProvider } from '../src/modules/ai-dm/providers/mock-provider';
 
 /**
@@ -132,7 +132,7 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     // The server's prompt is not put to the AI as something a player wrote.
     expect(h.mock.received[0].messages.map((m) => m.content)).toContain(GO_ON_PROMPT);
     // The AI hears that the players have not read what was not approved as a whole (#2452).
-    expect(h.mock.received[0].system).toContain('is one they never read');
+    expect(sent()).toContain(REPLY_UNREAD);
     // The players' message is in the history, and is not put to the AI as if it were said again.
     expect(sent().split(MESSAGE)).toHaveLength(2);
     expect((await t.waiting()).map((c) => c.args.delta)).toEqual([-8]);
@@ -151,6 +151,8 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     await t.approveAll();
     script([], { text: 'Mira slides down the wall.' });
     expect((await t.tap()).status).toBe(201);
+    // All of that one was approved, so the players have read it.
+    expect(sent()).not.toContain(REPLY_UNREAD);
     expect(await t.hp()).toBe(77);
     await t.expectNoOffer();
   });
@@ -508,12 +510,16 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
   it('waits for a proposal of the same turn, and not for an older one', async () => {
     const t = await table();
     const propose = (title: string): Call => ['create_quest', { campaignId: t.campaignId, title }];
+    // From before a DM approved every change: nobody waits for its answer.
+    await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: false });
     await t.ai([propose('Old bell')]);
+    await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: true });
     await t.ai([propose('New bell'), t.hit(-1)]);
     await t.approveAll();
     await t.expectNoOffer();
     const filed: Array<{ id: number; payload: { title: string } }> = await ok('get', `${t.at}/proposals`);
-    await ok('post', `proposals/${filed.find((p) => JSON.stringify(p).includes('New bell'))!.id}/reject`, { note: 'No bells.' });
+    await t.answerPaused(() =>
+      ok('post', `proposals/${filed.find((p) => JSON.stringify(p).includes('New bell'))!.id}/reject`, { note: 'No bells.' }));
     expect(await t.offered()).toBe(true);
     script([], { text: 'No bell rings.' });
     expect((await t.tap()).status).toBe(201);

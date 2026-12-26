@@ -142,14 +142,15 @@ export class DriverGroundingService {
    * the unprojected rows by accident — the same reason #1524 projects inside the transcript
    * service instead of at the edge.
    *
-   * A claim quotes what the AI wrote, so a non-DM reads it only once the whole text of its turn is out
-   * (#2452).
+   * A claim quotes what the AI wrote, so a non-DM reads it only once that is out (#2452). It is about the
+   * last text of the turn.
    */
   async listForCampaign(campaignId: number, role: Role, limit = 50): Promise<AiDriverGroundingClaimRecord[]> {
     const t = aiDmTranscriptEvents;
     const textIsOut = sql`(${aiDriverGroundingClaims.turnId} IS NULL OR (
-      SELECT group_concat(DISTINCT ${t.visibility}) FROM ${t}
+      SELECT ${t.visibility} FROM ${t}
       WHERE ${t.campaignId} = ${campaignId} AND ${t.turnId} = ${aiDriverGroundingClaims.turnId} AND ${t.kind} = 'narration'
+      ORDER BY ${t.seq} DESC LIMIT 1
     ) = 'all')`;
     const rows = await this.db
       .select()

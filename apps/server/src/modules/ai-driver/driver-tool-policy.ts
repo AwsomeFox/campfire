@@ -169,6 +169,29 @@ export const DRIVER_CO_DM_SAFE_TOOLS: ReadonlySet<string> = new Set([
   'refine_ai_map',
 ]);
 
+/**
+ * What a call asks to change: the tool, and the ids and names it is about (#2452). Null for a call that
+ * only reads or rolls. A tool that does not exist counts as a change, because nobody knows what the AI
+ * wanted with it.
+ */
+export function changeAskedFor(
+  tool: Pick<DriverTool, 'mutating'> | undefined,
+  name: string,
+  args: Record<string, unknown>,
+): string | null {
+  if (tool && (!tool.mutating || DRIVER_CO_DM_SAFE_TOOLS.has(name))) return null;
+  const about: string[] = [];
+  const collect = (value: unknown, key: string): void => {
+    if (value !== null && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) collect(v, Array.isArray(value) ? key : k);
+    } else if (key !== 'campaignId' && /(Ids?|^name|^title)$/.test(key)) {
+      about.push(`${key}=${String(value)}`);
+    }
+  };
+  collect(args, '');
+  return [name, ...about.sort()].join(' ').slice(0, 500);
+}
+
 /** Changes of turn: a result rolled while one of these waits may be meant for the turn after it (#2275). */
 export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'next_turn', 'end_turn', 'undo_turn']);
 

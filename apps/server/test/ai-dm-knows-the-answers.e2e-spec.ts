@@ -122,12 +122,13 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
     });
 
     it('include proposals: what waits, what was approved with its id, and what was rejected and why', async () => {
-      const t = await table();
+      // An AI that acts alone goes on while they wait (#2452).
+      const t = await table({ coDm: false });
       const { campaignId } = t;
       await t.ai([
         ['upsert_npc', { campaignId, name: 'Old Sela' }],
         ['create_quest', { campaignId, title: 'Find the bell' }],
-        ['add_session_recap', { campaignId, recap: 'They crossed the marsh.' }],
+        ['upsert_location', { campaignId, name: 'The marsh' }],
       ]);
       expect((await t.account()).match(/^- \w+: a proposal the DM has not answered yet\./gm)).toHaveLength(3);
 
@@ -143,15 +144,15 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(parts[0]).toMatch(/^upsert_npc: approved by the DM, and done\.[^]*Old Sela/);
       expect(parts[0]).toContain(`"created":{"npcId":${entityId}}`);
       expect(parts[1]).toMatch(/^create_quest: rejected by the DM\. It did not happen\.[^]*Find the bell[^]*The bell comes later\./);
-      expect(parts[2]).toMatch(/^add_session_recap: a proposal the DM has not answered yet\.[^]*crossed the marsh/);
+      expect(parts[2]).toMatch(/^upsert_location: a proposal the DM has not answered yet\.[^]*The marsh/);
       // Each answer is told once.
       const next = await t.account();
       expect(next.match(/^- /gm)).toHaveLength(1);
-      expect(next).toContain('crossed the marsh');
+      expect(next).toContain('The marsh');
     });
 
     it('lists its own proposals when the AI asks, but no draft for the DM and none that says it is hidden', async () => {
-      const { campaignId, ai } = await table();
+      const { campaignId, ai } = await table({ coDm: false });
       await ai([
         ['upsert_npc', { campaignId, name: 'Old Sela', dmSecret: 'Sela is the spy.' }],
         ['upsert_npc', { campaignId, name: 'The Masked One', hidden: true }],

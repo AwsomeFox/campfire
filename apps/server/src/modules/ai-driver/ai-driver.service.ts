@@ -19,6 +19,7 @@ import { ActionResolverService } from '../encounters/action-resolver.service';
 import { MembersService } from '../membership/members.service';
 import { CharactersService } from '../characters/characters.service';
 import { TableSafetyService } from '../safety/table-safety.service';
+import { ProposalsService } from '../proposals/proposals.service';
 import type { AiDmChangeOutcome, AiDmSeat, AiDmToolConfirmationsAnswer, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
 import {
   AI_DM_PROMPT_HISTORY_MAX_DIGEST,
@@ -72,7 +73,7 @@ import {
 } from './driver-history';
 import { renderTableStyleSection } from './driver-style';
 import { renderComprehensionSection } from './driver-comprehension';
-import { AiDmTranscriptService } from './ai-driver-transcript.service';
+import { AiDmTranscriptService, type HeldChange } from './ai-driver-transcript.service';
 import { extractToolResourceIdentity, type ToolResourceIdentity } from './ai-dm-tool-resource';
 import {
   checkDriverPolicyRateLimits,
@@ -83,6 +84,7 @@ import {
   DRIVER_TREASURY_SESSION_GRANT_CAP,
   DRIVER_INVENTORY_SESSION_GRANT_CAP,
   DRIVER_UNDOABLE_TOOLS,
+  changeAskedFor,
   isDriverForbiddenToolName,
   isWithinAftermathWindow,
   DRIVER_TURN_CHANGE_TOOLS,
@@ -673,6 +675,8 @@ export interface AiDmSessionState {
    * must not write ladder/status updates that would race a replacement session.
    */
   detached?: boolean;
+  /** A proposal of a turn that only DMs can read is still open (#2452). Read again on every access. */
+  proposalWaits?: boolean;
 }
 
 /** Session fields used only for internal execution guard bookkeeping, never exposed to members. */
@@ -685,6 +689,7 @@ type AiDmSessionPrivateGuardFields =
   | 'policyViolationsThisTurn'
   | 'pendingToolConfirmations'
   | 'detached'
+  | 'proposalWaits'
   | 'aftermathGrantWindow'
   // DM-only (#1501): the encounterId could name a DM-only hidden fight, so this is stripped by
   // default and re-added only for DMs in {@link toPublicAiDmSessionStateForRole}.
@@ -715,6 +720,7 @@ export function toPublicAiDmSessionState(session: AiDmSessionState): AiDmPublicS
     policyViolationsThisTurn: _violations,
     pendingToolConfirmations: _pendingTools,
     detached: _detached,
+    proposalWaits: _proposalWaits,
     aftermathGrantWindow: _aftermathGrantWindow,
     lastUndoableCommit: _lastUndoableCommit,
     ...rest
@@ -724,7 +730,8 @@ export function toPublicAiDmSessionState(session: AiDmSessionState): AiDmPublicS
 
 /** Whether a change of a turn in which a DM approves every change is still open (#2452). */
 export function waitsForDm(session: AiDmSessionState): boolean {
-  return Object.values(session.pendingToolConfirmations ?? {}).some((entry) => entry.everyChangeWaited);
+  return session.proposalWaits === true
+    || Object.values(session.pendingToolConfirmations ?? {}).some((entry) => entry.everyChangeWaited);
 }
 
 /** Why the AI starts no turn while {@link waitsForDm}. Whoever wrote something keeps it and can send it later. */
@@ -735,7 +742,7 @@ class WaitingForDmException extends ConflictException {
 }
 
 /**
- * DM-only session projection (#1501): the public state plus `lastUndoableCommit`, which is
+ * DM-only session projection (#1501): the public state plus `proposalWaits` and `lastUndoableCommit`, which is
  * stripped by default because its encounterId could name a DM-only hidden fight. Only the DM
  * (who can already see hidden prep) gets the undo lever's reference; every other member gets the
  * plain {@link toPublicAiDmSessionState}.
@@ -743,13 +750,18 @@ class WaitingForDmException extends ConflictException {
 export function toPublicAiDmSessionStateForRole(
   session: AiDmSessionState,
   role: Role,
-): AiDmPublicSessionState & { lastUndoableCommit?: DriverLastUndoableCommit | null } {
+): AiDmPublicSessionState & { lastUndoableCommit?: DriverLastUndoableCommit | null; proposalWaits?: boolean } {
   const base = toPublicAiDmSessionState(session);
   // A DM always sees the lever — the armed commit, or `null` once it is consumed/cleared — so the
   // client can reliably distinguish "nothing to undo" from "lever withheld by role". Non-DMs never
   // receive the field: its encounterId could name a DM-only hidden fight (#1501 secrecy).
   return role === 'dm'
-    ? { ...base, lastUndoableCommit: session.lastUndoableCommit ?? null }
+    ? {
+        ...base,
+        lastUndoableCommit: session.lastUndoableCommit ?? null,
+        // #2452: what to answer is then on the Proposals page. Players only learn that something waits.
+        proposalWaits: session.proposalWaits === true,
+      }
     : base;
 }
 
@@ -1480,6 +1492,10 @@ export const GO_ON_PROMPT = [
   'Tell the players only what the story does not say yet, and never that the DM rejected something or why.',
   'When nothing is left to do, say briefly where things stand and let them act.',
 ].join('\n');
+
+/** What the AI is told when its last reply stayed with the DMs (#2452). */
+export const REPLY_UNREAD =
+  'The players never read your last reply, because not all of it happened. Tell them what really happened.';
 
 /** The server-authored prompt behind POST /ai-dm/start-session (#1043). */
 export const GREETING_PROMPT = [
@@ -2990,6 +3006,8 @@ export class AiDriverService {
      * needed for any of them to still exercise the paths they test — `?.` guards its one use.
      */
     @Optional() private readonly actionResolver?: ActionResolverService,
+    /** #2452 — says when a proposal is answered. Appended last for the same reason. */
+    @Optional() private readonly proposals?: ProposalsService,
   ) {
     // Mode-switch teardown without an AiDm→AiDriver DI edge (forwardRef blows the stack here).
     this.aiDm.registerDriverSessionTeardown(
@@ -3001,6 +3019,16 @@ export class AiDriverService {
     // participant's stop reaches the live session. Same shape as the teardown registration
     // above, and for the same reason.
     this.safety?.registerFreezeHook((campaignId, held) => this.applySafetyHold(campaignId, held));
+    // #2452: the same shape again. The proposals know nothing about the AI that runs the game.
+    this.proposals?.registerAnswerHook((campaignId, proposalId) => {
+      try {
+        const turnId = this.transcript.turnOfProposal(campaignId, [proposalId]);
+        if (turnId) this.afterAnswers(campaignId, new Set([turnId]), true);
+      } catch (err) {
+        // The answer itself is made and stands.
+        this.logger.error(`The story did not follow the answer to proposal ${proposalId}`, err);
+      }
+    });
   }
 
   getSession(campaignId: number): AiDmSessionState {
@@ -3689,10 +3717,16 @@ export class AiDriverService {
     const stopped = this.heldTurns.get(turnId);
     if (stopped === null) return 'wait';
     if (Object.values(session.pendingToolConfirmations ?? {}).some((entry) => entry.turnId === turnId)) return 'wait';
-    const { outcomes, hasText, stopReason } = this.transcript.heldTurn(session.campaignId, turnId);
+    const { outcomes, proposalIds, hasText, canBeTold, stopReason } = this.transcript.heldTurn(session.campaignId, turnId);
+    for (const id of proposalIds) {
+      const status = this.proposals?.beingApproved().includes(id) ? 'pending' : this.proposalRow(id)?.status;
+      if (status === 'pending') return 'wait';
+      // One that was withdrawn did not happen either.
+      outcomes.push(status === 'approved' ? 'applied' : 'rejected');
+    }
     // An AI that was cut off may have told of a change that it did not get to ask for.
     const finished = (stopped ?? stopReason) === 'complete';
-    if (finished && outcomes.every((outcome) => outcome === 'applied')) return 'tell';
+    if (finished && (canBeTold || !hasText) && outcomes.every((outcome) => outcome === 'applied')) return 'tell';
     return hasText && outcomes.includes('applied') ? 'tell again' : 'never';
   }
 
@@ -4460,6 +4494,8 @@ export class AiDriverService {
       // Nor is there anything to run again on a seat that is switched off.
       if (phaseInterrupted && !reconciliation.switchedOff) this.announceInterruptedPhase(s, phaseInterrupted);
     }
+    // The answer comes from elsewhere, for example the Review page, so it is not kept but looked up.
+    s.proposalWaits = this.proposals ? this.transcript.proposalWaits(campaignId, this.proposals.beingApproved()) : false;
     return s;
   }
 
@@ -4577,7 +4613,7 @@ export class AiDriverService {
 
   /** While changes wait, the AI starts no turn (#2452). What is sent while it still writes waits in the queue. */
   private assertDmHasAnswered(session: AiDmSessionState): void {
-    if (session.status !== 'running' && waitsForDm(session)) throw new WaitingForDmException();
+    if (session.status !== 'running' && waitsForDm(this.ensureSession(session.campaignId))) throw new WaitingForDmException();
   }
 
   /**
@@ -4799,6 +4835,8 @@ export class AiDriverService {
      * rather than dropping the player's action on the floor.
      */
     let promptHistory = EMPTY_PROMPT_HISTORY;
+    // #2452: from the story, so it is also right after approval was switched off.
+    let replyUnread = false;
     try {
       const ownTurn = new Set([actionSeq, ...(this.actionQueues.get(campaignId) ?? []).map((entry) => entry.opts.actionSeq)]);
       const historyEvents = this.transcript.listForPrompt(campaignId, {
@@ -4806,6 +4844,7 @@ export class AiDriverService {
         limit: AI_DM_PROMPT_HISTORY_MAX_MESSAGES + AI_DM_PROMPT_HISTORY_MAX_DIGEST,
       });
       promptHistory = buildPromptHistory(historyEvents.filter((event) => !ownTurn.has(event.seq)), wrapUntrustedPlayerInput);
+      replyUnread = this.transcript.lastReplyUnread(campaignId);
     } catch (err) {
       this.logger.warn(`Prompt history unavailable for campaign ${campaignId}: ${String(err)}`);
     }
@@ -4947,6 +4986,7 @@ export class AiDriverService {
     // skipped the fence would turn every past message into a standing injection channel.
     const messages: AiMessage[] = [
       ...promptHistory.messages,
+      ...(replyUnread ? [{ role: 'user' as const, content: REPLY_UNREAD }] : []),
       ...(account.text ? [{ role: 'user' as const, content: account.text }] : []),
       { role: 'user', content: opts.proactive ? wrappedInput : wrapUntrustedPlayerInput(wrappedInput) },
     ];
@@ -5682,6 +5722,7 @@ export class AiDriverService {
           ledger,
           recovery,
           turnId,
+          stepNumber,
           opts.lifecycle !== undefined,
         );
         if (authorityStop) {
@@ -6481,6 +6522,8 @@ export class AiDriverService {
     /** #2232 — steps already taken for this message, and where this attempt records its own. */
     recovery: DriverTurnRecovery,
     turnId: string,
+    /** The step of the turn that asked for these calls. */
+    turnStep: number,
     /**
      * #1043 — true when this turn is a lifecycle transition (greeting / wrap-up), whose mutating
      * tools were withheld from the schema. Re-checked here for the same reason every other
@@ -6505,6 +6548,9 @@ export class AiDriverService {
         return { toolErrored: false, progressed, policyRefused, authorityStop: authority, profile: sessionProfile };
       }
 
+      const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
+      const change = changeAskedFor(tool, call.name, call.arguments ?? {});
+      const asked = change === null ? undefined : { change, step: turnStep };
       const rateLimit = checkDriverPolicyRateLimits(session, { collaborative: session.collaborative });
       if (!rateLimit.ok) {
         if (rateLimit.emergencyPause) {
@@ -6515,7 +6561,7 @@ export class AiDriverService {
         );
         appendUntrustedToolResult(messages, call, text);
         const rateIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, call.arguments ?? {}, undefined, true);
-        this.emitToolEvent(campaignId, call.name, true, false, rateIdentity);
+        this.emitToolEvent(campaignId, call.name, true, false, rateIdentity, asked);
         executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(rateIdentity) });
         toolErrored = true;
         continue;
@@ -6524,7 +6570,6 @@ export class AiDriverService {
       // Read per call, like the policy below, because a DM can switch the mode in mid-turn.
       seatPrincipal.dmOnlyRolls = session.collaborative;
 
-      const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
       // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
       const fight = await this.fightForPolicy(campaignId, call.name, call.arguments ?? {});
@@ -6558,7 +6603,7 @@ export class AiDriverService {
           undefined,
           true,
         );
-        this.emitToolEvent(campaignId, call.name, true, false, blockedIdentity);
+        this.emitToolEvent(campaignId, call.name, true, false, blockedIdentity, asked);
         executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(blockedIdentity) });
         this.logger.warn(`Blocked out-of-scope tool ${call.name} for ${actor} (triggered by ${triggeredBy.id})`);
         policyRefused = true;
@@ -6595,7 +6640,7 @@ export class AiDriverService {
         );
         appendUntrustedToolResult(messages, call, text);
         const crossIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, true);
-        this.emitToolEvent(campaignId, call.name, true, false, crossIdentity);
+        this.emitToolEvent(campaignId, call.name, true, false, crossIdentity, asked);
         executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(crossIdentity) });
         toolErrored = true;
         continue;
@@ -6612,6 +6657,8 @@ export class AiDriverService {
         const repeated = findRepeatedStep(recovery, call.name, stepKey);
         if (repeated) {
           appendUntrustedToolResult(messages, call, repeatedStepResult(repeated, recovery.redecide));
+          // #2452: it is not made this time either, so what the AI wrote with it is not true.
+          if (repeated.outcome !== 'applied' && this.isHeld(campaignId)) this.emitToolEvent(campaignId, call.name, true, false, {}, asked);
           await this.audit.log({
             actor,
             actorRole: 'dm',
@@ -6636,7 +6683,7 @@ export class AiDriverService {
           );
           appendUntrustedToolResult(messages, call, text);
           const liveIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, true);
-          this.emitToolEvent(campaignId, call.name, true, false, liveIdentity);
+          this.emitToolEvent(campaignId, call.name, true, false, liveIdentity, asked);
           executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(liveIdentity) });
           this.logger.warn(`Blocked live-play guard on ${call.name} for ${actor} (triggered by ${triggeredBy.id}): ${liveGuard.code}`);
           policyRefused = true;
@@ -6681,7 +6728,7 @@ export class AiDriverService {
         if (refusal) {
           appendUntrustedToolResult(messages, call, refusal);
           const refusedIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, true);
-          this.emitToolEvent(campaignId, call.name, true, false, refusedIdentity);
+          this.emitToolEvent(campaignId, call.name, true, false, refusedIdentity, asked);
           executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(refusedIdentity) });
           await this.audit.log({
             actor,
@@ -6746,7 +6793,7 @@ export class AiDriverService {
               : ''),
         });
         appendUntrustedToolResult(messages, call, pendingText);
-        const eventId = this.emitToolEvent(campaignId, call.name, false, false, pendingIdentity, true);
+        const eventId = this.emitToolEvent(campaignId, call.name, false, false, pendingIdentity, asked, true);
         if (eventId) {
           pending.transcriptEventIds = [eventId];
           this.persistControlState(session);
@@ -6818,7 +6865,7 @@ export class AiDriverService {
           });
           appendUntrustedToolResult(messages, call, text);
           const secretIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, true);
-          this.emitToolEvent(campaignId, call.name, true, false, secretIdentity);
+          this.emitToolEvent(campaignId, call.name, true, false, secretIdentity, asked);
           executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(secretIdentity) });
           this.logger.warn(`Blocked secret-bearing read ${call.name} for ${actor} (triggered by ${triggeredBy.id})`);
           await this.audit.log({
@@ -6871,7 +6918,7 @@ export class AiDriverService {
             }),
           );
           const secretIdentity = await this.resolveToolResourceIdentity(campaignId, call.name, args, undefined, true);
-          this.emitToolEvent(campaignId, call.name, true, false, secretIdentity);
+          this.emitToolEvent(campaignId, call.name, true, false, secretIdentity, asked);
           executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(secretIdentity) });
           this.logger.warn(`Blocked secret-bearing roll ${call.name} for ${actor} (triggered by ${triggeredBy.id})`);
           await this.audit.log({
@@ -7011,7 +7058,14 @@ export class AiDriverService {
         cleanedText,
         res.isError,
       );
-      this.emitToolEvent(campaignId, call.name, res.isError, proposed, identity);
+      const filed = proposed && !res.isError ? proposalIdFrom(raw.text) ?? 0 : undefined;
+      this.emitToolEvent(
+        campaignId, call.name, res.isError, proposed, identity,
+        // A preview that worked has changed nothing, so it does not stand in for a change.
+        asked && !(preview && !res.isError) ? { ...asked, ...(filed !== undefined ? { proposalId: filed } : {}) } : undefined,
+      );
+      // #2452: as for a change that waits on the AI table.
+      if (filed !== undefined && this.isHeld(campaignId)) this.stream.emit({ type: 'state', campaignId, state: session.state });
       executed.push({ name: call.name, isError: res.isError, proposed, ...pickExecutedIdentity(identity) });
 
       // (6) Audit every tool call the AI made (actor = the seat, records the triggering user).
@@ -7238,7 +7292,11 @@ export class AiDriverService {
 
   /** Read how the DM answered the proposals the AI filed (#2310). */
   private refreshProposedSteps(journal: DriverTurnJournal): void {
-    noteProposalAnswers(journal, (id) => this.db?.select().from(proposals).where(eq(proposals.id, id)).get());
+    noteProposalAnswers(journal, (id) => this.proposalRow(id));
+  }
+
+  private proposalRow(id: number): typeof proposals.$inferSelect | undefined {
+    return this.db?.select().from(proposals).where(eq(proposals.id, id)).get();
   }
 
   /** The step a queued approval belongs to, while its message is still being kept track of (#2232). */
@@ -7277,8 +7335,11 @@ export class AiDriverService {
     isError: boolean,
     proposed: boolean,
     identity: ToolResourceIdentity,
+    /** The change that was asked for, if it was one (#2452). */
+    asked?: HeldChange,
     pendingConfirmation = false,
   ): string | undefined {
+    const held = this.isHeld(campaignId);
     this.stream.emit({
       type: 'tool',
       campaignId,
@@ -7288,7 +7349,7 @@ export class AiDriverService {
       pendingConfirmation,
       ...(identity.encounterId !== undefined ? { encounterId: identity.encounterId } : {}),
       ...(identity.encounterHidden !== undefined ? { encounterHidden: identity.encounterHidden } : {}),
-    }, this.isHeld(campaignId));
+    }, held);
     // #572: one durable tool summary per call. `encounterHidden` is stored so the read /
     // broadcast boundary can strip a DM-prep encounter's id for non-DMs on EVERY delivery
     // path (live frame, REST page, export) — not just the live one.
@@ -7296,7 +7357,7 @@ export class AiDriverService {
       campaignId,
       kind: 'tool',
       turnId: this.turnIdFor(campaignId),
-      visibility: this.isHeld(campaignId) ? 'dm' : 'all',
+      visibility: held ? 'dm' : 'all',
       payload: {
         name,
         isError,
@@ -7304,6 +7365,7 @@ export class AiDriverService {
         ...(pendingConfirmation ? { pendingConfirmation: true, outcome: 'waiting' satisfies AiDmChangeOutcome } : {}),
         ...(identity.encounterId !== undefined ? { encounterId: identity.encounterId } : {}),
         ...(identity.encounterHidden !== undefined ? { encounterHidden: identity.encounterHidden } : {}),
+        ...(held && asked ? { held: asked } : {}),
       },
     })?.eventId;
   }
@@ -8954,8 +9016,8 @@ export class AiDriverService {
           '  apply_action instead of rolling again.',
           '- The players read your reply only once the DM has approved every change in it. So tell what',
           '  happens as if it were approved, and do not mention that a DM still has to approve it.',
-          '- A reply of yours that is missing from the conversation is one they never read, because not all',
-          '  of it happened. Tell them what really happened.',
+          '- When a change is refused and you do not get it right in the same turn, the players do not read what',
+          '  you wrote up to then. Tell them again, as it really happened.',
           '- Your own rolls run at once, but only the DM sees them. Do not read them out.',
         ].join('\n'),
       );

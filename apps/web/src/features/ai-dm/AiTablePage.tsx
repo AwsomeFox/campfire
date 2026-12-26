@@ -104,6 +104,7 @@ import {
 import { AiSetupChecklist, AiGateExplainer, AiTransparencyNote } from './AiSetupChecklist';
 import { StuckLadder } from './StuckLadder';
 import { AiTableWaiting, type WaitingItem } from './AiTableWaiting';
+import { ProposalsWaiting } from './ProposalsWaiting';
 import { GroundingPanel } from './GroundingPanel';
 import { CheckRequestPanel } from '../encounters/CheckRequests';
 import { TranscriptRow, systemText } from './AiDmTranscriptUi';
@@ -1189,6 +1190,9 @@ export default function AiTablePage() {
         />
       ),
     });
+  }
+  if (isDm && session?.proposalWaits) {
+    waiting.push({ key: 'proposals', label: t('table.waiting.proposals'), panel: <ProposalsWaiting campaignId={campaignId!} /> });
   }
   if (ladder && isDm && !humanControl && session.takeoverRequestedBy) {
     waiting.push({ key: 'takeover', label: t('table.waiting.takeover'), panel: <StuckLadder section="takeover" {...ladder} /> });

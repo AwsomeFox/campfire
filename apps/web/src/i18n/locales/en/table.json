@@ -28,6 +28,7 @@
       "stopped": "AI stopped",
       "human": "Human control",
       "approvals": "Approvals",
+      "proposals": "Proposals",
       "takeover": "Takeover request",
       "vote": "Vote"
     },
@@ -36,6 +37,10 @@
     "moreLabel": "More table controls",
     "barLabel": "Table controls",
     "sceneQueued": "Scene to set with your next message: {{scene}}",
+    "proposalsWaiting": {
+      "text": "The AI suggested changes to your world. Players read its text once a DM has approved them.",
+      "link": "Open the proposals"
+    },
     "goOn": {
       "text": "What the AI asked for is answered. It goes on when you let it, or with the next message.",
       "button": "Let the AI go on"

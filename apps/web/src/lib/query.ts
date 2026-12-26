@@ -207,6 +207,8 @@ export interface AiDmSession {
   collaborative: boolean;
   /** Changes wait for a DM, and the AI takes no new turn until they are answered (#2452). */
   waitingForDm?: boolean;
+  /** DMs only: something of that waits on the Proposals page. */
+  proposalWaits?: boolean;
   scene: string | null;
   lastNarration: string | null;
   lastTurnAt: string | null;

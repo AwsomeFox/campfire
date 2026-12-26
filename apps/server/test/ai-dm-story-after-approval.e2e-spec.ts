@@ -3,8 +3,10 @@ import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { createAiEvalHarness, dm, player, viewer, type AiEvalHarness } from './ai-eval-harness';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
-import { GO_ON_PROMPT } from '../src/modules/ai-driver/ai-driver.service';
+import { GO_ON_PROMPT, REPLY_UNREAD } from '../src/modules/ai-driver/ai-driver.service';
 import { CampaignEventsService } from '../src/modules/events/campaign-events.service';
+import { McpToolsService } from '../src/modules/mcp/mcp-tools';
+import { ProposalsService } from '../src/modules/proposals/proposals.service';
 import type { MockAiProvider } from '../src/modules/ai-dm/providers/mock-provider';
 
 /** #2452 — while a DM approves every change, players read the AI's story only once it is true. */
@@ -112,6 +114,9 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
       dms: async (): Promise<string> => live.dm() + (await read('transcript?limit=200', dm)),
       hp: async (): Promise<number> => (await ok('get', `characters/${mira}`)).hpCurrent,
       settled: () => until('no turn runs', async () => (await t.session()).status !== 'running'),
+      quest: async (title: string): Promise<number> => (await ok('post', `${at}/quests`, { title, status: 'active' })).id,
+      proposals: async (): Promise<number[]> =>
+        (await ok('get', `${at}/proposals?status=pending`)).map((p: { id: number }) => p.id).sort((a: number, b: number) => a - b),
     };
     return t;
   }
@@ -406,6 +411,259 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     // Without the AI in the seat nothing can be approved any more, so it did not happen.
     await h.configureSeat(t.campaignId, { mode: 'off' });
     expect(await t.players()).not.toContain('second blow');
+  });
+
+  // Edits of quests, NPCs, places and recaps wait on the Review page instead of the AI table.
+  const DEAD = 'The baron is dead, the quest is done.';
+  const done = (...questIds: number[]) => ({
+    text: '',
+    toolCalls: questIds.map((questId, i) => ({ id: `quest_${i}`, name: 'set_quest_status', arguments: { questId, status: 'completed' } })),
+  });
+  const restart = async () => {
+    for (const close of open.splice(0)) close();
+    const { dataDir } = h.ctx;
+    await h.ctx.app.close();
+    await start(dataDir);
+  };
+  const storyOf = async (campaignId: number, headers = player): Promise<string> =>
+    JSON.stringify([
+      await ok('get', `campaigns/${campaignId}/ai-dm/session`, undefined, headers),
+      await ok('get', `campaigns/${campaignId}/ai-dm/transcript?limit=200`, undefined, headers),
+    ]);
+
+  it('a proposal holds the text like any other change, until any DM approves it', async () => {
+    const t = await table();
+    const quest = await t.quest('Kill the baron');
+    h.script(done(quest), { text: DEAD });
+    expect((await t.say()).body).toMatchObject({ narration: '', toolCalls: [], dmOnly: 'all' });
+    expect(await t.waiting()).toEqual([]);
+    expect(await t.players()).not.toMatch(/baron is dead|set_quest_status|proposalId/);
+    expect(await t.dms()).toContain(DEAD);
+    expect(await t.session()).toMatchObject({ waitingForDm: true });
+    expect((await t.say('Hello?')).body).toMatchObject({ code: 'AI_DM_WAITING_FOR_DM' });
+    expect((await ok('get', `${t.at}/ai-dm/go-on`)).offered).toBe(false);
+
+    const [id] = await t.proposals();
+    await ok('post', `proposals/${id}/approve`, {}, { ...dm, 'x-dev-user': 'another-dm' });
+    await until('the players read it', () => t.live.player().includes(DEAD));
+    expect(await t.session()).toMatchObject({ lastNarration: DEAD, waitingForDm: false });
+    expect(await t.players()).not.toContain('set_quest_status');
+    expect(h.mock.received).toHaveLength(2);
+  });
+
+  it('a rejected proposal: players never get the text, and the AI is told', async () => {
+    const t = await table();
+    const quest = await t.quest('Kill the baron');
+    h.script(done(quest), { text: DEAD });
+    await t.say();
+    // One that somebody else filed has nothing to do with it.
+    await ok('post', `${t.at}/quests?proposed=true`, { title: 'Find the cat' }, player);
+    const [id, other] = await t.proposals();
+    await ok('post', `proposals/${other}/approve`, {});
+    expect(await t.session()).toMatchObject({ waitingForDm: true });
+    await ok('post', `proposals/${id}/reject`, { note: 'He lives.' });
+    expect(await t.session()).toMatchObject({ lastNarration: null, waitingForDm: false });
+    h.script({ text: 'The baron laughs.' });
+    expect((await t.say('Is he dead?')).body.narration).toBe('The baron laughs.');
+    expect(sent(2)).toMatch(/set_quest_status: rejected by the DM\. It did not happen\./);
+    expect(sent(2)).not.toContain(DEAD);
+    expect(await t.players()).not.toMatch(/baron is dead|He lives/);
+  });
+
+  it('several proposals and a change on the AI table: the text comes when the last of them is approved, also after a restart', async () => {
+    const t = await table();
+    const quests = [await t.quest('Kill the baron'), await t.quest('Free the town')];
+    h.script(done(...quests), { text: '', toolCalls: [{ id: 'hp', name: 'update_character_hp', arguments: { characterId: t.mira, delta: -7 } }] }, { text: DEAD });
+    await t.say();
+    const { campaignId } = t;
+    await restart();
+    expect(await storyOf(campaignId)).not.toContain('baron is dead');
+    expect((await h.sendMessage(campaignId, { input: 'Hello?' }, player)).status).toBe(409);
+    await t.answerAll('approve');
+    expect(await storyOf(campaignId)).not.toContain('baron is dead');
+    await restart();
+    expect(await storyOf(campaignId)).toContain('"waitingForDm":true');
+    const tools = h.ctx.app.get(McpToolsService).buildToolset({ id: 'dev:mcp-dm', name: 'mcp-dm', serverRole: 'user', devRole: 'dm' });
+    const res = await tools.call('batch_approve_proposals', { ids: await t.proposals() });
+    expect(JSON.parse(res.text).results).toEqual([expect.objectContaining({ ok: true }), expect.objectContaining({ ok: true })]);
+    expect(await storyOf(campaignId)).toContain(DEAD);
+    expect(await storyOf(campaignId)).toContain('"waitingForDm":false');
+    expect(await storyOf(campaignId)).not.toContain('set_quest_status');
+  });
+
+  it('proposals approved only in part, in one batch each: the AI tells it again', async () => {
+    const t = await table();
+    const quests = [await t.quest('Kill the baron'), await t.quest('Free the town')];
+    h.script(done(...quests), { text: DEAD }, { text: 'The baron is dead, but the town is not free.' });
+    await t.say();
+    const [first, second] = await t.proposals();
+    await ok('post', 'proposals/batch/approve', { ids: [first] });
+    expect(await t.session()).toMatchObject({ waitingForDm: true });
+    await ok('post', 'proposals/batch/reject', { ids: [second] });
+    await until('the new text', async () => (await t.session()).lastNarration === 'The baron is dead, but the town is not free.');
+    expect(sent(2)).toContain(GO_ON_PROMPT);
+    expect(await t.players()).not.toContain(DEAD);
+  });
+
+  it('a proposal that is revised still waits, and one that is withdrawn holds nothing up', async () => {
+    const t = await table();
+    const quest = await t.quest('Kill the baron');
+    const proposals = h.ctx.app.get(ProposalsService);
+    const ai = { id: `ai-dm:${t.campaignId}`, name: 'AI', serverRole: 'user' as const };
+    h.script(done(quest), { text: DEAD });
+    await t.say();
+    await proposals.revise((await t.proposals())[0], { payload: { status: 'failed' } }, ai, 'dm');
+    expect(await t.session()).toMatchObject({ waitingForDm: true });
+    await ok('post', `proposals/${(await t.proposals())[0]}/approve`, {});
+    expect(await t.players()).toContain(DEAD);
+
+    h.resetMock();
+    h.script(done(await t.quest('Free the town')), { text: 'The town cheers.' });
+    await t.say();
+    await proposals.withdraw((await t.proposals())[0], ai, 'dm');
+    expect(await t.session()).toMatchObject({ waitingForDm: false });
+    expect(await t.players()).not.toContain('The town cheers.');
+    h.script({ text: 'It is quiet.' });
+    expect((await t.say('Hello?')).body.narration).toBe('It is quiet.');
+  });
+
+  it('a proposal answered while the AI still writes, and proposals that are not from the turn', async () => {
+    const t = await table();
+    h.script({ text: 'Rain falls.' });
+    await ok('post', `${t.at}/quests?proposed=true`, { title: 'Find the cat' }, player);
+    expect((await t.say()).body).toMatchObject({ narration: 'Rain falls.' });
+    expect(await t.session()).toMatchObject({ waitingForDm: false });
+
+    h.script(done(await t.quest('Kill the baron')), { text: DEAD });
+    whileWriting(async () => {
+      expect(await t.session()).toMatchObject({ waitingForDm: true });
+      await ok('post', `proposals/${(await t.proposals()).at(-1)}/approve`, {});
+      expect(await t.players()).not.toContain('baron is dead');
+    }, 2);
+    expect((await t.say()).body).toMatchObject({ narration: DEAD });
+    expect(await t.players()).toContain(DEAD);
+  });
+
+  it('an approval that fails publishes nothing, and the proposal still waits', async () => {
+    const t = await table();
+    const quest = await t.quest('Kill the baron');
+    h.script(done(quest), { text: DEAD });
+    await t.say();
+    const [id] = await t.proposals();
+    await ok('patch', `quests/${quest}`, { title: 'Kill the old baron' });
+    expect((await api('post', `proposals/${id}/approve`, {})).status).toBe(409);
+    expect(await t.players()).not.toContain('baron is dead');
+    expect(await t.session()).toMatchObject({ waitingForDm: true });
+  });
+
+  const hit = (delta: unknown, characterId: unknown, text = '') => ({
+    text, toolCalls: [{ id: 'a', name: 'update_character_hp', arguments: { characterId, delta } }],
+  });
+  const FALLS = 'It crushes Mira, who falls dead.';
+
+  it('a change that is refused: what was said up to then stays with the DMs, what follows is for everybody', async () => {
+    const t = await table();
+    h.script(
+      { text: 'The ogre swings.', toolCalls: [{ id: 'r', name: 'roll_dice', arguments: { campaignId: t.campaignId, expression: '1d20' } }] },
+      hit('seven', t.mira, FALLS),
+      { text: 'Your move.' },
+    );
+    expect((await t.say()).body).toMatchObject({ stopReason: 'complete', narration: 'Your move.' });
+    expect(await t.players()).not.toMatch(/falls dead|swings/);
+    expect(await t.players()).toContain('Your move.');
+    expect(await t.session()).toMatchObject({ lastNarration: 'Your move.', waitingForDm: false });
+    expect(await t.dms()).toContain(FALLS);
+    // Said and refused, and nothing more: that is no reply.
+    h.resetMock();
+    h.script(hit('seven', t.mira, FALLS), { text: '' });
+    expect((await t.say()).body).toMatchObject({ narration: '' });
+    expect(await t.players()).not.toContain('falls dead');
+  });
+
+  it('a change that is refused and then made properly in the same turn: all of it waits, and all of it is told', async () => {
+    const t = await table();
+    h.script(hit('seven', t.mira, STORY), hit(-7, t.mira), { text: 'Your move.' });
+    await t.say();
+    expect(await t.players()).not.toMatch(/blade|Your move/);
+    await t.answerAll('approve');
+    expect(await t.players()).toContain(STORY);
+    expect(await t.players()).toContain('Your move.');
+  });
+
+  it('another change does not stand in for the refused one, also after a restart', async () => {
+    const t = await table();
+    const { id: finn } = await ok('post', `${t.at}/characters`, { name: 'Finn', hpCurrent: 20, hpMax: 20 });
+    const call = (id: string, characterId: number, delta: unknown) => ({ id, name: 'update_character_hp', arguments: { characterId, delta } });
+    h.script(
+      // The second blow on Mira is asked for before the AI knows that the first was refused.
+      { text: FALLS, toolCalls: [call('a', t.mira, 'seven'), call('b', t.mira, -2)] },
+      { text: '', toolCalls: [call('c', finn, -3)] },
+      { text: 'Finn is hurt. Your move.' },
+    );
+    await t.say();
+    await restart();
+    expect(await storyOf(t.campaignId)).not.toMatch(/falls dead|Finn is hurt/);
+    await t.answerAll('approve');
+    expect(await storyOf(t.campaignId)).toContain('Finn is hurt. Your move.');
+    expect(await storyOf(t.campaignId)).not.toContain('falls dead');
+    expect(await storyOf(t.campaignId, dm)).toContain('falls dead');
+  });
+
+  it('a lookup or a roll that fails holds nothing', async () => {
+    const t = await table();
+    h.script(
+      { text: 'The door creaks.', toolCalls: [
+        { id: 'a', name: 'get_quest', arguments: { questId: 99999 } },
+        { id: 'b', name: 'roll_dice', arguments: { campaignId: t.campaignId, expression: 'nonsense' } },
+      ] },
+      { text: 'Nobody is there.' },
+    );
+    await t.say();
+    expect(await t.players()).toContain('The door creaks.');
+    expect(await t.players()).toContain('Nobody is there.');
+  });
+
+  it('a Retry in which the AI asks again for what the DM rejected: that text stays with the DMs', async () => {
+    const t = await table();
+    t.script([-7]);
+    await t.say();
+    await t.answerAll('reject');
+    h.resetMock();
+    h.script(hit(-7, t.mira, FALLS), { text: 'Mira ducks.' });
+    await h.lever(t.campaignId, 'nudge', {}, player);
+    expect(await t.waiting()).toEqual([]);
+    expect(await t.players()).toContain('Mira ducks.');
+    expect(await t.players()).not.toContain('falls dead');
+  });
+
+  it('approval switched off before the answers: the AI that tells it again knows that nobody read its reply', async () => {
+    const t = await table();
+    t.script([-7, -2]);
+    await t.say();
+    await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: false });
+    const [first, second] = await t.waiting();
+    await t.answer(first.id, 'approve');
+    h.script({ text: 'The blade only grazes Mira.' });
+    await t.answer(second.id, 'reject');
+    await until('the new text', async () => (await t.session()).lastNarration === 'The blade only grazes Mira.');
+    expect(sent(2)).toContain(REPLY_UNREAD);
+    await t.settled();
+    h.script({ text: 'It is quiet.' });
+    await t.say('I wait.');
+    expect(sent(3)).not.toContain(REPLY_UNREAD);
+  });
+
+  it('approval switched off in the middle of a turn: what then ran at once counts as made', async () => {
+    const t = await table();
+    h.script(hit(-7, t.mira, 'Steel flashes.'), hit(-2, t.mira), { text: STORY });
+    whileWriting(() => ok('post', `${t.at}/ai-dm/collaborative`, { enabled: false }), 2);
+    await t.say();
+    expect(await t.hp()).toBe(88);
+    expect(await t.players()).not.toMatch(/Steel|blade/);
+    h.script({ text: 'Mira has a scratch.' });
+    await t.answerAll('reject');
+    await until('the new text', async () => (await t.session()).lastNarration === 'Mira has a scratch.');
+    expect(await t.players()).not.toMatch(/Steel|blade/);
   });
 
   it('somebody who is no DM any more is sent nothing for DMs from then on, on the page that is open', async () => {

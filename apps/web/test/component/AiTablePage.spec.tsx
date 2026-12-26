@@ -84,6 +84,18 @@ describe.each(SURFACES)('writing to the AI on %s', (_name, open) => {
     await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/start-session')).toHaveLength(1));
   });
 
+  test('a DM is shown the way to proposals that hold the story back, for as long as one waits', async () => {
+    const answer = { ...session, collaborative: true, waitingForDm: true, proposalWaits: true };
+    const api = server({ [`GET ${SESSION}`]: () => answer });
+    await open('dm');
+    const link = await screen.findByRole('link', { name: 'Open the proposals' });
+    expect(link.getAttribute('href')).toBe('/c/1/proposals');
+    await waitFor(() => expect(api.listening()).toBe(true));
+    Object.assign(answer, { waitingForDm: false, proposalWaits: false });
+    await api.live({ type: 'state', state: 'awaiting_players' });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Open the proposals' })).toBeNull());
+  });
+
   test('an AI that got stuck leaves the box open and says how to carry on', async () => {
     server({ [`GET ${SESSION}`]: () => ({ ...session, state: 'awaiting_players', stuck: { reason: 'provider_error' } }) });
     await open('player');

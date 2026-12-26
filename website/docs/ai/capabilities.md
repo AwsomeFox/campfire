@@ -296,7 +296,8 @@ What waits, and what does not:
 | | Taking something back |
 
 Edits to your world (quests, NPCs, places) become proposals, as before. In this mode session recaps
-become proposals too, instead of being saved at once.
+become proposals too, instead of being saved at once. The AI waits for your answer to its proposals as
+for the other changes, and the AI table links to the page where you give it.
 
 A plain roll produces a *number*; nothing changes until something applies it, so it does not
 wait. The AI's own rolls go to the DMs only in this mode, so the dice log does not give away a
@@ -313,15 +314,18 @@ Changed hit points are no reason to refuse: the damage is taken from what is lef
 only DMs see its text and what it does; players see "Waiting for the DM".
 
 - If a turn changes nothing, everyone gets the text when the turn is over.
-- If you approve all its changes, everyone gets the text then.
-- If you reject all of them, players never get it.
+- If you approve all its changes and proposals, everyone gets the text then.
+- If you reject all of them, players never get it. A proposal that is withdrawn counts as rejected.
 - If you approve only some, the text stays with the DMs, and the AI tells it again from what really
   happened. That is one turn, with the same limits as any other.
 - If the AI cannot finish a turn, for example because somebody stops it, players do not get the text
   either, because it may tell of a change the AI had not asked for yet. If you approve changes of such
   a turn, the AI tells it again.
+- If Campfire refuses a change the AI asks for, for example because the AI got it wrong, everything the
+  AI wrote up to then stays with the DMs, unless it makes that change properly later in the same turn.
+  Players get what it wrote afterwards. A lookup or a roll that fails holds nothing back.
 
-The AI starts no new turn while a change waits. Nobody can send it a message then, and what a player
+The AI starts no new turn while a change or one of these proposals waits. Nobody can send it a message then, and what a player
 has typed stays in the box. Messages sent while it was still writing are answered afterwards. If you
 are away, any other DM can answer; nothing is approved by itself.
 

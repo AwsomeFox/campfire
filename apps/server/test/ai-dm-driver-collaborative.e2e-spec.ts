@@ -463,7 +463,10 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
       const called = await ask(campaignId, 'add_session_recap', { campaignId, recap: 'They rang the bell.', propose: false });
       expect(called).toMatchObject({ isError: false, proposed: true });
       expect((await api('get', `campaigns/${campaignId}/sessions`)).body).toHaveLength(0);
-      expect((await api('get', `campaigns/${campaignId}/proposals`)).text).toContain('They rang the bell.');
+      const [filed] = (await api('get', `campaigns/${campaignId}/proposals`)).body;
+      expect(JSON.stringify(filed)).toContain('They rang the bell.');
+      // The AI waits for the answer.
+      expect((await api('post', `proposals/${filed.id}/reject`)).status).toBe(201);
 
       await setCollab(campaignId, false);
       expect(await ask(campaignId, 'add_session_recap', { campaignId, recap: 'They rang it twice.' })).toMatchObject({ proposed: false });
