@@ -93,7 +93,7 @@ export function ItemSection({
   const body = (
     <>
       <h2 className="flex items-center gap-2 font-bold text-white text-sm">
-        <GameIcon slug={icon} size={UI_ICON_SIZE.sm} /> {title}
+        <GameIcon slug={icon} size={UI_ICON_SIZE.sm} className="shrink-0" /> <span className="min-w-0">{title}</span>
         {totalWeight > 0 && (
           <span className="text-xs font-normal text-secondary" data-testid="inventory-section-weight">
             {t('inventory.fields.weight.sectionTotal', { weight: formatNumber(totalWeight, { maximumFractionDigits: 2 }) })}

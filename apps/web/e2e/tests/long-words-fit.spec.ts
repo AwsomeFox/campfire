@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { stateFor } from './seed';
+import { seed, stateFor } from './seed';
 
 /**
  * Issue #2386 — a name without spaces, or a long path, breaks inside its page. It does not make
@@ -44,7 +44,9 @@ for (const locale of ['en', 'ar']) {
     try {
       const on = `/campaigns/${id}`;
       const { user } = await (await page.request.get('/api/v1/me')).json();
-      await post(`${on}/characters`, { name: WORD, ownerUserId: String(user.id) });
+      const character = await post(`${on}/characters`, { name: WORD, ownerUserId: String(user.id) });
+      // Draws the character's own card, with the name in its heading.
+      await post(`${on}/inventory`, { name: 'Rope', ownerType: 'character', characterId: character.id, qty: 1, weight: 7 });
       await post(`${on}/inventory`, { name: WORD, ownerType: 'party', qty: 1 });
       await post(`${on}/sessions`, { number: 1, title: WORD });
       await post(`${on}/timeline`, { title: WORD });
@@ -56,7 +58,8 @@ for (const locale of ['en', 'ar']) {
           commentId: null, data: null, actorName: WORD, readAt: null, createdAt: '2026-01-01T00:00:00.000Z',
         }],
       }));
-      for (const place of ['', '/members', '/inventory', '/timeline', '/encounters', '/library', `/search?q=${WORD.slice(0, 12)}`]) {
+      await expectToFit(page, `/c/${id}/inventory`, 'Rope');
+      for (const place of ['', '/members', '/timeline', '/encounters', '/library', `/search?q=${WORD.slice(0, 12)}`]) {
         await expectToFit(page, `/c/${id}${place}`);
       }
       await expectToFit(page, '/notifications');
@@ -78,6 +81,34 @@ for (const locale of ['en', 'ar']) {
     await context.close();
   });
 }
+
+test('an ordinary word stays whole beside the menu on a tablet', async ({ browser, baseURL }) => {
+  const { navigation, campaignId } = seed();
+  const expectWhole = async (page: Page, path: string, text: string) => {
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.goto(path);
+    const label = page.locator('main').getByText(text, { exact: true });
+    await expect(label.first(), path).toBeVisible();
+    for (const width of [768, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      const lines = await label.evaluateAll((all) => all.map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
+      }));
+      expect(Math.max(...lines), `${path} at ${width}px: lines of "${text}"`).toBe(1);
+    }
+  };
+  const dm = await openAs(browser, baseURL, 'dm', 'en');
+  await expectWhole(dm.page, `/c/${campaignId}/npcs/${navigation.npcId}`, 'Connected');
+  await expectWhole(dm.page, `/c/${campaignId}/locations/${navigation.locationId}`, 'Here & connected');
+  await expectWhole(dm.page, `/c/${campaignId}/factions/${navigation.factionId}`, 'Members');
+  await dm.context.close();
+  const admin = await openAs(browser, baseURL, 'admin', 'en');
+  await expectWhole(admin.page, '/admin', 'Attachments');
+  await expectWhole(admin.page, '/admin/storage', 'Committed');
+  await admin.context.close();
+});
 
 test('the owner field of an item leaves room for its name', async ({ browser, baseURL }) => {
   const { context, page } = await openAs(browser, baseURL, 'dm', 'en');

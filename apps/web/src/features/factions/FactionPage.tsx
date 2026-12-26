@@ -366,7 +366,7 @@ export default function FactionPage() {
             )}
           </PageHeader>
 
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_320px] gap-4 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 items-start">
             <div className="space-y-4 min-w-0">
               <Card>
                 {faction.body ? <Markdown>{faction.body}</Markdown> : <p className="text-sm text-secondary italic">No description yet.</p>}
