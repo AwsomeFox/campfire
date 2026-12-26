@@ -1419,8 +1419,8 @@ function MemberRow({
         {firstGrapheme(member.displayName || member.username || '?')}
       </span>
       <div className="min-w-0">
-        <p className="text-[13.5px] m-0 flex items-center gap-1.5">
-          {member.displayName || member.username}
+        <p className="text-[13.5px] m-0 flex flex-wrap items-center gap-x-1.5">
+          <span className="min-w-0">{member.displayName || member.username}</span>
           {member.primaryOwner && <span className="text-[10px] text-amber-300">protected owner</span>}
           {member.disabled && <span className="text-[10px] text-rose-400">disabled</span>}
           <span

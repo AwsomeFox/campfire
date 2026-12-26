@@ -726,7 +726,7 @@ export function ItemRow({
         )}
       </div>
       {editable && (
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto sm:ml-auto justify-end cf-print-hide">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full lg:w-auto lg:ml-auto justify-end cf-print-hide">
           <label className="flex items-center gap-1 text-[11px] text-secondary">
             {t('inventory.fields.weight.shortLabel')}
             <TextInput
@@ -763,7 +763,7 @@ export function ItemRow({
           </Btn>
           <select
             className="cf-select text-xs cf-density-xs"
-            style={{ width: 'auto' }}
+            style={{ width: 'auto', maxWidth: '12rem' }}
             value={currentOwnerValue}
             disabled={busy}
             onChange={(e) => onMove(e.target.value)}

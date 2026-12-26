@@ -1170,6 +1170,9 @@ h1, h2, h3, h4, h5, h6 {
   margin-block-start: 1.25rem;
   margin-inline: max(0px, (100% - 80rem) / 2) auto;
   padding-inline: 1rem;
+  /* A word that is longer than its line breaks, so it cannot make the page wider than the
+     screen (issue #2386). A flex or grid item needs `min-w-0` too, to get that narrow. */
+  overflow-wrap: break-word;
 }
 
 /* Signed-in ambient layer — fixed behind scrollable content, never traps focus. */

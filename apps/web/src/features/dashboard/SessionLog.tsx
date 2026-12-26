@@ -326,7 +326,7 @@ export function SessionLog({
             }}
           >
             <span style={{ fontSize: 12, color: 'var(--color-accent)', flex: 'none' }}>S{s.number}</span>
-            <span style={{ fontSize: 14 }}>{s.title || firstLinePlain(s.recapExcerpt) || 'No recap yet.'}</span>
+            <span style={{ fontSize: 14, minWidth: 0 }}>{s.title || firstLinePlain(s.recapExcerpt) || 'No recap yet.'}</span>
             <span className="text-muted" style={{ fontSize: 'var(--type-meta)', marginLeft: 'auto', flex: 'none' }}>
               {s.playedAt ? formatDate(s.playedAt) : ''}
             </span>
