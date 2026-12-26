@@ -99,7 +99,10 @@ describe('a scene the DM picks', () => {
     expect(notice()!.textContent).toContain('Blackout did not reach the other screens.');
     expect([shown(), marked(), localStorage.getItem(STORED)]).toEqual(['map', ['Map'], null]);
 
+    screen.getByRole('button', { name: 'Retry' }).focus();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    // The Retry button is gone, so the keyboard goes on from the button of the scene.
+    expect(document.activeElement).toBe(screen.getByTestId('cf-scene-btn-blackout'));
     await answer((request) => request.resolve());
     expect(sent()).toEqual(['blackout', 'blackout']);
     expect(notice()).toBeNull();
@@ -153,6 +156,24 @@ describe('a scene the DM picks', () => {
     await answer((request) => request.reject());
     await waitFor(() => expect(shown()).toBe('blackout'));
     expect(notice()).toBeNull();
+  });
+
+  test('is not marked after a restart of the server, which then has no scene', async () => {
+    serverScene = null;
+    localStorage.setItem(STORED, 'map');
+    await open();
+    expect([shown(), marked()]).toEqual(['map', []]);
+
+    // Pressing it gives it to the server and the other displays again.
+    press('map');
+    await answer((request) => request.resolve());
+    expect([sent(), shown(), marked()]).toEqual([['map'], 'map', ['Map']]);
+  });
+
+  test('is the turn order for the server and every new display before the first one', async () => {
+    serverScene = null;
+    await open();
+    expect([shown(), marked()]).toEqual(['initiative', ['Initiative']]);
   });
 
   test('is still sent when the DM leaves the page at once', async () => {

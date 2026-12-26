@@ -93,7 +93,7 @@ export function ItemSection({
   const body = (
     <>
       <h2 className="flex items-center gap-2 font-bold text-white text-sm">
-        <GameIcon slug={icon} size={UI_ICON_SIZE.sm} /> {title}
+        <GameIcon slug={icon} size={UI_ICON_SIZE.sm} className="shrink-0" /> <span className="min-w-0">{title}</span>
         {totalWeight > 0 && (
           <span className="text-xs font-normal text-secondary" data-testid="inventory-section-weight">
             {t('inventory.fields.weight.sectionTotal', { weight: formatNumber(totalWeight, { maximumFractionDigits: 2 }) })}
@@ -726,7 +726,7 @@ export function ItemRow({
         )}
       </div>
       {editable && (
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto sm:ml-auto justify-end cf-print-hide">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full lg:w-auto lg:ml-auto justify-end cf-print-hide">
           <label className="flex items-center gap-1 text-[11px] text-secondary">
             {t('inventory.fields.weight.shortLabel')}
             <TextInput
@@ -763,7 +763,7 @@ export function ItemRow({
           </Btn>
           <select
             className="cf-select text-xs cf-density-xs"
-            style={{ width: 'auto' }}
+            style={{ width: 'auto', maxWidth: '12rem' }}
             value={currentOwnerValue}
             disabled={busy}
             onChange={(e) => onMove(e.target.value)}
@@ -1268,9 +1268,10 @@ export function CompendiumItemPickerModal({
                       {isSelected ? (
                         <span className="text-xs font-semibold text-[var(--color-accent)]">{t('inventory.selectItem')} ✓</span>
                       ) : (
-                        <Btn density="xs" ghost type="button" className="text-xs">
+                        // Looks like a button, but the whole row is the button: one cannot hold another.
+                        <span className="cf-btn cf-density-xs cf-btn-ghost text-xs">
                           {t('common.select', { defaultValue: 'Select' })}
-                        </Btn>
+                        </span>
                       )}
                     </button>
                   </li>
@@ -1352,7 +1353,7 @@ export function CompendiumItemPickerModal({
           </div>
         )}
 
-        <div className="shrink-0 flex items-center justify-between pt-2 border-t border-[var(--color-neutral-800)]">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-neutral-800)]">
           <a
             href={`/c/${campaignId}/compendium?type=item`}
             className="text-xs text-[var(--color-accent)] hover:underline"

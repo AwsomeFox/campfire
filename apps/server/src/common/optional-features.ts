@@ -4,7 +4,6 @@ import { sql, type SQL } from 'drizzle-orm';
 import { DB, type DrizzleDb } from '../db/db.module';
 import { campaignModuleInstalls, playVenues, scheduledSessions, scheduleTemplates, sessionSeries } from '../db/schema';
 import { scheduleOrganizedPlaySql } from '../modules/sessions/scheduling-queries';
-import { ERROR_RESPONSE_CONTENT } from './openapi-error-schemas';
 
 /**
  * Features no page of the app leads to (issue #2321). They are off unless the server
@@ -38,7 +37,6 @@ function legacyFeature(name: string, hasData: SQL) {
     ApiResponse({
       status: 403,
       description: `Not allowed, or this feature (${name}) is turned off. It is off by default; LEGACY_FEATURES_ENABLED=1 turns it on, and it stays on while the server holds data of it.`,
-      content: ERROR_RESPONSE_CONTENT,
     }),
   );
 }

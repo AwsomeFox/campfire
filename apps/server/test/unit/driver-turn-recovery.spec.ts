@@ -2,6 +2,7 @@ import { describeDriverActionError } from '../../src/modules/ai-driver/driver-ac
 import {
   driverStepKey,
   findRepeatedStep as findByKey,
+  hasNewAnswers,
   newDriverTurnJournal,
   nextDriverTurnJournal,
   noteAccountTold,
@@ -73,6 +74,22 @@ describe('driver turn journal (#2232)', () => {
     const committed = recoverFrom(step('resolve_action', commit, 'applied'));
     expect(findRepeatedStep(committed, 'resolve_action', commit)).not.toBeNull();
     expect(findRepeatedStep(committed, 'resolve_action', commit)).not.toBeNull();
+  });
+
+  it.each<[DriverStepOutcome, DriverStepOutcome | undefined, boolean]>([
+    ['applied', undefined, true],
+    ['rejected', 'pending', true],
+    ['applied', 'proposed', true],
+    ['applied', 'applied', false],
+    ['pending', undefined, false],
+    // Taken back after the AI knew it was made: no DM has answered anything.
+    ['undone', 'applied', false],
+    ['reversed', 'applied', false],
+  ])('a change that is %s and was told as %s is a new answer: %s (#2381)', (outcome, told, expected) => {
+    const change = { ...step('update_character_hp', {}, outcome), confirmationId: 'c1', told };
+    expect(hasNewAnswers({ ...newDriverTurnJournal(), changes: [change] })).toBe(expected);
+    // A change that never had to wait for a DM is no answer.
+    expect(hasNewAnswers({ ...newDriverTurnJournal(), steps: [{ ...change, confirmationId: undefined }] })).toBe(false);
   });
 
   it('lists the steps that were taken, not the ones that were refused', () => {

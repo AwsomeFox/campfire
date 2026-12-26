@@ -18,7 +18,7 @@
  * only owns caching, dedupe, polling, and optimistic writes on top of it.
  */
 import { QueryClient, useQuery, type QueryKey, type UseQueryResult } from '@tanstack/react-query';
-import type { AiDmSeat, AiDmToolConfirmation, AiPortraitReadiness, DriverLastUndoableCommit, TableSafetyHold } from '@campfire/schema';
+import type { AiDmGoOnOffer, AiDmSeat, AiDmToolConfirmation, AiPortraitReadiness, DriverLastUndoableCommit, TableSafetyHold } from '@campfire/schema';
 import { api, API, ApiError } from './api';
 
 /**
@@ -74,6 +74,8 @@ export const queryKeys = {
   aiDmGrounding: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'grounding'] as const,
   /** #1558 — confirm-policy tool calls waiting on a DM's approval. */
   aiDmToolConfirmations: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'tool-confirmations'] as const,
+  /** #2381 — whether the AI can go on. Below the confirmations, because every answer changes it. */
+  aiDmGoOn: (campaignId: number) => ['campaign', campaignId, 'ai-dm', 'tool-confirmations', 'go-on'] as const,
   /** #599 — the table safety hold (X-Card). Read by every campaign surface, not just the table. */
   tableSafety: (campaignId: number) => ['campaign', campaignId, 'safety'] as const,
 } satisfies Record<string, (...args: never[]) => QueryKey>;
@@ -308,6 +310,24 @@ export function useAiDmToolConfirmations(
   });
 }
 
+/**
+ * Whether the DM can let the AI go on (#2381). The server decides. Read again like the confirmations,
+ * and with the session, because a pause or a takeover ends the offer. It takes the place of the changes,
+ * so it waits until those are off the page.
+ */
+export function useAiDmGoOn(campaignId: number | undefined, enabled: boolean): boolean {
+  const { data: changes } = useAiDmToolConfirmations(campaignId, enabled);
+  const { data, isError } = useQuery({
+    queryKey: campaignId !== undefined ? queryKeys.aiDmGoOn(campaignId) : ['ai-dm', 'go-on', 'disabled'],
+    queryFn: () => api.get<AiDmGoOnOffer>(`${API}/campaigns/${campaignId}/ai-dm/go-on`),
+    enabled: enabled && campaignId !== undefined && Number.isFinite(campaignId),
+    staleTime: 0,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+  return enabled && !isError && data?.offered === true && !changes?.length;
+}
+
 export function invalidateAiDmToolConfirmations(client: QueryClient, campaignId: number): void {
   void client.invalidateQueries({ queryKey: queryKeys.aiDmToolConfirmations(campaignId) });
 }
@@ -342,6 +362,7 @@ export function invalidateAiDm(client: QueryClient, campaignId: number): void {
   void client.invalidateQueries({ queryKey: queryKeys.aiDmSession(campaignId) });
   void client.invalidateQueries({ queryKey: queryKeys.aiDmSeat(campaignId) });
   void client.invalidateQueries({ queryKey: queryKeys.aiDmReadiness(campaignId) });
+  void client.invalidateQueries({ queryKey: queryKeys.aiDmGoOn(campaignId) });
 }
 
 export const queryClient = new QueryClient({

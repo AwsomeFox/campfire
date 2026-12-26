@@ -21,7 +21,7 @@ import { toDomain as locationToDomain } from '../locations/locations.service';
 import { toDomain as sessionToDomain } from '../sessions/sessions.service';
 import { toDomain as characterToDomain } from '../characters/characters.service';
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
-import { projectProposal, projectProposals } from './proposal-projection';
+import { isSnapshotHiddenFromNonDm, projectProposal, projectProposals } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
 
 // The entity types that can be filed as a proposal. Co-DM authoring (issue #313) added
@@ -628,13 +628,17 @@ export class ProposalRecordsService {
    * List a campaign's proposals, newest first. `opts.proposerUserId` scopes the
    * result to a single submitter — the proposer self-view (issue #124): a non-DM
    * member sees only what they authored, while the DM (no filter) sees everyone's.
+   * `opts.aiProposer` is for the AI that runs the game, which reads as a player does. It shares its
+   * id with the AI that drafts for the DM, so its name counts too. Proposals that themselves say
+   * "hidden" or "unexplored" are left out. One that says nothing about it is listed, also when the
+   * thing is hidden once approved: these are the AI's own words, and it is told the DM's answer anyway.
    * `role` drives snapshot/payload projection (#817).
    */
   async listForCampaign(
     campaignId: number,
     status: string | undefined,
     role: Role,
-    opts?: { proposerUserId?: string },
+    opts?: { proposerUserId?: string; aiProposer?: string },
   ): Promise<Proposal[]> {
     const rows = await this.db
       .select()
@@ -644,6 +648,13 @@ export class ProposalRecordsService {
     let all = rows.map(toDomain);
     if (opts?.proposerUserId !== undefined) {
       all = all.filter((p) => p.proposerUserId === opts.proposerUserId);
+    }
+    if (opts?.aiProposer !== undefined) {
+      all = all.filter(
+        (p) =>
+          p.proposer === opts.aiProposer &&
+          ![p.payload, p.snapshot].some((record) => record && isSnapshotHiddenFromNonDm(record, p.entityType)),
+      );
     }
     const filtered = status ? all.filter((p) => p.status === status) : all;
     return projectProposals(filtered, role);

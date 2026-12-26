@@ -387,11 +387,11 @@ function MapTokenSlot({
   restOpacity: number;
   dragPosStore: DragPositionStore;
   role?: string;
-  tabIndex: number;
+  tabIndex?: number;
   ariaLabel: string;
   ariaPressed?: boolean;
   ariaDisabled?: true;
-  ariaDescribedby: string;
+  ariaDescribedby?: string;
   ariaKeyshortcuts?: string;
   dataTestId: string;
   className: string;
@@ -3588,6 +3588,16 @@ export const BattleMap = memo(function BattleMap({
                   // sub-18px detail control.
                   const conditionDetailsInteractive =
                     !isCast && tool === 'move' && !viewportPan && conditionPlacements.every((placement) => placement.targetSize >= 18);
+                  const ConditionBadge = isCast ? 'span' : 'button';
+                  const conditionBadgeProps = isCast
+                    ? { role: 'img' }
+                    : {
+                        type: 'button' as const,
+                        tabIndex: conditionDetailsInteractive ? 0 : -1,
+                        onPointerDown: conditionDetailsInteractive ? (event: ReactPointerEvent) => { event.preventDefault(); event.stopPropagation(); } : undefined,
+                        onKeyDown: (event: ReactKeyboardEvent) => event.stopPropagation(),
+                        onClick: (event: ReactMouseEvent) => { if (!conditionDetailsInteractive) return; event.stopPropagation(); focusTokenConditionDetails(c.id); },
+                      };
                   const hasConcentration = showExtendedTokenState && !!c.turnState?.concentration;
                   const isCurrentTurn = showTokenState && encounter.status === 'running' && encounter.currentCombatantId === c.id;
                   return (
@@ -3600,12 +3610,14 @@ export const BattleMap = memo(function BattleMap({
                       restOpacity={targeting && (!legalTarget || !targetAvailable) ? 0.6 : 1}
                       dragPosStore={dragPosStore}
                       dataTestId={`map-token-${c.id}`}
-                      role="button"
-                      tabIndex={movable || targetClickable ? 0 : -1}
+                      // Nobody operates the player display: there a token is a picture with
+                      // named badges, not a button (whose content a screen reader skips).
+                      role={isCast ? 'group' : 'button'}
+                      tabIndex={isCast ? undefined : movable || targetClickable ? 0 : -1}
                       ariaLabel={tokenLabel}
                       ariaPressed={legalTarget ? selectedTarget : undefined}
                       ariaDisabled={legalTarget && !targetAvailable ? true : undefined}
-                      ariaDescribedby="map-keyboard-help"
+                      ariaDescribedby={isCast ? undefined : 'map-keyboard-help'}
                       ariaKeyshortcuts={movable ? 'ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace' : undefined}
                       className="absolute -translate-x-1/2 -translate-y-1/2 cf-map-focusable cf-map-token"
                       // In measure/reveal mode tokens must not eat the surface drag.
@@ -3749,28 +3761,21 @@ export const BattleMap = memo(function BattleMap({
                               // back to the name itself when there's no catalog entry.
                               const conditionLabel = adapterConditionLabel(t, badge.condition);
                               return (
-                                <button key={badge.condition} type="button" data-testid={`map-token-condition-${c.id}-${index}`}
-                                  tabIndex={conditionDetailsInteractive ? 0 : -1}
+                                <ConditionBadge key={badge.condition} {...conditionBadgeProps} data-testid={`map-token-condition-${c.id}-${index}`}
                                   aria-label={t('encounters.map.tokenDetails.conditions', { name: c.name, conditions: conditionLabel })} title={conditionLabel}
-                                  onPointerDown={conditionDetailsInteractive ? (event) => { event.preventDefault(); event.stopPropagation(); } : undefined}
-                                  onKeyDown={(event) => event.stopPropagation()}
-                                  onClick={(event) => { if (!conditionDetailsInteractive) return; event.stopPropagation(); focusTokenConditionDetails(c.id); }}
                                   style={{ position: 'absolute', left: `${placement.left}%`, top: `${placement.top}%`, transform: 'translate(-50%, -50%)', width: placement.targetSize, height: placement.targetSize, display: 'grid', placeItems: 'center', padding: 0, border: 0, background: 'transparent', color: '#fff', cursor: 'pointer', pointerEvents: conditionDetailsInteractive ? 'auto' : 'none' }}>
                                   <span aria-hidden="true" style={{ width: placement.visualSize, height: placement.visualSize, display: 'grid', placeItems: 'center', borderRadius: '50%', background: 'rgba(15,23,42,.92)', border: '1px solid rgba(255,255,255,.78)', fontSize: Math.max(9, Math.round(placement.visualSize * 0.72)), lineHeight: 1 }}>
                                     {badge.glyph ? <GameIcon slug={badge.glyph} size={Math.max(10, placement.visualSize - 3)} fallback={badge.fallback} /> : badge.fallback}
                                   </span>
-                                </button>
+                                </ConditionBadge>
                               );
                             })}
                             {conditionBadges.overflow > 0 && conditionOverflowPlacement && (
-                              <button type="button" data-testid={`map-token-condition-overflow-${c.id}`} tabIndex={conditionDetailsInteractive ? 0 : -1}
+                              <ConditionBadge {...conditionBadgeProps} data-testid={`map-token-condition-overflow-${c.id}`}
                                 aria-label={t('encounters.map.tokenDetails.moreConditions', { name: c.name, count: conditionBadges.overflow })} title={t('encounters.map.tokenDetails.moreConditions', { name: c.name, count: conditionBadges.overflow })}
-                                onPointerDown={conditionDetailsInteractive ? (event) => { event.preventDefault(); event.stopPropagation(); } : undefined}
-                                onKeyDown={(event) => event.stopPropagation()}
-                                onClick={(event) => { if (!conditionDetailsInteractive) return; event.stopPropagation(); focusTokenConditionDetails(c.id); }}
                                 style={{ position: 'absolute', left: `${conditionOverflowPlacement.left}%`, top: `${conditionOverflowPlacement.top}%`, transform: 'translate(-50%, -50%)', width: conditionOverflowPlacement.targetSize, height: conditionOverflowPlacement.targetSize, display: 'grid', placeItems: 'center', padding: 0, borderRadius: '50%', border: '1px solid rgba(255,255,255,.78)', background: 'rgba(15,23,42,.92)', color: '#fff', fontSize: 9, fontWeight: 700, cursor: 'pointer', pointerEvents: conditionDetailsInteractive ? 'auto' : 'none' }}>
                                 +{conditionBadges.overflow}
-                              </button>
+                              </ConditionBadge>
                             )}
                           </span>
                         )}

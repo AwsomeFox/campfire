@@ -208,10 +208,10 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
     h.resetMock();
     h.script({ text: 'The dart has hit Mira. The chest is open.' }, { text: 'It is dark.' });
     await h.sendMessage(campaignId, { input: 'Go on.' }, player);
-    expect(sent(0)).toContain('Your previous turn stopped early');
+    expect(sent(0)).toContain('It may have stopped early');
     expect(sent(0)).toContain('update_character_hp: done');
     await h.sendMessage(campaignId, { input: 'I look inside.' }, player);
-    expect(sent(1)).not.toContain('Your previous turn stopped early');
+    expect(sent(1)).not.toContain('It may have stopped early');
   });
 
   it('refuses a retry when the table has moved on to another message', async () => {
@@ -349,7 +349,7 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
   });
 
   describe('when a turn did not finish', () => {
-    const TOLD = 'Your previous turn stopped early';
+    const TOLD = 'It may have stopped early';
 
     it('tells every later message, and its Retry, until one turn finishes', async () => {
       const { campaignId, characterId } = await table('Outage twice');

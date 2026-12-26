@@ -107,6 +107,13 @@ test.describe('combatant lifecycle (issue #1469)', () => {
     });
   });
 
+  test('damage to a character without a maximum says nothing about dying', () => {
+    const blank = combatant({ hpCurrent: 0, hpMax: 0 });
+    for (const ruleSystem of ['open5e-srd', 'pf2e', 'starfinder-1e']) {
+      expect(applyOptimisticHpDelta(blank, -1, ruleSystem)).toMatchObject({ hpCurrent: 0, deathState: 'none', deathSaveFailures: 0 });
+    }
+  });
+
   test('temporary HP that absorbs damage preserves a stabilized character', () => {
     expect(
       withOptimisticHpLifecycle(combatant({ hpCurrent: 0, hpTemp: 4, deathState: 'stable' }), 0, false),

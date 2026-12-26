@@ -403,6 +403,7 @@ export function actionSpecEffects(
   const fallbackHasDamage = (outcomes.failure?.damage ?? []).some(partCanDealDamage);
   const critNote = criticalDamageNote(criticalDamage);
   const groups: ActionEffectGroup[] = [];
+  const basicSaveFailure = syntheticCritFailureBranch(spec, critNote, hasDegreesOfSuccess);
   for (const [outcome, label] of OUTCOME_LABELS) {
     if (reachable && !reachable.has(outcome)) continue;
     if (!hasCriticalHits && ATTACK_CRIT_OUTCOMES.has(outcome)) continue;
@@ -413,9 +414,15 @@ export function actionSpecEffects(
       : outcome === 'crit'
         ? syntheticCritBranch(spec, critNote, hasCriticalHits)
         : outcome === 'critFailure'
-          ? syntheticCritFailureBranch(spec, critNote, hasDegreesOfSuccess)
+          ? basicSaveFailure
           : undefined;
     const branch = authored ?? synthesized;
+    // The same basic save at its best degree: no damage, and whatever else `success` does.
+    if (outcome === 'critSuccess' && !authored && basicSaveFailure && outcomes.success) {
+      const rest = branchLines({ ...outcomes.success, text: '', halfDamage: false }, '', false);
+      groups.push({ outcome, label, lines: ['No damage', ...new Set(rest)] });
+      continue;
+    }
     if (!branch) continue;
     // The multiplication note belongs to the outcomes the resolver actually multiplies: an
     // attack `crit` (authored or synthesized), and a SYNTHESIZED `critFailure` — an AUTHORED

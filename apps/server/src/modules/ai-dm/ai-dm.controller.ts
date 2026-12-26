@@ -55,6 +55,7 @@ export class AiDmController {
     description:
       'dm role required, and the server-wide experimental flag (ServerSettings.experimentalAiDm) must be on (else 403). ' +
       'Sets enabled / model / instructions / tokenBudget; omitted fields are left unchanged. ' +
+      '`enabled: false` switches off just as `mode: "off"` does. `enabled: true` switches on the mode chosen last, or Co-DM if there is none. ' +
       '`mode` and `enabled` may only be sent by a person signed in to Campfire, not with a token (else 403).',
   })
   @ApiResponse({ status: 200, description: 'The updated seat.' })

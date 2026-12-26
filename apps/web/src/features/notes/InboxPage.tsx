@@ -34,7 +34,7 @@ import { firstGrapheme } from '../../lib/avatarText';
 import { ENTITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
 import { entityHref as targetHref, entityTargetProps } from '../../lib/entityLinks';
 import { buildNoteBodiesMap, resolveSweepItemBody } from './inboxSweepLookup';
-import { PageHeader } from '../../components/PageHeader';
+import { ReviewHeader } from '../../app/ReviewHeader';
 
 interface InboxListState {
   items: Note[];
@@ -142,10 +142,9 @@ export default function InboxPage() {
     [cid],
   );
 
-  // Returns the fresh open total on success (undefined if superseded/failed) — sweepInbox
-  // uses this to push Layout's inbox badge the authoritative post-sweep count (issue
-  // #1679 review) without a second round-trip just for a number it already fetched here.
-  const load = useCallback(async (): Promise<number | undefined> => {
+  // Every load hands Layout the count it just read, so the number on the tab follows what was
+  // resolved here, by hand or by a sweep (issue #1679 review), without a second round-trip.
+  const load = useCallback(async () => {
     const gen = ++fetchGeneration.current;
     setError(null);
     setForbidden(false);
@@ -155,7 +154,8 @@ export default function InboxPage() {
         api.get<NoteListPage>(inboxUrl(false)),
         api.get<NoteListPage>(inboxUrl(true)),
       ]);
-      if (gen !== fetchGeneration.current) return undefined;
+      if (gen !== fetchGeneration.current) return;
+      setInboxCountBadge(open.total, cid);
       setOpenList({
         items: open.items,
         total: open.total,
@@ -168,19 +168,17 @@ export default function InboxPage() {
         hasMore: resolved.hasMore,
         nextCursor: resolved.nextCursor,
       });
-      return open.total;
     } catch (e) {
-      if (gen !== fetchGeneration.current) return undefined;
+      if (gen !== fetchGeneration.current) return;
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         setForbidden(true);
       } else {
         setError(t('notes.inboxCouldntLoad'));
       }
-      return undefined;
     } finally {
       if (gen === fetchGeneration.current) setLoading(false);
     }
-  }, [inboxUrl, t]);
+  }, [cid, inboxUrl, t]);
 
   const loadMore = useCallback(async () => {
     const active = view === 'open' ? openList : historyList;
@@ -251,10 +249,7 @@ export default function InboxPage() {
                 const delta = res.job.itemsProposed;
                 if (delta > 0 && sweepTokenRef.current === currentToken) bumpPendingProposalsBadge(delta, cid);
               }
-              const freshOpenTotal = await load();
-              if (cid === cidRef.current && sweepTokenRef.current === currentToken && freshOpenTotal !== undefined) {
-                setInboxCountBadge(freshOpenTotal, cid);
-              }
+              await load();
             }
           } catch {
             // Ignore resume errors
@@ -413,10 +408,7 @@ export default function InboxPage() {
         const delta = result.job.itemsProposed;
         if (delta > 0 && sweepToken === sweepTokenRef.current) bumpPendingProposalsBadge(delta, sweepCid);
       }
-      const freshOpenTotal = await load();
-      if (sweepCid === cidRef.current && sweepToken === sweepTokenRef.current && freshOpenTotal !== undefined) {
-        setInboxCountBadge(freshOpenTotal, sweepCid);
-      }
+      await load();
       // After a real sweep, re-fetch the authoritative pending count so concurrent
       // sweeps (where the losing side gets a recovered outcome with itemsNewlyProposed 0)
       // don't leave the badge stale or double-counted.
@@ -488,9 +480,9 @@ export default function InboxPage() {
 
   return (
     <div className="max-w-3xl cf-page space-y-3 pb-20 md:pb-10" style={{ maxWidth: 760 }}>
-      <PageHeader title={t('notes.inboxTitle')} subtitle={t('notes.inboxIntro')}>
-        <TermHelp termId="scribe" />
-      </PageHeader>
+      <ReviewHeader>
+        {t('notes.inboxIntro')} <TermHelp termId="scribe" />
+      </ReviewHeader>
       <p className="text-muted text-xs m-0">
         {t('notes.inboxMcpNote')}{' '}
         <Link to="/tokens" className="text-purple-400 hover:underline">

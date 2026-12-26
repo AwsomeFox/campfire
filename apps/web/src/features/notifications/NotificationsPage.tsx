@@ -583,7 +583,7 @@ export default function NotificationsPage() {
 
               {/* Main Info */}
               <div
-                className="min-w-0 flex-1 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                className="min-w-0 flex-1 wrap-anywhere cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
                 role="button"
                 tabIndex={0}
                 onClick={() => void handleRowClick(notification)}

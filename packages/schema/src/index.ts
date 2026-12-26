@@ -6741,12 +6741,12 @@ export function creatureSaveModifier(
       if (creatureSaveAbility(known, key) === wanted) return modifier;
     }
   }
-  // A hand-made statblock starts with the six d20 scores, which mean nothing in other systems.
-  const foreign = !known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted);
-  const own = foreign ? undefined : scores;
-  const stated = statedAbilityModifier(adapter, own, creature.abilityRepresentation, wanted);
+  // The six d20 scores mean nothing in a system without those abilities, in a hand-made statblock
+  // (which starts with them) and in an entry that holds them.
+  if (!known.has(wanted) && ABILITY_KEYS.some((key) => key === wanted)) return 0;
+  const stated = statedAbilityModifier(adapter, scores, creature.abilityRepresentation, wanted);
   // A statblock copied from an entry leaves out names the system does not know, like Perception.
-  if (stated !== null || (own && known.has(wanted))) return stated ?? 0;
+  if (stated !== null || (scores && known.has(wanted))) return stated ?? 0;
   return (
     statedAbilityModifier(adapter, mapped.abilityBonuses, 'modifier', wanted) ??
     statedAbilityModifier(adapter, mapped.abilityScores, mapped.abilityRepresentation, wanted) ??
@@ -9599,6 +9599,16 @@ export const AiDmToolConfirmationsAnswer = z.object({
   waiting: z.array(z.string()),
 });
 export type AiDmToolConfirmationsAnswer = z.infer<typeof AiDmToolConfirmationsAnswer>;
+
+/** Whether a DM can let the AI go on (#2381), from `GET /campaigns/:id/ai-dm/go-on`. */
+export const AiDmGoOnOffer = z.object({
+  /**
+   * True when a DM has answered a change that the AI has not heard about, nothing its last turn asked
+   * for still waits, and a turn could start now.
+   */
+  offered: z.boolean(),
+});
+export type AiDmGoOnOffer = z.infer<typeof AiDmGoOnOffer>;
 
 /**
  * The AI DM seat's most recent committed action a DM can still reverse (#1501). The model has

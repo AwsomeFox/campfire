@@ -268,13 +268,38 @@ There's no separate migration command to run.
        running server) and store it off-box, **or** stop the container and copy the
        `DATA_DIR` volume (including `campfire.db`) aside.
     2. Then pull the new image and recreate the container.
-    3. If the new version fails to boot or a migration misbehaves, roll back by
-       restoring the archive (`POST /api/v1/backup/restore`) or by putting the copied
-       volume back and starting the previous image tag.
+    3. If something goes wrong, go back as described below.
 
-    Migrations only ever move the schema **forward**, so a downgrade after a
-    successful migration is not supported — the pre-upgrade snapshot is your rollback
-    path.
+### Going back to an older version
+
+An older Campfire does not run on a database that a newer version has started on. It
+writes `Database was last migrated by Campfire v…` to the log and stops, without changing
+anything, also when only the last number differs. The end of this section names the
+exceptions. So going back means returning to the data from before the upgrade. **What was
+changed after the upgrade is lost.**
+
+- **With a copy of the data volume:** stop the server, move **everything** out of the data
+  volume, put the whole copy in, and start the previous image tag. Do not copy over the files
+  that are there: a `campfire.db-wal` left by the newer version does not belong to the older
+  database and can damage it.
+- **With a backup archive** from before the upgrade (one made by the newer version does not
+  work): start the previous image tag with a new, **empty** data volume, create the first admin
+  account and restore the archive. The accounts from the archive then replace the one you just
+  made. Do not just delete `campfire.db` from the old volume: the server then refuses to start.
+  Saved AI provider keys work again only if the archive was made with a key passphrase or you
+  also bring back the old `ai-config.key` or `AI_CONFIG_KEY`.
+
+If the new version stopped in the middle of its first start, do not start the previous
+version on that volume, even if it runs: part of the database may already have changed. Go
+back with your copy or archive instead.
+
+Do not rely on the refusal. These start on a newer database without a word and can damage it:
+
+- versions before 0.15.0;
+- 0.15.0 to 0.15.3, when the newer version was at most 0.15.4: all of these call themselves
+  0.14.1;
+- an image you built yourself without `--build-arg APP_VERSION=…`, when the newer one was built
+  that way too. Both call themselves 0.14.1.
 
 ### Behaviour change: AI scribe member consent
 

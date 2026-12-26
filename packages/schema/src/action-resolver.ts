@@ -567,6 +567,7 @@ export type AppliedEffect = z.infer<typeof AppliedEffect>;
  * is not automatically multiplied again. PF2e/SF2e basic saves get their double damage only when
  * `critFailure` falls back to the ordinary `failure` branch and `success` is marked
  * `halfDamage`; that shape means the branch is the basic-save full-damage baseline.
+ * With the same shape and no `critSuccess` branch, a critical success takes no damage.
  */
 export const OutcomeBranch = z.object({
   damage: z.array(DamagePart).max(12).default([]),

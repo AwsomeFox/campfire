@@ -583,6 +583,11 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     const imported = await add(at.encounterId, { ruleEntryId: await entry('Legend', { attributes: { agility: 5, will: 3 } }) });
     expect(await bonuses(at, imported, 'AGILITY')).toEqual([5, 5]);
     expect(await bonuses(at, imported, 'WILL')).toEqual([3, 3]);
+    // An entry with d20 scores has no Open Legend attribute under those names either.
+    for (const data of [{ abilityScores: { DEX: 18 } }, { attributes: { dexterity: 18, agility: 4 } }]) {
+      const foreign = await add(at.encounterId, { ruleEntryId: await entry(`Foreign ${Object.keys(data)[0]}`, data) });
+      for (const ability of ['DEX', 'dexterity']) expect(await bonuses(at, foreign, ability)).toEqual([0, 0]);
+    }
     // The default scores of a hand-made creature are all 10, which is no Open Legend bonus.
     const own = await add(at.encounterId, { statblock: { actions: [] } });
     expect(await bonuses(at, own, 'DEX')).toEqual([0, 0]);

@@ -218,7 +218,7 @@ function TokenRow({ token, onRevoke }: { token: ApiToken; onRevoke: () => void }
   const campaignBadge = token.campaignId !== null ? `campaign #${token.campaignId}` : 'all campaigns';
   return (
     <div className="cf-inset p-3.5 flex items-center justify-between gap-3 flex-wrap">
-      <div>
+      <div className="min-w-0">
         <p className="text-sm font-semibold text-white">
           {token.name}{' '}
           <span className={`cf-chip ${SCOPE_CHIP[token.scope]} ml-1`}>{SCOPE_LABEL[token.scope]} read</span>{' '}

@@ -156,6 +156,15 @@ describe('ai-dm (e2e)', () => {
       .send({ enabled: true });
     expect(switchedOn.body).toMatchObject({ enabled: true, mode: 'co_dm' });
 
+    // Mode 'off' is off, also when `enabled` comes with it.
+    const both = await request(server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send({ enabled: true, mode: 'off' });
+    expect(both.body).toMatchObject({ enabled: false, mode: 'off' });
+    const refused = await request(server).post(`/api/v1/campaigns/${campaignId}/ai-dm/turn`).set(dm).send({ prompt: 'Hello?' });
+    expect(refused.status).toBe(403);
+    // Switched on with no mode to go back to, the AI only makes suggestions.
+    const plainOn = await request(server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send({ enabled: true });
+    expect(plainOn.body).toMatchObject({ enabled: true, mode: 'co_dm' });
+
     // Reset to the pristine default so later cases start from off/disabled.
     await request(server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send({ mode: 'off' });
   });

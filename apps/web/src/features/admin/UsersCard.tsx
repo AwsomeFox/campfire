@@ -56,7 +56,7 @@ export function UsersCard({ users, onChange }: { users: User[]; onChange: () => 
       {users.length === 0 ? (
         <EmptyState icon="person" title={t('admin.empty.noUsers')} hint={t('admin.empty.noUsersHint')} />
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-[10px] uppercase text-slate-300 text-left">
