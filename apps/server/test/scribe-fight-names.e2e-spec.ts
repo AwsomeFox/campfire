@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { ActionResolveRequest } from '@campfire/schema';
 import type { RequestUser } from '../src/common/user.types';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { encounterEvents } from '../src/db/schema';
+import { encounterEvents, rulePacks } from '../src/db/schema';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service';
 import { CharactersService } from '../src/modules/characters/characters.service';
 import { ActionResolverService } from '../src/modules/encounters/action-resolver.service';
@@ -91,6 +91,26 @@ describe('a recap does not name the people who ran the fight', () => {
     expect(JSON.stringify(events)).not.toContain(NAME);
     // A model on the same server may be told who rolled the dice; one outside needs their consent.
     if (egress === 'external') expect(JSON.stringify(source)).not.toContain(NAME);
+  });
+
+  it('nor when the escalation die moves, also because the last in the round is removed', async () => {
+    const fights = ctx.app.get(EncountersService);
+    await ctx.app.get<DrizzleDb>(DB).insert(rulePacks).values({ slug: 'archmage-srd', name: 'Archmage SRD', installedAt: new Date().toISOString() });
+    const { id } = await ctx.app.get(CampaignsService).create({ name: 'Escalation', ruleSystem: 'archmage-srd' }, dana);
+    const fight = await fights.create(id, { name: 'Duel', hidden: false }, dana, 'dm');
+    const first = await fights.addCombatant(fight.id, { kind: 'monster', name: 'Ogre', hpMax: 30 }, dana, 'dm');
+    const last = await fights.addCombatant(fight.id, { kind: 'monster', name: 'Imp', hpMax: 10 }, dana, 'dm');
+    await fights.updateCombatant(fight.id, first.id, { initiative: 20 }, dana, 'dm');
+    await fights.updateCombatant(fight.id, last.id, { initiative: 10 }, dana, 'dm');
+    await fights.start(fight.id, dana, 'dm');
+    await fights.nextTurn(fight.id, {}, dana, 'dm');
+    await fights.removeCombatant(fight.id, last.id, dana, 'dm');
+    expect(await fights.getRowOrThrow(fight.id)).toMatchObject({ round: 2, currentCombatantId: first.id });
+
+    const { source } = await ctx.app.get(ScribeService).assembleSourceWithConsent(id, undefined, 'external');
+    const events = source.encounters.flatMap((encounter) => encounter.events ?? []);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'override', round: 2, detail: 'escalation die round 2 default +1' }));
+    expect(JSON.stringify(source)).not.toContain(NAME);
   });
 
   it('every stored event that does carry the name is of a kind the recap clears', () => {

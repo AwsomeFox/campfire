@@ -16,28 +16,27 @@ import { closeTestApp, createTestApp, type TestAppContext } from './test-app';
  * Every method below runs twice on the real app: once as the DM, who must get the text back
  * (otherwise the check proves nothing), and once as a player, who must not.
  *
- * A NEW method cannot be forgotten. `Cases<Service>` is worked out by the compiler from the
- * service itself: it asks for one entry per public method whose result can hold a `dmSecret`,
- * so `npm run typecheck` fails until the new method has a case here.
+ * `Cases<Service>` is worked out by the compiler from the service itself: it asks for one entry
+ * per public method whose result can hold a `dmSecret`, so `npm run typecheck` fails until a new
+ * method has a case here or is skipped by name. It cannot see into a result typed `any` or `unknown`.
+ *
+ * Skipped are the methods that hand a raw database row to other server code (`get…RowOrThrow`,
+ * `findRowByName`, `assertCharacter…`). They are not answers to a person.
  */
 
-/** True when `T` holds a `dmSecret`. Raw database rows (they have `deletedAt`) are not answers. */
-type HoldsSecret<T, Depth extends unknown[] = []> = Depth['length'] extends 4
+/** True when `T` holds a `dmSecret`, also inside a list, a `Map` or a record, up to six levels deep. */
+type HoldsSecret<T, Depth extends unknown[] = []> = Depth['length'] extends 6
   ? false
   : 0 extends 1 & T
     ? false
-    : T extends readonly (infer Item)[]
+    : T extends Iterable<infer Item>
       ? HoldsSecret<Item, [...Depth, 0]>
       : T extends (...args: never[]) => unknown
         ? false
         : T extends object
-          ? 'deletedAt' extends keyof T
-            ? false
-            : 'dmSecret' extends keyof T
-              ? true
-              : true extends { [K in keyof T]-?: HoldsSecret<T[K], [...Depth, 0]> }[keyof T]
-                ? true
-                : false
+          ? true extends { [K in keyof T]-?: K extends 'dmSecret' ? true : HoldsSecret<T[K], [...Depth, 0]> }[keyof T]
+            ? true
+            : false
           : false;
 
 type MethodsWithSecret<Service> = {
@@ -107,9 +106,12 @@ const newNpc = async (factionId?: number) =>
 const newEvent = async () => (await timeline().createEvent(campaignId, { title: 'The feast', hidden: false, dmSecret: SECRET }, dm, 'dm')).id;
 const newSession = async () => (await sessions().create(campaignId, { recap: 'We met the mayor.', dmSecret: SECRET }, dm, 'dm')).id;
 
-// `importFromDdb` is skipped: it returns what `create` returns, and an imported character has no
+// `importFromDdb` is skipped too: it returns what `create` returns, and an imported character has no
 // DM text yet, so there is nothing that could get out.
-const characterCases: Cases<CharactersService, 'importFromDdb'> = {
+const characterCases: Cases<
+  CharactersService,
+  'importFromDdb' | 'getRowOrThrow' | 'assertCharacterReadable' | 'assertCharacterWritable'
+> = {
   listForCampaign: async ({ user, role }) => {
     await newCharacter();
     return characters().listForCampaign(campaignId, user, role);
@@ -143,7 +145,7 @@ const characterCases: Cases<CharactersService, 'importFromDdb'> = {
   restCharacter: async ({ user, role }) => characters().restCharacter(await newCharacter(), 'long-rest', user, role),
 };
 
-const locationCases: Cases<LocationsService> = {
+const locationCases: Cases<LocationsService, 'getRowOrThrow' | 'findRowByName'> = {
   listForCampaign: async ({ role }) => {
     await newLocation();
     return locations().listForCampaign(campaignId, role);
@@ -159,7 +161,7 @@ const locationCases: Cases<LocationsService> = {
   discover: async ({ user, role }) => locations().discover(await newLocation(), 'current', user, role),
 };
 
-const questCases: Cases<QuestsService> = {
+const questCases: Cases<QuestsService, 'getRowOrThrow'> = {
   listForCampaign: async ({ role }) => {
     await newQuest();
     return quests().listForCampaign(campaignId, role);
@@ -192,7 +194,7 @@ const questCases: Cases<QuestsService> = {
   setStatus: async ({ user, role }) => quests().setStatus(await newQuest(), { status: 'completed' }, user, role),
 };
 
-const npcCases: Cases<NpcsService> = {
+const npcCases: Cases<NpcsService, 'getRowOrThrow' | 'findRowByName'> = {
   listForCampaign: async ({ role }) => {
     await newNpc();
     return npcs().listForCampaign(campaignId, role);
@@ -212,7 +214,7 @@ const npcCases: Cases<NpcsService> = {
   },
 };
 
-const factionCases: Cases<FactionsService> = {
+const factionCases: Cases<FactionsService, 'getRowOrThrow' | 'findRowByName'> = {
   listForCampaign: async ({ role }) => {
     await newFaction();
     return factions().listForCampaign(campaignId, role);
@@ -233,7 +235,7 @@ const factionCases: Cases<FactionsService> = {
   },
 };
 
-const timelineCases: Cases<TimelineService> = {
+const timelineCases: Cases<TimelineService, 'getEventRowOrThrow'> = {
   listEventsPage: async ({ role }) => {
     await newEvent();
     return timeline().listEventsPage(campaignId, role);
@@ -252,7 +254,7 @@ const timelineCases: Cases<TimelineService> = {
   },
 };
 
-const sessionCases: Cases<SessionsService> = {
+const sessionCases: Cases<SessionsService, 'getRowOrThrow'> = {
   listForCampaign: async ({ role }) => {
     await newSession();
     return sessions().listForCampaign(campaignId, role);
@@ -270,11 +272,15 @@ const sessionCases: Cases<SessionsService> = {
     return sessions().searchForCampaign(campaignId, role, 'mayor', 10);
   },
   getOrThrow: async ({ role }) => sessions().getOrThrow(await newSession(), role),
-  // The second call repeats the first, which returns the stored session by its own path.
-  create: async ({ user, role }) => [
-    await sessions().create(campaignId, { recap: 'Twice.', dmSecret: SECRET }, user, role),
-    await sessions().create(campaignId, { recap: 'Twice.', dmSecret: SECRET }, user, role),
-  ],
+  // The second call repeats the first, which returns the stored session by its own path. Each
+  // role needs its own text, or the player's first call would already repeat the DM's.
+  create: async ({ user, role }) => {
+    const input = { recap: `Told by the ${role}.`, dmSecret: SECRET };
+    const first = await sessions().create(campaignId, input, user, role);
+    const repeated = await sessions().create(campaignId, input, user, role);
+    expect(repeated.id).toBe(first.id);
+    return [first, repeated];
+  },
   update: async ({ user, role }) => sessions().update(await newSession(), { title: 'Dinner' }, user, role),
   restore: async ({ user, role }) => {
     const id = await newSession();

@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { DB, DB_HOLDER, type DbHolder, type DrizzleDb } from '../src/db/db.module';
-import { auditLog, ruleEntries, rulePacks } from '../src/db/schema';
+import { auditLog, inventoryItems, ruleEntries, rulePacks } from '../src/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { McpToolsService } from '../src/modules/mcp/mcp-tools';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
@@ -117,10 +117,16 @@ describe('compendium inventory (#738 e2e)', () => {
   });
 
   it('does not store a link that is not a web address', async () => {
-    const { acquire } = await newBag({ sourceUrl: 'javascript:alert(1)' });
+    const { server, db, acquire } = await newBag({ sourceUrl: 'javascript:alert(1)' });
     const item = await acquire();
     expect(item.status).toBe(201);
     expect(item.body.compendiumSnapshot).toMatchObject({ name: 'Lamp', sourceUrl: '' });
+
+    // Reading an item cleans the link again, so look at the stored row itself.
+    const stored = () => db.select().from(inventoryItems).where(eq(inventoryItems.id, item.body.id)).get()!.compendiumSnapshot;
+    expect(JSON.parse(stored()!)).toMatchObject({ name: 'Lamp', sourceUrl: '' });
+    expect((await request(server).post(`/api/v1/inventory/${item.body.id}/compendium/refresh`).set(player)).status).toBe(200);
+    expect(JSON.parse(stored()!)).toMatchObject({ name: 'Lamp', sourceUrl: '' });
   });
 
   it('keeps source and license when the campaign moves to another server, without a live link', async () => {
