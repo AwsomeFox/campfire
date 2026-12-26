@@ -97,15 +97,18 @@ test('a change waits for the DM from the first turn on; switched off, it happens
     await expect(waiting).toHaveCount(0);
     expect(await hp()).toBe(17);
 
-    // What waits when it is switched off neither happens nor goes away.
+    // What waits when it is switched off neither happens nor goes away, and the AI waits for it too (#2452).
     await turn(-5);
     await expect(waiting).toHaveCount(1);
     await setSwitch(false);
-    await turn(-4);
-    await expect.poll(hp).toBe(13);
     await expect(waiting).toHaveCount(1);
+    expect(await hp()).toBe(17);
+    await expect(page.getByRole('textbox', { name: 'Your action' })).toBeDisabled();
     await waiting.getByRole('button', { name: 'Approve' }).click();
+    await expect.poll(hp).toBe(12);
+    await turn(-4);
     await expect.poll(hp).toBe(8);
+    await expect(waiting).toHaveCount(0);
 
     // Someone else switches it: the open dialog follows, and fits a small phone.
     await more.click();

@@ -88,7 +88,7 @@ test('waiting changes, broken-off replies and the turn show as the server has th
   // The fight page gets a context of its own: each page keeps three event streams open, and over
   // plain HTTP a browser allows six connections in all.
   const contexts = await Promise.all(
-    (['dm', 'player', 'player'] as const).map((who) => browser.newContext({ storageState: stateFor(who) })),
+    (['dm', 'player', 'dm'] as const).map((who) => browser.newContext({ storageState: stateFor(who) })),
   );
   try {
     const [dm, player, fight] = await Promise.all(contexts.map((c) => c.newPage()));
@@ -135,10 +135,11 @@ test('waiting changes, broken-off replies and the turn show as the server has th
     await expect(fight.getByText('The AI DM asked for approval: Next turn').first()).toBeVisible();
     await expect(fight.getByText('The AI DM next turn')).toHaveCount(0);
     await expect(panel).toContainText(/next turn · waits for a DM/i);
-    await both(async (page) => {
-      await expect(log(page)).toContainText(/next turn · waits for a DM/i);
-      await expect(page.getByTestId('ai-table-fight-link')).toContainText("Alder's turn");
-    });
+    await expect(log(dm)).toContainText(/next turn · waits for a DM/i);
+    await both((page) => expect(page.getByTestId('ai-table-fight-link')).toContainText("Alder's turn"));
+    // A player is not told what waits (#2452).
+    await expect(player.getByText('Waiting for the DM', { exact: true }).first()).toBeVisible();
+    await expect(log(player)).not.toContainText(/next turn|Birch is next/i);
     await reload();
 
     const decide = async (action: 'approve' | 'reject') => {
@@ -148,16 +149,18 @@ test('waiting changes, broken-off replies and the turn show as the server has th
       }));
     };
     await decide('approve');
+    await expect(log(dm)).toContainText(/next turn · approved and made/i);
+    await expect(log(player)).toContainText('Birch is next.');
     await both(async (page) => {
-      await expect(log(page)).toContainText(/next turn · approved and made/i);
       await expect(page.getByTestId('ai-table-fight-link')).toContainText("Birch's turn");
       await expect(page.locator('textarea').first()).toHaveAttribute('placeholder', /Birch's turn/);
     });
 
     await say('And on.', nextTurn, { text: 'Alder is next.' });
     await decide('reject');
-    await both((page) => expect(log(page)).toContainText(/next turn · rejected/i));
+    await expect(log(dm)).toContainText(/next turn · rejected/i);
     await reload();
+    await expect(log(player)).not.toContainText(/next turn|Alder is next/i);
     await expect(panel).not.toContainText(/waits for a DM/i);
     await expect(panel).toContainText(/next turn · approved and made/i);
     await expect(panel).toContainText(/next turn · rejected/i);
@@ -205,11 +208,26 @@ test('on a phone a DM answers a whole AI turn with one tap, and can say why not 
     await expect(dm.getByTestId('ai-tool-confirmations')).toHaveCount(0);
     expect(await hp()).toBe(80);
     await expect(dm.getByTestId('ai-table-fight-link')).toContainText("Birch's turn");
-    await expect(log(player).getByText(/approved and made/i)).toHaveCount(4);
+    await expect(log(dm).getByText(/approved and made/i)).toHaveCount(4);
+    await expect(log(player)).toContainText('The brute swings.');
 
-    // Two turns of the same size: a second tap on the same place does not approve the second one.
-    await say(hit(-1), hit(-1), { text: 'It scratches her.' });
     await say(hit(-9), hit(-9), { text: 'It swings again.' });
+    await turn.getByRole('button', { name: 'Say why not' }).tap();
+    const why = turn.getByRole('textbox', { name: /Why not/ });
+    await expect(why).toBeFocused();
+    await why.fill('She has cover here.');
+    await turn.getByRole('button', { name: 'Reject all' }).tap();
+    await expect(dm.getByTestId('ai-tool-confirmations')).toHaveCount(0);
+    expect(await hp()).toBe(80);
+    await expect(log(dm).getByText(/· rejected/i)).toHaveCount(2);
+
+    // Changes of two turns can wait only while the AI acts alone (#2452). A second tap on the same place
+    // does not approve the second one.
+    await ok(await dm.request.post(`/api/v1/campaigns/${campaignId}/ai-dm/collaborative`, { data: { enabled: false } }));
+    const coins = (gp: number) => ({ tool: { name: 'adjust_treasury', args: { campaignId, delta: { gp } } } });
+    const gold = async () => (await ok(await dm.request.get(`/api/v1/campaigns/${campaignId}/treasury`))).gp;
+    await say(coins(1), coins(1), { text: 'A coin rolls.' });
+    await say(coins(9), coins(9), { text: 'More coins roll.' });
     await expect(turn).toHaveCount(2);
     const all = turn.first().getByRole('button', { name: 'Approve all' });
     await all.scrollIntoViewIfNeeded();
@@ -219,19 +237,17 @@ test('on a phone a DM answers a whole AI turn with one tap, and can say why not 
     await dm.waitForTimeout(200);
     await dm.touchscreen.tap(spot.x + spot.width / 2, spot.y + spot.height / 2);
     await expect(turn).toHaveCount(1);
-    await expect(turn.getByTestId('ai-tool-confirmation-row')).toHaveText(['Deal 9 damage to Mira', 'Deal 9 damage to Mira']);
+    await expect(turn.getByTestId('ai-tool-confirmation-row')).toHaveText([/9 gp/, /9 gp/]);
     // Once the buttons are back nothing more is on its way.
     await expect(turn.getByRole('button', { name: 'Approve all' })).toBeEnabled();
-    expect(await hp()).toBe(78);
-
-    await turn.getByRole('button', { name: 'Say why not' }).tap();
-    const why = turn.getByRole('textbox', { name: /Why not/ });
-    await expect(why).toBeFocused();
-    await why.fill('She has cover here.');
+    expect(await gold()).toBe(2);
     await turn.getByRole('button', { name: 'Reject all' }).tap();
     await expect(dm.getByTestId('ai-tool-confirmations')).toHaveCount(0);
-    expect(await hp()).toBe(78);
+    expect(await gold()).toBe(2);
+    // The players saw these texts at once, so they also read what became of the changes.
+    await expect(log(player).getByText(/approved and made/i)).toHaveCount(2);
     await expect(log(player).getByText(/· rejected/i)).toHaveCount(2);
+    await expect(log(player)).not.toContainText('It swings again.');
     await expect(player.locator('body')).not.toContainText('She has cover here.');
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
