@@ -152,3 +152,47 @@ test.describe('Character sheet heading hierarchy (#1488)', () => {
     }
   });
 });
+
+test('a size written on a heading counts, and no heading is as large as the page title', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { campaignId, navigation } = seed();
+  const pages = {
+    dm: [
+      ...['/inventory', '/members', '/moderation', '/search?q=DLRNAV', `/sessions?session=${navigation.sessionId}`,
+        `/npcs/${navigation.npcId}`, `/quests/${navigation.unicode.questId}`].map((path) => `/c/${campaignId}${path}`),
+      '/glossary',
+    ],
+    admin: ['/admin', '/admin/storage', '/admin/users'],
+    guest: ['/login', '/reset-password'],
+  };
+  for (const [who, paths] of Object.entries(pages)) {
+    const context = await browser.newContext(who === 'guest' ? {} : { storageState: stateFor(who as 'dm' | 'admin') });
+    const page = await context.newPage();
+    for (const path of paths) {
+      await page.goto(path);
+      // At least one heading under the title, so the check below cannot pass on an empty page.
+      await expect(page.locator('main :is(h2, h3), .login-shell h2').first(), path).toBeVisible();
+      for (const width of [375, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        const headings = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'))
+          .filter((el) => el.checkVisibility() && !el.style.fontSize)
+          .map((el) => {
+            const written = Array.from(el.classList).find((name) => /^text-(xs|sm|base|lg|xl|\[[\d.]+(px|rem)\])$/.test(name));
+            const probe = document.createElement('span');
+            probe.className = written ?? '';
+            el.parentElement!.append(probe);
+            const asked = getComputedStyle(probe).fontSize;
+            probe.remove();
+            return { text: el.textContent, isTitle: el.tagName === 'H1' && !el.closest('.cf-prose'), size: getComputedStyle(el).fontSize, asked: written ? asked : null };
+          }));
+        const title = headings.find((h) => h.isTitle);
+        expect(title, `${path} title`).toBeTruthy();
+        for (const h of headings) {
+          if (h.asked) expect(h.size, `${path} "${h.text}" at ${width}px`).toBe(h.asked);
+          if (h !== title) expect(parseFloat(h.size), `${path} "${h.text}" against the title at ${width}px`).toBeLessThan(parseFloat(title!.size));
+        }
+      }
+    }
+    await context.close();
+  }
+});
