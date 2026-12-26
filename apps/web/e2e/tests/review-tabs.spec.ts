@@ -85,6 +85,38 @@ test.describe('Review: one page with tabs', () => {
     await expect(page).toHaveURL(new RegExp(`/c/${id}/moderation$`));
   });
 
+  test('DM: after Retry the number of reports is as fresh as the list', async ({ browser }) => {
+    const { id } = await campaignWithWork(browser);
+    const page = await open(browser, 'dm');
+    const retry = page.locator('main').getByRole('button', { name: 'Retry' });
+    const numbers = tabs(page).getByRole('link');
+
+    // The reports could not be read, so there is no number either.
+    const reports = /\/moderation\/reports\?|\/moderation\/reports$/;
+    await page.route(reports, (route) => route.fulfill({ status: 503, json: {} }));
+    await page.goto(`/c/${id}/moderation`);
+    await expect(retry).toBeVisible();
+    await expect(numbers).toHaveText(['Proposals1', 'Scribe inbox1', 'Moderation']);
+    await page.unroute(reports);
+    await retry.click();
+    await expect(page.getByRole('row')).toHaveCount(3);
+    await expect(numbers).toHaveText(['Proposals1', 'Scribe inbox1', 'Moderation2']);
+    await expect(menuReview(page)).toHaveText('Review4');
+
+    // Another DM settles a report first.
+    const row = page.getByRole('row').filter({ hasText: 'Spam' });
+    const list = await (await page.request.get(`/api/v1/campaigns/${id}/moderation/reports`)).json() as
+      { items: { id: number; reason: string }[] };
+    const spam = list.items.find((report) => report.reason === 'spam')!;
+    await call(page.request, `campaigns/${id}/moderation/reports/${spam.id}/actions`, { action: 'resolve', resolution: 'upheld' });
+    await row.getByRole('button', { name: 'Resolve' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Resolve' }).click();
+    await retry.click();
+    await expect(row).toContainText('Upheld');
+    await expect(numbers).toHaveText(['Proposals1', 'Scribe inbox1', 'Moderation1']);
+    await expect(menuReview(page)).toHaveText('Review3');
+  });
+
   test('DM: the bell opens the inbox note it is about', async ({ browser }) => {
     const { note } = await campaignWithWork(browser);
     const page = await open(browser, 'dm');

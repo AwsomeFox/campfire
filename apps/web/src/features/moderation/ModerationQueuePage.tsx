@@ -82,6 +82,8 @@ export default function ModerationQueuePage() {
         const res = await api.get<ModerationReportPage>(`${API}/campaigns/${cid}/moderation/reports${query}`);
         setPage(res);
         setRows((prev) => (cursor ? [...prev, ...res.items] : res.items));
+        // The list is fresh, so the number on the tab must be too, also after Retry.
+        if (!cursor) reportsChanged();
       } catch (err) {
         setError(translateApiError(err, t, { fallbackKey: 'moderation.loadFailed' }));
       }

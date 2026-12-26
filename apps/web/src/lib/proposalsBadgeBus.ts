@@ -76,7 +76,7 @@ export function onInboxCountBadgeSet(listener: InboxCountListener): () => void {
   return () => inboxCountListeners.delete(listener);
 }
 
-/** After the DM acted on a report. Layout reads the count again: the page does not know the total. */
+/** After the DM acted on a report or the page read the list. Layout reads the count again: the page does not know the total. */
 const reportListeners = new Set<() => void>();
 
 export function reportsChanged(): void {
