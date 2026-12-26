@@ -411,6 +411,7 @@ export class AuthService implements OnApplicationBootstrap {
       campaignId: m.membership.campaignId,
       role: (guestDmCampaignIds.has(m.membership.campaignId) ? 'dm' : m.membership.role) as Me['memberships'][number]['role'],
       characterId: m.membership.characterId,
+      ...(m.membership.role !== 'dm' && guestDmCampaignIds.has(m.membership.campaignId) ? { lentDm: true as const } : {}),
     }));
     // Issue #723: the install/data-generation identity rides on every /me so the
     // PWA can namespace (and invalidate) its SW runtime cache. Fetched in PARALLEL
@@ -426,7 +427,10 @@ export class AuthService implements OnApplicationBootstrap {
     if (tokenContext.campaignId !== null) {
       memberships = memberships.filter((m) => m.campaignId === tokenContext.campaignId);
     }
-    memberships = memberships.map((m) => ({ ...m, role: minRole(tokenContext.scope, m.role) }));
+    memberships = memberships.map(({ lentDm, ...m }) => {
+      const role = minRole(tokenContext.scope, m.role);
+      return { ...m, role, ...(lentDm && role === 'dm' ? { lentDm } : {}) };
+    });
 
     return {
       user,

@@ -214,6 +214,14 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
       await patch(`encounters/${id}`, { mapAttachmentId: map.attachmentId });
     }],
     ['gives it another name', (id) => patch(`encounters/${id}`, { name: 'The regent dies here' })],
+    ['gives it another name with a token that is named like the AI', async (id) => {
+      const minted = await request(h.server)
+        .post('/api/v1/tokens')
+        .set('Cookie', coDmCookie)
+        .send({ name: `ai-dm-seat:${campaignId}`, scope: 'dm', writeScope: 'direct' });
+      const res = await request(h.server).patch(`/api/v1/encounters/${id}`).set('Authorization', `Bearer ${minted.body.token}`).send({ name: 'The regent' });
+      expect(res.status).toBe(200);
+    }],
     ['adds a creature', async (id) => {
       await made(`encounters/${id}/combatants`, { kind: 'monster', name: 'The regent', hpMax: 9 });
     }],

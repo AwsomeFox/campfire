@@ -1,10 +1,10 @@
 import { Controller, Param, ParseIntPipe, Req, Sse, type MessageEvent } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiProduces } from '@nestjs/swagger';
 import { fromEvent, interval, merge, map, type Observable } from 'rxjs';
-import { filter, takeUntil } from 'rxjs/operators';
+import { filter, takeUntil, tap } from 'rxjs/operators';
 import type { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import type { RequestUser } from '../../common/user.types';
+import { minRole, type RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignEventsService } from './campaign-events.service';
 import { projectCampaignEventForRole } from './campaign-event-projection';
@@ -64,7 +64,13 @@ export class CampaignEventsController {
     @CurrentUser() user: RequestUser,
     @Req() req: Request,
   ): Promise<Observable<MessageEvent>> {
-    const role = await this.access.requireMember(user, campaignId);
+    // The role can change while the stream is open. A change is announced, except when guest DM
+    // rights run out by themselves, so the role is also read again at every heartbeat.
+    const viewer = { userId: user.id, role: await this.access.requireMember(user, campaignId) };
+    const readRoleAgain = async (): Promise<void> => {
+      viewer.role = (await this.access.effectiveRole(user, campaignId)) ?? 'viewer';
+    };
+    const refreshRole = (): void => void readRoleAgain().catch(() => undefined);
 
     // Issue #527 / #867: complete immediately when THIS user is revoked OR the campaign is trashed.
     const closed = this.events.streamFor(campaignId).pipe(
@@ -96,13 +102,18 @@ export class CampaignEventsController {
     // are internal termination signals, not a "refetch this" tick. (The web client's
     // isCampaignEvent guard accepts the variants, but no client handler acts on them
     // as data. We filter them out server-side so the wire stays clean.)
-    const dataStream = this.events.streamFor(campaignId, { userId: user.id, role }).pipe(
+    const dataStream = this.events.streamFor(campaignId, viewer).pipe(
+      tap((event) => {
+        if (event.type !== 'membership.updated' || event.userId !== user.id) return;
+        viewer.role = minRole(viewer.role, event.role); // a demotion counts from the very next frame
+        refreshRole();
+      }),
       filter((event) => event.type !== 'membership.revoked' && event.type !== 'campaign.trashed'),
       map((event) => {
         // Role redaction is enforced HERE, at the broadcast boundary (#572, #1552).
         // `projectCampaignEventForRole` fails closed: an unclassified frame type does not
         // compile, and does not reach the wire.
-        return projectCampaignEventForRole(event as any, role);
+        return projectCampaignEventForRole(event as any, viewer.role);
       }),
       filter((event): event is NonNullable<typeof event> => event !== null),
       map((event): MessageEvent => ({ data: event })),
@@ -110,7 +121,7 @@ export class CampaignEventsController {
 
     return merge(
       dataStream,
-      interval(HEARTBEAT_MS).pipe(map((): MessageEvent => ({ data: { type: 'ping' } }))),
+      interval(HEARTBEAT_MS).pipe(tap(refreshRole), map((): MessageEvent => ({ data: { type: 'ping' } }))),
     ).pipe(takeUntil(merge(closed, clientDisconnected)));
   }
 }

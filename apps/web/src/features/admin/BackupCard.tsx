@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useState } from 'react';
 import type { Campaign } from '@campfire/schema';
 import { api, API, translateApiError } from '../../lib/api';
+import { hasLentDm, useAuth } from '../../app/auth';
 import { Card, ErrorNote } from '../../components/ui';
 
 const CAMPAIGN_SELECT_ID = 'backup-campaign';
@@ -15,6 +16,7 @@ const PRIVACY_DESCRIPTION_ID = 'backup-privacy-description';
 
 export function BackupCard() {
   const { t } = useTranslation();
+  const { me } = useAuth();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignId, setCampaignId] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +26,8 @@ export function BackupCard() {
     setIsLoading(true);
     setError(null);
     try {
-      const list = await api.get<Campaign[]>(`${API}/campaigns`);
+      // A temporary DM may not export, so those campaigns are not offered.
+      const list = (await api.get<Campaign[]>(`${API}/campaigns`)).filter((campaign) => !hasLentDm(me, campaign.id));
       setCampaigns(list);
       setCampaignId((currentId) =>
         list.some((campaign) => String(campaign.id) === currentId) ? currentId : String(list[0]?.id ?? ''),
@@ -36,7 +39,7 @@ export function BackupCard() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [me]);
 
   useEffect(() => {
     void loadCampaigns();

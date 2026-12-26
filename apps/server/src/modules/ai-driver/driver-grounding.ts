@@ -701,7 +701,11 @@ function evaluateCitation(campaignId: number, cite: GroundingCitation, ledger: R
  * makes the same trade for a hidden encounter id inside a tool payload.
  */
 export function projectGroundingCitationForRole(citation: EvaluatedCitation, role: string): EvaluatedCitation {
-  if (role === 'dm' || !citation.dmOnly) return citation;
+  if (role === 'dm') return citation;
+  // Nothing says this reader may know the id: the AI may remember a hidden encounter from an earlier
+  // turn, or a read may have failed because the thing is hidden. Every member can look up a rule.
+  if (citation.status === 'unsupported' && citation.type !== 'rule') return { ...citation, id: 0 };
+  if (!citation.dmOnly) return citation;
   const { href: _href, dmOnly: _dmOnly, ...rest } = citation;
   // Keep `type` — "backed by an NPC the DM can see" is not itself sensitive and keeps the card
   // legible — but drop the id and the link, which are the parts that name the hidden entity.
@@ -728,7 +732,7 @@ export function projectGroundingVerdictForRole(verdict: GroundingVerdict, role: 
   return {
     ...verdict,
     claims: verdict.claims.map((c) => projectGroundingClaimForRole(c, role)),
-    retrievals: verdict.retrievals.filter((r) => !r.dmOnly),
+    retrievals: verdict.retrievals.filter((r) => r.ok && !r.dmOnly),
   };
 }
 

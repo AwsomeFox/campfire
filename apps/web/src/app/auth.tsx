@@ -44,6 +44,11 @@ export interface AuthState {
   logout(): Promise<void>;
 }
 
+/** Whether the DM role in a campaign is only lent to this person, by a temporary DM grant. */
+export function hasLentDm(me: Me | null, campaignId: number): boolean {
+  return me?.memberships.some((m) => m.campaignId === campaignId && m.lentDm) ?? false;
+}
+
 export const AuthContext = createContext<AuthState>({
   me: null,
   ready: false,
