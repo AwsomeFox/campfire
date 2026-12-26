@@ -174,7 +174,7 @@ test('a size or weight written on a heading counts, and no heading is as large a
     for (const path of paths) {
       await page.goto(path);
       // At least one heading under the title, so the check below cannot pass on an empty page.
-      await expect(page.locator('main :is(h2, h3), .login-shell h2').first(), path).toBeVisible();
+      await expect(page.locator('main :is(h2, h3), .login-shell h2').filter({ visible: true }).first(), path).toBeVisible();
       for (const width of [375, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         const headings = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'))
