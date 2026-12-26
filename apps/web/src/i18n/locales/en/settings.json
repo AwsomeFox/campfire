@@ -26,6 +26,18 @@
         "description": "Archive, resume, or move this campaign to the Trash."
       }
     },
+    "advanced": {
+      "title": "Advanced",
+      "campaignSummary": "Public recap links, export requests, the server's campaign list, and links for a shared screen.",
+      "dataSummary": "Duplicate this campaign.",
+      "notes": {
+        "recapsOn": "Public recap links are allowed",
+        "recapsOff": "Public recap links are switched off",
+        "nameHidden": "The campaign's name is hidden from server admins",
+        "exportRequests": "Export requests that wait for you: {{waiting}}",
+        "castLinks": "Open links for a shared screen: {{active}}"
+      }
+    },
     "aiDm": {
       "title": "AI Dungeon Master",
       "loading": "Loading AI DM settings…",
@@ -219,6 +231,13 @@
         "provider": {
           "title": "Own provider for this campaign",
           "summary": "Most campaigns use the server's. Set another provider, model and key here."
+        },
+        "notes": {
+          "instructions": "Instructions are set",
+          "style": "The table style is changed",
+          "comprehension": "Easy to read is changed",
+          "language": "Language: {{language}}",
+          "provider": "This campaign has its own provider"
         }
       }
     },
