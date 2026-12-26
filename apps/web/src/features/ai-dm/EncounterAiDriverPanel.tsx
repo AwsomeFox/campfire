@@ -273,7 +273,9 @@ export function EncounterAiDriverPanel({
   // the stuck state. Only the help text changes. (With no budget left, a message cannot help.)
   const awaiting = session?.state === 'awaiting_players' && session.stuck?.reason !== 'budget_exhausted';
   const ended = phase === 'ended';
-  const locked = streaming || paused || humanControl || ended;
+  // #2452 — the AI takes no new turn while its changes wait for a DM.
+  const waitingForDm = session?.waitingForDm === true;
+  const locked = streaming || paused || humanControl || ended || waitingForDm;
   const lockReason = streaming
     ? t('table.composerLockedStreaming')
     : paused
@@ -282,7 +284,9 @@ export function EncounterAiDriverPanel({
         ? t('table.composerLockedHuman')
         : ended
           ? t('table.composerLockedEnded')
-          : null;
+          : waitingForDm
+            ? t(isDm ? 'table.composerLockedApproval' : 'table.waitingForDm')
+            : null;
 
   useEffect(() => {
     const next = resolveComposerA11ySnapshot(streaming, lockReason);
@@ -578,7 +582,7 @@ export function EncounterAiDriverPanel({
           <GameIcon slug="campfire" size={UI_ICON_SIZE.sm} />
           {t('encounters.driver.toggle')}
           <Chip variant={statusKey === 'narrating' ? 'active' : statusKey === 'paused' ? 'private' : 'available'}>
-            {statusLabel}
+            {waitingForDm && !isDm && !paused && !humanControl ? t('table.waitingForDm') : statusLabel}
           </Chip>
         </Btn>
         <div className="flex-1" />

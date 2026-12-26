@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDriverGroundingClaims } from '../../db/schema';
+import { aiDmTranscriptEvents, aiDriverGroundingClaims } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { auditActor, type RequestUser } from '../../common/user.types';
 import type { Role } from '@campfire/schema';
@@ -96,12 +96,15 @@ export class DriverGroundingService {
     campaignId: number,
     turn: number,
     verdict: GroundingVerdict,
+    /** The turn, when its text is only for DMs for now: players read its claims with that text (#2452). */
+    turnId: string | null = null,
   ): Promise<AiDriverGroundingClaimRecord[]> {
     if (verdict.claims.length === 0) return [];
     const createdAt = nowIso();
     const values = verdict.claims.map((claim) => ({
       campaignId,
       turn,
+      turnId,
       claimIndex: claim.index,
       kind: claim.kind,
       claimText: claim.text,
@@ -138,12 +141,20 @@ export class DriverGroundingService {
    * card. Projection happens here rather than in the controller so no future caller can reach
    * the unprojected rows by accident — the same reason #1524 projects inside the transcript
    * service instead of at the edge.
+   *
+   * A claim quotes what the AI wrote, so a non-DM reads it only once the whole text of its turn is out
+   * (#2452).
    */
   async listForCampaign(campaignId: number, role: Role, limit = 50): Promise<AiDriverGroundingClaimRecord[]> {
+    const t = aiDmTranscriptEvents;
+    const textIsOut = sql`(${aiDriverGroundingClaims.turnId} IS NULL OR (
+      SELECT group_concat(DISTINCT ${t.visibility}) FROM ${t}
+      WHERE ${t.campaignId} = ${campaignId} AND ${t.turnId} = ${aiDriverGroundingClaims.turnId} AND ${t.kind} = 'narration'
+    ) = 'all')`;
     const rows = await this.db
       .select()
       .from(aiDriverGroundingClaims)
-      .where(eq(aiDriverGroundingClaims.campaignId, campaignId))
+      .where(and(eq(aiDriverGroundingClaims.campaignId, campaignId), role === 'dm' ? undefined : textIsOut))
       .orderBy(desc(aiDriverGroundingClaims.id))
       .limit(Math.max(1, Math.min(limit, 200)));
     return rows.map((row) => projectGroundingClaimForRole(toRecord(row), role));

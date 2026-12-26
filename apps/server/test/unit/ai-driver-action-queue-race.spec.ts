@@ -61,7 +61,11 @@ describe('AiDriverService action queue — concurrent enqueue race (#1586)', () 
     // call proves BOTH calls actually ran this far, not just that two objects landed in the
     // queue by coincidence.
     let seq = 0;
-    transcript = { record: jest.fn<any>().mockImplementation(() => ++seq) };
+    transcript = {
+      record: jest.fn<any>().mockImplementation(() => ++seq),
+      heldTurn: jest.fn<any>().mockReturnValue({ outcomes: [], hasText: false }),
+      publishTurn: jest.fn<any>().mockReturnValue(null),
+    };
     driver = new AiDriverService(
       aiDm,
       mcpTools as any,

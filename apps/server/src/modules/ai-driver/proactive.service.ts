@@ -8,7 +8,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, OnModuleDes
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { CampaignEventsService } from '../events/campaign-events.service';
-import { AiDriverService, isMidTurnFrozenState } from './ai-driver.service';
+import { AiDriverService, isMidTurnFrozenState, waitsForDm } from './ai-driver.service';
 import { AiDmService } from '../ai-dm/ai-dm.service';
 import type { AiDmProactiveSettings, CampaignEvent } from '@campfire/schema';
 
@@ -193,8 +193,8 @@ export class ProactiveService implements OnModuleDestroy {
 
     // Check driver session isn't busy or frozen (paused / human_control)
     const session = this.driver.getSession(campaignId);
-    if (session.status === 'running' || isMidTurnFrozenState(session.state)) {
-      this.logger.debug(`Campaign ${campaignId}: proactive trigger '${triggerType}' skipped (turn in progress or frozen)`);
+    if (session.status === 'running' || isMidTurnFrozenState(session.state) || waitsForDm(session)) {
+      this.logger.debug(`Campaign ${campaignId}: proactive trigger '${triggerType}' skipped (turn in progress, frozen or waiting for a DM)`);
       return;
     }
 

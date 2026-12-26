@@ -438,14 +438,17 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
   it('waits for the DM with every step while a DM approves all changes', async () => {
     const id = await aiPrepares();
     await made(`campaigns/${campaignId}/ai-dm/collaborative`, { enabled: true });
-    expect(await turn(call('begin_encounter', { encounterId: id }))).toEqual([waits('begin_encounter')]);
+    // The player who sent the message is not told what waits (#2452).
+    expect(await turn(call('begin_encounter', { encounterId: id }))).toEqual([]);
     expect(await fightAs(id)).toMatchObject({ status: 'preparing', hidden: true });
 
-    const [{ id: confirmationId }] = await waiting();
+    const [{ id: confirmationId, tool }] = await waiting();
+    expect(tool).toBe('begin_encounter');
     await made(`campaigns/${campaignId}/ai-dm/tool-confirmation`, { action: 'approve', confirmationId });
     // As before, starting does not show it.
     expect(await fightAs(id)).toMatchObject({ status: 'running', hidden: true });
-    expect(await turn(call('end_encounter', { encounterId: id }))).toEqual([waits('end_encounter')]);
+    await turn(call('end_encounter', { encounterId: id }));
+    expect((await waiting()).map((entry) => entry.tool)).toEqual(['end_encounter']);
     expect(await notices('encounter_started')).toEqual([]);
     expect(h.mock.received[0].system).toContain('until the human DM reveals them');
   });

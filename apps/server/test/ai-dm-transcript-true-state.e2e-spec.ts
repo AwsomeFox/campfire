@@ -45,7 +45,7 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
   const decide = (campaignId: number, confirmationId: string, action: 'approve' | 'reject') =>
     request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`).set(dm).send({ action, confirmationId });
 
-  it.each([['approve', 'applied'], ['reject', 'rejected']] as const)('%s: the same line says so, for everybody', async (action, outcome) => {
+  it.each([['approve', 'applied'], ['reject', 'rejected']] as const)('%s: the same line says so, for the DMs', async (action, outcome) => {
     const { campaignId, characterId } = await table(`Decide ${action}`);
     const waiting = await ask(campaignId, characterId);
     const [before] = await lines(campaignId);
@@ -56,13 +56,13 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
     const sent = jest.spyOn(h.ctx.app.get(AiDmStreamService), 'emit');
     await decide(campaignId, waiting.id, action);
     const after = { ...before, payload: { ...before.payload, outcome } };
-    expect(sent.mock.calls.map(([e]) => e).filter((e) => e.type === 'transcript')).toEqual([
-      expect.objectContaining({ campaignId, event: after, visibility: 'all' }),
+    expect(sent.mock.calls.flatMap(([e]) => (e.type === 'transcript' && e.event.kind === 'tool' ? [e] : []))).toEqual([
+      expect.objectContaining({ campaignId, event: after, visibility: 'dm' }),
     ]);
     sent.mockRestore();
     expect(await lines(campaignId)).toEqual([after]);
-    // A player reads that one word more, and nothing about what the change was.
-    expect(await lines(campaignId, player)).toEqual([after]);
+    // Players do not hear of it (#2452).
+    expect(await lines(campaignId, player)).toEqual([]);
   });
 
   it('an approved change that cannot be made says "failed"', async () => {
@@ -150,7 +150,7 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
   ])('a reply stopped by %s keeps what the table had seen', async (how, stopReason, stop) => {
     const { campaignId } = await table(`Stopped by ${how}`);
     const events: CampaignEvent[] = [];
-    const sub = h.ctx.app.get(AiDmStreamService).streamFor(campaignId).subscribe((e) => {
+    const sub = h.ctx.app.get(AiDmStreamService).streamFor(campaignId, { userId: 'dm', role: 'dm' }).subscribe((e) => {
       events.push(e);
       if (e.type === 'narration.delta' && events.filter((x) => x.type === e.type).length === 1) void stop(campaignId);
     });

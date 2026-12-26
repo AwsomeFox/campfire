@@ -1,10 +1,10 @@
 import { Controller, Param, ParseIntPipe, Req, Sse, type MessageEvent } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiProduces } from '@nestjs/swagger';
 import { fromEvent, interval, merge, map, type Observable } from 'rxjs';
-import { filter, takeUntil } from 'rxjs/operators';
+import { filter, takeUntil, tap } from 'rxjs/operators';
 import type { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import type { RequestUser } from '../../common/user.types';
+import { roleAtLeast, type RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignEventsService } from './campaign-events.service';
 import { projectCampaignEventForRole } from './campaign-event-projection';
@@ -64,7 +64,8 @@ export class CampaignEventsController {
     @CurrentUser() user: RequestUser,
     @Req() req: Request,
   ): Promise<Observable<MessageEvent>> {
-    const role = await this.access.requireMember(user, campaignId);
+    // Kept up to date below: what this person may read follows a changed role at once (#2452).
+    const viewer = { userId: user.id, role: await this.access.requireMember(user, campaignId) };
 
     // Issue #527 / #867: complete immediately when THIS user is revoked OR the campaign is trashed.
     const closed = this.events.streamFor(campaignId).pipe(
@@ -96,13 +97,19 @@ export class CampaignEventsController {
     // are internal termination signals, not a "refetch this" tick. (The web client's
     // isCampaignEvent guard accepts the variants, but no client handler acts on them
     // as data. We filter them out server-side so the wire stays clean.)
-    const dataStream = this.events.streamFor(campaignId, { userId: user.id, role }).pipe(
+    const dataStream = this.events.streamFor(campaignId, viewer).pipe(
+      // Down at once. Up only with a new stream, because a token may allow less than the membership.
+      tap((event) => {
+        if (event.type === 'membership.updated' && event.userId === user.id && !roleAtLeast(event.role, viewer.role)) {
+          viewer.role = event.role;
+        }
+      }),
       filter((event) => event.type !== 'membership.revoked' && event.type !== 'campaign.trashed'),
       map((event) => {
         // Role redaction is enforced HERE, at the broadcast boundary (#572, #1552).
         // `projectCampaignEventForRole` fails closed: an unclassified frame type does not
         // compile, and does not reach the wire.
-        return projectCampaignEventForRole(event as any, role);
+        return projectCampaignEventForRole(event as any, viewer.role);
       }),
       filter((event): event is NonNullable<typeof event> => event !== null),
       map((event): MessageEvent => ({ data: event })),
