@@ -1,5 +1,5 @@
 import { CombatLog } from './CombatLog';
-import { ApplyDamageBar, BattleMap, type EncounterGridPatch } from './map/BattleMap';
+import { ApplyDamageBar } from './map/BattleMap';
 import { AddCombatantPanel } from './combat/AddCombatantPanel';
 import { CombatantRow, type CombatantRowProps } from './combat/CombatantRow';
 import { combatantPatchUrl } from './combat/combatantPatchUrl';
@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
-import type { ActionSpec, ActionUndoToken, AoeTemplate, CampaignMember, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, GenerateMapParams, GeneratedMapResult, HpResyncDirection, HpSyncConflict, MapObjectCreate, MapObjectUpdate, MapPing, RulePack, TokenSize, UsableAction } from '@campfire/schema';
+import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
 import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { rulesetCapabilitiesForSelection } from '../../lib/rules';
@@ -43,10 +43,12 @@ import { EncounterBackLinks, EncounterPrintSheet, EncounterRoundMeta, EncounterS
 import { LifecycleGuidance, ReopenFightDialog } from './EncounterLifecycle';
 import { FightMoreMenu } from './FightMoreMenu';
 import { ConcentrationCheckCard, EncounterEndedSummary, EscalationDieCard, LairActionCard } from './FightCards';
+import { FightMap } from './FightMap';
 import { EncounterDiceTray } from './EncounterDiceTray';
 import { InitiativeStrip } from './InitiativeStrip';
 import { useEncounterPatchQueue } from './useEncounterPatchQueue';
 import { useHitPointQueue } from './useHitPointQueue';
+import { useMapPings } from './useMapPings';
 import { PlayerDisplayControls, usePlayerDisplayWindow } from './PlayerDisplayWindow';
 import { hpLogActorId, hpPatchWithActor, HP_LOG_PATCH_KEYS } from './hpLogActor';
 import { TurnWorkspace } from './TurnWorkspace';
@@ -60,7 +62,7 @@ import { RulesLookupPanel } from './RulesLookupPanel';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
 import { ResourceTrackerPanel } from "./ResourceTrackerPanel";
 import { MapObjectsPanel } from './MapObjectsPanel';
-import { useMapObjectsApi, type MapObjectPlacementArm } from './mapObjectsApi';
+import { type MapObjectPlacementArm } from './mapObjectsApi';
 import { shouldRevealInitiative } from './initiativeReveal';
 import { CheckRequestPanel, GroupCheckBoard } from './CheckRequests';
 import { EncounterQuickWhisperPanel } from './EncounterQuickWhisperPanel';
@@ -74,7 +76,6 @@ import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
 import { GroupActionRunner } from './GroupActionRunner.tsx';
 import { Card, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
-import { type MapReplaceAlignment } from '../../components/MapReplaceDialog';
 import { NotFoundState } from '../../components/NotFoundState';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
@@ -98,7 +99,7 @@ import { resolveGridCalibration } from './mapRenderedBounds';
 import { prefersReducedMotion, scrollBehavior } from '../../lib/prefersReducedMotion';
 import { deleteConfirmCopy, dmLifecycleActions, isLifecycleConfirmValid } from './encounterLifecycleActions';
 import { CONNECTING_GRACE_MS, deriveEncounterSyncState, ENCOUNTER_OVERRIDE_INACTIVE, encounterActionsBlocked, encounterOverrideAuthorized, encounterOverrideOfferable, encounterSyncBannerMessage, encounterSyncChipClass, encounterSyncChipLabel, encounterSyncOverrideBannerKey, encounterSyncRevisionFromUpdatedAt, ENCOUNTER_SYNC_CHIP_TESTID, gateForWrite, isConnectingGraceElapsed, revokeEncounterOverrideIfUnauthorized, settleEncounterOverride, type EncounterOverrideAuthority, type EncounterOverrideState, type EncounterSyncRevision } from './encounterSyncState';
-import { tokenIdentityBackground, pingIdentityColor } from './tokenIdentity';
+import { tokenIdentityBackground } from './tokenIdentity';
 
 export { BattleMap } from './map/BattleMap';
 
@@ -253,34 +254,7 @@ export default function RunSessionPage() {
   const [actionImpactTargetIds, setActionImpactTargetIds] = useState<number[]>([]);
   const actionImpactTimerRef = useRef<number | null>(null);
   const [actionUndo, setActionUndo] = useState<{ token: ActionUndoToken; label: string } | null>(null);
-  // Live battle-map pings (issue #238) — transient markers pushed over SSE, each auto-expires
-  // after a short lifetime. A monotonic key disambiguates simultaneous pings at the same spot.
-  const [pings, setPings] = useState<Array<{ key: number; x: number; y: number; senderName: string | null; color: string | null; label: string | null }>>([]);
-  const pingSeq = useRef(0);
-  const addPing = useCallback((ping: { x: number; y: number; senderName?: string | null; color?: string | null; label?: string | null }) => {
-    const key = ++pingSeq.current;
-    // Issue #1937: a labeled ping (an intent chosen from the long-press/right-click
-    // menu) announces the intent alongside the sender; a plain tap keeps the original
-    // wording unchanged. Issue #2048: this composes exactly as BattleMap's visible ping
-    // log does — same two keys, same `unknownSender` fallback — so the announcement a
-    // screen-reader user hears is the sentence that is on screen, in one language.
-    // Composing the null-sender case separately is what previously left it as a bare
-    // English literal that also silently dropped the intent label.
-    const senderName = ping.senderName || t('encounters.map.ping.log.unknownSender');
-    announce(
-      ping.label
-        ? t('encounters.map.ping.log.labeled', { name: senderName, label: ping.label })
-        : t('encounters.map.ping.log.plain', { name: senderName }),
-    );
-    setPings((prev) => {
-      const next = [...prev, { key, x: ping.x, y: ping.y, senderName: ping.senderName || null, color: ping.color || null, label: ping.label || null }];
-      return next.slice(-10);
-    });
-    setTimeout(() => setPings((prev) => prev.filter((p) => p.key !== key)), 10000);
-  }, [announce, t]);
-  const dismissPing = useCallback((key: number) => {
-    setPings((prev) => prev.filter((p) => p.key !== key));
-  }, []);
+  const { pings, addPing, dismissPing } = useMapPings();
   useEffect(() => () => {
     if (actionImpactTimerRef.current != null) window.clearTimeout(actionImpactTimerRef.current);
   }, []);
@@ -915,10 +889,7 @@ export default function RunSessionPage() {
     setActionError(null);
     refetchEncounter();
   }, [refetchEncounter]);
-  // Post-attach map-setup guidance (issue #409) — shown right after a generated map is
-  // attached, dismissible, and reset when navigating to a different encounter.
-  const [showMapGuidance, setShowMapGuidance] = useState(false);
-  // Drop action errors (and any lingering map-attach guidance) when navigating to a
+  // Drop action errors when navigating to a
   // different encounter.
   // Issue #1446 review fix (round 3) — the encounter-switch lifecycle, considered as a
   // whole rather than one symptom at a time. `RunSessionPage` is reused across encounters
@@ -928,8 +899,7 @@ export default function RunSessionPage() {
   // acknowledgement, which both outlive any one encounter — must NOT reset here):
   //
   //   ENCOUNTER-scoped (reset below):
-  //     - actionError / showMapGuidance: this encounter's own action-error and
-  //       post-map-attach UI state.
+  //     - actionError: this encounter's own action-error state.
   //     - encounterReadStale / resyncPending: this encounter's own REST-read staleness.
   //     - syncRevision: this encounter's own updatedAt/lastSyncAt watermark.
   //
@@ -956,7 +926,6 @@ export default function RunSessionPage() {
   //       `campaignStreamKey` above) — never by an encounter switch.
   useEffect(() => {
     setActionError(null);
-    setShowMapGuidance(false);
     setEncounterReadStale(false);
     setResyncPending(false);
     setSyncRevision(null);
@@ -2082,11 +2051,6 @@ export default function RunSessionPage() {
     (combatantId: number, patch: Record<string, unknown>) => combatantTurnState.mutate({ combatantId, patch }),
     [combatantTurnState],
   );
-  // Issue #1917: hoisted out of BattleMap's `onMoveFt` JSX prop.
-  const handleMoveFt = useCallback(
-    (combatantId: number, moveFt: number) => patchCombatantTurnState(combatantId, { moveFt }),
-    [patchCombatantTurnState],
-  );
 
   /** One server roll drives both the death-save outcome and its shared dice-log entry. */
   const rollDeathSave = useCallback(
@@ -2286,208 +2250,12 @@ export default function RunSessionPage() {
     if (answer === 'keepHidden' && !started.hidden) surfaceActionError(t('encounters.run.startedInView'));
   };
 
-  const setEncounterMap = useCallback(
-    (attachmentId: number | null, alignment: MapReplaceAlignment = 'preserve') =>
-      queueEncounterPatch({ mapAttachmentId: attachmentId, mapAlignment: alignment }),
-    [queueEncounterPatch],
-  );
-  // Issue #1917: hoisted out of BattleMap's `onImportMap`/`onDismissGuidance` JSX props —
-  // both were freshly bound arrows every render, defeating BattleMap's new React.memo.
-  const handleImportMap = useCallback(
-    (id: number) => {
-      setEncounterMap(id);
-      setShowMapGuidance(true);
-      announce('Map imported. Check the grid, set fog, then place tokens.');
-    },
-    [setEncounterMap, announce],
-  );
-  const handleDismissMapGuidance = useCallback(() => setShowMapGuidance(false), []);
-  // Grid config (issue #40, phase 2) — any subset of gridSize/gridScale/gridUnit/gridSnap.
-  const setEncounterGrid = useCallback((patch: EncounterGridPatch) => queueEncounterPatch(patch), [queueEncounterPatch]);
-  // Shared AoE templates (issue #238) — replace the whole template list (DM only, server-enforced).
-  const setEncounterAoe = useCallback((aoe: AoeTemplate[]) => queueEncounterPatch({ aoe }), [queueEncounterPatch]);
-  // Player declarations use scoped routes so the server, not the browser, owns
-  // declarer attribution and per-template authorization (#1913).
-  const declareAoeTemplate = useCallback(async (template: Omit<AoeTemplate, 'declaredByUserId'>) => {
-    setActionError(null);
-    await api.post(`${API}/encounters/${eid}/aoe-templates`, template);
-    invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  const updateAoeTemplate = useCallback(async (templateId: string, patch: Partial<Omit<AoeTemplate, 'id' | 'declaredByUserId'>>) => {
-    setActionError(null);
-    queryClient.setQueryData<EncounterWithCombatants>(queryKeys.encounter(eid), (current) =>
-      current
-        ? { ...current, aoe: current.aoe.map((template) => (template.id === templateId ? { ...template, ...patch } : template)) }
-        : current,
-    );
-    try {
-      await api.patch(`${API}/encounters/${eid}/aoe-templates/${encodeURIComponent(templateId)}`, patch);
-    } catch (error) {
-      // A refetch is a rollback that does not clobber a later local nudge that
-      // may already have updated the same cache entry.
-      invalidateEncounter(queryClient, eid);
-      throw error;
-    }
-    invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  const removeAoeTemplate = useCallback(async (templateId: string) => {
-    setActionError(null);
-    await api.delete(`${API}/encounters/${eid}/aoe-templates/${encodeURIComponent(templateId)}`);
-    invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  const clearPlayerAoeTemplates = useCallback(async () => {
-    const playerTemplates = (encounter?.aoe ?? []).filter((template) => template.declaredByUserId != null);
-    if (playerTemplates.length === 0) return;
-    setActionError(null);
-    const results = await Promise.allSettled(playerTemplates.map((template) => api.delete(`${API}/encounters/${eid}/aoe-templates/${encodeURIComponent(template.id)}`)));
-    invalidateEncounter(queryClient, eid);
-    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failed) throw failed.reason;
-  }, [eid, encounter?.aoe, queryClient]);
-
-  // Issue #1917: `BattleMap`'s `onDeclareAoe`/`onUpdateAoe`/`onRemoveAoe`/`onClearPlayerAoe`
-  // props each wrapped an already-stable mutator (above) in a fresh inline arrow at the JSX
-  // call site — hoisted here so BattleMap's React.memo boundary sees stable references.
-  const handleDeclareAoe = useCallback(
-    (template: Omit<AoeTemplate, 'declaredByUserId'>) => {
-      void declareAoeTemplate(template).catch(reportError);
-    },
-    [declareAoeTemplate, reportError],
-  );
-  const handleUpdateAoe = useCallback(
-    async (templateId: string, patch: Partial<Omit<AoeTemplate, 'id' | 'declaredByUserId'>>) => {
-      try {
-        await updateAoeTemplate(templateId, patch);
-      } catch (error) {
-        reportError(error);
-        throw error;
-      }
-    },
-    [updateAoeTemplate, reportError],
-  );
-  const handleRemoveAoe = useCallback(
-    (templateId: string) => {
-      void removeAoeTemplate(templateId).catch(reportError);
-    },
-    [removeAoeTemplate, reportError],
-  );
-  const handleClearPlayerAoe = useCallback(() => {
-    void clearPlayerAoeTemplates().catch(reportError);
-  }, [clearPlayerAoeTemplates, reportError]);
-
-  // Issue #2175: map-object canvas interactions (click-to-place / drag / resize). The same
-  // scoped `/encounters/:id/map-objects` endpoints the "Set pieces" panel uses, centralized in
-  // `useMapObjectsApi` and threaded to BattleMap as stable callbacks beside the AoE ones above.
-  // `mapObjectPlacementArm` is the shared click-to-place arming state between the panel (arms
-  // with the chosen icon) and BattleMap (consumes the next map press and clears the arm).
-  const mapObjectsApi = useMapObjectsApi(eid);
+  // Issue #2175: the shared click-to-place arming state between the "Set pieces" panel (arms
+  // with the chosen icon) and the map (consumes the next map press and clears the arm).
   const [mapObjectPlacementArm, setMapObjectPlacementArm] = useState<MapObjectPlacementArm | null>(null);
-  const handlePlaceMapObject = useCallback(
-    (create: MapObjectCreate) => {
-      setMapObjectPlacementArm(null);
-      void mapObjectsApi.place(create).catch(reportError);
-    },
-    [mapObjectsApi, reportError],
-  );
-  const handleUpdateMapObject = useCallback(
-    (objectId: string, patch: MapObjectUpdate) => {
-      void mapObjectsApi.update(objectId, patch).catch(reportError);
-    },
-    [mapObjectsApi, reportError],
-  );
   const handleMapObjectPlacementArmChange = useCallback((arm: MapObjectPlacementArm | null) => {
     setMapObjectPlacementArm(arm);
   }, []);
-
-  // First-party map-generation wizard (issue #409). "Use this map" replays the previewed
-  // seed through POST /encounters/:id/generate-map, which ATOMICALLY generates the map,
-  // saves it hidden (never on the player Handouts card), sets it as the encounter's battle
-  // map, and aligns the VTT grid/scale — all server-side, in one call. We then refresh and
-  // guide the DM through grid check → fog → token placement. (`showMapGuidance` state is
-  // declared earlier, beside the other transient encounter UI state.)
-  const generateAndAttachMap = useCallback(
-    async (params: GenerateMapParams) => {
-      setActionError(null);
-      await api.post<GeneratedMapResult>(`${API}/encounters/${eid}/generate-map`, params);
-      invalidateEncounter(queryClient, eid);
-      setShowMapGuidance(true);
-      announce('Generated map attached. Check the grid, set fog, then place tokens.');
-    },
-    [eid, queryClient, announce],
-  );
-
-  // Transient battle-map ping (issue #238). Fire-and-forget POST; the server broadcasts an
-  // `encounter.ping` SSE signal that every client — including this one — renders and fades, so
-  // there's no optimistic local echo to manage. Any writing member may ping (a live gesture).
-  const pingMap = useMutation({
-    mutationFn: (ping: MapPing) => api.post(`${API}/encounters/${eid}/ping`, ping),
-    onError: reportError,
-  });
-  // Issue #1937: color carries per-user identity (not per-combatant — the same person
-  // keeps the same ping color across every combatant they might be playing). label is
-  // set only when the caller chose an intent from the long-press/right-click menu; a
-  // plain tap keeps sending null, byte-identical to before this issue. senderId/senderName
-  // stay null — the server stamps the authenticated caller's identity (issue #869/#1636).
-  // Issue #1917: hoisted from an inline JSX arrow into a stable useCallback — BattleMap is
-  // now React.memo-wrapped, so a fresh function identity here on every render would defeat it.
-  const sendPing = useCallback(
-    (x: number, y: number, label: string | null = null) =>
-      pingMap.mutate({ x, y, color: pingIdentityColor(String(myUserId ?? '')), label, senderId: null, senderName: null } as unknown as MapPing),
-    [pingMap, myUserId],
-  );
-
-  // Move a combatant's token on the battle map. The server clamps to 0–100 and gates on
-  // role (DM moves any; a player only their own character's token).
-  const moveToken = useCallback(
-    (combatantId: number, x: number, y: number) => patchCombatant(eid, combatantId, { tokenX: x, tokenY: y }),
-    [patchCombatant, eid],
-  );
-  const tokenUndoKeys = useRef(new Map<string, string>());
-  const tokenBatchApplyIntents = useRef(new Map<string, { previewToken: string; idempotencyKey: string }>());
-  // Batch map changes deliberately use the preview/apply protocol rather than a loop of
-  // individual PATCHes: either every token lands or the roster remains unchanged.
-  const batchMoveTokens = useCallback(async (placements: Array<{ combatantId: number; x: number; y: number }>, mapAspect: number) => {
-    const intentKey = JSON.stringify({ placements, mapAspect });
-    let intent = tokenBatchApplyIntents.current.get(intentKey);
-    if (!intent) {
-      const preview = await api.post<{ previewToken: string }>(`${API}/encounters/${eid}/token-batches/preview`, { placements, mapAspect });
-      intent = { previewToken: preview.previewToken, idempotencyKey: newOperationId() };
-      tokenBatchApplyIntents.current.set(intentKey, intent);
-    }
-    try {
-      const applied = await api.post<{ undoToken: string }>(`${API}/encounters/${eid}/token-batches/apply`, {
-        previewToken: intent.previewToken,
-        idempotencyKey: intent.idempotencyKey,
-      });
-      tokenBatchApplyIntents.current.delete(intentKey);
-      await invalidateEncounter(queryClient, eid);
-      return applied;
-    } catch (err) {
-      // A definitive 4xx means the preview is stale; drop the intent so the next
-      // attempt creates a fresh preview. Keep it for ambiguous network failures.
-      if (err instanceof ApiError) tokenBatchApplyIntents.current.delete(intentKey);
-      throw err;
-    }
-  }, [eid, queryClient]);
-  const undoTokenBatch = useCallback(async (undoToken: string) => {
-    const idempotencyKey = tokenUndoKeys.current.get(undoToken) ?? newOperationId();
-    tokenUndoKeys.current.set(undoToken, idempotencyKey);
-    await api.post(`${API}/encounters/${eid}/token-batches/undo`, { undoToken, idempotencyKey });
-    tokenUndoKeys.current.delete(undoToken);
-    await invalidateEncounter(queryClient, eid);
-  }, [eid, queryClient]);
-  // Unplace a token (issue #271): clear its position back to null so it returns to the
-  // "Unplaced" tray WITHOUT deleting the combatant (its HP/conditions/initiative survive).
-  // An explicit null is required — `undefined` would be a no-op patch server-side.
-  const unplaceToken = useCallback(
-    (combatantId: number) => patchCombatant(eid, combatantId, { tokenX: null, tokenY: null }),
-    [patchCombatant, eid],
-  );
-  // Token size category (issue #40, phase 2) — DM-only, server-enforced.
-  const setTokenSize = useCallback(
-    (combatantId: number, size: TokenSize) => patchCombatant(eid, combatantId, { tokenSize: size }),
-    [patchCombatant, eid],
-  );
 
   // Header run-control group shares one pending flag (see runControl above).
   // `reconcileBlocks` folds into the same busy flag the header already honors (issue
@@ -3160,66 +2928,33 @@ export default function RunSessionPage() {
       }
       bannerSlot={encounterBanners}
       mapSlot={
-        (isDm || encounter.mapAttachmentId != null) ? (
-          <BattleMap
-            layout="vtt"
-            encounter={encounter}
-            campaignId={cid}
-            isDm={isDm}
-            viewerUserId={myUserId != null ? String(myUserId) : null}
-            canDmWrite={canEditEncounter}
-            busy={encounterPatchSaving}
-            canMoveToken={canEditCombatant}
-            colorVisionAssist={me?.user.colorVisionAssist ?? false}
-            onSetMap={setEncounterMap}
-            onMoveToken={moveToken}
-            currentTurnCombatantId={encounter.status === 'running' ? turnWorkspace?.current?.combatantId ?? null : null}
-            currentTurnMovementMaxFt={turnWorkspace?.movement?.maxFt ?? null}
-            onMoveFt={handleMoveFt}
-            onBatchTokens={batchMoveTokens}
-            onUndoTokenBatch={undoTokenBatch}
-            dismissTokenUndoNonce={dismissTokenUndoNonce}
-            onBeginTokenBatchUndo={dismissRecoveryUndosForTokenBatch}
-            onUnplaceToken={unplaceToken}
-            onSetTokenSize={setTokenSize}
-            onSetGrid={setEncounterGrid}
-            onSetFog={setEncounterFog}
-            pendingFog={battleMapPendingFog}
-            onSetAoe={setEncounterAoe}
-            aoeDeclarerNames={aoeDeclarerNames}
-            canDeclareAoe={!riskyBlocked && encounter.status !== 'ended' && (canDmWrite || canPlayerWrite)}
-            onDeclareAoe={handleDeclareAoe}
-            onUpdateAoe={handleUpdateAoe}
-            onRemoveAoe={handleRemoveAoe}
-            onClearPlayerAoe={canEditEncounter ? handleClearPlayerAoe : undefined}
-            onPlaceMapObject={canEditEncounter ? handlePlaceMapObject : undefined}
-            onUpdateMapObject={canEditEncounter ? handleUpdateMapObject : undefined}
-            mapObjectPlacementArm={canEditEncounter ? mapObjectPlacementArm : null}
-            onMapObjectPlacementArmChange={canEditEncounter ? handleMapObjectPlacementArmChange : undefined}
-            hpFeedbackByCombatant={hpFeedbackByCombatant}
-            onGenerateMap={canEditEncounter ? generateAndAttachMap : undefined}
-            onImportMap={canEditEncounter ? handleImportMap : undefined}
-            showGuidance={showMapGuidance}
-            onDismissGuidance={handleDismissMapGuidance}
-            onPing={sendPing}
-            pings={pings}
-            onDismissPing={dismissPing}
-            onError={surfaceActionError}
-            onAoeHitLayoutChange={onAoeHitLayoutChange}
-            ruleSystem={ruleSystem}
-            customMechanicsProfile={campaign?.customMechanicsProfile}
-            targeting={battleMapTargeting}
-            impactTargetIds={actionImpactTargetIds}
-          />
-        ) : (
-          <div className="cf-vtt-canvas-empty">
-            <EmptyState
-              icon="treasure-map"
-              title={t('encounters.vtt.noMapTitle')}
-              hint={t('encounters.vtt.noMapHint')}
-            />
-          </div>
-        )
+        <FightMap
+          encounter={encounter}
+          campaignId={cid}
+          turnWorkspace={turnWorkspace}
+          riskyBlocked={riskyBlocked}
+          canEditCombatant={canEditCombatant}
+          patchCombatant={patchCombatant}
+          patchCombatantTurnState={patchCombatantTurnState}
+          queueEncounterPatch={queueEncounterPatch}
+          encounterPatchSaving={encounterPatchSaving}
+          battleMapPendingFog={battleMapPendingFog}
+          setEncounterFog={setEncounterFog}
+          pings={pings}
+          dismissPing={dismissPing}
+          mapObjectPlacementArm={mapObjectPlacementArm}
+          onMapObjectPlacementArmChange={handleMapObjectPlacementArmChange}
+          aoeDeclarerNames={aoeDeclarerNames}
+          hpFeedbackByCombatant={hpFeedbackByCombatant}
+          battleMapTargeting={battleMapTargeting}
+          actionImpactTargetIds={actionImpactTargetIds}
+          dismissTokenUndoNonce={dismissTokenUndoNonce}
+          dismissRecoveryUndosForTokenBatch={dismissRecoveryUndosForTokenBatch}
+          onAoeHitLayoutChange={onAoeHitLayoutChange}
+          setActionError={setActionError}
+          surfaceActionError={surfaceActionError}
+          reportError={reportError}
+        />
       }
       mapOverlaySlot={
         <div className="cf-vtt-strip" data-testid="encounter-vtt-turn-bar">
@@ -3706,7 +3441,7 @@ export default function RunSessionPage() {
                       onRemoveCondition={(cond) => patchCombatant(eid, c.id, { removeConditions: [cond] })}
                       onRename={(name) => patchCombatant(eid, c.id, { name })}
                       onSetHpMax={(value) => patchCombatant(eid, c.id, { hpMax: value })}
-                      onSetTokenSize={(size) => setTokenSize(c.id, size)}
+                      onSetTokenSize={(size) => patchCombatant(eid, c.id, { tokenSize: size })}
                       onPatchCombatant={(patch, targetEncounterId) => patchCombatant(targetEncounterId, c.id, patch)}
                       members={membersQuery.data}
                       onSetControllerUserId={canDmWrite ? (userId) => patchCombatant(eid, c.id, { controllerUserId: userId }) : undefined}
