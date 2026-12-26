@@ -18,7 +18,7 @@ This is the "what would I actually need?" pass, grounded in what's really built.
 | Build the world (quests/NPCs/locations/map) | ✅ | Full CRUD, DM secrets, pin map, uploaded map image |
 | Plan the story ahead (arcs / beats / branches) | ✅ | A DM-only **Storylines** planner: arcs group ordered beats, beats carry labelled branches toward other beats |
 | Track in-world time | ✅ | A **Timeline** of dated in-fiction events (free-text dates, eras, DM secrets, hideable) plus a "current in-world date" |
-| Reuse prep (templates / clone a campaign / import a module) | 🟡 | **Clone** a campaign in full or as a prep-only **template**, and **import** a Campfire JSON export (round-trips the export, e.g. moving a campaign between servers) — but no published-adventure/module import |
+| Reuse prep (templates / clone a campaign / import a module) | 🟡 | **Clone** a campaign in full or as a prep-only **template**, and **import** a Campfire JSON export (round-trips the export, e.g. moving a campaign between servers). Campfire's own **module packages** can be installed only over the API and are [off by default](../administration/operations.md#campaign-modules-and-organized-play); published adventures in other formats cannot be imported |
 | Prep an encounter ahead of time | ✅ | "Preparing" state, add monsters from compendium |
 | Run combat at the table | ✅ | Initiative, turns, HP (incl. temp HP and 5e death saves), conditions, dice, add several identical monsters at once, HP writes back to sheets |
 | See changes live on my players' devices | ✅ | Combat streams over **SSE** (instant); the dashboard, quest board, party HP and notes refresh on a ~5s poll that pauses when the tab is hidden |
@@ -34,7 +34,7 @@ This is the "what would I actually need?" pass, grounded in what's really built.
 
 **Biggest DM gaps:** combat depth (concentration, legendary/lair actions, mechanical
 conditions) is shallow — fine for a tracker, a limit for crunchy tables — and there's
-no published-adventure/module import. (XP, loot, scheduling, a real archive state, live
+no import of published adventures. (XP, loot, scheduling, a real archive state, live
 combat, and getting players in without the admin have all since landed.)
 
 ---
