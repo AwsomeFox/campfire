@@ -65,7 +65,7 @@ test.describe('Character print view owner control hiding (#1761)', () => {
 
     expect(invCode).toContain('className="text-xs cf-print-hide"');
     expect(sharedCode).toContain('className="shrink-0 mt-0.5 text-[var(--color-accent)] hover:text-[var(--color-accent-700)] cf-print-hide"');
-    expect(sharedCode).toContain('className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto sm:ml-auto justify-end cf-print-hide"');
+    expect(sharedCode).toContain('className="flex flex-wrap items-center gap-1.5 shrink-0 w-full lg:w-auto lg:ml-auto justify-end cf-print-hide"');
   });
 
   test('CharacterCompletionBanner hides draft banner in print', () => {

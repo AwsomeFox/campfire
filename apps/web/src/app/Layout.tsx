@@ -1250,7 +1250,7 @@ function LayoutContent() {
             <Link to="/glossary" className="btn btn-ghost" style={{ fontSize: 12.5 }}>
               {t('glossary.navLabel')}
             </Link>
-            <span className="text-muted" style={{ fontSize: 12 }}>{displayName}</span>
+            <span dir="auto" className="text-muted min-w-0 shrink-[99] truncate" title={displayName} style={{ fontSize: 12 }}>{displayName}</span>
             <button className="btn btn-ghost" style={{ fontSize: 12 }} onClick={onLogout}>
               {t('nav.signOut')}
             </button>

@@ -113,7 +113,7 @@ export function StorageCard() {
       {error && <p className="text-xs text-rose-400">{error}</p>}
 
       {/* Top-line usage */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
         <Stat label="Committed" value={formatBytes(stats.committedBytes)} />
         <Stat label="Reserved" value={formatBytes(stats.reservedBytes)} />
         <Stat label="On disk" value={formatBytes(stats.diskBytes)} />

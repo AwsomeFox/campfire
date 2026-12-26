@@ -415,7 +415,7 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
       <div className="flex flex-col gap-2">
         {trashed.map((c) => (
           <Card key={c.id} density="compact" elev="sm" className="flex items-center gap-3" style={{ opacity: 0.85 }}>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 wrap-anywhere">
               <div className="card-title" style={{ fontSize: 14 }}>{c.name}</div>
               <div className="text-muted" style={{ fontSize: 11.5 }}>
                 Deleted {timeAgo(c.deletedAt)}

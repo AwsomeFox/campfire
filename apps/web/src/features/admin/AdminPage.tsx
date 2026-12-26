@@ -99,7 +99,7 @@ function StorageSummaryCard() {
       {!stats ? (
         <Skeleton lines={2} />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2">
           <Stat label="On disk" value={formatBytes(stats.diskBytes)} />
           <Stat label="Attachments" value={formatNumber(stats.fileCount)} />
           <Stat label="Campaigns tracked" value={formatNumber(stats.campaigns.length)} />
