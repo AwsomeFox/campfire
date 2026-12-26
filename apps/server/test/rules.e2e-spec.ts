@@ -1780,14 +1780,14 @@ describe('rules / rule packs — concurrent install race (e2e, fake Open5e serve
     // Enqueue four installs back-to-back (each 202 with its own job). Because install
     // now runs in the background, the four jobs overlap and race the same slug at the
     // persistence layer — exactly the scenario the UNIQUE(slug) guard must absorb.
-    // A single small section (conditions) keeps the background fetch load light while
-    // still racing four jobs onto the same 'open5e-srd' slug.
+    // Each asks for another small section, because the same install would join the running
+    // one, while all four still race onto the same 'open5e-srd' slug.
     const jobIds: string[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (const section of ['conditions', 'feats', 'armor', 'classes']) {
       const res = await request(server)
         .post('/api/v1/rules/packs/install')
         .set(dmHeaders)
-        .send({ source: 'open5e', url: fake.baseUrl, sections: ['conditions'] });
+        .send({ source: 'open5e', url: fake.baseUrl, sections: [section] });
       expect(res.status).toBe(202);
       jobIds.push(res.body.id);
     }
@@ -1803,7 +1803,7 @@ describe('rules / rule packs — concurrent install race (e2e, fake Open5e serve
 
     const listRes = await request(server).get('/api/v1/rules/packs').set(dmHeaders);
     expect(listRes.body).toHaveLength(1);
-    expect(listRes.body[0].entryCount).toBe(4); // the 4 conditions from the fake server
+    expect(listRes.body[0].entryCount).toBe(9); // 4 conditions, 1 feat, 2 armors and 2 classes from the fake server
 
     await request(server).delete(`/api/v1/rules/packs/${[...packIds][0]}`).set(dmHeaders);
   });
