@@ -13952,7 +13952,8 @@ export const CampaignEvent = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('turn.start'), campaignId: Id, at: IsoDate }),
   z.object({ type: z.literal('narration.delta'), campaignId: Id, text: z.string(), at: IsoDate }),
-  z.object({ type: z.literal('narration.message'), campaignId: Id, text: z.string(), at: IsoDate }),
+  // `dmOnly`: the players have not got this text (#2452), so a page that the whole table looks at leaves it out.
+  z.object({ type: z.literal('narration.message'), campaignId: Id, text: z.string(), dmOnly: z.boolean().optional(), at: IsoDate }),
   z.object({
     type: z.literal('narration.withheld'),
     campaignId: Id,

@@ -1,4 +1,6 @@
-import type { Role, CampaignEvent } from '@campfire/schema';
+import type { Role, CampaignEvent, CampaignEventInput } from '@campfire/schema';
+import { AiDmStreamService } from '../../src/modules/ai-driver/ai-driver-stream.service';
+import { CampaignEventsService } from '../../src/modules/events/campaign-events.service';
 import {
   CAMPAIGN_BROADCAST_SAFE_FRAMES as AI_DM_BROADCAST_SAFE_FRAMES,
   PROJECTED_FRAME_TYPES,
@@ -171,5 +173,26 @@ describe('#1552 broadcast-safe frames reach everyone unchanged', () => {
       expect(out.approvalsRevoked).toBe(2);
       expect(JSON.stringify(out)).not.toContain('4242');
     }
+  });
+});
+
+describe('#2452 what the AI does while a DM still has to approve it', () => {
+  it('reaches DMs only, and nobody who does not say who they are', () => {
+    const stream = new AiDmStreamService(new CampaignEventsService());
+    const got: Record<string, string[]> = { dm: [], player: [], viewer: [], nobody: [] };
+    for (const role of ['dm', 'player', 'viewer'] as const) {
+      stream.streamFor(1, { userId: role, role }).subscribe((event) => got[role].push(event.type));
+    }
+    stream.streamFor(1).subscribe((event) => got.nobody.push(event.type));
+
+    const types = ['narration.delta', 'narration.message', 'tool', 'tool-confirmation', 'grounding'];
+    const frames = SAMPLES.filter((sample) => types.includes(sample.type)) as CampaignEventInput[];
+    expect(frames).toHaveLength(types.length);
+    for (const frame of frames) stream.emit(frame, true);
+    expect(got.dm.sort()).toEqual([...types].sort());
+    expect([got.player, got.viewer, got.nobody]).toEqual([[], [], []]);
+
+    for (const frame of frames) stream.emit(frame);
+    expect(got.player.sort()).toEqual([...types].sort());
   });
 });

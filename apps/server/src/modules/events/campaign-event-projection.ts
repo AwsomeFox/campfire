@@ -46,8 +46,8 @@ export const CAMPAIGN_BROADCAST_SAFE_FRAMES: Record<BroadcastSafeFrameType, stri
 
   // AI-DM stream types
   'turn.start': 'Carries only the campaign id and a timestamp; the table needs to know a turn began.',
-  'narration.delta': 'The prose the whole table is watching. The system prompt is assembled through a PLAYER-scoped toolset (#387) precisely so narration cannot contain DM-only material.',
-  'narration.message': 'The aggregated form of the same table-visible prose as narration.delta.',
+  'narration.delta': 'The prose the whole table is watching. While a DM approves every change, AiDmStreamService routes it to DMs only, before this projection (#2452). The system prompt is assembled through a PLAYER-scoped toolset (#387) precisely so narration cannot contain DM-only material.',
+  'narration.message': 'The aggregated form of the same prose as narration.delta, routed the same way.',
   'narration.withheld': 'A RETRACTION, not content (#598). Carries a normalized finish reason (content_filter / refusal) and a fixed neutral sentence the SERVER chooses — never a fragment of the withheld prose, never an entity id. It must reach every reader the deltas reached, i.e. the whole table: its job is to make clients drop the in-progress bubble before turn.end can promote those deltas into the permanent transcript. Withholding it from anyone would leave exactly the text it exists to retract sitting on their screen, so role-gating this frame would invert its purpose.',
   'turn.cancelled': 'Narration already shown to the table, plus a stop reason. No entity identity.',
   'turn.error': 'A provider failure the whole table needs to see (#560), plus budget counters the table already reads off the seat budget meter.',
@@ -60,7 +60,7 @@ export const CAMPAIGN_BROADCAST_SAFE_FRAMES: Record<BroadcastSafeFrameType, stri
   takeover: 'Names a campaign MEMBER taking the seat, which is already visible to the table from the member list.',
   'session.reset': 'COUNTS ONLY, deliberately (#1042): a burst of one frame per revoked approval would have handed the table the DM’s entire approved-secrets set. The revoked items live in the audit log and a DM-only transcript row. Do not add detail to this frame.',
   'transcript.reset': 'Carries only the campaign id — every member must drop stale local scrollback and refetch.',
-  grounding: 'Verdict counts plus the ruling’s provider/model provenance badge and claim row ids for a refetch. The claim read itself is role-gated (#577), and the counts are already on this frame, so the ids disclose nothing further.',
+  grounding: 'About a text that only DMs can read, it is routed to DMs only (#2452). Otherwise verdict counts plus the ruling’s provider/model provenance badge and claim row ids for a refetch. The claim read itself is role-gated (#577), and the counts are already on this frame, so the ids disclose nothing further.',
   'player-display-scene': 'Public player display scene update.',
 };
 

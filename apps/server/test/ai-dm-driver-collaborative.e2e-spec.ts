@@ -145,19 +145,17 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
     expect(await pending(campaignId)).toHaveLength(0);
   });
 
-  it('tells the model to narrate a deferred action as attempted, not resolved', async () => {
+  it('tells the model that its changes wait, and that players read its reply only once they are approved', async () => {
     const campaignId = await armed('Honesty Clause');
     await setCollab(campaignId, true);
     h.script({ text: 'She swings.', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });
     await h.sendMessage(campaignId, { input: 'attack' });
 
-    // Without this the model would say "nine damage" while the board never changed — a silent
-    // divergence between what the table heard and what is true, which is a worse failure than
-    // the autonomy the mode removes.
+    // That players do not read it before, the server sees to (#2452). It is not asked of the model.
     const received = h.mock.received;
     const system = String(received[received.length - 1]?.system ?? '');
     expect(system).toContain('Collaborative handoff (ACTIVE)');
-    expect(system).toContain('ATTEMPTED or IMMINENT');
+    expect(system).toContain('The players read your reply only once the DM has approved every change in it.');
   });
 
   it('survives a pause: resuming does not silently restore full autonomy', async () => {
@@ -205,7 +203,7 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
       usage: { promptTokens: 6, completionTokens: 4, totalTokens: 10 },
     });
     h.script({ text: 'Recovered.', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });
-    const retried = await h.lever(campaignId, 'nudge', {}, player);
+    const retried = await h.lever(campaignId, 'nudge');
     expect(retried.status).toBe(201);
     const applied = (retried.body.toolCalls as Array<{ name: string; pendingConfirmation?: boolean }>)
       .find((c) => c.name === 'update_character_hp');

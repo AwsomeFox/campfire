@@ -69,6 +69,7 @@ import {
   catchUpSeq,
   clearTranscript,
   loadTranscript,
+  messageArrived,
   newClientRef,
   saveTranscript,
   speakerPrefix,
@@ -170,6 +171,8 @@ export default function AiTablePage() {
   // happens in the identity-gated effect below, one commit later. That is the deliberate
   // trade: a frame of empty transcript instead of a frame of somebody else's.
   const [transcript, dispatch] = useReducer(transcriptReducer, emptyTranscript);
+  const latestTranscript = useRef(transcript);
+  latestTranscript.current = transcript;
 
   /**
    * The shared hydrate/identity latch (#572, #573). `viewerId` is null until `/me` has
@@ -792,7 +795,9 @@ export default function AiTablePage() {
   // still clears it in one click. The seat is not what is unavailable; the session is over, and
   // now the composer says so instead of letting you find out by being refused.
   const ended = phase === 'ended';
-  const locked = streaming || paused || humanControl || ended;
+  // #2452 — the AI takes no new turn while its changes wait for a DM.
+  const waitingForDm = session?.waitingForDm === true;
+  const locked = streaming || paused || humanControl || ended || waitingForDm;
   const lockReason = streaming
     ? t('table.composerLockedStreaming')
     : paused
@@ -801,7 +806,9 @@ export default function AiTablePage() {
         ? t('table.composerLockedHuman')
         : ended
           ? t('table.composerLockedEnded')
-          : null;
+          : waitingForDm
+            ? t(isDm ? 'table.composerLockedApproval' : 'table.waitingForDm')
+            : null;
 
   // #1077: SR live regions. The visible transcript mutates token-by-token, so a
   // mirror only gains finished additions (turn.end / player / system). Status
@@ -905,6 +912,11 @@ export default function AiTablePage() {
       setInput('');
       setSceneField('');
     } catch (err) {
+      if (messageArrived(latestTranscript.current, clientRef, err)) {
+        setInput('');
+        setSceneField('');
+        return;
+      }
       // 403 (gate/turn cap) / 503 (provider) messages are shown verbatim.
       setSubmitError(translateApiError(err, t));
     } finally {
@@ -1134,6 +1146,8 @@ export default function AiTablePage() {
     human: t('table.seatHumanControl'),
     collaborative: t('table.seatCollaborative'),
   }[statusKey];
+  // A player learns that something waits, and no more. A DM has the changes themselves on the page.
+  const playerWaits = waitingForDm && !isDm && !paused && !humanControl;
 
   const aiHeld = tableHeld && paused;
   const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approval.problem].filter((line) => line !== null);
@@ -1216,7 +1230,9 @@ export default function AiTablePage() {
       {/* One row: who holds the seat, and the controls that must never be more than a press away.
           Everything else about the session is behind More. */}
       <div className="cf-ai-table__bar" role="group" aria-label={t('table.barLabel')}>
-        <Chip variant={STATUS_VARIANT[statusKey]}>{statusLabel}</Chip>
+        <Chip variant={STATUS_VARIANT[playerWaits ? 'collaborative' : statusKey]}>
+          {playerWaits ? t('table.waitingForDm') : statusLabel}
+        </Chip>
         <p className="cf-ai-table__scene" title={session?.scene ?? undefined}>
           <span className="sr-only">{t('table.scene')}: </span>
           {session?.scene || t('table.noScene')}

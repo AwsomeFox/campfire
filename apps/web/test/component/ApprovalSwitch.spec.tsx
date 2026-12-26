@@ -45,7 +45,7 @@ afterEach(() => cleanup());
 test('it says what each position means, and what happens to changes that already wait', async () => {
   render(page());
   const help = document.getElementById((await theSwitch()).getAttribute('aria-describedby')!)!.textContent;
-  expect(help).toContain('On: the AI keeps telling the story');
+  expect(help).toContain('On: nothing the AI wants to change in the game happens until a DM approves it. Until then, only DMs read that part of the story.');
   expect(help).toContain('Off: most of the AI\'s changes happen at once');
   expect(help).toContain('neither approves nor cancels changes that are already waiting');
 });

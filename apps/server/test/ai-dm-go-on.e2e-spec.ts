@@ -11,7 +11,10 @@ import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import { GO_ON_PROMPT } from '../src/modules/ai-driver/ai-driver.service';
 import type { MockAiProvider } from '../src/modules/ai-dm/providers/mock-provider';
 
-/** #2381 — once a DM has answered the AI's changes, they can let it go on with one tap. */
+/**
+ * #2381 — once a DM has answered the AI's changes, they can let it go on with one tap. When they approved
+ * only some, it goes on by itself, because players have not read its reply (#2452).
+ */
 describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
   let h: AiEvalHarness;
 
@@ -79,6 +82,12 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
       waiting: async (): Promise<Array<{ id: string; args: { delta?: number } }>> => ok('get', `${at}/ai-dm/tool-confirmations`),
       answer: async (id: string, action: 'approve' | 'reject', reason?: string) =>
         ok('post', `${at}/ai-dm/tool-confirmation`, { action, confirmationId: id, reason }),
+      /** Approves some and rejects some while the AI is paused, so that it does not go on by itself. */
+      answerPaused: async (answers: () => Promise<unknown>) => {
+        await ok('post', `${at}/ai-dm/pause`, { paused: true });
+        await answers();
+        await ok('post', `${at}/ai-dm/pause`, { paused: false });
+      },
       approveAll: async () => {
         for (const { id } of await t.waiting()) await t.answer(id, 'approve');
       },
@@ -107,15 +116,14 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     await t.answer(first.id, 'approve');
     await t.answer(second.id, 'reject', reason);
     await t.expectNoOffer(); // one of the turn still waits
-    await t.answer(third.id, 'approve');
+    await t.answerPaused(() => t.answer(third.id, 'approve'));
     expect(await t.hp()).toBe(85);
 
-    // Nothing goes on by itself.
     script([t.hit(-8)], { text: 'Stone splinters fly from the statue.' });
     expect(await t.offered()).toBe(true);
     expect(h.mock.received).toHaveLength(0);
 
-    const before = await t.story();
+    const before = await t.story(dm);
     const res = await t.tap();
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ stopReason: 'complete', narration: 'Stone splinters fly from the statue.' });
@@ -123,6 +131,8 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     expect(sent()).toContain(`"noteFromDm":"${reason}"`);
     // The server's prompt is not put to the AI as something a player wrote.
     expect(h.mock.received[0].messages.map((m) => m.content)).toContain(GO_ON_PROMPT);
+    // The AI hears that the players have not read what was not approved as a whole (#2452).
+    expect(h.mock.received[0].system).toContain('is one they never read');
     // The players' message is in the history, and is not put to the AI as if it were said again.
     expect(sent().split(MESSAGE)).toHaveLength(2);
     expect((await t.waiting()).map((c) => c.args.delta)).toEqual([-8]);
@@ -212,7 +222,7 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     expect(await t.offered()).toBe(false);
     const [first, second] = await t.waiting();
     await t.answer(first.id, 'approve');
-    await t.answer(second.id, 'reject', 'Not her.');
+    await t.answerPaused(() => t.answer(second.id, 'reject', 'Not her.'));
     await restart();
     expect(await t.offered()).toBe(true);
     script([], { text: 'Dust settles.' });
@@ -240,16 +250,19 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
 
   it('covers an answer to a change from before the last message, and tells each answer once', async () => {
     const t = await table();
-    await t.ai([t.hit(-1)]);
-    await t.ai([t.hit(-2)], 'I listen at the door.');
-    await t.approveAll();
-    for (const [next, told] of [[-4, 2], [-8, 1]]) {
-      script([t.hit(next)], { text: `The door holds (${next}).` });
-      expect((await t.tap()).status).toBe(201);
-      expect(sent().match(/approved by the DM, and done/g)).toHaveLength(told);
-      await t.approveAll();
+    // An AI that acts alone may take new messages while such a change waits.
+    await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: false });
+    for (const name of ['Bridge', 'Cave']) {
+      const { id } = await ok('post', `${t.at}/encounters`, { name, hidden: true });
+      await t.ai([['begin_encounter', { encounterId: id }]], `To the ${name}.`);
     }
-    expect(await t.hp()).toBe(75);
+    for (const { id } of await t.waiting()) await t.answer(id, 'reject');
+    script([], { text: 'All is quiet.' });
+    expect((await t.tap()).status).toBe(201);
+    expect(sent().match(/begin_encounter: rejected by the DM/g)).toHaveLength(2);
+    await t.expectNoOffer();
+    await t.ai([], 'I listen at the door.');
+    expect(sent()).not.toContain('begin_encounter');
   });
 
   it('is offered for answers that came while the AI was still writing', async () => {
@@ -270,7 +283,7 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     await t.ai([t.hit(-1), t.hit(-2)]);
     const [first, second] = await t.waiting();
     await t.answer(first.id, 'approve');
-    await t.answer(second.id, 'reject', 'Not her.');
+    await t.answerPaused(() => t.answer(second.id, 'reject', 'Not her.'));
     script([], OUTAGE);
     expect((await t.tap()).body.stopReason).toBe('provider_error');
     expect(await t.offered()).toBe(true);
@@ -356,10 +369,18 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
   it('answers a message whose turn failed, and does not say that the players are silent', async () => {
     const t = await table();
     const unanswered = 'I run to the door and open it!';
-    await t.ai([t.hit(-1)]);
-    script([], OUTAGE);
-    expect((await h.sendMessage(t.campaignId, { input: unanswered }, player)).body.stopReason).toBe('provider_error');
+    await h.ctx.app.listen(0, '127.0.0.1'); // Two requests at once, and one ends long before the other.
+    script([t.hit(-1)], { text: 'The air crackles.' });
+    h.script(OUTAGE);
+    let message: Promise<{ body: { stopReason?: string } }> | undefined;
+    whileWriting(async () => {
+      message = h.sendMessage(t.campaignId, { input: unanswered }, player).then((r) => r);
+      for (let i = 0; i < 100 && !JSON.stringify(await t.story()).includes(unanswered); i += 1) await new Promise((r) => setTimeout(r, 10));
+    });
+    await h.sendMessage(t.campaignId, { input: MESSAGE }, player);
     await t.approveAll();
+    // It waited for the DM, and the AI does not answer.
+    expect((await message)?.body.stopReason).toBe('provider_error');
     // The same when that turn fails too and somebody presses Retry.
     for (const how of ['tap', 'Retry']) {
       script([], OUTAGE);

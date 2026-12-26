@@ -200,11 +200,8 @@ export const AI_DM_PROMPT_HISTORY_KINDS: readonly AiDmTranscriptEventKind[] = ['
  * therefore cannot contain a secret the model was never handed". History is prompt context
  * like any other, so it obeys the same rule.
  *
- * Nothing narrative is lost by that choice. Today the ONLY `visibility: 'dm'` rows are
- * secret-read approval control lines, which name a hidden entity and record access-control
- * bookkeeping — they are not story, and {@link AI_DM_PROMPT_HISTORY_KINDS} would drop them
- * anyway. The visibility filter is belt-and-braces so that a future DM-only NARRATION row
- * cannot silently start leaking into player-visible prose.
+ * A story that players never got (#2452) is left out for the same reason: the AI must not go on from
+ * something that did not happen. What became of its changes it is told by the turn journal.
  */
 export function isPromptHistoryEvent(kind: string, visibility: AiDmTranscriptVisibility): boolean {
   return visibility === 'all' && (AI_DM_PROMPT_HISTORY_KINDS as readonly string[]).includes(kind);
@@ -331,6 +328,60 @@ export class AiDmTranscriptService {
       // Best-effort, like record(): the decision itself must not fail over its line in the story.
       this.logger.warn(`AI-DM transcript outcome not written for campaign ${campaignId}: ${String(err)}`);
     }
+  }
+
+  /**
+   * A turn whose text only DMs can read (#2452): what became of its changes that waited, whether there is
+   * such a text at all, and why the turn ended (nothing when the server stopped in the middle of it).
+   */
+  heldTurn(campaignId: number, turnId: string): { outcomes: AiDmChangeOutcome[]; hasText: boolean; stopReason: unknown } {
+    const rows = this.db
+      .select()
+      .from(aiDmTranscriptEvents)
+      .where(and(eq(aiDmTranscriptEvents.campaignId, campaignId), eq(aiDmTranscriptEvents.turnId, turnId)))
+      .all();
+    return {
+      outcomes: rows.flatMap((row) => {
+        const { outcome } = parsePayload(row.payload);
+        return row.kind === 'tool' && outcome !== undefined ? [outcome as AiDmChangeOutcome] : [];
+      }),
+      hasText: rows.some((row) => row.kind === 'narration' && row.visibility === 'dm'),
+      stopReason: rows.filter((row) => row.kind === 'turn.ended').map((row) => parsePayload(row.payload).stopReason)[0],
+    };
+  }
+
+  /**
+   * Give everybody the text of a turn that only DMs could read (#2452), and return its last part. The
+   * tools of the turn stay with the DMs.
+   *
+   * Each part gets a new `seq`: a player who comes back asks for what is newer than the last thing they
+   * have, and would never be told of an old one. A DM who has it already knows it by its `eventId`.
+   */
+  publishTurn(campaignId: number, turnId: string): string | null {
+    const ofCampaign = eq(aiDmTranscriptEvents.campaignId, campaignId);
+    const parts = this.db.transaction((tx) => {
+      const held = tx
+        .select()
+        .from(aiDmTranscriptEvents)
+        .where(
+          and(
+            ofCampaign,
+            eq(aiDmTranscriptEvents.turnId, turnId),
+            eq(aiDmTranscriptEvents.kind, 'narration'),
+            eq(aiDmTranscriptEvents.visibility, 'dm'),
+          ),
+        )
+        .orderBy(asc(aiDmTranscriptEvents.seq))
+        .all();
+      const newest = tx.select({ value: max(aiDmTranscriptEvents.seq) }).from(aiDmTranscriptEvents).where(ofCampaign).get();
+      return held.map((row, i) => {
+        const seq = (newest?.value ?? 0) + 1 + i;
+        tx.update(aiDmTranscriptEvents).set({ seq, visibility: 'all' }).where(eq(aiDmTranscriptEvents.id, row.id)).run();
+        return toDomain({ ...row, seq });
+      });
+    });
+    for (const event of parts) this.stream.emit({ type: 'transcript', campaignId, event, visibility: 'all' });
+    return parts.length > 0 ? String(parts[parts.length - 1].payload.text ?? '') : null;
   }
 
   /**

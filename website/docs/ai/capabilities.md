@@ -309,9 +309,21 @@ fight, for example because the turn has moved on, a target has left or its armor
 nothing is changed and you are told why; the entry stays until you approve it later or reject it.
 Changed hit points are no reason to refuse: the damage is taken from what is left.
 
-**The AI is told to narrate a waiting action as attempted, not finished** — "she swings for the
-gap in its armour", never "she hits for nine damage". Otherwise the table would hear an outcome
-that never happened.
+**Players read the AI's story only once it is true.** While the AI writes and while a change waits,
+only DMs see its text and what it does; players see "Waiting for the DM".
+
+- If a turn changes nothing, everyone gets the text when the turn is over.
+- If you approve all its changes, everyone gets the text then.
+- If you reject all of them, players never get it.
+- If you approve only some, the text stays with the DMs, and the AI tells it again from what really
+  happened. That is one turn, with the same limits as any other.
+- If the AI cannot finish a turn, for example because somebody stops it, players do not get the text
+  either, because it may tell of a change the AI had not asked for yet. If you approve changes of such
+  a turn, the AI tells it again.
+
+The AI starts no new turn while a change waits. Nobody can send it a message then, and what a player
+has typed stays in the box. Messages sent while it was still writing are answered afterwards. If you
+are away, any other DM can answer; nothing is approved by itself.
 
 The mode is sticky in the way that matters: pausing the seat, taking it over and handing it
 back, getting stuck and recovering, or choosing another AI mode and coming back all leave it on, and
@@ -327,7 +339,8 @@ An update of Campfire changes nothing for a campaign whose AI already runs the g
 wait for you before, it still does not.
 
 **Turning it off does not answer what is already waiting.** Those changes are neither made nor
-cancelled; approve or reject them as before. From then on the AI's changes happen at once, apart from
+cancelled; approve or reject them as before, because the AI starts no new turn until then. From its
+next turn on, the AI's changes happen at once, apart from
 the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).
 
 !!! tip "Approving the waiting actions"
@@ -447,14 +460,15 @@ narrating, so the scene keeps moving. That is what makes several waiting actions
 rather than an unusual one — when you approve every change, everything the AI does in a turn waits —
 and why the panel is a list.
 
-**The story shows what became of it.** The line of a waiting action says so to the whole table, and
-then says whether it was approved and made, rejected, or failed, or that its result is unknown. It
-never shows players the details.
+**The story shows what became of it.** The line of a waiting action says so, and then whether it was
+approved and made, rejected, or failed, or that its result is unknown. It never shows players the
+details, and while you approve every change they do not see the line at all.
 
 **You can let the AI go on.** When everything its last turn asked for is answered, a button takes the
 place of the changes: **Let the AI go on**. One tap starts one turn, with the same limits as any other.
 The AI is told what you approved, what you rejected and what it already made, and does what is left. If
-the players wrote something that got no answer, it answers that too. Nothing goes on by itself.
+the players wrote something that got no answer, it answers that too. It goes on by itself only to tell
+the story again after you approved a part of a turn, while you approve every change.
 Only DMs see the button, and only while the AI could write. A new message takes it away, because the AI
 then answers that. If the turn is cut short, you can let it go on again.
 

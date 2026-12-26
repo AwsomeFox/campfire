@@ -389,14 +389,14 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
   it('co-DM mode: a full list keeps what waits, and tells the AI that the new change will not happen', async () => {
     const campaignId = await armed('Full List');
     const resolver = h.ctx.app.get(ActionResolverService);
-    await h.configureSeat(campaignId, { approveChanges: true });
     const retain = jest.spyOn(resolver, 'retainPendingChainForConfirmation');
-    const next = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ id: `n${i}`, name: 'next_turn', arguments: { encounterId: 1 } }));
-    h.script({ text: '', toolCalls: next(10) }, { text: 'One.' });
-    await h.sendMessage(campaignId, { input: 'go' });
-    h.script({ text: '', toolCalls: next(10) }, { text: 'Two.' });
-    await h.sendMessage(campaignId, { input: 'go on' });
+    // Only an AI that acts alone goes on while something waits (#2452), so only its list can fill up.
+    const start = { id: 'c1', name: 'begin_encounter', arguments: { encounterId: 1 } };
+    for (let i = 0; i < MAX_PENDING_TOOL_CONFIRMATIONS / 2; i += 1) {
+      h.script({ text: '', toolCalls: [start, start] }, { text: 'Soon.' });
+      await h.sendMessage(campaignId, { input: 'go' });
+    }
+    await h.configureSeat(campaignId, { approveChanges: true });
     const list = async (): Promise<string[]> =>
       (await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm)).body.map(
         (c: { id: string }) => c.id,

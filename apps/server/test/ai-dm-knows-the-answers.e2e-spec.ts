@@ -75,10 +75,10 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
   }
 
   describe('changes that waited for a DM', () => {
-    it('are accounted for in the next request: approved with ids, rejected, failed, unknown and waiting', async () => {
+    it('are accounted for in the next request: approved with ids, rejected, failed and unknown', async () => {
       const t = await table();
       await t.ai([['create_encounter', { campaignId: t.campaignId, name: 'Ambush' }], t.hit(-1), t.hit(-2), t.hit(-3), t.hit(-4)]);
-      const [fight, no, fails, lost] = await t.waiting();
+      const [fight, no, fails, lost, last] = await t.waiting();
       expect((await t.answer(fight.id, 'approve')).body.result.isError).toBe(false);
       await t.answer(no.id, 'reject');
       const patch = jest.spyOn(h.ctx.app.get(CharactersService), 'patchHp');
@@ -90,7 +90,14 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       const { id: encounterId } = (await api('get', `campaigns/${t.campaignId}/encounters`)).body.find((e: { name: string }) => e.name === 'Ambush');
 
       await restart();
-      const account = await t.account();
+      // The last answer lets it tell the story again (#2452), and that is its next request.
+      await t.answer(lost.id, 'reject'); // The DM has looked at it.
+      h.script({ text: 'Dust settles.' });
+      await t.answer(last.id, 'reject');
+      const storyTold = async () => (await api('get', `campaigns/${t.campaignId}/ai-dm/session`)).body;
+      for (let i = 0; i < 200 && (await storyTold()).lastNarration !== 'Dust settles.'; i += 1) await new Promise((next) => setTimeout(next, 10));
+      expect(await storyTold()).toMatchObject({ lastNarration: 'Dust settles.', status: 'idle' });
+      const account = h.mock.received[0].messages.map((m) => m.content ?? '').find((text) => text.startsWith('## What became of the changes')) ?? '';
       const parts = account.split('\n- ').slice(1);
       expect(parts).toHaveLength(5);
       expect(parts[0]).toMatch(/^create_encounter: approved by the DM, and done\./);
@@ -99,16 +106,18 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(parts[2]).toMatch(/^update_character_hp: failed\. It did not happen\.[^]*\\"delta\\":-2[^]*Pass exactly one of delta or set/);
       expect(parts[3]).toMatch(/^update_character_hp: result unknown[^]*\\"delta\\":-3/);
       expect(account).not.toMatch(/SQLITE|campfire\.db/);
-      expect(parts[4]).toMatch(/^update_character_hp: waiting for the DM to approve it\.[^]*\\"delta\\":-4/);
-      expect(account).toMatch(/NOT happened:\n- update_character_hp: waiting/);
+      expect(parts[4]).toMatch(/^update_character_hp: rejected by the DM\.[^]*\\"delta\\":-4/);
+      // Told once.
+      expect(await t.account()).toBe('');
+    });
 
-      // Told once. What waits is said again, because it still matters.
-      const next = await t.account();
-      expect(next.match(/^- /gm)).toHaveLength(1);
-      expect(next).toMatch(/- update_character_hp: waiting[^]*\\"delta\\":-4/);
-      const [, last] = await t.waiting();
-      await t.answer(last.id, 'reject');
-      expect(await t.account()).toMatch(/- update_character_hp: rejected[^]*\\"delta\\":-4/);
+    it('say again what still waits when the AI acts alone, because it still matters', async () => {
+      const t = await table({ coDm: false });
+      const { id: encounterId } = await made(`campaigns/${t.campaignId}/encounters`, { name: 'Bridge', hidden: true });
+      await t.ai([['begin_encounter', { encounterId }]]);
+      for (const _ of ['first', 'again']) expect(await t.account()).toMatch(/NOT happened:\n- begin_encounter: waiting for the DM to approve it\./);
+      await t.answer((await t.waiting())[0].id, 'reject');
+      expect(await t.account()).toMatch(/- begin_encounter: rejected/);
       expect(await t.account()).toBe('');
     });
 
@@ -270,8 +279,9 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(lastRequest()).toContain(SECRET);
       expect(lastRequest()).toContain('The players cannot see this encounter');
 
-      // The one who sent the message is a player. Nothing about the fight reaches them.
-      expect(res.body.toolCalls).toHaveLength(3);
+      // The one who sent the message is a player. Nothing about the fight reaches them, and while a DM
+      // approves every change also not what the AI did (#2452).
+      expect(res.body.toolCalls).toHaveLength(coDm ? 0 : 3);
       for (const call of res.body.toolCalls) expect(call).toMatchObject({ isError: false });
       const asPlayer: string[] = [];
       for (const path of ['ai-dm/transcript', 'encounters', 'summary', 'rolls', 'ai-dm/session']) {

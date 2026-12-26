@@ -68,7 +68,12 @@ describe('AI Driver agent loop (#1497)', () => {
       }),
     };
 
-    const transcript: Pick<AiDmTranscriptService, 'record' | 'listForPrompt' | 'promptHistoryDepth'> = {
+    const transcript: Pick<
+      AiDmTranscriptService,
+      'record' | 'listForPrompt' | 'promptHistoryDepth' | 'heldTurn' | 'publishTurn'
+    > = {
+      heldTurn: () => ({ outcomes: [], hasText: false, stopReason: undefined }),
+      publishTurn: () => null,
       record: jest.fn<any>().mockImplementation(() => {
         recordSeq += 1;
         return recordSeq;
