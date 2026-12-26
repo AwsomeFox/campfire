@@ -26,6 +26,7 @@ import '../../src/i18n';
 import type { CampaignEventsStatus } from '../../src/lib/useCampaignEvents';
 import en from '../../src/i18n/locales/en/encounters.json';
 import { deferred, elementBoxes, installBrowserStubs, scrolledIntoView, setReducedMotion } from './support/browserStubs';
+import { watchRenders } from './support/watchRenders';
 
 type StreamHandlers = {
   onEvent: (event: CampaignEvent) => void;
@@ -831,20 +832,3 @@ describe('what the page shows', () => {
     expect(bodiesSent(http.patch, `/encounters/${FIGHT}/combatants/${GOBLIN}`)[0]).toMatchObject({ initiative: 15 });
   });
 });
-
-/** Keeps the props of each real render of a memo component. */
-function watchRenders<P>(component: unknown) {
-  const memo = component as { type: (props: P, ...rest: unknown[]) => unknown };
-  const original = memo.type;
-  const seen: P[] = [];
-  memo.type = (props, ...rest) => {
-    seen.push(props);
-    return original(props, ...rest);
-  };
-  return {
-    lastProps: (matching: (props: P) => boolean = () => true) => seen.filter(matching).at(-1)!,
-    stop: () => {
-      memo.type = original;
-    },
-  };
-}
