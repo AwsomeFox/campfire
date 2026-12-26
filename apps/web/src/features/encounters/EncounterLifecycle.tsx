@@ -50,7 +50,7 @@ export function LifecycleGuidance({
   });
   const steps = (
     <ol
-      aria-label="Encounter lifecycle"
+      aria-label={t('encounters.lifecycleSteps')}
       data-testid="encounter-lifecycle-checklist"
       style={{
         margin: 0,
@@ -69,11 +69,11 @@ export function LifecycleGuidance({
             key={step.id}
             className={`tag ${isActive ? 'tag-accent' : 'tag-neutral'}`}
             style={{ fontSize: 10 }}
-            title={step.detail}
+            title={t(step.detailKey)}
             aria-current={isActive ? 'step' : undefined}
             data-active={isActive ? 'true' : undefined}
           >
-            {i + 1}. {step.label}
+            {i + 1}. {t(step.labelKey)}
           </li>
         );
       })}

@@ -13,6 +13,9 @@
     "undated": "Undated",
     "moreActions": "More actions",
     "pageActionsMenu": "Page actions",
+    "dmOnly": "DM only",
+    "printPdf": "Print / Save PDF",
+    "printSecrets": "Include DM secrets",
     "noCampaign": "No campaign selected.",
     "aiOffServerWide": "AI is turned off on this server. A server admin can turn it on under Admin → AI console.",
     "saveFeedback": {

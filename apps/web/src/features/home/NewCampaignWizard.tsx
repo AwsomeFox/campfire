@@ -36,11 +36,6 @@ import { isUnfinished, useServerRules } from './useServerRules';
 
 type Step = 'details' | 'system';
 
-const STEP_TITLES: Record<Step, string> = {
-  details: 'Campaign details',
-  system: 'Rule system',
-};
-
 const DEFAULT_DOCUMENT_TITLE = 'Campfire';
 const HOMEBREW_RULE_SYSTEM_KEY = '__homebrew__';
 const DEFAULT_GAME = RULE_SYSTEMS[0]!; // D&D 5e
@@ -103,9 +98,8 @@ export function NewCampaignWizard({
   }, []);
 
   useEffect(() => {
-    const stepTitle = STEP_TITLES[step];
-    document.title = `New campaign — ${stepTitle} · ${DEFAULT_DOCUMENT_TITLE}`;
-  }, [step]);
+    document.title = `${t('home.wizard.title')} — ${t(`home.wizard.${step}`)} · ${DEFAULT_DOCUMENT_TITLE}`;
+  }, [step, t]);
 
   useEffect(() => {
     const prev = prevStepRef.current;
@@ -114,10 +108,10 @@ export function NewCampaignWizard({
       stepHeadingRef.current?.focus({ preventScroll: true });
     });
     if (prev !== null && prev !== step) {
-      announce(`${STEP_TITLES[step]}.`);
+      announce(`${t(`home.wizard.${step}`)}.`);
     }
     return () => window.cancelAnimationFrame(id);
-  }, [step, announce]);
+  }, [step, announce, t]);
 
   function goToSystemStep(e: FormEvent) {
     e.preventDefault();
@@ -246,7 +240,7 @@ export function NewCampaignWizard({
         aria-labelledby="new-campaign-title"
       >
         <PageHeader
-          title="New campaign"
+          title={t('home.wizard.title')}
           titleId="new-campaign-title"
           subtitle={step === 'details'
             ? "You'll be the DM. Invite players once it exists."
@@ -261,7 +255,7 @@ export function NewCampaignWizard({
               tabIndex={-1}
               style={{ margin: 0, fontSize: 'inherit', fontWeight: 600 }}
             >
-              {STEP_TITLES.details}
+              {t('home.wizard.details')}
             </h2>
             <Card density="compact" elev="sm">
               <div className="field">
@@ -304,7 +298,7 @@ export function NewCampaignWizard({
               </button>
               <div className="flex-1" />
               <button type="submit" className="btn btn-primary" style={{ minHeight: 42 }}>
-                Next: rule system →
+                {t('home.wizard.next')}
               </button>
             </div>
           </form>
@@ -318,7 +312,7 @@ export function NewCampaignWizard({
               tabIndex={-1}
               style={{ margin: 0, fontSize: 'inherit', fontWeight: 600 }}
             >
-              {STEP_TITLES.system}
+              {t('home.wizard.system')}
             </h2>
             <Card density="compact" elev="sm">
               {packs === null && lookError === null ? (
@@ -411,7 +405,7 @@ export function NewCampaignWizard({
             {error && <p className="text-sm" style={{ color: '#f87171' }}>{error}</p>}
             <div className="flex gap-2 items-center">
               <button type="button" className="btn btn-ghost" style={{ fontSize: 13 }} onClick={() => setStep('details')}>
-                ← Back
+                {t('home.wizard.back')}
               </button>
               <div className="flex-1" />
               <button

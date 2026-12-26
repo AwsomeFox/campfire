@@ -34,6 +34,13 @@
       "entriesOmitted_other": "{{count}} additional entries didn't fit and were not imported — add them on the sheet.",
       "done": "Done"
     },
+    "statusWord": {
+      "active": "Active",
+      "draft": "Draft",
+      "dead": "Dead",
+      "retired": "Retired",
+      "inactive": "Inactive"
+    },
     "statusHelp": "Only active characters join new fights. A draft becomes active by itself when its sheet is filled in. A character you set back to Draft stays a draft until you change the status.",
     "notActiveHelp": "This character stays on the party list but does not join new fights.",
     "draft": {

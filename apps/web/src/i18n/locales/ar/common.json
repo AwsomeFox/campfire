@@ -13,6 +13,9 @@
     "undated": "Undated",
     "moreActions": "More actions",
     "pageActionsMenu": "Page actions",
+    "dmOnly": "لسيد اللعبة فقط",
+    "printPdf": "طباعة / حفظ PDF",
+    "printSecrets": "تضمين أسرار سيد اللعبة",
     "noCampaign": "لم يتم اختيار حملة.",
     "aiOffServerWide": "الذكاء الاصطناعي متوقف على هذا الخادم. يمكن لمسؤول الخادم تفعيله من الإدارة ← وحدة تحكم الذكاء الاصطناعي.",
     "saveFeedback": {

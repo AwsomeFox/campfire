@@ -2,6 +2,11 @@
   "home": {
     "title": "Your campaigns",
     "wizard": {
+      "title": "New campaign",
+      "details": "Campaign details",
+      "system": "Rule system",
+      "next": "Next: rule system →",
+      "back": "← Back",
       "rulesIntro": "Pick the game you play.",
       "rulesLoading": "Loading the games on this server…",
       "gamesLabel": "Games",
