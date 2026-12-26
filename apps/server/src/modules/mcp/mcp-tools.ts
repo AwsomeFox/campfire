@@ -5637,8 +5637,7 @@ export class McpToolsService {
       'Undo an applied action resolution (issue #414): pass back the undoToken from resolve_action/apply_action to ' +
         'restore every target\'s HP / temp HP / death state / conditions to the pre-apply snapshot, remove the effects ' +
         'the apply added, and refund the actor\'s action-economy slot, spell slot, and concentration. The DM may undo ' +
-        'any action; a player only one whose actor is their own character, and not on a creature that has dropped twice ' +
-        'in the fight while its hit points are not shown to them.',
+        'any action; a player only one whose actor is their own character.',
       { ...ActionUndoToken.shape },
       async ({ ...fields }) => {
         const validated = ActionUndoToken.parse(fields);

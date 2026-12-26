@@ -1293,8 +1293,7 @@ export class EncountersController {
     description:
       'Requires at least the player role (issue #1450). Restores every target’s HP / temp HP / death state / conditions to the ' +
       'pre-apply snapshot, removes the effects the apply added, and refunds the actor’s action-economy slot, spell slot, ' +
-      'and concentration. The DM may undo any action; a player only one whose actor is their own character, and not on a ' +
-      'creature that has dropped twice in the fight while its hit points are not shown to them.',
+      'and concentration. The DM may undo any action; a player only one whose actor is their own character.',
   })
   @ApiResponse({ status: 200, description: 'Reversed.' })
   @HttpCode(200)

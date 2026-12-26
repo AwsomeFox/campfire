@@ -111,7 +111,7 @@ describe('the undo token and the log a player gets (e2e, REST + MCP)', () => {
     await rest('dm', 'post', `/encounters/${encounterId}/start`, {});
   });
 
-  // A new ogre each time, because how often one has dropped counts for the whole fight.
+  // A new ogre each time, so that no test finds one that an earlier test dropped.
   beforeEach(async () => {
     ogre = (await rest('dm', 'post', `/encounters/${encounterId}/combatants`, { kind: 'monster', name: 'Ogre', hpMax: 973 })).id;
     await rest('dm', 'post', `/encounters/${encounterId}/combatants/${ogre}/turn-state`, { concentration: 'Hold Person' });
@@ -191,34 +191,6 @@ describe('the undo token and the log a player gets (e2e, REST + MCP)', () => {
       expect((await player.log()).filter((e) => e.phase === 'consequence').map((e) => e.detail)).toContain('took 40 damage');
       await player.undo(used.undoToken);
     });
-  });
-
-  it.each(['REST', 'MCP'] as const)('does not let use and undo search for the hit points of a creature (%s)', async (surface) => {
-    const player = surfaces[surface];
-    const hit = (flat: number) =>
-      player.resolve({ actorCombatantId: hero, actionName: 'Probe', targetIds: [ogre], commit: true, spec: { ...area('Probe', { damage: [{ flat, type: 'force' }] }).spec } });
-    await showHp('hidden');
-
-    // One mistaken kill can be taken back, and so can any number of hits that leave it standing.
-    for (const flat of [999, 100, 100]) {
-      await player.undo((await hit(flat)).undoToken);
-      await expectRestored();
-    }
-    // A second drop stays, also when the creature is healed first or an earlier hit is undone.
-    const early = await hit(500);
-    const late = await hit(500);
-    await expect(player.undo(late.undoToken)).rejects.toThrow('ask the DM');
-    await player.resolve(useOn('Mend', [ogre]));
-    await expect(player.undo(late.undoToken)).rejects.toThrow('ask the DM');
-    await expect(player.undo(early.undoToken)).rejects.toThrow('ask the DM');
-    expect((await ogreNow()).hpCurrent).toBeGreaterThan(400);
-
-    // Whoever may read the hit points can take it back, and so can the DM.
-    await showHp('exact');
-    await player.undo(late.undoToken);
-    await showHp('hidden');
-    await rest('dm', 'post', `/encounters/${encounterId}/actions/undo`, early.undoToken);
-    await expectRestored();
   });
 
   it('logs what the DM entered for a creature, not what the creature had left', async () => {
