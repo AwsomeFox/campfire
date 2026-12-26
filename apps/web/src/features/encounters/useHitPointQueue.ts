@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useIsMutating, useQueryClient } from '@tanstack/react-query';
 import type { Campaign, Combatant, EncounterWithCombatants } from '@campfire/schema';
 import { isAmbiguousOutcome } from '../../lib/ambiguousMutation';
@@ -47,6 +47,11 @@ export function useHitPointQueue({
   const ruleSystem = campaign?.ruleSystem ?? null;
   const [bulkHpApplyPending, setBulkHpApplyPending] = useState(false);
   const bulkHpApplyPendingRef = useRef(false);
+  /**
+   * True from a hit the tap queue knows nothing of (area damage, typed or critical damage) until
+   * no change is open any more. The queue's own sum would hide that hit.
+   */
+  const hitOutsideQueueRef = useRef(false);
   const hpFeedbackSnapshotRef = useRef<{ encounterId: number; combatants: Map<number, HpFeedbackSnapshot> } | null>(null);
   const bulkHpFeedbackOperationsRef = useRef(new Map<string, { targets: Set<number>; stale: Map<number, HpFeedbackSnapshot>; emitted: Set<number> }>());
   const nextHpFeedbackIdRef = useRef(0);
@@ -219,6 +224,13 @@ export function useHitPointQueue({
       current ? mergeOptimisticHpTargets(current, recomputed, targetIds) : current,
     );
   }, [eid, queryClient, ruleSystem, campaign?.customMechanicsProfile]);
+  // A refetch while a tap is still being saved brings the server's number without that tap:
+  // 20 → 15 → 20, and the DM taps again. Put the expected number back at once; the refetch after
+  // the last answer shows the real one. If nothing differs, the cache keeps the same object, so
+  // this does not run in circles.
+  useLayoutEffect(() => {
+    if (optimisticHpQueueRef.current.operations.size > 0 && !hitOutsideQueueRef.current) replayPendingOptimisticHpDeltas();
+  }, [encounter, replayPendingOptimisticHpDeltas]);
   const hpDelta = useKeyedMutation({
     mutationKey: HP_MUTATION_KEY,
     mutationFn: ({
@@ -254,6 +266,7 @@ export function useHitPointQueue({
         damageDice === undefined
           ? { combatantId, delta, sequence: queue.nextSequence++ }
           : undefined;
+      if (!optimisticOperation) hitOutsideQueueRef.current = true;
       await queryClient.cancelQueries({ queryKey: queryKeys.encounter(eid) });
       const previous = queryClient.getQueryData<EncounterWithCombatants>(queryKeys.encounter(eid));
       const queuedBase = optimisticHpQueueRef.current;
@@ -343,6 +356,7 @@ export function useHitPointQueue({
           queue.nextSequence = 0;
           queue.operations.clear();
         }
+        hitOutsideQueueRef.current = bulkHpApplyPendingRef.current;
         invalidateEncounter(queryClient, eid);
       }
     },
@@ -359,6 +373,7 @@ export function useHitPointQueue({
       // cannot overlap this batch and clear the shared turn/HP gate prematurely.
       if (turnAdvancePendingRef.current || bulkHpApplyPendingRef.current) return;
       bulkHpApplyPendingRef.current = true;
+      hitOutsideQueueRef.current = true;
       setBulkHpApplyPending(true);
       const targets = new Set(applications.map(({ combatantId }) => combatantId));
       const bulkOperationId = newOperationId();
@@ -484,10 +499,11 @@ export function useHitPointQueue({
         throw err;
       } finally {
         bulkHpApplyPendingRef.current = false;
+        if (queryClient.isMutating({ mutationKey: HP_MUTATION_KEY }) === 0) hitOutsideQueueRef.current = false;
         setBulkHpApplyPending(false);
       }
     },
-    [eid, queryClient, reportError, ruleSystem, enterReconciling, isDm, seedHpFeedbackSnapshot, appendHpFeedbackEvents, setActionError, turnAdvancePendingRef],
+    [eid, HP_MUTATION_KEY, queryClient, reportError, ruleSystem, enterReconciling, isDm, seedHpFeedbackSnapshot, appendHpFeedbackEvents, setActionError, turnAdvancePendingRef],
   );
 
   return { HP_MUTATION_KEY, hpDelta, hpMutationCount, applyHpDeltaBulk, bulkHpApplyPending, bulkHpApplyPendingRef, hpFeedbackByCombatant };
