@@ -53,10 +53,11 @@ export function useSaveFeedback(subject: string) {
     },
     begin: () => dispatch({ type: 'begin' }),
     succeed: () => dispatch({ type: 'succeed', at: new Date() }),
-    fail: (message: string, options?: { generic?: boolean }) => dispatch({
+    /** Without a message it only says that saving failed and that the edits are still here. */
+    fail: (message?: string, options?: { generic?: boolean }) => dispatch({
       type: 'fail',
-      error: message,
-      generic: options?.generic,
+      error: message ?? '',
+      generic: message === undefined || options?.generic,
     }),
     reset: () => dispatch({ type: 'reset' }),
     announcement: (
@@ -81,11 +82,11 @@ export function SaveFeedback({ subject, state, error, savedAt, genericError = fa
   id?: string;
 }) {
   const { t } = useTranslation();
-  if (state === 'error' && error) {
+  if (state === 'error' && (error || genericError)) {
     return <p id={id} role="alert" aria-live="assertive" className="text-xs text-rose-400" style={{ margin: 0 }}>
       {formatSaveFailure(
         subject,
-        error,
+        error ?? '',
         {
           generic: (failureSubject) => t('common.saveFeedback.failure', { subject: failureSubject }),
           withDetail: (failureSubject, failureError) => t('common.saveFeedback.failureWithDetail', {

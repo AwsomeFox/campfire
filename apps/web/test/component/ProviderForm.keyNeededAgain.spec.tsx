@@ -38,9 +38,9 @@ afterEach(async () => {
 });
 
 const NOTICE = /Enter the API key again/;
-const open = async () => {
+const open = async (address = 'Base URL (optional)') => {
   render(<ProviderForm basePath="/campaigns/7/ai-provider" scope="campaign" />);
-  return screen.findByLabelText('Base URL (optional)');
+  return screen.findByLabelText(address);
 };
 
 test('asks for the key again while the address or provider differs from the saved one', async () => {
@@ -62,7 +62,7 @@ test('asks for the key again while the address or provider differs from the save
 
 test('says so in Arabic', async () => {
   await i18n.changeLanguage('ar');
-  const address = await open();
+  const address = await open('عنوان URL الأساسي (اختياري)');
   fireEvent.change(address, { target: { value: '' } });
   expect(await screen.findByText(/أدخِل مفتاح API مرة أخرى/)).toBeTruthy();
 });

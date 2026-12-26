@@ -132,15 +132,14 @@ test('the AI console when it cannot be loaded, and when a change to it fails', a
   await screen.findByText(pseudo('admin.errors.loadAiConsole'));
 
   reachable = true;
-  // "Retry" on this shared note is English in every language.
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  fireEvent.click(screen.getByRole('button', { name: pseudo('common.retry') }));
   await screen.findByText(pseudo('admin.pricing.heading'));
   fireEvent.click(screen.getByRole('button', { name: pseudo('admin.aiConsole.caps.save') }));
   await screen.findByText(i18n.t('common.saveFeedback.failure', { subject: pseudo('admin.aiConsole.caps.feedbackSubject') }));
   fireEvent.click(screen.getByRole('switch', { name: pseudo('admin.aiConsole.killSwitch.onButton') }));
   await screen.findByText(pseudo('admin.errors.toggleKillSwitch'));
-  await waitFor(() => expect(plainWords()).toEqual(['Retry']));
+  await waitFor(() => expect(plainWords()).toEqual([]));
   fireEvent.click(screen.getByRole('button', { name: pseudo('admin.aiConsole.health.testAll') }));
   await screen.findByText(pseudo('admin.errors.runHealthCheck'));
-  await waitFor(() => expect(plainWords()).toEqual(['Retry']));
+  await waitFor(() => expect(plainWords()).toEqual([]));
 });
