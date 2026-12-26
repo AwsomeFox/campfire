@@ -689,6 +689,7 @@ export default function AiTablePage() {
 
     let width = 0;
     let height = 0;
+    let lastMax = 0;
     /** A finger is on the story, and whether it grew under it. */
     let held = false;
     let grew = false;
@@ -700,6 +701,9 @@ export default function AiTablePage() {
       const taller = Math.max(0, el.clientHeight - height);
       height = el.clientHeight;
       const max = el.scrollHeight - el.clientHeight;
+      const end = lastMax - taller;
+      lastMax = max;
+      if (followRef.current.follows) place = null;
       if (max <= 1) {
         // Everything fits, so there is nothing to read back.
         setFollow({ follows: true, mark: el.scrollTop });
@@ -708,7 +712,9 @@ export default function AiTablePage() {
         scrollToEnd(el);
       } else if (turned && followRef.current.follows) {
         // Not the reader but the new width moved it.
-        scrollToEnd(el);
+        if (held) setFollow({ follows: true, mark: el.scrollTop });
+        else scrollToEnd(el);
+        grew ||= held;
       } else if (turned && place) {
         returnToPlace(el, place);
         setFollow({ follows: false, mark: el.scrollTop });
@@ -716,7 +722,7 @@ export default function AiTablePage() {
         // Also when the story grew: a reader who follows may have moved it, with the scroll event
         // still to come, and one who reads back may be in the entry that grows.
         if (scrolled || followRef.current.follows) {
-          setFollow(followAfterScroll(followRef.current, { top: el.scrollTop, max, taller }));
+          setFollow(followAfterScroll(followRef.current, { top: el.scrollTop, max, end }));
         }
         const { follows, mark } = followRef.current;
         if (!follows) place = readingPlace(el, content);

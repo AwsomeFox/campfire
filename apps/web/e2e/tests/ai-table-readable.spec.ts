@@ -1043,6 +1043,11 @@ test.describe('AI table under a finger', () => {
       const top = await story(page).evaluate((el) => el.scrollTop);
       await expect.poll(() => distance(page)).toBeGreaterThan(100);
       expect(await story(page).evaluate((el) => el.scrollTop)).toBe(top);
+      // Nor when the story gets narrower under it.
+      const behind = await distance(page);
+      await story(page).evaluate((el) => { el.style.marginRight = '40px'; });
+      await expect.poll(() => distance(page)).toBeGreaterThan(behind + 50);
+      expect(await story(page).evaluate((el) => el.scrollTop)).toBe(top);
       // They have not moved up, so there is nothing to jump from.
       await expect(page.getByTestId('transcript-jump-latest')).toHaveCount(0);
       if (end === 'lost') await page.evaluate(() => window.dispatchEvent(new Event('blur')));

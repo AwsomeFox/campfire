@@ -54,12 +54,12 @@ export type FeedFollow = {
  * moves it only to an end that came up. Once they have, it stays theirs, however close the end,
  * until they come back down to it.
  *
- * A feed that got `taller` (the keyboard closed) had its end that much higher for a moment, which
- * `max` no longer says when text has come in since.
+ * A feed that got taller (the keyboard closed) had its `end` higher up for a moment, which `max` no
+ * longer says when text has come in since.
  */
-export function followAfterScroll(before: FeedFollow, now: { top: number; max: number; taller?: number }): FeedFollow {
+export function followAfterScroll(before: FeedFollow, now: { top: number; max: number; end?: number }): FeedFollow {
   if (before.follows) {
-    const mark = Math.max(now.top, Math.min(before.mark - (now.taller ?? 0), now.max));
+    const mark = Math.max(now.top, Math.min(before.mark, now.max, now.end ?? now.max));
     return now.top < mark - ROUNDING_PX ? { follows: false, mark: now.top } : { follows: true, mark };
   }
   const down = now.top - before.mark;
