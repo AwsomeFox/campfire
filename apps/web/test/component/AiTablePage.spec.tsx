@@ -84,16 +84,27 @@ describe.each(SURFACES)('writing to the AI on %s', (_name, open) => {
     await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/start-session')).toHaveLength(1));
   });
 
-  test('a DM is shown the way to proposals that hold the story back, for as long as one waits', async () => {
-    const answer = { ...session, collaborative: true, waitingForDm: true, proposalWaits: true };
-    const api = server({ [`GET ${SESSION}`]: () => answer });
+  test('a DM reads the proposals of the turn on the card for as long as they wait, and a player asks for none (#2484)', async () => {
+    let pending: unknown[] = [{
+      id: 1, campaignId: 1, entityType: 'quest', entityId: null, action: 'create', payload: { title: 'Free the town' }, snapshot: null,
+      status: 'pending', createdAt: AT, updatedAt: AT, aiTurnId: 'turn-a',
+    }];
+    const api = server({ 'GET /campaigns/1/proposals': () => pending });
     await open('dm');
-    const link = await screen.findByRole('link', { name: 'Open the proposals' });
-    expect(link.getAttribute('href')).toBe('/c/1/proposals');
+    await screen.findByText('Create quest "Free the town"');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
     await waitFor(() => expect(api.listening()).toBe(true));
-    Object.assign(answer, { waitingForDm: false, proposalWaits: false });
+    // Answered on the Proposals page, or by another DM.
+    pending = [];
     await api.live({ type: 'state', state: 'awaiting_players' });
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Open the proposals' })).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Create quest "Free the town"')).toBeNull());
+
+    cleanup();
+    const before = api.to('GET', '/campaigns/1/proposals').length;
+    pending = [{ id: 1 }];
+    await open('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(false));
+    expect(api.to('GET', '/campaigns/1/proposals')).toHaveLength(before);
   });
 
   test('an AI that got stuck leaves the box open and says how to carry on', async () => {

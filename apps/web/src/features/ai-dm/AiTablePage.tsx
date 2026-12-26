@@ -48,6 +48,7 @@ import {
   useAiDmSeat,
   useAiDmGoOn,
   useAiDmToolConfirmations,
+  useAiTurnProposals,
   useTableSafety,
   useAiDmSession,
   invalidateAiDm,
@@ -104,7 +105,6 @@ import {
 import { AiSetupChecklist, AiGateExplainer, AiTransparencyNote } from './AiSetupChecklist';
 import { StuckLadder } from './StuckLadder';
 import { AiTableWaiting, type WaitingItem } from './AiTableWaiting';
-import { ProposalsWaiting } from './ProposalsWaiting';
 import { GroundingPanel } from './GroundingPanel';
 import { CheckRequestPanel } from '../encounters/CheckRequests';
 import { TranscriptRow, systemText } from './AiDmTranscriptUi';
@@ -243,6 +243,8 @@ export default function AiTablePage() {
   const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // Shared with ToolConfirmationsPanel; here for how many are waiting.
   const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
+  const proposalsQuery = useAiTurnProposals(campaignId, isDm && isDriver);
+  const changesWaiting = (confirmationsQuery.data?.length ?? 0) + (proposalsQuery.data?.length ?? 0);
   const canGoOn = useAiDmGoOn(campaignId, isDm && isDriver);
 
   // Party roster — resolves this member's character name for speaker attribution, and
@@ -1175,11 +1177,11 @@ export default function AiTablePage() {
   }
   // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal. But an
   // answer that failed is still said when it was the last one waiting (#2292).
-  if (isDm && (confirmationsQuery.data?.length || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
+  if (isDm && (changesWaiting || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
     waiting.push({
       key: 'approvals',
       label: t('table.waiting.approvals'),
-      count: confirmationsQuery.data?.length || undefined,
+      count: changesWaiting || undefined,
       panel: (
         <ToolConfirmationsPanel
           campaignId={campaignId}
@@ -1190,9 +1192,6 @@ export default function AiTablePage() {
         />
       ),
     });
-  }
-  if (isDm && session?.proposalWaits) {
-    waiting.push({ key: 'proposals', label: t('table.waiting.proposals'), panel: <ProposalsWaiting campaignId={campaignId!} /> });
   }
   if (ladder && isDm && !humanControl && session.takeoverRequestedBy) {
     waiting.push({ key: 'takeover', label: t('table.waiting.takeover'), panel: <StuckLadder section="takeover" {...ladder} /> });

@@ -1410,7 +1410,8 @@ export class McpToolsService {
       server,
       'list_proposals',
       'List proposals for a campaign, optionally filtered by status (pending|approved|rejected|withdrawn). The DM ' +
-        'sees ALL proposals; a non-DM member sees only their OWN submissions (proposer self-view, issue #124).',
+        'sees ALL proposals; a non-DM member sees only their OWN submissions (proposer self-view, issue #124). ' +
+        'For a DM, `aiTurnId` marks those that the AI running the game filed in a turn that waits for approval.',
       { campaignId: CampaignIdArg, status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional().describe('Filter by status') },
       async ({ campaignId, status }) => {
         // Any member may list; the DM sees all, a non-DM member sees only their own.
@@ -1419,7 +1420,7 @@ export class McpToolsService {
         const ai = user.proposalAttribution;
         const own = ai ? { proposerUserId: ai.proposerUserId, aiProposer: ai.proposer } : { proposerUserId: user.id };
         const opts = role === 'dm' ? undefined : own;
-        return this.proposals.listForCampaign(campaignId as number, status as string | undefined, role, opts);
+        return this.proposals.list(campaignId as number, status as string | undefined, role, opts);
       },
     );
 

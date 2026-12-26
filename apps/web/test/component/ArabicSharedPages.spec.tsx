@@ -48,6 +48,8 @@ vi.mock('../../src/app/CampaignAccessContext', () => ({
   useCampaignAccess: () => ({ role: isDm ? 'dm' : 'player', isDm, canDmWrite: isDm }),
 }));
 
+vi.mock('../../src/lib/useCampaignEvents', () => ({ useCampaignEvents: () => {} }));
+
 import { AuthContext, type AuthState } from '../../src/app/auth';
 import { AiProviderPrivacyNotice } from '../../src/components/AiProviderPrivacyNotice';
 import { AudienceField } from '../../src/components/AudienceField';
