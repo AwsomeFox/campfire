@@ -23,6 +23,7 @@ export function LifecycleGuidance({
   initiativeRollSupported: boolean;
   currentCombatantName: string | undefined;
 }) {
+  const { t } = useTranslation();
   // Issue #431: preparing banner tailored to auto-added party / enemies / map / packs.
   const preparingSetupGuidance = useMemo(() => {
     if (encounter.status !== 'preparing') return null;
@@ -47,6 +48,37 @@ export function LifecycleGuidance({
     enemyCombatantCount,
     needsInitiativeCount: needsInitCount,
   });
+  const steps = (
+    <ol
+      aria-label="Encounter lifecycle"
+      data-testid="encounter-lifecycle-checklist"
+      style={{
+        margin: 0,
+        padding: 0,
+        listStyle: 'none',
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 6,
+        alignItems: 'center',
+      }}
+    >
+      {encounterLifecycleSteps(initiativeRollSupported).map((step, i) => {
+        const isActive = step.id === activeStepId;
+        return (
+          <li
+            key={step.id}
+            className={`tag ${isActive ? 'tag-accent' : 'tag-neutral'}`}
+            style={{ fontSize: 10 }}
+            title={step.detail}
+            aria-current={isActive ? 'step' : undefined}
+            data-active={isActive ? 'true' : undefined}
+          >
+            {i + 1}. {step.label}
+          </li>
+        );
+      })}
+    </ol>
+  );
   return (
     <div
       data-testid="encounter-preparing-guidance"
@@ -71,35 +103,14 @@ export function LifecycleGuidance({
           })}
         </p>
       )}
-      <ol
-        aria-label="Encounter lifecycle"
-        data-testid="encounter-lifecycle-checklist"
-        style={{
-          margin: 0,
-          padding: 0,
-          listStyle: 'none',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 6,
-          alignItems: 'center',
-        }}
-      >
-        {encounterLifecycleSteps(initiativeRollSupported).map((step, i) => {
-          const isActive = step.id === activeStepId;
-          return (
-            <li
-              key={step.id}
-              className={`tag ${isActive ? 'tag-accent' : 'tag-neutral'}`}
-              style={{ fontSize: 10 }}
-              title={step.detail}
-              aria-current={isActive ? 'step' : undefined}
-              data-active={isActive ? 'true' : undefined}
-            >
-              {i + 1}. {step.label}
-            </li>
-          );
-        })}
-      </ol>
+      {/* The steps help while they still lie ahead. The page does not know whether this DM has
+          finished a fight before, so they are folded in every fight that has started. */}
+      {encounter.status === 'preparing' ? steps : (
+        <details>
+          <summary className="cursor-pointer" style={{ padding: '4px 0' }}>{t('encounters.lifecycleSteps')}</summary>
+          {steps}
+        </details>
+      )}
     </div>
   );
 }

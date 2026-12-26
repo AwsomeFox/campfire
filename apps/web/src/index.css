@@ -3917,6 +3917,8 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   z-index: 20;
 }
 .cf-vtt-header-spacer { flex: 1 1 auto; }
+/* Next turn stays at the right edge, also when the turn buttons wrap to a row of their own. */
+.cf-vtt-actions { margin-inline-start: auto; }
 /* Groups everything but the turn buttons for the phone layout; not a box on a computer. */
 .cf-vtt-header-info { display: contents; }
 
@@ -4505,10 +4507,6 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
       background: color-mix(in srgb, var(--color-danger, #b3261e) 14%, var(--color-surface));
     }
   }
-  /* Opens from the edge of its pill: beside the stopwatch it ran off a 320px screen. */
-  .cf-vtt-meta { position: relative; }
-  .cf-vtt-meta .cf-turn-timer-control { position: static; }
-  .cf-vtt-meta .cf-turn-timer-control-menu { inset-inline-start: 0; top: 100%; }
   .cf-vtt-banners { max-height: none; }
 
   .cf-vtt-body { flex-direction: column; }
