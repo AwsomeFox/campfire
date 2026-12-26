@@ -85,6 +85,63 @@ test.describe('Review: one page with tabs', () => {
     await expect(page).toHaveURL(new RegExp(`/c/${id}/moderation$`));
   });
 
+  test('DM: a note that is not sent yet is still there after a look at another tab', async ({ browser }) => {
+    const { id } = await campaignWithWork(browser);
+    const page = await open(browser, 'dm');
+    const proposalNote = page.getByLabel('Note (optional)');
+    const inboxNote = page.getByPlaceholder(/^Resolution note/);
+    const openTab = async (name: RegExp) => {
+      await tabs(page).getByRole('link', { name }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    };
+
+    await page.goto(`/c/${id}/proposals`);
+    await page.getByRole('button', { name: '+ note' }).click();
+    await proposalNote.fill('Fits the story');
+    await openTab(/^Scribe inbox/);
+    await page.getByRole('button', { name: 'Resolve →' }).click();
+    await inboxNote.fill('Paid back in session 4');
+    await openTab(/^Proposals/);
+    await expect(proposalNote).toHaveValue('Fits the story');
+    await openTab(/^Scribe inbox/);
+    await expect(inboxNote).toHaveValue('Paid back in session 4');
+    await page.getByRole('button', { name: /History/ }).click();
+    await page.getByRole('button', { name: /Open/ }).click();
+    await expect(inboxNote).toHaveValue('Paid back in session 4');
+
+    // Sent with the decision.
+    await page.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await page.getByRole('button', { name: /History/ }).click();
+    await expect(page.locator('main')).toContainText('Paid back in session 4');
+
+    // Leaving the page drops what was not sent.
+    await page.getByRole('navigation', { name: 'Campaign menu' }).getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).not.toContainText('Review: ');
+    await menuReview(page).click();
+    await page.getByRole('button', { name: '+ note' }).click();
+    await expect(proposalNote).toHaveValue('');
+  });
+
+  test('DM: a list that did not load is not called empty, and can be loaded again', async ({ browser }) => {
+    const { id } = await campaignWithWork(browser);
+    const page = await open(browser, 'dm');
+    for (const [path, request, empty, content] of [
+      ['proposals', '**/proposals?status=pending', 'No pending proposals', 'Mira the smith'],
+      ['inbox', '**/inbox?*', 'Inbox clear', 'The innkeeper owes us a favour'],
+      ['moderation', '**/moderation/reports', 'Loading…', 'Spam'],
+    ]) {
+      await page.route(request, (route) => route.fulfill({ status: 500, json: {} }));
+      await page.goto(`/c/${id}/${path}`);
+      const error = page.getByTestId('error-note');
+      await expect(error).toBeVisible();
+      await expect(page.getByText(empty)).toHaveCount(0);
+      await page.unroute(request);
+      await error.getByRole('button', { name: 'Retry' }).click();
+      await expect(page.locator('main')).toContainText(content);
+      await expect(error).toHaveCount(0);
+    }
+  });
+
   test('DM: after Retry the number of reports is as fresh as the list', async ({ browser }) => {
     const { id } = await campaignWithWork(browser);
     const page = await open(browser, 'dm');

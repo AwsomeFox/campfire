@@ -135,7 +135,7 @@ export default function ModerationQueuePage() {
 
       {error && <ErrorNote message={error} onRetry={() => void load()} />}
 
-      <Card>
+      {(page || !error) && <Card>
         {page === null ? (
           <Skeleton lines={4} />
         ) : rows.length === 0 ? (
@@ -183,7 +183,7 @@ export default function ModerationQueuePage() {
             </Btn>
           </div>
         )}
-      </Card>
+      </Card>}
 
       {isDm && (
         <Card>
