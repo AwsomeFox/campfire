@@ -3537,6 +3537,8 @@ export class AiDriverService {
     const fresh = this.freshSession(campaignId);
     fresh.collaborative = existing.collaborative;
     fresh.state = deriveLadderState(fresh.state, fresh.collaborative);
+    // #599: switching the AI off and on again does not lift a safety hold.
+    if (this.safety?.isHeld(campaignId)) fresh.state = fresh.status = 'paused';
     fresh.levers = this.leversFor(fresh);
     this.sessions.set(campaignId, fresh);
     this.lastInputs.delete(campaignId);
@@ -4319,7 +4321,8 @@ export class AiDriverService {
       // above cannot be reused — see the note on `HydratedControlState.phaseInterrupted`. Runs
       // AFTER the write-back so a crash between the two re-announces rather than losing the
       // notice, which is the direction that costs a duplicate message instead of silence.
-      if (phaseInterrupted) this.announceInterruptedPhase(s, phaseInterrupted);
+      // Nor is there anything to run again on a seat that is switched off.
+      if (phaseInterrupted && !reconciliation.switchedOff) this.announceInterruptedPhase(s, phaseInterrupted);
     }
     return s;
   }

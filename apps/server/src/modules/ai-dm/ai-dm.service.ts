@@ -237,8 +237,8 @@ export class AiDmService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AiDmService.name);
 
   /**
-   * Optional hook invoked when configure leaves Driver mode (#1071), or switches a Driver seat off
-   * or on (#2292, `keepSession`). Wired by AiDriverService at construction so the seat path can tear
+   * Optional hook invoked when configure switches the driver off (#1071), or on (#2292,
+   * `keepSession`). Wired by AiDriverService at construction so the seat path can tear
    * down the live driver session without creating an AiDm→AiDriver DI cycle.
    */
   private driverSessionTeardown?: DriverSessionTeardown;
@@ -275,13 +275,16 @@ export class AiDmService implements OnApplicationBootstrap {
    * Everything that must run once, on every boot, before this seat's state can be trusted
    * (issue #563's stale-reservation reclaim, issue #1587's proactive-watcher rehydration).
    *
-   * Split into two private steps rather than one long method so neither one's early exit can
+   * Split into private steps rather than one long method so neither one's early exit can
    * accidentally skip the other — see the #1587 note on {@link rehydrateProactiveWatchers} for
    * why that shape bit this exact method once already (the reservation-reclaim step used to
    * `return` early when there was nothing stale, which would have swallowed a rehydration step
    * appended after it).
    */
   async onApplicationBootstrap(): Promise<void> {
+    // Older versions could save a seat as switched on with mode 'off'. The pages show that as off, yet
+    // recaps and drafts by the AI still ran. So it is off.
+    await this.db.update(aiDmSeats).set({ enabled: false }).where(and(eq(aiDmSeats.enabled, true), eq(aiDmSeats.mode, 'off')));
     await this.reclaimStaleReservations();
     await this.rehydrateProactiveWatchers();
   }
@@ -1061,21 +1064,20 @@ export class AiDmService implements OnApplicationBootstrap {
     const defaults = await this.getSeatDefaults();
     const current = existing ? toDomain(existing) : defaultSeat(campaignId, defaults);
 
+    // The mode the row will keep (omitted => unchanged). It only counts while the seat is on.
+    // Switched on with `enabled` alone and no mode ever chosen, the AI only makes suggestions.
+    const storedMode = (existing?.mode ?? defaults.mode) as AiDmMode;
+    const nextMode: AiDmMode = input.mode ?? (input.enabled && storedMode === 'off' ? 'co_dm' : storedMode);
+
     // `enabled` is the legacy per-seat turn-gate; `mode` (off/co-dm/driver) is the operating
     // control the UI actually exposes. Keep them consistent: choosing any active mode enables
-    // the seat and 'off' disables it, unless the caller sets `enabled` explicitly. Without this
-    // the UI's mode picker (which PUTs only {mode}) would leave enabled=false, and every turn —
-    // co-DM and Driver alike — would be refused with "seat is not enabled".
+    // the seat, unless the caller sets `enabled` to false. Without this the UI's mode picker
+    // (which PUTs only {mode}) would leave enabled=false, and every turn — co-DM and Driver
+    // alike — would be refused with "seat is not enabled". Mode 'off' is off whatever comes with it.
     const nextEnabled: boolean | undefined =
-      input.enabled !== undefined
-        ? input.enabled
-        : input.mode !== undefined
-          ? input.mode !== 'off'
-          : undefined;
-
-    // The mode the row will keep (omitted => unchanged). It only counts while the seat is on.
-    const storedMode = (existing?.mode ?? defaults.mode) as AiDmMode;
-    const nextMode: AiDmMode = input.mode ?? storedMode;
+      input.enabled !== undefined || input.mode !== undefined
+        ? (input.enabled ?? true) && nextMode !== 'off'
+        : undefined;
     const driverOn = nextMode === 'driver' && (nextEnabled ?? current.enabled);
     // Re-validate the driver preconditions only when this write actually touches the
     // switch or the budget — so editing e.g. `instructions` on an already-driver seat is
@@ -1114,7 +1116,7 @@ export class AiDmService implements OnApplicationBootstrap {
       await this.db
         .update(aiDmSeats)
         .set({
-          ...(input.mode !== undefined ? { mode: input.mode } : {}),
+          mode: nextMode,
           ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
           ...(input.model !== undefined ? { model: input.model } : {}),
           ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
@@ -1140,14 +1142,13 @@ export class AiDmService implements OnApplicationBootstrap {
 
     this.proactiveSettingsCallback?.(campaignId, input.proactiveSettings, nextEnabled ?? current.enabled);
 
-    // Leaving Driver must drop the live in-memory session (status/state/actingDm/vote/stuck).
-    // Otherwise a driver→off→driver cycle can strand the seat behind a human_control handback
-    // the DM has no reason to perform (#1071).
-    // A Driver seat that is only disabled keeps its session, with its pause and its co-DM mode. One
-    // that is switched on does too, but nothing from before it was off may still wait (#2292).
+    // Leaving Driver must drop the live in-memory session (status/state/actingDm/vote/stuck),
+    // by whichever switch. Otherwise a driver→off→driver cycle can strand the seat behind a
+    // human_control handback the DM has no reason to perform (#1071).
+    // One that is switched on keeps what it has, but nothing from before may still wait (#2292).
     const drove = current.enabled && storedMode === 'driver';
     if (drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver')) {
-      this.driverSessionTeardown?.(campaignId, user, nextMode === 'driver');
+      this.driverSessionTeardown?.(campaignId, user, driverOn);
     }
 
     return this.getSeat(campaignId);
@@ -1382,8 +1383,7 @@ export class AiDmService implements OnApplicationBootstrap {
       );
     }
     // The autonomous DRIVER loop may run ONLY in driver mode (#376). `enabled` alone must never
-    // arm it: choosing Co-DM (the propose-only mode) sets enabled=true, and an explicit
-    // {enabled:true, mode:'off'} is also enabled — neither may drive live-play writes. Co-DM and
+    // arm it: choosing Co-DM (the propose-only mode) sets enabled=true. Co-DM and
     // scribe are propose-only and have their own gates; only driver mode holds the DM seat.
     if (seat.mode !== 'driver') {
       throw new ForbiddenException(

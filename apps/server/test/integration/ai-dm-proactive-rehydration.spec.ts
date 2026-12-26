@@ -77,6 +77,7 @@ describe('AiDmService proactive-watcher rehydration on boot (#1587)', () => {
     db.insert(aiDmSeats)
       .values({
         campaignId: campaign.id,
+        mode: 'driver',
         enabled: true,
         proactiveSettings: {
           enabled: true,

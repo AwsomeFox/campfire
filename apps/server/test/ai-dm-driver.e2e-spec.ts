@@ -743,11 +743,18 @@ describe('ai-dm driver — mode-switch session teardown (#1071)', () => {
     expect(resumed.body.narration).toBe('A clean table. The story continues.');
   });
 
-  it('driver→off→driver after human_control does not require handback', async () => {
+  const put = (campaignId: number, seat: object) =>
+    request(h.server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send(seat);
+
+  it.each([
+    [{ mode: 'off' }, { mode: 'driver' }],
+    [{ enabled: false }, { enabled: true }],
+  ])('driver→off (%j)→driver after human_control does not require handback', async (off, on) => {
     const campaignId = await armDriverWithHumanControl('Teardown Cycle');
 
-    await h.configureSeat(campaignId, { mode: 'off' });
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    expect((await put(campaignId, off)).body).toMatchObject({ enabled: false, mode: 'off' });
+    expect((await h.getDriverSession(campaignId)).body).toMatchObject({ status: 'idle', state: 'running', actingDm: null });
+    expect((await put(campaignId, on)).body).toMatchObject({ enabled: true, mode: 'driver' });
 
     h.script({ text: 'Fresh seat, no stranded handback.' });
     const res = await h.sendMessage(campaignId, { input: 'begin' });

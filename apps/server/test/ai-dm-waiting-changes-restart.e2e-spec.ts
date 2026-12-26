@@ -306,6 +306,39 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     else await h.getDriverSession(t.campaignId);
     const paused = (await notices(player1)).filter((body) => body.includes('paused until a DM resumes it'));
     expect(paused).toHaveLength(seat ? 0 : 1);
+    if (!seat) return;
+    // Switched on again, the AI plays on. The pause after the crash went with the session.
+    expect((await api('put', `campaigns/${t.campaignId}/ai-dm`, { mode: 'driver', enabled: true })).status).toBe(200);
+    await t.ai();
+    expect(await notices(player1)).toEqual([]);
+  });
+
+  it.each([
+    ['is told that opening the session was cut off by a crash', undefined, 1],
+    ['is not told so when the first thing after it is that the AI is switched off', { mode: 'off' }, 0],
+    ['nor when it is disabled', { enabled: false }, 0],
+  ])('the table %s', async (_, seat, told) => {
+    const t = await table();
+    const { player1, notices } = people(t);
+    let crashed = '';
+    h.script({ text: 'Welcome back.' });
+    const real = h.mock.stream.bind(h.mock);
+    jest.spyOn(h.mock, 'stream').mockImplementationOnce((...args) => {
+      crashed = diskNow();
+      return real(...args);
+    });
+    await made(`campaigns/${t.campaignId}/ai-dm/start-session`);
+    await restart(crashed);
+    if (seat) expect((await api('put', `campaigns/${t.campaignId}/ai-dm`, seat)).status).toBe(200);
+    else await h.getDriverSession(t.campaignId);
+    expect((await notices(player1)).filter((body) => body.includes('opening the session'))).toHaveLength(told);
+  });
+
+  it('a seat that an older version saved as switched on with mode off is off after an update', async () => {
+    const t = await table();
+    db().run(sql`update ai_dm_seats set enabled = 1, mode = 'off' where campaign_id = ${t.campaignId}`);
+    await restart();
+    expect((await h.getSeat(t.campaignId)).body).toMatchObject({ enabled: false, mode: 'off' });
   });
 
   it('still runs what waited because a DM approves every change, after a restart, with that switched off and another fight ended (#2303)', async () => {
