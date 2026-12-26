@@ -159,10 +159,19 @@ test.describe('every control of a fight can be reached on a phone', () => {
           await page.locator('.cf-vtt').evaluate((el) => el.scrollTo(0, el.scrollHeight));
           await expect(next).toBeInViewport({ ratio: 1 });
 
-          // The turn-timer choices open on screen, and work.
-          await page.locator('.cf-turn-timer-control summary').click();
-          expect(await unreachableControls(page.locator('.cf-turn-timer-control'))).toEqual([]);
-          await page.locator('.cf-turn-timer-control summary').click();
+          // What "More" holds opens on screen, and works; the running time is there without it.
+          const more = page.getByRole('button', { name: 'More for this fight' });
+          await expect(page.getByTestId('turn-elapsed-chip')).toBeVisible();
+          await more.click();
+          const menu = page.getByTestId('fight-more-menu');
+          await expect(menu).toBeVisible();
+          // Open, it covers nothing.
+          expect(await unreachableControls(page.locator('.cf-vtt'))).toEqual([]);
+          await menu.getByRole('button', { name: '90s' }).click();
+          await expect(menu.getByRole('button', { name: '90s' })).toHaveAttribute('aria-pressed', 'true');
+          await expect(page.getByTestId('turn-elapsed-chip')).toHaveAttribute('aria-label', /of 1:30/);
+          await more.click();
+          await expect(menu).toHaveCount(0);
 
           // The control this started with: ending the fight.
           await page.getByRole('button', { name: 'End', exact: true }).click();
@@ -221,6 +230,8 @@ test.describe('a fight players cannot see', () => {
         await page.goto(url);
         await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
         await expect(page.getByTestId('encounter-running-hidden')).toHaveText('جارية، مخفية عن اللاعبين');
+        await page.getByRole('button', { name: 'المزيد لهذه المواجهة' }).click();
+        await expect(page.getByTestId('fight-more-menu')).toBeVisible();
         await expect.poll(() => unreachableControls(page.locator('.cf-vtt'))).toEqual([]);
       }, 'ar');
 
@@ -228,7 +239,17 @@ test.describe('a fight players cannot see', () => {
       const context = await browser.newContext({ baseURL: seed().baseURL, storageState: stateFor('dm') });
       const page = await context.newPage();
       await page.goto(url);
-      const show = page.getByTestId('encounter-vtt-header').getByRole('button', { name: 'Show to players' });
+      const header = page.getByTestId('encounter-vtt-header');
+      const more = header.getByRole('button', { name: 'More for this fight' });
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('fight-more-menu')).toBeVisible();
+      expect(await unreachableControls(header)).toEqual([]);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('fight-more-menu')).toHaveCount(0);
+      await expect(more).toBeFocused();
+      const show = header.getByRole('button', { name: 'Show to players' });
       await show.focus();
       await page.keyboard.press('Enter');
       await expect(show).toHaveCount(0);

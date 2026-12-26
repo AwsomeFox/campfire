@@ -45,6 +45,7 @@ async function openLongsword() {
   return within(await screen.findByTestId('action-use-panel'));
 }
 const button = (name: string) => screen.getByRole('button', { name, hidden: true });
+const more = () => button('More for this fight');
 
 type Page = Awaited<ReturnType<typeof openFight>>;
 /** Waits until the page has nothing more to send or to read. */
@@ -143,6 +144,7 @@ describe('during an outage', () => {
 
   test('the turn timer cannot be set', async () => {
     const { server } = await openFight();
+    fireEvent.click(more());
     const oneMinute = () => screen.getByText('60s').closest('button')!;
     await liveStream.status('reconnecting');
     expect(refusesClicks(oneMinute())).toBe(true);
@@ -183,6 +185,8 @@ describe('what each stage of the fight shows', () => {
     expect(screen.getByTestId('encounter-ended-summary-tallies').textContent)
       .toBe('Rounds: 2Dead: 1 (Goblin)Downed: 1 (Aria)Survivors: 1 (Orc)');
     expect(activeStep()).toMatch(/Ended/);
+    fireEvent.click(more());
+    expect(screen.getByText('Print / Save PDF')).toBeTruthy();
     expect(screen.queryByText('60s')).toBeNull();
   });
 
@@ -190,6 +194,57 @@ describe('what each stage of the fight shows', () => {
     const { server } = await openFight({ encounter: fight({ hidden: true }) });
     fireEvent.click(within(screen.getByTestId('hidden-from-players-bar')).getByText('Reveal now'));
     await waitFor(() => expect(server.to('PATCH', '/encounters/1')[0]?.body).toMatchObject({ hidden: false }));
+  });
+});
+
+describe('what the page keeps folded away', () => {
+  const menu = () => screen.queryByTestId('fight-more-menu');
+
+  test('for a DM: the timer setting, Refresh and Print, but never the running time', async () => {
+    await openFight({ encounter: fight({ turnStartedAt: new Date().toISOString(), turnTimerSeconds: 90 }) });
+    expect(screen.getByTestId('turn-elapsed-chip').getAttribute('aria-label')).toMatch(/of 1:30/);
+    for (const name of ['↻ Refresh', 'Print / Save PDF', '90s']) expect(screen.queryByText(name)).toBeNull();
+    expect(button('← Undo turn')).toBeTruthy();
+    expect(nextTurn()).toBeTruthy();
+
+    fireEvent.click(more());
+    expect(more().getAttribute('aria-expanded')).toBe('true');
+    for (const name of ['↻ Refresh', 'Print / Save PDF']) expect(within(menu()!).getByText(name)).toBeTruthy();
+    expect(within(menu()!).getByText('90s').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('turn-elapsed-chip')).toBeTruthy();
+  });
+
+  test('More closes on a second press and on Escape, which gives the focus back', async () => {
+    await openFight();
+    fireEvent.click(more());
+    fireEvent.click(more());
+    expect(menu()).toBeNull();
+    fireEvent.click(more());
+    fireEvent.keyDown(within(menu()!).getByText('90s'), { key: 'Escape' });
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(more());
+  });
+
+  test('a player has Refresh at hand, and no More', async () => {
+    await openFight({ role: 'player' });
+    expect(button('↻ Refresh')).toBeTruthy();
+    expect(screen.queryByText('More')).toBeNull();
+  });
+
+  test('the steps of a fight are in view until it starts; then a DM may open them', async () => {
+    let encounter = fight({ status: 'preparing', round: 0, currentCombatantId: null });
+    await openFight({ encounter, routes: { 'GET /encounters/1': () => encounter } });
+    const steps = () => screen.getByTestId('encounter-lifecycle-checklist').closest('details')!;
+    expect(steps()).toBeNull();
+    encounter = fight();
+    await liveStream.send({ type: 'encounter.updated', encounterId: 1 });
+    await waitFor(() => expect(steps()?.open).toBe(false));
+
+    steps().open = true;
+    encounter = fight({ round: 3 });
+    await liveStream.send({ type: 'encounter.updated', encounterId: 1 });
+    await screen.findByText('Round 3');
+    expect(steps().open).toBe(true);
   });
 });
 
@@ -226,8 +281,10 @@ test('a failed action stays on screen through live updates, until Refresh or Dis
   await liveStream.send({ type: 'encounter.updated', encounterId: 1 });
   await waitFor(() => expect(server.to('GET', '/encounters/1').length).toBeGreaterThan(reads));
   expect(screen.getByTestId('error-note')).toBeTruthy();
+  fireEvent.click(more());
   fireEvent.click(button('↻ Refresh'));
   expect(screen.queryByTestId('error-note')).toBeNull();
+  expect(screen.queryByTestId('fight-more-menu')).toBeNull();
 
   await fail();
   fireEvent.click(within(screen.getByTestId('error-note')).getByRole('button', { name: 'Dismiss' }));

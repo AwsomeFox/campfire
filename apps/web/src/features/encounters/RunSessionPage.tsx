@@ -19,7 +19,6 @@ import { classifyDeathSaveOutcome, deathSaveSpectatorToastInfo, type DeathSaveOu
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { PrintControl } from '../../components/PrintControl';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
 import type { ActionSpec, ActionUndoToken, AoeTemplate, CampaignMember, CastSessionCreated, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, FogState, GenerateMapParams, GeneratedMapResult, HpResyncDirection, HpSyncConflict, MapObjectCreate, MapObjectUpdate, MapPing, RulePack, TokenSize, UsableAction } from '@campfire/schema';
 import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, fogStatesEqual, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
@@ -51,6 +50,7 @@ import { DifficultyBadge, EncounterLinks } from './EncounterFacts';
 import { MutationReconcileBanner, SyncOverridePrompts, ViewerReadOnlyBanner } from './EncounterBanners';
 import { EncounterBackLinks, EncounterPrintSheet, EncounterRoundMeta, EncounterStatusTag } from './EncounterHeaderParts';
 import { LifecycleGuidance, ReopenFightDialog } from './EncounterLifecycle';
+import { FightMoreMenu } from './FightMoreMenu';
 import { ConcentrationCheckCard, EncounterEndedSummary, EscalationDieCard, LairActionCard } from './FightCards';
 import { EncounterDiceTray } from './EncounterDiceTray';
 import { InitiativeStrip } from './InitiativeStrip';
@@ -3884,17 +3884,7 @@ export default function RunSessionPage() {
           <DifficultyBadge difficulty={difficulty} />
         </>
       }
-      metaSlot={
-        <EncounterRoundMeta
-          encounter={encounter}
-          isDm={isDm}
-          timerControlShown={turnTimerControlVisible(lifecycle.reopen)}
-          timerControlDisabled={turnTimerControlDisabled({ headerBusy, riskyBlocked })}
-          onSetTurnTimerSeconds={(seconds) => {
-            void queueEncounterPatch({ turnTimerSeconds: seconds });
-          }}
-        />
-      }
+      metaSlot={<EncounterRoundMeta encounter={encounter} isDm={isDm} />}
       statusSlot={
         <>
           {/* "Live" is about the connection, but reads as "players can see this". Outages still show. */}
@@ -3920,21 +3910,25 @@ export default function RunSessionPage() {
             selfUserId={myUserId}
             names={aoeDeclarerNames}
           />
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ fontSize: 11.5 }}
-            onClick={refreshEncounter}
-            title="Refresh"
-          >
-            ↻ Refresh
-          </button>
+          {/* A player only has Refresh here, and a menu with one entry would cost a press for nothing. */}
+          {isDm ? (
+            <FightMoreMenu
+              timerShown={turnTimerControlVisible(lifecycle.reopen)}
+              timerDisabled={turnTimerControlDisabled({ headerBusy, riskyBlocked })}
+              turnTimerSeconds={encounter.turnTimerSeconds}
+              onSetTurnTimerSeconds={(seconds) => {
+                void queueEncounterPatch({ turnTimerSeconds: seconds });
+              }}
+              onRefresh={refreshEncounter}
+            />
+          ) : (
+            <button type="button" className="btn btn-ghost" style={{ fontSize: 11.5 }} onClick={refreshEncounter}>
+              ↻ {t('encounters.moreMenu.refresh')}
+            </button>
+          )}
           {/* #599: the cockpit covers the sidebar, where this button normally is. On a phone the
               top bar above the cockpit has it. */}
           <PauseTableButton campaignId={cid} />
-          {/* `ml-auto` was the old card header's push-right; the cockpit header has its
-              own spacer between the status chips and the turn controls. */}
-          {isDm && <PrintControl resetKey={encounter.id} />}
         </>
       }
       actionsSlot={
