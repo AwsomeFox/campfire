@@ -129,6 +129,7 @@ test.describe('campaign settings section navigation', () => {
     await description.fill('A draft that is not saved');
     await navigation.getByRole('link', { name: 'Data' }).click();
     await expect(description).toBeHidden();
+    await page.locator('#data .settings-fold > summary').click();
     await copyName.fill('An unsaved copy name');
     await navigation.getByRole('link', { name: 'Campaign' }).click();
     await expect(copyName).toBeHidden();

@@ -43,6 +43,7 @@ import {
 import { scrollBehavior } from '../../lib/prefersReducedMotion';
 import { formatDateTime } from '../../lib/format';
 import AiDmCard from './AiDmCard';
+import { Fold, useFoldNote } from './Fold';
 import {
   SETTINGS_SECTIONS,
   settingsHashTarget,
@@ -285,15 +286,6 @@ export default function CampaignSettingsPage() {
                   void refreshCampaigns();
                 }}
               />
-              <PublicRecapSharingCard
-                key={`recap-${campaign.id}`}
-                campaign={campaign}
-                onChanged={(enabled) => {
-                  // Not load(): it unmounts every card, losing unsaved text and this card's message (#2277).
-                  setCampaign((c) => (c?.id === id ? { ...c, publicRecapSharingEnabled: enabled } : c));
-                  void refreshCampaigns();
-                }}
-              />
               <PublicInvitesCard
                 key={`invites-${campaign.id}`}
                 campaign={campaign}
@@ -302,9 +294,24 @@ export default function CampaignSettingsPage() {
                   void refreshCampaigns();
                 }}
               />
-              <CatalogPrivacyCard key={`catalog-privacy-${campaign.id}`} campaign={campaign} />
-              <ExportRequestsCard key={`export-requests-${campaign.id}`} campaign={campaign} />
-              <CastSessionsCard key={`cast-${campaign.id}`} campaign={campaign} />
+              <Fold
+                key={`advanced-${campaign.id}`}
+                title={t('settings.advanced.title')}
+                summary={t('settings.advanced.campaignSummary')}
+              >
+                <PublicRecapSharingCard
+                  key={`recap-${campaign.id}`}
+                  campaign={campaign}
+                  onChanged={(enabled) => {
+                    // Not load(): it unmounts every card, losing unsaved text and this card's message (#2277).
+                    setCampaign((c) => (c?.id === id ? { ...c, publicRecapSharingEnabled: enabled } : c));
+                    void refreshCampaigns();
+                  }}
+                />
+                <CatalogPrivacyCard key={`catalog-privacy-${campaign.id}`} campaign={campaign} />
+                <ExportRequestsCard key={`export-requests-${campaign.id}`} campaign={campaign} />
+                <CastSessionsCard key={`cast-${campaign.id}`} campaign={campaign} />
+              </Fold>
             </SettingsCategory>
 
             <SettingsCategory
@@ -346,14 +353,20 @@ export default function CampaignSettingsPage() {
               description={t('settings.categories.data.description')}
             >
               <ExportCard key={`export-${campaign.id}`} campaignId={id} />
-              <CloneCard
-                key={`clone-${campaign.id}`}
-                campaign={campaign}
-                onCloned={(c) => {
-                  void refreshCampaigns();
-                  navigate(`/c/${c.id}`);
-                }}
-              />
+              <Fold
+                key={`advanced-data-${campaign.id}`}
+                title={t('settings.advanced.title')}
+                summary={t('settings.advanced.dataSummary')}
+              >
+                <CloneCard
+                  key={`clone-${campaign.id}`}
+                  campaign={campaign}
+                  onCloned={(c) => {
+                    void refreshCampaigns();
+                    navigate(`/c/${c.id}`);
+                  }}
+                />
+              </Fold>
             </SettingsCategory>
 
             <SettingsCategory
@@ -463,10 +476,15 @@ function SettingsCategory({
 }
 
 function PublicRecapSharingCard({ campaign, onChanged }: { campaign: Campaign; onChanged: (enabled: boolean) => void }) {
+  const { t } = useTranslation();
   const [confirming, setConfirming] = useState<'disable' | 'revoke' | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useFoldNote(
+    t(campaign.publicRecapSharingEnabled ? 'settings.advanced.notes.recapsOn' : 'settings.advanced.notes.recapsOff'),
+    error !== null,
+  );
 
   async function setPolicy(enabled: boolean) {
     setBusy(true);
@@ -698,9 +716,14 @@ function PublicInvitesCard({ campaign, onChanged }: { campaign: Campaign; onChan
  * it protects against can clear is not an opt-out.
  */
 function CatalogPrivacyCard({ campaign }: { campaign: Campaign }) {
+  const { t } = useTranslation();
   const [setting, setSetting] = useState<CampaignCatalogPrivacySetting | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useFoldNote(
+    setting?.catalogPrivacy === 'redacted' ? t('settings.advanced.notes.nameHidden') : null,
+    error !== null,
+  );
 
   const load = useCallback(async () => {
     try {
@@ -808,6 +831,7 @@ function CatalogPrivacyCard({ campaign }: { campaign: Campaign }) {
 const EXPORT_REQUEST_PAGE = 25;
 
 function ExportRequestsCard({ campaign }: { campaign: Campaign }) {
+  const { t } = useTranslation();
   const [requests, setRequests] = useState<CampaignExportRequest[] | null>(null);
   const [total, setTotal] = useState(0);
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -888,6 +912,10 @@ function ExportRequestsCard({ campaign }: { campaign: Campaign }) {
 
   const pending = (requests ?? []).filter((r) => r.status === 'pending');
   const decided = (requests ?? []).filter((r) => r.status !== 'pending');
+  useFoldNote(
+    pending.length > 0 ? t('settings.advanced.notes.exportRequests', { waiting: pending.length }) : null,
+    pending.length > 0 || error !== null,
+  );
 
   return (
     <Card
@@ -1000,6 +1028,7 @@ function ExportRequestsCard({ campaign }: { campaign: Campaign }) {
 }
 
 function CastSessionsCard({ campaign }: { campaign: Campaign }) {
+  const { t } = useTranslation();
   const [sessions, setSessions] = useState<CastSession[]>([]);
   const [label, setLabel] = useState('');
   const [durationHours, setDurationHours] = useState(8);
@@ -1009,6 +1038,10 @@ function CastSessionsCard({ campaign }: { campaign: Campaign }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+  useFoldNote(
+    sessions.length > 0 ? t('settings.advanced.notes.castLinks', { active: sessions.length }) : null,
+    error !== null,
+  );
 
   const load = async () => {
     setLoading(true);
@@ -2258,6 +2291,7 @@ function CloneCard({ campaign, onCloned }: { campaign: Campaign; onCloned: (c: C
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useFoldNote(null, (error ?? previewError) !== null);
 
   useEffect(() => {
     let cancelled = false;

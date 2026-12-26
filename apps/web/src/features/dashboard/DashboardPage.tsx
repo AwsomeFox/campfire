@@ -21,6 +21,7 @@ import { StatusHeader } from './StatusHeader';
 import { InstallHintBanner } from './InstallHintBanner';
 import { OfflinePackBanner } from './OfflinePackBanner';
 import { MakeCharacterCard } from './MakeCharacterCard';
+import { AddToCampaignCard } from './AddToCampaignCard';
 import { RegionMap } from './RegionMap';
 import { QuestsCard } from './QuestsCard';
 import { NpcGrid } from './NpcGrid';
@@ -282,6 +283,9 @@ export default function DashboardPage() {
 
   if (!summary) return null;
 
+  const hasMapPanel = summary.campaign.mapAttachmentId != null || summary.locations.length > 0;
+  const hasWorld = hasMapPanel || summary.quests.length > 0 || summary.npcs.length > 0;
+
   return (
     <div className="reading-surface max-w-7xl cf-page pb-20 md:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {error && <ErrorNote message={error} onRetry={() => void load()} pending={loadPending} />}
@@ -344,10 +348,13 @@ export default function DashboardPage() {
         The panes appear as the width to hold them does: the left rail at xl, the talk rail at
         2xl. Below that everything stacks, left rail first — next session, party and handouts are
         what a table checks before anything else, and that is also the print order.
+
+        A panel with nothing in it is not drawn, so a pane can be empty. It then gives its width
+        to the others, which is why this is a flex row and not a grid with fixed columns.
       */}
-      <div className="cf-dashboard-deck grid gap-4 min-w-0 items-start xl:grid-cols-[17rem_minmax(0,1fr)] 2xl:grid-cols-[17rem_minmax(0,1fr)_20rem]">
+      <div className="cf-dashboard-deck flex flex-col gap-4 min-w-0 xl:flex-row xl:flex-wrap xl:items-start 2xl:flex-nowrap">
         <aside
-          className="cf-dashboard-rail min-w-0 space-y-4"
+          className={`cf-dashboard-rail min-w-0 space-y-4 empty:hidden xl:basis-[17rem] xl:shrink-0 ${hasWorld ? '' : 'xl:grow'}`}
           aria-label="Session and party"
           data-testid="dashboard-session-rail"
         >
@@ -360,6 +367,7 @@ export default function DashboardPage() {
             role={role}
           />
           <PartyCard campaignId={id} characters={summary.party} accessibleCharacterIds={new Set(summary.characters.map((character) => character.id))} />
+          <AddToCampaignCard campaignId={id} summary={summary} />
           <HandoutsCard campaignId={id} />
           <BookmarksPanel campaignId={id} />
           <RecentPanel campaignId={id} />
@@ -373,16 +381,20 @@ export default function DashboardPage() {
             padding leaves less than 20rem, and a bare track floor cannot shrink below it — the
             column then pushes the document wider than the viewport and the whole page scrolls
             sideways. The `min()` lets the track give way at exactly the point it stops fitting. */}
-        <div className="min-w-0 grid gap-4 items-start [grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr))]">
-          <RegionMap campaignId={id} campaign={summary.campaign} locations={summary.locations} onChange={load} />
-          <div className="min-w-0 flex flex-col gap-4">
-            <QuestsCard campaignId={id} quests={summary.quests} onChange={load} />
-            <NpcGrid campaignId={id} npcs={summary.npcs} />
+        {hasWorld && (
+          <div className="min-w-0 xl:flex-1 grid gap-4 items-start [grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr))]">
+            {hasMapPanel && (
+              <RegionMap onHome campaignId={id} campaign={summary.campaign} locations={summary.locations} onChange={load} />
+            )}
+            <div className={hasMapPanel ? 'min-w-0 flex flex-col gap-4 empty:hidden' : 'contents'}>
+              <QuestsCard campaignId={id} quests={summary.quests} onChange={load} />
+              <NpcGrid campaignId={id} npcs={summary.npcs} />
+            </div>
           </div>
-        </div>
+        )}
 
         <aside
-          className="cf-dashboard-rail min-w-0 xl:col-span-2 2xl:col-span-1"
+          className="cf-dashboard-rail min-w-0 xl:basis-full 2xl:basis-[20rem] 2xl:shrink-0"
           aria-label="Table rail"
           data-testid="dashboard-table-rail"
         >

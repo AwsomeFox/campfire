@@ -6,8 +6,8 @@
  *   - the backdrop stacks above tab bar / header (elementFromPoint)
  *   - chrome clicks hit the backdrop (dismiss) rather than navigating tabs
  *   - #root is inert (background removed from the a11y / pointer tree)
- * Covers 320px and a safe-area-padded tab bar; desktop stacking is covered by
- * the same portal + z-index contracts in dialog-layering.unit.spec.ts.
+ * Covers 320px and a safe-area-padded tab bar. A dialog on top of a dialog is in
+ * test/component/DialogStack.spec.tsx.
  */
 import { expect, test, request, type APIRequestContext, type Page } from '@playwright/test';
 import { seed, stateFor } from './seed';
@@ -136,5 +136,21 @@ test.describe('ConfirmDialog above mobile chrome (issue #791)', () => {
     await page.mouse.click(tabBox!.x + tabBox!.width / 2, tabBox!.y + 8);
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(partyUrl);
+  });
+
+  test('the open notifications are drawn over the tab bar as well', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto(`/c/${seed().campaignId}`);
+    const tabBar = page.locator('.cf-tabbar');
+    const reachable = () => tabBar.evaluate((bar) => {
+      const box = bar.getBoundingClientRect();
+      return bar.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 12));
+    });
+    await expect.poll(reachable).toBe(true);
+    await page.getByRole('button', { name: /^Notifications/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible();
+    // elementFromPoint() passes over what is inert, so the page is made live again to see what is on top.
+    await page.evaluate(() => document.querySelectorAll('[inert]').forEach((part) => part.removeAttribute('inert')));
+    expect(await reachable()).toBe(false);
   });
 });

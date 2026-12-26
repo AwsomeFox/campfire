@@ -24,6 +24,7 @@ import {
   type TableSafetyHold,
 } from '@campfire/schema';
 import '../../src/i18n';
+import { attackSpec, turnWorkspace } from './support/fight';
 
 type Write = {
   method: 'post' | 'patch' | 'delete';
@@ -45,7 +46,7 @@ const fake = vi.hoisted(() => ({
   streams: new Set<{ current: unknown }>(),
   toast: { beginRollAnimation: vi.fn(), cancelRollAnimation: vi.fn(), showRoll: vi.fn(), setApplyDamageHandler: vi.fn() },
   /** What "Apply" on the dice toast would call. */
-  damageRolled: undefined as ((amount: number, label: string) => void) | undefined,
+  damageRolled: undefined as ((amount: number, label: string, diceTotal?: number) => void) | undefined,
 }));
 
 vi.mock('../../src/lib/api', async (importOriginal) => {
@@ -371,6 +372,152 @@ describe('HP buttons while the server has not answered yet', () => {
     await waitFor(() => expect(shownHp(GOBLIN)).toBe('20'));
     expect(badges(GOBLIN, 'heal')).toBe(0);
   });
+
+  test('quick taps add up in whatever order they are answered, and the fight is read once, after the last', async () => {
+    await openFight();
+    for (const step of [-5, -1, -1] as const) fireEvent.click(hpButton(WOLF, step));
+    await waitFor(() => expect(hpWrites().map((w) => w.body.hpDelta)).toEqual([-5, -1, -1]));
+    expect(shownHp(WOLF)).toBe('13');
+
+    serverSaved(WOLF, { hpCurrent: 13 });
+    const reads = readsOf('/encounters/1');
+    for (const nth of [2, 0]) {
+      await answer(hpWrites()[nth]!, { ok: combatant(WOLF, 'Wolf', { hpCurrent: 19 }) });
+      expect(shownHp(WOLF)).toBe('13');
+    }
+    expect(readsOf('/encounters/1')).toBe(reads);
+    await answer(hpWrites()[1]!, { ok: combatant(WOLF, 'Wolf', { hpCurrent: 13 }) });
+    await waitFor(() => expect(readsOf('/encounters/1')).toBe(reads + 1));
+    expect(shownHp(WOLF)).toBe('13');
+  });
+
+  test('a refusal between two saved changes takes back only itself, and says so', async () => {
+    await openFight();
+    for (const step of [-5, -5, -1] as const) fireEvent.click(hpButton(WOLF, step));
+    await waitFor(() => expect(shownHp(WOLF)).toBe('9'));
+
+    await answer(hpWrites()[0]!, { ok: combatant(WOLF, 'Wolf', { hpCurrent: 15 }) });
+    await answer(hpWrites()[1]!, { error: refused() });
+    await waitFor(() => expect(shownHp(WOLF)).toBe('14'));
+    expect(screen.getByText(/The server refused this/)).toBeTruthy();
+
+    serverSaved(WOLF, { hpCurrent: 14 });
+    const reads = readsOf('/encounters/1');
+    await answer(hpWrites()[2]!, { ok: combatant(WOLF, 'Wolf', { hpCurrent: 14 }) });
+    await waitFor(() => expect(readsOf('/encounters/1')).toBe(reads + 1));
+    expect(shownHp(WOLF)).toBe('14');
+    // Nothing of the finished taps is left over for the next one.
+    fireEvent.click(hpButton(WOLF, -1));
+    await waitFor(() => expect(shownHp(WOLF)).toBe('13'));
+  });
+
+  test('a lost answer is repeated under the same key; then nobody can tap until the page has looked', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    const sent = () => writes('patch', `/combatants/${GOBLIN}`);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await answer(sent()[0]!, { error: lostAnswer() });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]!.body).toEqual(sent()[0]!.body);
+    expect(shownHp(GOBLIN)).toBe('15');
+
+    server.holdEncounterReads = true;
+    await answer(sent()[1]!, { error: lostAnswer() });
+    expect((await screen.findByTestId('mutation-reconcile-banner')).dataset.phase).toBe('checking');
+    expect(screen.queryByText('That action failed.')).toBeNull();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    fireEvent.click(hpButton(WOLF, -5));
+    expect(shownHp(WOLF)).toBe('20');
+    expect(hpWrites()).toHaveLength(2);
+
+    // The hit had arrived after all: the page shows it, and works again.
+    serverSaved(GOBLIN, { hpCurrent: 15 });
+    server.holdEncounterReads = false;
+    await encounterChanged();
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('15'));
+    await waitFor(() => expect(screen.getByTestId('mutation-reconcile-banner').dataset.phase).toBe('reconciled'));
+    fireEvent.click(hpButton(GOBLIN, -1));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('14'));
+  });
+
+  test.each([
+    ['saved', '12'],
+    ['refused', '17'],
+  ])('when another DM hits the same enemy meanwhile, the number is right once yours is %s', async (how, hp) => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('15'));
+    // The other DM's three points are saved first and arrive while ours are on the way.
+    serverSaved(GOBLIN, { hpCurrent: 17 });
+    serverSaved(CORA, { deathSaveFailures: 2 });
+    await encounterChanged();
+    await waitFor(() => expect(rowButton(CORA, 'Failure 2 of 3 (marked)')).toBeTruthy());
+
+    if (how === 'saved') serverSaved(GOBLIN, { hpCurrent: 12 });
+    await answer(hpWrites()[0]!, how === 'saved' ? { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 12 }) } : { error: refused() });
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe(hp));
+    fireEvent.click(hpButton(GOBLIN, -1));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe(String(Number(hp) - 1)));
+  });
+
+  test('a change that is refused after you went to another fight does not touch the hit points there', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('15'));
+    await act(async () => goTo(`/c/${CAMPAIGN_ID}/encounters/2`));
+    await waitFor(() => expect(rowButton(GOBLIN, 'Remove Other goblin')).toBeTruthy());
+    fireEvent.click(hpButton(GOBLIN, -1));
+    await waitFor(() => expect(hpWrites()).toHaveLength(2));
+    expect(hpWrites()[1]!.path).toMatch(/\/encounters\/2\/combatants\/2$/);
+    await answer(hpWrites()[0]!, { error: refused() });
+    expect(shownHp(GOBLIN)).toBe('19');
+  });
+
+  test('an action can be undone while a tap is being saved, but not the turn', async () => {
+    server.encounters.set(1, { ...server.encounters.get(1)!, round: 2 });
+    server.turn = turnWorkspace({
+      current: { combatantId: ARIA, name: 'Aria', kind: 'character', characterId: 11 },
+      suggestedActions: [{ actionIndex: 0, name: 'Longsword', source: 'action', resolvable: true, spec: attackSpec() }],
+    });
+    await openFight();
+    const workspace = within(document.getElementById('turn-workspace')!);
+    fireEvent.click(await workspace.findByTestId('suggested-action-use'));
+    const panel = within(await screen.findByTestId('action-use-panel'));
+    fireEvent.click(panel.getByRole('button', { name: /Goblin/ }));
+    fireEvent.click(panel.getByTestId('action-use-preview'));
+    await waitFor(() => expect(writes('post', '/actions/resolve')).toHaveLength(1));
+    await answer(writes('post', '/actions/resolve')[0]!, { ok: {
+      resolution: {
+        actorCombatantId: ARIA, actorName: 'Aria', actionName: 'Longsword', mode: 'attack',
+        playerSummary: 'Aria attacks.', dmSummary: '', targets: [], costSlot: 'action', costCount: 1,
+        usesSpent: 0, spellLevelSpent: 0, startsConcentration: false,
+      },
+      applied: false, canApply: true, policy: 'automatic', undoToken: null, chainId: 'chain-1', systemMathSupported: true, mathProfile: null,
+    } });
+    fireEvent.click(await panel.findByTestId('action-use-apply'));
+    await waitFor(() => expect(writes('post', '/actions/apply')).toHaveLength(1));
+    serverSaved(GOBLIN, { hpCurrent: 12 });
+    await answer(writes('post', '/actions/apply')[0]!, { ok: { undoToken: { chainId: 'chain-1' } } });
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('12'));
+    const undoTurn = () => screen.getByRole('button', { name: '← Undo turn', hidden: true });
+    expect(isOff(undoTurn())).toBe(false);
+
+    fireEvent.click(hpButton(GOBLIN, -1));
+    fireEvent.click(hpButton(WOLF, -5));
+    await waitFor(() => expect([shownHp(GOBLIN), shownHp(WOLF)]).toEqual(['11', '15']));
+    expect(isOff(undoTurn())).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(writes('post', '/actions/undo')).toHaveLength(1));
+    serverSaved(GOBLIN, { hpCurrent: 20 });
+    await answer(writes('post', '/actions/undo')[0]!, { ok: {} });
+
+    serverSaved(GOBLIN, { hpCurrent: 19 });
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 19 }) });
+    await answer(writes('patch', `/combatants/${WOLF}`)[0]!, { error: refused() });
+    await waitFor(() => expect([shownHp(GOBLIN), shownHp(WOLF)]).toEqual(['19', '20']));
+    expect(isOff(undoTurn())).toBe(false);
+  });
 });
 
 describe('while the turn is moving on', () => {
@@ -481,6 +628,46 @@ test('damage for everybody in an area shows at once, one badge each, and a refus
   await answer(writes('patch', `/combatants/${WOLF}`)[0]!, { error: refused() });
   await waitFor(() => expect([ARIA, GOBLIN, WOLF].map(shownHp)).toEqual(['20', '20', '20']));
   expect([GOBLIN, WOLF].map((id) => badges(id, 'heal'))).toEqual([0, 0]);
+});
+
+test('a refused hit on an area leaves a tap alone that is still being saved', async () => {
+  const applyToAll = await fireballRolled();
+  fireEvent.click(hpButton(GOBLIN, -1));
+  await waitFor(() => expect(shownHp(GOBLIN)).toBe('19'));
+  fireEvent.click(applyToAll);
+  await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['11', '12']));
+
+  server.holdEncounterReads = true;
+  await answer(writes('patch', `/combatants/${WOLF}`)[0]!, { error: refused() });
+  await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['19', '20']));
+});
+
+test.each([
+  ['the answer comes first', false],
+  ['the live update comes first', true],
+])('a critical hit is marked as one, once, when %s', async (_order, liveFirst) => {
+  serverSaved(WOLF, { tokenX: 50, tokenY: 50 });
+  withMap();
+  await openFight();
+  mapLoaded();
+  act(() => fake.damageRolled!(8, 'Longsword', 6));
+  const apply = await screen.findByTestId(`apply-damage-target-${WOLF}`);
+  fireEvent.click(screen.getByRole('button', { name: /^Critical/ }));
+  fireEvent.click(apply);
+  await waitFor(() => expect(hpWrites()).toHaveLength(1));
+  expect(hpWrites()[0]!.body).toMatchObject({ hpDelta: -8, isCrit: true, damageDice: 6 });
+  // The rules decide how much a critical hit takes, so the page does not guess.
+  expect(shownHp(WOLF)).toBe('20');
+
+  serverSaved(WOLF, { hpCurrent: 6 });
+  if (liveFirst) {
+    await encounterChanged();
+    await waitFor(() => expect(badges(WOLF, 'damage')).toBe(1));
+  }
+  await answer(hpWrites()[0]!, { ok: server.encounters.get(1)!.combatants[2] });
+  await waitFor(() => expect(shownHp(WOLF)).toBe('6'));
+  const marks = within(row(WOLF)).queryAllByTestId('hp-feedback-damage');
+  expect(marks.map((mark) => [mark.textContent, mark.className.includes('--crit')])).toEqual([['-14', true]]);
 });
 
 describe('a player moves their own area template', () => {

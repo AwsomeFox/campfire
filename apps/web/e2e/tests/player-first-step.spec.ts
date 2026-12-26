@@ -81,18 +81,17 @@ test('an empty party offers a player one button and a DM the usual one', async (
   const newCharacterLinks = `main a[href="/c/${campaignId}/party?action=new"]`;
 
   const player = await openHome(browser, 'player');
-  await expect(player.getByText('No characters yet')).toBeVisible();
-  await expect(player.locator(newCharacterLinks)).toHaveCount(1);
-  await expect(player.locator(newCharacterLinks)).toHaveText('Make a character');
+  await expect(player.locator(newCharacterLinks)).toHaveText(['Make a character']);
   await player.context().close();
 
   const dmPage = await openHome(browser, 'dm');
-  await expect(dmPage.getByRole('link', { name: '+ Add party member' })).toBeVisible();
+  const add = dmPage.getByRole('region', { name: 'Add to your campaign' });
+  await expect(add.getByRole('link', { name: 'Add a character' })).toHaveAttribute('href', `/c/${campaignId}/party?action=new`);
   await expect(dmPage.getByRole('region', { name: 'Make your character' })).toHaveCount(0);
   await dmPage.context().close();
 
   const viewer = await openHome(browser, 'viewer');
-  await expect(viewer.getByText('No characters yet')).toBeVisible();
+  await expect(viewer.getByRole('link', { name: /The first night/ }).first()).toBeVisible();
   await expect(viewer.locator(newCharacterLinks)).toHaveCount(0);
   await expect(viewer.getByRole('region', { name: 'Make your character' })).toHaveCount(0);
   await viewer.context().close();
@@ -102,7 +101,7 @@ test('an archived campaign does not ask a player for a character', async ({ brow
   const archived = await dm.patch(`/api/v1/campaigns/${campaignId}`, { data: { status: 'completed' } });
   expect(archived.ok(), await archived.text()).toBe(true);
   const page = await openHome(browser, 'player');
-  await expect(page.getByText('No characters yet')).toBeVisible();
+  await expect(page.getByRole('link', { name: /The first night/ }).first()).toBeVisible();
   await expect(page.getByRole('region', { name: 'Make your character' })).toHaveCount(0);
   await page.context().close();
 });

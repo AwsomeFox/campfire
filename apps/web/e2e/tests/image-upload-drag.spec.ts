@@ -18,6 +18,7 @@ test.describe('image upload drag affordance (issue #845)', () => {
   }) => {
     const { campaignId } = seed();
     await page.goto(`/c/${campaignId}`);
+    await page.getByText('Add a handout').click();
 
     const dropzone = page.getByRole('button', {
       name: /Drop a handout image, or click to choose/i,
@@ -101,6 +102,7 @@ test.describe('image upload drag affordance (issue #845)', () => {
   test('preserves click-to-upload and keyboard activation', async ({ page }) => {
     const { campaignId } = seed();
     await page.goto(`/c/${campaignId}`);
+    await page.getByText('Add a handout').click();
 
     const dropzone = page.getByRole('button', {
       name: /Drop a handout image, or click to choose/i,

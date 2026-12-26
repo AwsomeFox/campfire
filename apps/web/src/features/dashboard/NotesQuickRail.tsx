@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import type { Note, NoteListPage } from '@campfire/schema';
 import { NOTES_RECENT_LIMIT } from '@campfire/schema';
 import { api, API, ApiError } from '../../lib/api';
-import { Card, Chip, TextInput, Btn, ErrorNote, EmptyState, Skeleton, type ChipVariant } from '../../components/ui';
+import { Card, Chip, TextInput, Btn, ErrorNote, Skeleton, type ChipVariant } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { NOTE_VISIBILITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
 import { Markdown } from '../../components/Markdown';
@@ -29,6 +30,7 @@ export function NotesQuickRail({
   openInboxCount: number;
 }) {
   useTimeTick();
+  const { t } = useTranslation();
   const { isDm, canMemberWrite } = useCampaignAccess();
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
@@ -124,25 +126,8 @@ export function NotesQuickRail({
       {loading && notes.length === 0 ? (
         <Skeleton lines={3} />
       ) : notes.length === 0 ? (
-        <EmptyState
-          icon="quill-ink"
-          title="No notes yet"
-          hint={canMemberWrite ? 'Jot down quick thoughts, session notes, or ideas for the campaign.' : 'Notes created during sessions or shared with you will appear here.'}
-          action={
-            canMemberWrite ? (
-              <Btn density="xs"
-                type="button"
-                className="text-xs btn-primary"
-                onClick={() => {
-                  const input = document.getElementById('dashboard-quick-note-input');
-                  input?.focus();
-                }}
-              >
-                + Write a note
-              </Btn>
-            ) : undefined
-          }
-        />
+        // The box to write one is right below, for whoever may write.
+        !canMemberWrite && !error && <p className="text-xs text-secondary">{t('dashboard.noNotes')}</p>
       ) : (
         notes.map((n) => (
           <div
