@@ -268,13 +268,30 @@ There's no separate migration command to run.
        running server) and store it off-box, **or** stop the container and copy the
        `DATA_DIR` volume (including `campfire.db`) aside.
     2. Then pull the new image and recreate the container.
-    3. If the new version fails to boot or a migration misbehaves, roll back by
-       restoring the archive (`POST /api/v1/backup/restore`) or by putting the copied
-       volume back and starting the previous image tag.
+    3. If something goes wrong, go back as described below.
 
-    Migrations only ever move the schema **forward**, so a downgrade after a
-    successful migration is not supported — the pre-upgrade snapshot is your rollback
-    path.
+### Going back to an older version
+
+An older Campfire does not run on a database that a newer version has started on. It
+writes `Database was last migrated by Campfire v…` to the log and stops, without changing
+anything. This is true for every newer version, also when only the last number differs. So
+going back means returning to the data from before the upgrade. **What was changed after
+the upgrade is lost.**
+
+- **With a copy of the data volume:** stop the server, put back the whole copy, and start
+  the previous image tag.
+- **With a backup archive:** start the previous image tag with a new, **empty** data volume.
+  Create the first admin account and restore the archive. The accounts from the archive then
+  replace the one you just made. Emptying the old volume by hand is not enough: if only
+  `campfire.db` is gone, the server refuses to start. An archive made by the newer version is
+  rejected. Saved AI provider keys work again only if the archive was made with a key
+  passphrase or you also bring back the old `ai-config.key` or `AI_CONFIG_KEY`.
+
+If the new version stopped in the middle of its first start, do not start the previous
+version on that volume, even if it runs: part of the database may already have changed. Go
+back with your copy or archive instead.
+
+Versions before 0.15.0 do not check this. They start on a newer database and can damage it.
 
 ### Behaviour change: AI scribe member consent
 
