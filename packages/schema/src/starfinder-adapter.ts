@@ -128,6 +128,23 @@ export function starfinderArmorClasses(d: Record<string, unknown>): StarfinderAr
   };
 }
 
+/** The energy damage types, by name and by the letters that weapon tables print. */
+const STARFINDER_ENERGY_DAMAGE = new Set(['acid', 'a', 'cold', 'c', 'electricity', 'e', 'fire', 'f', 'sonic', 'so']);
+
+/**
+ * Whether an attack with these damage types is made against EAC. It is when all of its damage is
+ * energy damage ("fire", "E & F"). An attack with another, an unknown or no damage type stays on KAC.
+ */
+export function starfinderAttackTargetsEac(damageTypes: readonly string[]): boolean {
+  return (
+    damageTypes.length > 0 &&
+    damageTypes.every((type) => {
+      const names = (type.toLowerCase().match(/[a-z]+/g) ?? []).filter((word) => word !== 'and' && word !== 'damage');
+      return names.length > 0 && names.every((name) => STARFINDER_ENERGY_DAMAGE.has(name));
+    })
+  );
+}
+
 /**
  * Split a Starfinder statblock's damage pool into Stamina + Hit Points + Resolve. Stamina soaks first,
  * so the combat-tracker max HP is their sum. Plain monsters carry only HP (stamina 0); PCs
