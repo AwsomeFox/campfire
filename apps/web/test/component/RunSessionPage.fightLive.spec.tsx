@@ -356,6 +356,34 @@ describe('HP buttons while the server has not answered yet', () => {
     await waitFor(() => expect(shownHp(GOBLIN)).toBe('11'));
   });
 
+  test('a creature whose tap is saved follows the server again, although a tap on another one is still open', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    fireEvent.click(hpButton(WOLF, -1));
+    await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['15', '19']));
+
+    // The answer alone brings in what another DM did meanwhile.
+    serverSaved(GOBLIN, { hpCurrent: 13 });
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 13 }) });
+    await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['13', '19']));
+
+    serverSaved(GOBLIN, { hpCurrent: 2 });
+    serverSaved(ARIA, { hpCurrent: 3 });
+    await encounterChanged();
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '19', '3']));
+
+    // Later taps start from what is shown, and leave the other creatures alone.
+    fireEvent.click(hpButton(WOLF, -1));
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '18', '3']));
+    fireEvent.click(hpButton(ARIA, -1));
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '18', '2']));
+    fireEvent.click(hpButton(GOBLIN, -1));
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['1', '18', '2']));
+
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[1]!, { error: refused() });
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '18', '2']));
+  });
+
   test('a refused tap goes away although the fight was read again meanwhile', async () => {
     await openFight();
     fireEvent.click(hpButton(GOBLIN, -5));

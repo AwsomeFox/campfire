@@ -21,7 +21,7 @@ type OptimisticHpQueue = {
   encounterId: number;
   base: EncounterWithCombatants | undefined;
   nextSequence: number;
-  operations: Map<string, OptimisticHpDelta & { sequence: number }>;
+  operations: Map<string, OptimisticHpDelta & { sequence: number; answered?: true }>;
 };
 
 /**
@@ -167,7 +167,7 @@ export function useHitPointQueue({
   // straight into the query cache so the click lands instantly (no round-trip wait, no
   // disabled control); onError rebuilds from committed state plus the recorded clicks;
   // onSettled reconciles
-  // against server truth, but only once the *last* of a rapid burst settles so spamming
+  // against server truth, but only once the *last* of a rapid burst on a creature settles so spamming
   // ±1 doesn't trigger a refetch storm.
   //
   // Issue #580: this is the mutation the double-damage bug lived in. `useKeyedMutation`
@@ -270,7 +270,9 @@ export function useHitPointQueue({
       await queryClient.cancelQueries({ queryKey: queryKeys.encounter(eid) });
       const previous = queryClient.getQueryData<EncounterWithCombatants>(queryKeys.encounter(eid));
       const queuedBase = optimisticHpQueueRef.current;
-      const previousCombatant = queuedBase.encounterId === eid && queuedBase.base
+      // Without an open tap the page's own number counts: the base can be older than that.
+      const tapIsOpen = [...queuedBase.operations.values()].some((operation) => operation.combatantId === combatantId);
+      const previousCombatant = queuedBase.encounterId === eid && queuedBase.base && tapIsOpen
         ? queuedBase.base.combatants.find((combatant) => combatant.id === combatantId)
         : previous?.combatants.find((combatant) => combatant.id === combatantId);
       // Defence data lives in the server's authoritative statblock.  Do not briefly
@@ -281,6 +283,12 @@ export function useHitPointQueue({
       ) {
         if (queue.encounterId !== eid) return {};
         if (!queue.base) queue.base = previous;
+        else if (!tapIsOpen && previousCombatant) {
+          queue.base = {
+            ...queue.base,
+            combatants: [...queue.base.combatants.filter(({ id }) => id !== combatantId), previousCombatant],
+          };
+        }
         queue.operations.set(idempotencyKey, optimisticOperation);
         const optimisticCombatants = replayOptimisticHpDeltas(
           queue.base.combatants,
@@ -345,12 +353,12 @@ export function useHitPointQueue({
       if (isAmbiguousOutcome(err)) enterReconciling();
       else reportError(err);
     },
-    onSettled: () => {
+    onSettled: (_combatant, _error, { combatantId, idempotencyKey }) => {
       // A response can already include a later write, so successful operations stay in
-      // the replay ledger until the whole burst settles instead of promoting response data.
-      // Only reconcile after the last in-flight HP write of a burst settles.
+      // the replay ledger until no tap on that creature is open any more, instead of promoting
+      // response data. Then the creature is read again, also while taps on others are open.
+      const queue = optimisticHpQueueRef.current;
       if (queryClient.isMutating({ mutationKey: HP_MUTATION_KEY }) === 1) {
-        const queue = optimisticHpQueueRef.current;
         if (queue.encounterId === eid) {
           queue.base = undefined;
           queue.nextSequence = 0;
@@ -358,7 +366,15 @@ export function useHitPointQueue({
         }
         hitOutsideQueueRef.current = bulkHpApplyPendingRef.current;
         invalidateEncounter(queryClient, eid);
+        return;
       }
+      if (queue.encounterId !== eid) return;
+      const operation = queue.operations.get(idempotencyKey);
+      if (operation) operation.answered = true;
+      const onCreature = [...queue.operations].filter(([, { combatantId: id }]) => id === combatantId);
+      if (onCreature.some(([, { answered }]) => !answered)) return;
+      for (const [id] of onCreature) queue.operations.delete(id);
+      if (!hitOutsideQueueRef.current) invalidateEncounter(queryClient, eid);
     },
   });
 
