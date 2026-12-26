@@ -61,7 +61,8 @@ test('the AI settings when a save fails, or the token limit is not a number that
   const sections = ['budget', 'instructions', 'tableStyle', 'comprehension'];
   sections.forEach(save);
   for (const section of sections) {
-    await screen.findByText(i18n.t('common.saveFeedback.failure', { subject: pseudo(`settings.aiDm.${section}.feedbackSubject`) }));
+    // Beside the button; the fold around it says it a second time, for when it is closed.
+    await screen.findByText(i18n.t('common.saveFeedback.failure', { subject: pseudo(`settings.aiDm.${section}.feedbackSubject`) }), { selector: '[role="alert"]' });
   }
   fireEvent.change(screen.getByLabelText(pseudo('settings.aiDm.budget.label')), { target: { value: '-5' } });
   save('budget');
