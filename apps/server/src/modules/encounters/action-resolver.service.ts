@@ -2658,7 +2658,9 @@ export class ActionResolverService {
         if (adapter.id === STARFINDER_ADAPTER_ID && net < 0) {
           const damaged = applyStarfinderDamage({ ...state, hpTemp, spCurrent, spMax: fresh.spMax, rpCurrent, rpMax: fresh.rpMax }, -net);
           ({ spCurrent, rpCurrent } = damaged);
-          Object.assign(result, { hpCurrent: damaged.hpCurrent, hpTemp: damaged.hpTemp, deathState: damaged.deathState });
+          Object.assign(result, { hpCurrent: damaged.hpCurrent, hpTemp: damaged.hpTemp });
+          // Only characters are dying; a creature at 0 is simply down (applyCombatantHp).
+          if (fresh.kind === 'character') result.deathState = damaged.deathState;
         }
         const isConcentratingForDamage =
           concentratingCombatantIds.has(fresh.id) &&

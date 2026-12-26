@@ -192,6 +192,19 @@ describe('creature armor class in attacks (issue #2228)', () => {
     expect(await now()).toMatchObject(pools);
   });
 
+  it('leaves a creature that falls to 0 simply down in Starfinder, while a character is dying', async () => {
+    const f = await fight('starfinder-1e', { eac: 1, kac: 1, rpCurrent: 2, rpMax: 2 });
+    const goblin = await f.add({ name: 'Goblin', hpMax: 6 });
+    const hit = { ...attack, cost: { slot: '' }, mode: 'save', save: { ability: 'DEX', dc: { kind: 'fixed', dc: 60 } }, outcomes: { failure: { damage: [{ flat: 20, type: 'fire' }] } } };
+    const state = async (id: number) => (await db().select().from(combatants).where(eq(combatants.id, id)))[0];
+    for (let i = 0; i < 2; i++) {
+      expect((await f.resolve(goblin, hit, { commit: true })).body).toMatchObject({ applied: true });
+      expect(await state(goblin)).toMatchObject({ hpCurrent: 0, deathState: 'none' });
+    }
+    expect((await f.resolve(f.heroId, hit, { commit: true })).body).toMatchObject({ applied: true });
+    expect(await state(f.heroId)).toMatchObject({ hpCurrent: 0, deathState: 'dying' });
+  });
+
   it('keeps Stamina and Resolve on the sheet after a fight that a character joined without them', async () => {
     const f = await fight('starfinder-1e', { spCurrent: 4, spMax: 4, rpCurrent: 2, rpMax: 2 });
     // How party members joined before they brought these along.
