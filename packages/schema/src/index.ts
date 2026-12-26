@@ -9551,7 +9551,9 @@ export const AiDmToolConfirmation = z.object({
   /**
    * Who the change is about, by the argument that points to them (#2371). Written by the server:
    * characters and combatants are numbered separately, so a number alone does not say who is meant.
-   * One that is not found is left out. `encounterId` is the fight it happens in. It names hidden
+   * One that is not found is left out. `encounterId` is the fight it happens in. In a list the
+   * argument is `characterIds.0` and so on; an item, a rule entry and a condition have a name here
+   * too (#2380). It names hidden
    * creatures and fights, so never show it to players.
    */
   names: z

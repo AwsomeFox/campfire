@@ -363,6 +363,14 @@ describe('encounter condition sync (issue #486, service layer)', () => {
     expect(tracker).toEqual(sheet);
   });
 
+  it.each(['sheet', 'tracker'])('removes a condition on the %s whatever its upper and lower case (#2380)', async (surface) => {
+    const ctx = seedRunningFight({ sheetConditions: ['Prone', 'Poisoned'] });
+    if (surface === 'sheet') await ctx.charactersService.patchConditions(ctx.characterId, { remove: ['prone'] }, dmUser, 'dm');
+    else await ctx.encountersService.updateCombatant(ctx.encounterId, ctx.combatantId, { removeConditions: ['prone'] }, dmUser, 'dm');
+    expect(readConditions(ctx.orm, 'character', ctx.characterId)).toEqual(['Poisoned']);
+    expect(readConditions(ctx.orm, 'combatant', ctx.combatantId)).toEqual(['Poisoned']);
+  });
+
   /**
    * The combatant carries the SAME conditions twice: the legacy `conditions` string array
    * and the structured `conditionInstances` blob added by #423. Writers that set only the
