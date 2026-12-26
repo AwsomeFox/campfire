@@ -243,7 +243,8 @@ describe('ai-dm model allowlist — MCP ai_dm_narrate tool cannot bypass policy 
     // The legacy `seat.model` is the bypass string — informational only after the fix.
     const seat = await dmAgent
       .put(`/api/v1/campaigns/${campaignId}/ai-dm`)
-      .send({ mode: 'driver', enabled: true, tokenBudget: 100_000, model: LEGACY_BYPASS_MODEL });
+      // With approval of every change on, a token could not run the AI's turn.
+      .send({ mode: 'driver', enabled: true, approveChanges: false, tokenBudget: 100_000, model: LEGACY_BYPASS_MODEL });
     expect(seat.status).toBe(200);
     expect(seat.body.model).toBe(LEGACY_BYPASS_MODEL);
 

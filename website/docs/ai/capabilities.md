@@ -45,7 +45,8 @@ An AI with a DM-scoped token can run a campaign end to end — verified end-to-e
   or off need a DM who is signed in to Campfire. A token or connected app is refused.
   A campaign that one of them clones or imports starts with the AI DM off.
   Suggestions in the proposal queue are different: a DM token that may write directly
-  can approve those, including the ones the built-in AI DM made.
+  can approve those, including the ones the built-in AI DM made, except where
+  [apps and scripts can only suggest](#apps-and-scripts-can-only-suggest-too).
   Propose-only and read-only tokens also cannot start its turns or work its controls.
 - **A signed-in person decides who is a DM.** A token or connected app can add players and
   viewers, switch a member between those two, demote a DM and remove members. It cannot make
@@ -336,6 +337,26 @@ the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).
     to do](#approving-what-the-ai-asks-to-do) below. Each waiting action is shown as a decision
     with its arguments one click away, and the campaign's DMs are notified even when nobody is
     looking at the table.
+
+#### Apps and scripts can only suggest, too
+
+While the AI runs the game and you approve every change, no other app may go round you. Every app and
+every script that uses a token, over MCP or the REST API, can then only send suggestions, even with DM
+rights and direct write. This includes your own scripts.
+
+- **Becomes a suggestion:** creating, changing or deleting a quest, NPC, place, session or character,
+  and adding or changing a homebrew rule. It waits in the proposal queue.
+- **Is refused, with a message that says why:** everything else that changes the game or its settings:
+  hit points, fights, dice, items, maps, comments, notes that players can read, messages to the AI, and
+  approving or rejecting suggestions. Do these yourself, signed in to Campfire.
+- **Still works:** reading; exporting and copying the campaign; your own notes, if they are private or
+  for the DMs; inbox items; your RSVP; notification settings and what you have read; your own answers
+  and limits in session zero; your own blocks, mutes and reports; changing or withdrawing a suggestion you sent.
+- **Raising a safety pause** works as in every other campaign. Only a DM who is signed in can end it.
+
+People who are signed in are not limited, and neither is server administration with an admin token.
+Nothing changes in campaigns where the AI does not run the game or runs it alone, or while AI is off for
+the whole server.
 
 ### What survives a server restart
 

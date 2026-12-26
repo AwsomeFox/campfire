@@ -23,7 +23,7 @@
     "emptyAiTitle": "No AI drafts pending",
     "emptyAiHint": "Turn off the filter to see the rest of the queue.",
     "history": "History",
-    "footer": "A tool whose API token may write directly changes the campaign without asking here. The audit log shows what it did.",
+    "footer": "A tool whose API token may write directly changes the campaign without asking here. The audit log shows what it did. Where the AI runs the game and you approve every change, it can only send suggestions.",
     "selectedOf": "{{selected}} of {{total}} selected",
     "selectAll": "Select all ({{total}})",
     "selectOne": "Select proposal {{id}}",

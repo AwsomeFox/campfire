@@ -106,7 +106,7 @@ export class ProposalsController {
     // proposer. This is a member-level write, so the archive read-only gate
     // applies too (issue #1480): a paused/completed campaign refuses proposal
     // edits just as it refuses the entity writes they would produce.
-    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
     return this.proposals.withdraw(id, user, role);
   }
 
@@ -123,7 +123,7 @@ export class ProposalsController {
     // proposer. This is a member-level write, so the archive read-only gate
     // applies too (issue #1480): a paused/completed campaign refuses proposal
     // edits just as it refuses the entity writes they would produce.
-    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
     return this.proposals.revise(id, body, user, role);
   }
 }

@@ -2,8 +2,10 @@ import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nest
 import { eq } from 'drizzle-orm';
 import type { GuestDmGrantScope, Role } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { campaigns } from '../../db/schema';
-import { roleAtLeast, type RequestUser } from '../../common/user.types';
+import { aiDmSeats, campaigns, settings } from '../../db/schema';
+import { requireWriteMode } from '../../common/proposed.util';
+import { getRequestContext } from '../../common/request-context';
+import { isAiSeat, roleAtLeast, type RequestUser } from '../../common/user.types';
 import { RoleResolver } from './role-resolver.service';
 
 export type CampaignAccessOpts = {
@@ -20,7 +22,17 @@ export type CampaignAccessOpts = {
    * from a never-joined id for everyone else (403).
    */
   allowTrashed?: boolean;
+  /**
+   * For a write that leaves this campaign's game as it is: filing a suggestion, a person's own
+   * things (own notes, RSVP, own safety controls), or a copy as a new campaign. Only these stay open
+   * to apps and tokens where a DM approves every change of the AI; see `holdTokenToSuggestions`.
+   */
+  notAGameChange?: boolean;
 };
+
+const ONLY_SUGGESTIONS =
+  'In this campaign the AI runs the game and a DM approves every change, so apps and tokens can only send ' +
+  'suggestions. This cannot be sent as a suggestion. Sign in to Campfire and do it there.';
 
 export type CampaignPermission = Extract<GuestDmGrantScope, 'membership_admin' | 'destructive'>;
 
@@ -60,6 +72,10 @@ export type CampaignPermission = Extract<GuestDmGrantScope, 'membership_admin' |
  * lifecycle gate. A trashed campaign rejects normal reads/writes/streams/
  * integrations with no existence leak; only Trash list + restore + purge
  * (via `{ allowTrashed: true }`) may proceed.
+ *
+ * APPS AND TOKENS where the AI runs the game and a DM approves every change: they are held to
+ * suggestions, whatever their write mode, or an outside AI could go round the DM. Every gate below
+ * refuses them while the call may change something, unless the caller passes `notAGameChange`.
  */
 @Injectable()
 export class CampaignAccessService {
@@ -146,7 +162,35 @@ export class CampaignAccessService {
     const role = await this.roleResolver.effectiveRole(user, campaignId);
     await this.assertLifecycleAccess(campaignId, role, opts);
     if (!role) throw new ForbiddenException('Not a member of this campaign');
+    if (!opts?.notAGameChange) await this.holdTokenToSuggestions(user, campaignId);
     return role;
+  }
+
+  /**
+   * Whether this write must be filed as a suggestion: the caller asked for it, its token may only
+   * suggest, or the campaign holds every app and token to suggestions. A read-only token is refused.
+   */
+  async requireWriteMode(user: RequestUser, campaignId: number, proposed: unknown): Promise<boolean> {
+    return requireWriteMode(user, proposed) || (await this.tokenOnlySuggests(user, campaignId));
+  }
+
+  private async holdTokenToSuggestions(user: RequestUser, campaignId: number): Promise<void> {
+    if (!user.tokenContext || getRequestContext()?.changesNothing) return;
+    if (await this.tokenOnlySuggests(user, campaignId)) throw new ForbiddenException(ONLY_SUGGESTIONS);
+  }
+
+  /** An app or token, in a campaign where the AI runs the game and a DM approves every change. */
+  private async tokenOnlySuggests(user: RequestUser, campaignId: number): Promise<boolean> {
+    if (!user.tokenContext || isAiSeat(user)) return false;
+    const [seat] = await this.db
+      .select({ mode: aiDmSeats.mode, enabled: aiDmSeats.enabled, approves: aiDmSeats.approveChanges })
+      .from(aiDmSeats)
+      .where(eq(aiDmSeats.campaignId, campaignId))
+      .limit(1);
+    if (!seat?.enabled || seat.mode !== 'driver' || !seat.approves) return false;
+    // With AI off on the whole server it runs no game, and no DM can reach the switch.
+    const [ai] = await this.db.select({ on: settings.value }).from(settings).where(eq(settings.key, 'experimentalAiDm')).limit(1);
+    return ai?.on === 'true';
   }
 
   /**
@@ -158,7 +202,7 @@ export class CampaignAccessService {
    * use requireRole() (it asserts writable by default).
    *
    * The archive gate here is unconditional, so `opts` is narrowed to
-   * `Pick<CampaignAccessOpts, 'allowTrashed'>` — unlike requireRole() /
+   * `Pick<CampaignAccessOpts, …>` — unlike requireRole() /
    * requireCampaignPermission(), this gate has NO `allowArchived` escape and a
    * caller passing one would be silently ignored (a latent contract trap).
    * A member write that must work on an archived campaign is NOT a shared
@@ -173,7 +217,7 @@ export class CampaignAccessService {
   async requireMemberOnWritableCampaign(
     user: RequestUser,
     campaignId: number,
-    opts?: Pick<CampaignAccessOpts, 'allowTrashed'>,
+    opts?: Pick<CampaignAccessOpts, 'allowTrashed' | 'notAGameChange'>,
   ): Promise<Role> {
     const role = await this.requireMember(user, campaignId, opts);
     await this.assertWritable(campaignId);
@@ -194,6 +238,7 @@ export class CampaignAccessService {
   ): Promise<Role> {
     const role = await this.requireMember(user, campaignId, {
       allowTrashed: opts?.allowTrashed,
+      notAGameChange: opts?.notAGameChange,
       // writability is handled below via allowArchived — don't double-assert
       // through requireMember's write path.
     });

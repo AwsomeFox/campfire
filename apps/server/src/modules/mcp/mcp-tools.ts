@@ -139,9 +139,10 @@ import {
 } from '@campfire/schema';
 import { hasServerAdminPower, type RequestUser } from '../../common/user.types';
 import { buildMcpEnvelope } from '../../common/api-error.envelope';
-import { getRequestContext, getRequestId, patchRequestContext } from '../../common/request-context';
+import { getRequestContext, getRequestId, patchRequestContext, runWithRequestContext } from '../../common/request-context';
 import { logRequest } from '../../common/request-log';
-import { requireWriteMode, assertDirectWriteAllowed } from '../../common/proposed.util';
+import { assertDirectWriteAllowed } from '../../common/proposed.util';
+import { playersRead } from '../../common/note-visibility';
 import { AI_THROTTLE_LIMIT, AI_THROTTLE_TTL_MS, THROTTLE_AI, isThrottleDisabled } from '../../common/throttle.constants';
 import { fromJsonText } from '../../common/json';
 import { mcpToolLabels } from './mcp-tool-labels';
@@ -314,7 +315,8 @@ const ProposeArg = z
       'create+update, and delete_quest/delete_npc/delete_location/delete_character/delete_session). Any member may ' +
       'propose; the returned {proposal} is ' +
       'pending until a dm calls approve_proposal/reject_proposal. Ignored on tools with no REST proposal path ' +
-      '(objectives, notes, campaign status, members, encounters).',
+      '(objectives, notes, campaign status, members, encounters). Always on in a campaign where the AI runs the game ' +
+      'and a DM approves every change.',
   );
 // `fallback` must name a real service default — the page size actually applied when the
 // caller omits `limit`. For an endpoint with no service default (an omitted `limit` leaves
@@ -716,6 +718,12 @@ export class McpToolsService {
         'or resolves many at once via the batch endpoints. Use this when acting as a player-role agent proposing ' +
         'world changes for a human DM to review. propose is not available on objectives, notes, campaign status, ' +
         'members, or combat tools — those write directly and are already gated by role.\n\n' +
+        'ONLY SUGGESTIONS — where the AI runs the game and a DM approves every change (get_ai_dm_seat: enabled, mode ' +
+        '"driver" and approveChanges true), every token and connected app can only suggest, also with DM rights and ' +
+        'direct write. The tools that accept `propose` always file a proposal there, and you may not approve or reject ' +
+        'proposals. Every other tool that changes the game is refused with 403: ask the user to do it signed in to ' +
+        'Campfire. Your own notes (private or for the DMs), your RSVP, notification settings, inbox items and your own ' +
+        'proposals still work.\n\n' +
         'ARCHIVED CAMPAIGNS — a campaign whose status is paused or completed is READ-ONLY: every write tool ' +
         '(quests, npcs, locations, sessions, characters, notes, inbox, members, encounters, dice rolls, proposal ' +
         'submission/approval) fails with 403 until a dm sets status back to "active" via update_campaign_status. ' +
@@ -877,7 +885,12 @@ export class McpToolsService {
           await this.assertDriverTextAllowed(campaignId, validated);
         }
 
-        const data = await handler(validated);
+        // Its own copy of the context, because one POST can carry several calls. The transport
+        // counts as changing nothing (@WriteModeExempt); a tool that writes says so here.
+        const ctx = getRequestContext();
+        const data = await (ctx
+          ? runWithRequestContext({ ...ctx, changesNothing: !mutating }, () => handler(validated))
+          : handler(validated));
         logMcpTool(name, validated, startedAt, 'ok');
         return ok(data);
       } catch (err) {
@@ -923,7 +936,7 @@ export class McpToolsService {
    * tools call services directly, bypassing the HTTP WriteModeGuard, so write
    * authority must be enforced here:
    *  - Proposal-capable tools (those exposing a `propose` arg) enforce it inside
-   *    their own handler via requireWriteMode(user, propose) — a 'propose' token is
+   *    their own handler via access.requireWriteMode() — a 'propose' token is
    *    coerced to the proposal path, a 'none' token is rejected.
    *  - Every other (direct-only) write tool is gated HERE with
    *    assertDirectWriteAllowed(user): a 'propose'- or 'none'-mode token can't drive
@@ -1523,14 +1536,14 @@ export class McpToolsService {
     // Mutating homebrew tools must use writeTool so PAT writeScope is enforced
     // (issue #158) and the AI-driver live-play allow-list sees mutating:true.
     this.writeTool(server, user, 'create_campaign_homebrew', 'Create campaign homebrew, or submit it for DM review with propose=true.', { campaignId: CampaignIdArg, entry: HomebrewRuleEntryInput, propose: ProposeArg }, async ({ campaignId, entry, propose }) => {
-      const mustPropose = requireWriteMode(user, propose);
-      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+      const mustPropose = await this.access.requireWriteMode(user, campaignId as number, propose);
+      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: mustPropose });
       if (mustPropose || role !== 'dm') return this.proposalRecords.create(campaignId as number, 'rule_entry', null, 'create', entry as Record<string, unknown>, user, role);
       return this.rules.createCampaignHomebrew(campaignId as number, entry, user);
     });
     this.writeTool(server, user, 'update_campaign_homebrew', 'Update campaign homebrew, or submit an edit for DM review with propose=true.', { campaignId: CampaignIdArg, entryId: Id, patch: HomebrewRuleEntryUpdate, propose: ProposeArg }, async ({ campaignId, entryId, patch, propose }) => {
-      const mustPropose = requireWriteMode(user, propose);
-      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+      const mustPropose = await this.access.requireWriteMode(user, campaignId as number, propose);
+      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: mustPropose });
       if (mustPropose || role !== 'dm') return this.proposalRecords.create(campaignId as number, 'rule_entry', entryId as number, 'update', patch as Record<string, unknown>, user, role);
       return this.rules.updateCampaignHomebrew(campaignId as number, entryId as number, patch as Record<string, unknown>, user);
     });
@@ -2503,7 +2516,7 @@ export class McpToolsService {
         'aiUseConsent is false, the result confirms metadata without echoing the private support text.',
       { campaignId: CampaignIdArg, ...ParticipantSupportPreferenceUpsert.shape },
       async ({ campaignId, ...fields }) => {
-        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
         const validated = ParticipantSupportPreferenceUpsert.parse(fields);
         const saved = await this.supportPreferences.upsert(campaignId as number, validated, user, role);
         return saved.aiUseConsent
@@ -2519,7 +2532,7 @@ export class McpToolsService {
       'Delete the authenticated participant\'s own support preference. This cannot delete another participant\'s row.',
       { campaignId: CampaignIdArg },
       async ({ campaignId }) => {
-        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
         await this.supportPreferences.removeOwn(campaignId as number, user, role);
         return { ok: true, campaignId };
       },
@@ -2583,8 +2596,8 @@ export class McpToolsService {
       { campaignId: CampaignIdArg, propose: ProposeArg, ...QuestCreate.shape },
       async ({ campaignId, propose, ...fields }) => {
         const validated = QuestCreate.parse(fields);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        if (await this.access.requireWriteMode(user, campaignId as number, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(campaignId as number, 'quest', null, 'create', validated, user, role);
           return { proposal };
         }
@@ -2604,8 +2617,8 @@ export class McpToolsService {
       async ({ questId, propose, expectedUpdatedAt, ...fields }) => {
         const row = await this.quests.getRowOrThrow(questId as number);
         const validated = QuestUpdate.parse(fields);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'quest', questId as number, 'update', validated, user, role);
           return { proposal };
         }
@@ -2623,8 +2636,8 @@ export class McpToolsService {
       { questId: Id.describe('Quest id'), propose: ProposeArg },
       async ({ questId, propose }) => {
         const row = await this.quests.getRowOrThrow(questId as number);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'quest', questId as number, 'delete', {}, user, role);
           return { proposal };
         }
@@ -2655,8 +2668,8 @@ export class McpToolsService {
       { questId: Id.describe('Quest id'), status: QuestStatus, propose: ProposeArg },
       async ({ questId, status, propose }) => {
         const row = await this.quests.getRowOrThrow(questId as number);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const validated = QuestUpdate.parse({ status });
           const proposal = await this.proposalRecords.create(row.campaignId, 'quest', questId as number, 'update', validated, user, role);
           return { proposal };
@@ -2931,8 +2944,8 @@ export class McpToolsService {
             throw new BadRequestException(`NPC ${npcId} belongs to campaign ${row.campaignId}, not ${campaignId}`);
           }
           const validated = NpcUpdate.parse(fields);
-          if (requireWriteMode(user, propose)) {
-            const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+          if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+            const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
             const proposal = await this.proposalRecords.create(row.campaignId, 'npc', npcId as number, 'update', validated, user, role);
             return { proposal };
           }
@@ -2946,16 +2959,16 @@ export class McpToolsService {
         // idempotent. A genuinely different name still creates a new NPC.
         const existingByName = await this.npcs.findRowByName(campaignId as number, validated.name);
         if (existingByName) {
-          if (requireWriteMode(user, propose)) {
-            const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId);
+          if (await this.access.requireWriteMode(user, existingByName.campaignId, propose)) {
+            const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId, { notAGameChange: true });
             const proposal = await this.proposalRecords.create(existingByName.campaignId, 'npc', existingByName.id, 'update', validated, user, role);
             return { proposal };
           }
           const role = await this.access.requireRole(user, existingByName.campaignId, 'dm');
           return this.npcs.update(existingByName.id, validated, user, role);
         }
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        if (await this.access.requireWriteMode(user, campaignId as number, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(campaignId as number, 'npc', null, 'create', validated, user, role);
           return { proposal };
         }
@@ -2972,8 +2985,8 @@ export class McpToolsService {
       { npcId: Id.describe('NPC id'), propose: ProposeArg },
       async ({ npcId, propose }) => {
         const row = await this.npcs.getRowOrThrow(npcId as number);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'npc', npcId as number, 'delete', {}, user, role);
           return { proposal };
         }
@@ -3117,8 +3130,8 @@ export class McpToolsService {
             throw new BadRequestException(`Location ${locationId} belongs to campaign ${row.campaignId}, not ${campaignId}`);
           }
           const validated = LocationUpdate.parse(fields);
-          if (requireWriteMode(user, propose)) {
-            const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+          if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+            const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
             const proposal = await this.proposalRecords.create(row.campaignId, 'location', locationId as number, 'update', validated, user, role);
             return { proposal };
           }
@@ -3132,16 +3145,16 @@ export class McpToolsService {
         // different name still creates a new location.
         const existingByName = await this.locations.findRowByName(campaignId as number, validated.name);
         if (existingByName) {
-          if (requireWriteMode(user, propose)) {
-            const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId);
+          if (await this.access.requireWriteMode(user, existingByName.campaignId, propose)) {
+            const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId, { notAGameChange: true });
             const proposal = await this.proposalRecords.create(existingByName.campaignId, 'location', existingByName.id, 'update', validated, user, role);
             return { proposal };
           }
           const role = await this.access.requireRole(user, existingByName.campaignId, 'dm');
           return this.locations.update(existingByName.id, validated, user, role);
         }
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        if (await this.access.requireWriteMode(user, campaignId as number, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(campaignId as number, 'location', null, 'create', validated, user, role);
           return { proposal };
         }
@@ -3158,8 +3171,8 @@ export class McpToolsService {
       { locationId: Id.describe('Location id'), propose: ProposeArg },
       async ({ locationId, propose }) => {
         const row = await this.locations.getRowOrThrow(locationId as number);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'location', locationId as number, 'delete', {}, user, role);
           return { proposal };
         }
@@ -3220,7 +3233,8 @@ export class McpToolsService {
         // guard (#160). We pass number through only when the caller was explicit; otherwise
         // SessionsService.create assigns it atomically at write time (or the proposal apply
         // path does, at approval time).
-        const memberRole = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        const mustPropose = await this.access.requireWriteMode(user, campaignId as number, propose);
+        const memberRole = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: mustPropose });
         const validated = SessionCreate.parse({
           ...(number !== undefined ? { number } : {}),
           ...(title !== undefined ? { title } : {}),
@@ -3228,7 +3242,7 @@ export class McpToolsService {
           ...(dmSecret !== undefined ? { dmSecret } : {}),
           recap,
         });
-        if (requireWriteMode(user, propose)) {
+        if (mustPropose) {
           const proposal = await this.proposalRecords.create(campaignId as number, 'session', null, 'create', validated, user, memberRole);
           return { proposal };
         }
@@ -3260,8 +3274,8 @@ export class McpToolsService {
           ...(playedAt !== undefined ? { playedAt } : {}),
           ...(dmSecret !== undefined ? { dmSecret } : {}),
         });
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'session', sessionId as number, 'update', validated, user, role);
           return { proposal };
         }
@@ -3279,8 +3293,8 @@ export class McpToolsService {
       { sessionId: Id.describe('Session id — from get_session_recaps'), propose: ProposeArg },
       async ({ sessionId, propose }) => {
         const row = await this.sessions.getRowOrThrow(sessionId as number);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'session', sessionId as number, 'delete', {}, user, role);
           return { proposal };
         }
@@ -3444,8 +3458,8 @@ export class McpToolsService {
             throw new BadRequestException(`Character ${characterId} belongs to campaign ${row.campaignId}, not ${campaignId}`);
           }
           const validated = CharacterUpdate.parse(fields);
-          if (requireWriteMode(user, propose)) {
-            const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+          if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+            const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
             const proposal = await this.proposalRecords.create(row.campaignId, 'character', characterId as number, 'update', validated, user, role);
             return { proposal };
           }
@@ -3455,8 +3469,8 @@ export class McpToolsService {
           });
         }
         const validated = CharacterCreate.parse(fields); // name required on create
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        if (await this.access.requireWriteMode(user, campaignId as number, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(campaignId as number, 'character', null, 'create', validated, user, role);
           return { proposal };
         }
@@ -3474,8 +3488,8 @@ export class McpToolsService {
       { characterId: Id.describe('Character id'), propose: ProposeArg },
       async ({ characterId, propose }) => {
         const row = await this.characters.getRowOrThrow(characterId as number);
-        if (requireWriteMode(user, propose)) {
-          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
+          const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'character', characterId as number, 'delete', {}, user, role);
           return { proposal };
         }
@@ -3849,7 +3863,7 @@ export class McpToolsService {
           .describe('Required when visibility is "whisper": the member userId (from list_members) the whisper targets'),
       },
       async ({ campaignId, body, visibility, entityType, entityId, recipientUserId }) => {
-        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: !playersRead(visibility) });
         return this.notes.create(
           campaignId as number,
           {
@@ -3918,7 +3932,7 @@ export class McpToolsService {
       },
       async ({ noteId, body, visibility, recipientUserId, expectedUpdatedAt }) => {
         const row = await this.notes.getRowOrThrow(noteId as number);
-        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: !playersRead(row.visibility, visibility) });
         return this.notes.update(
           noteId as number,
           {
@@ -3941,7 +3955,7 @@ export class McpToolsService {
       { noteId: Id.describe('Note id') },
       async ({ noteId }) => {
         const row = await this.notes.getRowOrThrow(noteId as number);
-        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: !playersRead(row.visibility) });
         await this.notes.remove(noteId as number, user, role);
         return { ok: true, noteId };
       },
@@ -3955,7 +3969,7 @@ export class McpToolsService {
       { noteId: Id.describe('Note id') },
       async ({ noteId }) => {
         const row = await this.notes.getRowOrThrow(noteId as number, true);
-        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: !playersRead(row.visibility) });
         return this.notes.restore(noteId as number, user, role);
       },
     );
@@ -3968,7 +3982,7 @@ export class McpToolsService {
         'of character). Appears in read_inbox until a dm calls resolve_inbox_item.',
       { campaignId: CampaignIdArg, body: z.string().min(1).max(20_000).describe('Message body') },
       async ({ campaignId, body }) => {
-        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number);
+        const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
         return this.notes.createInbox(campaignId as number, { authorName: user.name, body: body as string }, user, role);
       },
     );
@@ -4148,7 +4162,7 @@ export class McpToolsService {
       async ({ proposalId }) => {
         const row = await this.proposals.getRowOrThrow(proposalId as number);
         // Member-level write: the archive read-only gate applies (issue #1480).
-        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
         return this.proposals.withdraw(proposalId as number, user, role);
       },
     );
@@ -4163,7 +4177,7 @@ export class McpToolsService {
       async ({ proposalId, payload }) => {
         const row = await this.proposals.getRowOrThrow(proposalId as number);
         // Member-level write: the archive read-only gate applies (issue #1480).
-        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
         return this.proposals.revise(proposalId as number, { payload: payload as Record<string, unknown> }, user, role);
       },
     );
@@ -6173,7 +6187,7 @@ export class McpToolsService {
         const row = await this.scheduling.getRowOrThrow(scheduleId as number);
         const validated = RsvpSet.parse(fields);
         // Member-level write: the archive read-only gate applies (issue #1480).
-        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+        const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
         return this.scheduling.setRsvp(scheduleId as number, validated, user, role);
       },
     );
@@ -6239,9 +6253,11 @@ export class McpToolsService {
         const type = RevisionEntityType.parse(entityType);
         if (type === 'note') {
           const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number);
-          const role = await this.access.requireMember(user, campaignId);
-          // Note restore is author-only (mirrors the web path).
           const noteAccess = await this.revisions.loadNoteAccess(entityId as number);
+          const role = await this.access.requireMember(user, campaignId, {
+            notAGameChange: noteAccess !== null && !playersRead(noteAccess.visibility),
+          });
+          // Note restore is author-only (mirrors the web path).
           if (noteAccess?.authorUserId !== user.id) throw new ForbiddenException('Only the author may restore this note');
           return this.revisions.restore(type, entityId as number, revisionId as number, user, role);
         }

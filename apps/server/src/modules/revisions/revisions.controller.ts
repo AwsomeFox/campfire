@@ -14,6 +14,7 @@ import { RevisionEntityType } from '@campfire/schema';
 import type { Role, RevisionEntityType as RevisionEntityTypeValue } from '@campfire/schema';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/user.types';
+import { playersRead } from '../../common/note-visibility';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { canSee } from '../notes/notes.service';
 import { RevisionsService } from './revisions.service';
@@ -62,7 +63,7 @@ export class RevisionsController {
     const note = await this.revisions.loadNoteAccess(entityId);
     if (!note) throw new NotFoundException(`note ${entityId} not found`);
     const role = opts.write
-      ? await this.access.requireMemberOnWritableCampaign(user, note.campaignId)
+      ? await this.access.requireMemberOnWritableCampaign(user, note.campaignId, { notAGameChange: !playersRead(note.visibility) })
       : await this.access.requireMember(user, note.campaignId);
     // A note the caller can't see 404s (not 403), exactly like GET /notes/:id — its very
     // existence stays hidden. This is the redaction guard: a DM never reaches a private

@@ -20,7 +20,7 @@ token. Choose a **scope** — this is the safety control:
 
 | Scope | What an AI with this token can do |
 |---|---|
-| **DM** | Full control of the campaign, including writing directly and approving proposals. It cannot answer the built-in AI DM's waiting changes, change its mode or make anyone a DM. Give this to your own trusted assistant. |
+| **DM** | Full control of the campaign, including writing directly and approving proposals. It cannot answer the built-in AI DM's waiting changes, change its mode or make anyone a DM. Where the built-in AI runs the game and you approve every change, it can [only send suggestions](capabilities.md#apps-and-scripts-can-only-suggest-too). Give this to your own trusted assistant. |
 | **Player** | Scoped to one character. Writes become **proposals** the DM approves — safe for a player's helper. |
 | **Viewer** | Read-only. |
 
@@ -61,8 +61,9 @@ you're linked.
    Campfire can't verify, and the exact address your approval will be sent to.
 5. Choose **which campaign** the app may use and **what it may do**. The choice starts
    at **View only**; pick **Player** or **DM** if the app should make changes. Changes
-   from a connected app apply straight away, and it can never do more than you can
-   in each campaign. Whatever you choose, it can't use your API tokens, account
+   from a connected app apply straight away, except where the AI runs the game and you
+   [approve every change](capabilities.md#apps-and-scripts-can-only-suggest-too). It can never
+   do more than you can in each campaign. Whatever you choose, it can't use your API tokens, account
    settings or AI provider settings.
 
 The connection uses short-lived access tokens that refresh transparently, so it

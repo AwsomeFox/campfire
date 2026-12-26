@@ -4,6 +4,7 @@ import { NoteVisibility, NOTES_LIST_DEFAULT_LIMIT, NOTES_LIST_MAX_LIMIT } from '
 import type { NoteVisibility as NoteVisibilityType } from '@campfire/schema';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/user.types';
+import { playersRead } from '../../common/note-visibility';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { clampNotesListLimit } from './notes-pagination';
 import { NotesService } from './notes.service';
@@ -85,7 +86,7 @@ export class CampaignNotesController {
     @Body() body: NoteCreateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId, { notAGameChange: !playersRead(body.visibility) });
     return this.notes.create(campaignId, body, user, role);
   }
 
@@ -106,7 +107,7 @@ export class CampaignNotesController {
   ) {
     // The capability gate itself lives in NotesService.createInbox so the MCP tool
     // passes through it too (issue #597).
-    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, campaignId, { notAGameChange: true });
     return this.notes.createInbox(campaignId, body, user, role);
   }
 
@@ -166,7 +167,9 @@ export class NotesController {
   @ApiResponse({ status: 200, description: 'Updated note.' })
   async update(@Param('id', ParseIntPipe) id: number, @Body() body: NoteUpdateDto, @CurrentUser() user: RequestUser) {
     const row = await this.notes.getRowOrThrow(id);
-    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, {
+      notAGameChange: !playersRead(row.visibility, body.visibility),
+    });
     // Split off the optimistic-concurrency guard (#157) from the entity fields.
     const { expectedUpdatedAt, ...fields } = body;
     return this.notes.update(id, fields, user, role, { expectedUpdatedAt });
@@ -177,7 +180,7 @@ export class NotesController {
   @ApiResponse({ status: 200, description: 'Deleted.' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     const row = await this.notes.getRowOrThrow(id);
-    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: !playersRead(row.visibility) });
     return this.notes.remove(id, user, role);
   }
 
@@ -186,7 +189,7 @@ export class NotesController {
   @ApiResponse({ status: 201, description: 'Restored note.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     const row = await this.notes.getRowOrThrow(id, true);
-    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: !playersRead(row.visibility) });
     return this.notes.restore(id, user, role);
   }
 
