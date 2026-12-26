@@ -40,6 +40,8 @@ const menuReview = (page: Page) =>
 
 async function open(browser: Browser, role: Role, phone = false): Promise<Page> {
   const context = await browser.newContext({
+    // A service worker would send the requests itself, past the answers a test puts in their place.
+    serviceWorkers: 'block',
     storageState: stateFor(role), viewport: phone ? { width: 320, height: 640 } : { width: 1440, height: 900 },
   });
   return context.newPage();
