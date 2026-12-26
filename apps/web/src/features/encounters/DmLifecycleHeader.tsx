@@ -1,6 +1,6 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Btn } from '../../components/ui';
-import { GameIcon } from '../../components/GameIcon';
 import { GatedControl } from '../../components/GatedControl';
 import type { EncounterLifecycleActions } from './encounterLifecycleActions';
 import { ENCOUNTER_SYNC_BANNER_TESTID } from './encounterSyncState';
@@ -20,14 +20,7 @@ const START_ROSTER_HINT_ID = 'start-roster-hint';
 /** Turn timer (issue #1935) preset choices — 0 = off (elapsed-only, DM-facing chip). */
 const TURN_TIMER_PRESETS = [0, 60, 90, 120] as const;
 
-/**
- * Small inline stopwatch popover: DM sets the pacing-limit preset via the existing PATCH.
- *
- * Rendered by RunSessionPage inside the header's meta pill, immediately after the
- * `TurnElapsedChip` it configures — NOT here in the lifecycle control group. It sat at the
- * head of that group as an unlabeled stopwatch glyph, a row below the `Round 3 · 1:12`
- * readout it drives, which read as a stray icon rather than that readout's settings.
- */
+/** The DM's choice of a pacing limit, inside the header's "More". The running time itself stays in the header. */
 export function TurnTimerControl({
   turnTimerSeconds,
   onSetTurnTimerSeconds,
@@ -38,34 +31,27 @@ export function TurnTimerControl({
   disabled: boolean;
 }) {
   const { t } = useTranslation();
+  const titleId = useId();
   return (
-    <details className="cf-turn-timer-control">
-      <summary
-        className="btn btn-ghost cf-target-44"
-        aria-label={t('encounters.turnTimer.settingsLabel')}
-        title={t('encounters.turnTimer.settingsTitle')}
-      >
-        <GameIcon slug="stopwatch" size={14} className="inline align-text-bottom" />
-      </summary>
-      <div className="cf-turn-timer-control-menu flex flex-col gap-1.5">
-        <p className="text-muted text-xs m-0">{t('encounters.turnTimer.settingsHint')}</p>
-        <div className="flex gap-1 flex-wrap">
-          {TURN_TIMER_PRESETS.map((seconds) => (
-            <Btn
-              key={seconds}
-              ghost
-              density="xs"
-              disabled={disabled}
-              aria-pressed={turnTimerSeconds === seconds}
-              className={turnTimerSeconds === seconds ? 'cf-turn-timer-preset-active' : ''}
-              onClick={() => onSetTurnTimerSeconds(seconds)}
-            >
-              {seconds === 0 ? t('encounters.turnTimer.off') : t('encounters.turnTimer.presetSeconds', { seconds })}
-            </Btn>
-          ))}
-        </div>
+    <div role="group" aria-labelledby={titleId} className="flex flex-col gap-1.5">
+      <span id={titleId} className="text-xs font-semibold">{t('encounters.turnTimer.settingsTitle')}</span>
+      <p className="text-muted text-xs m-0">{t('encounters.turnTimer.settingsHint')}</p>
+      <div className="flex gap-1 flex-wrap">
+        {TURN_TIMER_PRESETS.map((seconds) => (
+          <Btn
+            key={seconds}
+            ghost
+            density="xs"
+            disabled={disabled}
+            aria-pressed={turnTimerSeconds === seconds}
+            className={turnTimerSeconds === seconds ? 'cf-turn-timer-preset-active' : ''}
+            onClick={() => onSetTurnTimerSeconds(seconds)}
+          >
+            {seconds === 0 ? t('encounters.turnTimer.off') : t('encounters.turnTimer.presetSeconds', { seconds })}
+          </Btn>
+        ))}
       </div>
-    </details>
+    </div>
   );
 }
 
