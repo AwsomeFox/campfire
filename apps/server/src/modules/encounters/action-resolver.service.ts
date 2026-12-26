@@ -95,7 +95,7 @@ import { fromJsonText, toJsonText } from '../../common/json';
 import { conditionWriteSetFromInstances, conditionWriteSetFromNames, readConditionInstances, sheetConditionWriteSetFromInstances, sheetConditionWriteSetFromNames } from '../../common/conditions';
 import { nowIso } from '../../common/time';
 import { nextUpdatedAt } from '../../common/stale-write';
-import { rollDice, parseCompoundDiceExpr } from '../../common/dice';
+import { rollDice, rollOne, parseCompoundDiceExpr } from '../../common/dice';
 import { auditActor, roleAtLeast } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import {
@@ -126,6 +126,14 @@ interface PendingResolution {
   resolution: ActionResolution;
   /** Only for an action that is on no sheet. */
   inlineSpec?: ActionSpec;
+}
+
+/** What a player asked for and every die rolled for their looks, stored with the last one (see `playerLook`). */
+interface PlayerLook {
+  request: string;
+  /** By target, how often the target was named before, what is rolled, sides and which die of these it is. */
+  dice: Record<string, number>;
+  areaDice: Array<[string, number]>;
 }
 
 function readPendingResolution(row: PendingResolution['row']): PendingResolution {
@@ -962,6 +970,11 @@ export class ActionResolverService {
 
     const adapter = this.adapterForCampaign(encounter.campaignId);
     const { spec, name, actionIndex, actionFingerprint: selectedActionFingerprint, usesKey } = this.resolveSpec(actor, req, encounter.campaignId);
+    // The caller picks every number of an inline spec, so free looks would answer any question
+    // about a creature's armor class or saves.
+    if (!isDm && req.spec && !req.commit) {
+      throw new BadRequestException('Only an action on the sheet can be looked at first. Send commit: true to use this one.');
+    }
     const { policy, canApply } = this.policyFor(encounter.campaignId, actor, user, role);
 
     // Validate target legality (count + at least one when the action needs a target).
@@ -973,9 +986,26 @@ export class ActionResolverService {
       throw new BadRequestException(`"${name}" targets at most ${spec.targets.count}, got ${targetIds.length}.`);
     }
 
-    const roll: ActionRollFn = (expr) => {
-      const r = rollDice(expr);
-      return { total: r.total, rolls: r.rolls };
+    // Many saves of one creature in one roll would tell its bonus.
+    if (!isDm && (spec.mode !== 'attack' || spec.targets.count === 0) && new Set(targetIds).size < targetIds.length) {
+      throw new BadRequestException(`"${name}" can name each target only once.`);
+    }
+
+    // Until a player uses an action, every look of the turn shows the same dice for each target, whoever
+    // else is named and in whatever order. That holds across actions: a player edits their own sheet, so
+    // a copy or a changed action must not be a new roll. A declaration is no look: the DM decides on it.
+    const request = actionFingerprint({ name, spec, rollMode: req.rollMode ?? 'normal', targetIds: [...targetIds].sort((a, b) => a - b) });
+    const looks = !isDm && canApply;
+    const before = looks ? this.playerLook(encounter, actor.id) : null;
+    const dice: PlayerLook['dice'] = { ...before?.dice };
+    const rollFor = (target: string): ActionRollFn => {
+      const count = new Map<number, number>();
+      return (expr) =>
+        rollDice(expr, (sides) => {
+          const nth = count.get(sides) ?? 0;
+          count.set(sides, nth + 1);
+          return (dice[`${target}|d${sides}|${nth}`] ??= rollOne(sides));
+        });
     };
     const { stats: actorStats, level } = this.actorStats(actor, adapter);
     const prof = this.proficiencyBonus(adapter, level);
@@ -989,8 +1019,9 @@ export class ActionResolverService {
     const visibleTargetNames: string[] = [];
     const visibleSaveTotals: Array<number | null> = [];
     // An area rolls its damage once for everyone in it; separate targets each get their own roll.
-    const areaDice = spec.targets.count === 0 ? new Map<string, number>() : undefined;
-    for (const tid of targetIds) {
+    const areaDice = spec.targets.count === 0 ? new Map(before?.areaDice) : undefined;
+    for (const [i, tid] of targetIds.entries()) {
+      const roll = (what: string) => rollFor(`${tid}|${targetIds.slice(0, i).filter((id) => id === tid).length}|${what}`);
       const target = this.combatantRowOrThrow(encounterId, tid);
       this.assertTargetAllowed(spec.targets.allow, actor, target, name);
       const visibleName = nameFor(target);
@@ -1023,9 +1054,28 @@ export class ActionResolverService {
     // exempt from the TTL (see the sweep's doc comment). A collaborative AI handoff can turn an
     // initially automatic preview into that same kind of pending human decision; the driver marks
     // that persisted chain with `retainPendingChainForConfirmation()` when it queues the approval.
-    const chainId = this.mintChainId();
-    const stored = req.spec ? { ...resolution, inlineSpec: spec } : resolution;
+    const chainId = before?.request === request ? before.chainId : this.mintChainId();
+    // One set of dice is good for one use, so another look takes the place of the last one.
+    if (before && before.chainId !== chainId) {
+      this.db.delete(actionPendingResolutions).where(eq(actionPendingResolutions.id, before.chainId)).run();
+    }
+    const look = looks ? { look: { request, dice, areaDice: [...(areaDice ?? before?.areaDice ?? [])] } satisfies PlayerLook } : {};
+    const stored = { ...resolution, ...(req.spec ? { inlineSpec: spec } : {}), ...look };
     this.persistPendingResolution(encounter, actor, chainId, stored, actionIndex, selectedActionFingerprint, !canApply, encounter.round, encounter.turnVersion);
+    // Every declaration rolls anew, so the DM can see how many there were.
+    if (!canApply) {
+      void this.audit
+        .log({
+          actor: auditActor(user),
+          actorRole: role,
+          action: 'encounter.action.declared',
+          entityType: 'encounter',
+          entityId: encounter.id,
+          campaignId: encounter.campaignId,
+          detail: JSON.stringify({ chainId, actionName: name, actorCombatantId: actor.id, targetIds }),
+        })
+        .catch(() => undefined);
+    }
 
     let applied = false;
     let undoToken: ActionUndoToken | null = null;
@@ -1071,7 +1121,15 @@ export class ActionResolverService {
             spec,
             name,
             { ...actor, name: nameFor(actor) },
-            resolvedTargets.map((t, i) => ({ ...t, name: visibleTargetNames[i], vsValue: null, saveTotal: visibleSaveTotals[i], dmText: '' })),
+            resolvedTargets.map((t, i) => ({
+              ...t,
+              name: visibleTargetNames[i],
+              vsValue: null,
+              saveTotal: visibleSaveTotals[i],
+              // The die of a creature's save is shown once the action is used, never for a free look.
+              naturalRoll: applied || t.saveTotal === visibleSaveTotals[i] ? t.naturalRoll : null,
+              dmText: '',
+            })),
           ),
           dmSummary: '',
         };
@@ -1087,7 +1145,8 @@ export class ActionResolverService {
     actor: typeof combatants.$inferSelect,
     actorStats: ActorAbilities,
     prof: number,
-    roll: ActionRollFn,
+    /** Dice for one purpose. A look does not show the die of a creature's save, so that one is kept apart. */
+    rollFor: (what: string) => ActionRollFn,
     target: typeof combatants.$inferSelect,
     /** The target's name as the caller may read it, for a refusal. */
     visibleName: string,
@@ -1142,7 +1201,7 @@ export class ActionResolverService {
       // "which system is this" itself — see osr-adapter.ts / index.ts's OpenLegendAdapter for
       // where that decision actually lives.
       const rollModeForAttack = rollMode === 'advantage' || rollMode === 'disadvantage' ? rollMode : undefined;
-      const attackResult = resolveAttackForAdapter(adapter, { modifier, targetAc: ac, roll, rollMode: rollModeForAttack });
+      const attackResult = resolveAttackForAdapter(adapter, { modifier, targetAc: ac, roll: rollFor('attack'), rollMode: rollModeForAttack });
       const { total, naturalRoll: nat, outcome: resolvedOutcome } = attackResult;
       // A forced `crit` is only honoured where the system HAS critical hits (#2115 review).
       // The client names the mode, so without this an OSR or Open Legend caller could ask for
@@ -1180,7 +1239,12 @@ export class ActionResolverService {
       const { dc } = computeSaveDc(spec.save.dc, adapter, actorStats, prof);
       if (dc === null) throw new BadRequestException(`"${actionName}" has no resolvable DC — resolve manually rather than inventing one.`);
       const saveMod = this.targetSaveModifier(target, spec.save.ability, adapter as unknown as RuleSystemAdapter, spec.mode);
-      const nat = this.rollD20(roll, rollMode);
+      // Each ability has its own die, or the results of two would tell how far their bonuses are apart.
+      // Made-up names, which add nothing, share one.
+      const system = adapter as unknown as RuleSystemAdapter;
+      const ability = saveAbilityForAdapter(system, spec.save.ability);
+      const real = saveMod !== 0 || system.characterSheet?.abilityFields.some((field) => field.key.toUpperCase() === ability);
+      const nat = this.rollD20(rollFor(`${spec.mode} ${real ? ability : ''}`), rollMode);
       const total = nat + saveMod;
       const { outcome: o, degree } = classifySaveOutcome(adapter, total, nat, dc);
       outcome = o;
@@ -1226,14 +1290,14 @@ export class ActionResolverService {
       // #1053: the crit rule is the SYSTEM's, not 5e's. `criticalDamageRuleForAdapter` returns
       // 'double-dice' for any adapter that has not declared one, so 5e and every unaudited
       // system keep the behaviour they had; PF2e/SF2e now double the total as their rules say.
-      const rolled = rollBranchDamage(basicSaveCriticalSuccess ? { ...damageBranch, damage: [] } : damageBranch, roll, { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter), areaDice });
+      const rolled = rollBranchDamage(basicSaveCriticalSuccess ? { ...damageBranch, damage: [] } : damageBranch, rollFor('damage'), { critical: critical || basicSaveCriticalFailure, criticalRule: criticalDamageRuleForAdapter(adapter), areaDice });
       for (const part of rolled.parts) {
         const { final, applied } = applyDamageModifiers(part.amount, part.type, defenses, { half });
         base.damage.push({ type: part.type, amount: final, applied });
         base.totalDamage += final;
       }
-      if (branch.healing.trim() !== '') base.healing = Math.max(0, roll(branch.healing).total);
-      if (branch.tempHp.trim() !== '') base.tempHp = Math.max(0, roll(branch.tempHp).total);
+      if (branch.healing.trim() !== '') base.healing = Math.max(0, rollFor('healing')(branch.healing).total);
+      if (branch.tempHp.trim() !== '') base.tempHp = Math.max(0, rollFor('tempHp')(branch.tempHp).total);
       for (const eff of branch.effects) {
         if (!eff.condition) continue;
         base.effects.push({ condition: eff.condition, rounds: eff.rounds, saveEnds: eff.saveEnds, ongoingDamage: eff.ongoingDamage });
@@ -1296,9 +1360,8 @@ export class ActionResolverService {
 
   /** Issue #426: attribute the human/token actor who committed an action chain. */
   private performedByFrom(user: RequestUser, role: Role): EncounterEventPerformedBy {
-    const userId = user.tokenContext ? `token:${user.tokenContext.name}` : user.id;
     const kind = user.id.startsWith('ai-dm') ? 'ai' : 'human';
-    return { userId, role, kind };
+    return { userId: auditActor(user), role, kind };
   }
 
   private targetMetadata(t: ResolvedTarget): EncounterEventMetadata {
@@ -1592,7 +1655,7 @@ export class ActionResolverService {
     encounter: typeof encounters.$inferSelect,
     actor: typeof combatants.$inferSelect,
     chainId: string,
-    resolution: ActionResolution & { inlineSpec?: ActionSpec },
+    resolution: ActionResolution & { inlineSpec?: ActionSpec; look?: PlayerLook },
     actionIndex: number | null,
     actionFingerprint: string | null,
     awaitingConfirmation: boolean,
@@ -1615,7 +1678,30 @@ export class ActionResolverService {
         resolutionJson: toJsonText(resolution),
         createdAt: nowIso(),
       })
+      // A player asked for the same thing again.
+      .onConflictDoUpdate({ target: actionPendingResolutions.id, set: { actionIndex, actionFingerprint, resolutionJson: toJsonText(resolution) } })
       .run();
+  }
+
+  /** The dice a player has already rolled for this actor in this turn and not used. */
+  private playerLook(encounter: typeof encounters.$inferSelect, actorCombatantId: number): (PlayerLook & { chainId: string }) | null {
+    const rows = this.db
+      .select({ chainId: actionPendingResolutions.id, resolutionJson: actionPendingResolutions.resolutionJson })
+      .from(actionPendingResolutions)
+      .where(
+        and(
+          eq(actionPendingResolutions.encounterId, encounter.id),
+          eq(actionPendingResolutions.actorCombatantId, actorCombatantId),
+          eq(actionPendingResolutions.turnVersion, encounter.turnVersion),
+          eq(actionPendingResolutions.awaitingConfirmation, false),
+        ),
+      )
+      .all();
+    for (const { chainId, resolutionJson } of rows) {
+      const { look } = fromJsonText<{ look?: PlayerLook }>(resolutionJson, {});
+      if (look) return { chainId, ...look };
+    }
+    return null;
   }
 
   /**

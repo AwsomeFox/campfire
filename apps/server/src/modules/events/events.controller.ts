@@ -4,7 +4,7 @@ import { fromEvent, interval, merge, map, type Observable } from 'rxjs';
 import { filter, takeUntil, tap } from 'rxjs/operators';
 import type { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { roleAtLeast, type RequestUser } from '../../common/user.types';
+import { minRole, type RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { CampaignEventsService } from './campaign-events.service';
 import { projectCampaignEventForRole } from './campaign-event-projection';
@@ -64,8 +64,13 @@ export class CampaignEventsController {
     @CurrentUser() user: RequestUser,
     @Req() req: Request,
   ): Promise<Observable<MessageEvent>> {
-    // Kept up to date below: what this person may read follows a changed role at once (#2452).
+    // The role can change while the stream is open. A change is announced, except when guest DM
+    // rights run out by themselves, so the role is also read again at every heartbeat.
     const viewer = { userId: user.id, role: await this.access.requireMember(user, campaignId) };
+    const readRoleAgain = async (): Promise<void> => {
+      viewer.role = (await this.access.effectiveRole(user, campaignId)) ?? 'viewer';
+    };
+    const refreshRole = (): void => void readRoleAgain().catch(() => undefined);
 
     // Issue #527 / #867: complete immediately when THIS user is revoked OR the campaign is trashed.
     const closed = this.events.streamFor(campaignId).pipe(
@@ -98,11 +103,10 @@ export class CampaignEventsController {
     // isCampaignEvent guard accepts the variants, but no client handler acts on them
     // as data. We filter them out server-side so the wire stays clean.)
     const dataStream = this.events.streamFor(campaignId, viewer).pipe(
-      // Down at once. Up only with a new stream, because a token may allow less than the membership.
       tap((event) => {
-        if (event.type === 'membership.updated' && event.userId === user.id && !roleAtLeast(event.role, viewer.role)) {
-          viewer.role = event.role;
-        }
+        if (event.type !== 'membership.updated' || event.userId !== user.id) return;
+        viewer.role = minRole(viewer.role, event.role); // a demotion counts from the very next frame
+        refreshRole();
       }),
       filter((event) => event.type !== 'membership.revoked' && event.type !== 'campaign.trashed'),
       map((event) => {
@@ -117,7 +121,7 @@ export class CampaignEventsController {
 
     return merge(
       dataStream,
-      interval(HEARTBEAT_MS).pipe(map((): MessageEvent => ({ data: { type: 'ping' } }))),
+      interval(HEARTBEAT_MS).pipe(tap(refreshRole), map((): MessageEvent => ({ data: { type: 'ping' } }))),
     ).pipe(takeUntil(merge(closed, clientDisconnected)));
   }
 }

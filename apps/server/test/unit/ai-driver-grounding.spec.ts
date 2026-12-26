@@ -565,6 +565,26 @@ describe('#577 review — a DM-only retrieval never leaks its id to a non-DM', (
     expect(forPlayer.unsupportedCount).toBe(verdict.unsupportedCount);
   });
 
+  it('withholds the id of a source that was never read, or could not be read, from a player', () => {
+    // Remembered from an earlier turn, or refused to the player-scoped read because it is hidden.
+    const refused = new RetrievalLedger();
+    harvestRetrievals(refused, 'get_encounter', { encounterId: 77 }, '{"error":{"status":404}}', false);
+    for (const [ledger, reason] of [[new RetrievalLedger(), 'not_retrieved'], [refused, 'retrieval_failed']] as const) {
+      const verdict = verdictFor(narration, ledger);
+      const forPlayer = projectGroundingVerdictForRole(verdict, 'player');
+      expect(forPlayer.claims[0].citations[0]).toMatchObject({ type: 'encounter', id: 0, status: 'unsupported', reason });
+      expect(JSON.stringify(forPlayer)).not.toContain('77');
+      expect(projectGroundingVerdictForRole(verdict, 'dm').claims[0].citations[0].id).toBe(77);
+    }
+  });
+
+  it('still names an unread rule, which every member can look up', () => {
+    const raw = `It works how I said.\n${block({
+      claims: [{ text: 'Grappling ends concentration.', kind: 'rule', cites: [{ type: 'rule', id: 777 }] }],
+    })}`;
+    expect(projectGroundingClaimForRole(verdictFor(raw, new RetrievalLedger()).claims[0], 'player').citations[0].id).toBe(777);
+  });
+
   it('stops marking an id DM-only once a player-scoped read returns it too', () => {
     const ledger = new RetrievalLedger();
     harvestRetrievals(ledger, 'get_npc', { npcId: 9 }, JSON.stringify({ id: 9 }), true, true);

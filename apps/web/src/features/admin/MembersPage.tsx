@@ -28,7 +28,7 @@ import type {
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { joinPublicBase } from '../../lib/public-base';
 import { usePanelData } from '../../lib/usePanelData';
-import { useAuth } from '../../app/auth';
+import { hasLentDm, useAuth } from '../../app/auth';
 import { useCampaign, useCampaigns } from '../../app/CampaignContext';
 import { Card, Btn, TextInput, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -88,6 +88,7 @@ export default function MembersPage() {
   const { roleIn, me } = useAuth();
   const role = roleIn(id);
   const myUserId = me?.user?.id ?? null;
+  const lentDm = hasLentDm(me, id);
 
   // Core content is the member roster — it drives the page. The character list
   // (for linking characters to members) and the audit log are AUXILIARY panels
@@ -221,10 +222,11 @@ export default function MembersPage() {
       <PageHeader title={t('nav.members')} />
       {error && <ErrorNote message={error} onRetry={load} />}
 
-      <InviteCard campaignId={id} />
+      <InviteCard campaignId={id} lentDm={lentDm} />
 
       <MembersCard
         campaignId={id}
+        lentDm={lentDm}
         members={members ?? []}
         characters={charactersPanel.data ?? []}
         charactersLoading={charactersPanel.loading}
@@ -242,6 +244,7 @@ export default function MembersPage() {
 
       <GuestDmGrantsCard
         campaignId={id}
+        lentDm={lentDm}
         members={members ?? []}
         grants={grantsPanel.data ?? []}
         loading={grantsPanel.loading}
@@ -397,7 +400,7 @@ function isEventPreset(expiryPreset: ExpiryPreset, maxUsesPreset: MaxUsesPreset)
  */
 const INVITE_ROLE_SELECT_ID = 'invite-join-role';
 
-function InviteCard({ campaignId }: { campaignId: number }) {
+function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolean }) {
   const { t } = useTranslation();
   const campaign = useCampaign(campaignId);
   const { refresh: refreshCampaigns } = useCampaigns();
@@ -478,6 +481,9 @@ function InviteCard({ campaignId }: { campaignId: number }) {
     <Card id="invite" className="space-y-2.5" data-testid="invite-card">
       <p className="card-kicker mb-0">Invite</p>
 
+      {lentDm && <p className="text-muted text-[12px] m-0">{t('admin.temporaryDm.invites')}</p>}
+
+      {!lentDm && (<>
       {!invitesEnabled && (
         <div
           data-testid="invites-suspended-banner"
@@ -618,6 +624,7 @@ function InviteCard({ campaignId }: { campaignId: number }) {
       <button className="btn btn-primary" style={{ minHeight: 36 }} onClick={create} disabled={creating || !canCreate}>
         {creating ? 'Generating…' : 'Generate invite link'}
       </button>
+      </>)}
 
       {/* Copy failures are already announced via the polite live region
           (CopyControl → useAnnounce); giving this paragraph role="alert" too
@@ -725,6 +732,7 @@ function grantStatus(grant: GuestDmGrant): 'active' | 'upcoming' | 'expired' | '
 
 function GuestDmGrantsCard({
   campaignId,
+  lentDm,
   members,
   grants,
   loading,
@@ -733,6 +741,7 @@ function GuestDmGrantsCard({
   onChange,
 }: {
   campaignId: number;
+  lentDm: boolean;
   members: CampaignMember[];
   grants: GuestDmGrant[];
   loading: boolean;
@@ -807,13 +816,15 @@ function GuestDmGrantsCard({
         <p className="card-kicker mb-0">Temporary DM handoff</p>
         {loading && !error && <span className="text-[11px] text-secondary">Loading grants…</span>}
       </div>
-      <p className="text-muted text-[11.5px] m-0">
+      {lentDm && <p className="text-muted text-[11.5px] m-0">{t('admin.temporaryDm.lend')}</p>}
+      {!lentDm && <p className="text-muted text-[11.5px] m-0">
         Give a trusted guest limited DM authority for a session. The default scope can run play and read DM-only
         prep, but cannot manage members, demote the protected owner, or trash/purge the campaign.
-      </p>
+        {' '}{t('admin.temporaryDm.never')}
+      </p>}
       {(error || localError) && <ErrorNote message={error ?? localError ?? ''} onRetry={error ? onRetry : undefined} />}
 
-      <div className="cf-inset border-slate-600/40 rounded px-3 py-2.5 space-y-2">
+      {!lentDm && <div className="cf-inset border-slate-600/40 rounded px-3 py-2.5 space-y-2">
         <div className="grid sm:grid-cols-2 gap-2">
           <div className="field">
             <label htmlFor="guest-dm-member">Member</label>
@@ -876,7 +887,7 @@ function GuestDmGrantsCard({
         <Btn density="xs" className="text-xs" onClick={createGrant} disabled={creating || selectedUserId === ''}>
           {creating ? 'Granting…' : 'Grant temporary DM'}
         </Btn>
-      </div>
+      </div>}
 
       <div className="space-y-1.5">
         {grants.length === 0 ? (
@@ -1148,6 +1159,7 @@ function YourMembershipCard({
 
 function MembersCard({
   campaignId,
+  lentDm,
   members,
   characters,
   charactersLoading,
@@ -1156,6 +1168,7 @@ function MembersCard({
   onChange,
 }: {
   campaignId: number;
+  lentDm: boolean;
   members: CampaignMember[];
   characters: Character[];
   charactersLoading: boolean;
@@ -1195,6 +1208,7 @@ function MembersCard({
       {showAdd && (
         <AddMemberForm
           campaignId={campaignId}
+          lentDm={lentDm}
           existingUserIds={members.map((m) => m.userId)}
           onCancel={() => setShowAdd(false)}
           onAdded={() => {
@@ -1219,6 +1233,7 @@ function MembersCard({
             <MemberRow
               key={m.id}
               campaignId={campaignId}
+              lentDm={lentDm}
               member={m}
               members={members}
               characters={characters}
@@ -1240,6 +1255,7 @@ function MembersCard({
 
 function MemberRow({
   campaignId,
+  lentDm,
   member,
   members,
   characters,
@@ -1250,6 +1266,7 @@ function MemberRow({
   onError,
 }: {
   campaignId: number;
+  lentDm: boolean;
   member: CampaignMember;
   members: CampaignMember[];
   characters: Character[];
@@ -1442,7 +1459,7 @@ function MemberRow({
         title={member.primaryOwner ? 'Protected campaign owner cannot be demoted.' : undefined}
         onChange={(e) => changeRole(e.target.value as Role)}
       >
-        <option value="dm" disabled={member.disabled}>dm</option>
+        {(!lentDm || member.role === 'dm') && <option value="dm" disabled={member.disabled}>dm</option>}
         <option value="player">player</option>
         <option value="viewer">viewer</option>
       </select>
@@ -1530,12 +1547,14 @@ interface LookupUser {
 
 function AddMemberForm({
   campaignId,
+  lentDm,
   existingUserIds,
   onCancel,
   onAdded,
   onError,
 }: {
   campaignId: number;
+  lentDm: boolean;
   existingUserIds: number[];
   onCancel: () => void;
   onAdded: () => void;
@@ -1680,7 +1699,7 @@ function AddMemberForm({
             aria-describedby={roleHelpId}
             onChange={(e) => setRole(e.target.value as Role)}
           >
-            <option value="dm">DM</option>
+            {!lentDm && <option value="dm">DM</option>}
             <option value="player">Player</option>
             <option value="viewer">Viewer</option>
           </select>

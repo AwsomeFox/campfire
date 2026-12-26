@@ -15,10 +15,9 @@ class TableSafetyHoldReleaseDto extends createZodDto(TableSafetyHoldRelease) {}
 /**
  * The participant-facing table safety hold (X-Card) — issue #599.
  *
- * `@WriteModeExempt()` on purpose. The blunt HTTP write-mode guard exists to funnel canon
- * edits through the proposal queue on a read-only or proposal-only campaign; a safety stop is
- * neither canon nor an edit, and a table that has been switched to proposal-only must not
- * thereby lose its ability to stop play.
+ * RAISING a hold is `@WriteModeExempt()` on purpose, and nothing else here is. A safety stop is
+ * neither canon nor an edit, so a read-only or proposal-only token may raise one. Lifting it lets
+ * play go on and may change the charter: that is a write, for a person or a token that may write.
  *
  * WHY THE ROLE CHECKS ARE WHAT THEY ARE
  *
@@ -36,7 +35,6 @@ class TableSafetyHoldReleaseDto extends createZodDto(TableSafetyHoldRelease) {}
  *    a hold can only be lifted by a facilitator, letting anyone raise one is safe.
  */
 @ApiTags('safety')
-@WriteModeExempt()
 @Controller('campaigns/:campaignId/safety')
 export class TableSafetyController {
   constructor(
@@ -60,11 +58,13 @@ export class TableSafetyController {
   }
 
   @Post('hold')
+  @WriteModeExempt()
   @HttpCode(200)
   @ApiOperation({
     summary: 'Raise the table safety hold (X-Card) — any member, no reason, no vote',
     description:
-      'Requires campaign membership only — any seated participant including a viewer. Freezes encounter ' +
+      'Requires campaign membership only — any seated participant including a viewer. Read-only and ' +
+      'proposal-only access tokens may raise it too. Freezes encounter ' +
       'advancement and the AI seat (input, in-flight output, and queued tool dispatch) immediately. ' +
       'Idempotent: raising a hold that is already active succeeds and changes nothing, so two participants ' +
       'activating simultaneously both succeed and the table pauses once. Never requires a vote. Only a ' +
@@ -91,14 +91,14 @@ export class TableSafetyController {
   @ApiOperation({
     summary: 'Resolve the table safety hold — facilitator only',
     description:
-      'dm role required. `recovery` records how the table moved on: resume, rewind, veil, scene_change, or ' +
+      'dm role required. A read-only or proposal-only token is refused. `recovery` records how the table moved on: resume, rewind, veil, scene_change, or ' +
       'end. Only `resume` un-freezes the AI seat; the other four leave it paused so the facilitator can ' +
       'reset the fiction before the AI narrates again, and then resume it explicitly. With ' +
       "`recovery: 'veil'` an optional `veil` string is appended to the session-zero charter so the stop " +
       'actually changes what the table (and the AI, which reads the same charter) plays going forward.',
   })
   @ApiResponse({ status: 200, description: 'The released hold.' })
-  @ApiResponse({ status: 403, description: 'Not a facilitator.' })
+  @ApiResponse({ status: 403, description: 'Not a facilitator, or a token that may not write directly.' })
   async release(
     @Param('campaignId', ParseIntPipe) campaignId: number,
     @Body() body: TableSafetyHoldReleaseDto,

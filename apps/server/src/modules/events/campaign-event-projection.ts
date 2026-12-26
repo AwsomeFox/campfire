@@ -3,7 +3,7 @@ import { projectAiDmToolEventForRole } from '../ai-driver/ai-dm-tool-resource';
 import { projectTranscriptEventForRole } from '../ai-driver/ai-driver-transcript.service';
 
 /** Frame types whose delivered content depends on who is reading. */
-export const PROJECTED_FRAME_TYPES = ['tool', 'transcript', 'secret-approval'] as const;
+export const PROJECTED_FRAME_TYPES = ['tool', 'transcript', 'secret-approval', 'tool-confirmation'] as const;
 export type ProjectedFrameType = (typeof PROJECTED_FRAME_TYPES)[number];
 
 /** Every other frame type. Adding a union member without a reason here fails to compile. */
@@ -58,7 +58,6 @@ export const CAMPAIGN_BROADCAST_SAFE_FRAMES: Record<BroadcastSafeFrameType, stri
   phase: 'A session lifecycle phase name (greeting, active, wrap_up, ended) and nothing else (#1043) — the same shape as `state`, and the source of the table-visible phase note every member’s UI renders. Start Session is a lever any member may pull, so the phase is not DM-only information.',
   vote: 'A TABLE vote — its whole purpose is that every member sees it (#314).',
   takeover: 'Names a campaign MEMBER taking the seat, which is already visible to the table from the member list.',
-  'tool-confirmation': 'A confirmation id and the tool name, no entity id. For a change that waits because a DM approves every one it is routed to DMs only, before this projection (#2452). Of any other the `tool` frame already tells the whole table (#474).',
   'session.reset': 'COUNTS ONLY, deliberately (#1042): a burst of one frame per revoked approval would have handed the table the DM’s entire approved-secrets set. The revoked items live in the audit log and a DM-only transcript row. Do not add detail to this frame.',
   'transcript.reset': 'Carries only the campaign id — every member must drop stale local scrollback and refetch.',
   grounding: 'About a text that only DMs can read, it is routed to DMs only (#2452). Otherwise verdict counts plus the ruling’s provider/model provenance badge and claim row ids for a refetch. The claim read itself is role-gated (#577), and the counts are already on this frame, so the ids disclose nothing further.',
@@ -90,6 +89,8 @@ export function projectCampaignEventForRole(event: CampaignEvent, role: Role): u
     }
 
     case 'secret-approval':
+    case 'tool-confirmation':
+      // Only DMs have the lists that these two ask clients to read again.
       return isDm ? event : null;
 
     default: {
