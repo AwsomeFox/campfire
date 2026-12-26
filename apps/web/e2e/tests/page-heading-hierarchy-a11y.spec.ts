@@ -153,7 +153,7 @@ test.describe('Character sheet heading hierarchy (#1488)', () => {
   });
 });
 
-test('a size written on a heading counts, and no heading is as large as the page title', async ({ browser }) => {
+test('a size or weight written on a heading counts, and no heading is as large as the page title', async ({ browser }) => {
   test.setTimeout(90_000);
   const { campaignId, navigation } = seed();
   const pages = {
@@ -163,11 +163,14 @@ test('a size written on a heading counts, and no heading is as large as the page
       '/glossary',
     ],
     admin: ['/admin', '/admin/storage', '/admin/users'],
-    guest: ['/login', '/reset-password'],
+    guest: ['/share/heading-sizes', '/login', '/reset-password'],
   };
   for (const [who, paths] of Object.entries(pages)) {
     const context = await browser.newContext(who === 'guest' ? {} : { storageState: stateFor(who as 'dm' | 'admin') });
     const page = await context.newPage();
+    await page.route('**/api/v1/shared/recaps/heading-sizes', (route) => route.fulfill({
+      json: { campaignName: 'Headings', sessionNumber: 1, title: 'First Crossing', playedAt: null, recap: '# Prologue\n\n## Part two' },
+    }));
     for (const path of paths) {
       await page.goto(path);
       // At least one heading under the title, so the check below cannot pass on an empty page.
@@ -178,17 +181,24 @@ test('a size written on a heading counts, and no heading is as large as the page
           .filter((el) => el.checkVisibility() && !el.style.fontSize)
           .map((el) => {
             const written = Array.from(el.classList).find((name) => /^text-(xs|sm|base|lg|xl|\[[\d.]+(px|rem)\])$/.test(name));
+            const weight = Array.from(el.classList).find((name) => /^font-(semibold|bold|extrabold)$/.test(name));
             const probe = document.createElement('span');
-            probe.className = written ?? '';
+            probe.className = `${written ?? ''} ${weight ?? ''}`;
             el.parentElement!.append(probe);
-            const asked = getComputedStyle(probe).fontSize;
+            const { fontSize: asked, fontWeight: askedWeight } = getComputedStyle(probe);
             probe.remove();
-            return { text: el.textContent, isTitle: el.tagName === 'H1' && !el.closest('.cf-prose'), size: getComputedStyle(el).fontSize, asked: written ? asked : null };
+            const { fontSize: size, fontWeight } = getComputedStyle(el);
+            return {
+              text: el.textContent, isTitle: el.tagName === 'H1' && !el.closest('.cf-prose'),
+              size, asked: written ? asked : null,
+              weight: fontWeight, askedWeight: weight && !el.style.fontWeight ? askedWeight : null,
+            };
           }));
         const title = headings.find((h) => h.isTitle);
         expect(title, `${path} title`).toBeTruthy();
         for (const h of headings) {
           if (h.asked) expect(h.size, `${path} "${h.text}" at ${width}px`).toBe(h.asked);
+          if (h.askedWeight) expect(h.weight, `${path} "${h.text}" weight`).toBe(h.askedWeight);
           if (h !== title) expect(parseFloat(h.size), `${path} "${h.text}" against the title at ${width}px`).toBeLessThan(parseFloat(title!.size));
         }
       }

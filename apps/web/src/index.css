@@ -1149,7 +1149,6 @@ body {
 
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
-  font-weight: var(--font-heading-weight);
   line-height: 1.15;
   letter-spacing: -0.015em;
 }

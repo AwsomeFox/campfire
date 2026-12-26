@@ -109,7 +109,7 @@ body {
   color: var(--color-text);
   font-family: var(--font-body);
 }
-h1, h2, h3, h4 { font-family: var(--font-heading); font-weight: var(--font-heading-weight); }
+h1, h2, h3, h4 { font-family: var(--font-heading); }
 
 .lighten{mix-blend-mode:lighten;background-color:transparent}
 
@@ -122,17 +122,18 @@ h1, h2, h3, h4 { font-family: var(--font-heading); font-weight: var(--font-headi
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; font-size: var(--type-body); line-height: 1.55; font-weight: 400; }
 h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-heading); font-weight: var(--font-heading-weight);
+  font-family: var(--font-heading);
   line-height: 1.12; letter-spacing: -0.015em; margin: 0 0 var(--space-2);
 }
-/* The default sizes live in Tailwind's base layer, so a size written on the element
-   (`text-sm`, `text-lg`, …) counts.
+/* The default sizes and weight live in Tailwind's base layer, so a size or weight written
+   on the element (`text-sm`, `font-bold`, …) counts.
    CASCADE TRAP — the rest of this file is imported UNLAYERED (index.css:
    `@import "./nocturne.css"`) while every Tailwind utility lives in `@layer utilities`,
-   and unlayered rules win over layered ones regardless of specificity. So the weight,
-   line height, letter spacing and margin above still beat `font-bold`, `leading-*`,
-   `tracking-*` and `m-0` on an <h1>–<h6>. */
+   and unlayered rules win over layered ones regardless of specificity. So the line height,
+   letter spacing and margin above still beat `leading-*`, `tracking-*` and `m-0` on an
+   <h1>–<h6>. */
 @layer base {
+  h1, h2, h3, h4, h5, h6 { font-weight: var(--font-heading-weight); }
   h1 { font-size: 2.625rem; }
   h2 { font-size: 2rem; }
   h3 { font-size: 1.5625rem; }
