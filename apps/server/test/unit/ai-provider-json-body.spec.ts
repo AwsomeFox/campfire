@@ -1,7 +1,8 @@
 import { describe, it, expect } from '@jest/globals';
 import http from 'node:http';
-import { readJsonBody, postAndReadJson, DEFAULT_RETRY } from '../../src/modules/ai-dm/providers/http';
-import type { FetchLike } from '../../src/modules/ai-dm/providers/http';
+import type { AddressInfo } from 'node:net';
+import { readJsonBody, parseSse, postAndReadJson, DEFAULT_RETRY } from '../../src/modules/ai-dm/providers/http';
+import type { FetchLike, FetchResponse } from '../../src/modules/ai-dm/providers/http';
 import { createAiProviderGuardedFetch } from '../../src/common/ai-provider-outbound';
 import { AiProviderError } from '../../src/modules/ai-dm/providers/errors';
 import { OpenAiProvider } from '../../src/modules/ai-dm/providers/openai-provider';
@@ -210,9 +211,8 @@ describe('a truncated body through the REAL guarded fetch wrapper (#1602)', () =
   });
 
   it('does NOT relabel a caller abort mid-body as a retryable transport fault', async () => {
-    // Making `readBuffered` rethrow newly exposes this: `finished(res)` also rejects when
-    // the request is aborted, and a seat teardown or stop control (#558) firing mid-body
-    // must stay non-retryable — a retry would re-POST a generation the table just
+    // The body read also rejects when the request is aborted, and a seat teardown or stop
+    // control (#558) firing mid-body must stay non-retryable — a retry would re-POST a generation the table just
     // cancelled. `postJson`'s fetch-throw branch uses `t.didTimeout()` to draw this line,
     // but the TTFB timer is already cleared once the body is being read (#1063), so
     // `readJsonBody` has to consult the caller's signal instead.
@@ -257,4 +257,49 @@ describe('a truncated body through the REAL guarded fetch wrapper (#1602)', () =
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
     }
   });
+});
+
+describe('the real guarded fetch reads what arrives, and notices when nothing more will', () => {
+  async function get(answer: http.RequestListener, read: (res: FetchResponse) => Promise<unknown>): Promise<unknown> {
+    const server = http.createServer(answer);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    const guarded = createAiProviderGuardedFetch({ allowPrivateHosts: true, allowHosts: [], allowCidrs: [], denyHosts: [] });
+    try {
+      return await read(await guarded(`http://127.0.0.1:${port}/`, { method: 'POST', headers: {}, body: '{}' }));
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  // Both waited for the reader's own time limit, which is 30 seconds for a reply. The test gives up first.
+  it.each([
+    ['in the middle of a reply', 'data: "The door"\n\n'],
+    ['before the first word', ''],
+  ])('a connection that breaks %s is an error at once', async (_, first) => {
+    const seen: string[] = [];
+    const err = await get(
+      (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.flushHeaders();
+        if (first) res.write(first);
+        setTimeout(() => res.destroy(), 50);
+      },
+      async (res) => {
+        for await (const { data } of parseSse(res.body!, { provider: 'mock' })) seen.push(data);
+      },
+    ).catch((e: unknown) => e);
+    expect(seen).toEqual(first ? ['"The door"'] : []);
+    expect(err).toMatchObject({ kind: 'transport', retryable: true });
+  }, 10_000);
+
+  it('a large answer, such as an image, is read to its end', async () => {
+    const image = 'A'.repeat(4_000_000);
+    const read = await get(
+      (_req, res) => res.end(JSON.stringify({ image })),
+      (res) => readJsonBody<{ image: string }>(res, 'mock'),
+    );
+    expect(read).toEqual({ image });
+  }, 10_000);
 });
