@@ -26,12 +26,20 @@ const SIZES = [
 const STATES: AiTableState[] = ['empty', 'long', 'paused', 'stopped', 'approval', 'human'];
 
 const story = (page: Page) => page.getByRole('log', { name: 'Table transcript' });
+/** How far the story stands from its end. */
+const distance = (page: Page) =>
+  story(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 const composer = (page: Page) => page.getByTestId('ai-table-composer');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).first();
 
-async function openTable(page: Page, campaignId: number) {
+async function openTable(page: Page, campaignId: number, state?: AiTableState) {
   await page.goto(`/c/${campaignId}/table`);
   await expect(story(page)).toBeVisible();
+  if (state !== 'empty') {
+    // The box is there before its lines are. Until then there is nothing to scroll.
+    await expect(story(page).getByText('Story line 60:')).toBeVisible();
+    await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+  }
   // Pausing the whole table stays in reach, wherever the layout of this width puts it.
   await expect(page.getByTestId('safety-hold-btn').filter({ visible: true }).first()).toBeVisible();
 }
@@ -147,7 +155,7 @@ for (const role of ['dm', 'player'] as const) {
           const at = `${role} ${state} ${width}x${height}${keyboard ? ' with keyboard' : ''}`;
           await test.step(at, async () => {
             await page.setViewportSize({ width, height });
-            await openTable(page, campaignId);
+            await openTable(page, campaignId, state);
             const box = composer(page).getByRole('textbox', { name: 'Your action' });
             if (keyboard) {
               const typing = await box.isEnabled();
@@ -819,9 +827,6 @@ test('a screen with a fractional scale goes on following after a message is sent
 
 test.describe('AI table under a finger', () => {
   test.use({ storageState: stateFor('dm'), hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
-
-  const distance = (page: Page) =>
-    story(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 
   /** A point on the last paragraph, well above the end so that a drag down has room. */
   const onLastLine = (page: Page) =>
