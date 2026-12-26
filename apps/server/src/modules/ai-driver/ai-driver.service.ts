@@ -407,8 +407,11 @@ export interface AiDmTurnRunResult {
    * authorized retrieval — the narration is still delivered, but labelled.
    */
   grounding?: GroundingVerdict;
-  /** The text is only for DMs for now: a DM has not approved all that it tells (#2452). */
-  waitingForDm?: true;
+  /**
+   * A DM approves every change (#2452), so what the AI did in this turn is only for DMs. `all`: its text
+   * too, because not all that it tells is approved and made, or not yet.
+   */
+  dmOnly?: 'tools' | 'all';
 }
 
 export type AiDmSessionStatus = 'idle' | 'running' | 'paused';
@@ -1475,7 +1478,6 @@ export const GO_ON_PROMPT = [
   'it now. Do not repeat what is already made. A new step may look the same, for example an attack a round',
   'later. Do not ask again for what was rejected; something else that fits what the DM said is fine.',
   'Tell the players only what the story does not say yet, and never that the DM rejected something or why.',
-  'If something was rejected or not made, they have not read your last reply at all: tell them what really happened.',
   'When nothing is left to do, say briefly where things stand and let them act.',
 ].join('\n');
 
@@ -2946,10 +2948,11 @@ export class AiDriverService {
    */
   private readonly currentTurnIds = new Map<number, string>();
   /**
-   * The running turns whose text and tools only DMs can follow (#2452): a DM approves every change, so
-   * nobody knows yet whether what the AI tells is true. Such a turn stays one until it ends.
+   * The turns whose text and tools only DMs can follow (#2452): a DM approves every change, so nobody
+   * knows yet whether what the AI tells is true. Null while the AI writes; then why it stopped, until the
+   * story says so.
    */
-  private readonly heldTurns = new Set<string>();
+  private readonly heldTurns = new Map<string, AiDmStopReason | null>();
   private voteSeq = 0;
 
   constructor(
@@ -3655,15 +3658,16 @@ export class AiDriverService {
   /** Whether only DMs may follow what the AI is writing now (#2452). */
   private isHeld(campaignId: number): boolean {
     const turnId = this.turnIdFor(campaignId);
-    return turnId !== null && this.heldTurns.has(turnId);
+    return turnId !== null && this.heldTurns.get(turnId) === null;
   }
 
   /**
    * The turn is over (#2452). Players get its text now, unless a DM still has to approve something in it
-   * or has rejected something: then this returns true.
+   * or has rejected something, or the AI did not get to finish it: then this returns true.
    */
-  private endHeldTurn(session: AiDmSessionState, turnId: string, unfinishedNarration: string): boolean {
-    if (!this.heldTurns.delete(turnId)) return false;
+  private endHeldTurn(session: AiDmSessionState, turnId: string, stopReason: AiDmStopReason, unfinishedNarration: string): boolean {
+    if (!this.heldTurns.has(turnId)) return false;
+    this.heldTurns.set(turnId, stopReason);
     if (this.fateOfStory(session, turnId) === 'tell') {
       this.tellStory(session, turnId);
       return false;
@@ -3682,10 +3686,13 @@ export class AiDriverService {
    * after a restart, and when approval was switched off meanwhile.
    */
   private fateOfStory(session: AiDmSessionState, turnId: string): 'wait' | 'tell' | 'tell again' | 'never' {
-    if (this.heldTurns.has(turnId)) return 'wait';
+    const stopped = this.heldTurns.get(turnId);
+    if (stopped === null) return 'wait';
     if (Object.values(session.pendingToolConfirmations ?? {}).some((entry) => entry.turnId === turnId)) return 'wait';
-    const { outcomes, hasText } = this.transcript.heldTurn(session.campaignId, turnId);
-    if (outcomes.every((outcome) => outcome === 'applied')) return 'tell';
+    const { outcomes, hasText, stopReason } = this.transcript.heldTurn(session.campaignId, turnId);
+    // An AI that was cut off may have told of a change that it did not get to ask for.
+    const finished = (stopped ?? stopReason) === 'complete';
+    if (finished && outcomes.every((outcome) => outcome === 'applied')) return 'tell';
     return hasText && outcomes.includes('applied') ? 'tell again' : 'never';
   }
 
@@ -3714,7 +3721,7 @@ export class AiDriverService {
     if (session.status !== 'running') this.takeNextTurn(campaignId, again);
   }
 
-  /** Let the AI tell a story again whose changes were only partly approved, or answer the next message. */
+  /** Let the AI tell a story again that is only partly true, or answer the next message. */
   private takeNextTurn(campaignId: number, tellAgain: boolean): void {
     void (async () => {
       if (tellAgain) {
@@ -4293,7 +4300,7 @@ export class AiDriverService {
     session.collaborative = enabled;
     // #2452: from here on also for the turn that runs.
     const turnId = this.turnIdFor(campaignId);
-    if (enabled && turnId) this.heldTurns.add(turnId);
+    if (enabled && turnId && !this.heldTurns.has(turnId)) this.heldTurns.set(turnId, null);
     session.state = deriveLadderState(session.state, enabled);
     session.levers = this.leversFor(session);
     this.stream.emit({ type: 'state', campaignId, state: session.state });
@@ -4968,7 +4975,7 @@ export class AiDriverService {
     // #572: one correlation id for everything this turn persists, so a client rebuilding
     // scrollback from REST groups the same rows into the same DM bubble the live stream did.
     this.currentTurnIds.set(campaignId, turnId);
-    if (session.collaborative) this.heldTurns.add(turnId);
+    if (session.collaborative) this.heldTurns.set(turnId, null);
     this.stream.emit({
       type: 'turn.start',
       campaignId,
@@ -5632,7 +5639,8 @@ export class AiDriverService {
           // unsupported claim gets labelled rather than deleted further down.
           setNarration(text);
           if (finalNarration) {
-            this.stream.emit({ type: 'narration.message', campaignId, text: finalNarration }, this.isHeld(campaignId));
+            const dmOnly = this.isHeld(campaignId);
+            this.stream.emit({ type: 'narration.message', campaignId, text: finalNarration, ...(dmOnly ? { dmOnly } : {}) }, dmOnly);
             // #572: the aggregated step is the authoritative narration line — persist it so a
             // late joiner / reconnect rebuilds the same bubble. Raw deltas stay ephemeral.
             // It persists the STRIPPED prose, so scrollback matches what the table watched
@@ -5730,7 +5738,9 @@ export class AiDriverService {
         finishDriverTurn(recovery.journal);
       }
       wasHeld = this.heldTurns.has(turnId);
-      heldBack = this.endHeldTurn(session, turnId, providerError?.kind === 'content_filter' ? '' : unfinishedNarration);
+      heldBack = this.endHeldTurn(session, turnId, stopReason, providerError?.kind === 'content_filter' ? '' : unfinishedNarration);
+      // Text cut off on safety grounds goes on: the event that ends the turn takes it off the page of a DM.
+      if (heldBack && providerError?.kind !== 'content_filter') unfinishedNarration = '';
       // Never write ladder counters onto a detached (replaced) session object.
       if (!session.detached) {
         if (!heldBack) session.lastNarration = finalNarration || session.lastNarration;
@@ -5772,7 +5782,7 @@ export class AiDriverService {
       // consumed via `markReservationUsageUnknown`, so the seat really was charged an amount
       // nobody counted). Being detached says nothing about whether the spend was measured, and
       // omitting the argument used to claim it was.
-      this.emitTurnEnd(campaignId, turnId, detachedStopReason, heldBack ? '' : finalNarration, steps, totalTokens, budgetRemaining, providerError, usageUnknown(), heldBack ? '' : unfinishedNarration);
+      this.emitTurnEnd(campaignId, turnId, detachedStopReason, heldBack ? '' : finalNarration, steps, totalTokens, budgetRemaining, providerError, usageUnknown(), unfinishedNarration);
       turnEndEmitted = true;
       return {
         narration: finalNarration,
@@ -5783,7 +5793,7 @@ export class AiDriverService {
         tokenBudget: seat.tokenBudget,
         budgetRemaining,
         seat: latestSeat,
-        ...(heldBack ? { waitingForDm: true as const } : {}),
+        ...(wasHeld ? { dmOnly: heldBack ? 'all' : 'tools' } : {}),
       };
     }
 
@@ -5823,7 +5833,7 @@ export class AiDriverService {
       unsupportedClaims: heldBack ? 0 : grounding.unsupportedCount,
     });
 
-    this.emitTurnEnd(campaignId, turnId, stopReason, heldBack ? '' : finalNarration, steps, totalTokens, budgetRemaining, providerError, usageUnknown(), heldBack ? '' : unfinishedNarration);
+    this.emitTurnEnd(campaignId, turnId, stopReason, heldBack ? '' : finalNarration, steps, totalTokens, budgetRemaining, providerError, usageUnknown(), unfinishedNarration);
     turnEndEmitted = true;
 
     return {
@@ -5836,7 +5846,7 @@ export class AiDriverService {
       budgetRemaining,
       seat: latestSeat,
       grounding,
-      ...(heldBack ? { waitingForDm: true as const } : {}),
+      ...(wasHeld ? { dmOnly: heldBack ? 'all' : 'tools' } : {}),
     };
   } finally {
     // #1497 — ensure turn.end is ALWAYS emitted if an unhandled throw occurs after turn start
@@ -5853,7 +5863,7 @@ export class AiDriverService {
         budgetRemaining ?? 0,
         providerError,
         usageUnknown(),
-        heldBack ? '' : unfinishedNarration,
+        unfinishedNarration,
       );
       turnEndEmitted = true;
     }
@@ -8944,6 +8954,8 @@ export class AiDriverService {
           '  apply_action instead of rolling again.',
           '- The players read your reply only once the DM has approved every change in it. So tell what',
           '  happens as if it were approved, and do not mention that a DM still has to approve it.',
+          '- A reply of yours that is missing from the conversation is one they never read, because not all',
+          '  of it happened. Tell them what really happened.',
           '- Your own rolls run at once, but only the DM sees them. Do not read them out.',
         ].join('\n'),
       );

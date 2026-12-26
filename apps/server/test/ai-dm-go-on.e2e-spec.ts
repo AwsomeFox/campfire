@@ -132,7 +132,7 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     // The server's prompt is not put to the AI as something a player wrote.
     expect(h.mock.received[0].messages.map((m) => m.content)).toContain(GO_ON_PROMPT);
     // The AI hears that the players have not read what was not approved as a whole (#2452).
-    expect(sent()).toContain('they have not read your last reply at all');
+    expect(h.mock.received[0].system).toContain('is one they never read');
     // The players' message is in the history, and is not put to the AI as if it were said again.
     expect(sent().split(MESSAGE)).toHaveLength(2);
     expect((await t.waiting()).map((c) => c.args.delta)).toEqual([-8]);

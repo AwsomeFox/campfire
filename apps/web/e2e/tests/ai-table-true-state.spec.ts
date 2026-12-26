@@ -111,7 +111,12 @@ test('waiting changes, broken-off replies and the turn show as the server has th
       await expect(page.getByTestId('ai-table-fight-link')).toContainText("Alder's turn");
     });
 
-    // The provider breaks off in the middle of a reply. The next reply is complete.
+    const approveChanges = async (enabled: boolean) =>
+      ok(await dm.request.post(`/api/v1/campaigns/${campaignId}/ai-dm/collaborative`, { data: { enabled } }));
+
+    // The provider breaks off in the middle of a reply. The next reply is complete. (While a DM approves
+    // every change, players do not get the broken-off one, #2452.)
+    await approveChanges(false);
     const breaking = say('I push the gate.', { text: 'The gate creaks and', breakOff: true });
     await both((page) => expect(log(page)).toContainText('The gate creaks and'));
     await breaking;
@@ -124,6 +129,7 @@ test('waiting changes, broken-off replies and the turn show as the server has th
     });
     await reload();
 
+    await approveChanges(true);
     // A change of turn that waits is not a change of turn.
     const nextTurn = { tool: { name: 'next_turn', args: { encounterId } } };
     await fight.goto(`/c/${campaignId}/encounters/${encounterId}`);

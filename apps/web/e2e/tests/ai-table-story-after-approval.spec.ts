@@ -28,6 +28,8 @@ const press = (page: Page) => page.getByTestId('ai-table-composer').getByRole('b
 test('the player reads the story when the DM has approved it, and never when it was rejected', async ({ browser, playwright, baseURL }) => {
   const admin = await playwright.request.newContext({ baseURL, storageState: stateFor('admin') });
   const dmContext = await browser.newContext({ storageState: stateFor('dm') });
+  // A context of its own: over plain HTTP a browser allows six connections, and each page keeps some open.
+  const screenContext = await browser.newContext({ storageState: stateFor('dm') });
   const playerContext = await browser.newContext({ storageState: stateFor('player') });
   const dm = dmContext.request;
   const before = await send<{ experimentalAiDm: boolean }>(admin, 'get', 'settings');
@@ -46,6 +48,16 @@ test('the player reads the story when the DM has approved it, and never when it 
     await dmPage.goto(`/c/${campaignId}/table`);
     await playerPage.goto(`/c/${campaignId}/table`);
     const cards = dmPage.getByTestId('ai-tool-confirmation-row');
+    // The screen that the whole table looks at. It is open under the DM's own sign-in.
+    const screenPage = await screenContext.newPage();
+    const followsTheAi = screenPage.waitForResponse((r) => r.url().includes('/ai-dm/transcript'));
+    await screenPage.goto(`/c/${campaignId}/screen`);
+    await followsTheAi;
+    const ticker = screenPage.locator('.cf-ai-ticker');
+    ai.steps.push({ say: 'A hallway opens before you.' });
+    await box(playerPage).fill('We go in.');
+    await press(playerPage);
+    await expect(ticker).toContainText('A hallway opens before you.');
 
     ai.steps.push(hit, { say: 'The trap snaps shut on Mira.' });
     await box(playerPage).fill('I step on the plate.');
@@ -54,6 +66,7 @@ test('the player reads the story when the DM has approved it, and never when it 
     // The DM has the text and the change together.
     await expect(story(dmPage)).toContainText('The trap snaps shut on Mira.');
     await expect(cards).toHaveCount(1);
+    await expect(ticker).toContainText('A hallway opens before you.');
     // The player learns that it is the DM's turn, and nothing else.
     await expect(playerPage.getByText('Waiting for the DM', { exact: true }).first()).toBeVisible();
     await expect(box(playerPage)).toBeDisabled();
@@ -69,6 +82,7 @@ test('the player reads the story when the DM has approved it, and never when it 
 
     await dmPage.getByTestId('ai-tool-confirmation-approve').click();
     await expect(story(playerPage)).toContainText('The trap snaps shut on Mira.');
+    await expect(ticker).toContainText('The trap snaps shut on Mira.');
     await expect(box(playerPage)).toBeEnabled();
     expect(await send(dm, 'get', `characters/${mira}`)).toMatchObject({ hpCurrent: 13 });
 
@@ -86,12 +100,14 @@ test('the player reads the story when the DM has approved it, and never when it 
 
     await dmPage.getByTestId('ai-tool-confirmation-reject').click();
     await expect(cards).toHaveCount(0);
+    await expect(ticker).toContainText('The trap snaps shut on Mira.');
     await expect(box(playerPage)).toBeEnabled();
     await expect(box(playerPage)).toHaveValue('I jump away.');
     ai.steps.push({ say: 'Mira lands on her feet.' });
     await press(playerPage);
     await expect(story(playerPage)).toContainText('Mira lands on her feet.');
     await expect(playerPage.locator('body')).not.toContainText('crushes');
+    await expect(ticker).toContainText('Mira lands on her feet.');
     await playerPage.reload();
     await expect(story(playerPage)).toContainText('Mira lands on her feet.');
     await expect(playerPage.locator('body')).not.toContainText('crushes');
@@ -100,6 +116,7 @@ test('the player reads the story when the DM has approved it, and never when it 
     await send(admin, 'patch', 'settings', { experimentalAiDm: before.experimentalAiDm });
     await admin.dispose();
     await dmContext.close();
+    await screenContext.close();
     await playerContext.close();
   }
 });

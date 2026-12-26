@@ -317,6 +317,9 @@ only DMs see its text and what it does; players see "Waiting for the DM".
 - If you reject all of them, players never get it.
 - If you approve only some, the text stays with the DMs, and the AI tells it again from what really
   happened. That is one turn, with the same limits as any other.
+- If the AI cannot finish a turn, for example because somebody stops it, players do not get the text
+  either, because it may tell of a change the AI had not asked for yet. If you approve changes of such
+  a turn, the AI tells it again.
 
 The AI starts no new turn while a change waits. Nobody can send it a message then, and what a player
 has typed stays in the box. Messages sent while it was still writing are answered afterwards. If you

@@ -331,10 +331,10 @@ export class AiDmTranscriptService {
   }
 
   /**
-   * A turn whose text only DMs can read (#2452): what became of its changes that waited, and whether
-   * there is such a text at all.
+   * A turn whose text only DMs can read (#2452): what became of its changes that waited, whether there is
+   * such a text at all, and why the turn ended (nothing when the server stopped in the middle of it).
    */
-  heldTurn(campaignId: number, turnId: string): { outcomes: AiDmChangeOutcome[]; hasText: boolean } {
+  heldTurn(campaignId: number, turnId: string): { outcomes: AiDmChangeOutcome[]; hasText: boolean; stopReason: unknown } {
     const rows = this.db
       .select()
       .from(aiDmTranscriptEvents)
@@ -346,6 +346,7 @@ export class AiDmTranscriptService {
         return row.kind === 'tool' && outcome !== undefined ? [outcome as AiDmChangeOutcome] : [];
       }),
       hasText: rows.some((row) => row.kind === 'narration' && row.visibility === 'dm'),
+      stopReason: rows.filter((row) => row.kind === 'turn.ended').map((row) => parsePayload(row.payload).stopReason)[0],
     };
   }
 

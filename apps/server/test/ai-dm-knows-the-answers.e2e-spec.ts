@@ -279,8 +279,9 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(lastRequest()).toContain(SECRET);
       expect(lastRequest()).toContain('The players cannot see this encounter');
 
-      // The one who sent the message is a player. Nothing about the fight reaches them.
-      expect(res.body.toolCalls).toHaveLength(3);
+      // The one who sent the message is a player. Nothing about the fight reaches them, and while a DM
+      // approves every change also not what the AI did (#2452).
+      expect(res.body.toolCalls).toHaveLength(coDm ? 0 : 3);
       for (const call of res.body.toolCalls) expect(call).toMatchObject({ isError: false });
       const asPlayer: string[] = [];
       for (const path of ['ai-dm/transcript', 'encounters', 'summary', 'rolls', 'ai-dm/session']) {

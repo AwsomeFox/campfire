@@ -125,6 +125,8 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     }, 2);
     const res = await t.say();
     expect(res.body).toMatchObject({ narration: 'Rain drums on the roof.' });
+    // The reply to the player says no more of the turn than the page does.
+    expect(res.body).toMatchObject({ toolCalls: [], grounding: { retrievals: [] } });
     await until('the live text', () => t.live.player().includes('Rain drums'));
     expect(early).not.toContain('roll_dice');
     // As one text at the end, and not piece by piece before anybody knows that it is true.
@@ -140,9 +142,11 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     const t = await table();
     t.script([-7, -2]);
     const res = await t.say();
-    expect(res.body).toMatchObject({ narration: '', toolCalls: [], waitingForDm: true });
+    expect(res.body).toMatchObject({ narration: '', toolCalls: [], dmOnly: 'all' });
     expect(res.body).not.toHaveProperty('grounding');
     await until('the DM reads the text', () => t.live.dm().includes(STORY));
+    // Marked, for a page of a DM that the whole table looks at.
+    expect(t.live.dm()).toMatch(new RegExp(`"narration.message",[^\\n]*"text":"${STORY}","dmOnly":true`));
     expect(t.live.dm()).toContain('"tool-confirmation"');
 
     const before = await t.players();
@@ -277,8 +281,11 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
       await t.answerAll('approve');
       expect(await t.players()).not.toContain('update_character_hp');
     }, 2);
-    expect((await t.say()).body.narration).toBe(STORY);
+    const { body } = await t.say();
+    expect(body.narration).toBe(STORY);
+    expect(JSON.stringify(body)).not.toContain('update_character_hp');
     expect(await t.players()).toContain(STORY);
+    expect(await t.players()).not.toContain('update_character_hp');
 
     h.resetMock();
     t.script([-7, -1], 'Mira falls down the stairs.');
@@ -307,6 +314,57 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect(await t.dms()).toContain('Steel flashes.');
     await t.answerAll('reject');
     expect(await t.players()).not.toMatch(/Steel|blade/);
+  });
+
+  type Table = Awaited<ReturnType<typeof table>>;
+  // The server sends the last part of a reply only when it is over, so this is long enough to be read along.
+  const CRUSH = `${'The ogre raises its club. '.repeat(20)}It crushes Mira, who falls dead.`;
+  it.each<[string, (t: Table) => Promise<unknown>]>([
+    ['a DM pauses it', (t) => ok('post', `${t.at}/ai-dm/pause`, { paused: true })],
+    ['a player stops the table', (t) => ok('post', `${t.at}/safety/hold`, {}, player)],
+    ['a DM takes over', (t) => ok('post', `${t.at}/ai-dm/grant-takeover`, {})],
+    ['it is switched off', (t) => h.configureSeat(t.campaignId, { mode: 'off' })],
+  ])('an AI that is cut off before it asks for the change it tells: only DMs have the text (%s)', async (_how, stop) => {
+    const t = await table();
+    h.script({ text: CRUSH, streamChunks: 2, stallAfterChunks: 1 });
+    const turn = t.say().then((res) => res);
+    await until('a DM reads along', () => t.live.dm().includes('The ogre'));
+    expect(await t.players()).not.toContain('ogre');
+    await stop(t);
+    expect((await turn).body).toMatchObject({ narration: '', dmOnly: 'all' });
+    await until('the turn is over', () => t.live.player().includes('turn.end'));
+    expect(await t.players()).not.toContain('ogre');
+    expect(await t.dms()).toContain('The ogre');
+    expect(await t.waiting()).toEqual([]);
+  });
+
+  it('an AI whose provider fails, or whose changes are all refused: only DMs have the text', async () => {
+    const t = await table();
+    h.script({ text: CRUSH, streamChunks: 2, throwAfterChunks: 1, throwError: new AiProviderError('auth', 'mock: cut', { provider: 'mock' }) });
+    expect((await t.say()).body).toMatchObject({ stopReason: 'provider_error', narration: '' });
+    h.resetMock();
+    const refused = { text: CRUSH, toolCalls: [{ id: 'a', name: 'update_character_hp', arguments: { characterId: t.mira, delta: 'seven' } }] };
+    h.script(refused, refused, refused);
+    expect((await t.say()).body).toMatchObject({ stopReason: 'tool_error', narration: '', toolCalls: [] });
+    expect(await t.waiting()).toEqual([]);
+    expect(await t.players()).not.toMatch(/ogre|update_character_hp/);
+    expect(await t.dms()).toContain('The ogre');
+  });
+
+  it('a turn that breaks off after a change that is approved: the AI tells it again', async () => {
+    const t = await table();
+    h.script(
+      { text: 'Steel flashes.', toolCalls: [{ id: 'a', name: 'update_character_hp', arguments: { characterId: t.mira, delta: -7 } }] },
+      { text: CRUSH, streamChunks: 2, throwAfterChunks: 1, throwError: new AiProviderError('auth', 'mock: cut', { provider: 'mock' }) },
+    );
+    await t.say();
+    await t.settled();
+    h.resetMock();
+    h.script({ text: 'Mira is hurt, but stands.' });
+    await t.answerAll('approve');
+    await until('the new text', async () => (await t.session()).lastNarration === 'Mira is hurt, but stands.');
+    expect(await t.players()).not.toMatch(/Steel|ogre/);
+    expect(await t.hp()).toBe(83);
   });
 
   it('a restart changes nothing: the text waits, and follows the answer', async () => {
@@ -373,7 +431,12 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect((await t.say()).body).toMatchObject({ narration: 'Something stirs.' });
     expect(await t.waiting()).toHaveLength(1);
     expect(await t.session()).toMatchObject({ waitingForDm: false });
+    await t.answerAll('reject');
     h.script({ text: 'It is quiet.' });
-    expect((await t.say()).status).toBe(201);
+    await ok('post', `${t.at}/ai-dm/go-on`);
+    // The players have read all of it, so the AI is not told otherwise.
+    const asked = h.mock.received.at(-1)!;
+    expect(sent(h.mock.received.length - 1)).toContain('Something stirs.');
+    expect(asked.system + sent(h.mock.received.length - 1)).not.toMatch(/(not|never) read/);
   });
 });

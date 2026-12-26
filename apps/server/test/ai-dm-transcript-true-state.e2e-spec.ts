@@ -21,9 +21,9 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
   beforeEach(() => h.resetMock());
   afterAll(async () => h.close());
 
-  const table = async (name: string) => {
+  const table = async (name: string, approveChanges = true) => {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges, tokenBudget: 100_000 });
     const mira = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/characters`)
       .set(dm)
@@ -118,7 +118,7 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
   });
 
   it('keeps the text of a reply that broke off, and does not feed it to the AI', async () => {
-    const { campaignId } = await table('Broken off');
+    const { campaignId } = await table('Broken off', false);
     h.script({
       text: 'The gate creaks open and',
       streamChunks: 2,
@@ -148,7 +148,7 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
     ['the server-wide switch', 'cancelled', () => driver.cancelAllGenerations()],
     ['switching the AI off', 'aborted', (id) => driver.teardownSession(id)],
   ])('a reply stopped by %s keeps what the table had seen', async (how, stopReason, stop) => {
-    const { campaignId } = await table(`Stopped by ${how}`);
+    const { campaignId } = await table(`Stopped by ${how}`, false);
     const events: CampaignEvent[] = [];
     const sub = h.ctx.app.get(AiDmStreamService).streamFor(campaignId, { userId: 'dm', role: 'dm' }).subscribe((e) => {
       events.push(e);

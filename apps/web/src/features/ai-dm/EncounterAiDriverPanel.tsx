@@ -13,7 +13,7 @@ import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { useAuth } from '../../app/auth';
 import { queryKeys, useAiDmGoOn, useAiDmSession, useTableSafety, invalidateAiDm, invalidateTableSafety } from '../../lib/query';
 import { aiDmPauseRequest } from './aiDmPause';
-import { newClientRef, saveTranscript, speakerPrefix } from './transcript';
+import { messageArrived, newClientRef, saveTranscript, speakerPrefix } from './transcript';
 import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
 import { isTranscriptRememberEnabled, setTranscriptRemember } from './transcriptPrivacy';
 import { usePendingHydrate } from './usePendingHydrate';
@@ -88,6 +88,8 @@ export function EncounterAiDriverPanel({
   });
 
   const transcript = liveActivity.transcript;
+  const latestTranscript = useRef(transcript);
+  latestTranscript.current = transcript;
   const dispatchTranscript = liveActivity.dispatchTranscript;
   const streaming = liveActivity.turnActive;
 
@@ -353,7 +355,11 @@ export function EncounterAiDriverPanel({
       setInput('');
       setSceneField('');
     } catch (err) {
-      if (composerOwnerRef.current === submissionOwner) {
+      if (composerOwnerRef.current !== submissionOwner) return;
+      if (messageArrived(latestTranscript.current, clientRef, err)) {
+        setInput('');
+        setSceneField('');
+      } else {
         setSubmitError(translateApiError(err, t));
       }
     } finally {

@@ -138,10 +138,17 @@ export class GroundingProjectionInterceptor implements NestInterceptor {
         role = 'viewer';
       }
     }
-    // #2452: the text of this turn is only for DMs until its changes are approved.
-    if (body.waitingForDm === true && role !== 'dm') {
+    // #2452: while a DM approves every change, what the AI did and looked up is only for DMs, and so is
+    // its text until all that it tells is approved.
+    if (body.dmOnly !== undefined && role !== 'dm') {
       const { grounding: _grounding, ...rest } = body;
-      return { ...rest, narration: '', toolCalls: [] };
+      return {
+        ...rest,
+        toolCalls: [],
+        ...(body.dmOnly === 'all'
+          ? { narration: '' }
+          : verdict && { grounding: { ...projectGroundingVerdictForRole(verdict, role), retrievals: [] } }),
+      };
     }
     return {
       ...body,
