@@ -706,8 +706,10 @@ export default function AiTablePage() {
       } else if (performance.now() < jumpWinsUntilRef.current) {
         // Whatever moves it now is the swipe from before the press.
         scrollToEnd(el);
-      } else if (turned && place && !followRef.current.follows) {
+      } else if (turned && followRef.current.follows) {
         // Not the reader but the new width moved it.
+        scrollToEnd(el);
+      } else if (turned && place) {
         returnToPlace(el, place);
         setFollow({ follows: false, mark: el.scrollTop });
       } else {
