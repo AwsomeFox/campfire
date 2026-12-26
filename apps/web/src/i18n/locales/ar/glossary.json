@@ -46,7 +46,7 @@
       "proposals": {
         "label": "Proposals",
         "short": "Proposals are pending edits waiting for DM approval before they become canon.",
-        "definition": "Proposals are suggested campaign changes from players, collaborators, Scribe, or co-DM mode. A human DM approves or rejects them; pending proposals do not change canon."
+        "definition": "الاقتراحات تغييرات مقترحة على الحملة من اللاعبين أو أعضاء آخرين أو الكاتب أو الذكاء الاصطناعي. يوافق عليها سيد لعبة بشري أو يرفضها؛ ولا تغيّر الاقتراحات المعلّقة المرجع الرسمي."
       },
       "compendium": {
         "label": "Compendium",
@@ -64,19 +64,19 @@
         "definition": "Storylines are a DM-only planning space for arcs, beats, branches, and future reveals. They are prep material and can contain secrets players should not see."
       },
       "coDm": {
-        "label": "co-DM",
-        "short": "co-DM proposes changes for a human DM; it never applies canon directly.",
-        "definition": "co-DM is the AI assist mode where the AI asks instead of acts. It drafts suggestions and proposals, then a human DM decides what becomes canon."
+        "label": "سيد اللعبة بمساعدة الذكاء الاصطناعي",
+        "short": "سيد اللعبة يدير اللعبة؛ والذكاء الاصطناعي يقترح التغييرات فقط ولا يطبّقها أبدًا.",
+        "definition": "سيد اللعبة يدير اللعبة، والذكاء الاصطناعي يسأل ولا يتصرف. يكتب مسودات واقتراحات، ثم يقرر سيد لعبة بشري ما يصبح رسميًا."
       },
       "driver": {
-        "label": "Driver",
-        "short": "Driver lets the AI run live play directly, while canon edits still go through proposals.",
-        "definition": "Driver is the AI mode where the AI holds the DM seat for live play: narrating, rolling dice, applying HP and conditions, and advancing turns within its budget. Durable canon edits such as new NPCs, quests, or locations still become proposals for DM review."
+        "label": "الذكاء الاصطناعي يدير اللعبة",
+        "short": "يتصرف الذكاء الاصطناعي بصفته سيد اللعبة في اللعب المباشر، وحده أو بموافقة سيد لعبة بشري على كل تغيير.",
+        "definition": "يتصرف الذكاء الاصطناعي بصفته سيد اللعبة في اللعب المباشر: يروي القصة، ويرمي النرد، ويطبّق نقاط الحياة والحالات، ويقدّم الأدوار ضمن ميزانيته. ويختار سيد اللعبة هل ينتظر كل تغيير موافقته أم يتصرف الذكاء الاصطناعي وحده. وفي الحالتين تصبح التعديلات الدائمة على المرجع الرسمي، مثل الشخصيات والمهام والأماكن الجديدة، اقتراحات يراجعها سيد اللعبة."
       },
       "dangerLevel": {
         "label": "مستوى خطورة الحملة",
         "short": "يحدد مستوى خطورة الحملة نبرة الحملة الكلية وتحديها الأساسي، وليس مقياسًا للتهديد اللحظي.",
-        "definition": "مستوى خطورة الحملة هو إعداد يحدده سيد اللعبة لنبرة الحملة الكلية وتحديها الأساسي، وليس خاصًا بمشهد أو جلسة أو مواجهة بعينها. يبقى كما هو حتى يغيّره سيد اللعبة من الإعدادات أو لوحة التحكم، ويؤثر فقط في أسلوب سرد الذكاء الاصطناعي (Driver) عند ضبطه فوق المستوى المنخفض. وهو يختلف عن صعوبة المواجهة (حساب مخصص لمواجهة واحدة)، وحالة نقاط حياة المقاتل (وضعه الصحي الحالي)، وميثاق الأمان الخاص بالجلسة الصفرية (حدود المحتوى والأمان المتفق عليها على الطاولة)."
+        "definition": "مستوى خطورة الحملة هو إعداد يحدده سيد اللعبة لنبرة الحملة الكلية وتحديها الأساسي، وليس خاصًا بمشهد أو جلسة أو مواجهة بعينها. يبقى كما هو حتى يغيّره سيد اللعبة من الإعدادات أو لوحة التحكم، ويؤثر فقط في أسلوب سرد الذكاء الاصطناعي عند ضبطه فوق المستوى المنخفض. وهو يختلف عن صعوبة المواجهة (حساب مخصص لمواجهة واحدة)، وحالة نقاط حياة المقاتل (وضعه الصحي الحالي)، وميثاق الأمان الخاص بالجلسة الصفرية (حدود المحتوى والأمان المتفق عليها على الطاولة)."
       }
     }
   }

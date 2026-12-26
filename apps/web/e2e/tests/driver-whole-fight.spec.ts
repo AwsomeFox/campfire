@@ -83,7 +83,7 @@ test('a player alone with the AI gets through a whole fight', async ({ page, pla
     await send(dm, 'post', `campaigns/${campaignId}/members`, { userId: playerId, role: 'player' });
     await send(page.request, 'post', `campaigns/${campaignId}/characters`, { name: 'Mira', hpCurrent: 20, hpMax: 20, ac: 14 });
     await send(dm, 'put', `campaigns/${campaignId}/ai-provider`, { providerType: 'openai', model: 'fake-model', baseUrl, apiKey: 'fake-key' });
-    await send(dm, 'put', `campaigns/${campaignId}/ai-dm`, { enabled: true, mode: 'driver', tokenBudget: 1_000_000 });
+    await send(dm, 'put', `campaigns/${campaignId}/ai-dm`, { mode: 'driver', approveChanges: false, tokenBudget: 1_000_000 });
 
     await page.goto(`/c/${campaignId}/table`);
     await say(page, 'I follow the tracks into the reeds.', 'Something moves in the reeds.', {

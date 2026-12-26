@@ -43,13 +43,14 @@ test('with the AI switched off it is not ready, whatever else is done, and the s
   expect(screen.queryByText('The AI DM is ready')).toBeNull();
   expect(screen.getByText('1 of 2 steps done')).toBeTruthy();
   const mode = step('Who runs the game');
-  expect(mode.getByText(/^The AI DM is off for this campaign\./)).toBeTruthy();
-  expect(mode.getByRole('link', { name: /^Choose a mode/ }).getAttribute('href')).toBe('/c/1/settings#ai-dm-mode');
+  expect(mode.getByText(/^No AI takes part in this campaign\./)).toBeTruthy();
+  expect(mode.getByRole('link', { name: /^Choose who runs the game/ }).getAttribute('href')).toBe('/c/1/settings#ai-dm-mode');
 });
 
 test.each([
-  ['co_dm', { ok: true, driverOk: false }, 'mode.coDm', /^Co-DM mode is selected/],
-  ['driver', { ok: true, driverOk: true }, 'mode.driver', /^Driver mode is selected/],
+  ['co_dm', { ok: true, driverOk: false }, 'mode.coDm', /^You run the game, with AI help/],
+  ['driver', { ok: true, driverOk: true }, 'mode.driver', /^The AI runs the game as the DM, and you approve every change/],
+  ['driver', { ok: true, driverOk: true }, 'mode.alone', /^The AI runs the game alone/],
 ])('in %s mode it is ready when all steps that count are done; advice does not count', async (mode, state, detailKey, words) => {
   await open({ mode, ...state, checks: [check('mode', detailKey), noRules] });
   expect(screen.getByText('The AI DM is ready')).toBeTruthy();
@@ -57,7 +58,7 @@ test.each([
   expect(step('Who runs the game').getByText(words)).toBeTruthy();
 });
 
-test('a Driver that cannot run yet is not ready', async () => {
+test('an AI that cannot run the game yet is not ready', async () => {
   await open({ mode: 'driver', ok: true, driverOk: false, checks: [check('mode', 'mode.driver')] });
   expect(screen.queryByText('The AI DM is ready')).toBeNull();
 });

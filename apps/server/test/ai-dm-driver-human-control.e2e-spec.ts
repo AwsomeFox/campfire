@@ -34,7 +34,7 @@ describe('ai-dm driver — human-control levers (issue #1501, e2e)', () => {
 
   it('#1501 pause requires the strict { paused } body that the UI now sends (no body 400s)', async () => {
     const campaignId = await h.createCampaign('Pause Body');
-    await h.configureSeat(campaignId, { mode: 'driver' });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false });
 
     // The bug: an empty body fails the strict DTO (the UI used to POST with no body).
     const noBody = await pause(campaignId, {});
@@ -57,7 +57,7 @@ describe('ai-dm driver — human-control levers (issue #1501, e2e)', () => {
 
   it('#1501 pause is DM-only', async () => {
     const campaignId = await h.createCampaign('Pause Role');
-    await h.configureSeat(campaignId, { mode: 'driver' });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false });
     const denied = await pause(campaignId, { paused: true }, player);
     expect(denied.status).toBe(403);
   });
@@ -123,7 +123,7 @@ describe('ai-dm driver — human-control levers (issue #1501, e2e)', () => {
 
   it('#1501 a DM can undo the AI seat\'s last committed action, and it is actually reversed', async () => {
     const campaignId = await h.createCampaign('Undo Last Action');
-    await h.configureSeat(campaignId, { mode: 'driver' });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false });
     const { encounterId, targetCombatantId, chainId } = await armedEncounter(campaignId);
 
     const beforeHp = await combatantHp(encounterId, targetCombatantId);
@@ -160,7 +160,7 @@ describe('ai-dm driver — human-control levers (issue #1501, e2e)', () => {
 
   it('#1501 there is nothing to undo when the seat has not committed a reversible action', async () => {
     const campaignId = await h.createCampaign('Undo Nothing');
-    await h.configureSeat(campaignId, { mode: 'driver' });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false });
     // A fresh seat has committed nothing reversible.
     const res = await undo(campaignId);
     expect(res.status).toBe(404);
@@ -168,14 +168,14 @@ describe('ai-dm driver — human-control levers (issue #1501, e2e)', () => {
 
   it('#1501 undo is DM-only', async () => {
     const campaignId = await h.createCampaign('Undo Role');
-    await h.configureSeat(campaignId, { mode: 'driver' });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false });
     const denied = await undo(campaignId, viewer);
     expect(denied.status).toBe(403);
   });
 
   it('#1501 when the seat undoes its own last action the DM lever is cleared (no stale reversal offered)', async () => {
     const campaignId = await h.createCampaign('Seat Self-Undo');
-    await h.configureSeat(campaignId, { mode: 'driver' });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false });
     const { encounterId, targetCombatantId, actorCombatantId, chainId } = await armedEncounter(campaignId);
 
     const beforeHp = await combatantHp(encounterId, targetCombatantId);
@@ -216,7 +216,7 @@ describe('ai-dm driver — human-control levers (issue #1501, e2e)', () => {
 
   it('#1501 the undo reference (lastUndoableCommit) is hidden from non-DM members', async () => {
     const campaignId = await h.createCampaign('Undo Secrecy');
-    await h.configureSeat(campaignId, { mode: 'driver' });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false });
     const { encounterId, chainId } = await armedEncounter(campaignId);
 
     h.script({

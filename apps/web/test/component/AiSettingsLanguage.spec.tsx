@@ -55,7 +55,7 @@ test('the AI settings of a campaign', async () => {
 
 test('the AI settings when a save fails, or the token limit is not a number that counts', async () => {
   await openCampaignCard();
-  fireEvent.click(screen.getAllByRole('radio')[0]!);
+  fireEvent.click(screen.getAllByRole('radio')[1]!);
   await screen.findByText(pseudo('settings.aiDm.errors.saveMode'));
   const save = (section: string) => fireEvent.click(screen.getByText(pseudo(`settings.aiDm.${section}.save`)));
   const sections = ['budget', 'instructions', 'tableStyle', 'comprehension'];

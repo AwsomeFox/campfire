@@ -10,10 +10,12 @@ type PrintControlProps = {
    * the secrets opt-in resets so the choice never carries across reference pages.
    */
   resetKey?: string | number;
+  /** Called after the print dialog was asked for, whether or not anything was printed. */
+  onPrinted?: () => void;
 };
 
 /** A deliberately local print preference: it never survives a page unmount. */
-export function PrintControl({ allowSecrets = false, className = '', resetKey }: PrintControlProps) {
+export function PrintControl({ allowSecrets = false, className = '', resetKey, onPrinted }: PrintControlProps) {
   const [includeSecrets, setIncludeSecrets] = useState(false);
 
   // Route components are reused when only :id changes, so reset explicitly.
@@ -41,7 +43,7 @@ export function PrintControl({ allowSecrets = false, className = '', resetKey }:
           Include DM secrets
         </label>
       )}
-      <Btn type="button" ghost density="compact" className="text-xs" onClick={() => window.print()}>
+      <Btn type="button" ghost density="compact" className="text-xs" onClick={() => { window.print(); onPrinted?.(); }}>
         Print / Save PDF
       </Btn>
     </div>

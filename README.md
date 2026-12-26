@@ -11,7 +11,7 @@ Design goals:
 - **Single Docker image, single volume** — SQLite, no external services
 - **Login via any OIDC provider** (built for [Authentik](https://goauthentik.io)); IdP groups can gate sign-in or grant server-admin access, while campaign roles are assigned in Campfire
 - **AI-operable from day 1** — the same service layer is exposed as a REST API (OpenAPI) and an MCP server (277 tools), so an AI assistant can maintain — or run — the campaign; AI writes can be routed through a DM-approved proposal queue
-- **An AI in the DM seat (optional, experimental)** — a per-campaign AI-DM seat runs as a **co-DM** (proposes only; every change lands in the DM's approval queue) or a full **driver** (holds the seat and runs the session), with token budgets, a kill switch, and player recovery levers
+- **An AI in the DM seat (optional, experimental)** — in each campaign the DM runs the game with **AI help** (it proposes only; every change lands in the DM's approval queue), or **the AI runs it**, alone or with every change approved by the DM, with token budgets, a kill switch, and player recovery levers
 - **Server-enforced secrecy** — DM-only fields, hidden entities and private notes are stripped in the API layer, never hidden client-side
 
 > **Status: functional full-stack app**, actively developed. The API and the web
@@ -29,7 +29,7 @@ Design goals:
 >   sources — D&D 5e (Open5e), Pathfinder 2e (Archives of Nethys) and Open Legend live
 >   one-click, with PF1e / Starfinder / 13th Age / OSR importable from a mirror URL.
 > - **AI:** the DM-approval proposal queue, the full game-icons.net icon set, and the
->   experimental **AI Dungeon Master** (co-DM / driver — see below), plus a scheduled
+>   experimental **AI Dungeon Master** (see below), plus a scheduled
 >   **AI scribe** that drafts recaps into the proposal queue.
 >
 > The same service layer is exposed as a REST API (OpenAPI/Swagger) **and** an MCP
@@ -405,14 +405,17 @@ Campfire can seat an AI at the table. It's **off by default** and gated two ways
 server admin flips the server-wide switch in the in-app **AI console** (`/admin/ai`),
 then a DM configures the seat per-campaign under **Settings → AI Dungeon Master**.
 
-**Two modes:**
+**Who runs the game?**
 
-- **Co-DM** — the AI only *proposes*. Every change it makes lands in the DM's approval
+- **Me, with AI help** — the AI only *proposes*. Every change it makes lands in the DM's approval
   queue to accept or reject; the human still runs the table. Recommended.
-- **Driver** — the AI holds the DM seat and runs the session (narration + tool calls).
-  It requires a positive token budget and a configured provider, and even here every
-  canon-writing tool is forced through the proposal path — it cannot silently overwrite
-  your world.
+- **The AI, and I approve every change** — the AI runs the session as the DM (narration +
+  tool calls), and nothing changes until a DM approves it.
+- **The AI alone** — the AI runs the session and changes the game at once, without asking.
+
+An AI that runs the game requires a positive token budget and a configured provider, and
+even then every canon-writing tool is forced through the proposal path — it cannot
+silently overwrite your world.
 
 **Bring your own model.** Campfire **never calls an LLM vendor from the server** — the
 shipped provider is a no-op scaffold. You get real narration one of two ways:
@@ -423,7 +426,7 @@ shipped provider is a no-op scaffold. You get real narration one of two ways:
    and a **write-only** API key in the seat config, with an optional model allowlist.
 
 **Guardrails:** a per-campaign token budget + a server-wide cap, a one-click kill switch,
-tool-scoping (the driver can only touch live-play tools; admin/destructive/other-campaign
+tool-scoping (the AI can only touch live-play tools; admin/destructive/other-campaign
 writes are refused), player recovery levers (nudge, flag, table vote, request human
 takeover), and — like everything else — every action is audit-logged with actor + role.
 
@@ -432,9 +435,9 @@ takeover), and — like everything else — every action is audit-logged with ac
 Shipped: entities + notes + OpenAPI, OIDC/roles, MCP server (277 tools), media & maps
 (attachments) with fog of war, real rule systems from open sources (5e / PF2e / Open
 Legend live), encounter/combat tracker, the full game-icons.net icon set, a DM-approval
-proposal queue, the **AI Dungeon Master** (co-DM + driver) and a **scheduled AI scribe**
+proposal queue, the **AI Dungeon Master** and a **scheduled AI scribe**
 that drafts recaps. Ahead: D&D Beyond sync, more first-party rule-system data sources,
-and deeper co-DM authoring. Full plan lives in the repo wiki.
+and deeper AI help with writing. Full plan lives in the repo wiki.
 
 ## License
 

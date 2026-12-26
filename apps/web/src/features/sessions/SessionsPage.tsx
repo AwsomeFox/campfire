@@ -1139,7 +1139,7 @@ function SessionDetail({
           // apply. Use plain :focus with an explicit ring (not focus:outline-none)
           // so the landing is never invisible, matching that established
           // convention instead of diverging from it.
-          className="text-xl font-extrabold text-white m-0 focus:outline focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--color-accent)]"
+          className="text-[1.375rem] font-extrabold text-white m-0 focus:outline focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--color-accent)]"
         >
           {session.title || 'Untitled session'}
         </h2>
@@ -1705,12 +1705,6 @@ function SharePanel({ sessionId, campaignId }: { sessionId: number; campaignId: 
   return (
     <Card className="space-y-3" data-testid="recap-share-panel">
       <div className="flex items-center gap-2 flex-wrap">
-        {/* `card-title`, not `text-sm`. nocturne.css is imported UNLAYERED, so its
-            `h3 { font-size: 1.5625rem }` beats any layered Tailwind size utility: the
-            `text-sm` that used to be here was silently inert and this rendered at 25px,
-            shouting over the `Who played` / `Recap history` / `Discussion` labels beside
-            it, which are spans and therefore got the size they asked for. `.card-title`
-            is a class, so it wins — see the CASCADE TRAP note in nocturne.css. */}
         <h3 className="card-title text-white m-0">Public recap sharing</h3>
         {!loading && shares.length > 0 && <span className="tag tag-accent">{shares.length} active</span>}
       </div>

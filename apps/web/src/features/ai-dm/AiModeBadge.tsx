@@ -3,7 +3,8 @@
  * in this campaign BEFORE it ever speaks, so players aren't surprised by an AI at the table.
  *
  *   - off (or seat unreadable): renders nothing.
- *   - driver: a link to Encounters, where the AI-run session is played.
+ *   - driver: a link to Encounters, where the AI-run session is played. The words say whether a
+ *     DM approves every change or the AI acts alone.
  *   - co_dm: a disclosure that expands the "what the AI can do here" transparency note —
  *     players see what data it sees and that canon changes still need the DM.
  *
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAiDmSeat } from '../../lib/query';
+import { gameRunner } from './aiRunsGame';
 import { AiTransparencyNote } from './AiSetupChecklist';
 import { GameIcon } from '../../components/GameIcon';
 import { useDialog } from '../../components/useDialog';
@@ -59,7 +61,7 @@ export function AiModeBadge({ campaignId }: { campaignId: number }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverId = useId();
   const { data: seat } = useAiDmSeat(campaignId);
-  const mode = seat?.mode;
+  const runner = gameRunner(seat);
 
   useEffect(() => {
     if (!open) return;
@@ -73,18 +75,19 @@ export function AiModeBadge({ campaignId }: { campaignId: number }) {
     return () => document.removeEventListener('pointerdown', dismissOutside);
   }, [open, popoverId]);
 
-  if (mode !== 'co_dm' && mode !== 'driver') return null;
+  if (runner === 'off') return null;
 
-  if (mode === 'driver') {
+  if (runner !== 'co_dm') {
     return (
       <span className="inline-flex items-center gap-1">
         <Link
           to={`/c/${campaignId}/encounters`}
           className="tag tag-accent"
           style={{ whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'none' }}
-          aria-label={t('aiOnboarding.badge.driverAria')}
+          aria-label={runner === 'alone' ? t('aiOnboarding.badge.aloneAria') : t('aiOnboarding.badge.driverAria')}
         >
-          <GameIcon slug="sparkles" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{t('aiOnboarding.badge.driver')}
+          <GameIcon slug="sparkles" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />
+          {runner === 'alone' ? t('aiOnboarding.badge.alone') : t('aiOnboarding.badge.driver')}
         </Link>
         <TermHelp termId="driver" />
       </span>

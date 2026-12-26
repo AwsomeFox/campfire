@@ -65,7 +65,7 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
   async function table() {
     const campaignId = await h.createCampaign('Go on');
     const at = `campaigns/${campaignId}`;
-    expect((await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 })).status).toBe(200);
+    expect((await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 })).status).toBe(200);
     const { id: mira } = await ok('post', `${at}/characters`, { name: 'Mira', hpCurrent: 90, hpMax: 90 });
     await ok('post', `${at}/ai-dm/collaborative`, { enabled: true });
     const t = {

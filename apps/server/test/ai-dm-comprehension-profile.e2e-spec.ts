@@ -20,7 +20,7 @@ import { createAiEvalHarness, type AiEvalHarness } from './ai-eval-harness';
  * illustrations and free text must still be accepted.
  */
 
-const seat = { mode: 'driver' as const, instructions: 'Be terse.', tokenBudget: 500_000 };
+const seat = { mode: 'driver' as const, approveChanges: false, instructions: 'Be terse.', tokenBudget: 500_000 };
 
 describe('ai-dm comprehension profile (#874, e2e)', () => {
   let h: AiEvalHarness;

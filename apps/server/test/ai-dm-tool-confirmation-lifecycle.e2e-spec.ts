@@ -29,7 +29,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
   const armed = async (name: string): Promise<number> => {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     return campaignId;
   };
 
@@ -156,8 +156,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
   // stored confirmation.
   it('#1451: a forged actionName/actorCombatantId on an apply_action call for no stored result never reaches the DM', async () => {
     const campaignId = await armed('No Spoofed Confirmation Labels');
-    const driver = h.ctx.app.get(AiDriverService);
-    driver.setCollaborative(campaignId, true);
+    await h.configureSeat(campaignId, { approveChanges: true });
 
     h.script({
       text: 'Casting.',
@@ -191,9 +190,8 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
   it('#1451: collaborative handoff marks the persisted apply_action chain as awaiting the queued human confirmation', async () => {
     const campaignId = await armed('Retain Delayed Action Approval');
-    const driver = h.ctx.app.get(AiDriverService);
     const resolver = h.ctx.app.get(ActionResolverService);
-    driver.setCollaborative(campaignId, true);
+    await h.configureSeat(campaignId, { approveChanges: true });
     const retain = jest
       .spyOn(resolver, 'retainPendingChainForConfirmation')
       .mockReturnValue({ actionName: 'Fireball', actorCombatantId: 42, promoted: true });
@@ -231,7 +229,6 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
   it('#1451 review: a DM approval executes an enriched apply_action confirmation with only its strict tool args', async () => {
     const campaignId = await armed('Approve Enriched Action Confirmation');
-    const driver = h.ctx.app.get(AiDriverService);
     const action = {
       name: 'Practice Strike',
       kind: 'melee',
@@ -266,7 +263,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
       .send({ actorCombatantId, actionIndex: 0, targetIds: [targetCombatantId], commit: false });
     expect(preview.status).toBe(200);
 
-    driver.setCollaborative(campaignId, true);
+    await h.configureSeat(campaignId, { approveChanges: true });
     // An attempt to make the DM approve something harmless by somebody else.
     const forged = { actionName: 'Prestidigitation (harmless cantrip)', actorCombatantId: 999999 };
     h.script({
@@ -295,9 +292,8 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
   it('#1451: rejecting a collaborative apply_action confirmation releases its temporary chain retention', async () => {
     const campaignId = await armed('Release Rejected Action Confirmation');
-    const driver = h.ctx.app.get(AiDriverService);
     const resolver = h.ctx.app.get(ActionResolverService);
-    driver.setCollaborative(campaignId, true);
+    await h.configureSeat(campaignId, { approveChanges: true });
     const retain = jest
       .spyOn(resolver, 'retainPendingChainForConfirmation')
       .mockReturnValue({ actionName: 'Fireball', actorCombatantId: 42, promoted: true });
@@ -324,9 +320,8 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
   it('#2275: a second call for the same chain is refused, and the chain is released with its one confirmation', async () => {
     const campaignId = await armed('Retain Duplicate Action Confirmations');
-    const driver = h.ctx.app.get(AiDriverService);
     const resolver = h.ctx.app.get(ActionResolverService);
-    driver.setCollaborative(campaignId, true);
+    await h.configureSeat(campaignId, { approveChanges: true });
     const retain = jest
       .spyOn(resolver, 'retainPendingChainForConfirmation')
       .mockReturnValue({ actionName: 'Fireball', actorCombatantId: 42, promoted: true });
@@ -365,8 +360,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
   it('two different changes under the same provider call id both wait, and both run', async () => {
     const campaignId = await armed('Repeated Call Id');
-    const driver = h.ctx.app.get(AiDriverService);
-    driver.setCollaborative(campaignId, true);
+    await h.configureSeat(campaignId, { approveChanges: true });
     const mira = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/characters`)
       .set(dm)
@@ -394,9 +388,8 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
   it('co-DM mode: a full list keeps what waits, and tells the AI that the new change will not happen', async () => {
     const campaignId = await armed('Full List');
-    const driver = h.ctx.app.get(AiDriverService);
     const resolver = h.ctx.app.get(ActionResolverService);
-    driver.setCollaborative(campaignId, true);
+    await h.configureSeat(campaignId, { approveChanges: true });
     const retain = jest.spyOn(resolver, 'retainPendingChainForConfirmation');
     const next = (n: number) =>
       Array.from({ length: n }, (_, i) => ({ id: `n${i}`, name: 'next_turn', arguments: { encounterId: 1 } }));

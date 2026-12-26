@@ -130,7 +130,7 @@ describe('ai-dm encounter activity identity (#825)', () => {
 
   it('attaches encounterId from validated args to tool SSE + turn summary (two fights)', async () => {
     const campaignId = await h.createCampaign('Two Fights Identity');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const encounterA = await createEncounter(campaignId, 'Fight A');
     const encounterB = await createEncounter(campaignId, 'Fight B');
 
@@ -185,7 +185,7 @@ describe('ai-dm encounter activity identity (#825)', () => {
 
   it('strips hidden encounter ids from player SSE while DMs still receive them', async () => {
     const campaignId = await h.createCampaign('Hidden Prep Identity');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const hiddenId = await createEncounter(campaignId, 'Secret Ambush', { hidden: true });
 
     const port = await listen(h.server as http.Server);
@@ -237,7 +237,7 @@ describe('ai-dm encounter activity identity (#825)', () => {
 
   it('keeps encounterId on failed encounter tools when the row is valid', async () => {
     const campaignId = await h.createCampaign('Failed Tool Identity');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const encounterId = await createEncounter(campaignId, 'Not Started');
 
     const streamSvc = h.ctx.app.get(AiDmStreamService);
@@ -263,7 +263,7 @@ describe('ai-dm encounter activity identity (#825)', () => {
 
   it('labels the mutated fight when prep runs against a different encounter than a live one', async () => {
     const campaignId = await h.createCampaign('Visible Prep Identity');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const liveId = await createEncounter(campaignId, 'Live Fight');
     const prepId = await createEncounter(campaignId, 'Visible Prep');
 

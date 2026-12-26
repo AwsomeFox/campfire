@@ -261,7 +261,7 @@
       "ended": "ended"
     },
     "systemApprovalOn": "A DM now approves every change the AI wants to make.",
-    "systemApprovalOff": "Most of the AI's changes happen at once again.",
+    "systemApprovalOff": "Most of the AI's changes now happen at once.",
     "systemInfo": "State: {{state}}",
     "change": {
       "waiting": "waits for a DM",
@@ -273,9 +273,9 @@
     },
 
     "offTitle": "The AI DM is off",
-    "offHint": "No AI is running this table. The DM can switch on Driver mode (the AI acts directly as the DM) or Co-DM mode (the AI only proposes) in settings.",
-    "coDmTitle": "The AI is co-DMing",
-    "coDmHint": "In Co-DM mode the AI only proposes — every draft waits for a human DM to approve, and nothing changes until then. There's no live table to play at. Switch to Driver mode to let the AI hold the DM seat and act directly.",
+    "offHint": "No AI is running this table. In the campaign settings, the DM can let the AI run the game (it acts as the DM) or only help (it proposes, and the DM approves).",
+    "coDmTitle": "The DM runs the game, with AI help",
+    "coDmHint": "The AI only proposes — every draft waits for a human DM to approve, and nothing changes until then. There's no live table to play at. In the campaign settings, the DM can let the AI run the game, so that it acts as the DM.",
     "gatedTitle": "AI DM unavailable",
     "openSettings": "Open AI DM settings",
 

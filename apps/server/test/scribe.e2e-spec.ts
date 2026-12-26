@@ -400,7 +400,7 @@ describe('AI driver + scribe — shared spend lock (#1058)', () => {
 
   it('admits only one provider operation when both queued spenders see the final token', async () => {
     const campaignId = await ownedCampaign('Driver Scribe Budget Race');
-    await harness.configureSeat(campaignId, { mode: 'driver', tokenBudget: 1 });
+    await harness.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 1 });
     await seedResolvedInbox(harness, campaignId, 'The party escaped with the final ember.');
 
     const aiDm = harness.ctx.app.get(AiDmService);

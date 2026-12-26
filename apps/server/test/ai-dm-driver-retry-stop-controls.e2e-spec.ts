@@ -38,7 +38,7 @@ describe('ai-dm driver — retry loop reports accurately (#1052 review)', () => 
 
   const armed = async (name: string): Promise<number> => {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     return campaignId;
   };
   const auditRows = async (campaignId: number): Promise<Array<{ action: string; detail: string }>> =>

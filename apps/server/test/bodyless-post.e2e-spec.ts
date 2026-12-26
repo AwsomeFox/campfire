@@ -1,9 +1,8 @@
 /**
  * Body-less POSTs against DTO-bearing endpoints (issue #580).
  *
- * `apps/server` resolves express 5, whose body-parser is 2.x. Unlike 1.x, it assigns
- * `req.body = undefined` for a request with no payload instead of coercing it to `{}`
- * (body-parser 2's `read.js`). Every DTO here is a zod OBJECT schema, and zod rejects
+ * express 5's parser (body-parser 2.x) assigns `req.body = undefined` for a request with
+ * no payload instead of coercing it to `{}` as express 4's 1.x does. Every DTO here is a zod OBJECT schema, and zod rejects
  * `undefined` against an object — so an endpoint whose body is entirely optional 400s
  * with a bare "Validation failed" the instant a client posts nothing.
  *
@@ -12,10 +11,9 @@
  * /reopen whenever there are no HP-sync conflicts to send, and how Playwright's
  * `request.post(url)` calls /next-turn.
  *
- * This was invisible for as long as it was, because test/test-app.ts used to build the
- * app with Nest's DEFAULT body parser — the hoisted 1.x — while main.ts runs
- * `bodyParser: false` plus its own express 5 parser. The harness now mirrors main.ts, so
- * these assertions are meaningful; before that change they passed no matter what.
+ * The server ships express 4, and since #2430 the tests run on it too, so the parser
+ * itself gives `{}` today. `normalizeMissingBody` keeps that true whichever parser is
+ * installed; these tests hold the behaviour itself, in the harness that mirrors main.ts.
  */
 import request from 'supertest';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';

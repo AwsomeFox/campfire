@@ -31,7 +31,7 @@ export function PartyRestPanel({ campaignId, characters, onClose, onApplied }: {
     finally { setBusy(false); }
   }
   return <Card className="space-y-3" aria-labelledby="party-rest-title">
-    <div className="flex justify-between gap-2"><h2 id="party-rest-title" className="font-semibold">Rest party</h2><Btn type="button" onClick={onClose}>Close</Btn></div>
+    <div className="flex justify-between gap-2"><h2 id="party-rest-title" className="font-bold text-white text-sm">Rest party</h2><Btn type="button" onClick={onClose}>Close</Btn></div>
     {error && <ErrorNote message={error} />}
     <fieldset><legend className="text-sm font-medium">Recovery</legend>{(['short', 'long', 'custom'] as const).map((value) => <label key={value} className="mr-3"><input type="radio" name="party-rest-kind" checked={kind === value} onChange={() => { setKind(value); setPreview(null); setCombatAck(false); }} /> {value === 'custom' ? 'Custom reset' : `${value[0].toUpperCase()}${value.slice(1)} rest`}</label>)}</fieldset>
     {kind === 'custom' && <fieldset><legend className="text-sm font-medium">Resources to restore</legend>{[...new Set(characters.flatMap((c) => Object.keys(c.resources)))].map((key) => <label key={key} className="mr-3"><input type="checkbox" checked={customKeys.includes(key)} onChange={() => { setCustomKeys((old) => old.includes(key) ? old.filter((v) => v !== key) : [...old, key]); setPreview(null); setCombatAck(false); }} /> {key}</label>)}</fieldset>}
