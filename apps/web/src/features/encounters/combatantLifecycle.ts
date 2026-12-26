@@ -38,7 +38,8 @@ export function withOptimisticHpLifecycle(
   ruleSystemOrAdapterOrHpModel?: string | RuleSystemAdapter | HpModel | null,
   customMechanicsProfile?: CustomMechanicsProfile | null,
 ): Combatant {
-  if (combatant.kind !== 'character') return { ...combatant, hpCurrent };
+  // Without a maximum the hit points are not filled in yet, so 0 says nothing about dying.
+  if (combatant.kind !== 'character' || combatant.hpMax === 0) return { ...combatant, hpCurrent };
   const hpModel = resolveHpModel(ruleSystemOrAdapterOrHpModel, customMechanicsProfile);
 
   if (hpCurrent === 0) {

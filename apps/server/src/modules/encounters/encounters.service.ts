@@ -6081,6 +6081,8 @@ export class EncountersService {
 
         if (recomputeHp) {
           const effectiveHpMax = hpMaxChanged ? Math.max(1, patch.hpMax!) : fresh.hpMax;
+          // A character that never had a maximum starts at full when somebody fills it in, as on its sheet.
+          const hpCurrent = fresh.kind === 'character' && fresh.hpMax < 1 ? effectiveHpMax : fresh.hpCurrent;
           const isDnd5e = adapter.id === DND5E_ADAPTER_ID;
           const shouldCheckConcentration =
             isDnd5e && patch.hpSet === undefined && patch.hpDelta !== undefined && patch.hpDelta < 0;
@@ -6089,7 +6091,7 @@ export class EncountersService {
           // so that absolute hpSet and explicit deathState transitions can break too.
           const state: CombatantHpState = {
             kind: fresh.kind as CombatantHpState['kind'],
-            hpCurrent: fresh.hpCurrent,
+            hpCurrent,
             hpMax: effectiveHpMax,
             hpTemp: fresh.hpTemp,
             deathState: patch.deathState !== undefined ? (patch.deathState as CombatantHpState['deathState']) : (fresh.deathState as CombatantHpState['deathState']),
@@ -6150,7 +6152,7 @@ export class EncountersService {
           if (adapter.id === STARFINDER_ADAPTER_ID && effectiveHpDelta !== undefined && effectiveHpDelta < 0) {
             const sfResult = applyStarfinderDamage(
               {
-                hpCurrent: fresh.hpCurrent,
+                hpCurrent,
                 hpMax: effectiveHpMax,
                 spCurrent: fresh.spCurrent,
                 spMax: fresh.spMax,
