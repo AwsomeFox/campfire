@@ -251,7 +251,7 @@
       "ended": "ended"
     },
     "systemApprovalOn": "يوافق سيد اللعبة الآن على كل تغيير يريده الذكاء الاصطناعي.",
-    "systemApprovalOff": "عادت معظم تغييرات الذكاء الاصطناعي تحدث فورًا.",
+    "systemApprovalOff": "تحدث معظم تغييرات الذكاء الاصطناعي الآن فورًا.",
     "systemInfo": "State: {{state}}",
     "change": {
       "waiting": "بانتظار موافقة سيد اللعبة",
@@ -262,9 +262,9 @@
       "asked": "طلب الذكاء الاصطناعي الموافقة على: {{action}}"
     },
     "offTitle": "The AI DM is off",
-    "offHint": "No AI is running this table. The DM can switch on Driver mode (the AI acts directly as the DM) or Co-DM mode (the AI only proposes) in settings.",
-    "coDmTitle": "The AI is co-DMing",
-    "coDmHint": "In Co-DM mode the AI only proposes — every draft waits for a human DM to approve, and nothing changes until then. There's no live table to play at. Switch to Driver mode to let the AI hold the DM seat and act directly.",
+    "offHint": "لا يدير الذكاء الاصطناعي هذه الطاولة. يمكن لسيد اللعبة في إعدادات الحملة أن يدع الذكاء الاصطناعي يدير اللعبة (يتصرف بصفته سيد اللعبة) أو يساعد فقط (يقترح، ويوافق سيد اللعبة).",
+    "coDmTitle": "سيد اللعبة يدير اللعبة، بمساعدة الذكاء الاصطناعي",
+    "coDmHint": "الذكاء الاصطناعي يقترح فقط: تنتظر كل مسودة موافقة سيد لعبة بشري، ولا يتغير شيء قبل ذلك. لا توجد طاولة مباشرة للعب. يمكن لسيد اللعبة في إعدادات الحملة أن يدع الذكاء الاصطناعي يدير اللعبة، فيتصرف بصفته سيد اللعبة.",
     "gatedTitle": "AI DM unavailable",
     "openSettings": "Open AI DM settings",
 

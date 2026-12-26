@@ -1,7 +1,7 @@
 /**
  * Character sheet editor draft helpers (issue #641).
  */
-import type { Character, CharacterStatus, RuleSystemAdapter } from '@campfire/schema';
+import { STARFINDER_ADAPTER_ID, type Character, type CharacterStatus, type RuleSystemAdapter } from '@campfire/schema';
 import { abilityFieldsForCharacter, abilityScore } from '../../lib/characterStats';
 import { recordsEqual } from '../../lib/protectedFormState';
 
@@ -11,7 +11,10 @@ export type CharacterSheetDraft = {
   className: string;
   background: string;
   level: string;
+  /** Starfinder 1e: the kinetic armor class (KAC). */
   ac: string;
+  /** Starfinder 1e only: the energy armor class. */
+  eac: string;
   speed: string;
   hpMax: string;
   /**
@@ -22,19 +25,27 @@ export type CharacterSheetDraft = {
   stats: Record<string, string>;
 };
 
+/** Starfinder 1e has two armor classes, for energy and for kinetic attacks. */
+export function hasTwoArmorClasses(adapter: RuleSystemAdapter): boolean {
+  return adapter.id === STARFINDER_ADAPTER_ID;
+}
+
 export function characterSheetDraftFrom(character: Character, adapter: RuleSystemAdapter): CharacterSheetDraft {
   const stats: Record<string, string> = {};
   for (const { key } of abilityFieldsForCharacter(adapter, character)) {
     const score = abilityScore(character, key);
     stats[key] = score === null ? '' : String(score);
   }
+  // Sheets from before the form knew both carry their KAC in `ac`.
+  const ac = hasTwoArmorClasses(adapter) ? (character.kac ?? character.ac) : character.ac;
   return {
     name: character.name,
     species: character.species,
     className: character.className,
     background: character.background,
     level: String(character.level),
-    ac: character.ac != null ? String(character.ac) : '',
+    ac: ac != null ? String(ac) : '',
+    eac: character.eac != null ? String(character.eac) : '',
     speed: character.speed != null ? String(character.speed) : '',
     hpMax: String(character.hpMax),
     chosenStatus: null,
@@ -54,6 +65,7 @@ export function characterSheetDraftsEqual(a: CharacterSheetDraft, b: CharacterSh
     a.background === b.background &&
     a.level === b.level &&
     a.ac === b.ac &&
+    a.eac === b.eac &&
     a.speed === b.speed &&
     a.hpMax === b.hpMax &&
     a.chosenStatus === b.chosenStatus &&
@@ -83,6 +95,7 @@ export function normalizeRestoredDraft(restored: Partial<CharacterSheetDraft>): 
     background: restored.background ?? '',
     level: restored.level ?? '',
     ac: restored.ac ?? '',
+    eac: restored.eac ?? '',
     speed: restored.speed ?? '',
     hpMax: restored.hpMax ?? '',
     chosenStatus: restored.chosenStatus ?? null,
@@ -97,6 +110,7 @@ export function snapshotCharacterSheetDraft(input: {
   background: string;
   level: string;
   ac: string;
+  eac: string;
   speed: string;
   hpMax: string;
   chosenStatus: CharacterStatus | null;
@@ -109,6 +123,7 @@ export function snapshotCharacterSheetDraft(input: {
     background: input.background,
     level: input.level,
     ac: input.ac,
+    eac: input.eac,
     speed: input.speed,
     hpMax: input.hpMax,
     chosenStatus: input.chosenStatus,

@@ -3268,4 +3268,54 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       upgraded.sqlite.close();
     }
   });
+
+  it.each(['with', 'without'])('0194 lets every campaign keep whether its AI asks a DM, on a database %s the old setting', (old) => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    first.sqlite.exec('ALTER TABLE ai_dm_seats DROP COLUMN approve_changes');
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0194_ai_dm_seats_approve_changes_2431');
+    const ts = '2026-01-01T00:00:00.000Z';
+    // [campaign, mode, enabled, the old setting (null: no live session was ever stored)]
+    const seats: Array<[string, string | null, number, number | null]> = [
+      ['no seat', null, 0, 1],
+      ['off', 'off', 0, null],
+      ['off, asked before', 'off', 0, 1],
+      ['helps a DM', 'co_dm', 1, 0],
+      ['runs alone, never played', 'driver', 1, null],
+      ['runs alone', 'driver', 1, 0],
+      ['runs and asks', 'driver', 1, 1],
+      ['ran alone, switched off', 'driver', 0, 0],
+      ['ran and asked, switched off', 'driver', 0, 1],
+    ];
+    for (const [name, mode, enabled, asked] of seats) {
+      const id = first.sqlite.prepare('INSERT INTO campaigns (name, created_at, updated_at) VALUES (?, ?, ?)').run(name, ts, ts).lastInsertRowid;
+      if (mode) {
+        first.sqlite.prepare('INSERT INTO ai_dm_seats (campaign_id, mode, enabled, token_budget, created_at, updated_at) VALUES (?, ?, ?, 500, ?, ?)').run(id, mode, enabled, ts, ts);
+      }
+      if (asked !== null) {
+        first.sqlite.prepare('INSERT INTO ai_driver_control_state (campaign_id, collaborative, updated_at) VALUES (?, ?, ?)').run(id, asked, ts);
+      }
+    }
+    if (old === 'without') first.sqlite.exec('ALTER TABLE ai_driver_control_state DROP COLUMN collaborative');
+    first.sqlite.close();
+
+    const read = (db: ReturnType<typeof openDatabase>) =>
+      db.sqlite
+        .prepare('SELECT c.name, s.mode, s.enabled, s.approve_changes, s.token_budget, s.updated_at FROM ai_dm_seats s JOIN campaigns c ON c.id = s.campaign_id ORDER BY c.id')
+        .all() as Array<Record<string, unknown>>;
+    const alone = ['runs alone, never played', 'runs alone', 'ran alone, switched off', ...(old === 'without' ? ['runs and asks', 'ran and asked, switched off'] : [])];
+    const expected = seats
+      .filter(([, mode]) => mode)
+      .map(([name, mode, enabled]) => ({ name, mode, enabled, approve_changes: alone.includes(name) ? 0 : 1, token_budget: 500, updated_at: ts }));
+    // Opened twice: the second time changes nothing.
+    for (let start = 0; start < 2; start++) {
+      const upgraded = openDatabase(dataDir);
+      try {
+        expect(read(upgraded)).toEqual(expected);
+        expect(columnNames(upgraded.sqlite, 'ai_dm_seats')).toContain('approve_changes');
+      } finally {
+        upgraded.sqlite.close();
+      }
+    }
+  });
 });

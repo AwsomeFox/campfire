@@ -4,12 +4,12 @@
  * (click-to-place, drag, resize) driven from `BattleMap`, so two callers now need the same
  * scoped `/encounters/:id/map-objects/:id` endpoints. Centralizing them here keeps the URL
  * shapes and the `invalidateEncounter` cache-bust in one place rather than duplicating them
- * across the panel and `RunSessionPage`'s BattleMap callbacks.
+ * across the panel and `FightMap`'s callbacks.
  *
  * Each function is the raw write + cache invalidation; callers own announce/error UI around
  * them (the panel surfaces a busy spinner and an error banner; BattleMap routes failures
  * through `onError`). The inner functions are `useCallback`-stable so a parent can thread them
- * through its own `useCallback` (e.g. RunSessionPage's `handleUpdateMapObject`) without churning
+ * through its own `useCallback` (e.g. FightMap's `handleUpdateMapObject`) without churning
  * `BattleMap`'s `React.memo` boundary.
  */
 import { useCallback } from 'react';

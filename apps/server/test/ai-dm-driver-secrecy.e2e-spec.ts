@@ -102,7 +102,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
 
   it('#877 includes only explicitly AI-consented supports and applies revocation on the next turn', async () => {
     const campaignId = await h.createCampaign('Support Consent Driver');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const route = `/api/v1/campaigns/${campaignId}/session-zero/support-preferences/me`;
     const supportText = 'DRIVER_SUPPORT_SENTINEL_877';
 
@@ -146,7 +146,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── hidden NPC ──────────────────────────────────────────────────────────────
   it('a hidden NPC the model reads mid-turn 404s under the player-scoped principal (no secret reaches the provider)', async () => {
     const campaignId = await h.createCampaign('Secrecy Hidden NPC');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const npc = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/npcs`)
@@ -178,7 +178,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── dmSecret on a visible quest ─────────────────────────────────────────────
   it('a visible quest with a dmSecret is returned to the model with the secret stripped (no approval on file)', async () => {
     const campaignId = await h.createCampaign('Secrecy Quest Secret');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const quest = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/quests`)
@@ -207,7 +207,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
 
   it('a guessed creature check id cannot reveal its modifier without the combatant-scoped list approval', async () => {
     const campaignId = await h.createCampaign('Secrecy Creature Roll');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const { encounterId, combatantId } = await startCreatureCheckEncounter(campaignId);
     const rollArgs = { encounterId, combatantId, checkId: 'skill:stealth' };
 
@@ -295,7 +295,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
 
   it('a creature check can be rolled again on Retry after a new approval, and its result is not saved (#2232)', async () => {
     const campaignId = await h.createCampaign('Secrecy Creature Retry');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const { encounterId, combatantId } = await startCreatureCheckEncounter(campaignId);
     const grant = () =>
       request(h.server)
@@ -336,7 +336,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── unexplored location ─────────────────────────────────────────────────────
   it('an unexplored location the model reads mid-turn 404s under the player-scoped principal', async () => {
     const campaignId = await h.createCampaign('Secrecy Unexplored');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // A fresh location defaults to status:'unexplored' (DM-only until revealed).
     const loc = await request(h.server)
@@ -364,7 +364,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── bulk DM-only aggregate reads are blocked + withheld ──────────────────────
   it('export_campaign / read_audit_log / list_arcs are blocked at execution AND withheld from the offered schema', async () => {
     const campaignId = await h.createCampaign('Secrecy Bulk DM Reads');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     for (const name of ['export_campaign', 'read_audit_log', 'list_arcs']) {
       h.script({ text: 'Pulling the records…', toolCalls: [{ id: `x-${name}`, name, arguments: { campaignId } }] }, CARRY_ON);
@@ -395,7 +395,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── blocked + approved secret access is audited ──────────────────────────────
   it('blocked and approved secret-bearing reads are both audited', async () => {
     const campaignId = await h.createCampaign('Secrecy Audit');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     // Block path: read_audit_log is refused and audited as a blocked secret read.
     h.script({ text: 'Reading the log…', toolCalls: [{ id: 'a1', name: 'read_audit_log', arguments: { campaignId } }] }, CARRY_ON);
@@ -410,7 +410,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── DM-approval gate: a narrowly-scoped approval unlocks ONE secret read ─────
   it('a DM-granted approval lets the seat read ONE secret NPC under the DM principal (single-use, reminder-tagged)', async () => {
     const campaignId = await h.createCampaign('Secrecy Approval');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const npc = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/npcs`)
@@ -491,7 +491,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── a DM approval is narrowly scoped to ONE entity ───────────────────────────
   it('a DM approval for get_npc:X does NOT unlock get_npc:Y (or any other tool)', async () => {
     const campaignId = await h.createCampaign('Secrecy Narrow Scope');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const npcA = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/npcs`)
@@ -540,7 +540,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── a DM approval cannot be filed for a bulk DM-only read ────────────────────
   it('a DM cannot file an approval for a bulk DM-only read (export_campaign)', async () => {
     const campaignId = await h.createCampaign('Secrecy No Bulk Approval');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const grant = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/ai-dm/secret-approval`)
@@ -557,7 +557,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── indirect retrieval: a summary cannot smuggle a hidden entity, and a direct read follows ─
   it('indirect retrieval: the campaign summary omits the hidden NPC, and a direct read of it is blocked', async () => {
     const campaignId = await h.createCampaign('Secrecy Indirect');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const npc = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/npcs`)
@@ -590,7 +590,7 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
   // ── revoke withdraws an unconsumed approval before the seat uses it ─────────
   it('a DM can revoke an unconsumed approval and the seat read then 404s again', async () => {
     const campaignId = await h.createCampaign('Secrecy Revoke');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const npc = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/npcs`)

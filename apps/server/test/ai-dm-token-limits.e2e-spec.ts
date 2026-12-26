@@ -78,7 +78,6 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
     ).body.id;
     await person.put(`/api/v1/campaigns/${campaignId}/ai-provider`).send({ providerType: 'mock', model: 'mock-1', apiKey: 'not-a-key' }).expect(200);
     await person.put(at()).send({ mode: 'driver', tokenBudget: 100_000 }).expect(200);
-    await person.post(at('/collaborative')).send({ enabled: true }).expect(200);
   });
 
   afterAll(async () => {
@@ -113,17 +112,17 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
 
     await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
     expect((await post(scope, '/collaborative', { enabled: true })).status).toBe(403);
+    await request(h.server).put(at()).set(tokens[scope]).send({ approveChanges: true }).expect(403);
     expect((await session()).collaborative).toBe(false);
   });
 
   it.each(['direct', 'propose', 'none'] as const)('a %s token cannot change the AI mode', async (scope) => {
-    for (const body of [{ mode: 'co_dm' }, { mode: 'off' }, { enabled: false }, { mode: 'driver', instructions: 'smuggled' }]) {
+    for (const body of [{ mode: 'co_dm' }, { mode: 'off' }, { enabled: false }, { approveChanges: false }, { mode: 'driver', instructions: 'smuggled' }]) {
       const res = await request(h.server).put(at()).set(tokens[scope]).send(body);
       expect([body, res.status]).toEqual([body, 403]);
       expect(message(res)).toMatch(scope === 'direct' ? PERSON_ONLY : NO_DIRECT_WRITE);
     }
     expect(await seat()).toMatchObject({ mode: 'driver', enabled: true, instructions: '' });
-    // Leaving Driver mode would also have dropped the approval switch.
     expect((await session()).collaborative).toBe(true);
   });
 
@@ -205,7 +204,7 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
 
     const send = (path: string) => (byPerson ? person.post(path) : request(h.server).post(path).set(headers));
 
-    /** The source runs in Driver mode; only a person's copy may too. The other settings always come along. */
+    /** The source runs in Driver mode; only a person's copy may too, and only it may stop asking. The other settings always come along. */
     async function expectSeat(copyId: number) {
       expect(copyId).not.toBe(campaignId);
       const copy = (await person.get(`/api/v1/campaigns/${copyId}/ai-dm`).expect(200)).body;
@@ -232,7 +231,7 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
 
       await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
       const without = await send(`/api/v1/campaigns/${campaignId}/clone`).send({ mode }).expect(201);
-      expect((await person.get(`/api/v1/campaigns/${without.body.id}/ai-dm/session`).expect(200)).body.collaborative).toBe(false);
+      expect(await approval(without.body.id)).toBe(!byPerson);
     });
 
     it('by an import', async () => {
@@ -246,15 +245,20 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
 
       await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
       const without = (await person.get(`/api/v1/campaigns/${campaignId}/export?format=json`).expect(200)).body;
-      expect(await approval(await importDoc(without.aiSeat))).toBe(false);
+      expect(await approval(await importDoc(without.aiSeat))).toBe(!byPerson);
 
-      // Exports from v0.17.0 and before do not say. An AI that was running the game then asks first.
-      const { collaborative, ...older } = doc.aiSeat;
-      expect(collaborative).toBe(true);
+      // Exports from v0.17.0 and before do not say, so the AI asks.
+      const { approveChanges, ...older } = doc.aiSeat;
+      expect(approveChanges).toBe(true);
       expect(await approval(await importDoc(older))).toBe(true);
-      expect(await approval(await importDoc({ ...older, collaborative: 'no' }))).toBe(true);
-      expect(await approval(await importDoc({ ...older, mode: 'co_dm' }))).toBe(false);
-      expect(await approval(await importDoc({ ...older, enabled: false }))).toBe(false);
+      expect(await approval(await importDoc({ ...older, approveChanges: 'no' }))).toBe(true);
+      expect(await approval(await importDoc({ ...older, mode: 'co_dm' }))).toBe(true);
+      expect(await approval(await importDoc({ ...older, enabled: false }))).toBe(true);
+      // For a short time after that they called it `collaborative`, and wrote false for every
+      // campaign that had never switched it on. That counts only where the AI ran the game.
+      expect(await approval(await importDoc({ ...older, collaborative: true }))).toBe(true);
+      expect(await approval(await importDoc({ ...older, collaborative: false }))).toBe(!byPerson);
+      expect(await approval(await importDoc({ ...older, collaborative: false, mode: 'co_dm' }))).toBe(true);
     });
 
     it('by an archive import', async () => {

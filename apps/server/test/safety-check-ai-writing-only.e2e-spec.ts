@@ -117,7 +117,7 @@ describe('safety check covers only the AI driver\'s writing (e2e)', () => {
 
   it('still refuses an AI driver tool call that crosses a line', async () => {
     await h.enableExperimental();
-    expect((await h.configureSeat(campaignId, { mode: 'driver' })).status).toBe(200);
+    expect((await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false })).status).toBe(200);
     // configureSeat installs its own mock provider config; put the recording one back.
     await useFakeProvider();
     h.resetMock();

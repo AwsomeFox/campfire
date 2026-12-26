@@ -334,6 +334,68 @@ describe('HP buttons while the server has not answered yet', () => {
     expect(rowButton(CORA, 'Failure 2 of 3 (marked)')).toBeTruthy();
   });
 
+  test('a tap stays on screen when the fight is read again before it is saved', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('15'));
+
+    // Another DM hits both creatures. The answer to our own tap is still open.
+    serverSaved(GOBLIN, { hpCurrent: 17 });
+    serverSaved(WOLF, { hpCurrent: 12 });
+    await encounterChanged();
+    await waitFor(() => expect(shownHp(WOLF)).toBe('12'));
+    expect(shownHp(GOBLIN)).toBe('15');
+    expect(badges(GOBLIN, 'heal')).toBe(0);
+    // A second tap goes on from what is shown.
+    fireEvent.click(hpButton(GOBLIN, -1));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('14'));
+
+    // Both are saved: now the hit of the other DM shows too.
+    serverSaved(GOBLIN, { hpCurrent: 11 });
+    for (const write of writes('patch', `/combatants/${GOBLIN}`)) await answer(write, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 11 }) });
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('11'));
+  });
+
+  test('a creature whose tap is saved follows the server again, although a tap on another one is still open', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    fireEvent.click(hpButton(WOLF, -1));
+    await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['15', '19']));
+
+    // The answer alone brings in what another DM did meanwhile.
+    serverSaved(GOBLIN, { hpCurrent: 13 });
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 13 }) });
+    await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['13', '19']));
+
+    serverSaved(GOBLIN, { hpCurrent: 2 });
+    serverSaved(ARIA, { hpCurrent: 3 });
+    await encounterChanged();
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '19', '3']));
+
+    // Later taps start from what is shown, and leave the other creatures alone.
+    fireEvent.click(hpButton(WOLF, -1));
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '18', '3']));
+    fireEvent.click(hpButton(ARIA, -1));
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '18', '2']));
+    fireEvent.click(hpButton(GOBLIN, -1));
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['1', '18', '2']));
+
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[1]!, { error: refused() });
+    await waitFor(() => expect([GOBLIN, WOLF, ARIA].map(shownHp)).toEqual(['2', '18', '2']));
+  });
+
+  test('a refused tap goes away although the fight was read again meanwhile', async () => {
+    await openFight();
+    fireEvent.click(hpButton(GOBLIN, -5));
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('15'));
+    serverSaved(GOBLIN, { hpCurrent: 17 });
+    serverSaved(WOLF, { hpCurrent: 12 });
+    await encounterChanged();
+    await waitFor(() => expect(shownHp(WOLF)).toBe('12'));
+    await answer(writes('patch', `/combatants/${GOBLIN}`)[0]!, { error: refused() });
+    await waitFor(() => expect(shownHp(GOBLIN)).toBe('17'));
+  });
+
   test('the turn cannot move on until the HP change is answered', async () => {
     await openFight();
     const nextTurn = screen.getByTestId('encounter-header-next-turn');
@@ -640,6 +702,52 @@ test('a refused hit on an area leaves a tap alone that is still being saved', as
   server.holdEncounterReads = true;
   await answer(writes('patch', `/combatants/${WOLF}`)[0]!, { error: refused() });
   await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['19', '20']));
+});
+
+test('a saved hit on an area shows although a tap is still being saved, and the next tap is held again', async () => {
+  const applyToAll = await fireballRolled();
+  fireEvent.click(hpButton(GOBLIN, -1));
+  await waitFor(() => expect(shownHp(GOBLIN)).toBe('19'));
+  fireEvent.click(applyToAll);
+  await waitFor(() => expect([GOBLIN, WOLF].map(shownHp)).toEqual(['11', '12']));
+
+  serverSaved(GOBLIN, { hpCurrent: 12 });
+  serverSaved(WOLF, { hpCurrent: 12 });
+  const [tap, hit] = writes('patch', `/combatants/${GOBLIN}`);
+  await answer(hit!, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 12 }) });
+  await answer(writes('patch', `/combatants/${WOLF}`)[0]!, { ok: combatant(WOLF, 'Wolf', { hpCurrent: 12 }) });
+  await waitFor(() => expect(shownHp(GOBLIN)).toBe('12'));
+
+  serverSaved(GOBLIN, { hpCurrent: 11 });
+  await answer(tap!, { ok: combatant(GOBLIN, 'Goblin', { hpCurrent: 11 }) });
+  await waitFor(() => expect(shownHp(GOBLIN)).toBe('11'));
+
+  // Nothing is open any more, so the next tap stays on screen as usual.
+  fireEvent.click(hpButton(GOBLIN, -5));
+  await waitFor(() => expect(shownHp(GOBLIN)).toBe('6'));
+  serverSaved(WOLF, { hpCurrent: 3 });
+  await encounterChanged();
+  await waitFor(() => expect(shownHp(WOLF)).toBe('3'));
+  expect(shownHp(GOBLIN)).toBe('6');
+});
+
+test('a saved critical hit shows although a tap is still being saved', async () => {
+  serverSaved(WOLF, { tokenX: 50, tokenY: 50 });
+  withMap();
+  await openFight();
+  mapLoaded();
+  act(() => fake.damageRolled!(8, 'Longsword', 6));
+  const apply = await screen.findByTestId(`apply-damage-target-${WOLF}`);
+  fireEvent.click(hpButton(WOLF, -1));
+  await waitFor(() => expect(shownHp(WOLF)).toBe('19'));
+  fireEvent.click(screen.getByRole('button', { name: /^Critical/ }));
+  fireEvent.click(apply);
+  await waitFor(() => expect(hpWrites()).toHaveLength(2));
+
+  serverSaved(WOLF, { hpCurrent: 6 });
+  await answer(hpWrites()[1]!, { ok: server.encounters.get(1)!.combatants[2] });
+  await encounterChanged();
+  await waitFor(() => expect(shownHp(WOLF)).toBe('6'));
 });
 
 test.each([

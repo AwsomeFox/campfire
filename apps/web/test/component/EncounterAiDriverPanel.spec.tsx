@@ -108,7 +108,7 @@ async function openPanel(viewer?: Viewer) {
   return view;
 }
 
-const transcript = () => screen.getByRole('log', { name: 'Driver transcript' });
+const transcript = () => screen.getByRole('log', { name: 'AI DM transcript' });
 const announcements = () => screen.getByRole('log', { name: 'Narration announcements' });
 const composer = () => screen.getByRole('textbox', { name: /^Your action/ }) as HTMLTextAreaElement;
 

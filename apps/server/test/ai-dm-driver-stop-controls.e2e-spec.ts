@@ -38,7 +38,7 @@ describe('ai-dm driver — stop controls cancel generation (#558)', () => {
 
   it('pause during streaming aborts the provider, emits turn.cancelled, and preserves partial narration', async () => {
     const campaignId = await h.createCampaign('Stop Ctrl Pause');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const driver = h.ctx.app.get(AiDriverService);
     const streamSvc = h.ctx.app.get(AiDmStreamService);
@@ -88,7 +88,7 @@ describe('ai-dm driver — stop controls cancel generation (#558)', () => {
 
   it('kill switch during streaming cancels the generation with stopReason cancelled', async () => {
     const campaignId = await h.createCampaign('Stop Ctrl Kill');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const consoleSvc = h.ctx.app.get(AiConsoleService);
     const streamSvc = h.ctx.app.get(AiDmStreamService);
@@ -124,7 +124,7 @@ describe('ai-dm driver — stop controls cancel generation (#558)', () => {
 
   it('pause before tool execution blocks the tool call', async () => {
     const campaignId = await h.createCampaign('Stop Ctrl Tool Block');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
     const driver = h.ctx.app.get(AiDriverService);
     const streamSvc = h.ctx.app.get(AiDmStreamService);

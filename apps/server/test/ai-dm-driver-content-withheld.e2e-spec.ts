@@ -57,7 +57,7 @@ describe('ai-dm driver — provider content filters / refusals are withheld turn
 
   async function armedCampaign(name: string): Promise<number> {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 50_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 50_000 });
     return campaignId;
   }
 

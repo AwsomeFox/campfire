@@ -2,7 +2,8 @@
  * Policy-backed AI trust copy test (issue #752).
  *
  * The AI DM has two modes with materially different authority, and the trust copy must
- * not blur them:
+ * not blur them. These are the stored names; people read "me, with AI help" and "the AI,
+ * and I approve every change" or "the AI alone" (#2432):
  *   - Co-DM ONLY proposes — every change waits for a human DM to approve. It never writes
  *     to canon directly (co-dm.service.ts always files via the proposal queue).
  *   - Driver holds the DM seat and ACTS directly within its budget — narrating, rolling
@@ -33,6 +34,8 @@ import { MODES as AI_DM_CARD_MODES } from '../../src/features/settings/AiDmCard'
 import { FEATURES as LOGIN_FEATURES } from '../../src/features/auth/LoginPage';
 import aiOnboarding from '../../src/i18n/locales/en/aiOnboarding.json';
 import campaignOnboarding from '../../src/i18n/locales/en/campaignOnboarding.json';
+import encounters from '../../src/i18n/locales/en/encounters.json';
+import glossary from '../../src/i18n/locales/en/glossary.json';
 import settingsAr from '../../src/i18n/locales/ar/settings.json';
 import settingsEn from '../../src/i18n/locales/en/settings.json';
 import table from '../../src/i18n/locales/en/table.json';
@@ -48,7 +51,8 @@ const arModeOptions = settingsAr.settings.aiDm.modeOptions;
  * values - not the MODES fallback - for English users. #752 must guard these.
  */
 const SETTINGS_CARD_CO_DM_BLURB = modeOptions.co_dm.blurb;
-const SETTINGS_CARD_DRIVER_BLURB = modeOptions.driver.blurb;
+const SETTINGS_CARD_APPROVE_BLURB = modeOptions.driver.blurb;
+const SETTINGS_CARD_ALONE_BLURB = modeOptions.alone.blurb;
 
 /** Every user-facing string that discusses the AI DM, gathered by surface. */
 const TRUST_SURFACES: ReadonlyArray<{ name: string; text: string; mentionsBoth: boolean }> = [
@@ -63,8 +67,13 @@ const TRUST_SURFACES: ReadonlyArray<{ name: string; text: string; mentionsBoth: 
     mentionsBoth: false,
   },
   {
-    name: 'settings card — Driver blurb',
-    text: SETTINGS_CARD_DRIVER_BLURB,
+    name: 'settings card — the AI, with approval',
+    text: SETTINGS_CARD_APPROVE_BLURB,
+    mentionsBoth: false,
+  },
+  {
+    name: 'settings card — the AI alone',
+    text: SETTINGS_CARD_ALONE_BLURB,
     mentionsBoth: false,
   },
   {
@@ -73,14 +82,8 @@ const TRUST_SURFACES: ReadonlyArray<{ name: string; text: string; mentionsBoth: 
     mentionsBoth: true,
   },
   {
-    name: 'onboarding mode step (todo)',
-    text: ai.checklist.steps.mode.todo,
-    mentionsBoth: true,
-  },
-  {
     // The readiness checklist renders the server-side `mode` check through this key (#519),
-    // so the copy a DM with an off seat actually sees carries the same both-modes honesty
-    // as the step copy above.
+    // so the copy a DM with an off seat actually sees must keep the modes apart too.
     name: 'readiness mode check (off)',
     text: ai.checklist.checkDetails.mode.off,
     mentionsBoth: true,
@@ -138,9 +141,18 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
 
     // Arabic is intentionally not the English keyword policy source, but it must keep real
     // localized entries for the same rendered catalog keys instead of falling through to MODES.
-    for (const mode of ['co_dm', 'driver'] as const) {
+    for (const mode of ['co_dm', 'driver', 'alone', 'off'] as const) {
       expect(arModeOptions[mode].blurb, `ar settings.aiDm.modeOptions.${mode}.blurb`).toBeTruthy();
       expect(arModeOptions[mode].blurb).not.toBe(modeOptions[mode].blurb);
+    }
+  });
+
+  test('no surface uses the old names of the modes', () => {
+    for (const [name, text] of Object.entries({ aiOnboarding, settingsEn, table, glossary, encounters, login: LOGIN_FEATURES })) {
+      const read = JSON.stringify(text, (_key, value) => (typeof value === 'object' ? value : String(value).replace(/\{\{\w+\}\}/g, '')));
+      const values = [...read.matchAll(/:"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+      expect(values.length).toBeGreaterThan(0);
+      expect(values.filter((v) => /\bdriver\b|co-?dm|collaborativ/i.test(v)), name).toEqual([]);
     }
   });
 
@@ -155,17 +167,13 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
 
   test('surfaces that mention both modes keep Co-DM "proposes" and Driver "acts" distinct', () => {
     const PROPOSES = /propos/;
-    const ACTS = /\bacts\b|\bact directly\b|holds the DM seat|runs the session itself|running the session/i;
+    const ACTS = /\bacts\b/i;
     for (const surface of TRUST_SURFACES) {
       if (!surface.mentionsBoth) continue;
       const proposes = PROPOSES.test(surface.text);
       const acts = ACTS.test(surface.text);
-      // A both-modes surface must signal the distinction: at least one of the two modes'
-      // verbs, and the two must not be collapsed into a single blanket claim. We require
-      // EITHER both verbs present OR an explicit "Co-DM ... Driver" contrast pair.
-      const hasContrast = /co-?dm[\s\S]{0,160}driver|driver[\s\S]{0,160}co-?dm/i.test(surface.text);
       expect(
-        (proposes && acts) || hasContrast,
+        proposes && acts,
         `${surface.name} must distinguish Co-DM (proposes) from Driver (acts); got: ${surface.text}`,
       ).toBe(true);
     }
@@ -173,7 +181,6 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
 
   test('Co-DM copy never claims direct action on the table', () => {
     const coDmSurfaces = [
-      ai.checklist.steps.mode.doneCoDm,
       ai.checklist.checkDetails.mode.coDm,
       ai.checklist.allDoneCoDm,
       table.table.coDmHint,
@@ -193,11 +200,13 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
 
   test('Driver copy claims direct authority (holds the DM seat / acts directly)', () => {
     const driverSurfaces = [
-      { name: 'settings card Driver blurb', text: SETTINGS_CARD_DRIVER_BLURB },
+      { name: 'settings card, with approval', text: SETTINGS_CARD_APPROVE_BLURB },
+      { name: 'settings card, alone', text: SETTINGS_CARD_ALONE_BLURB },
       { name: 'allDone Driver', text: ai.checklist.allDoneDriver },
-      { name: 'mode doneDriver', text: ai.checklist.steps.mode.doneDriver },
       { name: 'readiness mode check (driver)', text: ai.checklist.checkDetails.mode.driver },
+      { name: 'readiness mode check (alone)', text: ai.checklist.checkDetails.mode.alone },
       { name: 'badge driverAria', text: ai.badge.driverAria },
+      { name: 'badge aloneAria', text: ai.badge.aloneAria },
     ];
     // Driver must read as the AI acting AS the DM — holding the seat / running the table —
     // not as a passive assistant. Any of these phrasings counts.
@@ -216,12 +225,12 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
     // representative direct actions the seat performs so a DM enables Driver mode with
     // accurate expectations. Keywords come from AI_DM_MODE_CAPABILITIES — the same
     // source the server's DRIVER_LIVE_PLAY_TOOLS concept backs.
-    const driverCopy = SETTINGS_CARD_DRIVER_BLURB;
+    // The question asked before the AI may act alone names them too, except narrating.
+    const question = settingsEn.settings.aiDm.mode.aloneAtOnce;
     const missing: string[] = [];
     for (const keyword of driverKeywords) {
-      if (!driverCopy.toLowerCase().includes(keyword.toLowerCase())) {
-        missing.push(keyword);
-      }
+      if (!SETTINGS_CARD_ALONE_BLURB.toLowerCase().includes(keyword.toLowerCase())) missing.push(keyword);
+      if (keyword !== 'narrat' && !question.toLowerCase().includes(keyword.toLowerCase())) missing.push(`question: ${keyword}`);
     }
     expect(
       missing,
@@ -229,16 +238,28 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
     ).toEqual([]);
   });
 
+  test('the question before the AI plays alone says what still waits for a DM', () => {
+    // PROFILE_TOOL_OVERRIDES in driver-tool-policy.ts: XP, money and items run without a DM only
+    // for half an hour after a fight that a person ended or let end.
+    const { aloneAtOnce, aloneWaits } = settingsEn.settings.aiDm.mode;
+    const [always, afterFight] = aloneAtOnce.split('For half an hour after');
+    for (const reward of ['XP', 'money', 'items']) {
+      expect(always).not.toContain(reward);
+      expect(afterFight).toContain(reward);
+      expect(aloneWaits).toContain(reward);
+    }
+    for (const waits of ['level-ups', 'removing a creature']) expect(aloneWaits).toContain(waits);
+  });
+
   test('both modes still route canon edits through DM-approved proposals', () => {
     // The one thing the two modes SHARE: new canon (NPCs, quests, locations) always
     // becomes a proposal. The trust copy must keep this honest alongside Driver's
     // direct authority, so Driver never reads as "edits canon at will". The copy must
     // co-locate the words "canon" and "proposal" so a reader sees the boundary.
-    const driverCard = SETTINGS_CARD_DRIVER_BLURB;
     const transparency = ai.transparency.body;
-    expect(driverCard, 'Driver copy must disclose canon edits still become proposals').toMatch(
-      /proposal/i,
-    );
+    for (const card of [SETTINGS_CARD_APPROVE_BLURB, SETTINGS_CARD_ALONE_BLURB]) {
+      expect(card, 'the card must disclose that canon edits still become proposals').toMatch(/proposal/i);
+    }
     expect(transparency, 'transparency note must mention both canon and proposal').toMatch(/canon/i);
     expect(transparency, 'transparency note must mention both canon and proposal').toMatch(
       /proposal/i,

@@ -12,8 +12,8 @@ Campfire is the open-source, self-hosted home for your tabletop game — quests,
 NPCs, a living world and timeline, **battle maps with fog of war**, a full combat
 tracker, and auto-drafted session recaps, all in one place.
 
-Then seat an **AI Dungeon Master** at the table — a co-DM that only proposes, or a
-full driver that runs the session — or drive the whole campaign from an AI agent
+Then seat an **AI Dungeon Master** at the table — to help you run the
+game, to run it while you approve every change, or to run it alone — or drive the whole campaign from an AI agent
 over **MCP**. You host it. You own the data. One container, one volume.
 
 [Get started :material-rocket-launch:](getting-started/installation.md){ .md-button .md-button--primary }
@@ -28,9 +28,9 @@ over **MCP**. You host it. You own the data. One container, one volume.
 
 -   :material-robot-excited: __An AI in the DM seat__
 
-    Optional and experimental — seat an AI as a **co-DM** (it only proposes; every
-    change lands in your approval queue) or a full **driver** that narrates and runs
-    the session. Token budgets, a kill switch and player recovery levers keep you in
+    Optional and experimental — you run the game with **AI help** (it only proposes; every
+    change lands in your approval queue), or **the AI runs it**: alone, or with you
+    approving every change. Token budgets, a kill switch and player recovery levers keep you in
     control; it can never overwrite canon without a nod.
 
 -   :material-sword-cross: __Everything a table needs__

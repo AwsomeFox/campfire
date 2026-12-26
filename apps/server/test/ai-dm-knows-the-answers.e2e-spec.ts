@@ -45,7 +45,7 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
 
   async function table({ coDm = true } = {}) {
     const campaignId = await h.createCampaign('Answers');
-    expect((await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 })).status).toBe(200);
+    expect((await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 })).status).toBe(200);
     const { id: mira } = await made(`campaigns/${campaignId}/characters`, { name: 'Mira', hpCurrent: 90, hpMax: 90 });
     if (coDm) await api('post', `campaigns/${campaignId}/ai-dm/collaborative`, { enabled: true });
     const ai = async (calls: Call[], last: Parameters<typeof h.script>[0] = { text: 'The air crackles.' }) => {

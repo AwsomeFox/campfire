@@ -102,6 +102,7 @@ export interface AiEvalHarness {
     patch?: {
       enabled?: boolean;
       mode?: 'off' | 'co_dm' | 'driver';
+      approveChanges?: boolean;
       model?: string;
       instructions?: string;
       tokenBudget?: number;
