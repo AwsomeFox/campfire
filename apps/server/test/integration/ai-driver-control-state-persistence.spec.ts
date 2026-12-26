@@ -114,12 +114,12 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
   }
 
   /** First boot, with a campaign row so the control-state FK to campaigns(id) is satisfiable. */
-  function firstBoot(): Harness {
+  function firstBoot(approveChanges = false): Harness {
     dataDir = makeTempDataDir();
     const h = boot();
     const ts = '2026-07-26T00:00:00.000Z';
     open!.orm.insert(campaigns).values({ name: 'Restart Table', createdAt: ts, updatedAt: ts }).run();
-    open!.orm.insert(aiDmSeats).values({ campaignId, mode: 'driver', enabled: true, createdAt: ts, updatedAt: ts }).run();
+    open!.orm.insert(aiDmSeats).values({ campaignId, mode: 'driver', enabled: true, approveChanges, createdAt: ts, updatedAt: ts }).run();
     return h;
   }
 
@@ -413,7 +413,7 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
   });
 
   it('a mode-switch teardown keeps approval and nothing else, also right after a restart (#2303)', () => {
-    const first = firstBoot();
+    const first = firstBoot(true);
     first.service.setPaused(campaignId, true);
 
     // Nothing has used the session since the restart when the mode is changed.
@@ -823,7 +823,7 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
   // -------------------------------------------------------------------------
 
   it('reads approval from the seat, before and after a restart', () => {
-    const first = firstBoot();
+    const first = firstBoot(true);
     expect(first.service.getSession(campaignId).state).toBe('collaborative');
 
     const restarted = boot();
@@ -836,7 +836,7 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
   });
 
   it('a PAUSED collaborative seat comes back paused, and resumes back into the mode', () => {
-    const first = firstBoot();
+    const first = firstBoot(true);
     first.service.setPaused(campaignId, true);
     expect(rawRow()).toMatchObject({ status: 'paused' });
 
@@ -853,7 +853,7 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
   });
 
   it('keeps the mode under a human takeover and hands the seat back into it', async () => {
-    const first = firstBoot();
+    const first = firstBoot(true);
     await first.service.grantTakeover(campaignId, dm, undefined, 'take it from here', 'dm');
     expect(first.service.getSession(campaignId).state).toBe('human_control');
 
@@ -869,7 +869,6 @@ describe('AI driver control state persistence across restart (#559, real SQLite)
   it('an AI that may act alone stays so, and a seat that is missing or cannot be read asks', () => {
     const first = firstBoot();
     first.service.setPaused(campaignId, true);
-    open!.orm.update(aiDmSeats).set({ approveChanges: false }).run();
     expect(boot().service.getSession(campaignId).collaborative).toBe(false);
     open!.orm.delete(aiDmSeats).run();
     expect(boot().service.getSession(campaignId).collaborative).toBe(true);

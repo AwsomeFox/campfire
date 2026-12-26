@@ -2968,7 +2968,7 @@ export class AiDriverService {
     // Mode-switch teardown without an AiDm→AiDriver DI edge (forwardRef blows the stack here).
     this.aiDm.registerDriverSessionTeardown(
       (campaignId, by) => void this.teardownSession(campaignId, by),
-      (campaignId, enabled) => this.approvalChanged(campaignId, enabled),
+      (campaignId, enabled, tellTheTable) => this.approvalChanged(campaignId, enabled, tellTheTable),
     );
     // #599: the safety module owns the durable hold and knows nothing about this service. The
     // module edge runs one way (AiDriverModule -> TableSafetyModule) and this callback is how a
@@ -4184,7 +4184,7 @@ export class AiDriverService {
    *
    * What already waits for a DM keeps waiting, in either direction and across a restart (#2292).
    */
-  private approvalChanged(campaignId: number, enabled: boolean): void {
+  private approvalChanged(campaignId: number, enabled: boolean, tellTheTable: boolean): void {
     const session = this.ensureSession(campaignId);
     session.collaborative = enabled;
     session.state = deriveLadderState(session.state, enabled);
@@ -4192,8 +4192,8 @@ export class AiDriverService {
     this.stream.emit({ type: 'state', campaignId, state: session.state });
     // #572: an autonomy change belongs in the durable table log. A player who joins late must be
     // able to see that the AI stopped deciding mechanics on its own, not infer it from the fact
-    // that damage stopped landing.
-    this.recordControl(campaignId, { control: enabled ? 'collaborative' : 'collaborative_ended', state: session.state });
+    // that damage stopped landing. Not when the AI only starts or stops running the game with it.
+    if (tellTheTable) this.recordControl(campaignId, { control: enabled ? 'collaborative' : 'collaborative_ended', state: session.state });
   }
 
   private freshSession(campaignId: number): AiDmSessionState {

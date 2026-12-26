@@ -233,7 +233,7 @@ function withComprehensionProfile(instructions: string, profile: AiDmSeat['compr
 }
 
 type DriverSessionTeardown = (campaignId: number, by: RequestUser) => void;
-type DriverApprovalChanged = (campaignId: number, enabled: boolean) => void;
+type DriverApprovalChanged = (campaignId: number, enabled: boolean, tellTheTable: boolean) => void;
 
 @Injectable()
 export class AiDmService implements OnApplicationBootstrap {
@@ -1146,8 +1146,11 @@ export class AiDmService implements OnApplicationBootstrap {
         .where(eq(aiDmSeats.campaignId, campaignId))
         .run();
     }
+    // Switched on, a seat starts afresh: older versions kept the session of a seat that was disabled.
+    const drove = current.enabled && storedMode === 'driver';
+    const startsAfresh = drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver');
     if (input.approveChanges !== undefined && input.approveChanges !== approvedBefore) {
-      this.driverApprovalChanged?.(campaignId, input.approveChanges);
+      this.driverApprovalChanged?.(campaignId, input.approveChanges, !startsAfresh);
     }
 
     const changed = Object.keys(input).filter((k) => (input as Record<string, unknown>)[k] !== undefined);
@@ -1165,9 +1168,7 @@ export class AiDmService implements OnApplicationBootstrap {
     // Leaving Driver must drop the live in-memory session (status/state/actingDm/vote/stuck),
     // by whichever switch. Otherwise a driver→off→driver cycle can strand the seat behind a
     // human_control handback the DM has no reason to perform (#1071).
-    // Switched on, it starts afresh too: older versions kept the session of a seat that was disabled.
-    const drove = current.enabled && storedMode === 'driver';
-    if (drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver')) {
+    if (startsAfresh) {
       this.driverSessionTeardown?.(campaignId, user);
     }
 
