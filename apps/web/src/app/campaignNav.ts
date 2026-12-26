@@ -22,6 +22,8 @@ export type NavGroup = {
   items: NavItem[];
   /** What waits for the DM in this place. */
   badge?: number;
+  /** Its pages are tabs under one title, so the menu shows one line for them. */
+  tabs?: boolean;
 };
 
 /** Places with their own button in the phone's bottom bar. The More sheet holds the others. */
@@ -37,11 +39,12 @@ export function buildCampaignNavGroups(
     aiRunsGame?: boolean;
     inboxCount: number;
     pendingProposals: number;
+    openReports: number;
     trashCount: number;
   },
 ): NavGroup[] {
   const base = `/c/${campaignId}`;
-  const { isDm, canCast, aiRunsGame = false, inboxCount, pendingProposals, trashCount } = opts;
+  const { isDm, canCast, aiRunsGame = false, inboxCount, pendingProposals, openReports, trashCount } = opts;
 
   const groups: NavGroup[] = [
     {
@@ -99,12 +102,13 @@ export function buildCampaignNavGroups(
     {
       key: 'review',
       label: t('nav.placeReview'),
-      badge: pendingProposals + inboxCount,
+      badge: pendingProposals + inboxCount + openReports,
+      tabs: true,
       items: [
-        { key: 'proposals', label: t('nav.proposals'), to: `${base}/proposals`, badge: pendingProposals, termId: 'proposals' },
-        { key: 'inbox', label: t('nav.scribeInbox'), to: `${base}/inbox`, badge: inboxCount, termId: 'scribe' },
+        { key: 'proposals', label: t('nav.proposals'), to: `${base}/proposals`, badge: pendingProposals },
+        { key: 'inbox', label: t('nav.scribeInbox'), to: `${base}/inbox`, badge: inboxCount },
         // Issue #601 — the DM's abuse-report queue.
-        { key: 'moderation', label: t('nav.moderation'), to: `${base}/moderation` },
+        { key: 'moderation', label: t('nav.moderation'), to: `${base}/moderation`, badge: openReports },
       ],
     },
     {
@@ -173,6 +177,12 @@ export function buildAccountNavItems(t: TFunction, campaignId: number, opts: { i
   ];
 }
 
+/** The page a place opens: its first, or for tabs the first where something waits. */
+export function navPlaceTo(group: NavGroup): string {
+  const waiting = group.tabs ? group.items.find((item) => item.badge) : undefined;
+  return (waiting ?? group.items[0]).to!;
+}
+
 /** Flat list of every campaign nav item (sidebar + tests). */
 export function flattenNavGroups(groups: NavGroup[]): NavItem[] {
   return groups.flatMap((g) => g.items);
@@ -185,10 +195,12 @@ export function navGroupsForPhoneBar(groups: NavGroup[]): NavGroup[] {
 
 /**
  * The places in the phone's More sheet: those without a button in the bottom bar. While a fight
- * runs, its Live button takes Play's slot, so the sheet lists Play's pages too.
+ * runs, its Live button takes Play's slot, so the sheet lists Play's pages too. Review comes first:
+ * its single line under the pages of Play would look like one of them.
  */
 export function navGroupsForMoreSheet(groups: NavGroup[], opts: { liveFight: boolean }): NavGroup[] {
-  return groups.filter((group) => !PHONE_BAR_PLACES.has(group.key) || (opts.liveFight && group.key === 'play'));
+  const listed = groups.filter((group) => !PHONE_BAR_PLACES.has(group.key) || (opts.liveFight && group.key === 'play'));
+  return [...listed.filter((group) => group.tabs), ...listed.filter((group) => !group.tabs)];
 }
 
 export function isActiveNavPath(pathname: string, to: string | undefined, campaignId?: number): boolean {

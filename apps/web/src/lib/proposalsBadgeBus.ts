@@ -56,16 +56,16 @@ export function onPendingProposalsBadgeSet(listener: SetProposalsListener): () =
 /**
  * Same problem, the inbox count's own badge (issue #1679 review): Layout's `inboxCount`
  * only re-fetches on campaignId/isDm/location.pathname change, none of which fire when
- * a sweep resolves items while the DM stays on /inbox — the sidebar count is stale until
+ * the DM or a sweep resolves items on /inbox — the sidebar count is stale until
  * the next route change. Unlike the proposals bus this carries an absolute count, not a
- * delta: InboxPage already has the authoritative post-sweep total from its own reload,
+ * delta: InboxPage already has the authoritative total from its own reload,
  * so there is no drift risk in just handing that number over directly.
  */
 type InboxCountListener = (total: number, campaignId: number) => void;
 
 const inboxCountListeners = new Set<InboxCountListener>();
 
-/** Called by a producer (e.g. InboxPage after its post-sweep reload) with the fresh open total. */
+/** Called by a producer (InboxPage after each load) with the fresh open total. */
 export function setInboxCountBadge(total: number, campaignId: number): void {
   for (const listener of inboxCountListeners) listener(total, campaignId);
 }
@@ -74,4 +74,19 @@ export function setInboxCountBadge(total: number, campaignId: number): void {
 export function onInboxCountBadgeSet(listener: InboxCountListener): () => void {
   inboxCountListeners.add(listener);
   return () => inboxCountListeners.delete(listener);
+}
+
+/** After the DM acted on a report. Layout reads the count again: the page does not know the total. */
+const reportListeners = new Set<() => void>();
+
+export function reportsChanged(): void {
+  for (const listener of reportListeners) listener();
+}
+
+/** Called by Layout to subscribe; returns an unsubscribe function. */
+export function onReportsChanged(listener: () => void): () => void {
+  reportListeners.add(listener);
+  return () => {
+    reportListeners.delete(listener);
+  };
 }

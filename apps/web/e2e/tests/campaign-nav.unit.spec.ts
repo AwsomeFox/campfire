@@ -9,13 +9,14 @@ import {
   navGroupsForMoreSheet,
   navGroupsForPhoneBar,
   navPlaceForPath,
+  navPlaceTo,
 } from '../../src/app/campaignNav';
 
 const t = ((key: string) => key) as TFunction;
 
 const build = (isDm: boolean, extra: Partial<Parameters<typeof buildCampaignNavGroups>[2]> = {}) =>
   buildCampaignNavGroups(t, 42, {
-    isDm, canCast: isDm, inboxCount: 0, pendingProposals: 0, trashCount: 0, ...extra,
+    isDm, canCast: isDm, inboxCount: 0, pendingProposals: 0, openReports: 0, trashCount: 0, ...extra,
   });
 const asTable = (groups: ReturnType<typeof build>) =>
   Object.fromEntries(groups.map((g) => [g.key, g.items.map((i) => i.key)]));
@@ -80,12 +81,23 @@ test.describe('campaign menu places (#2300)', () => {
     ]);
   });
 
-  test('Review counts proposals and inbox items; only the Trash link counts trash', () => {
-    const groups = build(true, { inboxCount: 2, pendingProposals: 1, trashCount: 5 });
-    expect(groups.filter((g) => g.badge).map((g) => [g.key, g.badge])).toEqual([['review', 3]]);
+  test('Review counts proposals, inbox items and reports; only the Trash link counts trash', () => {
+    const groups = build(true, { inboxCount: 2, pendingProposals: 1, openReports: 4, trashCount: 5 });
+    expect(groups.filter((g) => g.badge).map((g) => [g.key, g.badge])).toEqual([['review', 7]]);
     expect(flattenNavGroups(groups).filter((i) => i.badge).map((i) => [i.key, i.badge])).toEqual([
-      ['proposals', 1], ['inbox', 2], ['trash', 5],
+      ['proposals', 1], ['inbox', 2], ['moderation', 4], ['trash', 5],
     ]);
+  });
+
+  test('a place opens its first page, and Review the first tab where something waits (#2408)', () => {
+    const opens = (counts: Parameters<typeof build>[1]) =>
+      Object.fromEntries(build(true, counts).map((g) => [g.key, navPlaceTo(g)]));
+    expect(opens({ trashCount: 5 })).toMatchObject({
+      home: '/c/42', world: '/c/42/quests', review: '/c/42/proposals', settings: '/c/42/settings',
+    });
+    expect(opens({ inboxCount: 1, openReports: 1 }).review).toBe('/c/42/inbox');
+    expect(opens({ openReports: 1 }).review).toBe('/c/42/moderation');
+    expect(opens({ openReports: 1, pendingProposals: 1 }).review).toBe('/c/42/proposals');
   });
 
   test('every place is in the phone bar or in the More sheet, never in both', () => {
@@ -98,7 +110,7 @@ test.describe('campaign menu places (#2300)', () => {
       expect([...bar, ...more]).toEqual(groups);
       // Live takes the slot of Play during a fight.
       expect(navGroupsForMoreSheet(groups, { liveFight: true }).map((g) => g.key))
-        .toEqual(isDm ? ['play', 'review', 'settings'] : ['play']);
+        .toEqual(isDm ? ['review', 'play', 'settings'] : ['play']);
     }
   });
 

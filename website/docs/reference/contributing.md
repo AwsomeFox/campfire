@@ -37,7 +37,8 @@ domain types elsewhere.
 
 **Campaign menu contract** (`apps/web/src/app/campaignNav.ts` and `Layout.tsx`, issues #637
 and #2300): the menu is a short list of places, the same on a computer and a phone. Choosing a
-place opens its first page.
+place opens its first page. The pages of Review are tabs under one title, so it is a single line in
+the menu, and it opens the first tab where something waits.
 
 | Place | Pages |
 |---|---|
@@ -50,7 +51,7 @@ place opens its first page.
 | Settings (DM) | Campaign settings, Members, Audit log, Trash, Library |
 
 My reports and Your data (player and viewer) are in the account group. The sidebar lists the
-pages of the current place only. On a phone the bottom tab bar has six buttons — Home, Play,
+pages of the current place only, and none for Review. On a phone the bottom tab bar has six buttons — Home, Play,
 Party, World, Journal, and **More** — and a strip above the page lists the current place's
 pages (not on the fight page and the AI table, which need the whole window). While a fight runs, a **Live** shortcut takes the slot of Play, and the More sheet lists
 Play's pages as well. More holds Review, Settings and the account. Put a new page into one of
