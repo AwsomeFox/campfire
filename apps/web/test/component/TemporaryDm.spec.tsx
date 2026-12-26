@@ -75,6 +75,7 @@ test.each([[true], [undefined]] as const)('the members page, temporary DM: %s', 
   const lending = within(screen.getByTestId('guest-dm-grants-card'));
   expect(lending.queryByRole('button', { name: 'Grant temporary DM' }) === null).toBe(lentDm === true);
   expect(lending.queryByText(/Only a permanent DM can make someone a DM or lend DM rights\./) !== null).toBe(lentDm === true);
+  expect(lending.queryByText(/No option lets them .* or choose its AI provider\./) === null).toBe(lentDm === true);
 });
 
 test.each([[true], [undefined]] as const)('the campaign settings, temporary DM: %s', async (lentDm) => {
@@ -131,6 +132,38 @@ test.each([[true], [undefined]] as const)('the AI settings, temporary DM: %s', a
   expect(api.to('POST', '/campaigns/1/ai-provider/test').map((r) => r.body)).toEqual([
     { providerType: 'openai', model: 'model-a', baseUrl: 'http://ai.test/v1' },
   ]);
+});
+
+const askDm = "Only a permanent DM can choose this campaign's AI provider, model or key. Ask one to repair this.";
+const askDmOwn = 'Or ask a permanent DM to choose a provider for this campaign.';
+test.each([
+  ['no provider', 'provider', 'provider.unconfigured', { configured: false }, askDmOwn, 'Or use a provider of your own for this campaign'],
+  ["the campaign's provider without a key", 'provider', 'provider.noCredential', { configured: true, source: 'campaign' }, askDm, 'Set up a provider →'],
+  ["the campaign's provider without a usable model", 'model', 'model.choose', { configured: true, source: 'campaign', ready: true }, askDm, 'Choose another model →'],
+  ["the campaign's provider that fails its test", null, '', { configured: true, source: 'campaign', ready: true }, askDm, "Change this campaign's provider →"],
+] as const)('the AI connection, %s: a temporary DM is sent to a permanent one', async (_, key, detailKey, provider, words, link) => {
+  for (const lentDm of [true, undefined] as const) {
+    open(<CampaignSettingsPage />, '/c/1/settings#ai-dm', lentDm, {
+      'GET /campaigns/1/ai-dm': () => AiDmSeat.parse({ campaignId: 1, mode: 'co_dm', enabled: true, createdAt: AT, updatedAt: AT }),
+      'GET /campaigns/1/ai-dm/readiness': () => AiDmReadiness.parse({
+        campaignId: 1, ok: false, driverOk: false, mode: 'co_dm', budgetRemaining: 5, estimatedCost: { estimatedTotalTokens: 10, note: '' },
+        provider: { providerType: 'openai', model: 'model-a', source: null, credentialSource: 'none', ready: false, ...provider },
+        checks: key ? [{ key, ok: false, status: 'blocked', actor: 'dm', title: '', detail: '', detailKey, fixHref: '/c/1/settings#ai-dm-provider' }] : [],
+      }),
+      'POST /campaigns/1/ai-provider/test': () => ({ ok: false, error: 'refused' }),
+    });
+    await screen.findByRole('heading', { name: 'Connection' });
+    const connection = within(document.getElementById('ai-dm-connection')!);
+    if (!key) fireEvent.click(await connection.findByRole('button', { name: 'Test connection' }));
+    if (lentDm) {
+      await connection.findByText(words);
+      expect(connection.queryAllByRole('link')).toEqual([]);
+    } else {
+      expect((await connection.findByRole('link', { name: link })).getAttribute('href')).toBe('/c/1/settings#ai-dm-provider');
+      expect(connection.queryByText(words)).toBeNull();
+    }
+    cleanup();
+  }
 });
 
 test('the server backup page does not offer a campaign that is only lent', async () => {
