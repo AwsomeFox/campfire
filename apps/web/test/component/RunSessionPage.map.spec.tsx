@@ -128,7 +128,12 @@ describe('what comes next after a new map', () => {
     ['imported', (props) => props.onImportMap!(5), 'PATCH /encounters/1'],
   ])('is said once it was %s, until it is closed or another fight opens', async (_name, add, request) => {
     const { server } = await openFight({ routes: otherFight });
-    expect(map().showGuidance).toBe(false);
+    // Once both fights are in memory, the page goes from one to the other without a pause.
+    await goToTheOtherFight();
+    await waitFor(() => expect(map().encounter.id).toBe(2));
+    fireEvent.click(screen.getByText('Back to the first fight'));
+    await waitFor(() => expect(map()).toMatchObject({ showGuidance: false, encounter: { id: 1 } }));
+
     await onMap(add);
     const [method, path] = request.split(' ');
     await waitFor(() => expect(server.to(method, path)).toHaveLength(1));
@@ -140,9 +145,6 @@ describe('what comes next after a new map', () => {
     await waitFor(() => expect(map().showGuidance).toBe(true));
     await goToTheOtherFight();
     await waitFor(() => expect(map()).toMatchObject({ showGuidance: false, encounter: { id: 2 } }));
-    // The first fight is still in memory, so the page opens it without a pause.
-    fireEvent.click(screen.getByText('Back to the first fight'));
-    await waitFor(() => expect(map()).toMatchObject({ showGuidance: false, encounter: { id: 1 } }));
   });
 
   test('is not said when no map could be made', async () => {
