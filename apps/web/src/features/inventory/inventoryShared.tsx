@@ -1352,7 +1352,7 @@ export function CompendiumItemPickerModal({
           </div>
         )}
 
-        <div className="shrink-0 flex items-center justify-between pt-2 border-t border-[var(--color-neutral-800)]">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-neutral-800)]">
           <a
             href={`/c/${campaignId}/compendium?type=item`}
             className="text-xs text-[var(--color-accent)] hover:underline"

@@ -134,6 +134,12 @@ test.describe('compendium item picker — the Add button stays reachable', () =>
         viewport.height,
       );
 
+      // On the narrowest phone it used to stick out of the card's side (issue #2386).
+      await page.setViewportSize({ width: 320, height: 560 });
+      const [narrowModal, narrowAdd] = [await modal.boundingBox(), await add.boundingBox()];
+      expect(narrowAdd!.x + narrowAdd!.width).toBeLessThanOrEqual(narrowModal!.x + narrowModal!.width);
+      expect(narrowAdd!.y + narrowAdd!.height).toBeLessThanOrEqual(narrowModal!.y + narrowModal!.height);
+
       // Not merely positioned — a real click at its centre must reach it. Clipping leaves
       // an element that measures fine and receives nothing.
       await add.click({ trial: true });

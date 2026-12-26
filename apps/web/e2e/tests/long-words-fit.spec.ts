@@ -61,6 +61,10 @@ for (const locale of ['en', 'ar']) {
       }
       await expectToFit(page, '/notifications');
       await expectToFit(page, '/preferences');
+      await expectToFit(page, '/');
+      // Its name is now in the trash on the home page.
+      await page.request.delete(`/api/v1/campaigns/${id}`);
+      await expectToFit(page, '/');
     } finally {
       await page.request.delete(`/api/v1/campaigns/${id}`);
       await context.close();
