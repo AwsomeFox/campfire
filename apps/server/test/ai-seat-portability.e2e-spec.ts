@@ -399,7 +399,7 @@ describe('AI seat portability across clone / export / import (#1049)', () => {
     expect(['off', 'co_dm', 'driver']).toContain(seat.body.mode);
     // `off` specifically, not merely "some legal value": an unreadable mode is not consent to
     // arm the seat, and the gate above treats everything except `off` as armed.
-    expect(seat.body.mode).toBe('off');
+    expect(seat.body).toMatchObject({ mode: 'off', enabled: false });
   });
 
   it('a LEGAL mode is untouched by that guard', async () => {

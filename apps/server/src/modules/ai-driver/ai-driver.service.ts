@@ -2963,14 +2963,7 @@ export class AiDriverService {
     @Optional() private readonly actionResolver?: ActionResolverService,
   ) {
     // Mode-switch teardown without an AiDm→AiDriver DI edge (forwardRef blows the stack here).
-    this.aiDm.registerDriverSessionTeardown((campaignId, by, keepSession) => {
-      if (!keepSession) return void this.teardownSession(campaignId, by);
-      const session = this.ensureSession(campaignId, by);
-      this.cancelGeneration(campaignId);
-      this.closeConfirmations(session, by);
-      // Switching off never fails on this. What could not be saved here is closed when it is read back.
-      this.persistControlState(session);
-    });
+    this.aiDm.registerDriverSessionTeardown((campaignId, by) => void this.teardownSession(campaignId, by));
     // #599: the safety module owns the durable hold and knows nothing about this service. The
     // module edge runs one way (AiDriverModule -> TableSafetyModule) and this callback is how a
     // participant's stop reaches the live session. Same shape as the teardown registration
@@ -3518,7 +3511,7 @@ export class AiDriverService {
   }
 
   /**
-   * Reset the in-memory driver session to fresh idle when the seat leaves Driver mode (#1071).
+   * Reset the in-memory driver session to fresh idle when the driver is switched off or on (#1071).
    * Clears actingDm / vote / stuck / status / state (and the rest of the session snapshot) so a
    * later re-select of Driver starts clean — not stranded behind a human_control handback.
    * Only co-DM mode stays on: nothing but a DM switching it off lets the AI change the game alone (#2303).
@@ -3553,6 +3546,8 @@ export class AiDriverService {
     const fresh = this.freshSession(campaignId);
     fresh.collaborative = existing.collaborative;
     fresh.state = deriveLadderState(fresh.state, fresh.collaborative);
+    // #599: switching the AI off and on again does not lift a safety hold.
+    if (this.safety?.isHeld(campaignId)) fresh.state = fresh.status = 'paused';
     fresh.levers = this.leversFor(fresh);
     this.sessions.set(campaignId, fresh);
     this.lastInputs.delete(campaignId);
@@ -4335,7 +4330,8 @@ export class AiDriverService {
       // above cannot be reused — see the note on `HydratedControlState.phaseInterrupted`. Runs
       // AFTER the write-back so a crash between the two re-announces rather than losing the
       // notice, which is the direction that costs a duplicate message instead of silence.
-      if (phaseInterrupted) this.announceInterruptedPhase(s, phaseInterrupted);
+      // Nor is there anything to run again on a seat that is switched off.
+      if (phaseInterrupted && !reconciliation.switchedOff) this.announceInterruptedPhase(s, phaseInterrupted);
     }
     return s;
   }

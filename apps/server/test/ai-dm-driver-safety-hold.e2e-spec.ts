@@ -149,6 +149,24 @@ describe('ai-dm driver — participant safety hold freezes the seat (#599)', () 
     expect(toolEvents).toHaveLength(0);
   });
 
+  it.each([
+    [{ mode: 'off' }, { mode: 'driver' }],
+    [{ enabled: false }, { enabled: true }],
+  ])('switching the AI off (%j) and on again keeps the seat paused while the hold stands', async (off, on) => {
+    const campaignId = await h.createCampaign('Safety Off And On');
+    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    expect((await hold(campaignId)).status).toBe(200);
+    for (const seat of [off, on]) {
+      expect((await request(h.server).put(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm).send(seat)).status).toBe(200);
+      expect((await h.getDriverSession(campaignId)).body).toMatchObject({ status: 'paused', state: 'paused' });
+    }
+    await request(h.server).post(`/api/v1/campaigns/${campaignId}/safety/release`).set(dm).send({ recovery: 'resume' });
+    expect((await request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/resume`).set(dm)).status).toBe(201);
+    h.resetMock();
+    h.script({ text: 'The scene goes on.' });
+    expect((await h.sendMessage(campaignId, { input: 'We go on.' })).body.narration).toBe('The scene goes on.');
+  });
+
   it('the seat cannot be resumed while the hold stands — only released, by a facilitator', async () => {
     const campaignId = await h.createCampaign('Safety Blocks Resume');
     await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
