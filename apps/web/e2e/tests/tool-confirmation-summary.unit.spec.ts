@@ -106,15 +106,22 @@ test.describe('summariseToolConfirmation (#1558)', () => {
     expect([seenIn(9), seenIn(8)]).toEqual(['Start the encounter', 'Start the encounter · Fight: Cave']);
   });
 
-  test('says what the hit points become when more than the maximum is asked for (#2477)', async () => {
+  test('says that hit points stop at the maximum, which another waiting change can still raise (#2477)', async () => {
     const names = { characterId: { name: 'Thorne', hpMax: 20 }, combatantId: { name: 'Ogre', hpMax: 30 } };
     const hero = () => summariseToolConfirmation('update_character_hp', { characterId: 3, set: 999 }, names);
-    expect(hero()).toEqual({ headline: "Set Thorne's HP to 20, the maximum (999 was asked for)", omittedKeys: [] });
+    expect(hero()).toEqual({ headline: "Set Thorne's HP to 999, but not above the maximum (now 20)", omittedKeys: [] });
     expect(summariseToolConfirmation('update_combatant', { combatantId: 8, hpSet: 31 }, names).headline)
-      .toBe("Set Ogre's HP to 30, the maximum (31 was asked for)");
+      .toBe("Set Ogre's HP to 31, but not above the maximum (now 30)");
+    // A new maximum in the same change is certain, so the result is too. The rest is one click away.
+    const ogre = { combatantId: { name: 'Ogre' } };
+    const withNewMax = (hpSet: number) => summariseToolConfirmation('update_combatant', { combatantId: 8, hpSet, hpMax: 40 }, ogre);
+    expect([withNewMax(35), withNewMax(50)]).toEqual([
+      { headline: "Set Ogre's HP to 35", omittedKeys: ['hpMax'] },
+      { headline: "Set Ogre's HP to 40", omittedKeys: ['hpMax'] },
+    ]);
     await i18next.changeLanguage('ar');
     try {
-      expect(hero().headline).toBe('ضبط نقاط حياة Thorne على 20، وهو الحد الأقصى (المطلوب: 999)');
+      expect(hero().headline).toBe('ضبط نقاط حياة Thorne على 999، دون تجاوز الحد الأقصى (الآن 20)');
     } finally {
       await i18next.changeLanguage('en');
     }

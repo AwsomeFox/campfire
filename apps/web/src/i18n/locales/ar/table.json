@@ -145,7 +145,7 @@
         "rollInitiative": "رمي المبادرة لـ {{who}}",
         "setConditions": "ضبط حالات {{who}} على: {{list}}",
         "setHp": "ضبط نقاط حياة {{who}} على {{value}}",
-        "setHpAboveMax": "ضبط نقاط حياة {{who}} على {{max}}، وهو الحد الأقصى (المطلوب: {{value}})",
+        "setHpAboveMax": "ضبط نقاط حياة {{who}} على {{value}}، دون تجاوز الحد الأقصى (الآن {{max}})",
         "setInitiative": "ضبط مبادرة {{who}} على {{value}}",
         "setTempHp": "ضبط نقاط الحياة المؤقتة لـ {{who}} على {{value}}",
         "shortRest": "راحة قصيرة لـ {{who}}",

@@ -7646,7 +7646,8 @@ export class AiDriverService {
    * The fight is named too, for a DM who is looking at another one, and so are an item, a creature
    * from the rules and a condition, which the AI may only give an id for (#2380).
    * The targets of an action are in its `summary`.
-   * Hit points never go above the maximum, so a change that asks for more comes with it.
+   * Hit points never go above the maximum, so a change that asks for more than today's comes with it.
+   * A new maximum in the same change is in its arguments.
    */
   private namesIn(campaignId: number, tool: string, args: Record<string, unknown>): NonNullable<AiDmToolConfirmation['names']> {
     const names: NonNullable<AiDmToolConfirmation['names']> = {};
@@ -7654,13 +7655,12 @@ export class AiDriverService {
     const add = (key: string, id: unknown, rows: Array<{ id: number; name: string; current: number; max: number }>) => {
       const found = rows.find((row) => row.id === id);
       if (!found) return;
-      const { name, current } = found;
-      const asked = tool === 'update_character_hp' ? args.set : tool === 'update_combatant' ? args.hpSet : undefined;
-      // The same change can set a new maximum, which then counts.
-      const max = tool === 'update_combatant' && typeof args.hpMax === 'number' ? args.hpMax : found.max;
+      const { name, current, max } = found;
+      const asked = tool === 'update_character_hp' ? args.set
+        : tool === 'update_combatant' && typeof args.hpMax !== 'number' ? args.hpSet : undefined;
       names[key] = {
         name,
-        ...(rows.some((row) => row !== found && row.name === name) ? { hp: { current, max: found.max } } : {}),
+        ...(rows.some((row) => row !== found && row.name === name) ? { hp: { current, max } } : {}),
         ...(typeof asked === 'number' && asked > max ? { hpMax: max } : {}),
       };
     };

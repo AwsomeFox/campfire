@@ -149,7 +149,7 @@
         "rollInitiative": "Roll initiative for {{who}}",
         "setConditions": "Set {{who}}'s conditions to: {{list}}",
         "setHp": "Set {{who}}'s HP to {{value}}",
-        "setHpAboveMax": "Set {{who}}'s HP to {{max}}, the maximum ({{value}} was asked for)",
+        "setHpAboveMax": "Set {{who}}'s HP to {{value}}, but not above the maximum (now {{max}})",
         "setInitiative": "Set {{who}}'s initiative to {{value}}",
         "setTempHp": "Set {{who}}'s temporary HP to {{value}}",
         "shortRest": "Short rest for {{who}}",
