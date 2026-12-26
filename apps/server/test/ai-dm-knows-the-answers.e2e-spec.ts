@@ -6,6 +6,7 @@ import { campaignMembers, users } from '../src/db/schema';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import { AiDmStreamService } from '../src/modules/ai-driver/ai-driver-stream.service';
 import { CharactersService } from '../src/modules/characters/characters.service';
+import { ProposalRecordsService } from '../src/modules/proposals/proposal-records.service';
 
 /**
  * #2310 — the AI that runs the game is told what became of the changes it asked for, can read the
@@ -138,6 +139,31 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       const next = await t.account();
       expect(next.match(/^- /gm)).toHaveLength(1);
       expect(next).toContain('crossed the marsh');
+    });
+
+    it('lists its own proposals when the AI asks, but no draft for the DM and nothing hidden', async () => {
+      const { campaignId, ai } = await table();
+      await ai([
+        ['upsert_npc', { campaignId, name: 'Old Sela', dmSecret: 'Sela is the spy.' }],
+        ['upsert_npc', { campaignId, name: 'The Masked One', hidden: true }],
+        ['create_quest', { campaignId, title: 'Find the bell' }],
+      ]);
+      const filed: Array<{ id: number; entityType: string }> = (await api('get', `campaigns/${campaignId}/proposals`)).body;
+      expect(filed).toHaveLength(3);
+      await made(`proposals/${filed.find((p) => p.entityType === 'quest')!.id}/reject`, { note: 'The bell comes later.' });
+      // The scribe and the co-DM file under the same id, for the DM alone.
+      const scribe = { id: '1', name: 'DM', serverRole: 'user' as const };
+      await h.ctx.app.get(ProposalRecordsService).create(campaignId, 'session', null, 'create', { recap: 'The duke did it.' }, scribe, 'dm', {
+        proposer: 'AI Scribe (mock)',
+        proposerUserId: `ai-dm:${campaignId}`,
+      });
+
+      await ai([['list_proposals', { campaignId }]]);
+      const answer = h.mock.received[1].messages.at(-1)!.content ?? '';
+      expect(answer).toContain('Old Sela');
+      expect(answer).toMatch(/Find the bell[^]*The bell comes later\./);
+      expect(answer).not.toMatch(/Masked One|the spy|The duke/);
+      expect((await api('get', `campaigns/${campaignId}/proposals`, undefined, player)).body).toEqual([]);
     });
 
     it('are not used up by a greeting, and carry the whole note of the DM', async () => {
