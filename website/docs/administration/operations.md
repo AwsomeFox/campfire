@@ -280,12 +280,12 @@ the upgrade is lost.**
 
 - **With a copy of the data volume:** stop the server, put back the whole copy, and start
   the previous image tag.
-- **With a backup archive:** start the previous image tag with a new, **empty** data volume.
-  Create the first admin account and restore the archive. The accounts from the archive then
-  replace the one you just made. Emptying the old volume by hand is not enough: if only
-  `campfire.db` is gone, the server refuses to start. An archive made by the newer version is
-  rejected. Saved AI provider keys work again only if the archive was made with a key
-  passphrase or you also bring back the old `ai-config.key` or `AI_CONFIG_KEY`.
+- **With a backup archive** from before the upgrade (one made by the newer version does not
+  work): start the previous image tag with a new, **empty** data volume, create the first admin
+  account and restore the archive. The accounts from the archive then replace the one you just
+  made. Do not just delete `campfire.db` from the old volume: the server then refuses to start.
+  Saved AI provider keys work again only if the archive was made with a key passphrase or you
+  also bring back the old `ai-config.key` or `AI_CONFIG_KEY`.
 
 If the new version stopped in the middle of its first start, do not start the previous
 version on that volume, even if it runs: part of the database may already have changed. Go
