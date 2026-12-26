@@ -67,6 +67,9 @@ test.describe('combatant lifecycle (issue #1469)', () => {
     expect(canStabilizeCombatant(combatant({ hpCurrent: 0 }))).toBe(true);
     expect(canStabilizeCombatant(combatant({ kind: 'monster', characterId: null, hpCurrent: 0 }))).toBe(false);
     expect(canStabilizeCombatant(combatant({ kind: 'monster', characterId: null, hpCurrent: 0, deathState: 'dying' }))).toBe(true);
+    // A blank character is at 0 of 0 because nobody has filled its hit points in yet.
+    expect(canStabilizeCombatant(combatant({ hpCurrent: 0, hpMax: 0 }))).toBe(false);
+    expect(canStabilizeCombatant(combatant({ hpCurrent: 0, hpMax: 0, deathState: 'dying' }))).toBe(true);
   });
 
   test('damage to 0 HP immediately renders a character as dying', () => {
@@ -219,6 +222,16 @@ test.describe('combatant lifecycle (issue #1469)', () => {
     // Hit while down it costs a Resolve Point; the death-save marks of 5e are not touched.
     const down = { ...operative, hpCurrent: 0, spCurrent: 0, deathState: 'dying' as const, deathSaveFailures: 2 };
     expect(applyOptimisticHpDelta(down, -1, 'starfinder-1e')).toMatchObject({ rpCurrent: 1, deathState: 'dying', deathSaveFailures: 2 });
+  });
+
+  test('Starfinder: a creature at 0 HP is simply down, however often it is hit', () => {
+    for (const kind of ['monster', 'npc'] as const) {
+      const captain = combatant({ kind, characterId: null, hpCurrent: 5, hpMax: 10, rpCurrent: 1, rpMax: 1 });
+      const down = applyOptimisticHpDelta(captain, -5, 'starfinder-1e');
+      expect(down).toMatchObject({ hpCurrent: 0, rpCurrent: 1, deathState: 'none' });
+      expect(canStabilizeCombatant(down)).toBe(false);
+      expect(applyOptimisticHpDelta(down, -40, 'starfinder-1e')).toMatchObject({ hpCurrent: 0, rpCurrent: 1, deathState: 'none' });
+    }
   });
 
   test('remove copy names the lost state and immediate undo recovery', () => {

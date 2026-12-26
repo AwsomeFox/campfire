@@ -6175,6 +6175,7 @@ export class EncountersService {
           if (adapter.id === STARFINDER_ADAPTER_ID && effectiveHpDelta !== undefined && effectiveHpDelta < 0) {
             const sfResult = applyStarfinderDamage(
               {
+                kind: state.kind,
                 hpCurrent,
                 hpMax: effectiveHpMax,
                 spCurrent: fresh.spCurrent,
