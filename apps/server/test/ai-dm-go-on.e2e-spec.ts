@@ -353,6 +353,45 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     expect(sent()).toContain('approved by the DM, and done');
   });
 
+  it('answers a message whose turn failed, and does not say that the players are silent', async () => {
+    const t = await table();
+    const unanswered = 'I run to the door and open it!';
+    await t.ai([t.hit(-1)]);
+    script([], OUTAGE);
+    expect((await h.sendMessage(t.campaignId, { input: unanswered }, player)).body.stopReason).toBe('provider_error');
+    await t.approveAll();
+    // The same when that turn fails too and somebody presses Retry.
+    for (const how of ['tap', 'Retry']) {
+      script([], OUTAGE);
+      await (how === 'tap' ? t.tap() : h.lever(t.campaignId, 'nudge', {}, player));
+      expect(sent().split(unanswered)).toHaveLength(2);
+      expect(sent()).toMatch(/If the players wrote something that you have not answered yet, answer\s+it now/);
+      expect(sent()).not.toContain('nothing new');
+    }
+  });
+
+  it('knows what its last turn made without approval, and may still make an equal change', async () => {
+    const t = await table();
+    await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: false });
+    await t.ai([t.hit(-5), ['create_quest', { campaignId: t.campaignId, title: 'New bell' }]]);
+    expect(await t.hp()).toBe(85);
+    const [{ id }] = await ok('get', `${t.at}/proposals`);
+    await ok('post', `proposals/${id}/approve`);
+    const made = /do not repeat them\.\n- update_character_hp: done\.\n[^]*delta\\":-5/;
+    script([], OUTAGE);
+    expect((await t.tap()).body.stopReason).toBe('provider_error');
+    expect(sent()).toMatch(made);
+    expect(sent().match(/create_quest: /g)).toHaveLength(1);
+    await restart();
+    script([t.hit(-5)], { text: 'The bell rings, and Mira falls again.' });
+    await h.lever(t.campaignId, 'nudge', {}, player);
+    expect(sent()).toMatch(made);
+    expect(await t.hp()).toBe(80);
+    // Settled now: the next message is not told about that turn again.
+    await t.ai([], 'I listen.');
+    expect(sent()).not.toContain('update_character_hp');
+  });
+
   it('leaves a message that comes in while it starts to the next turn', async () => {
     const t = await table();
     await t.ai([t.hit(-1)]);

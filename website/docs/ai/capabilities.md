@@ -442,7 +442,8 @@ never shows players the details.
 
 **You can let the AI go on.** When everything its last turn asked for is answered, a button takes the
 place of the changes: **Let the AI go on**. One tap starts one turn, with the same limits as any other.
-The AI is told what you approved and what you rejected, and does what is left. Nothing goes on by itself.
+The AI is told what you approved, what you rejected and what it already made, and does what is left. If
+the players wrote something that got no answer, it answers that too. Nothing goes on by itself.
 Only DMs see the button, and only while the AI could write. A new message takes it away, because the AI
 then answers that. If the turn is cut short, you can let it go on again.
 

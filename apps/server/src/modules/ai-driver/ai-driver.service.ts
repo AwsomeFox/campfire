@@ -1450,11 +1450,12 @@ const PHASE_DIRECTION: Partial<Record<AiDmSessionPhase, string>> = {
  * the changes. Like the lifecycle prompts it is recognised by its text when a Retry repeats it.
  */
 export const GO_ON_PROMPT = [
-  'A DM has answered the changes you asked for and lets you go on. The players have said nothing new.',
-  'Do what is left of your last turn. Do not repeat what is already made. A new step may look the same,',
-  'for example an attack a round later. Do not ask again for what was rejected; something else that fits',
-  'what the DM said is fine. Tell the players only what the story does not say yet, and never that the DM',
-  'rejected something or why. When nothing is left to do, say briefly where things stand and let them act.',
+  'A DM has answered the changes you asked for and lets you go on. This is not a message from the players.',
+  'Do what is left of your last turn. If the players wrote something that you have not answered yet, answer',
+  'it now. Do not repeat what is already made. A new step may look the same, for example an attack a round',
+  'later. Do not ask again for what was rejected; something else that fits what the DM said is fine.',
+  'Tell the players only what the story does not say yet, and never that the DM rejected something or why.',
+  'When nothing is left to do, say briefly where things stand and let them act.',
 ].join('\n');
 
 /** The server-authored prompt behind POST /ai-dm/start-session (#1043). */
@@ -4659,7 +4660,7 @@ export class AiDriverService {
     // list, and brings along the steps of messages that never finished: people often answer a
     // stopped turn with "go on" rather than Retry. Until this turn ends normally it counts as
     // unfinished too, which is what a crash or a pause leaves behind.
-    if (!opts.replayOf) this.turnJournals.set(campaignId, nextDriverTurnJournal(this.turnJournals.get(campaignId)));
+    if (!opts.replayOf) this.turnJournals.set(campaignId, nextDriverTurnJournal(this.turnJournals.get(campaignId), opts.goOn));
     const recovery = startDriverTurnRecovery(this.turnJournalFor(campaignId), opts.lever === 'flag');
     recovery.journal.finished = false;
     const earlierSteps = recovery.journal.earlier;

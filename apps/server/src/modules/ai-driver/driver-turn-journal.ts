@@ -52,7 +52,10 @@ export interface DriverTurnJournal {
   finished: boolean;
   /** Steps taken for this message. A retry never repeats them. */
   steps: DriverTurnStep[];
-  /** Steps of the unfinished messages before this one. Information for the AI, never a block. */
+  /**
+   * Steps of the unfinished messages before this one, and of the turn the AI goes on from (#2381).
+   * Information for the AI, never a block.
+   */
   earlier: DriverTurnStep[];
   /**
    * Changes from earlier messages that still wait for a DM, or whose answer the AI had not been told
@@ -150,12 +153,15 @@ export function hasNewAnswers(journal: DriverTurnJournal): boolean {
   return !journal.steps.some(isWaiting) && confirmedSteps(journal).some((step) => !isWaiting(step) && untold(step));
 }
 
-/** The journal for a new message. Steps of messages that never finished come along with it. */
-export function nextDriverTurnJournal(previous: DriverTurnJournal | undefined): DriverTurnJournal {
+/**
+ * The journal for a new message. Steps of messages that never finished come along with it. When the AI
+ * goes on (#2381) those of a finished turn do too, because it is asked to do what that turn left.
+ */
+export function nextDriverTurnJournal(previous: DriverTurnJournal | undefined, goesOn = false): DriverTurnJournal {
   const journal = newDriverTurnJournal();
   if (!previous) return journal;
   const next = { ...journal, changes: carriedOver(previous) };
-  if (previous.finished) return next;
+  if (previous.finished && !goesOn) return next;
   return { ...next, complete: previous.complete, earlier: [...previous.earlier, ...previous.steps] };
 }
 
@@ -356,9 +362,8 @@ export function repeatedStepResult(step: DriverTurnStep, redecide = false): stri
 /**
  * Prompt section with the steps already taken; empty when there is nothing to say.
  *
- * Steps taken for this same message must not be repeated. Steps of earlier messages that never
- * finished are listed apart and for information only, because the player may well want the same
- * kind of thing to happen again.
+ * Steps taken for this same message must not be repeated. Those in `earlier` are listed apart and for
+ * information only, because the player may well want the same kind of thing to happen again.
  */
 export function renderDriverRecoverySection(
   journal: DriverTurnJournal,
@@ -403,8 +408,8 @@ export function renderDriverRecoverySection(
   const out: string[] = [];
   if (earlier.length > 0) {
     out.push(
-      '## Your previous turn stopped early',
-      'These steps were already taken for messages before this one, oldest first.',
+      '## Your previous turn',
+      'It may have stopped early. These steps were already taken for messages before this one, oldest first.',
       'If you finish that work now, do not repeat them.',
       ...earlierLines,
     );
