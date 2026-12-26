@@ -274,12 +274,14 @@ There's no separate migration command to run.
 
 An older Campfire does not run on a database that a newer version has started on. It
 writes `Database was last migrated by Campfire v…` to the log and stops, without changing
-anything. This is true for every newer version, also when only the last number differs. So
-going back means returning to the data from before the upgrade. **What was changed after
-the upgrade is lost.**
+anything, also when only the last number differs. The end of this section names the
+exceptions. So going back means returning to the data from before the upgrade. **What was
+changed after the upgrade is lost.**
 
-- **With a copy of the data volume:** stop the server, put back the whole copy, and start
-  the previous image tag.
+- **With a copy of the data volume:** stop the server, move **everything** out of the data
+  volume, put the whole copy in, and start the previous image tag. Do not copy over the files
+  that are there: a `campfire.db-wal` left by the newer version does not belong to the older
+  database and can damage it.
 - **With a backup archive** from before the upgrade (one made by the newer version does not
   work): start the previous image tag with a new, **empty** data volume, create the first admin
   account and restore the archive. The accounts from the archive then replace the one you just
@@ -291,7 +293,13 @@ If the new version stopped in the middle of its first start, do not start the pr
 version on that volume, even if it runs: part of the database may already have changed. Go
 back with your copy or archive instead.
 
-Versions before 0.15.0 do not check this. They start on a newer database and can damage it.
+Do not rely on the refusal. These start on a newer database without a word and can damage it:
+
+- versions before 0.15.0;
+- 0.15.0 to 0.15.3, when the newer version was at most 0.15.4: all of these call themselves
+  0.14.1;
+- an image you built yourself without `--build-arg APP_VERSION=…`, when the newer one was built
+  that way too. Both call themselves 0.14.1.
 
 ### Behaviour change: AI scribe member consent
 
