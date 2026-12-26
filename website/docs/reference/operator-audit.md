@@ -102,7 +102,7 @@ the storage console).
 
 What's left is depth rather than whole missing seats: crunchier combat mechanics,
 smoother mobile live-combat nav, published-adventure import, and maturing the still
-**experimental** AI Dungeon Master seat (co-DM / driver — see
+**experimental** AI Dungeon Master (see
 [What an AI can do](../ai/capabilities.md)).
 
 Everything here feeds the [Roadmap & status](roadmap.md); the items already being

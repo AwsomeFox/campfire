@@ -41,7 +41,7 @@ An AI with a DM-scoped token can run a campaign end to end — verified end-to-e
       settings) are rejected outright for a propose-only token.
     - **Read-only** — every write is rejected.
 - **A signed-in person decides for the built-in AI DM.** Answering the changes that wait
-  in its live session, choosing its mode (Off / Co-DM / Driver) and switching approval on
+  in its live session, choosing who runs the game and switching approval on
   or off need a DM who is signed in to Campfire. A token or connected app is refused.
   A campaign that one of them clones or imports starts with the AI DM off.
   Suggestions in the proposal queue are different: a DM token that may write directly
@@ -76,35 +76,43 @@ a per-campaign "DM seat" with a full web UI and real plumbing around it. It's st
 **gated twice**: a server admin turns on the server-wide experimental flag
 (`experimentalAiDm`), and the per-campaign seat must be enabled, before any turn runs.
 
-### An operating mode per campaign
+### Who runs the game?
 
-The seat has three modes, set in the web UI:
+A DM answers this question for each campaign, under **Settings → AI Dungeon Master**:
 
-- **Off** — the seat takes no turns.
-- **Co-DM** — the AI **only proposes**. Everything it produces is filed into the
+- **Me, with AI help** — the AI **only proposes**. Everything it produces is filed into the
   **proposal queue** for the DM to approve or reject; it never writes canon directly.
-- **Driver** — the AI **holds the seat and runs the live session**, calling the
-  play tools itself. Even here, **canon writes are still forced through proposals**;
-  the driver is **tool-scoped to live-play tools** (dice, initiative, encounter
-  authoring and turn flow, HP/conditions, XP, loot and treasury grants, map reveal, notes) and is **refused** cross-campaign
-  calls and any admin/destructive tool (deletes, `update_campaign`,
-  `uninstall_rule_pack`, `withdraw_proposal`).
+- **The AI, and I approve every change** — the AI **runs the live session** as the DM, and
+  [every change to the game waits for you](#you-approve-every-change-the-ai-narrates-you-rule).
+- **The AI alone** — the AI runs the live session and makes most changes at once, without
+  asking; [some still wait for you](#approving-what-the-ai-asks-to-do). Campfire asks you once
+  before it lets the AI do this, and says what that means.
+- **Me, without AI** — the AI takes no part in the campaign.
+
+In the REST API and MCP the stored values are `co_dm`, `driver` (with `approveChanges` on or
+off) and `off`.
+
+An AI that runs the game calls the play tools itself. Even when it runs the game alone,
+**canon writes are still forced through proposals**; it is **tool-scoped to live-play
+tools** (dice, initiative, encounter authoring and turn flow, HP/conditions, XP, loot and
+treasury grants, map reveal, notes) and is **refused** cross-campaign calls and any
+admin/destructive tool (deletes, `update_campaign`, `uninstall_rule_pack`, `withdraw_proposal`).
 
 These are distinct from an **external MCP agent**. An MCP client uses the token's
 own read scope and write mode to operate Campfire tools; it does not supply
-narration to the built-in Driver transcript. The built-in Driver lives beside a
-running encounter under **Encounters**; Co-DM has no live transcript at all.
+narration to the built-in session chat. That chat lives beside a running encounter
+under **Encounters**, and only when the AI runs the game.
 
 ### Encounter authoring, and its two limits
 
-A Driver can **originate a fight**, not just run one you built: it calls
+An AI that runs the game can **originate a fight**, not just run one you built: it calls
 `create_encounter`, adds the combatants, and begins the encounter in a single
 flow, so "roll a wandering monster and start it" works without you stopping to
 build the tracker by hand. When the fight is over, the AI ends it. A table
 without a DM can therefore play a whole fight.
 
 What the AI may do with a fight depends on the fight and on whether you approve
-its changes ([collaborative handoff](#collaborative-handoff-the-ai-narrates-you-rule)):
+its changes ([you approve every change](#you-approve-every-change-the-ai-narrates-you-rule)):
 
 | The fight | You approve nothing | You approve every change |
 | --- | --- | --- |
@@ -137,7 +145,7 @@ the model nicely:
   until **you** reveal it from the encounter list. Starting and showing are one step, and
   the AI cannot set `hidden` when it calls `create_encounter`, `commit_encounter` or
   `update_encounter`. This
-  matters because the Driver takes its instructions from player chat: without the limit,
+  matters because the AI takes its instructions from player chat: without the limit,
   "what are we about to fight?" would be a way to make the AI publish what is prepared.
   Creatures that are hidden inside a fight stay hidden after the start, and players see
   no more of the monsters than in any other fight.
@@ -173,7 +181,7 @@ DMs normally inherit it; an advanced per-campaign override remains available und
 
 Together these screens configure:
 
-- **Mode** (off / co-DM / driver).
+- **Who runs the game**, and whether you approve every change of the AI.
 - **Provider** — OpenAI-compatible, Anthropic, or a `mock` provider — plus a
   **write-only API key**. The key is **stored encrypted** (AES-256-GCM) and **never
   read back**: only the last four characters are shown, and it is kept out of reads,
@@ -247,32 +255,31 @@ table page show the estimate for one turn.
 ### The shipped provider still makes no vendor call
 
 With no configured provider, Campfire falls back to a **no-op scaffold** that contacts
-no LLM. Driver mode therefore remains unavailable until a configured provider and
+no LLM. The AI therefore can't run the game until a configured provider and
 credential pass readiness. **Campfire never calls an LLM vendor from the server by
 default.** Real narration comes from one of two places:
 
 - a **connected MCP agent** (for example, Claude on a dm-scoped PAT) that authors its
-  own narration and drives the write tools — this is separate from the built-in Driver
+  own narration and drives the write tools — this is separate from the built-in AI DM
   transcript; **or**
 - a **per-campaign provider** you configure with your own key (above), or a self-hoster's
   own provider bound to the `AI_DM_PROVIDER` seam for server-side generation.
 
 Either way the seat handles the gating, budget metering, and audit around it.
 
-### Keeping a driver in check
+### Keeping the AI in check
 
-If a driver stalls or makes a call the table disputes, players have recovery levers:
+If the AI stalls or makes a call the table disputes, players have recovery levers:
 **nudge** it (replay the turn with a hint), **flag** a ruling to force a re-decide,
 open a **table vote** (to override or pause), or **request a human takeover**. The DM
 can pause and resume the seat at any time.
 
-### Collaborative handoff: the AI narrates, you rule
+### You approve every change: the AI narrates, you rule
 
-Between "the AI runs the table" and "a human takes the seat entirely" there is a middle setting.
-In **collaborative handoff** the AI keeps narrating and keeps playing NPCs, but **every change to
+When the answer is **The AI, and I approve every change**, the AI keeps narrating and keeps playing NPCs, but **every change to
 the game waits for you**.
 
-It is on when you first let the AI run the game (Driver mode). A DM turns it off or on with
+You choose it in the campaign settings. During play a DM can also turn it off or on with
 **Approve every change before it happens**: open the campaign's **AI table** page, press **More**,
 and use the switch near the top. It is there only while the AI runs the game. The status on the AI table then reads
 **DM approves**, and a line in the story tells everyone.
@@ -437,7 +444,7 @@ that turn, or with all of them. Without a reason, rejecting is one press.
 
 **The turn does not stop while one waits.** The AI is told the action is pending and carries on
 narrating, so the scene keeps moving. That is what makes several waiting actions the normal case
-rather than an unusual one — under collaborative handoff everything the AI does in a turn waits —
+rather than an unusual one — when you approve every change, everything the AI does in a turn waits —
 and why the panel is a list.
 
 **The story shows what became of it.** The line of a waiting action says so to the whole table, and
@@ -469,8 +476,8 @@ Players are not notified: they cannot act on it, and the queue is DM-only.
     blocked while it waits, so a timer would not release anything — it would only add another way
     for a decision to disappear. A server restart does not remove it either. The two ways one *can*
     disappear are both recorded in the audit log rather than happening quietly: switching the AI DM
-    off or to another mode closes everything that waits, and the queue drops the oldest once 20 are
-    waiting. Under collaborative handoff nothing is dropped: a new action is
+    off, or no longer letting it run the game, closes everything that waits, and the queue drops the oldest once 20 are
+    waiting. When you approve every change, nothing is dropped: a new action is
     refused while 20 wait, and the AI is told that it will not happen. Check the campaign audit log if an action you expected to
     approve is no longer listed.
 
@@ -550,7 +557,7 @@ Providers rate-limit, return 5xx, and drop connections mid-response. Campfire ab
 - every request to a provider is already retried with exponential backoff and jitter,
   honouring `Retry-After`; and
 - if the connection dies *after* the reply started streaming — which no request-level
-  retry can recover — the driver re-issues the whole step once, on a short backoff.
+  retry can recover — the AI re-issues the whole step once, on a short backoff.
 
 If the primary still cannot serve the step and you have configured a **fallback
 provider**, the turn is served by that instead. Failover is a last resort, not load

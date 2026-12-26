@@ -773,13 +773,19 @@ export class AiDmService implements OnApplicationBootstrap {
       ok: seatArmed,
       status: seatArmed ? 'ok' : 'blocked',
       actor: 'dm',
-      title: 'Operating mode',
+      title: 'Who runs the game',
       detail: !seatArmed
-        ? 'The AI DM is off for this campaign. Pick Co-DM (it only proposes) or Driver (it holds the DM seat) to switch it on.'
+        ? 'No AI takes part in this campaign. Choose who runs the game: you, with AI help (it only proposes), or the AI (it acts as the DM, and you can approve every change).'
         : seat.mode === 'driver'
-          ? 'Driver mode is selected — the AI holds the DM seat and acts directly.'
-          : 'Co-DM mode is selected — the AI only proposes, and a human DM approves every change.',
-      detailKey: !seatArmed ? 'mode.off' : seat.mode === 'driver' ? 'mode.driver' : 'mode.coDm',
+          ? seat.approveChanges
+            ? 'The AI runs the game as the DM, and you approve every change.'
+            : 'The AI runs the game alone. It acts directly as the DM, without asking you.'
+          : 'You run the game, with AI help. The AI only proposes, and a human DM approves every change.',
+      detailKey: !seatArmed
+        ? 'mode.off'
+        : seat.mode === 'driver'
+          ? seat.approveChanges ? 'mode.driver' : 'mode.alone'
+          : 'mode.coDm',
       detailParams: {},
       requiredForDriver: false,
       fixHref: fix('ai-dm-mode'),
@@ -793,7 +799,7 @@ export class AiDmService implements OnApplicationBootstrap {
       title: 'Budget available',
       detail: seat.tokenBudget > 0
         ? `${seat.tokensUsed.toLocaleString()} / ${seat.tokenBudget.toLocaleString()} tokens used; ${budgetRemaining.toLocaleString()} remain.`
-        : 'Set a positive hard token budget before Driver can run.',
+        : "Set a token budget above zero. The AI can't run the game without one.",
       detailKey: seat.tokenBudget > 0 ? 'budget.available' : 'budget.unset',
       detailParams: { used: seat.tokensUsed, budget: seat.tokenBudget, remaining: budgetRemaining },
       requiredForDriver: true,
@@ -809,7 +815,7 @@ export class AiDmService implements OnApplicationBootstrap {
       title: 'Write mode',
       detail: writeScope === 'direct'
         ? 'This session can make direct DM-approved writes when the selected AI mode allows them.'
-        : `This token is ${writeScope === 'none' ? 'read-only' : 'proposal-only'}; use a direct-write DM session before starting Driver.`,
+        : `This token can only ${writeScope === 'none' ? 'read' : 'propose changes'}. Sign in as a DM to let the AI run the game.`,
       detailKey: writeScope === 'direct' ? 'writeMode.direct' : writeScope === 'none' ? 'writeMode.readOnly' : 'writeMode.proposalOnly',
       detailParams: {},
       requiredForDriver: true,
@@ -859,7 +865,7 @@ export class AiDmService implements OnApplicationBootstrap {
       actor: 'dm',
       title: 'Secret and privacy policy',
       detail:
-        'Provider keys stay write-only/redacted, participant support text is opt-in for AI, and Driver uses player-scoped reads unless a DM-approved secret is explicitly needed.',
+        'Provider keys stay write-only/redacted, participant support text is opt-in for AI, and an AI that runs the game uses player-scoped reads unless a DM-approved secret is explicitly needed.',
       detailKey: 'secretPolicy.body',
       detailParams: {},
       requiredForDriver: false,
@@ -872,10 +878,10 @@ export class AiDmService implements OnApplicationBootstrap {
       ok: !!caps?.toolCalling,
       status: caps?.toolCalling ? 'ok' : 'blocked',
       actor: 'dm',
-      title: 'Driver tool capability',
+      title: 'Tools for running the game',
       detail: caps?.toolCalling
-        ? `${provider.providerType} supports tool calls for live Driver play.`
-        : 'Driver requires a provider with tool-calling support.',
+        ? `${provider.providerType} supports the tools the AI needs to run the game.`
+        : 'To run the game, the AI needs a provider that can use tools.',
       detailKey: caps?.toolCalling ? 'driverTools.ok' : 'driverTools.missing',
       detailParams: { providerType: provider.providerType ?? 'provider' },
       requiredForDriver: true,
@@ -893,8 +899,8 @@ export class AiDmService implements OnApplicationBootstrap {
     const driverModeReason = driverModeReady
       ? null
       : seat.mode === 'co_dm'
-        ? 'The AI DM is in Co-DM mode. Switch the operating mode to Driver to run autonomous turns.'
-        : 'The AI DM is off for this campaign. Switch the operating mode to Driver to run autonomous turns.';
+        ? 'The AI only helps the DM in this campaign. Let the AI run the game first, in the campaign settings.'
+        : 'No AI takes part in this campaign. Let the AI run the game first, in the campaign settings.';
     // Per-turn estimate. When this campaign has metered turns on record we use their mean
     // (real data beats a guess); otherwise we fall back to a conservative default shape.
     // It is deliberately NOT clamped to the remaining budget: a run that would overrun the
@@ -1000,13 +1006,13 @@ export class AiDmService implements OnApplicationBootstrap {
   private async assertDriverAllowed(campaignId: number, resultingTokenBudget: number): Promise<void> {
     if (resultingTokenBudget <= 0) {
       throw new ConflictException(
-        'Driver mode requires a positive token budget. Set a budget first, then switch the mode to Driver.',
+        'An AI that runs the game requires a positive token budget. Set a budget first, then choose again who runs the game.',
       );
     }
     const effective = await this.providerConfig.getEffectiveView(campaignId);
     if (!effective.configured || !effective.ready) {
       throw new ConflictException(
-        'Driver mode requires a configured AI provider. Set a provider (or a server default) with an API key, then switch the mode to Driver.',
+        'An AI that runs the game requires a configured AI provider. Set a provider (or a server default) with an API key, then choose again who runs the game.',
       );
     }
     // `resolveExecutionModel` does not signal every failure by returning null — it THROWS
@@ -1018,11 +1024,11 @@ export class AiDmService implements OnApplicationBootstrap {
     const execution = await this.resolveExecutionModelForGate(
       campaignId,
       (reason) => new ConflictException(reason),
-      'Driver mode requires an executable AI model. Set a provider model that passes the server allowlist, then switch the mode to Driver.',
+      'An AI that runs the game requires an executable AI model. Set a provider model that passes the server allowlist, then choose again who runs the game.',
     );
     if (!providerCapabilities(execution.config.providerType).toolCalling) {
       throw new ConflictException(
-        `Driver mode requires a provider with tool-calling support. ${execution.config.providerType} cannot run the live Driver seat.`,
+        `An AI that runs the game requires a provider with tool-calling support. ${execution.config.providerType} cannot run the game.`,
       );
     }
   }
@@ -1087,11 +1093,14 @@ export class AiDmService implements OnApplicationBootstrap {
         ? (input.enabled ?? true) && nextMode !== 'off'
         : undefined;
     const driverOn = nextMode === 'driver' && (nextEnabled ?? current.enabled);
+    const drove = current.enabled && storedMode === 'driver';
     // Re-validate the driver preconditions only when this write actually touches the
     // switch or the budget — so editing e.g. `instructions` on an already-driver seat is
     // never blocked by a later provider/budget change, but switching Driver on (or lowering
     // the budget while it is on) is. While the AI is off, any budget can be saved (#2325).
-    if (driverOn && (nextEnabled !== undefined || input.tokenBudget !== undefined)) {
+    // The settings name the mode again when a DM only asks to approve every change: also not blocked.
+    const onlyAsksFirst = drove && input.mode === 'driver' && input.approveChanges === true;
+    if (driverOn && ((nextEnabled !== undefined && !onlyAsksFirst) || input.tokenBudget !== undefined)) {
       await this.assertDriverAllowed(campaignId, input.tokenBudget ?? current.tokenBudget);
       // That can wait for a name lookup. If somebody used the switch meanwhile, start from what they chose.
       const now = await this.findRow(campaignId);
@@ -1147,7 +1156,6 @@ export class AiDmService implements OnApplicationBootstrap {
         .run();
     }
     // Switched on, a seat starts afresh: older versions kept the session of a seat that was disabled.
-    const drove = current.enabled && storedMode === 'driver';
     const startsAfresh = drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver');
     if (input.approveChanges !== undefined && input.approveChanges !== approvedBefore) {
       this.driverApprovalChanged?.(campaignId, input.approveChanges, !startsAfresh);
@@ -1408,7 +1416,7 @@ export class AiDmService implements OnApplicationBootstrap {
     // scribe are propose-only and have their own gates; only driver mode holds the DM seat.
     if (seat.mode !== 'driver') {
       throw new ForbiddenException(
-        `The AI Dungeon Master is in ${seat.mode === 'co_dm' ? 'Co-DM' : 'Off'} mode. The autonomous driver runs only in Driver mode — switch the mode to Driver (PUT /campaigns/:id/ai-dm {mode:'driver'}) to run turns.`,
+        `${seat.mode === 'co_dm' ? 'The AI only helps the DM in this campaign' : 'No AI takes part in this campaign'}. It takes turns only when it runs the game: choose that in the campaign settings (PUT /campaigns/:id/ai-dm {mode:'driver'}).`,
       );
     }
     const remaining = budgetRemainingFor(seat);
@@ -1420,7 +1428,7 @@ export class AiDmService implements OnApplicationBootstrap {
     const effective = await this.providerConfig.getEffectiveView(campaignId);
     if (!effective.configured || !effective.ready) {
       throw new ForbiddenException(
-        'Driver mode requires a configured AI provider. Set a provider (or a server default) with an API key, then switch the mode to Driver.',
+        'An AI that runs the game requires a configured AI provider. Set a provider (or a server default) with an API key, then choose again who runs the game.',
       );
     }
     // Same status-coherence adapter as assertDriverAllowed, but this gate answers 403.
@@ -1432,12 +1440,12 @@ export class AiDmService implements OnApplicationBootstrap {
     const execution = await this.resolveExecutionModelForGate(
       campaignId,
       (reason) => new ForbiddenException(reason),
-      'Driver mode requires an executable AI model. Set a provider model that passes the server allowlist, then switch the mode to Driver.',
+      'An AI that runs the game requires an executable AI model. Set a provider model that passes the server allowlist, then choose again who runs the game.',
       { resolveDns: false },
     );
     if (!providerCapabilities(execution.config.providerType).toolCalling) {
       throw new ForbiddenException(
-        `Driver mode requires a provider with tool-calling support. ${execution.config.providerType} cannot run the live Driver seat.`,
+        `An AI that runs the game requires a provider with tool-calling support. ${execution.config.providerType} cannot run the game.`,
       );
     }
     // The driver is the path that actually spends provider tokens — bound it by the server-wide

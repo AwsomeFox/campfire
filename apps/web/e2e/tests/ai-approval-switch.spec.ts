@@ -87,9 +87,7 @@ test('a change waits for the DM from the first turn on; switched off, it happens
       expect((await done).status()).toBe(201);
     };
 
-    // Settings, where a DM sets the AI up, leads to the switch.
-    await page.goto(`/c/${campaign.id}/settings#ai-dm-mode`);
-    await page.getByRole('link', { name: 'Open the AI table' }).click();
+    await page.goto(`/c/${campaign.id}/table`);
 
     await expect(page.locator('.cf-ai-table__bar .cf-chip')).toHaveText('DM approves');
     await turn(-3);

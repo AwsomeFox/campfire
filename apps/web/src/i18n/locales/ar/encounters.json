@@ -205,7 +205,7 @@
     "driver": {
       "toggle": "Live session chat",
       "panelLabel": "Live session chat controls",
-      "transcriptLabel": "Driver transcript"
+      "transcriptLabel": "سجل سيد اللعبة بالذكاء الاصطناعي"
     },
     "turnBeat": {
       "takeover": "دورك الآن — {{name}}",
@@ -605,7 +605,7 @@
       "tabTurn": "الدور",
       "tabParty": "المجموعة",
       "tabLog": "السجل",
-      "tabDriver": "القيادة",
+      "tabDriver": "الذكاء الاصطناعي",
       "tabTable": "الطاولة",
       "turnBar": "شريط الأدوار",
       "turnBarToggle": "طيّ شريط الأدوار أو توسيعه",

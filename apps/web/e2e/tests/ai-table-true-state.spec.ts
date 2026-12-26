@@ -129,7 +129,7 @@ test('waiting changes, broken-off replies and the turn show as the server has th
     await fight.goto(`/c/${campaignId}/encounters/${encounterId}`);
     await openCockpitTab(fight, 'driver');
     await fight.getByTestId('encounter-ai-driver-toggle').click();
-    const panel = fight.getByRole('log', { name: 'Driver transcript' });
+    const panel = fight.getByRole('log', { name: 'AI DM transcript' });
     await expect(panel).toContainText('It swings open at last.');
     await say('Go on.', nextTurn, { text: 'Birch is next.' });
     await expect(fight.getByText('The AI DM asked for approval: Next turn').first()).toBeVisible();

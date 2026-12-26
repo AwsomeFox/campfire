@@ -9151,7 +9151,7 @@ export const AI_EXTERNAL_PROVIDER_PRIVACY = {
   localByDefault:
     'By default Campfire stores your campaign on this server and does not contact any LLM vendor. Connected MCP agents read through the API; their traffic stays between your agent and your server unless you point the agent at an external model.',
   externalException:
-    'When you configure and save an external provider (OpenAI-compatible, Anthropic, or Gemini), Campfire sends prompts to that endpoint for the AI DM seat, Co-DM drafts, scheduled scribe recaps, and map generation. Only the context categories below are included — including DM steering you configure. Hidden entities, dmSecret fields, and other DM-only secrets are stripped by default unless you explicitly opt in for a map or storyline rewrite request.',
+    'When you configure and save an external provider (OpenAI-compatible, Anthropic, or Gemini), Campfire sends prompts to that endpoint for the AI DM seat, AI drafts for the DM, scheduled scribe recaps, and map generation. Only the context categories below are included — including DM steering you configure. Hidden entities, dmSecret fields, and other DM-only secrets are stripped by default unless you explicitly opt in for a map or storyline rewrite request.',
   contextCategories: [
     {
       label: 'Campaign summary',
@@ -9179,7 +9179,7 @@ export const AI_EXTERNAL_PROVIDER_PRIVACY = {
       copyKeyword: 'tool',
     },
     {
-      label: 'Co-DM / scribe source material',
+      label: 'Draft / scribe source material',
       description: 'Your brief or session notes sent for drafting proposals or recaps.',
       copyKeyword: 'scribe',
     },

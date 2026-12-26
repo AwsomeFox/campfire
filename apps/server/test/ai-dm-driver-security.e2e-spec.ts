@@ -246,7 +246,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
 
     const res = await h.sendMessage(campaignId, { input: 'drive the table' });
     expect(res.status).toBe(403);
-    expect(res.text).toContain('Driver mode');
+    expect(res.text).toContain('takes turns only when it runs the game');
   });
 
   // ── #382 ────────────────────────────────────────────────────────────────────

@@ -6,8 +6,8 @@
  * (PUT /campaigns/:id/ai-provider, whose key is write-only and never displayed).
  *
  * Everything here is gated server-side on the experimental flag: writes 403 with a
- * clear reason when a server admin hasn't enabled the feature, and Driver mode 409s
- * unless a budget + provider are set. We surface those server messages verbatim.
+ * clear reason when a server admin hasn't enabled the feature, and letting the AI run the
+ * game 409s unless a budget + provider are set. We surface those server messages verbatim.
  *
  * i18n (#1579): every literal here routes through `t()`. Two errors intentionally do
  * NOT come from this file's own catalog keys: server 403/409 messages are surfaced
@@ -17,7 +17,6 @@
  * are out of scope for this card's localization.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useTranslation, Trans } from 'react-i18next';
 import { formatNumber, formatDateTime } from '../../lib/format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,15 +42,16 @@ import {
   type AiDmStylePresets,
 } from '@campfire/schema';
 import { api, ApiError, API } from '../../lib/api';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Card, SkeletonCard } from '../../components/ui';
 import { AI_DM_BUDGET_INPUT_ID, AI_DM_BUDGET_SECTION_ID } from './aiDmBudgetIds';
 import { AI_DM_STYLE_SECTION_ID, aiDmStyleSelectId } from './aiDmStyleIds';
 import { AI_DM_COMPREHENSION_SECTION_ID, aiDmComprehensionSelectId } from './aiDmComprehensionIds';
 import { ProviderForm } from './ProviderForm';
-import { invalidateAiDm, queryKeys } from '../../lib/query';
+import { invalidateAiDm, queryKeys, useAiDmSeat } from '../../lib/query';
 import { useAuth } from '../../app/auth';
 import { AiCheckNote, AiCheckWarning, AiTransparencyNote, ProviderRepair } from '../ai-dm/AiSetupChecklist';
-import { aiRunsGame } from '../ai-dm/aiRunsGame';
+import { gameRunner, type GameRunner } from '../ai-dm/aiRunsGame';
 import { CostDisclosure } from '../ai-dm/CostDisclosure';
 import { formatUsdRange } from '../ai-dm/costEstimate';
 import { TermHelp } from '../../components/TermHelp';
@@ -63,30 +63,41 @@ const AI_DM_INSTRUCTIONS_SECTION_ID = 'ai-dm-instructions';
 const AI_DM_INSTRUCTIONS_INPUT_ID = 'ai-dm-instructions-input';
 
 /**
- * The three operating modes, in display order. `label`/`blurb` are the English SOURCE
+ * The answers to "who runs the game?", in display order: three ways to play, and no AI at all.
+ * `seat` is what an answer saves, in one request. `label`/`blurb` are the English SOURCE
  * copy — also the fallback `t()` passes as `defaultValue` for
  * `settings.aiDm.modeOptions.<value>.{label,blurb}`, so a catalog miss degrades to this
  * text instead of a blank. Exported: `ai-trust-copy.unit.spec.ts` (#752) asserts the
- * canonical English Driver/Co-DM copy directly against the policy manifest, independent
+ * canonical English copy directly against the policy manifest, independent
  * of which locale happens to be active.
  */
-export const MODES: { value: AiDmMode; label: string; blurb: string }[] = [
-  {
-    value: 'off',
-    label: 'Off',
-    blurb: 'The AI takes no part in this campaign.',
-  },
+export const MODES: { value: GameRunner; seat: { mode: AiDmMode; approveChanges?: boolean }; label: string; blurb: string }[] = [
   {
     value: 'co_dm',
-    label: 'Co-DM (assist)',
+    seat: { mode: 'co_dm' },
+    label: 'Me, with AI help',
     blurb:
       'You run the game; the AI only proposes, and nothing changes until you approve it. Recommended.',
   },
   {
     value: 'driver',
-    label: 'Driver',
+    seat: { mode: 'driver', approveChanges: true },
+    label: 'The AI, and I approve every change',
     blurb:
-      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared and XP for a fight the AI ended wait for you, and new NPCs, quests and locations still wait as proposals.',
+      'The AI runs the game as the DM: it tells the story and plays the NPCs. HP, conditions, turns, the map and encounters change only after you approve it, and new NPCs, quests and locations wait as proposals.',
+  },
+  {
+    value: 'alone',
+    seat: { mode: 'driver', approveChanges: false },
+    label: 'The AI alone',
+    blurb:
+      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. A hidden encounter that you prepared, level-ups, and most XP, money and items wait for you, and new NPCs, quests and locations still wait as proposals.',
+  },
+  {
+    value: 'off',
+    seat: { mode: 'off' },
+    label: 'Me, without AI',
+    blurb: 'The AI takes no part in this campaign.',
   },
 ];
 
@@ -138,6 +149,15 @@ export default function AiDmCard({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Another DM, or the AI table page, can change who runs the game while this page is open. Only that
+  // is taken over: the other sections hold what is being typed.
+  const { data: latest, dataUpdatedAt } = useAiDmSeat(campaignId);
+  useEffect(() => {
+    if (!latest) return;
+    const { mode, enabled, approveChanges } = latest;
+    setSeat((s) => s && { ...s, mode, enabled, approveChanges });
+  }, [latest, dataUpdatedAt]);
 
   if (loading && !seat) {
     return <SkeletonCard sections={3} lines={2} label={t('settings.aiDm.loading')} />;
@@ -351,25 +371,29 @@ function ModeSection({
   onChanged: (s: AiDmSeat) => void;
 }) {
   const { t } = useTranslation();
-  const [saving, setSaving] = useState<AiDmMode | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function pick(mode: AiDmMode) {
-    if (mode === seat.mode || saving) return;
-    setSaving(mode);
+  const [askAlone, setAskAlone] = useState(false);
+  const current = gameRunner(seat);
+
+  async function save(choice: (typeof MODES)[number]) {
+    if (saving) return;
+    setSaving(true);
     setError(null);
     try {
       const updated = await api.put<AiDmSeat>(`${API}/campaigns/${campaignId}/ai-dm`, {
-        mode,
+        ...choice.seat,
         // Switching on can start spending, so it takes the inherited limit shown here, not one
         // the server admin has changed since.
         ...(seat.inheritedFields.includes('tokenBudget') ? { tokenBudget: seat.tokenBudget } : {}),
       });
       onChanged(updated);
     } catch (err) {
-      // 409 = Driver preconditions not met; 403 = feature disabled. Surface verbatim.
+      // 409 = the AI cannot run the game yet; 403 = feature disabled. Surface verbatim.
       setError(err instanceof ApiError ? err.message : t('settings.aiDm.errors.saveMode'));
     } finally {
-      setSaving(null);
+      setSaving(false);
+      setAskAlone(false);
     }
   }
 
@@ -384,9 +408,9 @@ function ModeSection({
                 id={inputId}
                 type="radio"
                 name="ai-dm-mode"
-                checked={seat.mode === m.value}
-                disabled={!!saving}
-                onChange={() => void pick(m.value)}
+                checked={current === m.value}
+                disabled={saving}
+                onChange={() => (m.value === 'alone' ? setAskAlone(true) : void save(m))}
                 style={{ marginTop: 2 }}
               />
               <span className="flex flex-col">
@@ -409,13 +433,26 @@ function ModeSection({
           );
         })}
       </div>
-      {aiRunsGame(seat) && (
-        <p className="text-muted m-0 mt-2" style={{ fontSize: 11.5 }}>
-          {t('settings.aiDm.mode.approvalHint')}{' '}
-          <Link to={`/c/${campaignId}/table`}>{t('settings.aiDm.mode.approvalLink')}</Link>
-        </p>
-      )}
       {error && <p className="text-sm" style={{ color: '#f87171' }}>{error}</p>}
+      {askAlone && (
+        <ConfirmDialog
+          title={t('settings.aiDm.mode.aloneTitle')}
+          body={
+            <>
+              <p className="m-0">{t('settings.aiDm.mode.aloneAtOnce')}</p>
+              <p className="m-0 mt-2">{t('settings.aiDm.mode.aloneWaits')}</p>
+              <p className="m-0 mt-2">{t('settings.aiDm.mode.aloneBack')}</p>
+            </>
+          }
+          confirmLabel={t('settings.aiDm.mode.aloneConfirm')}
+          pendingLabel={t('common.saving')}
+          cancelLabel={t('common.cancel')}
+          danger={false}
+          busy={saving}
+          onConfirm={() => void save(MODES.find((m) => m.value === 'alone')!)}
+          onCancel={() => setAskAlone(false)}
+        />
+      )}
     </Section>
   );
 }
@@ -478,7 +515,7 @@ function ConnectionSection({
     CONNECTION_CHECKS.map((key) => failedCheck(readiness, key)).find(Boolean) ??
     (mode === 'driver' ? failedCheck(readiness, 'driverTools') : undefined);
 
-  // Only Driver needs tools; in Co-DM the AI just writes proposals.
+  // Only an AI that runs the game needs tools; one that helps just writes proposals.
   const testFailed = answer?.outcome === 'failed' || (answer?.outcome === 'noTools' && mode === 'driver');
   const answerText = answer && {
     ok: t('settings.aiDm.connection.testOk'),

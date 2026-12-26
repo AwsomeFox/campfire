@@ -2465,12 +2465,12 @@ export class ExportService {
       '',
       '_DM-authored AI steering (issue #1078). Runtime usage counters and encrypted provider keys are NOT exported._',
       '',
-      '## Co-DM seat',
+      '## AI Dungeon Master',
       '',
     ];
     if (aiSeat) {
       lines.push(
-        `- Mode: ${aiSeat.mode}`,
+        `- Who runs the game: ${{ off: 'the DM, without AI', co_dm: 'the DM, with AI help', driver: 'the AI' }[aiSeat.mode]}`,
         `- Enabled: ${aiSeat.enabled ? 'yes' : 'no'}`,
         `- A DM approves every change: ${aiSeat.approveChanges ? 'yes' : 'no'}`,
         `- Model: ${aiSeat.model || '_default_'}`,
