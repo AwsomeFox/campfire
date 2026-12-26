@@ -31,7 +31,7 @@ const SCOPE_CHIP: Record<TokenScope, string> = {
 };
 const SCOPE_LABEL: Record<TokenScope, string> = { dm: 'DM', player: 'Player', viewer: 'Viewer' };
 const SCOPE_HELP: Record<TokenScope, string> = {
-  dm: 'Read scope: DM — can read everything (secrets, hidden context, full export) and approve proposals. Read scope only caps WHAT the token can see, not whether writes land.',
+  dm: 'Read scope: DM — can read everything (secrets, hidden context, full export) and approve proposals, except where the AI runs the game and a DM approves every change. Read scope only caps WHAT the token can see, not whether writes land.',
   player: 'Read scope: Player — scoped to that player; DM secrets are stripped.',
   viewer: 'Read scope: Viewer — read-only view; DM secrets are stripped.',
 };
@@ -48,7 +48,7 @@ const WRITE_SCOPE_LABEL: Record<WriteScope, string> = {
 };
 const WRITE_SCOPE_HELP: Record<WriteScope, string> = {
   direct:
-    'Direct — writes apply IMMEDIATELY to canon (characters, notes, dice, objectives, deletes…), subject only to the read scope above. NO human review. High blast radius: a misbehaving AI can rewrite or delete data before anyone notices. Choose this only for trusted, human-supervised integrations.',
+    'Direct — writes apply IMMEDIATELY to canon (characters, notes, dice, objectives, deletes…), subject only to the read scope above. NO human review. The exception is a campaign where the AI runs the game and a DM approves every change: there this token can only send suggestions too. High blast radius: a misbehaving AI can rewrite or delete data before anyone notices. Choose this only for trusted, human-supervised integrations.',
   propose:
     'Propose (safe, RECOMMENDED for AI) — every write, including deletes, is forced into the DM proposal queue server-side, even if the AI omits the flag. Nothing touches canon until a DM clicks Approve. Reads are unaffected by this setting. Default for new tokens (issue #575).',
   none:

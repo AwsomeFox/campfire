@@ -150,12 +150,10 @@ export function StatusMenuButton<V extends string>({
     }
   }, []);
 
-  // Move the DOM focus to the active option whenever it changes while open.
+  // Move the DOM focus to the active option whenever it changes while open. At once, not in the
+  // next frame: a key pressed before that would go to the trigger or to the option before.
   useEffect(() => {
-    if (!open) return;
-    // Defer one frame so the option list has rendered before we focus it.
-    const handle = requestAnimationFrame(() => focusOption(activeIndex));
-    return () => cancelAnimationFrame(handle);
+    if (open) focusOption(activeIndex);
   }, [open, activeIndex, focusOption]);
 
   // Escape + outside-click dismissal while open.

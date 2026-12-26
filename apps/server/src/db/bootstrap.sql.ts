@@ -2112,7 +2112,8 @@ CREATE TABLE IF NOT EXISTS ai_driver_grounding_claims (
   created_at TEXT NOT NULL,
   correction TEXT,
   corrected_by TEXT,
-  corrected_at TEXT
+  corrected_at TEXT,
+  turn_id TEXT
 );
 
 -- Issue #598: incident trail for AI driver turns withheld by a provider content filter or a

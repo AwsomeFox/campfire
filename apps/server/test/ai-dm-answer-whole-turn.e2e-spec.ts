@@ -80,7 +80,7 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
       },
       hp: async (): Promise<number> => (await api('get', `characters/${mira}`)).body.hpCurrent,
       story: async (): Promise<unknown[]> =>
-        ((await api('get', `campaigns/${campaignId}/ai-dm/transcript`, undefined, player)).body.items as AiDmTranscriptEvent[])
+        ((await api('get', `campaigns/${campaignId}/ai-dm/transcript`)).body.items as AiDmTranscriptEvent[])
           .filter((e) => e.payload.pendingConfirmation)
           .sort((a, b) => a.seq - b.seq)
           .map((e) => e.payload.outcome),
@@ -94,7 +94,7 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
     await t.ai(t.set(50), t.hit(-7), t.hit(-1));
     const ids = await t.ids();
     const events: Array<{ type: string; action?: string; confirmationId?: string }> = [];
-    const sub = h.ctx.app.get(AiDmStreamService).streamFor(t.campaignId).subscribe((e) => events.push(e as never));
+    const sub = h.ctx.app.get(AiDmStreamService).streamFor(t.campaignId, { userId: 'dm', role: 'dm' }).subscribe((e) => events.push(e as never));
     expect(await t.all([...ids].reverse(), 'approve')).toEqual({ answered: ids, failed: null, waiting: [] });
     sub.unsubscribe();
     expect(await t.hp()).toBe(42);
@@ -172,16 +172,19 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
 
   it('answers only what the DM named, not what the AI asked for meanwhile', async () => {
     const t = await table();
-    await t.ai(t.hit(-1), t.hit(-2), t.hit(-4));
-    const [first, second, third] = await t.waiting();
-    expect(new Set([first.turnId, second.turnId, third.turnId]).size).toBe(1);
-    const real = characters().patchHp.bind(characters());
-    jest.spyOn(characters(), 'patchHp').mockImplementationOnce(async (...args) => {
-      await t.ai(t.hit(-8)); // while the first is being made
-      return real(...args);
-    });
-    // The third is of the same turn, but came after the DM's list was read.
-    expect(await t.all([first.id, second.id], 'approve')).toEqual({ answered: [first.id, second.id], failed: null, waiting: [] });
+    const real = h.mock.stream.bind(h.mock);
+    let asked = 0;
+    let list: string[] = [];
+    const stream: typeof h.mock.stream = async function* (req, opts) {
+      asked += 1;
+      if (asked === 3) list = await t.ids();
+      // The other two are of the same turn, but came after the DM's list was read.
+      if (asked === 5) expect(await t.all(list, 'approve')).toEqual({ answered: list, failed: null, waiting: [] });
+      yield* real(req, opts);
+    };
+    jest.spyOn(h.mock, 'stream').mockImplementation(stream);
+    await t.ai(t.hit(-1), t.hit(-2), t.hit(-4), t.hit(-8));
+    expect(new Set((await t.waiting()).map((entry) => entry.turnId)).size).toBe(1);
     expect(await t.hp()).toBe(87);
     expect((await t.waiting()).map((entry) => entry.args.delta)).toEqual([-4, -8]);
   });
@@ -287,12 +290,14 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
     };
     await t.ai(t.hit(-1), t.hit(-2), t.hit(-4));
     expect((await told()).sort()).toEqual([dm1, dm2].sort());
+    await t.all(await t.ids(), 'reject');
     await t.ai(t.hit(-8), t.hit(-16));
     expect((await told()).sort()).toEqual([dm1, dm1, dm2, dm2].sort());
+    await t.all(await t.ids(), 'reject');
     // The first is answered while the AI still works on its turn, and the DM goes away again.
     let answer: Promise<unknown> | undefined;
     const stream = h.ctx.app.get(AiDmStreamService);
-    const sub = stream.streamFor(t.campaignId).subscribe((event) => {
+    const sub = stream.streamFor(t.campaignId, { userId: 'dm', role: 'dm' }).subscribe((event) => {
       if (event.type === 'tool-confirmation' && event.action === 'queued') {
         answer ??= h.ctx.app.get(AiDriverService).resolveToolConfirmation(t.campaignId, { id: 'dm', name: 'dm', serverRole: 'user' }, event.confirmationId, 'reject');
       }
@@ -310,19 +315,22 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
     let crashed = '';
     const service = h.ctx.app.get(AiDmStreamService);
     const real = service.emit.bind(service);
-    jest.spyOn(service, 'emit').mockImplementation((event) => {
+    jest.spyOn(service, 'emit').mockImplementation((...args) => {
+      const [event] = args;
       // The disk as it is when the first change has been queued.
       if (!crashed && event.type === 'tool-confirmation') {
         crashed = fs.mkdtempSync(path.join(os.tmpdir(), 'campfire-test-'));
         fs.cpSync(h.ctx.dataDir, crashed, { recursive: true });
       }
-      return real(event);
+      return real(...args);
     });
     await t.ai(t.hit(-1), t.hit(-2));
     await restart(crashed);
     expect((await h.lever(t.campaignId, 'resume')).status).toBe(201);
+    const [before] = await t.waiting();
+    await t.all([before.id], 'approve');
     await t.ai(t.hit(-4), t.hit(-8));
-    const [before, ...after] = await t.waiting();
+    const after = await t.waiting();
     expect(after).toHaveLength(2);
     expect(after[0].turnNumber).toBe(before.turnNumber);
     expect(after[0].turnId).toBe(after[1].turnId);

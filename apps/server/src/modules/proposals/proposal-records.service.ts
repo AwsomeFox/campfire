@@ -799,6 +799,7 @@ export class ProposalRecordsService {
    *
    * Returns the resolved domain row, or `null` if the proposal was not pending
    * (already resolved, or lost the race to a concurrent resolver).
+   * `readAt` also asks that the proposal was not revised since the caller read it.
    * DM-only callers — full (unprojected) snapshot is returned.
    */
   async markResolved(
@@ -806,11 +807,12 @@ export class ProposalRecordsService {
     status: 'approved' | 'rejected',
     note: string,
     user: RequestUser,
+    readAt?: string,
   ): Promise<Proposal | null> {
     const [row] = await this.db
       .update(proposals)
       .set({ status, resolvedBy: auditActor(user), note, updatedAt: nowIso() })
-      .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')))
+      .where(and(eq(proposals.id, id), eq(proposals.status, 'pending'), readAt ? eq(proposals.updatedAt, readAt) : undefined))
       .returning();
     return row ? toDomain(row) : null;
   }

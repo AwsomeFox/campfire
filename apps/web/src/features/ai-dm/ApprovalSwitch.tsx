@@ -113,6 +113,7 @@ export function ApprovalSwitch({ approval }: { approval: ReturnType<typeof useAp
       )}
       <div id={`${id}-help`} className="text-xs text-secondary flex flex-col gap-1">
         <p className="m-0">{t('table.approval.onMeaning')}</p>
+        <p className="m-0">{t('table.approval.apps')}</p>
         <p className="m-0">{t('table.approval.offMeaning')}</p>
         <p className="m-0">{t('table.approval.waiting')}</p>
       </div>

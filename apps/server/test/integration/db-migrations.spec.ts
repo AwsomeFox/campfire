@@ -640,6 +640,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
     // leaving an upgraded install with a subtly different table than a fresh one. Assert the two
     // paths produce the SAME column set, and that the migration is registered + safely re-run.
     expect(MIGRATION_NAMES).toContain('0121_ai_driver_grounding_claims_577');
+    expect(MIGRATION_NAMES).toContain('0195_ai_driver_grounding_claims_turn_id_2452');
 
     const expected = [
       'id',
@@ -657,6 +658,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       'correction',
       'corrected_by',
       'corrected_at',
+      'turn_id',
     ].sort();
 
     const upgradedDir = makeTempDataDir();

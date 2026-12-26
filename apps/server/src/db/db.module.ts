@@ -4456,6 +4456,13 @@ function migrateAiDriverGroundingClaims577(sqlite: Database.Database): void {
   `);
 }
 
+/** Issue #2452: claims about a text that only DMs can read name its turn. */
+function migrateAiDriverGroundingClaimsTurnId2452(sqlite: Database.Database): void {
+  const columns = sqlite.prepare('PRAGMA table_info(ai_driver_grounding_claims)').all() as Array<{ name: string }>;
+  if (columns.length === 0 || columns.some((c) => c.name === 'turn_id')) return;
+  sqlite.exec('ALTER TABLE ai_driver_grounding_claims ADD COLUMN turn_id TEXT');
+}
+
 /**
  * Issue #588 — organized-play scheduling: venue/room resources, recurring series,
  * a per-occurrence exception ledger, reusable schedule templates, and the
@@ -5917,6 +5924,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0192_ai_driver_last_turn_actions_2232', run: migrateAiDriverLastTurnActions2232 },
   { name: '0193_characters_draft_held_2323', run: migrateCharactersTableForDraftHeld2323 },
   { name: '0194_ai_dm_seats_approve_changes_2431', run: migrateAiDmSeatsTableForApproveChanges2431 },
+  { name: '0195_ai_driver_grounding_claims_turn_id_2452', run: migrateAiDriverGroundingClaimsTurnId2452 },
 ];
 
 /**

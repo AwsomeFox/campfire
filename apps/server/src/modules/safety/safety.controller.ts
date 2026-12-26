@@ -47,7 +47,7 @@ export class SafetyController {
     @Body() body: SafetyBlockCreateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMember(user, campaignId, { allowArchived: true });
+    const role = await this.access.requireMember(user, campaignId, { allowArchived: true, notAGameChange: true });
     return this.safety.createBlock(campaignId, body, user, role);
   }
 
@@ -68,7 +68,7 @@ export class SafetyController {
     @Body() body: SafetyMuteCreateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMember(user, campaignId, { allowArchived: true });
+    const role = await this.access.requireMember(user, campaignId, { allowArchived: true, notAGameChange: true });
     return this.safety.createMute(campaignId, body, user, role);
   }
 
@@ -100,7 +100,7 @@ export class SafetyController {
     @Param('controlId', ParseIntPipe) controlId: number,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMember(user, campaignId, { allowArchived: true });
+    const role = await this.access.requireMember(user, campaignId, { allowArchived: true, notAGameChange: true });
     await this.safety.lift(controlId, user, role, campaignId);
     return { ok: true };
   }

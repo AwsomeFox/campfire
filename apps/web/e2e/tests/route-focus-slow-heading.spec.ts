@@ -353,3 +353,117 @@ test('a heading arriving after the recovery grace window does not claw focus awa
   await expect(main).toBeFocused();
   await expect(page).toHaveTitle(/E2E — Cinderhaven/);
 });
+
+/**
+ * A slow device: the page is there and takes keys, but its next frames are late. The route focus
+ * waits for a frame, so everything pressed in between used to be thrown away (issue #2467).
+ */
+async function holdFrames(page: Page) {
+  await page.addInitScript(() => {
+    const nextFrame = window.requestAnimationFrame.bind(window);
+    let held: FrameRequestCallback[] | null = [];
+    window.requestAnimationFrame = (frame) => (held ? held.push(frame) : nextFrame(frame));
+    Object.assign(window, {
+      __releaseFrames: () => {
+        const late = held ?? [];
+        held = null;
+        for (const frame of late) nextFrame(frame);
+      },
+    });
+  });
+  return async () => {
+    await page.evaluate(async () => {
+      (window as unknown as { __releaseFrames: () => void }).__releaseFrames();
+      // The route focus uses up to three frames.
+      for (let i = 0; i < 5; i += 1) await new Promise(requestAnimationFrame);
+    });
+  };
+}
+
+test('a button chosen as soon as the first page is there keeps the focus (#2467)', async ({ page }) => {
+  const releaseFrames = await holdFrames(page);
+  const { campaignId } = seed();
+  await page.goto(`/c/${campaignId}/quests`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const pause = page.getByTestId('safety-hold-btn').first();
+  await pause.focus();
+  await releaseFrames();
+  await expect(pause).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Pause the table?' })).toBeVisible();
+});
+
+test('Tab goes on from the link that opened the page, however late the route focus is (#2467)', async ({ page }) => {
+  const releaseFrames = await holdFrames(page);
+  const { campaignId } = seed();
+  await page.goto(`/c/${campaignId}/quests`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const party = page.getByRole('link', { name: 'Party', exact: true });
+  await party.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Party' })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(party).not.toBeFocused();
+  const chosen = await page.evaluateHandle(() => document.activeElement);
+  await releaseFrames();
+  expect(await chosen.evaluate((el) => el !== document.body && el === document.activeElement)).toBe(true);
+});
+
+test.describe('while the code of the next page is still loading (#2467)', () => {
+  // The service worker would answer for the held file.
+  test.use({ serviceWorkers: 'block' });
+
+  /** Follows the link Party with the keyboard. The page before stays until the code is released. */
+  async function openPartySlowly(page: Page) {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/assets/PartyPage-*.js', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    const { campaignId } = seed();
+    await page.goto(`/c/${campaignId}/quests`);
+    const quests = page.getByRole('heading', { level: 1, name: 'Quests' });
+    await expect(quests).toBeFocused();
+    const party = page.getByRole('link', { name: 'Party', exact: true });
+    await party.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/party$/);
+    await expect(quests).toBeVisible();
+    return { party, release };
+  }
+
+  /** The new page is there and its route focus, up to three frames, is over. */
+  async function settled(page: Page, heading: string) {
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await page.evaluate(async () => {
+      for (let i = 0; i < 5; i += 1) await new Promise(requestAnimationFrame);
+    });
+  }
+
+  test('a person who has gone on with Tab keeps the place', async ({ page }) => {
+    const { party, release } = await openPartySlowly(page);
+    await page.keyboard.press('Tab');
+    await expect(party).not.toBeFocused();
+    const chosen = await page.evaluateHandle(() => document.activeElement);
+    release();
+    await settled(page, 'Party');
+    expect(await chosen.evaluate((el) => el !== document.body && el === document.activeElement)).toBe(true);
+  });
+
+  test('a person who has only waited gets the heading', async ({ page }) => {
+    const { release } = await openPartySlowly(page);
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'Party' })).toBeFocused();
+  });
+
+  test('a person who has followed another link gets the heading of that page', async ({ page }) => {
+    const { release } = await openPartySlowly(page);
+    await page.getByRole('link', { name: 'NPCs', exact: true }).click();
+    await expect(page).toHaveURL(/\/npcs$/);
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'NPCs' })).toBeFocused();
+  });
+});

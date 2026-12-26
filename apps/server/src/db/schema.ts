@@ -2615,6 +2615,8 @@ export const aiDriverGroundingClaims = sqliteTable(
     campaignId: integer('campaign_id').notNull(),
     /** The driver session's turn counter at the time the claim was made. */
     turn: integer('turn').notNull(),
+    /** Set when the text of the turn was still only for DMs (#2452); null for all others. */
+    turnId: text('turn_id'),
     /** Position of the claim within that turn's verdict (stable ordering for the review card). */
     claimIndex: integer('claim_index').notNull(),
     /** 'rule' | 'canon' | 'narration'. */

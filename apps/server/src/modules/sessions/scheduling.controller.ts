@@ -224,7 +224,7 @@ export class ScheduleController {
     const row = await this.scheduling.getRowOrThrow(id);
     // Member-level write: the archive read-only gate applies (issue #1480) — a
     // paused/completed campaign refuses new RSVPs, like its other mutations.
-    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
     return this.scheduling.setRsvp(id, body, user, role);
   }
 }

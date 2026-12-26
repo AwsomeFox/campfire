@@ -6,7 +6,6 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { ProposalRecordsService } from '../proposals/proposal-records.service';
-import { requireWriteMode } from '../../common/proposed.util';
 import { Proposable } from '../../common/decorators/proposable.decorator';
 import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { NpcsService } from './npcs.service';
@@ -42,8 +41,8 @@ export class CampaignNpcsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId);
+    if (await this.access.requireWriteMode(user, campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId, { notAGameChange: true });
       const validated = NpcCreate.parse(body);
       const proposal = await this.proposals.create(campaignId, 'npc', null, 'create', validated, user, role);
       res.status(202);
@@ -90,8 +89,8 @@ export class NpcsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const row = await this.npcs.getRowOrThrow(id);
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = NpcUpdate.parse(body);
       const proposal = await this.proposals.create(row.campaignId, 'npc', id, 'update', validated, user, role);
       res.status(202);
@@ -119,8 +118,8 @@ export class NpcsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const row = await this.npcs.getRowOrThrow(id);
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const proposal = await this.proposals.create(row.campaignId, 'npc', id, 'delete', {}, user, role);
       res.status(202);
       return { proposal };

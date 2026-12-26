@@ -10,12 +10,14 @@ import { connectApp } from './connect-app';
  * approval on or off belong to a person signed in to Campfire, never to a token. Beyond that,
  * a token that may not write directly may not do so by way of the AI DM either.
  *
- * Connected apps are covered in mcp-oauth.e2e-spec.ts, except for copied campaigns.
+ * Connected apps are covered in mcp-oauth.e2e-spec.ts, except for copied campaigns. While a DM
+ * approves every change, a token can only send suggestions: token-approve-every-change.e2e-spec.ts.
  */
 type WriteScope = 'direct' | 'propose' | 'none';
 
 const PERSON_ONLY = /person signed in to Campfire/;
 const NO_DIRECT_WRITE = /only submit proposals|read-only/;
+const ONLY_SUGGESTIONS = /can only send suggestions/;
 
 describe('ai-dm — what a personal token may do (e2e)', () => {
   let h: AiEvalHarness;
@@ -85,8 +87,14 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
     await h.close();
   });
 
-  it.each(['direct', 'propose', 'none'] as const)('a %s token can read a waiting change but not answer it', async (scope) => {
+  it.each([
+    ['direct', true, ONLY_SUGGESTIONS],
+    ['direct', false, PERSON_ONLY],
+    ['propose', true, NO_DIRECT_WRITE],
+    ['none', true, NO_DIRECT_WRITE],
+  ] as const)('a %s token can read a waiting change but not answer it (approval still on: %s)', async (scope, approval, reason) => {
     const confirmationId = await askForDamage();
+    if (!approval) await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
 
     const read = await request(h.server).get(at('/tool-confirmations')).set(tokens[scope]);
     expect([read.status, read.body.length]).toEqual([200, 1]);
@@ -97,7 +105,7 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
       ]) {
         expect(await hp()).toBe(20);
         expect([action, res.status]).toEqual([action, 403]);
-        expect(message(res)).toMatch(scope === 'direct' ? PERSON_ONLY : NO_DIRECT_WRITE);
+        expect(message(res)).toMatch(reason);
       }
     }
 
@@ -107,26 +115,38 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
   it.each(['direct', 'propose', 'none'] as const)('a %s token cannot switch approval off or on', async (scope) => {
     const off = await post(scope, '/collaborative', { enabled: false });
     expect(off.status).toBe(403);
-    expect(message(off)).toMatch(scope === 'direct' ? PERSON_ONLY : NO_DIRECT_WRITE);
+    expect(message(off)).toMatch(scope === 'direct' ? ONLY_SUGGESTIONS : NO_DIRECT_WRITE);
     expect((await session()).collaborative).toBe(true);
 
     await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
-    expect((await post(scope, '/collaborative', { enabled: true })).status).toBe(403);
-    await request(h.server).put(at()).set(tokens[scope]).send({ approveChanges: true }).expect(403);
+    for (const res of [
+      await post(scope, '/collaborative', { enabled: true }),
+      await request(h.server).put(at()).set(tokens[scope]).send({ approveChanges: true }),
+    ]) {
+      expect(res.status).toBe(403);
+      expect(message(res)).toMatch(scope === 'direct' ? PERSON_ONLY : NO_DIRECT_WRITE);
+    }
     expect((await session()).collaborative).toBe(false);
   });
 
-  it.each(['direct', 'propose', 'none'] as const)('a %s token cannot change the AI mode', async (scope) => {
-    for (const body of [{ mode: 'co_dm' }, { mode: 'off' }, { enabled: false }, { approveChanges: false }, { mode: 'driver', instructions: 'smuggled' }]) {
+  it.each([
+    ['direct', true, ONLY_SUGGESTIONS],
+    ['direct', false, PERSON_ONLY],
+    ['propose', true, NO_DIRECT_WRITE],
+    ['none', true, NO_DIRECT_WRITE],
+  ] as const)('a %s token cannot change the AI mode (approval on: %s)', async (scope, approval, reason) => {
+    if (!approval) await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
+    for (const body of [{ mode: 'co_dm' }, { mode: 'off' }, { enabled: false }, { approveChanges: !approval }, { mode: 'driver', instructions: 'smuggled' }]) {
       const res = await request(h.server).put(at()).set(tokens[scope]).send(body);
       expect([body, res.status]).toEqual([body, 403]);
-      expect(message(res)).toMatch(scope === 'direct' ? PERSON_ONLY : NO_DIRECT_WRITE);
+      expect(message(res)).toMatch(reason);
     }
     expect(await seat()).toMatchObject({ mode: 'driver', enabled: true, instructions: '' });
-    expect((await session()).collaborative).toBe(true);
+    expect((await session()).collaborative).toBe(approval);
   });
 
-  it('a direct token still sets the rest of the AI settings and still plays', async () => {
+  it('a direct token still sets the rest of the AI settings and still plays where the AI acts alone', async () => {
+    await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
     await request(h.server).put(at()).set(tokens.direct).send({ instructions: 'Be brief.', tokenBudget: 50_000 }).expect(200);
     expect(await seat()).toMatchObject({ mode: 'driver', enabled: true, instructions: 'Be brief.', tokenBudget: 50_000 });
     h.script({ text: 'The door creaks open.' });
@@ -176,7 +196,7 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
     expect((await post(scope, '/rules-lookup', { query: 'grappled' })).status).toBe(201);
   });
 
-  it('a propose-only token cannot approve its own suggestion or run the AI DM over MCP; a direct one still can approve', async () => {
+  it('a propose-only token cannot approve its own suggestion or run the AI DM over MCP; a direct one can where the AI acts alone', async () => {
     const filed = await callTool('propose', 'create_quest', { campaignId, title: 'Suggested', body: 'x' });
     const proposalId = filed.body.proposal.id as number;
     expect((await request(h.server).post(`/api/v1/proposals/${proposalId}/approve`).set(tokens.propose).send({})).status).toBe(403);
@@ -187,6 +207,8 @@ describe('ai-dm — what a personal token may do (e2e)', () => {
     ] as const) {
       expect([name, (await callTool('propose', name, args)).body.error?.status]).toEqual([name, 403]);
     }
+    expect((await callTool('direct', 'approve_proposal', { proposalId })).body.error?.message).toMatch(ONLY_SUGGESTIONS);
+    await person.post(at('/collaborative')).send({ enabled: false }).expect(200);
     expect((await callTool('direct', 'approve_proposal', { proposalId })).isError).toBe(false);
   });
 

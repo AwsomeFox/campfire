@@ -34,3 +34,8 @@ export function canSee(
   }
   return false;
 }
+
+/** Whether other players may read a note with one of these visibilities. The rest is for its author and the DMs. */
+export function playersRead(...visibilities: unknown[]): boolean {
+  return visibilities.includes('party_shared') || visibilities.includes('whisper');
+}

@@ -7,7 +7,6 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/user.types';
 import { CampaignAccessService } from '../membership/campaign-access.service';
 import { ProposalRecordsService } from '../proposals/proposal-records.service';
-import { requireWriteMode } from '../../common/proposed.util';
 import { Proposable } from '../../common/decorators/proposable.decorator';
 import { parsePageParams } from '../../common/pagination';
 import { SessionsService } from './sessions.service';
@@ -69,8 +68,8 @@ export class CampaignSessionsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId);
+    if (await this.access.requireWriteMode(user, campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, campaignId, { notAGameChange: true });
       const validated = SessionCreate.parse(body);
       const proposal = await this.proposals.create(campaignId, 'session', null, 'create', validated, user, role);
       res.status(202);
@@ -117,8 +116,8 @@ export class SessionsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const row = await this.sessions.getRowOrThrow(id);
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = SessionUpdate.parse(body);
       const proposal = await this.proposals.create(row.campaignId, 'session', id, 'update', validated, user, role);
       res.status(202);
@@ -146,8 +145,8 @@ export class SessionsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const row = await this.sessions.getRowOrThrow(id);
-    if (requireWriteMode(user, proposed)) {
-      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
+    if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
+      const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const proposal = await this.proposals.create(row.campaignId, 'session', id, 'delete', {}, user, role);
       res.status(202);
       return { proposal };

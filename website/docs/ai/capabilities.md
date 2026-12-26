@@ -45,7 +45,8 @@ An AI with a DM-scoped token can run a campaign end to end — verified end-to-e
   or off need a DM who is signed in to Campfire. A token or connected app is refused.
   A campaign that one of them clones or imports starts with the AI DM off.
   Suggestions in the proposal queue are different: a DM token that may write directly
-  can approve those, including the ones the built-in AI DM made.
+  can approve those, including the ones the built-in AI DM made, except where
+  [apps and scripts can only suggest](#apps-and-scripts-can-only-suggest-too).
   Propose-only and read-only tokens also cannot start its turns or work its controls.
 - **A signed-in person decides who is a DM.** A token or connected app can add players and
   viewers, switch a member between those two, demote a DM and remove members. It cannot make
@@ -296,7 +297,8 @@ What waits, and what does not:
 | | Taking something back |
 
 Edits to your world (quests, NPCs, places) become proposals, as before. In this mode session recaps
-become proposals too, instead of being saved at once.
+become proposals too, instead of being saved at once. The AI waits for your answer to its proposals as
+for the other changes, and the AI table links to the page where you give it.
 
 A plain roll produces a *number*; nothing changes until something applies it, so it does not
 wait. The AI's own rolls go to the DMs only in this mode, so the dice log does not give away a
@@ -309,9 +311,28 @@ fight, for example because the turn has moved on, a target has left or its armor
 nothing is changed and you are told why; the entry stays until you approve it later or reject it.
 Changed hit points are no reason to refuse: the damage is taken from what is left.
 
-**The AI is told to narrate a waiting action as attempted, not finished** — "she swings for the
-gap in its armour", never "she hits for nine damage". Otherwise the table would hear an outcome
-that never happened.
+**Players read the AI's story only once it is true.** While the AI writes and while a change waits,
+only DMs see its text and what it does; players see "Waiting for the DM".
+
+- If a turn changes nothing, everyone gets the text when the turn is over.
+- If you approve all its changes and proposals, everyone gets the text then.
+- If you reject all of them, players never get it. A proposal that is withdrawn counts as rejected.
+- If you approve only some, the text stays with the DMs, and the AI tells it again from what really
+  happened. That is one turn, with the same limits as any other.
+- If the AI cannot finish a turn, for example because somebody stops it, players do not get the text
+  either, because it may tell of a change the AI had not asked for yet. If you approve changes of such
+  a turn, the AI tells it again.
+- If Campfire refuses a change the AI asks for, for example because the AI got it wrong, everything the
+  AI wrote up to then stays with the DMs for good. If nothing else changes in that turn, players get
+  what it wrote afterwards. If you approve other changes of the turn, also the same one put right, the AI
+  tells it again. A lookup, a preview or a roll that fails holds nothing back.
+- If the AI files two proposals for the same quest, NPC or place, you can approve only one of them,
+  because the first changes what the second was written for. Reject the other one. The AI then tells the
+  story again from what you approved.
+
+The AI starts no new turn while a change or one of these proposals waits. Nobody can send it a message then, and what a player
+has typed stays in the box. Messages sent while it was still writing are answered afterwards. If you
+are away, any other DM can answer; nothing is approved by itself.
 
 The mode is sticky in the way that matters: pausing the seat, taking it over and handing it
 back, getting stuck and recovering, or choosing another AI mode and coming back all leave it on, and
@@ -327,7 +348,8 @@ An update of Campfire changes nothing for a campaign whose AI already runs the g
 wait for you before, it still does not.
 
 **Turning it off does not answer what is already waiting.** Those changes are neither made nor
-cancelled; approve or reject them as before. From then on the AI's changes happen at once, apart from
+cancelled; approve or reject them as before, because the AI starts no new turn until then. From its
+next turn on, the AI's changes happen at once, apart from
 the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).
 
 !!! tip "Approving the waiting actions"
@@ -336,6 +358,31 @@ the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).
     to do](#approving-what-the-ai-asks-to-do) below. Each waiting action is shown as a decision
     with its arguments one click away, and the campaign's DMs are notified even when nobody is
     looking at the table.
+
+#### Apps and scripts can only suggest, too
+
+While the AI runs the game and you approve every change, no other app may go round you. Every app and
+every script that uses a token, over MCP or the REST API, can then only send suggestions, even with DM
+rights and direct write. This includes your own scripts.
+
+- **Becomes a suggestion:** creating, changing or deleting a quest, NPC, place, session or character,
+  and adding or changing a homebrew rule. It waits in the proposal queue.
+- **Is refused, with a message that says why:** everything else that changes the game or its settings:
+  hit points, fights, dice, items, maps, comments, notes that players can read, messages to the AI, and
+  approving or rejecting suggestions. Do these yourself, signed in to Campfire.
+- **Still works:** reading, and looking something up, such as a possible fight; exporting and copying the
+  campaign; your own notes, if they are private or for the DMs; inbox items; your RSVP; notification
+  settings and what you have read; your own answers and limits in session zero; your own blocks, mutes
+  and reports; changing or withdrawing a suggestion you sent. If a suggestion is changed after you read it
+  on the Proposals page, you see the new version before you can approve it.
+- **Raising a safety pause** works as in every other campaign. Only a DM who is signed in can end it.
+
+People who are signed in are not limited, and neither is server administration with an admin token.
+Such a token can also switch AI off for the whole server, and then nothing is held back. So give admin
+rights only to what you trust with the whole server, not to an AI that should ask you first.
+
+Nothing changes in campaigns where the AI does not run the game or runs it alone, or while AI is off for
+the whole server.
 
 ### What survives a server restart
 
@@ -447,14 +494,15 @@ narrating, so the scene keeps moving. That is what makes several waiting actions
 rather than an unusual one — when you approve every change, everything the AI does in a turn waits —
 and why the panel is a list.
 
-**The story shows what became of it.** The line of a waiting action says so to the whole table, and
-then says whether it was approved and made, rejected, or failed, or that its result is unknown. It
-never shows players the details.
+**The story shows what became of it.** The line of a waiting action says so, and then whether it was
+approved and made, rejected, or failed, or that its result is unknown. It never shows players the
+details, and while you approve every change they do not see the line at all.
 
 **You can let the AI go on.** When everything its last turn asked for is answered, a button takes the
 place of the changes: **Let the AI go on**. One tap starts one turn, with the same limits as any other.
 The AI is told what you approved, what you rejected and what it already made, and does what is left. If
-the players wrote something that got no answer, it answers that too. Nothing goes on by itself.
+the players wrote something that got no answer, it answers that too. It goes on by itself only to tell
+the story again after you approved a part of a turn, while you approve every change.
 Only DMs see the button, and only while the AI could write. A new message takes it away, because the AI
 then answers that. If the turn is cut short, you can let it go on again.
 

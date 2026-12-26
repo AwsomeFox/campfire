@@ -207,6 +207,12 @@ export type FocusMainOptions = {
    */
   moveFocus?: boolean;
   /**
+   * What had the focus before the person could use the new page (default: what has it now).
+   * The move waits a few frames, longer on a slow device. If something else has the focus by
+   * then, the person has already moved on, and it stays there.
+   */
+  focusedBefore?: Element | null;
+  /**
    * Overrides `FALLBACK_UPGRADE_GRACE_MS` for this call (the recovery window arms for
    * double this — see its arm site in `settleOnTarget`). Test-only: `RouteChangeFocus`
    * threads this from a gated e2e bridge so `route-focus-slow-heading.spec.ts` can
@@ -249,6 +255,7 @@ export function focusMainDestination(main: HTMLElement, opts: FocusMainOptions =
   const modalBlocksFocus =
     opts.skipWhenModalOpen !== false && isModalDialogOpen(document);
   const moveFocus = !modalBlocksFocus && opts.moveFocus !== false;
+  const focusedBefore = opts.focusedBefore ?? document.activeElement;
   // `opts.graceMs` overrides the base window (see below); production default is
   // `FALLBACK_UPGRADE_GRACE_MS`.
   const graceMs = opts.graceMs ?? FALLBACK_UPGRADE_GRACE_MS;
@@ -418,6 +425,11 @@ export function focusMainDestination(main: HTMLElement, opts: FocusMainOptions =
     if (moveFocus) {
       scheduleFrame(() => {
         if (shouldPreserveFocusInsideMain(main, document)) return;
+        const focused = document.activeElement;
+        if (focused && focused !== document.body && focused !== focusedBefore) {
+          teardownFallbackWatch();
+          return;
+        }
         focusOwned(target);
       });
     }

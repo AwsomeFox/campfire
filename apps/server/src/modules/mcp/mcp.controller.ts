@@ -33,7 +33,7 @@ import { McpToolsService } from './mcp-tools';
 // WriteModeGuard (which only sees "POST") can't enforce write-mode per tool — and
 // blocking the whole endpoint would stop a read-only token from even READING over
 // MCP. Exempt the transport here and enforce write-mode INSIDE each write tool
-// instead (requireWriteMode / assertDirectWriteAllowed in mcp-tools.ts). Issue #158.
+// instead (access.requireWriteMode / assertDirectWriteAllowed in mcp-tools.ts). Issue #158.
 @WriteModeExempt()
 @ReadOnlyAppTransport()
 @Controller('mcp')

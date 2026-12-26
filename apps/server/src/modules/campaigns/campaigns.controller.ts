@@ -345,7 +345,8 @@ export class CampaignsController {
   @ApiResponse({ status: 201, description: 'The newly created campaign.' })
   @ApiResponse({ status: 403, description: 'Not a dm of the source campaign.' })
   async clone(@Param('id', ParseIntPipe) id: number, @Body() body: CampaignCloneDto, @CurrentUser() user: RequestUser) {
-    await this.access.requirePermanentDm(user, id);
+    // A copy leaves this campaign as it is, so an app or token may make one, as with an export.
+    await this.access.requirePermanentDm(user, id, { notAGameChange: true });
     return this.campaigns.clone(id, body, user);
   }
 
