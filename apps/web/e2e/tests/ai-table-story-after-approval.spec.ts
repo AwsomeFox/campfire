@@ -114,18 +114,47 @@ test('the player reads the story when the DM has approved it, and never when it 
     await expect(playerPage.locator('body')).not.toContainText('crushes');
     expect(await send(dm, 'get', `characters/${mira}`)).toMatchObject({ hpCurrent: 13 });
 
-    // A change to the world waits on another page. The DM is shown the way.
-    ai.steps.push({ calls: [['set_quest_status', { questId, status: 'completed' }]] }, { say: 'The baron is dead.' });
+    // A change to the world stands on the same card, with the change to the fight (#2484).
+    await screenPage.goto(`/c/${campaignId}/proposals`);
+    await expect(screenPage.getByText('No pending proposals')).toBeVisible();
+    const suggest = { calls: [...hit.calls, ['set_quest_status', { questId, status: 'completed' }]] as Array<[string, Record<string, unknown>]> };
+    ai.steps.push(suggest, { say: 'The baron is dead.' });
     await box(playerPage).fill('I strike the baron.');
     await press(playerPage);
     await expect(story(dmPage)).toContainText('The baron is dead.');
     await expect(box(playerPage)).toBeDisabled();
-    await expect(playerPage.locator('body')).not.toContainText('baron is dead');
-    await expect(playerPage.getByTestId('ai-proposals-waiting')).toHaveCount(0);
-    await dmPage.getByRole('link', { name: 'Open the proposals' }).click();
-    await dmPage.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(playerPage.locator('body')).not.toContainText(/baron is dead|Stop the baron/);
+    await expect(cards).toHaveCount(2);
+    await dmPage.getByRole('button', { name: 'Update quest "Stop the baron" status: active → completed' }).click();
+    await expect(cards.nth(1).getByRole('link', { name: 'Edit it on the Proposals page' })).toBeVisible();
+    // The other window of the DM shows the proposal by itself, and loses it with the answer.
+    await expect(screenPage.getByText('Update quest "Stop the baron"')).toBeVisible();
+    await dmPage.getByRole('button', { name: 'Approve all' }).click();
+    await expect(cards).toHaveCount(0);
+    await expect(screenPage.getByText('No pending proposals')).toBeVisible();
     await expect(story(playerPage)).toContainText('The baron is dead.');
     await expect(box(playerPage)).toBeEnabled();
+    expect(await send(dm, 'get', `quests/${questId}`)).toMatchObject({ status: 'completed' });
+    expect(await send(dm, 'get', `characters/${mira}`)).toMatchObject({ hpCurrent: 6 });
+
+    // The other way round, one of two: the card in the open window follows.
+    ai.steps.push(
+      { calls: [['set_quest_status', { questId, status: 'failed' }], ['create_quest', { campaignId, title: 'Bury the baron' }]] },
+      { say: 'The baron rises again.' },
+      { say: 'The baron stays dead.' },
+    );
+    await box(playerPage).fill('I look back.');
+    await press(playerPage);
+    await expect(cards).toHaveCount(2);
+    const onPage = (title: string) => screenPage.locator('.cf-card').filter({ hasText: title });
+    await onPage('Create quest "Bury the baron"').getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('Update quest "Stop the baron"');
+    await expect(cards).toContainText('→ failed');
+    await dmPage.getByRole('button', { name: 'Reject', exact: true }).click();
+    await expect(onPage('Update quest "Stop the baron"').getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    await expect(story(playerPage)).toContainText('The baron stays dead.');
+    await expect(playerPage.locator('body')).not.toContainText('rises again');
     expect(await send(dm, 'get', `quests/${questId}`)).toMatchObject({ status: 'completed' });
   } finally {
     await send(admin, 'patch', 'settings', { experimentalAiDm: before.experimentalAiDm });

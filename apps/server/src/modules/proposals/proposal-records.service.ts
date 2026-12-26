@@ -23,6 +23,7 @@ import { toDomain as characterToDomain } from '../characters/characters.service'
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
 import { isSnapshotHiddenFromNonDm, projectProposal, projectProposals } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
+import { turnsOfProposals } from '../ai-driver/ai-driver-transcript.service';
 
 // The entity types that can be filed as a proposal. Co-DM authoring (issue #313) added
 // `encounter` and `map`: a co-DM draft never writes canon directly, so those two must
@@ -658,6 +659,14 @@ export class ProposalRecordsService {
     }
     const filtered = status ? all.filter((p) => p.status === status) : all;
     return projectProposals(filtered, role);
+  }
+
+  /** Say which of these a DM answers together with a turn of the AI that runs the game (#2484). */
+  withAiTurns(campaignId: number, list: Proposal[]): Proposal[] {
+    const waiting = list.filter((p) => p.status === 'pending').map((p) => p.id);
+    if (waiting.length === 0) return list;
+    const turns = turnsOfProposals(this.db, campaignId, waiting);
+    return list.map((p) => (turns.has(p.id) ? { ...p, aiTurnId: turns.get(p.id) } : p));
   }
 
   async latestForCampaign(campaignId: number, limit = 500, role: Role = 'dm'): Promise<Proposal[]> {

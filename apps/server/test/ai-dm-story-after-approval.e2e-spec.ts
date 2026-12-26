@@ -414,7 +414,7 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect(await t.players()).not.toContain('second blow');
   });
 
-  // Edits of quests, NPCs, places and recaps wait on the Review page instead of the AI table.
+  // Edits of quests, NPCs, places and recaps are proposals: they wait on the Proposals page as well (#2484).
   const DEAD = 'The baron is dead, the quest is done.';
   const done = (...questIds: number[]) => ({
     text: '',
@@ -635,6 +635,57 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     await until('the new text', async () => (await t.session()).lastNarration === 'Finn bleeds. Your move.');
     expect(await storyOf(t.campaignId)).not.toMatch(/falls dead|Finn is cut/);
     expect(await storyOf(t.campaignId, dm)).toContain('falls dead');
+  });
+
+  it('the proposals of a turn name it, for DMs over REST and MCP, until they are answered (#2484)', async () => {
+    const t = await table();
+    const quests = [await t.quest('Kill the baron'), await t.quest('Free the town'), await t.quest('Find the cat')];
+    await ok('post', `${t.at}/quests?proposed=true`, { title: 'A wish' }, player);
+    const byAnApp = (await ok('post', `${t.at}/quests?proposed=true`, { title: 'From a script' })).id;
+    const hp = { id: 'hp', name: 'update_character_hp', arguments: { characterId: t.mira, delta: -7 } };
+    h.script({ text: '', toolCalls: [...done(...quests).toolCalls, hp] }, { text: DEAD });
+    await t.say();
+
+    type Listed = { id: number; aiTurnId?: string; updatedAt: string };
+    const listed = async (status = 'pending', headers = dm): Promise<Listed[]> => ok('get', `${t.at}/proposals?status=${status}`, undefined, headers);
+    const [{ turnId }] = (await t.waiting()) as unknown as Array<{ turnId: string }>;
+    const ofTurn = (await listed()).filter((p) => p.aiTurnId !== undefined).sort((a, b) => a.id - b.id);
+    expect(ofTurn.map((p) => p.aiTurnId)).toEqual([turnId, turnId, turnId]);
+    // Those of people and apps say nothing of the kind.
+    expect(await listed()).toHaveLength(5);
+    expect(ofTurn.map((p) => p.id)).not.toContain(byAnApp);
+    const tools = h.ctx.app.get(McpToolsService).buildToolset({ id: 'dev:mcp-dm', name: 'mcp-dm', serverRole: 'user', devRole: 'dm' });
+    expect(JSON.parse((await tools.call('list_proposals', { campaignId: t.campaignId, status: 'pending' })).text)).toEqual(await listed());
+    // Players: their own, and nothing of the turn.
+    expect(await listed('pending', player)).toEqual([expect.not.objectContaining({ aiTurnId: expect.anything() })]);
+    expect(JSON.stringify(await ok('get', `${t.at}/export`))).not.toContain('aiTurnId');
+
+    // One is answered: other open pages of DMs hear of it, players do not.
+    const states = (raw: string) => raw.split('"type":"state"').length;
+    const [dmsHeard, playersHeard] = [states(t.live.dm()), states(t.live.player())];
+    await ok('post', `proposals/${ofTurn[0].id}/reject`, {});
+    await until('the other DM pages hear of it', () => states(t.live.dm()) > dmsHeard);
+    expect(states(t.live.player())).toBe(playersHeard);
+    expect((await listed('rejected'))[0]).not.toHaveProperty('aiTurnId');
+
+    // One cannot be applied: it says why with a code, and the other one is approved all the same.
+    await ok('patch', `quests/${quests[1]}`, { title: 'Free the old town' });
+    const expectedUpdatedAt = Object.fromEntries(ofTurn.map((p) => [p.id, p.updatedAt]));
+    const { results } = await ok('post', 'proposals/batch/approve', { ids: [ofTurn[1].id, ofTurn[2].id], expectedUpdatedAt });
+    expect(results).toMatchObject([{ ok: false, status: 409, code: 'STALE_PROPOSAL_TARGET' }, { ok: true }]);
+    expect((await listed()).filter((p) => p.aiTurnId).map((p) => p.id)).toEqual([ofTurn[1].id]);
+    // The version that the DM saw is not the one that waits.
+    const late = await ok('post', 'proposals/batch/approve', { ids: [ofTurn[1].id], expectedUpdatedAt: { [ofTurn[1].id]: '2020-01-01T00:00:00.000Z' } });
+    expect(late.results).toMatchObject([{ ok: false, code: 'PROPOSAL_CHANGED' }]);
+  });
+
+  it('an AI that acts alone files proposals that belong to no waiting turn (#2484)', async () => {
+    const t = await table(false);
+    h.script(done(await t.quest('Kill the baron')), { text: DEAD });
+    await t.say();
+    const waiting = await ok('get', `${t.at}/proposals?status=pending`);
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).not.toHaveProperty('aiTurnId');
   });
 
   it('two proposals for one quest: the second cannot be approved, and the AI tells it again once it is rejected', async () => {

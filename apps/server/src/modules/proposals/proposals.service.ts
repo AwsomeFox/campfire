@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import {
   QuestCreate,
@@ -85,7 +85,7 @@ function revisionUserForApprovedProposal(
 /** One entry in a batch approve/reject result — success carries the resolved proposal, failure the reason. */
 export type BatchResolveResult =
   | { id: number; ok: true; proposal: Proposal }
-  | { id: number; ok: false; status: number; error: string };
+  | { id: number; ok: false; status: number; error: string; /** As in the answer to a single one, e.g. `PROPOSAL_CHANGED`. */ code?: string };
 
 export { isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
 
@@ -175,6 +175,12 @@ export class ProposalsService {
     opts?: { proposerUserId?: string },
   ): Promise<Proposal[]> {
     return this.records.listForCampaign(campaignId, status, role, opts);
+  }
+
+  /** What a person or an app reads, over REST and MCP. */
+  async list(campaignId: number, status: string | undefined, role: Role, opts?: { proposerUserId?: string; aiProposer?: string }): Promise<Proposal[]> {
+    const list = await this.records.listForCampaign(campaignId, status, role, opts);
+    return role === 'dm' ? this.records.withAiTurns(campaignId, list) : list;
   }
 
   /**
@@ -696,7 +702,9 @@ export class ProposalsService {
       } catch (err) {
         const status = typeof (err as { getStatus?: () => number }).getStatus === 'function' ? (err as { getStatus: () => number }).getStatus() : 500;
         const error = err instanceof Error ? err.message : String(err);
-        results.push({ id, ok: false, status, error });
+        const body = err instanceof HttpException ? err.getResponse() : null;
+        const code = body !== null && typeof body === 'object' && 'code' in body && typeof body.code === 'string' ? { code: body.code } : {};
+        results.push({ id, ok: false, status, error, ...code });
       }
     }
     return results;

@@ -8998,6 +8998,12 @@ export const Proposal = z.object({
   // legacy rows. AI-authored proposals keep the model/provider/source/prompt/consent
   // record durably so approval, audit, and exports remain explainable later.
   generationProvenance: AiGenerationProvenance.nullable().default(null),
+  /**
+   * The turn of the AI running the game that filed it, while it waits and the story of that turn waits
+   * with it (#2484): the `turnId` of the changes on the AI table. Only in what a DM lists. It is looked
+   * up, not stored, and a proposal of a person, an app or any other AI feature has none.
+   */
+  aiTurnId: z.string().optional(),
   status: ProposalStatus.default('pending'),
   resolvedBy: z.string().max(200).default(''),
   note: z.string().max(1000).default(''),

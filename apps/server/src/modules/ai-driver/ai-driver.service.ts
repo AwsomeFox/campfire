@@ -3023,7 +3023,11 @@ export class AiDriverService {
     this.proposals?.registerAnswerHook((campaignId, proposalId) => {
       try {
         const turnId = this.transcript.turnOfProposal(campaignId, [proposalId]);
-        if (turnId) this.afterAnswers(campaignId, new Set([turnId]), true);
+        if (!turnId) return;
+        this.afterAnswers(campaignId, new Set([turnId]), true);
+        // Something still waits: the DMs' other open pages show it, so they ask again (#2484).
+        const session = this.ensureSession(campaignId);
+        if (waitsForDm(session)) this.stream.emit({ type: 'state', campaignId, state: session.state }, true);
       } catch (err) {
         // The answer itself is made and stands.
         this.logger.error(`The story did not follow the answer to proposal ${proposalId}`, err);

@@ -48,6 +48,8 @@ vi.mock('../../src/app/CampaignAccessContext', () => ({
   useCampaignAccess: () => ({ role: isDm ? 'dm' : 'player', isDm, canDmWrite: isDm }),
 }));
 
+vi.mock('../../src/lib/useCampaignEvents', () => ({ useCampaignEvents: () => {} }));
+
 import { AiProviderPrivacyNotice } from '../../src/components/AiProviderPrivacyNotice';
 import { ErrorNote, Skeleton, SkeletonConditionalRegion, SkeletonRoute } from '../../src/components/ui';
 import ProposalsPage from '../../src/features/proposals/ProposalsPage';

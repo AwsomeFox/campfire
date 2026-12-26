@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { Link } from 'react-router-dom';
 import type { AiDmToolConfirmationsAnswer } from '@campfire/schema';
-import { api, API, ApiError } from '../../lib/api';
+import { api, API, ApiError, translateApiError } from '../../lib/api';
 import {
+  aiTurnProposalsQuery,
   invalidateAiDmToolConfirmations,
   queryKeys,
   useAiDmToolConfirmations,
+  useAiTurnProposals,
   type AiDmToolConfirmation,
+  type AiTurnProposal,
 } from '../../lib/query';
 import { Btn, ErrorNote, TextInput } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
+import { DeleteView, DiffView, proposalGist, proposalTitle } from '../proposals/ProposalParts';
 import { summariseToolConfirmation } from './toolConfirmationSummary';
 
 type Action = 'approve' | 'reject';
@@ -18,10 +24,30 @@ type Action = 'approve' | 'reject';
 /** A press on a decision counts only when the list has been the same for this long. */
 export const SETTLE_MS = 700;
 
+/** A proposal of the turn, with what the card needs to list it among the other changes (#2484). */
+type WaitingProposal = {
+  id: string;
+  proposal: AiTurnProposal;
+  requestedAt: string;
+  turnId: string;
+  turnNumber?: undefined;
+  mayHaveHappened?: undefined;
+};
+
+/** One thing that a DM decides here. */
+type WaitingChange = AiDmToolConfirmation | WaitingProposal;
+
+const isProposal = (change: WaitingChange): change is WaitingProposal => 'proposal' in change;
+const isCall = (change: WaitingChange): change is AiDmToolConfirmation => !isProposal(change);
+
+function asChange(proposal: AiTurnProposal): WaitingProposal {
+  return { id: `proposal-${proposal.id}`, proposal, requestedAt: proposal.createdAt, turnId: proposal.aiTurnId };
+}
+
 /** An answer that did not work, and the change it was for. It can come after the DM went to another campaign. */
 export type ConfirmationFailure = {
   campaignId: number;
-  confirmation: AiDmToolConfirmation;
+  confirmation: WaitingChange;
   action: Action;
   message: string;
   /** Set when some changes of the same answer were made before this one stopped it. */
@@ -56,6 +82,9 @@ export type ConfirmationFailure = {
  * changes on screen, and a press counts only once the list has stood still for a moment, so one that
  * the AI adds meanwhile is not approved unseen.
  *
+ * ALL OF THE TURN (#2484). What the AI proposed for the world in that turn stands here as well, read and
+ * answered as on the Proposals page, where it stays too.
+ *
  * WHAT IS SHOWN. A sentence per call ({@link summariseToolConfirmation}), with the names the server
  * sent, and the raw arguments one disclosure away — compact by default, complete on request, never
  * silently partial.
@@ -82,7 +111,12 @@ export function ToolConfirmationsPanel({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const announce = useAnnounce();
-  const { data: pending } = useAiDmToolConfirmations(campaignId, isDm);
+  const { data: calls } = useAiDmToolConfirmations(campaignId, isDm);
+  const { data: proposals } = useAiTurnProposals(campaignId, isDm);
+  const pending = useMemo<WaitingChange[] | undefined>(
+    () => (calls || proposals) && [...(calls ?? []), ...(proposals ?? []).map(asChange)],
+    [calls, proposals],
+  );
   /** The answer on its way, as `<action> <what it answers>`. Nothing else can be pressed meanwhile. */
   const [busy, setBusy] = useState<string | null>(null);
   const headingId = useId();
@@ -91,7 +125,9 @@ export function ToolConfirmationsPanel({
 
   // The buttons move when the list changes. The second tap of a double tap, or a press already on its
   // way, must not decide on something that has only just come under it (#2366).
-  const shown = pending?.map((c) => (c.mayHaveHappened ? `${c.id}?` : c.id)).join(' ');
+  const shown = pending
+    ?.map((c) => (isProposal(c) ? `${c.id}@${c.proposal.updatedAt}` : c.mayHaveHappened ? `${c.id}?` : c.id))
+    .join(' ');
   const [settled, setSettled] = useState(shown);
   if (settled === undefined && shown !== undefined) setSettled(shown);
   useEffect(() => {
@@ -108,59 +144,116 @@ export function ToolConfirmationsPanel({
 
   const answer: AnswerFn = async (key, changes, action, reason) => {
     if (campaignId === undefined) return false;
-    const together = changes.length > 1;
-    const nameOf = (c: AiDmToolConfirmation) => summariseToolConfirmation(c.tool, c.args ?? {}, c.names, fightOnScreen).headline;
-    const fail = (confirmation: AiDmToolConfirmation, change: string, message: string, refused = false, progress = '') => (
+    const total = changes.length;
+    const calls = changes.filter(isCall);
+    const suggested = changes.filter(isProposal);
+    const nameOf = (c: WaitingChange) => (
+      isProposal(c) ? proposalTitle(t, c.proposal) : summariseToolConfirmation(c.tool, c.args ?? {}, c.names, fightOnScreen).headline
+    );
+    const nameOfAll = (all: WaitingChange[]) => (all.length > 1 ? turnTitle(t, all) : nameOf(all[0]));
+    const fail = (confirmation: WaitingChange, change: string, message: string, refused = false, progress = '') => (
       onFailures((all) => [...all, { campaignId, confirmation, action, message, progress, change, refused }])
     );
     const leaveList = (ids: string[]) => queryClient.setQueryData<AiDmToolConfirmation[]>(
       queryKeys.aiDmToolConfirmations(campaignId),
       (list) => list?.filter((c) => !ids.includes(c.id)),
     );
-    const ids = changes.map((c) => c.id);
-    const because = action === 'reject' && reason ? { reason } : {};
-    setBusy(`${action} ${key}`);
-    forget(ids);
-    try {
-      if (together) {
-        const { answered, failed, waiting: left } = await api.post<AiDmToolConfirmationsAnswer>(
-          `${API}/campaigns/${campaignId}/ai-dm/tool-confirmations`,
-          { action, confirmationIds: ids, ...because },
-        );
-        leaveList(ids.filter((id) => !left.includes(id)));
-        announce(t(action === 'approve' ? 'table.confirmations.approvedOf' : 'table.confirmations.rejectedOf', { done: answered.length, total: ids.length }));
-        const stopped = changes.find((c) => c.id === failed?.confirmationId);
-        if (failed && stopped) {
-          const message = failed.outcome === 'unknown'
-            ? t('table.confirmations.mayHaveHappened')
-            : failed.outcome === 'failed' ? `${t('table.confirmations.notDone')} ${failed.message}` : failed.message;
-          const progress = action === 'approve' && answered.length > 0
-            ? `${t('table.confirmations.stoppedAt', { done: answered.length, total: ids.length })} `
-            : '';
-          fail(stopped, nameOf(stopped), message, failed.outcome === 'waiting', progress);
+    // A code means that Campfire itself answered, not a proxy in front of it. After any other
+    // answer, and after a crash (500), the change may have been made all the same.
+    const refusal = (err: unknown) => (
+      err instanceof ApiError && err.code && (err.status < 500 || err.status === 503) ? err : null
+    );
+
+    /** How many of the calls were answered. Null when nobody can tell, or none was. */
+    const answerCalls = async (): Promise<{ done: number | null; stopped: boolean }> => {
+      if (calls.length === 0) return { done: 0, stopped: false };
+      const ids = calls.map((c) => c.id);
+      const because = action === 'reject' && reason ? { reason } : {};
+      try {
+        if (calls.length > 1) {
+          const { answered, failed, waiting: left } = await api.post<AiDmToolConfirmationsAnswer>(
+            `${API}/campaigns/${campaignId}/ai-dm/tool-confirmations`,
+            { action, confirmationIds: ids, ...because },
+          );
+          leaveList(ids.filter((id) => !left.includes(id)));
+          const stopped = calls.find((c) => c.id === failed?.confirmationId);
+          if (failed && stopped) {
+            const message = failed.outcome === 'unknown'
+              ? t('table.confirmations.mayHaveHappened')
+              : failed.outcome === 'failed' ? `${t('table.confirmations.notDone')} ${failed.message}` : failed.message;
+            const progress = action === 'approve' && answered.length > 0
+              ? `${t('table.confirmations.stoppedAt', { done: answered.length, total })} `
+              : '';
+            fail(stopped, nameOf(stopped), message, failed.outcome === 'waiting', progress);
+          }
+          return { done: answered.length, stopped: failed !== null };
         }
-        return answered.length > 0;
-      }
-      const { confirmation: answered, result } = await api.post<{ confirmation: AiDmToolConfirmation | null; result?: { isError: boolean } }>(
-        `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
-        { action, confirmationId: ids[0], ...because },
-      );
-      if (!answered?.mayHaveHappened) leaveList(ids);
-      // The story says "result unknown" when nobody can tell, so this must not say "failed" (#2309).
-      if (result?.isError) fail(changes[0], nameOf(changes[0]), t(answered?.mayHaveHappened ? 'table.confirmations.mayHaveHappened' : 'table.confirmations.notDone'));
-      else announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
-      return !result?.isError;
-    } catch (err) {
-      const about = together ? t('table.confirmations.turn', { total: ids.length, turn: changes[0].turnNumber }) : nameOf(changes[0]);
-      // A code means that Campfire itself answered, not a proxy in front of it. After any other
-      // answer, and after a crash (500), the change may have been made all the same.
-      if (err instanceof ApiError && err.code && (err.status < 500 || err.status === 503)) {
+        const { confirmation: answered, result } = await api.post<{ confirmation: AiDmToolConfirmation | null; result?: { isError: boolean } }>(
+          `${API}/campaigns/${campaignId}/ai-dm/tool-confirmation`,
+          { action, confirmationId: ids[0], ...because },
+        );
+        if (!answered?.mayHaveHappened) leaveList(ids);
+        // The story says "result unknown" when nobody can tell, so this must not say "failed" (#2309).
+        if (result?.isError) fail(calls[0], nameOf(calls[0]), t(answered?.mayHaveHappened ? 'table.confirmations.mayHaveHappened' : 'table.confirmations.notDone'));
+        return { done: result?.isError ? 0 : 1, stopped: result?.isError === true };
+      } catch (err) {
+        const refused = refusal(err);
         // 400: it does not wait any more, for example because another DM answered it.
-        fail(changes[0], about, err.message, err.status !== 400);
-      } else {
-        fail(changes[0], about, t('table.confirmations.failed'));
+        if (refused) fail(calls[0], nameOfAll(calls), refused.message, refused.status !== 400);
+        else fail(calls[0], nameOfAll(calls), t('table.confirmations.failed'));
+        return { done: null, stopped: true };
       }
-      return false;
+    };
+
+    /** The same for the proposals, through the answer of the Proposals page. Each stands for itself. */
+    const answerProposals = async (): Promise<number | null> => {
+      try {
+        const { results } = await api.post<{ results: Array<{ id: number; ok: boolean; error?: string; code?: string }> }>(
+          `${API}/proposals/batch/${action}`,
+          {
+            ids: suggested.map(({ proposal }) => proposal.id),
+            ...(action === 'approve'
+              // Only the versions that stand here: whoever sent one can still change it.
+              ? { expectedUpdatedAt: Object.fromEntries(suggested.map(({ proposal }) => [proposal.id, proposal.updatedAt])) }
+              : reason ? { note: reason } : {}),
+          },
+        );
+        const done = results.filter((result) => result.ok).map((result) => result.id);
+        const notDone = results.filter((result) => !result.ok);
+        if (notDone.length > 0) {
+          const left = await queryClient.fetchQuery(aiTurnProposalsQuery(campaignId)).catch(() => null);
+          for (const { id, code, error } of notDone) {
+            const change = suggested.find(({ proposal }) => proposal.id === id);
+            if (!change) continue;
+            if (left && !left.some((p) => p.id === id)) fail(change, nameOf(change), t('table.confirmations.elsewhere'));
+            else fail(change, nameOf(change), translateApiError(new ApiError(409, error ?? '', [], code), t), true);
+          }
+        }
+        queryClient.setQueryData(aiTurnProposalsQuery(campaignId).queryKey, (list) => list?.filter((p) => !done.includes(p.id)));
+        return done.length;
+      } catch (err) {
+        const refused = refusal(err);
+        fail(suggested[0], nameOfAll(suggested), refused ? translateApiError(refused, t) : t('table.confirmations.failed'), refused !== null);
+        return null;
+      }
+    };
+
+    setBusy(`${action} ${key}`);
+    forget(changes.map((c) => c.id));
+    try {
+      const made = await answerCalls();
+      // They come last. When a change of the game cannot be made, the rest of the turn keeps waiting for
+      // the DM, as it does without proposals; a proposal that cannot be applied stops nothing.
+      const agreed = suggested.length === 0 || (made.stopped && action === 'approve') ? 0 : await answerProposals();
+      const done = (made.done ?? 0) + (agreed ?? 0);
+      if (total > 1) {
+        if (done > 0 || (made.done !== null && agreed !== null)) {
+          announce(t(action === 'approve' ? 'table.confirmations.approvedOf' : 'table.confirmations.rejectedOf', { done, total }));
+        }
+      } else if (done > 0) {
+        announce(t(action === 'approve' ? 'table.confirmations.approved' : 'table.confirmations.rejected'));
+      }
+      return done > 0;
     } finally {
       setBusy(null);
       setSettled('');
@@ -189,7 +282,7 @@ export function ToolConfirmationsPanel({
   const gone = failed.map((failure) => failure.confirmation).filter((c) => !waiting.some((w) => w.id === c.id));
   const someWait = waiting.length > 0;
   // Oldest first — the order the AI proposed them in.
-  const turns = new Map<string, AiDmToolConfirmation[]>();
+  const turns = new Map<string, WaitingChange[]>();
   for (const c of [...waiting, ...gone].sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))) {
     const key = c.turnId ?? c.id;
     turns.set(key, [...(turns.get(key) ?? []), c]);
@@ -226,6 +319,7 @@ export function ToolConfirmationsPanel({
         {[...turns].map(([key, changes]) => (
           <Turn
             key={key}
+            campaignId={campaignId}
             turnKey={key}
             changes={changes}
             fightOnScreen={fightOnScreen}
@@ -243,10 +337,17 @@ export function ToolConfirmationsPanel({
 }
 
 /** True when at least one change was made or turned down. */
-type AnswerFn = (key: string, changes: AiDmToolConfirmation[], action: Action, reason: string | null) => Promise<boolean>;
+type AnswerFn = (key: string, changes: WaitingChange[], action: Action, reason: string | null) => Promise<boolean>;
+
+function turnTitle(t: TFunction, changes: WaitingChange[]): string {
+  const turn = changes.find((c) => c.turnNumber !== undefined)?.turnNumber;
+  const total = changes.length;
+  return turn === undefined ? t('table.confirmations.lastTurn', { total }) : t('table.confirmations.turn', { total, turn });
+}
 
 /** What one AI turn asked for. With one change left to decide it is just that change. */
 function Turn({
+  campaignId,
   turnKey,
   changes,
   fightOnScreen,
@@ -257,11 +358,12 @@ function Turn({
   moving,
   onAnswer,
 }: {
+  campaignId: number | undefined;
   turnKey: string;
-  changes: AiDmToolConfirmation[];
+  changes: WaitingChange[];
   fightOnScreen: number | undefined;
   /** Those that have left the list; of them only the failure is shown. */
-  gone: AiDmToolConfirmation[];
+  gone: WaitingChange[];
   failed: ConfirmationFailure[];
   onForget: (ids: string[]) => void;
   busy: string | null;
@@ -293,14 +395,15 @@ function Turn({
     >
       {together && (
         <h3 id={titleId} className="text-xs text-muted m-0">
-          {t('table.confirmations.turn', { total: open.length, turn: changes[0].turnNumber })}
+          {turnTitle(t, open)}
         </h3>
       )}
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
         {changes.map((c) => (
           <ConfirmationRow
             key={c.id}
-            confirmation={c}
+            campaignId={campaignId}
+            change={c}
             fightOnScreen={fightOnScreen}
             waits={!gone.includes(c)}
             asLine={together && !c.mayHaveHappened}
@@ -422,7 +525,8 @@ function ReasonField({ value, disabled, onChange }: { value: string; disabled: b
 }
 
 function ConfirmationRow({
-  confirmation,
+  campaignId,
+  change,
   fightOnScreen,
   waits,
   asLine,
@@ -434,7 +538,8 @@ function ConfirmationRow({
   onReason,
   onAnswer,
 }: {
-  confirmation: AiDmToolConfirmation;
+  campaignId: number | undefined;
+  change: WaitingChange;
   fightOnScreen: number | undefined;
   /** False once it has left the list; then only its failure is shown. */
   waits: boolean;
@@ -449,17 +554,19 @@ function ConfirmationRow({
   onAnswer: AnswerFn;
 }) {
   const { t } = useTranslation();
-  const { id } = confirmation;
+  const { id } = change;
+  const proposal = isProposal(change) ? change.proposal : null;
+  const call = isProposal(change) ? null : change;
   const summary = useMemo(
-    () => summariseToolConfirmation(confirmation.tool, confirmation.args ?? {}, confirmation.names, fightOnScreen),
-    [confirmation.tool, confirmation.args, confirmation.names, fightOnScreen],
+    () => call && summariseToolConfirmation(call.tool, call.args ?? {}, call.names, fightOnScreen),
+    [call, fightOnScreen],
   );
   const rowId = useId();
   // Where an answer did not work the DM has to decide again, so that line is open.
   const [opened, setOpened] = useState<boolean | null>(null);
   const showAll = !asLine || (opened ?? failure !== undefined);
   // Cut off while it was being applied (#2292): the server never runs it again, so there is nothing to approve.
-  const uncertain = confirmation.mayHaveHappened === true;
+  const uncertain = change.mayHaveHappened === true;
 
   // In the place of the change it is about, because that is where the DM is looking: several wait at
   // once, and the list scrolls. The change leaving the list can move it, so it is shown again then,
@@ -477,19 +584,22 @@ function ConfirmationRow({
   );
   if (!waits) return <li>{note}</li>;
 
-  // The server knows the exact result of an action that was rolled: on whom, and how much damage.
-  // Without it, a line says when there is more to see before all are approved.
+  // The server knows the exact result of an action that was rolled: on whom, and how much damage. A
+  // proposal says what is new or what changes. Where that is not all, a line says that there is more to
+  // see before all are approved.
+  const gist = proposal && proposalGist(proposal);
+  const result = call?.summary ?? gist?.text;
+  const moreToSee = gist ? !gist.complete : !call?.summary && summary !== null && summary.omittedKeys.length > 0;
   const what = (
     <>
-      {summary.headline}
-      {confirmation.summary
-        ? <> <span dir="auto" className="block text-xs text-muted">{confirmation.summary}</span></>
-        : asLine && summary.omittedKeys.length > 0 && <> <span className="text-xs text-muted">{t('table.confirmations.notAllShown')}</span></>}
+      {proposal ? proposalTitle(t, proposal) : summary?.headline}
+      {result && <> <span dir="auto" className="block text-xs text-muted">{result}</span></>}
+      {asLine && moreToSee && <> <span className="text-xs text-muted">{t('table.confirmations.notAllShown')}</span></>}
     </>
   );
 
   return (
-    <li className="flex flex-col gap-1" data-testid="ai-tool-confirmation-row" data-tool={confirmation.tool}>
+    <li className="flex flex-col gap-1" data-testid="ai-tool-confirmation-row" data-tool={call?.tool} data-proposal={proposal?.id}>
       {asLine ? (
         <button
           type="button"
@@ -519,25 +629,42 @@ function ConfirmationRow({
             moving={moving}
             reason={reason}
             onReason={asLine || uncertain ? undefined : onReason}
-            onAnswer={(action) => void onAnswer(id, [confirmation], action, uncertain ? null : reason)}
+            onAnswer={(action) => void onAnswer(id, [change], action, uncertain ? null : reason)}
           />
-          {/* Provenance the DM needs to judge staleness: which turn proposed it, and when. A queued
-              call from three turns ago may be about a fight that has since ended. */}
-          <p className="text-xs text-muted m-0">
-            {t('table.confirmations.meta', { tool: confirmation.tool, turn: confirmation.turnNumber })}
-          </p>
-          <details className="text-xs">
-            <summary className="cursor-pointer">
-              {summary.omittedKeys.length > 0
-                ? t('table.confirmations.showArgsMore', { count: summary.omittedKeys.length })
-                : t('table.confirmations.showArgs')}
-            </summary>
-            <pre className="overflow-x-auto text-[11px] m-0 mt-1">
-              {JSON.stringify(confirmation.args ?? {}, null, 2)}
-            </pre>
-          </details>
+          {proposal && <ProposalDetails campaignId={campaignId} proposal={proposal} />}
+          {call && summary && (
+            <>
+              {/* Provenance the DM needs to judge staleness: which turn proposed it, and when. A queued
+                  call from three turns ago may be about a fight that has since ended. */}
+              <p className="text-xs text-muted m-0">
+                {t('table.confirmations.meta', { tool: call.tool, turn: call.turnNumber })}
+              </p>
+              <details className="text-xs">
+                <summary className="cursor-pointer">
+                  {summary.omittedKeys.length > 0
+                    ? t('table.confirmations.showArgsMore', { count: summary.omittedKeys.length })
+                    : t('table.confirmations.showArgs')}
+                </summary>
+                <pre className="overflow-x-auto text-[11px] m-0 mt-1">
+                  {JSON.stringify(call.args ?? {}, null, 2)}
+                </pre>
+              </details>
+            </>
+          )}
         </>
       )}
     </li>
+  );
+}
+
+/** What is new or what changes, as on the Proposals page. Only there can it be edited first. */
+function ProposalDetails({ campaignId, proposal }: { campaignId: number | undefined; proposal: AiTurnProposal }) {
+  const { t } = useTranslation();
+  if (proposal.action === 'delete') return <DeleteView snapshot={proposal.snapshot} />;
+  return (
+    <>
+      <DiffView payload={proposal.payload} snapshot={proposal.snapshot} />
+      <Link to={`/c/${campaignId}/proposals`} className="text-xs self-start">{t('table.confirmations.editProposal')}</Link>
+    </>
   );
 }

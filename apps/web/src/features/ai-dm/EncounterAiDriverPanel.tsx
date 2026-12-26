@@ -20,7 +20,6 @@ import { usePendingHydrate } from './usePendingHydrate';
 import { StuckLadder } from './StuckLadder';
 import { AiPathGuide } from './AiSetupChecklist';
 import { GoOnOffer } from './GoOnOffer';
-import { ProposalsWaiting } from './ProposalsWaiting';
 import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
 import { GroundingPanel } from './GroundingPanel';
 import { systemText, TranscriptRow } from './AiDmTranscriptUi';
@@ -653,7 +652,6 @@ export function EncounterAiDriverPanel({
             failures={approvalFailures}
             onFailures={setApprovalFailures}
           />
-          {isDm && session?.proposalWaits && <ProposalsWaiting campaignId={campaignId} />}
           {canGoOn && <GoOnOffer key={campaignId} campaignId={campaignId} />}
           <GroundingPanel campaignId={campaignId} isDm={isDm} />
 
