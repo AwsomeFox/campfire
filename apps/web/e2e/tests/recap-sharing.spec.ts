@@ -77,7 +77,7 @@ test.describe('public recap sharing disclosure and controls (#788)', () => {
     expect(revokeResponse.ok()).toBe(true);
     await expect(oneTimeUrl).toHaveCount(0);
 
-    await page.goto(`/c/${campaignId}/settings`);
+    await page.goto(`/c/${campaignId}/settings#public-recap-sharing`);
     const settings = page.getByTestId('public-recap-sharing-settings');
     await expect(settings).toBeVisible();
     await expect(settings.getByText('enabled', { exact: true })).toBeVisible();
