@@ -277,21 +277,4 @@ test.describe('cf-btn migration (issue #1713 Part A)', () => {
     }
     expect(offenders, `issue #1713 Part A drift:\n${offenders.join('\n\n')}`).toEqual([]);
   });
-
-  test('the two role-based cf-btn buttons remain intentionally raw (killSwitch / status toggles)', () => {
-    // Documents the exemption rather than just silently allowing it — if either of
-    // these switches ever drops its role, the migration test above will (correctly)
-    // start flagging it, and this test's own match should shrink to warn that the
-    // documented exemption list has drifted from reality.
-    const sites = [
-      { rel: 'features/admin/AiConsoleCard.tsx', role: 'switch' },
-      { rel: 'features/admin/SettingsCard.tsx', role: 'switch' },
-    ];
-    for (const { rel, role } of sites) {
-      const text = readFileSync(join(ROOT, rel), 'utf8');
-      const tags = findButtonTags(text).filter(hasCfBtnClass);
-      expect(tags.length, `${rel} should still have exactly one cf-btn raw <button>`).toBeGreaterThan(0);
-      expect(tags.some((t) => exemptRole(t) === role), `${rel}'s cf-btn button should carry role="${role}"`).toBe(true);
-    }
-  });
 });

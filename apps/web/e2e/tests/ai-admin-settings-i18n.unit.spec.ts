@@ -1,72 +1,17 @@
 /**
- * AI DM settings card + AI console card localization (issue #1579).
- *
- * Before this change: `AiDmCard.tsx` had zero `useTranslation` imports (every string a
- * literal), and `AiConsoleCard.tsx` called `useTranslation()` in four components and
- * destructured `t` but never invoked it for the card's own copy — only piped it into
- * `translateApiError`, which made the file look localized to a grep while its headings,
- * labels, and button text stayed hardcoded English. Both symptoms together produced the
- * mixed-script failure mode #1546 named: an Arabic reader gets a card where some lines
- * render in Arabic (the #1065 `CostDisclosure` component) and the rest in English.
- *
- * This is a source-scan test (no rendering, no server) in the style of
- * `ui-icons.unit.spec.ts`'s glyph check and `check-i18n-catalog.mjs`'s hardcoded-pattern
- * scan: it pins that the two cards' own chrome routes through `t()`, that `AiConsoleCard`'s
- * `t` is no longer dead wiring, and that the added catalog keys carry genuine Arabic (not
- * English placeholders) in `ar` — i.e. it fails against the pre-#1579 source.
+ * The Arabic texts of the AI settings card and of the AI console are real Arabic, not English that
+ * was copied over (#1579). That the cards take all their words from the catalog is in
+ * test/component/AiSettingsLanguage.spec.tsx.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import settingsEn from '../../src/i18n/locales/en/settings.json';
 import settingsAr from '../../src/i18n/locales/ar/settings.json';
 import adminEn from '../../src/i18n/locales/en/admin.json';
 import adminAr from '../../src/i18n/locales/ar/admin.json';
 
-const ROOT = resolve(__dirname, '../../src');
-const AI_DM_CARD = resolve(ROOT, 'features/settings/AiDmCard.tsx');
-const AI_CONSOLE_CARD = resolve(ROOT, 'features/admin/AiConsoleCard.tsx');
-const AI_PRICING_EDITOR = resolve(ROOT, 'features/admin/AiPricingEditor.tsx');
-
 const ARABIC = /[؀-ۿ]/;
 
 test.describe('AiDmCard / AiConsoleCard / AiPricingEditor localization (#1579)', () => {
-  test('AiDmCard.tsx imports useTranslation and no longer hardcodes its section copy', () => {
-    const src = readFileSync(AI_DM_CARD, 'utf8');
-    expect(src, 'AiDmCard.tsx must import useTranslation').toContain("from 'react-i18next'");
-    expect(src, 'AiDmCard.tsx must call the hook').toMatch(/useTranslation\(\)/);
-    // These exact literals were the hardcoded strings issue #1579 evidenced. They must have
-    // moved to the catalog (still present as the MODES fallback/test-fixture data further
-    // down is fine — this checks the load-error / save-error / section-title call sites,
-    // which the pre-#1579 file rendered directly).
-    expect(src).not.toContain('"Couldn\'t load AI DM settings."');
-    expect(src).not.toContain('"Couldn\'t save the budget."');
-    expect(src).not.toContain('"Couldn\'t save the instructions."');
-    expect(src).not.toContain('Enter a non-negative number.');
-    expect(src).toContain("t('settings.aiDm.title')");
-    expect(src).toContain("t('settings.aiDm.budget.sectionTitle')");
-  });
-
-  test('AiConsoleCard.tsx actually calls t() for its own copy, not just as a translateApiError arg', () => {
-    const src = readFileSync(AI_CONSOLE_CARD, 'utf8');
-    expect(src).toMatch(/useTranslation\(\)/);
-    // The bug: `t` was destructured 4x but the only call sites were `translateApiError(err, t, …)`
-    // — `t` never appeared as `t(...)`. Count direct invocations to pin that it now does.
-    const directCalls = src.match(/\bt\(['"`]/g) ?? [];
-    expect(directCalls.length, 'AiConsoleCard.tsx must call t(...) directly for its own copy').toBeGreaterThan(10);
-    expect(src).not.toContain('>AI console<');
-    expect(src).not.toContain('>Model allowlist<');
-    expect(src).not.toContain('Save allowlist');
-    expect(src).toContain("t('admin.aiConsole.title')");
-    expect(src).toContain("t('admin.aiConsole.allowlist.save')");
-  });
-
-  test('AiPricingEditor.tsx already routes every literal through t() (pre-existing, confirmed unchanged)', () => {
-    const src = readFileSync(AI_PRICING_EDITOR, 'utf8');
-    expect(src).toMatch(/useTranslation\(\)/);
-    expect(src).toContain("t('admin.pricing.heading')");
-  });
-
   test('settings.aiDm and admin.aiConsole keys exist with matching shape in en and ar', () => {
     expect(settingsEn.settings.aiDm.title).toBe('AI Dungeon Master');
     expect(settingsAr.settings.aiDm.title).toBeTruthy();

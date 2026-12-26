@@ -28,6 +28,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { formatDateTime } from '../../lib/format';
 import { SkeletonConditionalRegion } from '../../components/ui';
 import { useSaveFeedback } from '../../components/SaveFeedback';
+import { useFoldNote } from './Fold';
 
 const PROVIDER_TYPES: AiProviderConfigType[] = ['openai', 'anthropic', 'gemini', 'mock'];
 
@@ -79,6 +80,7 @@ export function ProviderForm({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { t } = useTranslation();
+  useFoldNote(provider ? t('settings.aiDm.folds.notes.provider') : null, loadError !== null);
 
   const [providerType, setProviderType] = useState<AiProviderConfigType>('openai');
   const [model, setModel] = useState('');

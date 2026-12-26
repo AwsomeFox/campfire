@@ -26,6 +26,7 @@ import {
   initials,
   setGraphemeSegmenterProviderForTest,
 } from '../../src/lib/avatarText';
+import { avatarTone } from '../../src/features/characters/avatar';
 
 test.afterAll(() => {
   // Guarantee the override never leaks into another spec file.
@@ -204,4 +205,11 @@ test.describe('avatarText fallback path (no Intl.Segmenter)', () => {
     expect(initials('éowyn of Rohan')).toBe('ÉR');
     expect(initials('攀登者')).toBe('攀登');
   });
+});
+
+test('neighbours in the party have different colours; amber is one of the six on purpose (issue #644)', () => {
+  const six = [0, 1, 2, 3, 4, 5].map((index) => avatarTone(index).bg);
+  expect(new Set(six).size).toBe(6);
+  expect(six.some((bg) => bg.includes('amber'))).toBe(true);
+  expect(avatarTone(6)).toEqual(avatarTone(0));
 });

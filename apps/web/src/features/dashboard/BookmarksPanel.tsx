@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { Bookmark } from '@campfire/schema';
 import { ApiError } from '../../lib/api';
-import { Card, EmptyState } from '../../components/ui';
+import { Card } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { useAnnounce } from '../../components/Announcer';
 import { entityHref } from '../../lib/entityLinks';
@@ -50,6 +50,9 @@ export function BookmarksPanel({ campaignId }: { campaignId: number }) {
     }
   };
 
+  // Nothing to show takes no room on Home; a failed read still says so.
+  if (!error && !items?.length) return null;
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
@@ -59,7 +62,6 @@ export function BookmarksPanel({ campaignId }: { campaignId: number }) {
         </h2>
       </div>
       {error && <p role="alert" className="text-sm" style={{ color: 'var(--color-danger)' }}>{error}</p>}
-      {items && items.length === 0 && <EmptyState title={t('personalNavigation.empty')} />}
       {items && items.length > 0 && (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
           {items.map((b) => (

@@ -10,6 +10,7 @@
  *    live on character cards).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import type { Attachment } from '@campfire/schema';
 import { api, API, ApiError } from '../../lib/api';
@@ -18,7 +19,7 @@ import { Card, Btn, Chip, ErrorNote, Skeleton, TextInput } from '../../component
 import { ImageUpload, attachmentFileUrl } from '../../components/ImageUpload';
 import { GameIcon } from '../../components/GameIcon';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { MapConceptGlossary, MapPurposePreview } from '../../components/mapOnboarding';
+import { MapPurposePreview } from '../../components/mapOnboarding';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 // Kept local until every consumer has rebuilt its generated schema declaration.
@@ -27,6 +28,7 @@ const blankMetadata: MetadataDraft = { title: '', caption: '', altText: '', crea
 const draftFor = (attachment: Attachment): MetadataDraft => ({ title: attachment.title, caption: attachment.caption, altText: attachment.altText, creator: attachment.creator, sourceUrl: attachment.sourceUrl, license: attachment.license, rights: attachment.rights, attribution: attachment.attribution });
 
 export function HandoutsCard({ campaignId }: { campaignId: number }) {
+  const { t } = useTranslation();
   const { isDm, canDmWrite } = useCampaignAccess();
   const [items, setItems] = useState<Attachment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -123,25 +125,23 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
   // Players/viewers don't manage portraits here — only shared visual handouts.
   const visible = (items ?? []).filter((a) => (isDm ? true : a.kind !== 'portrait'));
 
+  // Nothing to show takes no room on Home; a failed read still says so.
+  if (!canDmWrite && !error && visible.length === 0) return null;
+
   const dialogErrorNote = dialogError && <ErrorNote message={dialogError} onDismiss={() => setDialogError(null)} />;
 
   return (
     <Card density="compact" elev="sm" data-testid="dashboard-handouts" style={{ padding: 0, overflow: 'hidden' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 14px' }}>
-        <span className="card-kicker">Handouts</span>
-        <div style={{ flex: 1 }} />
-        {isDm && <span className="text-[11px] text-[var(--color-neutral-500)]">Upload stays DM-only until revealed</span>}
-      </div>
+      {/* While there are none, the line to add one says enough. */}
+      {(items === null || error || visible.length > 0) && (
+        <div style={{ padding: '12px 14px' }}>
+          <span className="card-kicker">Handouts</span>
+        </div>
+      )}
 
       {error && (
         <div style={{ padding: '0 14px 8px' }}>
           <ErrorNote message={error} pending={loading} onRetry={() => { void load(); }} />
-        </div>
-      )}
-      {isDm && (
-        <div style={{ padding: '0 14px 10px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <MapConceptGlossary compact />
-          <MapPurposePreview purpose="handout" surfacePurpose="handout" mode="upload" />
         </div>
       )}
 
@@ -150,130 +150,128 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
           <Skeleton lines={2} />
         </div>
       ) : (
-        <div style={{ padding: '0 14px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {visible.length === 0 ? (
-            <p className="text-[12px] text-[var(--color-neutral-500)]">
-              {isDm ? 'No handouts yet — upload a map or image below to stage it.' : 'No handouts have been shared yet.'}
-            </p>
-          ) : (
-            visible.map((a) => {
-              const meta = a;
-              return (
-              <div
-                key={a.id}
-                className="cf-inset"
-                // `flex-wrap` + `align-items: flex-start`: the DM buttons are `shrink-0`,
-                // so on a narrow card they crushed the info column to a few characters
-                // ("fog-security-map.png" rendered as "f…") and the DM-only badge landed
-                // on top of "Edit details". They now drop to their own line instead.
-                style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: 10 }}
-              >
-                {a.mime === 'application/pdf' ? (
-                  <div
-                    style={{
-                      width: 44,
-                      height: 44,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: 6,
-                      flexShrink: 0,
-                      background: 'var(--color-surface)',
-                      fontSize: 10,
-                      fontWeight: 600,
-                      color: 'var(--color-neutral-500)',
-                    }}
-                  >
-                    PDF
-                  </div>
-                ) : (
-                  <img
-                    src={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt }, { size: 'thumb' })}
-                    alt={meta.altText || meta.title || a.filename}
-                    style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
-                  />
-                )}
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="text-[12px] truncate" title={meta.title || a.filename}>
-                    {meta.title || a.filename}
-                  </div>
-                  {meta.caption && <div className="text-[11px] text-[var(--color-neutral-500)]">{meta.caption}</div>}
-                  {(meta.attribution || meta.creator || meta.license || meta.sourceUrl) && (
-                    <div className="text-[11px] text-[var(--color-neutral-500)]" style={{ marginTop: 2 }}>
-                      {meta.attribution || meta.creator}
-                      {meta.license ? `${meta.attribution || meta.creator ? ' · ' : ''}${meta.license}` : ''}
-                      {meta.sourceUrl && <><span>{meta.attribution || meta.creator || meta.license ? ' · ' : ''}</span><a href={meta.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: 'var(--color-accent)' }}>Source</a></>}
-                    </div>
-                  )}
-                  <div style={{ marginTop: 2 }}>
-                    <Chip variant={a.hidden ? 'dm' : 'party'}>{a.hidden ? <><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> DM only</> : <><GameIcon slug="eyeball" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> Revealed</>}</Chip>
-                  </div>
-                  {/* The visible labels are bare verbs: they used to repeat the filename
-                      three times ("View fog-security-map.png", "Download …", "Print …"),
-                      which in this narrow card wrapped each link across four lines and
-                      buried the badge and the DM buttons. The name is one line above and
-                      still reaches assistive tech via aria-label. */}
-                  <div style={{ marginTop: 4, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <a
-                      className="text-[11px] hover:underline"
-                      href={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt })}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`View ${meta.title || a.filename}`}
-                      style={{ color: 'var(--color-accent)' }}
-                    >
-                      View
-                    </a>
-                    <a
-                      className="text-[11px] hover:underline"
-                      href={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt }, { download: '1' })}
-                      download={a.filename}
-                      aria-label={`Download ${meta.title || a.filename}`}
-                      style={{ color: 'var(--color-accent)' }}
-                    >
-                      Download
-                    </a>
-                    {a.mime !== 'application/pdf' && (
-                      <button
-                        className="text-[11px] hover:underline"
-                        onClick={() => {
-                          const win = window.open(attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt }), '_blank');
-                          if (win) {
-                            win.opener = null;
-                            win.addEventListener('load', () => win.print(), { once: true });
-                          }
-                        }}
-                        aria-label={`Print ${meta.title || a.filename}`}
-                        style={{ color: 'var(--color-accent)' }}
-                      >
-                        Print
-                      </button>
-                    )}
-                  </div>
+        <div style={{ padding: '0 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {visible.map((a) => {
+            const meta = a;
+            return (
+            <div
+              key={a.id}
+              className="cf-inset"
+              // `flex-wrap` + `align-items: flex-start`: the DM buttons are `shrink-0`,
+              // so on a narrow card they crushed the info column to a few characters
+              // ("fog-security-map.png" rendered as "f…") and the DM-only badge landed
+              // on top of "Edit details". They now drop to their own line instead.
+              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: 10 }}
+            >
+              {a.mime === 'application/pdf' ? (
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 6,
+                    flexShrink: 0,
+                    background: 'var(--color-surface)',
+                    fontSize: 10,
+                    fontWeight: 600,
+                    color: 'var(--color-neutral-500)',
+                  }}
+                >
+                  PDF
                 </div>
-                {canDmWrite && (
-                  <div className="flex items-center gap-1.5 flex-wrap" style={{ marginInlineStart: 'auto' }}>
-                    <Btn density="xs" ghost className="text-[11px]" onClick={() => { setEditing(a); setDraft(draftFor(a)); setDialogError(null); }}>Edit details</Btn>
-                    <Btn
-                      density="xs"
-                      ghost
-                      className="text-[11px]"
-                      disabled={busyId === a.id}
-                      onClick={() => void toggleReveal(a)}
-                      title={a.hidden ? 'Warn before revealing the raw handout file' : undefined}
-                    >
-                      {busyId === a.id ? '…' : a.hidden ? 'Reveal' : 'Hide'}
-                    </Btn>
+              ) : (
+                <img
+                  src={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt }, { size: 'thumb' })}
+                  alt={meta.altText || meta.title || a.filename}
+                  style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
+                />
+              )}
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="text-[12px] truncate" title={meta.title || a.filename}>
+                  {meta.title || a.filename}
+                </div>
+                {meta.caption && <div className="text-[11px] text-[var(--color-neutral-500)]">{meta.caption}</div>}
+                {(meta.attribution || meta.creator || meta.license || meta.sourceUrl) && (
+                  <div className="text-[11px] text-[var(--color-neutral-500)]" style={{ marginTop: 2 }}>
+                    {meta.attribution || meta.creator}
+                    {meta.license ? `${meta.attribution || meta.creator ? ' · ' : ''}${meta.license}` : ''}
+                    {meta.sourceUrl && <><span>{meta.attribution || meta.creator || meta.license ? ' · ' : ''}</span><a href={meta.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: 'var(--color-accent)' }}>Source</a></>}
                   </div>
                 )}
+                <div style={{ marginTop: 2 }}>
+                  <Chip variant={a.hidden ? 'dm' : 'party'}>{a.hidden ? <><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> DM only</> : <><GameIcon slug="eyeball" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> Revealed</>}</Chip>
+                </div>
+                {/* The visible labels are bare verbs: they used to repeat the filename
+                    three times ("View fog-security-map.png", "Download …", "Print …"),
+                    which in this narrow card wrapped each link across four lines and
+                    buried the badge and the DM buttons. The name is one line above and
+                    still reaches assistive tech via aria-label. */}
+                <div style={{ marginTop: 4, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <a
+                    className="text-[11px] hover:underline"
+                    href={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View ${meta.title || a.filename}`}
+                    style={{ color: 'var(--color-accent)' }}
+                  >
+                    View
+                  </a>
+                  <a
+                    className="text-[11px] hover:underline"
+                    href={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt }, { download: '1' })}
+                    download={a.filename}
+                    aria-label={`Download ${meta.title || a.filename}`}
+                    style={{ color: 'var(--color-accent)' }}
+                  >
+                    Download
+                  </a>
+                  {a.mime !== 'application/pdf' && (
+                    <button
+                      className="text-[11px] hover:underline"
+                      onClick={() => {
+                        const win = window.open(attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt }), '_blank');
+                        if (win) {
+                          win.opener = null;
+                          win.addEventListener('load', () => win.print(), { once: true });
+                        }
+                      }}
+                      aria-label={`Print ${meta.title || a.filename}`}
+                      style={{ color: 'var(--color-accent)' }}
+                    >
+                      Print
+                    </button>
+                  )}
+                </div>
               </div>
-              );
-            })
-          )}
+              {canDmWrite && (
+                <div className="flex items-center gap-1.5 flex-wrap" style={{ marginInlineStart: 'auto' }}>
+                  <Btn density="xs" ghost className="text-[11px]" onClick={() => { setEditing(a); setDraft(draftFor(a)); setDialogError(null); }}>Edit details</Btn>
+                  <Btn
+                    density="xs"
+                    ghost
+                    className="text-[11px]"
+                    disabled={busyId === a.id}
+                    onClick={() => void toggleReveal(a)}
+                    title={a.hidden ? 'Warn before revealing the raw handout file' : undefined}
+                  >
+                    {busyId === a.id ? '…' : a.hidden ? 'Reveal' : 'Hide'}
+                  </Btn>
+                </div>
+              )}
+            </div>
+            );
+          })}
 
           {canDmWrite && (
-            <div style={{ marginTop: 4 }}>
-              <details className="text-[12px]" style={{ marginBottom: 8 }}>
+            <details>
+              <summary className="text-sm" style={{ paddingBlock: 12, cursor: 'pointer' }}>
+                {t('dashboard.addHandout')}
+              </summary>
+              <MapPurposePreview purpose="handout" surfacePurpose="handout" mode="upload" />
+              <details className="text-[12px]" style={{ margin: '8px 0' }}>
                 <summary>Handout details (optional)</summary>
                 <MetadataFields value={uploadMetadata} onChange={setUploadMetadata} />
               </details>
@@ -286,7 +284,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
                 onError={setError}
                 metadata={uploadMetadata}
               />
-            </div>
+            </details>
           )}
         </div>
       )}

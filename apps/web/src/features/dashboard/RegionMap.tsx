@@ -16,7 +16,7 @@ import { ImageUpload, MapUploadButton, attachmentFileUrl, attachmentSrcSet, uplo
 import { MapReplaceDialog, type MapReplaceAlignment } from '../../components/MapReplaceDialog';
 import { useAttachmentDerivatives } from '../../components/useAttachmentDerivatives';
 import { GetAMapPanel } from '../../components/GetAMapPanel';
-import { MapConceptGlossary, MapPurposePreview } from '../../components/mapOnboarding';
+import { MapPurposePreview } from '../../components/mapOnboarding';
 import { clampPercentInt } from './mapPercent';
 
 export { clampPercentInt };
@@ -65,11 +65,14 @@ export function RegionMap({
   campaign,
   locations,
   onChange,
+  onHome = false,
 }: {
   campaignId: number;
   campaign: Campaign;
   locations: Location[];
   onChange: () => void;
+  /** Home links to the Locations page for a first map; the ways to get one are there. */
+  onHome?: boolean;
 }) {
   const { canDmWrite } = useCampaignAccess();
   const pinned = locations.filter((l) => l.mapX != null && l.mapY != null);
@@ -300,6 +303,8 @@ export function RegionMap({
   }
 
   const mapImageUrl = campaign.mapAttachmentId ? attachmentFileUrl(campaign.mapAttachmentId) : null;
+  /** Without a map and without a pin there is only an empty field to draw. */
+  const hasPicture = mapImageUrl != null || pinned.length > 0;
 
   // Map replacement lifecycle (issue #870): stage the file/reason, show a preview, and
   // ask whether to preserve or reset dependent pins before committing.
@@ -645,12 +650,9 @@ export function RegionMap({
         </div>
       )}
 
-      {canDmWrite && !mapImageUrl && (
+      {canDmWrite && !mapImageUrl && !onHome && (
         <div style={{ padding: '8px 14px 0' }}>
-          <MapConceptGlossary compact />
-          <div style={{ marginTop: 8 }}>
-            <MapPurposePreview purpose="world" surfacePurpose="world" mode="upload" />
-          </div>
+          <MapPurposePreview purpose="world" surfacePurpose="world" mode="upload" />
           <DmMapUploader
             campaignId={campaignId}
             onUploaded={handleMapUpload}
@@ -669,132 +671,134 @@ export function RegionMap({
         </div>
       )}
 
-      <div
-        ref={surfaceRef}
-        data-testid="region-map-surface"
-        className="relative overflow-hidden h-56 md:h-64"
-        style={{ margin: '8px 14px', touchAction: draggingId != null ? 'none' : undefined }}
-        onPointerMove={onSurfacePointerMove}
-        onPointerUp={onSurfacePointerUp}
-        onPointerCancel={onSurfacePointerCancel}
-        onLostPointerCapture={onSurfaceLostPointerCapture}
-      >
-        {mapImageUrl ? (
-          <img
-            src={mapImageUrl}
-            srcSet={mapSrcSet}
-            sizes={mapSrcSet ? mapSizes : undefined}
-            alt="Campaign map"
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-        ) : (
-          <div
-            className="absolute inset-0 opacity-35"
-            style={{
-              backgroundImage: 'radial-gradient(#334155 1px, transparent 1px)',
-              backgroundSize: '16px 16px',
-            }}
-          />
-        )}
+      {hasPicture && (
+        <div
+          ref={surfaceRef}
+          data-testid="region-map-surface"
+          className="relative overflow-hidden h-56 md:h-64"
+          style={{ margin: '8px 14px', touchAction: draggingId != null ? 'none' : undefined }}
+          onPointerMove={onSurfacePointerMove}
+          onPointerUp={onSurfacePointerUp}
+          onPointerCancel={onSurfacePointerCancel}
+          onLostPointerCapture={onSurfaceLostPointerCapture}
+        >
+          {mapImageUrl ? (
+            <img
+              src={mapImageUrl}
+              srcSet={mapSrcSet}
+              sizes={mapSrcSet ? mapSizes : undefined}
+              alt="Campaign map"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          ) : (
+            <div
+              className="absolute inset-0 opacity-35"
+              style={{
+                backgroundImage: 'radial-gradient(#334155 1px, transparent 1px)',
+                backgroundSize: '16px 16px',
+              }}
+            />
+          )}
 
-        {mapImageUrl ? (
-          // Percent-positioned pins overlaid directly on the uploaded map image.
-          <>
-            {pinned.map((loc) => {
-              const isCurrent = loc.status === 'current';
-              const isDragging = draggingId === loc.id && dragPos != null;
-              const isKbMoving = kbMovingId === loc.id && kbPos != null;
-              const left = isDragging ? dragPos!.x : isKbMoving ? kbPos!.x : (loc.mapX ?? 0);
-              const top = isDragging ? dragPos!.y : isKbMoving ? kbPos!.y : (loc.mapY ?? 0);
-              return (
-                <div
-                  key={loc.id}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-                  style={{
-                    left: `${left}%`,
-                    top: `${top}%`,
-                    width: 44,
-                    height: 44,
-                    justifyContent: 'center',
-                    cursor: canDmWrite ? 'grab' : 'pointer',
-                    touchAction: 'none',
-                    opacity: isDragging ? 0.85 : 1,
-                    zIndex: isDragging || isKbMoving ? 10 : 1,
-                  }}
-                  data-testid={`map-pin-${loc.id}`}
-                  onPointerDown={(e) => onPinPointerDown(e, loc.id)}
-                >
-                  <ListDetailLink
-                    to={`/c/${campaignId}/locations/${loc.id}`}
-                    onClick={(e) => {
-                      // Block navigation during pointer drag or in-progress keyboard move
-                      // so unsaved coordinates aren't abandoned by an accidental open.
-                      if (draggingId != null || kbMovingId != null) e.preventDefault();
+          {mapImageUrl ? (
+            // Percent-positioned pins overlaid directly on the uploaded map image.
+            <>
+              {pinned.map((loc) => {
+                const isCurrent = loc.status === 'current';
+                const isDragging = draggingId === loc.id && dragPos != null;
+                const isKbMoving = kbMovingId === loc.id && kbPos != null;
+                const left = isDragging ? dragPos!.x : isKbMoving ? kbPos!.x : (loc.mapX ?? 0);
+                const top = isDragging ? dragPos!.y : isKbMoving ? kbPos!.y : (loc.mapY ?? 0);
+                return (
+                  <div
+                    key={loc.id}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+                    style={{
+                      left: `${left}%`,
+                      top: `${top}%`,
+                      width: 44,
+                      height: 44,
+                      justifyContent: 'center',
+                      cursor: canDmWrite ? 'grab' : 'pointer',
+                      touchAction: 'none',
+                      opacity: isDragging ? 0.85 : 1,
+                      zIndex: isDragging || isKbMoving ? 10 : 1,
                     }}
-                    className="flex flex-col items-center gap-0.5"
+                    data-testid={`map-pin-${loc.id}`}
+                    onPointerDown={(e) => onPinPointerDown(e, loc.id)}
                   >
-                    <span
-                      style={{
-                        width: isCurrent ? 14 : 10,
-                        height: isCurrent ? 14 : 10,
-                        borderRadius: '50%',
-                        background: STATUS_COLOR[loc.status],
-                        boxShadow: `0 0 0 6px color-mix(in srgb, ${STATUS_COLOR[loc.status]} 20%, transparent)`,
+                    <ListDetailLink
+                      to={`/c/${campaignId}/locations/${loc.id}`}
+                      onClick={(e) => {
+                        // Block navigation during pointer drag or in-progress keyboard move
+                        // so unsaved coordinates aren't abandoned by an accidental open.
+                        if (draggingId != null || kbMovingId != null) e.preventDefault();
                       }}
-                    />
-                    <span
-                      className="text-[10px] font-bold px-1 rounded"
-                      style={{ color: STATUS_TEXT_COLOR[loc.status], background: 'rgba(15,23,42,.6)' }}
-                      title={STATUS_LABEL[loc.status]}
+                      className="flex flex-col items-center gap-0.5"
                     >
-                      {STATUS_GLYPH[loc.status]} {loc.name}
-                    </span>
-                  </ListDetailLink>
-                </div>
-              );
-            })}
-          </>
-        ) : (
-          <svg className="w-full h-full" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} xmlns="http://www.w3.org/2000/svg">
-            {pinned.map((loc) => {
-              const x = ((loc.mapX ?? 0) / 100) * VIEW_W;
-              const y = ((loc.mapY ?? 0) / 100) * VIEW_H;
-              const isCurrent = loc.status === 'current';
-              const isExplored = loc.status === 'explored';
-              const r = isCurrent ? 5.5 : loc.status === 'unexplored' ? 3.5 : 4.5;
-              const glowR = isCurrent ? 12 : isExplored ? 9 : 7;
-              const suffix = ` ${STATUS_GLYPH[loc.status]}`;
-              return (
-                <g key={loc.id} transform={`translate(${x}, ${y})`}>
-                  <ListDetailLink to={`/c/${campaignId}/locations/${loc.id}`}>
-                    <circle
-                      r={glowR}
-                      style={{ fill: STATUS_COLOR[loc.status] }}
-                      fillOpacity={isCurrent ? 0.25 : isExplored ? 0.2 : 0.3}
-                    >
-                      {isCurrent && (
-                        <animate attributeName="fill-opacity" values=".25;.5;.25" dur="2s" repeatCount="indefinite" />
-                      )}
-                    </circle>
-                    <circle r={r} style={{ fill: STATUS_COLOR[loc.status] }} />
-                    <text
-                      x={isCurrent ? -12 : isExplored ? 13 : 12}
-                      y={isCurrent ? -12 : isExplored ? 4 : 4}
-                      fontSize="11"
-                      style={{ fill: STATUS_TEXT_COLOR[loc.status] }}
-                      fontWeight={isCurrent ? 'bold' : undefined}
-                      textAnchor={isCurrent ? 'end' : 'start'}
-                    >
-                      {loc.name}
-                      {suffix}
-                    </text>
-                  </ListDetailLink>
-                </g>
-              );
-            })}
-          </svg>
-        )}
-      </div>
+                      <span
+                        style={{
+                          width: isCurrent ? 14 : 10,
+                          height: isCurrent ? 14 : 10,
+                          borderRadius: '50%',
+                          background: STATUS_COLOR[loc.status],
+                          boxShadow: `0 0 0 6px color-mix(in srgb, ${STATUS_COLOR[loc.status]} 20%, transparent)`,
+                        }}
+                      />
+                      <span
+                        className="text-[10px] font-bold px-1 rounded"
+                        style={{ color: STATUS_TEXT_COLOR[loc.status], background: 'rgba(15,23,42,.6)' }}
+                        title={STATUS_LABEL[loc.status]}
+                      >
+                        {STATUS_GLYPH[loc.status]} {loc.name}
+                      </span>
+                    </ListDetailLink>
+                  </div>
+                );
+              })}
+            </>
+          ) : (
+            <svg className="w-full h-full" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} xmlns="http://www.w3.org/2000/svg">
+              {pinned.map((loc) => {
+                const x = ((loc.mapX ?? 0) / 100) * VIEW_W;
+                const y = ((loc.mapY ?? 0) / 100) * VIEW_H;
+                const isCurrent = loc.status === 'current';
+                const isExplored = loc.status === 'explored';
+                const r = isCurrent ? 5.5 : loc.status === 'unexplored' ? 3.5 : 4.5;
+                const glowR = isCurrent ? 12 : isExplored ? 9 : 7;
+                const suffix = ` ${STATUS_GLYPH[loc.status]}`;
+                return (
+                  <g key={loc.id} transform={`translate(${x}, ${y})`}>
+                    <ListDetailLink to={`/c/${campaignId}/locations/${loc.id}`}>
+                      <circle
+                        r={glowR}
+                        style={{ fill: STATUS_COLOR[loc.status] }}
+                        fillOpacity={isCurrent ? 0.25 : isExplored ? 0.2 : 0.3}
+                      >
+                        {isCurrent && (
+                          <animate attributeName="fill-opacity" values=".25;.5;.25" dur="2s" repeatCount="indefinite" />
+                        )}
+                      </circle>
+                      <circle r={r} style={{ fill: STATUS_COLOR[loc.status] }} />
+                      <text
+                        x={isCurrent ? -12 : isExplored ? 13 : 12}
+                        y={isCurrent ? -12 : isExplored ? 4 : 4}
+                        fontSize="11"
+                        style={{ fill: STATUS_TEXT_COLOR[loc.status] }}
+                        fontWeight={isCurrent ? 'bold' : undefined}
+                        textAnchor={isCurrent ? 'end' : 'start'}
+                      >
+                        {loc.name}
+                        {suffix}
+                      </text>
+                    </ListDetailLink>
+                  </g>
+                );
+              })}
+            </svg>
+          )}
+        </div>
+      )}
 
       {unpinned.length > 0 && (
         <div className="flex flex-wrap gap-2" style={{ padding: '0 14px 10px' }}>
@@ -915,31 +919,33 @@ export function RegionMap({
       <div aria-live="assertive" aria-atomic="true" className="sr-only" data-testid="pin-move-announcer">
         {kbAnnouncement}
       </div>
-      <div
-        className="text-muted"
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 12,
-          padding: '10px 14px',
-          borderTop: '1px solid var(--color-divider)',
-          fontSize: 'var(--type-meta)',
-        }}
-      >
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR.current }} />
-          {STATUS_GLYPH.current} {STATUS_LABEL.current}
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR.explored }} />
-          {STATUS_GLYPH.explored} {STATUS_LABEL.explored}
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', border: '1px dashed var(--color-neutral-600)' }} />
-          {STATUS_GLYPH.unexplored} {STATUS_LABEL.unexplored}
-        </span>
-        <span style={{ marginLeft: 'auto' }}>Open or move a pin</span>
-      </div>
+      {hasPicture && (
+        <div
+          className="text-muted"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 12,
+            padding: '10px 14px',
+            borderTop: '1px solid var(--color-divider)',
+            fontSize: 'var(--type-meta)',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR.current }} />
+            {STATUS_GLYPH.current} {STATUS_LABEL.current}
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS_COLOR.explored }} />
+            {STATUS_GLYPH.explored} {STATUS_LABEL.explored}
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', border: '1px dashed var(--color-neutral-600)' }} />
+            {STATUS_GLYPH.unexplored} {STATUS_LABEL.unexplored}
+          </span>
+          <span style={{ marginLeft: 'auto' }}>Open or move a pin</span>
+        </div>
+      )}
     </Card>
   );
 }

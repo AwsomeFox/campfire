@@ -16,8 +16,8 @@
  * 'server-wide ai token cap') to classify those gates — those come from the server and
  * are out of scope for this card's localization.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation, Trans } from 'react-i18next';
 import { formatNumber, formatDateTime } from '../../lib/format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -57,7 +57,7 @@ import { formatUsdRange } from '../ai-dm/costEstimate';
 import { TermHelp } from '../../components/TermHelp';
 import { useSaveFeedback } from '../../components/SaveFeedback';
 import { AiProviderPrivacyNotice } from '../../components/AiProviderPrivacyNotice';
-import { settingsHashTarget } from './settingsNavigation';
+import { Fold, useFoldNote } from './Fold';
 
 const AI_DM_INSTRUCTIONS_SECTION_ID = 'ai-dm-instructions';
 const AI_DM_INSTRUCTIONS_INPUT_ID = 'ai-dm-instructions-input';
@@ -249,31 +249,6 @@ function failedCheck(readiness: AiDmReadiness | null, key: AiDmReadinessCheckKey
 }
 
 /**
- * A folded group (#2325). Its content stays mounted, so closing it keeps text that is not saved
- * yet. A link to the fold, or to anything in it, opens it. That happens before the browser paints
- * and before the settings page moves focus there, because nothing in a closed fold can take focus.
- * The id is on the title, which takes focus by itself: a tabindex on the details element would make
- * Chrome skip the whole fold when moving with Tab.
- */
-function Fold({ id, title, summary, children }: { id?: string; title: string; summary: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  const { hash, key } = useLocation();
-  useLayoutEffect(() => {
-    const target = document.getElementById(settingsHashTarget(hash) ?? '');
-    if (ref.current && target && ref.current.contains(target)) ref.current.open = true;
-  }, [hash, key]);
-  return (
-    <details ref={ref} className="settings-fold">
-      <summary id={id} className="settings-anchor">
-        <h3 style={{ display: 'inline', fontSize: 13, fontWeight: 600 }}>{title}</h3>
-        <span className="text-muted" style={{ display: 'block', fontSize: 11.5 }}>{summary}</span>
-      </summary>
-      <div className="settings-fold__body">{children}</div>
-    </details>
-  );
-}
-
-/**
  * Divider + subsection heading to keep the one card readable. The `id` is the
  * deep-link anchor the onboarding checklist (#343) targets (e.g. #ai-dm-budget);
  * `settings-anchor` keeps the heading clear of the sticky app header when jumped to.
@@ -305,6 +280,11 @@ function NarrationLanguageSection({
 }) {
   const { t } = useTranslation();
   const [narrationLanguage, setNarrationLanguage] = useState<NarrationLanguage>(campaign.narrationLanguage);
+  useFoldNote(
+    campaign.narrationLanguage === 'en'
+      ? null
+      : t('settings.aiDm.folds.notes.language', { language: t(`settings.aiDm.narrationLanguage.options.${campaign.narrationLanguage}`) }),
+  );
   const feedback = useSaveFeedback(t('settings.aiDm.narrationLanguage.feedbackSubject'));
   const saving = feedback.state === 'saving';
   const dirty = narrationLanguage !== campaign.narrationLanguage;
@@ -696,6 +676,7 @@ function InstructionsSection({
 }) {
   const { t } = useTranslation();
   const [instructions, setInstructions] = useState(seat.instructions ?? '');
+  useFoldNote(seat.instructions ? t('settings.aiDm.folds.notes.instructions') : null);
   const feedback = useSaveFeedback(t('settings.aiDm.instructions.feedbackSubject'));
   const saving = feedback.state === 'saving';
 
@@ -764,6 +745,8 @@ function TableStyleSection({
 }) {
   const { t } = useTranslation();
   const [presets, setPresets] = useState<AiDmStylePresets>(seat.stylePresets);
+  const changed = Object.values(seat.stylePresets).some((value) => value !== 'default');
+  useFoldNote(changed ? t('settings.aiDm.folds.notes.style') : null);
   const feedback = useSaveFeedback(t('settings.aiDm.tableStyle.feedbackSubject'));
   const saving = feedback.state === 'saving';
 
@@ -853,6 +836,8 @@ function ComprehensionProfileSection({
 }) {
   const { t } = useTranslation();
   const [profile, setProfile] = useState<AiDmComprehensionProfile>(seat.comprehensionProfile);
+  const changed = Object.values(seat.comprehensionProfile).some((value) => value !== 'default');
+  useFoldNote(changed ? t('settings.aiDm.folds.notes.comprehension') : null);
   const feedback = useSaveFeedback(t('settings.aiDm.comprehension.feedbackSubject'));
   const saving = feedback.state === 'saving';
 

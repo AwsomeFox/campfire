@@ -83,7 +83,7 @@ test.describe('issue #691 - dashboard error retry', () => {
     await retry.click();
     await expect.poll(() => attempts).toBe(2);
     await expect(handouts.getByRole('alert')).toHaveCount(0);
-    await expect(handouts.getByText(/No handouts yet/i)).toBeVisible();
+    await expect(handouts.getByText('Add a handout')).toBeVisible();
   });
 
   test('RegionMap Retry re-issues the failed pin save', async ({ page }) => {
@@ -153,7 +153,8 @@ test.describe('issue #691 - dashboard error retry', () => {
       });
     });
 
-    await page.goto(`/c/${campaignId}`);
+    // The way to a first map is on the Locations page; Home only links to it.
+    await page.goto(`/c/${campaignId}/locations`);
     const mapCard = page.getByTestId('dashboard-map');
     await expect(mapCard).toBeVisible();
 

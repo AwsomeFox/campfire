@@ -2,8 +2,6 @@
   "personalNavigation": {
     "bookmarksTitle": "Bookmarks",
     "recentTitle": "Recently viewed",
-    "empty": "No bookmarks yet — save one from an entity's page for quick access.",
-    "recentEmpty": "No recently viewed entities yet.",
     "remove": "Remove bookmark for {{label}}",
     "removeButton": "Remove",
     "clearHistory": "Clear",
