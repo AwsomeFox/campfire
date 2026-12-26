@@ -8,26 +8,21 @@ import { afterCombatantIdForMoveDown, afterCombatantIdForMoveUp, isAwaitingReord
 import { duplicateCombatantName } from './duplicateCombatantName';
 import { CombatantStatblock } from './combat/CombatantStatblock';
 import { dismissKillPrompt, shouldShowKillPrompt } from './combat/statblockReveal';
-import { DmLifecycleHeader, EncounterSyncBanner, TurnTimerControl } from './DmLifecycleHeader';
-import { GatedControl } from '../../components/GatedControl';
+import { DmLifecycleHeader, EncounterSyncBanner } from './DmLifecycleHeader';
 import {
   actionApplyGateReason,
   gateReasonText,
-  nextTurnGateReason,
   turnTimerControlDisabled,
   turnTimerControlVisible,
 } from './lifecycleGate';
-import { DEATH_STATE_LABEL } from './combat/DeathSaves';
 import { classifyDeathSaveOutcome, deathSaveSpectatorToastInfo, type DeathSaveOutcome } from './combat/deathSaveOutcome';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { DetailPageWayfinding } from '../../components/DetailPageWayfinding';
+import { useNavigate, useParams } from 'react-router-dom';
 import { PrintControl } from '../../components/PrintControl';
-import { PrintOnly } from '../../components/PrintOnly';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
 import type { ActionSpec, ActionUndoToken, AoeTemplate, CampaignMember, CastSessionCreated, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, FogState, GenerateMapParams, GeneratedMapResult, HpResyncDirection, HpSyncConflict, MapObjectCreate, MapObjectUpdate, MapPing, RulePack, TokenSize, UsableAction } from '@campfire/schema';
-import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, fogStatesEqual, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LAIR_INITIATIVE_COUNT, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
+import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, fogStatesEqual, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { rulesetCapabilitiesForSelection } from '../../lib/rules';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -39,8 +34,6 @@ import { newOperationId, useKeyedMutation } from '../../lib/keyedMutation';
 import { beginReconcile, blocksFurtherActions, clearReconcile, completeReconcile, IDLE_RECONCILE, isAmbiguousOutcome, type ReconcileState } from '../../lib/ambiguousMutation';
 import { useCampaignEvents, type CampaignEventsStatus } from '../../lib/useCampaignEvents';
 import { inlineCharacterSheetsInteractive, inlineCharacterSheetsStatusLabel, shouldInvalidateInlineCharacters } from './inlineCharacterCards';
-import { endedSummaryTallies } from './encounterEndedSummary';
-import { filterPlayerSafeCombatants } from '../screen/playerSafe';
 import {
   applyOptimisticHpDelta,
   mergeOptimisticHpTargets,
@@ -55,18 +48,21 @@ import { encounterPatchKey, isAdjacentDuplicateEncounterPatch, observedEncounter
 import { pendingFogForEncounter, type ScopedPendingFog } from './fogSyncState';
 import { EncounterAftermathPanel } from './EncounterAftermathPanel';
 import { DifficultyBadge, EncounterLinks } from './EncounterFacts';
+import { MutationReconcileBanner, SyncOverridePrompts, ViewerReadOnlyBanner } from './EncounterBanners';
+import { EncounterBackLinks, EncounterPrintSheet, EncounterRoundMeta, EncounterStatusTag } from './EncounterHeaderParts';
+import { LifecycleGuidance, ReopenFightDialog } from './EncounterLifecycle';
+import { ConcentrationCheckCard, EncounterEndedSummary, EscalationDieCard, LairActionCard } from './FightCards';
+import { EncounterDiceTray } from './EncounterDiceTray';
 import { InitiativeStrip } from './InitiativeStrip';
 import { missingGridDefaults, gridDefaultAttemptKey } from './gridDefaults';
 import { hpLogActorId, hpPatchWithActor, HP_LOG_PATCH_KEYS } from './hpLogActor';
 import { TurnWorkspace } from './TurnWorkspace';
 import { PlayerVitalsHeader } from './PlayerVitalsHeader';
-import { TurnElapsedChip } from './TurnElapsedChip';
 import { TurnChangeBeat, type TurnChangeBeatEvent } from './TurnChangeBeat';
 import { detectSseTurnBeat, isStaleTurnBeatFrame, previousTurnBeatForFrame, shouldReconcileTurnBeatRead, type PendingPolledTurnBeat, type TurnBeatSnapshot } from './turnBeat';
 import { useAuth } from '../../app/auth';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign, useCampaigns } from '../../app/CampaignContext';
-import { SharedDiceLog } from '../dice/SharedDiceLog';
 import { RulesLookupPanel } from './RulesLookupPanel';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
 import { ResourceTrackerPanel } from "./ResourceTrackerPanel";
@@ -84,7 +80,7 @@ import { fightPageScrolls, focusFightTitle, scrollPanelBodyTo } from './vtt/cock
 import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
 import { GroupActionRunner } from './GroupActionRunner.tsx';
-import { Card, Btn, TextInput, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
+import { Card, Btn, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
 import { type MapReplaceAlignment } from '../../components/MapReplaceDialog';
 import { NotFoundState } from '../../components/NotFoundState';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -111,8 +107,7 @@ import { type DirectDamageMetadata, type TargetDamageApplication } from './direc
 import { resolveGridCalibration } from './mapRenderedBounds';
 import { prefersReducedMotion, scrollBehavior } from '../../lib/prefersReducedMotion';
 import { deleteConfirmCopy, dmLifecycleActions, isLifecycleConfirmValid } from './encounterLifecycleActions';
-import { CONNECTING_GRACE_MS, confirmEncounterOverride, deriveEncounterSyncState, ENCOUNTER_OVERRIDE_INACTIVE, encounterActionsBlocked, encounterOverrideAuthorized, encounterOverrideOfferable, encounterSyncBannerMessage, encounterSyncChipClass, encounterSyncChipLabel, encounterSyncOverrideBannerKey, encounterSyncRevisionFromUpdatedAt, ENCOUNTER_SYNC_CHIP_TESTID, gateForWrite, isConnectingGraceElapsed, revokeEncounterOverrideIfUnauthorized, settleEncounterOverride, type EncounterOverrideAuthority, type EncounterOverrideState, type EncounterSyncRevision } from './encounterSyncState';
-import { activeLifecycleStepId, encounterLifecycleSteps, playerGuidance, preparingGuidance } from './postCreateGuidance';
+import { CONNECTING_GRACE_MS, deriveEncounterSyncState, ENCOUNTER_OVERRIDE_INACTIVE, encounterActionsBlocked, encounterOverrideAuthorized, encounterOverrideOfferable, encounterSyncBannerMessage, encounterSyncChipClass, encounterSyncChipLabel, encounterSyncOverrideBannerKey, encounterSyncRevisionFromUpdatedAt, ENCOUNTER_SYNC_CHIP_TESTID, gateForWrite, isConnectingGraceElapsed, revokeEncounterOverrideIfUnauthorized, settleEncounterOverride, type EncounterOverrideAuthority, type EncounterOverrideState, type EncounterSyncRevision } from './encounterSyncState';
 import { tokenIdentityBackground, pingIdentityColor } from './tokenIdentity';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
@@ -134,18 +129,6 @@ export { BattleMap } from './map/BattleMap';
 
 const EMPTY_PACK_SLUGS: string[] = [];
 const EMPTY_RULE_PACKS: RulePack[] = [];
-
-const STATUS_LABEL: Record<string, string> = {
-  preparing: 'Preparing',
-  running: 'Running',
-  ended: 'Ended',
-};
-
-const STATUS_TAG_CLASS: Record<string, string> = {
-  preparing: 'tag tag-neutral',
-  running: 'tag tag-accent',
-  ended: 'tag tag-outline',
-};
 
 
 type OptimisticHpQueue = {
@@ -306,7 +289,6 @@ export default function RunSessionPage() {
   const [actionImpactTargetIds, setActionImpactTargetIds] = useState<number[]>([]);
   const actionImpactTimerRef = useRef<number | null>(null);
   const [actionUndo, setActionUndo] = useState<{ token: ActionUndoToken; label: string } | null>(null);
-  const [escalationOverrideDraft, setEscalationOverrideDraft] = useState('');
   // Live battle-map pings (issue #238) — transient markers pushed over SSE, each auto-expires
   // after a short lifetime. A monotonic key disambiguates simultaneous pings at the same spot.
   const [pings, setPings] = useState<Array<{ key: number; x: number; y: number; senderName: string | null; color: string | null; label: string | null }>>([]);
@@ -828,10 +810,6 @@ export default function RunSessionPage() {
       trashedEncounterRevisionsRef.current.delete(encounter.id);
     }
   }, [encounter?.id, encounter?.updatedAt]);
-
-  useEffect(() => {
-    setEscalationOverrideDraft(encounter?.escalationDieOverride == null ? '' : String(encounter.escalationDieOverride));
-  }, [encounter?.id, encounter?.escalationDieOverride]);
 
   useEffect(() => {
     if (!encounterQuery.isSuccess || encounterQuery.isFetching || encounterQuery.dataUpdatedAt === 0) return;
@@ -2748,16 +2726,6 @@ export default function RunSessionPage() {
     });
   };
   const undoTurn = () => undoTurnMut.mutate();
-  const toggleEscalationHold = (held: boolean) => escalationControl.mutate({ held });
-  const clearEscalationOverride = () => escalationControl.mutate({ override: null });
-  const applyEscalationOverride = () => {
-    const value = Number(escalationOverrideDraft);
-    if (!Number.isInteger(value) || value < 0 || value > 6) {
-      surfaceActionError('Escalation override must be a whole number from 0 to 6.');
-      return;
-    }
-    escalationControl.mutate({ override: value });
-  };
   // Close the confirm on success *or* failure so a rejected End (e.g. stale
   // preparing status) does not leave the modal parked over the error banner (#420).
   const endEncounter = () =>
@@ -2798,8 +2766,6 @@ export default function RunSessionPage() {
     setPendingTrashUndo(null);
     await invalidateEncounter(queryClient, sourceEncounterId);
   }
-  const reopenChoicesComplete =
-    hpSyncConflicts.length === 0 || hpSyncConflicts.every((c) => hpResyncChoices[c.combatantId] != null);
 
   // Issue #702: how many combatants still need an initiative roll. Used to keep the
   // Roll-initiative button honest — disabled (rather than a silent no-op server call)
@@ -2820,19 +2786,6 @@ export default function RunSessionPage() {
   // to 'running' with nobody in the turn order). Mirror that here so the DM sees a
   // disabled control with an explanation instead of a round-trip 400.
   const hasNoCombatants = encounter ? encounter.combatants.length === 0 : true;
-
-  // Issue #431: preparing banner tailored to auto-added party / enemies / map / packs.
-  const preparingSetupGuidance = useMemo(() => {
-    if (!encounter || encounter.status !== 'preparing') return null;
-    return preparingGuidance({
-      partyCombatantCount: encounter.combatants.filter((c) => c.kind === 'character').length,
-      enemyCombatantCount: encounter.combatants.filter((c) => c.kind === 'monster' || c.kind === 'npc').length,
-      hasMap: encounter.mapAttachmentId != null,
-      campaignHasActiveParty: characters.some((c) => c.status === 'active'),
-      campaignHasCompendium,
-      initiativeRollSupported,
-    });
-  }, [encounter, characters, campaignHasCompendium, initiativeRollSupported]);
 
   // Issue #420: drop confirm dialogs that the current status no longer allows
   // (e.g. End left open after a peer/SSE transition out of running).
@@ -3848,23 +3801,7 @@ export default function RunSessionPage() {
 
   const encounterBanners = (
     <>
-      {/* Issue #2160 (Viewer-explicit-gating, staged ahead of the full role-based combatant
-          drawer): a Viewer's read-only status in the runner was previously emergent — every
-          write control simply never mounts (`canEditCombatantPermission` reduces to false for
-          `isViewer`, see the comment above that function), so there was no single place that
-          told a Viewer WHY the tracker looked inert. `isViewer` is the same flag
-          `deriveCampaignAccess` already derives from role; this only makes its consequence
-          visible instead of leaving it to be inferred from a page of absent buttons. */}
-      {isViewer && (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="viewer-read-only-banner"
-          className="rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-2 text-sm"
-        >
-          {t('encounters.viewer.readOnlyBanner')}
-        </div>
-      )}
+      {isViewer && <ViewerReadOnlyBanner />}
       {(loadError || actionError) && (
         <ErrorNote
           message={actionError?.message ?? loadError ?? ''}
@@ -3890,25 +3827,7 @@ export default function RunSessionPage() {
           onDismiss={() => setEncounterPatchConflict(null)}
         />
       )}
-
-      {/* Issue #580 — ambiguous outcome. NOT an error banner: the write may well have
-          succeeded, and calling it a failure is what pushes a DM into re-clicking (a new
-          intent, new key, real double damage). While `checking`, the HP steppers and turn
-          controls below are disabled; the message flips to a short acknowledgement once
-          committed state has actually been re-read. */}
-      {reconcile.phase !== 'idle' && (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="mutation-reconcile-banner"
-          data-phase={reconcile.phase}
-          className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-3 py-2 text-sm"
-        >
-          {reconcile.phase === 'checking'
-            ? t('encounters.reconcile.checking')
-            : t('encounters.reconcile.done')}
-        </div>
-      )}
+      {reconcile.phase !== 'idle' && <MutationReconcileBanner phase={reconcile.phase} />}
       <LeftOutCharacters
         key={eid}
         characters={leftOutCharacters}
@@ -3923,79 +3842,14 @@ export default function RunSessionPage() {
         encounterSyncBanner={encounterSyncBanner}
         encounterSyncLastSyncTitle={encounterSyncLastSyncTitle}
       />
-      {/* Issue #1446: while not live, conflict-prone actions are blocked but confirmable —
-          a stuck stream (proxy buffering, a terminated long-lived connection, …) must not
-          brick combat permanently. Granting the override does not touch the banner above,
-          which stays visible for as long as the stream is unhealthy so the DM never loses
-          track of which mode they're in. DM-only (canDmWrite): this is the table-wide
-          override — unblocks every conflict-prone control. Issue #1914 adds a second,
-          player-facing prompt just below, scoped to the confirming player's own combatant
-          only; a player has no path to grant THIS one. */}
-      {encounterSyncOverrideOfferable && (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="encounter-sync-override-prompt"
-          className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-3 py-2 text-sm flex items-center gap-2 flex-wrap"
-        >
-          <span>{t('encounters.sync.overridePrompt')}</span>
-          <Btn
-            density="xs"
-            ghost
-            className="text-xs"
-            data-testid="encounter-sync-override-confirm"
-            onClick={() => {
-              // Defense in depth alongside the gate above — never let a non-DM or a
-              // stale-identity viewer grant the override even if this handler is somehow
-              // reachable; the tag is set from THIS context, satisfying the campaign/
-              // identity preconditions by construction.
-              if (!overrideAuthority.canDmWrite || overrideAuthority.staleIdentity) return;
-              setEncounterSyncOverride(confirmEncounterOverride(overrideAuthority.campaignId, overrideAuthority.userId));
-            }}
-          >
-            {t('encounters.sync.overrideConfirm')}
-          </Btn>
-        </div>
-      )}
-      {/* Issue #1914: the scoped, player-facing "continue anyway" — visible only to a
-          non-DM viewer with at least one owned combatant in THIS encounter (an offer with
-          nothing to unblock would be a dead prompt). Grants `scope: 'own-combatant'`
-          explicitly; `gateForWrite` is what actually confines its effect to the confirming
-          player's own combatant rows, not this handler. */}
-      {encounterSyncOwnOverrideOfferable && myCombatants.length > 0 && (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="encounter-sync-own-override-prompt"
-          className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-3 py-2 text-sm flex items-center gap-2 flex-wrap"
-        >
-          <span>{t('encounters.sync.ownOverridePrompt')}</span>
-          <Btn
-            density="xs"
-            ghost
-            className="text-xs"
-            data-testid="encounter-sync-own-override-confirm"
-            onClick={() => {
-              // Defense in depth alongside the gate above — never let a DM/staff-only or a
-              // stale-identity viewer grant the scoped override even if this handler is
-              // somehow reachable, and never grant it with `scope: 'dm'`.
-              if (!overrideAuthority.canPlayerWrite || overrideAuthority.canDmWrite || overrideAuthority.staleIdentity) return;
-              setEncounterSyncOverride(
-                confirmEncounterOverride(overrideAuthority.campaignId, overrideAuthority.userId, 'own-combatant'),
-              );
-            }}
-          >
-            {t('encounters.sync.ownOverrideConfirm')}
-          </Btn>
-        </div>
-      )}
-      {effectiveEncounterSyncOverride.active && encounterSync !== 'live' && (
-        <span className="tag tag-accent" data-testid="encounter-sync-override-active" style={{ fontSize: 11 }}>
-          {effectiveEncounterSyncOverride.scope === 'own-combatant'
-            ? t('encounters.sync.ownOverrideActive')
-            : t('encounters.sync.overrideActive')}
-        </span>
-      )}
+      <SyncOverridePrompts
+        offered={encounterSyncOverrideOfferable}
+        ownOffered={encounterSyncOwnOverrideOfferable && myCombatants.length > 0}
+        authority={overrideAuthority}
+        override={effectiveEncounterSyncOverride}
+        encounterSync={encounterSync}
+        onGrant={setEncounterSyncOverride}
+      />
       {/* Transient "the AI just acted" row(s) (#344 point 2) — sourced from live tool
           events touching encounter or party state (including loot/treasury grants). */}
       {aiToasts.length > 0 && (
@@ -4017,83 +3871,29 @@ export default function RunSessionPage() {
       className={`cf-print-root reading-surface${isDm ? ' cf-print-encounter' : ''}`}
       mapStacked={encounter.mapAttachmentId == null}
       rootProps={entityTargetProps('encounter', encounter.id)}
-      backSlot={
-        <div className="cf-vtt-back">
-          <DetailPageWayfinding
-            campaignId={cid}
-            defaultPath={`/c/${cid}/encounters`}
-            defaultLabel="← Back to encounters"
-          />
-          {/* Beside Back because that corner of the header stays on screen at every width. The
-              table page uses the state to offer the way back to this fight. */}
-          {aiRunsGame && (
-            <Link
-              to={`/c/${cid}/table`}
-              state={{ fromEncounterId: eid }}
-              className="btn btn-ghost text-xs cf-density-xs"
-              data-testid="encounter-ai-table-link"
-            >
-              {t('nav.aiTable')}
-            </Link>
-          )}
-        </div>
-      }
+      backSlot={<EncounterBackLinks campaignId={cid} encounterId={eid} aiRunsGame={aiRunsGame} />}
       title={encounter.name}
       titleBadges={
         <>
-          {runningHidden ? (
-            <>
-              <span className="tag tag-amber" data-testid="encounter-running-hidden">
-                {t('encounters.run.runningHidden')}
-              </span>
-              {canEditEncounter && (
-                <Btn density="xs" onClick={showEncounterToPlayers}>
-                  {t('encounters.run.showToPlayers')}
-                </Btn>
-              )}
-            </>
-          ) : (
-            <span className={STATUS_TAG_CLASS[encounter.status]}>
-              {STATUS_LABEL[encounter.status]}
-            </span>
-          )}
+          <EncounterStatusTag
+            status={encounter.status}
+            runningHidden={runningHidden}
+            canEdit={canEditEncounter}
+            onShowToPlayers={showEncounterToPlayers}
+          />
           <DifficultyBadge difficulty={difficulty} />
         </>
       }
       metaSlot={
-        // The template's header pill. The round text stays one contiguous string —
-        // splitting it into a kicker + numeral would read the same but break every
-        // caller that looks for "Round 3".
-        <div className="cf-vtt-meta">
-          {encounter.status === 'running' && (
-            <span className="tag tag-neutral">
-              Round {encounter.round}
-              {encounter.turnPhase === 'lair' ? ` · Lair (init ${LAIR_INITIATIVE_COUNT})` : ''}
-            </span>
-          )}
-          {/* Turn timer (issue #1935): DM-cockpit elapsed chip next to the round tag. Players
-              get the same information (only once a limit is set) via PlayerVitalsHeader below,
-              not here — see TurnElapsedChip's audience doc. */}
-          {isDm && (
-            <TurnElapsedChip
-              turnStartedAt={encounter.turnStartedAt}
-              turnTimerSeconds={encounter.turnTimerSeconds}
-              audience="dm"
-            />
-          )}
-          {/* The pacing-limit setting, beside the readout it drives. It used to open from
-              an unlabeled stopwatch at the head of the lifecycle control group, a row
-              below this pill — the control and its effect were nowhere near each other. */}
-          {isDm && turnTimerControlVisible(lifecycle.reopen) && (
-            <TurnTimerControl
-              turnTimerSeconds={encounter.turnTimerSeconds}
-              onSetTurnTimerSeconds={(seconds) => {
-                void queueEncounterPatch({ turnTimerSeconds: seconds });
-              }}
-              disabled={turnTimerControlDisabled({ headerBusy, riskyBlocked })}
-            />
-          )}
-        </div>
+        <EncounterRoundMeta
+          encounter={encounter}
+          isDm={isDm}
+          timerControlShown={turnTimerControlVisible(lifecycle.reopen)}
+          timerControlDisabled={turnTimerControlDisabled({ headerBusy, riskyBlocked })}
+          onSetTurnTimerSeconds={(seconds) => {
+            void queueEncounterPatch({ turnTimerSeconds: seconds });
+          }}
+        />
       }
       statusSlot={
         <>
@@ -4272,42 +4072,7 @@ export default function RunSessionPage() {
           )}
         </div>
       }
-      fabSlot={
-        <>
-          {/* Hidden, never unmounted: SharedDiceLog owns the app's only live roll-event
-              subscriber, so tearing it down with the tray would mean another player's roll
-              produced no live feedback here — and reopening replays nothing, because the
-              tray's initial load deliberately establishes a silent baseline.
-              (Deliberately not naming the SSE type: death-save-table-moment.unit.spec.ts
-              guards that this file never grows its own subscription to it.) */}
-          <button
-            type="button"
-            className="cf-vtt-fab"
-            data-testid="encounter-vtt-roll"
-            aria-expanded={diceTrayOpen}
-            aria-controls="encounter-vtt-dice-tray"
-            title={t('encounters.vtt.roll')}
-            onClick={() => setDiceTrayOpen((open) => !open)}
-          >
-            <span aria-hidden style={{ fontSize: 17, lineHeight: 1 }}>🎲</span>
-            {t('dice.roll', 'Roll')}
-          </button>
-          {/* After its toggle, not before. Both are absolutely positioned so the order
-              here costs nothing visually, but a keyboard user who opens the tray keeps
-              focus on the button — and from a tray that PRECEDED it, Tab went on to the
-              panel controls and skipped every dice control, reachable only by tabbing
-              backwards through the whole tray. */}
-          <div
-            className="cf-vtt-tray"
-            id="encounter-vtt-dice-tray"
-            data-testid="encounter-vtt-dice-tray"
-            hidden={!diceTrayOpen}
-          >
-            <SharedDiceLog campaignId={cid} compact />
-          </div>
-
-        </>
-      }
+      fabSlot={<EncounterDiceTray campaignId={cid} open={diceTrayOpen} onToggle={() => setDiceTrayOpen((open) => !open)} />}
       tabs={[
         ...(turnTabAvailable ? [{ id: 'turn', label: t('encounters.vtt.tabTurn') }] : []),
         { id: 'party', label: t('encounters.vtt.tabParty'), badge: orderedCombatants.length > 0 ? orderedCombatants.length : undefined },
@@ -4353,56 +4118,18 @@ export default function RunSessionPage() {
             />
           )}
           {concentrationCheckCombatant && pendingConcentrationCheck && (
-            <Card density="compact" className="border border-warning" role="alert" aria-live="assertive" style={{ padding: 12 }} data-testid="concentration-check-prompt">
-              <strong>{concentrationCheckCombatant.name} must make a Constitution saving throw.</strong>
-              <p className="text-muted" style={{ margin: '4px 0 10px' }}>
-                Concentration check: DC {pendingConcentrationCheck.dc} ({pendingConcentrationCheck.damage} damage).
-              </p>
-              {canResolveConcentrationCheck ? (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={combatantTurnState.isPending}
-                    onClick={() =>
-                      combatantTurnState.mutate({
-                        combatantId: concentrationCheckCombatant.id,
-                        patch: {
-                          resolveConcentrationCheck: {
-                            id: pendingConcentrationCheck.id,
-                            outcome: 'pass',
-                          },
-                        },
-                      })
-                    }
-                  >
-                    Passed
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    disabled={combatantTurnState.isPending}
-                    onClick={() =>
-                      combatantTurnState.mutate({
-                        combatantId: concentrationCheckCombatant.id,
-                        patch: {
-                          resolveConcentrationCheck: {
-                            id: pendingConcentrationCheck.id,
-                            outcome: 'fail',
-                          },
-                        },
-                      })
-                    }
-                  >
-                    Failed — end concentration
-                  </button>
-                </div>
-              ) : (
-                <p className="text-muted" style={{ margin: 0 }}>
-                  Waiting for the DM or this combatant&apos;s owner to resolve the save.
-                </p>
-              )}
-            </Card>
+            <ConcentrationCheckCard
+              combatantName={concentrationCheckCombatant.name}
+              check={pendingConcentrationCheck}
+              canResolve={canResolveConcentrationCheck}
+              busy={combatantTurnState.isPending}
+              onResolve={(outcome) =>
+                combatantTurnState.mutate({
+                  combatantId: concentrationCheckCombatant.id,
+                  patch: { resolveConcentrationCheck: { id: pendingConcentrationCheck.id, outcome } },
+                })
+              }
+            />
           )}
           {pendingActionUse && (
             <ActionUsePanel
@@ -4515,40 +4242,13 @@ export default function RunSessionPage() {
               {/* Current-turn workspace (issue #413): "what can I do now?" + player End-turn. Only
                   while running; the component self-hides when there's no current combatant. */}
               {encounter.status === 'running' && encounter.turnPhase === 'lair' && (
-                <Card
-                  density="compact" elev="sm"
-                  data-testid="lair-action-slot"
-                  style={{
-                    padding: '12px 14px',
-                    borderLeft: '2px solid var(--color-accent)',
-                    background: 'color-mix(in srgb, var(--color-accent) 10%, transparent)',
-                  }}
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-semibold text-white">Lair action</span>
-                    <span className="tag tag-accent">initiative {LAIR_INITIATIVE_COUNT}</span>
-                    <span className="text-sm text-muted">Resolve the lair effect, then advance the turn.</span>
-                    {canDmWrite && (
-                      // Issue #1933 review: this is the THIRD entry point to `nextTurn`, alongside
-                      // the keyboard shortcut and DmLifecycleHeader's button. Both of those got the
-                      // safety-hold mirror; this one did not, so a DM resolving a lair action while
-                      // the table is paused fired a write `assertNoSafetyHold` rejects and got a
-                      // bare error — the exact "server rejects and the UI cannot say why" outcome
-                      // this issue exists to remove. Same shared resolver as the header, so all
-                      // three agree by construction rather than by three people remembering.
-                      // `ml-auto` moves to the WRAPPER: it is the flex item of this row now, so the
-                      // button's own auto margin would push nothing (issue #1933 review).
-                      <GatedControl
-                        className="ml-auto"
-                        reason={gateReasonText(nextTurnGateReason({ safetyHoldActive, riskyBlocked }), t, headerBusy)}
-                      >
-                        <Btn disabled={headerBusy || riskyBlocked} onClick={nextTurn}>
-                          Done →
-                        </Btn>
-                      </GatedControl>
-                    )}
-                  </div>
-                </Card>
+                <LairActionCard
+                  canDmWrite={canDmWrite}
+                  safetyHoldActive={safetyHoldActive}
+                  riskyBlocked={riskyBlocked}
+                  headerBusy={headerBusy}
+                  onNextTurn={nextTurn}
+                />
               )}
               {encounter.status === 'running' && (
                 <TurnWorkspace
@@ -4652,48 +4352,7 @@ export default function RunSessionPage() {
               {/* The outcome belongs with the roster it describes — and this is the tab an
                   ended encounter opens on, whereas the Turn tab has no content once combat
                   is over, so a summary parked there was effectively hidden. */}
-              {encounter.status === 'ended' && (() => {
-                const visibleCombatants = isDm
-                  ? encounter.combatants
-                  : filterPlayerSafeCombatants(encounter.combatants);
-                const { dead, downed, survivors } = endedSummaryTallies(visibleCombatants);
-                return (
-                  <Card
-                    density="comfortable"
-                    className="space-y-2"
-                    role="region"
-                    aria-labelledby="encounter-ended-summary-heading"
-                    data-testid="encounter-ended-summary"
-                  >
-                    <h2 id="encounter-ended-summary-heading" className="text-sm font-bold text-white m-0">
-                      Combat Summary
-                    </h2>
-                    <div className="flex gap-4 flex-wrap text-[13px]" data-testid="encounter-ended-summary-tallies">
-                      <span>
-                        Rounds: <b>{encounter.round}</b>
-                      </span>
-                      <span>
-                        Dead: <b>{dead.length}</b>
-                        {dead.length > 0 && (
-                          <span className="text-muted"> ({dead.map((c) => c.name).join(', ')})</span>
-                        )}
-                      </span>
-                      <span>
-                        Downed: <b>{downed.length}</b>
-                        {downed.length > 0 && (
-                          <span className="text-muted"> ({downed.map((c) => c.name).join(', ')})</span>
-                        )}
-                      </span>
-                      <span>
-                        Survivors: <b>{survivors.length}</b>
-                        {survivors.length > 0 && (
-                          <span className="text-muted"> ({survivors.map((c) => c.name).join(', ')})</span>
-                        )}
-                      </span>
-                    </div>
-                  </Card>
-                );
-              })()}
+              {encounter.status === 'ended' && <EncounterEndedSummary encounter={encounter} isDm={isDm} />}
               <Card density="compact" elev="sm" style={{ padding: '6px 0', gap: 0 }}>
                 {sheetsStatusLabel && (
                   <p
@@ -5005,74 +4664,15 @@ export default function RunSessionPage() {
                 }}
               />
             )}
-            {(() => {
-              const visibleGuidanceCombatants = isDm
-                ? encounter.combatants
-                : filterPlayerSafeCombatants(encounter.combatants);
-              const partyCombatantCount = visibleGuidanceCombatants.filter((c) => c.kind === 'character').length;
-              const enemyCombatantCount = visibleGuidanceCombatants.filter((c) => c.kind === 'monster' || c.kind === 'npc').length;
-              const needsInitCount = visibleGuidanceCombatants.filter((c) => c.initiative === null || c.initiative === undefined).length;
-              const activeStepId = activeLifecycleStepId(encounter.status, {
-                partyCombatantCount,
-                enemyCombatantCount,
-                needsInitiativeCount: needsInitCount,
-              });
-              return (
-                <div
-                  data-testid="encounter-preparing-guidance"
-                  data-lifecycle-orientation="true"
-                  className="text-muted"
-                  style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 6 }}
-                >
-                  {canDmWrite && encounter.status === 'preparing' && preparingSetupGuidance ? (
-                    <>
-                      <p style={{ margin: 0 }}>{preparingSetupGuidance.lead}</p>
-                      <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        {preparingSetupGuidance.nextSteps.map((step) => (
-                          <li key={step}>{step}</li>
-                        ))}
-                      </ol>
-                    </>
-                  ) : (
-                    <p style={{ margin: 0 }} data-testid="encounter-status-guidance-lead">
-                      {playerGuidance({
-                        status: encounter.status,
-                        currentCombatantName: currentCombatant?.name,
-                      })}
-                    </p>
-                  )}
-                  <ol
-                    aria-label="Encounter lifecycle"
-                    data-testid="encounter-lifecycle-checklist"
-                    style={{
-                      margin: 0,
-                      padding: 0,
-                      listStyle: 'none',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: 6,
-                      alignItems: 'center',
-                    }}
-                  >
-                    {encounterLifecycleSteps(initiativeRollSupported).map((step, i) => {
-                      const isActive = step.id === activeStepId;
-                      return (
-                        <li
-                          key={step.id}
-                          className={`tag ${isActive ? 'tag-accent' : 'tag-neutral'}`}
-                          style={{ fontSize: 10 }}
-                          title={step.detail}
-                          aria-current={isActive ? 'step' : undefined}
-                          data-active={isActive ? 'true' : undefined}
-                        >
-                          {i + 1}. {step.label}
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </div>
-              );
-            })()}
+            <LifecycleGuidance
+              encounter={encounter}
+              isDm={isDm}
+              canDmWrite={canDmWrite}
+              characters={characters}
+              campaignHasCompendium={campaignHasCompendium}
+              initiativeRollSupported={initiativeRollSupported}
+              currentCombatantName={currentCombatant?.name}
+            />
               <EncounterLinks
                 campaignId={cid}
                 encounter={encounter}
@@ -5082,93 +4682,14 @@ export default function RunSessionPage() {
                 }}
               />
             </Card>
-            {isArchmage && encounter.status === 'running' && (
-              <Card
-                density="compact" elev="sm"
-                data-testid="archmage-escalation-panel"
-                style={{
-                  padding: '12px 14px',
-                  borderLeft: '2px solid var(--color-accent)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-semibold text-white">Escalation die</span>
-                  <span className="tag tag-accent" aria-label={`Escalation die plus ${encounter.escalationDie}`}>
-                    +{encounter.escalationDie}
-                  </span>
-                  <span className="text-xs text-muted">
-                    Round {encounter.round} default +{Math.max(0, Math.min(6, encounter.round - 1))}
-                    {encounter.escalationDieHeld ? ' · held' : ''}
-                    {encounter.escalationDieOverride != null ? ` · override +${encounter.escalationDieOverride}` : ''}
-                  </span>
-                  {canDmWrite && (
-                    // Issue #1446 re-audit (2nd pass): `updateEscalationDie` has concurrent writers
-                    // beyond this one tab — the REST controller lets any campaign DM call it, and
-                    // `set_escalation_die` (mcp-tools.ts) exposes the same unconditional, no-CAS
-                    // service write over MCP. A stale tab can clobber a newer override/hold set by a
-                    // co-DM or an MCP caller — genuinely shared state, so these stay gated like the
-                    // other conflict-prone controls.
-                    <div className="flex items-center gap-2 flex-wrap ml-auto">
-                      <Btn density="xs"
-                        ghost
-                        className="text-xs"
-                        disabled={headerBusy || riskyBlocked}
-                        onClick={() => toggleEscalationHold(!encounter.escalationDieHeld)}
-                      >
-                        {encounter.escalationDieHeld ? 'Resume auto' : 'Hold'}
-                      </Btn>
-                      <TextInput
-                        aria-label="Escalation die override"
-                        inputMode="numeric"
-                        value={escalationOverrideDraft}
-                        onChange={(e) => setEscalationOverrideDraft(e.target.value)}
-                        placeholder="0–6"
-                        style={{ width: 72, minHeight: 30, fontSize: 12 }}
-                      />
-                      <Btn density="xs"
-                        ghost
-                        className="text-xs"
-                        disabled={headerBusy || riskyBlocked || escalationOverrideDraft.trim() === ''}
-                        onClick={applyEscalationOverride}
-                      >
-                        Override
-                      </Btn>
-                      {encounter.escalationDieOverride != null && (
-                        <Btn density="xs"
-                          ghost
-                          className="text-xs"
-                          disabled={headerBusy || riskyBlocked}
-                          onClick={clearEscalationOverride}
-                        >
-                          Clear
-                        </Btn>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <details>
-                  <summary className="text-xs text-muted cursor-pointer">13th Age escalation rules and history</summary>
-                  <div className="text-xs text-muted mt-2 space-y-1">
-                    <p className="m-0">
-                      At the start of round 2 the escalation die is +1, then rises by +1 each round to +6.
-                      Player characters add it to attacks; monsters and NPCs do not. Fear prevents a PC from using it.
-                    </p>
-                    {encounter.escalationDieHistory.length > 0 && (
-                      <ol className="m-0 pl-4">
-                        {encounter.escalationDieHistory.slice(-5).map((h, i) => (
-                          <li key={`${h.at}-${i}`}>
-                            Round {h.round}: +{h.value} ({h.note || h.source})
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </div>
-                </details>
-              </Card>
-            )}
+            <EscalationDieCard
+              shown={isArchmage && encounter.status === 'running'}
+              encounter={encounter}
+              canDmWrite={canDmWrite}
+              disabled={headerBusy || riskyBlocked}
+              onChange={escalationControl.mutate}
+              onError={surfaceActionError}
+            />
             {canDmWrite && encounter.status === 'ended' && (
               <EncounterAftermathPanel campaignId={cid} encounterId={eid} />
             )}
@@ -5194,35 +4715,7 @@ export default function RunSessionPage() {
         </>
       }
     >
-      {isDm && (
-        <PrintOnly>
-          <section className="cf-print-only cf-print-paper" aria-label="Encounter reference sheet">
-            <h1>{encounter.name}</h1>
-            <p><strong>Status:</strong> {STATUS_LABEL[encounter.status]} · <strong>Round:</strong> {encounter.round}</p>
-            <table className="cf-print-roster">
-              <thead><tr><th>Initiative / order</th><th>Combatant</th><th>Type</th><th>AC</th><th>Current / max / temp HP</th><th>Conditions / status</th><th>Notes / tracking</th></tr></thead>
-              <tbody>{orderedCombatants.map((combatant, index) => (
-                <tr key={combatant.id}>
-                  <td>{combatant.initiative ?? '—'} / {index + 1}</td>
-                  <td>{combatant.name}</td>
-                  <td>{combatant.kind}</td>
-                  <td>{combatant.eac != null || combatant.kac != null
-                    ? [combatant.eac != null ? `EAC ${combatant.eac}` : null, combatant.kac != null ? `KAC ${combatant.kac}` : null].filter(Boolean).join(' / ')
-                    : combatant.statblock?.ac ?? '—'}</td>
-                  <td>{combatant.hpCurrent == null || combatant.hpMax == null ? '—' : `${combatant.hpCurrent} / ${combatant.hpMax} / ${combatant.hpTemp ?? 0}`}</td>
-                  <td>{[
-                    ...combatant.conditions,
-                    combatant.deathState !== 'none'
-                      ? (DEATH_STATE_LABEL[combatant.deathState] ?? combatant.deathState)
-                      : '',
-                  ].filter(Boolean).join(', ') || '—'}</td>
-                  <td aria-label={`Notes for ${combatant.name}`} />
-                </tr>
-              ))}</tbody>
-            </table>
-          </section>
-        </PrintOnly>
-      )}
+      {isDm && <EncounterPrintSheet encounter={encounter} />}
       <TurnChangeBeat
         beat={turnBeat}
         isYourTurn={encounter?.status === 'running'
@@ -5271,71 +4764,11 @@ export default function RunSessionPage() {
         />
       )}
       {confirmReopen && (
-        <ConfirmDialog
-          title={t('encounters.run.reopenDialog.title')}
-          body={
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <p style={{ margin: 0 }}>
-                {t('encounters.run.reopenDialog.body')}
-              </p>
-              {hpSyncConflicts.length === 0 ? (
-                <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>
-                  {t('encounters.run.reopenDialog.noConflicts')}
-                </p>
-              ) : (
-                <div data-testid="hp-resync-conflicts" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {hpSyncConflicts.map((c) => (
-                    <fieldset
-                      key={c.combatantId}
-                      style={{
-                        margin: 0,
-                        padding: '10px 12px',
-                        border: '1px solid var(--color-divider)',
-                        borderRadius: 'var(--radius-md)',
-                      }}
-                    >
-                      <legend style={{ fontWeight: 600, padding: '0 4px' }}>{c.name}</legend>
-                      <p className="text-muted" style={{ margin: '0 0 8px', fontSize: 12.5 }}>
-                        Combat snapshot {c.combatant.hpCurrent} HP
-                        {c.combatant.hpTemp > 0 ? ` (+${c.combatant.hpTemp} temp)` : ''} · sheet{' '}
-                        {c.sheet.hpCurrent} HP
-                        {c.sheet.hpTemp > 0 ? ` (+${c.sheet.hpTemp} temp)` : ''}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {(
-                          [
-                            ['pull_sheet', 'Keep sheet HP (pull into combat)'],
-                            ['keep_combatant', 'Keep combat snapshot (overwrite sheet on next End)'],
-                          ] as const
-                        ).map(([value, label]) => (
-                          <label
-                            key={value}
-                            style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, cursor: 'pointer' }}
-                          >
-                            <input
-                              type="radio"
-                              name={`hp-resync-${c.combatantId}`}
-                              value={value}
-                              checked={hpResyncChoices[c.combatantId] === value}
-                              onChange={() =>
-                                setHpResyncChoices((prev) => ({ ...prev, [c.combatantId]: value }))
-                              }
-                            />
-                            <span style={{ fontSize: 13 }}>{label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  ))}
-                </div>
-              )}
-            </div>
-          }
-          confirmLabel={t('encounters.run.reopenDialog.confirm')}
-          pendingLabel={t('encounters.run.reopenDialog.pending')}
-
+        <ReopenFightDialog
+          conflicts={hpSyncConflicts}
+          choices={hpResyncChoices}
+          onChoose={(combatantId, direction) => setHpResyncChoices((prev) => ({ ...prev, [combatantId]: direction }))}
           busy={runControl.isPending}
-          confirmDisabled={!reopenChoicesComplete}
           onConfirm={reopenEncounter}
           onCancel={() => {
             setConfirmReopen(false);

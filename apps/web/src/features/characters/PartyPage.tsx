@@ -51,6 +51,8 @@ export default function PartyPage() {
   const [members, setMembers] = useState<CampaignMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Apart from `error`: every reload clears it, and must not take the reason a change failed with it.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(() => searchParams.get('action') === 'new');
   const [resting, setResting] = useState(false);
 
@@ -96,7 +98,7 @@ export default function PartyPage() {
   }
 
   const load = useCallback(async () => {
-    setError(null);
+    setLoadError(null);
     try {
       const [chars, roster, memberList] = await Promise.all([
         api.get<Character[]>(`${API}/campaigns/${id}/characters`),
@@ -109,11 +111,13 @@ export default function PartyPage() {
       setParty(roster);
       setMembers(memberList);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't load the party.");
+      setLoadError(err instanceof ApiError ? err.message : "Couldn't load the party.");
     } finally {
       setLoading(false);
     }
   }, [id]);
+
+  useEffect(() => setError(null), [id]);
 
   useEffect(() => {
     if (Number.isFinite(id)) void load();
@@ -184,7 +188,8 @@ export default function PartyPage() {
         }
       />
 
-      {error && <ErrorNote message={error} onRetry={load} />}
+      {error && <ErrorNote message={error} onDismiss={() => setError(null)} />}
+      {loadError && <ErrorNote message={loadError} onRetry={load} />}
 
       {canDmWrite && awarding && (
         <AwardXpForm
@@ -356,6 +361,7 @@ function CharacterCard({
 
   async function trash() {
     setTrashing(true);
+    onError(null);
     try {
       await api.delete(`${API}/characters/${character.id}`);
       onTrashed(character);

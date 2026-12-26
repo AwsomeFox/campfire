@@ -100,6 +100,8 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   const [npcs, setNpcs] = useState<Npc[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Apart from `error`: every reload clears it, and must not take the reason a change failed with it.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [notFound, setNotFound] = useState(false);
 
@@ -158,7 +160,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   const [pendingObjectives, setPendingObjectives] = useState<Record<number, boolean>>({});
 
   const load = useCallback(async () => {
-    setError(null);
+    setLoadError(null);
     setForbidden(false);
     setNotFound(false);
     setLoading(true);
@@ -200,12 +202,14 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
       } else if (e instanceof ApiError && e.status === 404) {
         setNotFound(true);
       } else {
-        setError(t('quests.loadOneFailed'));
+        setLoadError(t('quests.loadOneFailed'));
       }
     } finally {
       setLoading(false);
     }
   }, [campaignId, questId, t]);
+
+  useEffect(() => setError(null), [questId]);
 
   useEffect(() => {
     void load();
@@ -296,6 +300,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
   async function reloadBody() {
     setError(null);
+    setLoadError(null);
     setBodyConflict(false);
     try {
       const fresh = await api.get<QuestWithObjectives>(`${API}/quests/${questId}`);
@@ -306,7 +311,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
       setGiverNpcIdDraft(fresh.giverNpcId ? String(fresh.giverNpcId) : '');
       setParentIdDraft(fresh.parentId ? String(fresh.parentId) : '');
     } catch {
-      setError(t('quests.loadOneFailed'));
+      setLoadError(t('quests.loadOneFailed'));
     }
   }
 
@@ -363,6 +368,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   async function saveStatus(status: QuestStatusValue) {
     if (!quest) return;
     setSavingStatus(true);
+    setError(null);
     try {
       const updated = await api.post<Quest>(`${API}/quests/${quest.id}/status`, { status });
       setQuest((q) => (q ? { ...q, ...updated } : q));
@@ -390,6 +396,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
     const previousDone = objective.done;
     const nextDone = !previousDone;
+    setError(null);
     setPendingObjectives((p) => ({ ...p, [objective.id]: true }));
     setQuest((q) =>
       q ? { ...q, objectives: q.objectives.map((o) => (o.id === objective.id ? { ...o, done: nextDone } : o)) } : q,
@@ -417,6 +424,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   async function addObjective() {
     if (!quest || !newObjective.trim()) return;
     setAddingObjective(true);
+    setError(null);
     try {
       const created = await api.post<QuestObjective>(`${API}/quests/${quest.id}/objectives`, {
         text: newObjective.trim(),
@@ -437,6 +445,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
   async function saveObjectiveText(o: QuestObjective) {
     if (!quest || !objectiveDraft.trim()) return;
+    setError(null);
     try {
       const updated = await api.patch<QuestObjective>(`${API}/quests/${quest.id}/objectives/${o.id}`, {
         text: objectiveDraft.trim(),
@@ -450,6 +459,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
   async function deleteObjective(o: QuestObjective) {
     if (!quest) return;
+    setError(null);
     try {
       await api.delete(`${API}/quests/${quest.id}/objectives/${o.id}`);
       setQuest({ ...quest, objectives: quest.objectives.filter((x) => x.id !== o.id) });
@@ -465,6 +475,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     if (!quest) return;
     const target = index + direction;
     if (target < 0 || target >= quest.objectives.length) return;
+    setError(null);
     const next = [...quest.objectives];
     [next[index], next[target]] = [next[target], next[index]];
     setQuest({ ...quest, objectives: next }); // optimistic
@@ -482,6 +493,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   async function saveDmSecret() {
     if (!quest) return;
     setSavingDmSecret(true);
+    setError(null);
     try {
       const updated = await api.patch<Quest>(`${API}/quests/${quest.id}`, { dmSecret: dmSecretDraft });
       setQuest({ ...quest, ...updated });
@@ -552,11 +564,11 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     );
   }
 
-  if (error && !quest) {
+  if (loadError && !quest) {
     return (
       <PageShell campaignId={campaignId}>
         <Card>
-          <ErrorNote message={error} onRetry={load} />
+          <ErrorNote message={loadError} onRetry={load} />
         </Card>
       </PageShell>
     );
@@ -577,7 +589,8 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
   return (
     <div className="cf-print-root cf-print-reference max-w-6xl cf-page pb-20 lg:pb-10" style={{ display: 'flex', flexDirection: 'column', gap: 14 }} {...entityTargetProps('quest', quest.id)}>
-      {error && <div className="cf-print-hide"><ErrorNote message={error} onRetry={load} /></div>}
+      {error && <div className="cf-print-hide"><ErrorNote message={error} onDismiss={() => setError(null)} /></div>}
+      {loadError && <div className="cf-print-hide"><ErrorNote message={loadError} onRetry={load} /></div>}
 
       {canDmWrite && (
         <div className="cf-print-hide"><VisibleToPlayersBar

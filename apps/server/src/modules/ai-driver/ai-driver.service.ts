@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
-import { and, desc, eq, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
 import { buildMcpEnvelope } from '../../common/api-error.envelope';
 import { aiSeatId, auditActor, roleAtLeast, type RequestUser } from '../../common/user.types';
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
+import { readConditionInstances } from '../../common/conditions';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns, characters, combatants, encounters, proposals } from '../../db/schema';
+import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns, characters, combatants, encounters, inventoryItems, proposals, ruleEntries } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService, excerpt } from '../notifications/notifications.service';
 import { AiDmService, type AiDmTokenReservation } from '../ai-dm/ai-dm.service';
@@ -7675,24 +7676,44 @@ export class AiDriverService {
   /**
    * Who a change is about, for the DM who has to approve it (#2371). In every tool `characterId` is a
    * character, and `combatantId` and `actorCombatantId` are combatants of the fight in `encounterId`.
-   * The fight is named too, for a DM who is looking at another one.
+   * The fight is named too, for a DM who is looking at another one, and so are an item, a creature
+   * from the rules and a condition, which the AI may only give an id for (#2380).
    * The targets of an action are in its `summary`.
    */
   private namesIn(campaignId: number, args: Record<string, unknown>): NonNullable<AiDmToolConfirmation['names']> {
     const names: NonNullable<AiDmToolConfirmation['names']> = {};
     if (!this.db) return names;
-    const add = (key: string, rows: Array<{ id: number; name: string; current: number; max: number }>) => {
-      const found = rows.find((row) => row.id === args[key]);
+    const add = (key: string, id: unknown, rows: Array<{ id: number; name: string; current: number; max: number }>) => {
+      const found = rows.find((row) => row.id === id);
       if (!found) return;
       const { name, current, max } = found;
       names[key] = rows.some((row) => row !== found && row.name === name) ? { name, hp: { current, max } } : { name };
     };
-    if (typeof args.characterId === 'number') {
-      add('characterId', this.db
+    if (typeof args.characterId === 'number' || Array.isArray(args.characterIds)) {
+      const party = this.db
         .select({ id: characters.id, name: characters.name, current: characters.hpCurrent, max: characters.hpMax })
         .from(characters)
         .where(and(eq(characters.campaignId, campaignId), isNull(characters.deletedAt)))
-        .all());
+        .all();
+      add('characterId', args.characterId, party);
+      if (Array.isArray(args.characterIds)) args.characterIds.forEach((id, i) => add(`characterIds.${i}`, id, party));
+    }
+    if (typeof args.itemId === 'number') {
+      const item = this.db
+        .select({ name: inventoryItems.name, owner: characters.name })
+        .from(inventoryItems)
+        .leftJoin(characters, eq(characters.id, inventoryItems.characterId))
+        .where(and(eq(inventoryItems.id, args.itemId), eq(inventoryItems.campaignId, campaignId), isNull(inventoryItems.deletedAt)))
+        .get();
+      if (item) names.itemId = { name: item.owner ? `${item.name} (${item.owner})` : item.name };
+    }
+    if (typeof args.ruleEntryId === 'number') {
+      const entry = this.db
+        .select({ name: ruleEntries.name })
+        .from(ruleEntries)
+        .where(and(eq(ruleEntries.id, args.ruleEntryId), or(isNull(ruleEntries.campaignId), eq(ruleEntries.campaignId, campaignId))))
+        .get();
+      if (entry) names.ruleEntryId = entry;
     }
     if (typeof args.encounterId === 'number') {
       const fights = this.db
@@ -7708,13 +7729,29 @@ export class AiDriverService {
     }
     if (typeof args.encounterId === 'number' && (args.combatantId ?? args.actorCombatantId) !== undefined) {
       const fighters = this.db
-        .select({ id: combatants.id, name: combatants.name, current: combatants.hpCurrent, max: combatants.hpMax })
+        .select({
+          id: combatants.id, name: combatants.name, current: combatants.hpCurrent, max: combatants.hpMax,
+          conditions: combatants.conditions, conditionInstances: combatants.conditionInstances,
+        })
         .from(combatants)
         .innerJoin(encounters, eq(encounters.id, combatants.encounterId))
         .where(and(eq(encounters.id, args.encounterId), eq(encounters.campaignId, campaignId)))
         .all();
-      add('combatantId', fighters);
-      add('actorCombatantId', fighters);
+      add('combatantId', args.combatantId, fighters);
+      add('actorCombatantId', args.actorCombatantId, fighters);
+      const fighter = fighters.find((row) => row.id === args.combatantId);
+      const conditions = fighter ? readConditionInstances(fighter.conditionInstances, fighter.conditions) : [];
+      const changed = args.updateConditionInstance as { id?: unknown } | null | undefined;
+      // Named only when the creature has one with that id, which the new one then replaces.
+      const added = args.addConditionInstance as { id?: unknown } | null | undefined;
+      for (const [key, id] of [
+        ['removeConditionInstanceId', args.removeConditionInstanceId],
+        ['updateConditionInstance.id', changed?.id],
+        ['addConditionInstance.id', added?.id],
+      ] as const) {
+        const condition = conditions.find((row) => row.id === id);
+        if (condition) names[key] = { name: condition.name };
+      }
     }
     return names;
   }

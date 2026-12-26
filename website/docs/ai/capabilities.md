@@ -413,8 +413,10 @@ which one is meant. A change in another fight than the one on your screen says i
 
 **All changes of one AI turn can be answered at once.** They stand together, oldest first, one line
 each, with **Approve all** and **Reject all**. Open a line to answer that change by itself. For an
-attack the line names the target and the damage. "(open for more)" means that the line does not say
-everything, for example how much gold.
+attack the line names the target and the damage. For the common changes of a fight it says who is
+affected and how: hit points, temporary hit points, conditions, initiative, resources, and who gets
+XP or an item. "(open for more)" means that the line does not say everything, for example how long a
+condition lasts.
 
 - **Approve all** makes the changes in the order the AI asked for them. If one cannot be made, it
   stops there and says how many were made and why it stopped. The rest keep waiting.

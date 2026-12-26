@@ -6019,8 +6019,8 @@ export class EncountersService {
               instances = instances.filter((i) => i.id !== patch.removeConditionInstanceId);
             }
             if (patch.removeConditions !== undefined) {
-              const removedNames = new Set(patch.removeConditions.map((c) => c.trim()).filter(Boolean));
-              instances = instances.filter((i) => !removedNames.has(i.name));
+              const removedNames = new Set(patch.removeConditions.map((c) => c.trim().toLowerCase()));
+              instances = instances.filter((i) => !removedNames.has(i.name.trim().toLowerCase()));
             }
             if (patch.addConditions !== undefined) {
               const existingNames = new Set(instances.map((i) => i.name));

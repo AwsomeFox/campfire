@@ -112,6 +112,8 @@ export function CommentsThread({
   const [ownedCharacters, setOwnedCharacters] = useState<Character[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Apart from `error`: every reload clears it, and must not take the reason a change failed with it.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<number | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<number | null>(null);
   const loadSequence = useRef(0);
@@ -148,7 +150,7 @@ export function CommentsThread({
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
     setLoadingMoreThreads(false);
-    setError(null);
+    setLoadError(null);
     try {
       const page = await api.get<CommentThreadPage>(
         threadQuery(campaignId, entityType, entityId),
@@ -171,7 +173,7 @@ export function CommentsThread({
       }
     } catch {
       if (sequence !== loadSequence.current) return;
-      setError("Couldn't load the discussion.");
+      setLoadError("Couldn't load the discussion.");
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
@@ -205,6 +207,7 @@ export function CommentsThread({
   const loadMoreReplies = useCallback(async (rootId: number) => {
     const thread = threads.find((t) => t.root.id === rootId);
     if (!thread?.replyHasMore || !thread.replyNextCursor || thread.loadingMoreReplies) return;
+    setError(null);
     setThreads((prev) =>
       prev.map((t) => (t.root.id === rootId ? { ...t, loadingMoreReplies: true } : t)),
     );
@@ -234,6 +237,8 @@ export function CommentsThread({
     }
   }, [campaignId, entityType, entityId, threads]);
 
+  useEffect(() => setError(null), [campaignId, entityType, entityId]);
+
   useEffect(() => {
     setLoading(true);
     void load();
@@ -252,6 +257,7 @@ export function CommentsThread({
   }
 
   async function remove(id: number) {
+    setError(null);
     try {
       await api.delete(`${API}/comments/${id}`);
       setConfirmingDelete(null);
@@ -275,7 +281,8 @@ export function CommentsThread({
         Discussion
         {totalComments > 0 && <span className="tag">{totalComments}</span>}
       </h3>
-      {error && <ErrorNote message={error} onRetry={load} />}
+      {error && <ErrorNote message={error} onDismiss={() => setError(null)} />}
+      {loadError && <ErrorNote message={loadError} onRetry={load} />}
 
       {loading ? (
         <p className="text-sm text-secondary">Loading discussion…</p>

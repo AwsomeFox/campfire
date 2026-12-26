@@ -210,7 +210,7 @@ export default function TimelinePage() {
     if (!nextCursor || loadingMore || loading) return;
     const sequence = ++loadSequence.current;
     setLoadingMore(true);
-    setError(null);
+    setActionError(null);
     try {
       const page = await api.get<TimelineListPage>(buildTimelineQuery(nextCursor));
       if (sequence !== loadSequence.current) return;
@@ -222,11 +222,14 @@ export default function TimelinePage() {
       setHasMore(page.hasMore);
       setNextCursor(page.nextCursor);
     } catch {
-      if (sequence === loadSequence.current) setError("Couldn't load more events.");
+      // Not in `error`: every reload clears that, and must not take this with it.
+      if (sequence === loadSequence.current) setActionError("Couldn't load more events.");
     } finally {
       if (sequence === loadSequence.current) setLoadingMore(false);
     }
   }, [nextCursor, loadingMore, loading, buildTimelineQuery]);
+
+  useEffect(() => setActionError(null), [cid]);
 
   useEffect(() => {
     if (Number.isFinite(cid)) void load();
@@ -451,7 +454,7 @@ export default function TimelinePage() {
         ) : undefined}
       />
 
-      {actionError && <ErrorNote message={actionError} />}
+      {actionError && <ErrorNote message={actionError} onDismiss={() => setActionError(null)} />}
       {error && <ErrorNote message={error} onRetry={load} />}
 
       {canDmWrite && visibilityEventId != null && (
