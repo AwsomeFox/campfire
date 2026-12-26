@@ -840,9 +840,10 @@ export interface RunTurnOptions {
   /**
    * INTERNAL (#572): this turn is a queued action being drained, whose `player.action`
    * transcript row was already written when it was accepted onto the queue. Suppresses a
-   * duplicate row. Never set by a client — the DTO does not accept it.
+   * duplicate row. Never set by a client — the DTO does not accept it. `started` is set once the
+   * turn has its slot.
    */
-  dequeued?: boolean;
+  dequeued?: { started: boolean };
   /**
    * INTERNAL (#572): this turn is a stuck-ladder lever REPLAYING an earlier action rather
    * than a new one. `input` here is model machinery — the replayed action still carrying
@@ -4607,6 +4608,7 @@ export class AiDriverService {
     this.assertTurnAdmissible(campaignId, session, opts);
     this.assertReplayCurrent(campaignId, opts);
     session.status = 'running';
+    if (opts.dequeued) opts.dequeued.started = true;
     let slotReleased = false;
     let turnStarted = false;
     let turnEndEmitted = false;
@@ -4643,8 +4645,31 @@ export class AiDriverService {
     const actionSeq = opts.dequeued
       ? (opts.actionSeq ?? null)
       : this.recordPlayerAction(campaignId, triggeredBy, input, opts);
-    // #2381: a message that comes in from here on waits in the queue, and gets a turn of its own.
-    const historyEnd = opts.goOn ? (this.transcript.listForPrompt(campaignId, { limit: 1 }).at(-1)?.seq ?? 0) + 1 : actionSeq;
+
+    /**
+     * #1038 — conversation memory. Read the narrative slice of #572's durable transcript and
+     * split it into a verbatim replay (prepended to `messages` below) and a compacted digest
+     * (a `## Recent history` system-prompt section).
+     *
+     * Read here, before anything is awaited: a message that comes in from now on waits in the queue
+     * and gets a turn of its own, as do those that wait already. All else has happened, also the
+     * reply that was written while this message waited.
+     *
+     * Best-effort like every other context read on this path: if the transcript read fails the
+     * turn still runs, it just runs without memory — degrading to the pre-#1038 behaviour
+     * rather than dropping the player's action on the floor.
+     */
+    let promptHistory = EMPTY_PROMPT_HISTORY;
+    try {
+      const ownTurn = new Set([actionSeq, ...(this.actionQueues.get(campaignId) ?? []).map((entry) => entry.opts.actionSeq)]);
+      const historyEvents = this.transcript.listForPrompt(campaignId, {
+        // Read enough rows to fill BOTH tiers; the builder decides what survives the budget.
+        limit: AI_DM_PROMPT_HISTORY_MAX_MESSAGES + AI_DM_PROMPT_HISTORY_MAX_DIGEST,
+      });
+      promptHistory = buildPromptHistory(historyEvents.filter((event) => !ownTurn.has(event.seq)), wrapUntrustedPlayerInput);
+    } catch (err) {
+      this.logger.warn(`Prompt history unavailable for campaign ${campaignId}: ${String(err)}`);
+    }
 
     // Remember the input so the retry / nudge / flag levers can replay this turn (#314).
     // #1043: the lifecycle prompts are stored verbatim, so `lifecyclePhaseForInput` can recover
@@ -4727,28 +4752,6 @@ export class AiDriverService {
     // #577 — one ledger per turn. Seeded by the system-prompt context reads below, extended by
     // every executed tool call, and consulted (never written) by the grounding verdict.
     const ledger = new RetrievalLedger();
-
-    /**
-     * #1038 — conversation memory. Read the narrative slice of #572's durable transcript and
-     * split it into a verbatim replay (prepended to `messages` below) and a compacted digest
-     * (a `## Recent history` system-prompt section). Read here, before the system prompt is
-     * assembled, because the digest is part of that prompt.
-     *
-     * Best-effort like every other context read on this path: if the transcript read fails the
-     * turn still runs, it just runs without memory — degrading to the pre-#1038 behaviour
-     * rather than dropping the player's action on the floor.
-     */
-    let promptHistory = EMPTY_PROMPT_HISTORY;
-    try {
-      const historyEvents = this.transcript.listForPrompt(campaignId, {
-        // Read enough rows to fill BOTH tiers; the builder decides what survives the budget.
-        limit: AI_DM_PROMPT_HISTORY_MAX_MESSAGES + AI_DM_PROMPT_HISTORY_MAX_DIGEST,
-        ...(historyEnd !== null ? { beforeSeq: historyEnd } : {}),
-      });
-      promptHistory = buildPromptHistory(historyEvents, wrapUntrustedPlayerInput);
-    } catch (err) {
-      this.logger.warn(`Prompt history unavailable for campaign ${campaignId}: ${String(err)}`);
-    }
 
     // #1499: `scene` is a table-wide broadcast setting — only a DM may change it. The DTO
     // accepts it from any player (the UI merely hides the field behind `isDm`, which is
@@ -6010,6 +6013,7 @@ export class AiDriverService {
     if (queue.length === 0) this.actionQueues.delete(campaignId);
 
     // Execute the next queued turn
+    const dequeued = { started: false };
     try {
       this.assertReplayCurrent(campaignId, next.opts);
     } catch (err) {
@@ -6019,10 +6023,13 @@ export class AiDriverService {
     try {
       // `dequeued` suppresses a SECOND player.action transcript row: the action was already
       // persisted + broadcast when it was accepted onto the queue (#572).
-      const result = await this.runTurn(campaignId, next.user, next.input, { ...next.opts, dequeued: true });
+      const result = await this.runTurn(campaignId, next.user, next.input, { ...next.opts, dequeued });
       next.resolve(result);
     } catch (err) {
       next.reject(err);
+      // A turn takes the next message when it ends. One that was refused never began, for example
+      // because the AI is paused by now, and the messages behind it would get no answer at all.
+      if (!dequeued.started) return this.drainQueue(campaignId);
     }
   }
 
@@ -8177,8 +8184,10 @@ export class AiDriverService {
     const base = this.requireReplayInput(campaignId);
     const replayOf = this.turnJournalFor(campaignId).id;
     const session = this.ensureSession(campaignId);
-    const lastRuling = session.lastNarration ? `\n\nYour last ruling was: "${excerpt(session.lastNarration, 400)}"` : '';
-    const input = `${base}${lastRuling}\n\n[A player DISPUTES that ruling as wrong or unfair: ${objection}. Reconsider it, cite the rule or fact you rely on, and re-decide.]`;
+    // The server's own prompt is not something a player wrote, and what follows is sent as such.
+    const message = base === GO_ON_PROMPT || lifecyclePhaseForInput(base) ? '' : `${base}\n\n`;
+    const lastRuling = session.lastNarration ? `Your last ruling was: "${excerpt(session.lastNarration, 400)}"\n\n` : '';
+    const input = `${message}${lastRuling}[A player DISPUTES that ruling as wrong or unfair: ${objection}. Reconsider it, cite the rule or fact you rely on, and re-decide.]`;
     await this.audit.log({
       actor: auditActor(user),
       actorRole: role,

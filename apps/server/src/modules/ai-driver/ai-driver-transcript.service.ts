@@ -350,26 +350,22 @@ export class AiDmTranscriptService {
   /**
    * The newest narrative history for a campaign, oldest-first, for PROMPTING (#1038).
    *
-   * Synchronous by design: it runs inside `runTurn`'s hot path right before the provider
-   * call, and better-sqlite3 reads are synchronous anyway — making it async would only add
-   * a scheduling hop between "reserve the turn" and "send the prompt".
-   *
-   * `beforeSeq` excludes the action being answered THIS turn, which is already persisted by
-   * the time the prompt is assembled (#572 records an accepted action before the AI replies).
-   * Without it the live message would also appear as the last line of its own history.
+   * Synchronous by design: `runTurn` reads it in the same step in which it takes the turn, so
+   * that no message can come in between. It holds the action being answered THIS turn as well,
+   * and those that wait for theirs (#572 records an accepted action before the AI replies).
+   * `runTurn` leaves those out.
    *
    * Selection happens in SQL — the visibility and kind filters are a WHERE clause, not a
    * post-filter — so a row this projection excludes is never even loaded, and `limit` counts
    * only rows that could actually be used.
    */
-  listForPrompt(campaignId: number, opts: { limit: number; beforeSeq?: number } = { limit: 0 }): AiDmTranscriptEvent[] {
+  listForPrompt(campaignId: number, opts: { limit: number } = { limit: 0 }): AiDmTranscriptEvent[] {
     if (opts.limit <= 0) return [];
     const conds = [
       eq(aiDmTranscriptEvents.campaignId, campaignId),
       eq(aiDmTranscriptEvents.visibility, 'all'),
       inArray(aiDmTranscriptEvents.kind, [...AI_DM_PROMPT_HISTORY_KINDS]),
     ];
-    if (opts.beforeSeq !== undefined) conds.push(lt(aiDmTranscriptEvents.seq, opts.beforeSeq));
     // Newest-first with a LIMIT is what makes this cheap on a long campaign; reversed here
     // so the caller always receives chronological order.
     const rows = this.db
