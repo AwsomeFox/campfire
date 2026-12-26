@@ -469,12 +469,13 @@ export default function InboxPage() {
   // review): openList starts at EMPTY_LIST (total 0) while loading is true, so without
   // this a DM opening a large/slow inbox briefly sees a false "the inbox is empty"
   // message and disabled button before the real count arrives. Disable-without-a-
-  // misleading-reason during that window instead.
+  // misleading-reason during that window instead. The same goes for an inbox that did not
+  // load (issue #2456): the page does not know whether it is empty.
   const sweepDisabledReason = !canDmWrite
     ? archivedWriteBlockedReason(campaign)
     : aiOff
       ? t('common.aiOffServerWide')
-      : loading
+      : loading || error
         ? null
         : openList.total === 0
           ? t('notes.sweepNothingToSweep')

@@ -127,11 +127,14 @@ test.describe('Review: one page with tabs', () => {
   test('DM: a list that did not load is not called empty, and can be loaded again', async ({ browser }) => {
     const { id } = await campaignWithWork(browser);
     const page = await open(browser, 'dm');
+    const members = await (await page.request.get(`/api/v1/campaigns/${id}/members`)).json() as { userId: number | string; role: string }[];
+    const player = members.find((member) => member.role === 'player')!;
+    await call(page.request, `campaigns/${id}/moderation/mutes`, { userId: String(player.userId) });
     for (const [path, request, empty, content] of [
       ['proposals', '**/proposals?status=pending', 'No pending proposals', 'Mira the smith'],
-      ['inbox', '**/inbox?*', 'Inbox clear', 'The innkeeper owes us a favour'],
-      ['moderation', '**/moderation/reports', 'Loading…', 'Spam'],
-    ]) {
+      ['inbox', '**/inbox?*', /Inbox clear|the inbox is empty/, 'The innkeeper owes us a favour'],
+      ['moderation', /\/moderation\/(reports|mutes)$/, /Loading…|Nobody is muted/, /Spam.*indefinitely/s],
+    ] as const) {
       await page.route(request, (route) => route.fulfill({ status: 500, json: {} }));
       await page.goto(`/c/${id}/${path}`);
       const error = page.getByTestId('error-note');
