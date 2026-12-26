@@ -201,7 +201,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
                   </div>
                 )}
                 <div style={{ marginTop: 2 }}>
-                  <Chip variant={a.hidden ? 'dm' : 'party'}>{a.hidden ? <><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> DM only</> : <><GameIcon slug="eyeball" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> Revealed</>}</Chip>
+                  <Chip variant={a.hidden ? 'dm' : 'party'}>{a.hidden ? <><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> {t('common.dmOnly')}</> : <><GameIcon slug="eyeball" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> Revealed</>}</Chip>
                 </div>
                 {/* The visible labels are bare verbs: they used to repeat the filename
                     three times ("View fog-security-map.png", "Download …", "Print …"),

@@ -43,6 +43,15 @@
       "refresh": "تحديث"
     },
     "lifecycleSteps": "مراحل المواجهة",
+    "lifecycle": {
+      "initiative": "المبادرة",
+      "turnOrder": "ترتيب الأدوار",
+      "preparingDetail": "المقاتلون والخريطة",
+      "initiativeDetail": "الرمي أو تحديد الترتيب",
+      "turnOrderDetail": "سحب المقاتلين إلى ترتيبهم",
+      "runningDetail": "كل مقاتل في دوره",
+      "endedDetail": "كتابة نقاط الحياة في أوراق الشخصيات"
+    },
     "turnTimer": {
       "elapsed": "الوقت المنقضي للدور {{elapsed}}",
       "elapsedOfLimit": "الوقت المنقضي للدور {{elapsed}} من {{limit}}",
