@@ -35,6 +35,13 @@
       "keep": "Keep editing",
       "discard": "Discard changes",
       "campaign": "You have unsaved changes. Leave this campaign and discard them?"
-    }
+    },
+    "retrying": "Retrying…",
+    "dismiss": "Dismiss",
+    "loadingPage": "Loading page…",
+    "loadingRecap": "Loading recap…",
+    "loadingAttendance": "Loading attendance…",
+    "loadingScribe": "Loading AI scribe…",
+    "loadingProvider": "Loading provider settings…"
   }
 }

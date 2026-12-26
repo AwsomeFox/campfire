@@ -235,11 +235,11 @@
         "moreConditions_other": "{{count}} حالة إضافية لـ {{name}}"
       },
       "derivatives": {
-        "processing": "Preparing faster map sizes — showing the full-size board for now.",
-        "stale": "Showing an optimised copy made before this map last changed.",
-        "failed": "Couldn't prepare optimised sizes for this map — it is still shown at full size.",
-        "retry": "Refresh sizes",
-        "retrying": "Refreshing…"
+        "processing": "يجري تجهيز أحجام أخف للخريطة؛ وتظهر الآن بحجمها الكامل.",
+        "stale": "تظهر نسخة محسّنة أُعدّت قبل آخر تغيير في هذه الخريطة.",
+        "failed": "تعذّر تجهيز أحجام أخف لهذه الخريطة؛ وما زالت تظهر بحجمها الكامل.",
+        "retry": "تحديث الأحجام",
+        "retrying": "جارٍ التحديث…"
       },
       "aoe": {
         "label": "منطقة التأثير",

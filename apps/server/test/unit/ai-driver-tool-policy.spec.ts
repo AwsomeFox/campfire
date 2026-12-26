@@ -372,7 +372,7 @@ describe('driver-tool-policy (#474)', () => {
         'create_encounter': ['campaignId', ...Object.keys(EncounterCreate.shape)],
         'commit_encounter': ['campaignId', ...Object.keys(EncounterCommit.shape)],
         'update_encounter': ['encounterId', 'expectedUpdatedAt', ...Object.keys(EncounterUpdate.shape)],
-        'adjust_treasury': ['campaignId', 'delta', 'set'],
+        'adjust_treasury': ['campaignId', 'delta', 'set', 'expectedUpdatedAt'],
         'add_inventory_item': ['campaignId', ...Object.keys(InventoryItemCreate.shape)],
         'update_inventory_item': ['itemId', ...Object.keys(InventoryItemUpdate.shape)],
       };
@@ -390,6 +390,14 @@ describe('driver-tool-policy (#474)', () => {
           expect(schemaFields.has(field)).toBe(true);
         }
       }
+    });
+
+    it('#2442: a gold grant that says which version of the treasury it saw is not refused', () => {
+      const session = { driverGeneratedMapIds: [], generateMapCallsThisTurn: 0, driverAuthoredEncounterIds: [] };
+      const seen = { campaignId: 1, expectedUpdatedAt: '2026-12-01T10:00:00.000Z' };
+      expect(guardDriverLivePlayArgs('adjust_treasury', { ...seen, delta: { gp: 5 } }, session).ok).toBe(true);
+      expect(guardDriverLivePlayArgs('adjust_treasury', { ...seen, delta: { gp: -5 } }, session).ok).toBe(false);
+      expect(guardDriverLivePlayArgs('adjust_treasury', { ...seen, set: { gp: 5 } }, session).ok).toBe(false);
     });
 
     it('#1792: the allowlist fails closed on an unknown field for every guarded tool', () => {

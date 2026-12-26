@@ -1963,7 +1963,7 @@ export const DRIVER_LIVE_PLAY_TOOL_ARG_RULES: Readonly<Record<string, DriverLive
     forbidden: new Set(['hidden', 'mapAlignment', 'monsterHpDisplay', 'turnTimerSeconds']),
   },
   'adjust_treasury': {
-    allowed: new Set(['campaignId', 'delta']),
+    allowed: new Set(['campaignId', 'delta', 'expectedUpdatedAt']),
     forbidden: new Set(['set']),
   },
   'add_inventory_item': {
