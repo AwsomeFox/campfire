@@ -67,6 +67,8 @@ import {
   LEGENDARY_ACTIONS_PER_ROUND,
   statblockSectionHasEntries,
   type ActionEconomySlotKind,
+  type CombatantKind,
+  type MonsterHpDisplay,
   type ActionRollFn,
   type ActorAbilities,
   CharacterAction,
@@ -108,6 +110,7 @@ import {
   enqueueConcentrationCheck,
   movementSlotMax,
   resetTurnStateForStart,
+  showsExactHp,
   sortCombatants,
   UNKNOWN_COMBATANT_LABEL,
   type CombatantHpState,
@@ -1100,7 +1103,7 @@ export class ActionResolverService {
       // ever produce, so a future caller of applyInternal (or a bug in this round trip) cannot
       // silently commit a number the spec itself could never have rolled.
       this.assertResolutionWithinSpecBounds(spec, resolution);
-      undoToken = this.applyInternal(
+      const fullToken = this.applyInternal(
         encounter,
         resolution,
         actor,
@@ -1112,6 +1115,7 @@ export class ActionResolverService {
         encounter.turnVersion,
         { key: usesKey, max: effectiveActionUsesMax(spec.uses), label: describeActionUses(spec.uses) },
       );
+      undoToken = this.undoTokenFor(fullToken, encounter, user, role);
       applied = true;
     }
     // Issue #1928: label, don't block — signal whether the maths just run above (d20 vs AC,
@@ -2239,7 +2243,7 @@ export class ActionResolverService {
           pendingConcentrationChecksBefore: fromJsonText<PendingConcentrationCheck[]>(existingChain.pendingConcentrationChecksBeforeJson, []),
           startedConcentration: existingChain.startedConcentration,
         });
-        return { undoToken };
+        return { undoToken: this.undoTokenFor(undoToken, encounter, user, role) };
       }
 
       this.auditRejectedApply(encounter, req.chainId, user, role, 'unknown_or_consumed_chain');
@@ -2315,7 +2319,28 @@ export class ActionResolverService {
       pending.turnVersion,
       { key: usesKey, max: effectiveActionUsesMax(spec.uses), label: describeActionUses(spec.uses) },
     );
-    return { undoToken };
+    return { undoToken: this.undoTokenFor(undoToken, encounter, user, role) };
+  }
+
+  /**
+   * An undo token as this caller may read it. `undo()` only needs its chain id, so for a non-DM it
+   * leaves out every target whose hit points their view of the fight does not show, and the turn
+   * state, which holds concentration saves a creature still owes (#606).
+   */
+  private undoTokenFor(token: ActionUndoToken, encounter: typeof encounters.$inferSelect, user: RequestUser, role: Role): ActionUndoToken {
+    if (role === 'dm') return token;
+    const shown = this.db
+      .select({ id: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId })
+      .from(combatants)
+      .where(eq(combatants.encounterId, encounter.id))
+      .all()
+      .filter((c) => showsExactHp({ ...c, kind: c.kind as CombatantKind }, encounter.monsterHpDisplay as MonsterHpDisplay, user.id))
+      .map((c) => c.id);
+    return {
+      ...token,
+      targets: token.targets.filter((t) => shown.includes(t.combatantId)).map((t) => ({ ...t, turnStateBeforeJson: undefined })),
+      pendingConcentrationChecksBefore: [],
+    };
   }
 
   /** The atomic core: write every target's consequences + the actor's costs in ONE transaction. */
@@ -2794,8 +2819,10 @@ export class ActionResolverService {
           tx.update(combatants).set({ turnState: toJsonText(nextTargetTurnState) }).where(eq(combatants.id, fresh.id)).run();
         }
 
-        // Combat-log lines (name-free detail; deltas only — never a monster's exact HP).
-        const poolDelta = result.hpCurrent + result.hpTemp + spCurrent - (fresh.hpCurrent + fresh.hpTemp + fresh.spCurrent);
+        // Combat-log lines (name-free detail; deltas only — never a monster's exact HP). A creature's
+        // line says what the action did: what it lost would tell how much it had left.
+        const poolDelta =
+          fresh.kind === 'character' ? result.hpCurrent + result.hpTemp + spCurrent - (fresh.hpCurrent + fresh.hpTemp + fresh.spCurrent) : net;
         if (poolDelta < 0) consequenceLogs.push({ type: 'damage', target: fresh.name, targetId: fresh.id, detail: `took ${-poolDelta} damage` });
         else if (poolDelta > 0) consequenceLogs.push({ type: 'heal', target: fresh.name, targetId: fresh.id, detail: `healed ${poolDelta} HP` });
         for (const c of conditions) if (!conditionsBefore.includes(c)) consequenceLogs.push({ type: 'condition', target: fresh.name, targetId: fresh.id, detail: `gained ${c}` });

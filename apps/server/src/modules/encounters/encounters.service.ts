@@ -61,6 +61,8 @@ import {
   sortCombatants,
   sortEncountersForList,
   concentrationCheckForDamage,
+  controlsCombatant,
+  showsExactHp,
   tickConditionInstancesAtTurnEnd,
   tickConditionInstancesAtTurnStart,
   tickEffectsAtTurnEnd,
@@ -797,7 +799,7 @@ export function redactMonsterHp(
   }
 
   if (c.kind !== 'monster' && c.kind !== 'npc') return c;
-  const isController = userId != null && c.controllerUserId != null && String(c.controllerUserId) === String(userId);
+  const isController = controlsCombatant(c, userId);
   // Inline homebrew statblocks (issue #425) carry AC, abilities, attacks, and DM notes —
   // withhold from non-DM encounter reads the same way exact HP is banded (issue #43),
   // UNLESS the DM has explicitly revealed this combatant's statblock (issue #1926) —
@@ -824,7 +826,7 @@ export function redactMonsterHp(
   if (isController) return redacted;
   if (redacted.hpCurrent === null || redacted.hpMax === null) return redacted;
   const band = hpBandFor(redacted.hpCurrent, redacted.hpMax);
-  if (mode === 'exact') {
+  if (showsExactHp(c, mode, userId)) {
     return { ...redacted, hpBand: band };
   }
   return {
