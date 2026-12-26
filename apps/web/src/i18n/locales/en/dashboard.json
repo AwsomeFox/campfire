@@ -14,7 +14,7 @@
       "place": "Add a place",
       "map": "Add a map"
     },
-    "nothingYet": "Nothing here yet. Sessions, characters, places and quests show up here once the DM adds them.",
+    "comesHere": "Sessions, characters, places and quests show up here once there are some to see.",
     "addHandout": "Add a handout",
     "noNotes": "No notes yet.",
     "offlinePack": {

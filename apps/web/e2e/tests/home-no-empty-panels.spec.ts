@@ -1,6 +1,6 @@
 /**
  * Home draws only panels that have something in them. What an empty panel offered the DM is one
- * press away under "Add to your campaign"; everyone else reads one line while there is nothing.
+ * press away under "Add to your campaign"; everyone else reads one line while none of it is there.
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, request, test, type APIRequestContext, type Browser } from '@playwright/test';
@@ -10,7 +10,11 @@ type Role = 'dm' | 'player' | 'viewer';
 const DESK = { width: 1700, height: 900 };
 const SMALL_PHONE = { width: 320, height: 640 };
 const PANELS = ['Session log', 'Party', 'Handouts', 'World map', 'Quests', 'NPCs', 'Bookmarks', 'Recently viewed'];
-const NOTHING = 'Nothing here yet. Sessions, characters, places and quests show up here once the DM adds them.';
+const LINE = 'Sessions, characters, places and quests show up here once there are some to see.';
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 let dm: APIRequestContext;
 let campaignId: number;
@@ -62,9 +66,9 @@ test('a new campaign has no empty panels, and says what to do first', async ({ b
       await expect(main.getByRole('region', { name: 'Add to your campaign' }).getByRole('link')).toHaveText(
         ['Plan a session', 'Add a character', 'Add a quest', 'Add an NPC', 'Add a place', 'Add a map'],
       );
-      await expect(main.getByText(NOTHING)).toHaveCount(0);
+      await expect(main.getByText(LINE)).toHaveCount(0);
     } else {
-      await expect(main.getByText(NOTHING)).toBeVisible();
+      await expect(main.getByText(LINE)).toBeVisible();
       await expect(main.getByRole('region', { name: 'Make your character' })).toHaveCount(role === 'player' ? 1 : 0);
       await expect(main.getByRole('region', { name: 'Add to your campaign' })).toHaveCount(0);
       await expect(main.getByText('Add a handout')).toHaveCount(0);
@@ -72,6 +76,23 @@ test('a new campaign has no empty panels, and says what to do first', async ({ b
     for (const panel of PANELS) {
       await expect(main.getByText(panel, { exact: true }), `${role}: ${panel}`).toHaveCount(0);
     }
+    await page.context().close();
+  }
+});
+
+test('nobody reads that there is nothing here above a handout the DM has shared', async ({ browser }) => {
+  const upload = await dm.post(`/api/v1/campaigns/${campaignId}/attachments`, {
+    multipart: { kind: 'image', file: { name: 'letter.png', mimeType: 'image/png', buffer: TINY_PNG } },
+  });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  expect((await dm.post(`/api/v1/attachments/${(await upload.json()).id}/reveal`)).ok()).toBe(true);
+
+  for (const role of ['player', 'viewer'] as const) {
+    const page = await openHome(browser, role);
+    const rail = page.getByTestId('dashboard-session-rail');
+    await expect(rail.getByText('letter.png').first()).toBeVisible();
+    await expect(rail.getByText(/nothing/i)).toHaveCount(0);
+    await expect(rail.getByText(LINE)).toBeVisible();
     await page.context().close();
   }
 });
@@ -117,7 +138,7 @@ test('a panel appears with its first entry, its button goes, and no gap is left 
   const deck = (await viewer.locator('.cf-dashboard-deck').boundingBox())!;
   const world = (await viewer.getByTestId('dashboard-map').boundingBox())!;
   expect(Math.abs(world.x - deck.x)).toBeLessThanOrEqual(1);
-  await expect(viewer.getByText(NOTHING)).toHaveCount(0);
+  await expect(viewer.getByText(LINE)).toHaveCount(0);
   await viewer.context().close();
 });
 

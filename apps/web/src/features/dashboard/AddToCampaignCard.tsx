@@ -1,6 +1,7 @@
 /**
  * Home shows no empty panels. For a DM their buttons are here instead, one for each thing the
- * campaign does not have yet. Everyone else reads one line, and only while there is nothing at all.
+ * campaign does not have yet. Everyone else reads one line while there is none of them. It must not
+ * say that Home is empty: a shared handout can be right below it.
  */
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
@@ -33,7 +34,7 @@ export function AddToCampaignCard({ campaignId, summary }: { campaignId: number;
     if (missing.length < parts.length) return null;
     return (
       <Card density="compact" elev="sm">
-        <p className="text-sm text-secondary">{t('dashboard.nothingYet')}</p>
+        <p className="text-sm text-secondary">{t('dashboard.comesHere')}</p>
       </Card>
     );
   }
