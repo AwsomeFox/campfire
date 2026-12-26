@@ -5887,7 +5887,7 @@ export class McpToolsService {
       user,
       'adjust_treasury',
       'player: adjust the party treasury coins. Pass exactly one of `delta` (relative per-denomination change; result ' +
-        'must stay >= 0) or `set` (absolute per-denomination values). Omitted denominations are left untouched. ' +
+        'must stay >= 0) or `set` (absolute per-denomination values; needs `expectedUpdatedAt`). Omitted denominations are left untouched. ' +
         'Denominations: cp, sp, ep, gp, pp.',
       {
         campaignId: CampaignIdArg,
@@ -5911,12 +5911,15 @@ export class McpToolsService {
           })
           .optional()
           .describe('Absolute per-denomination values to set'),
+        expectedUpdatedAt: ExpectedUpdatedAt.describe(
+          'Required with `set`: the `updatedAt` from get_treasury. If the coins changed since then, the call fails with 409 and changes nothing.',
+        ),
       },
-      async ({ campaignId, delta, set }) => {
+      async ({ campaignId, delta, set, expectedUpdatedAt }) => {
         if ((delta === undefined) === (set === undefined)) {
           throw new BadRequestException('Pass exactly one of delta or set');
         }
-        const validated = TreasuryPatch.parse(delta !== undefined ? { delta } : { set });
+        const validated = TreasuryPatch.parse(delta !== undefined ? { delta } : { set, expectedUpdatedAt });
         const role = await this.access.requireRole(user, campaignId as number, 'player');
         return this.inventory.patchTreasury(campaignId as number, validated, user, role);
       },
