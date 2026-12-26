@@ -107,7 +107,8 @@ export class RulesController {
       "'datasworn' (Ironsworn: Starforged, a CC-BY-4.0 reference-text pack). Sections are " +
       'validated per-source (a foreign section is rejected 400). open5e/pf2e/sf2e/open-legend/datasworn/cepheus have a wired live ' +
       'open source and install with no `url`; pf1e/starfinder/archmage/osr have no open source (#346, see ' +
-      'GET /rules/sources) — install those via POST /rules/packs/upload or pass an explicit `url`. Returns 202 with a job to poll.',
+      'GET /rules/sources) — install those via POST /rules/packs/upload or pass an explicit `url`. Returns 202 with a job to poll: ' +
+      'the running one when the same install is already running.',
   })
   @ApiResponse({ status: 202, description: 'Install job accepted; poll packs/install-jobs/:id.' })
   @ApiResponse({ status: 400, description: 'Rejected — a section invalid for the source, or a required `url` was missing.' })
