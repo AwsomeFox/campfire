@@ -261,7 +261,7 @@
       "ended": "ended"
     },
     "systemApprovalOn": "A DM now approves every change the AI wants to make.",
-    "systemApprovalOff": "Most of the AI's changes happen at once again.",
+    "systemApprovalOff": "Most of the AI's changes now happen at once.",
     "systemInfo": "State: {{state}}",
     "change": {
       "waiting": "waits for a DM",

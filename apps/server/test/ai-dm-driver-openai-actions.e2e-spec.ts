@@ -50,7 +50,7 @@ describe('ai-dm driver — one action per call over the OpenAI adapter (#2231)',
   /** One turn against a 30 HP hero. `replies` gets a maker of "hit the hero" calls. */
   async function turn(replies: (hit: (id: string, delta: number) => Item) => unknown[][], endpointMode: 'responses' | 'chat_completions' = 'responses') {
     const campaignId = await h.createCampaign('One action per call');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const hero = await request(h.server).post(`/api/v1/campaigns/${campaignId}/characters`).set(dm).send({ name: 'Aldric', hpMax: 30, hpCurrent: 30 });
     const hit = (id: string, delta: number): Item => ({
       type: 'function_call', id: `fc_${id}`, call_id: `call_${id}`, name: 'update_character_hp',
@@ -252,7 +252,7 @@ describe('ai-dm driver — one action per call over the OpenAI adapter (#2231)',
       setDriverStreamIdleTimeoutMsForTests(150);
       setDriverThinkingLimitMsForTests(400);
       const campaignId = await h.createCampaign('Only thinking');
-      await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+      await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
       let requests = 0;
       resolver.resolve = async () => ({
         name: 'thinker',

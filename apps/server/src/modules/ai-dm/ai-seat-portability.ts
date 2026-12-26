@@ -108,6 +108,7 @@ export const AI_SEAT_FIELD_ROLE = {
   //
   // A copy made with a token is the exception: see copiedAiSeatSwitch.
   enabled: 'config',
+  approveChanges: 'config',
   model: 'config',
   instructions: 'config',
   tokenBudget: 'config',
@@ -180,6 +181,7 @@ export function portableAiSeat(row: AiDmSeatRow): PortableAiSeat {
   return {
     mode: row.mode,
     enabled: row.enabled,
+    approveChanges: row.approveChanges,
     model: row.model,
     instructions: row.instructions,
     tokenBudget: row.tokenBudget,
@@ -211,22 +213,26 @@ export function freshAiSeatCounters(): Pick<AiDmSeatRow, RuntimeAiSeatField> {
 }
 
 /**
- * The part of a copied seat that decides whether the AI runs, to spread AFTER the portable
- * fields. Only a signed-in person may switch the AI on or choose its mode (see
- * assertSignedInPerson), so a clone or import made with a token arrives switched off. A
- * person's copy keeps what the source had.
+ * The part of a copied seat that decides whether the AI runs, and whether it asks, to spread
+ * AFTER the portable fields. Only a signed-in person may choose that (see assertSignedInPerson),
+ * so a clone or import made with a token arrives switched off and asking. A person's copy keeps
+ * what the source had.
  */
-export function copiedAiSeatSwitch(user: RequestUser): Partial<Pick<PortableAiSeat, 'mode' | 'enabled'>> {
-  return user.tokenContext ? { mode: 'off', enabled: false } : {};
+export function copiedAiSeatSwitch(
+  user: RequestUser,
+): Partial<Pick<PortableAiSeat, 'mode' | 'enabled' | 'approveChanges'>> {
+  return user.tokenContext ? { mode: 'off', enabled: false, approveChanges: true } : {};
 }
 
 /**
- * Whether an imported campaign starts with approval of every change on (#2348). The export holds
- * the switch as `collaborative` beside the seat fields. Exports from v0.17.0 and before do not
- * hold it, so an AI that was running the game asks first until a DM decides otherwise.
+ * Whether every change of an imported campaign's AI waits for a DM. A file that does not say asks.
+ * For a short time the export called this `collaborative` (#2348) and wrote false for every campaign
+ * that had never switched it on, so there a false counts only where the AI ran the game, just as in
+ * the upgrade of a database (migration 0194).
  */
-export function readImportedApproval(src: Record<string, unknown>, seat: Pick<PortableAiSeat, 'mode' | 'enabled'>): boolean {
-  return typeof src.collaborative === 'boolean' ? src.collaborative : seat.enabled && seat.mode === 'driver';
+function readApproveChanges(src: Record<string, unknown>, mode: AiDmMode): boolean {
+  if (typeof src.approveChanges === 'boolean') return src.approveChanges;
+  return !(src.collaborative === false && mode === 'driver');
 }
 
 /** Coercion helpers for the IMPORT path, which reads untrusted JSON rather than a typed row. */
@@ -315,6 +321,7 @@ export function readPortableAiSeat(
     // `AiDmSeat.shape.tokenBudget` immediately below.
     // A seat with mode 'off' is not on, though, whatever an older archive says.
     enabled: boolOf(src.enabled) && mode !== 'off',
+    approveChanges: readApproveChanges(src, mode),
     model: str(src.model),
     instructions: str(src.instructions),
     // CLAMPED to `AiDmSeat`'s own `tokenBudget` bounds (issue #1593), not merely floored at 0.

@@ -55,7 +55,7 @@ describe('ai-dm driver — co-DM mode rolls first (#2275)', () => {
   /** Mira's turn in a running fight against a goblin and a creature the players do not know. */
   async function fight(name: string) {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 });
     const mira = await made(`campaigns/${campaignId}/characters`, {
       name: 'Mira', ac: 15, hpCurrent: 900, hpMax: 900, stats: { DEX: 10 }, ownerUserId: 'ai-eval-player',
     });

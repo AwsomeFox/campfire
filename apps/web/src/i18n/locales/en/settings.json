@@ -96,7 +96,7 @@
       },
       "mode": {
         "sectionTitle": "Who runs the game",
-        "approvalHint": "You can make every change the AI wants wait until a DM approves it. The switch is on the AI table page, under More.",
+        "approvalHint": "Every change the AI wants can wait until a DM approves it. That is on when you first let the AI run the game. The switch is on the AI table page, under More.",
         "approvalLink": "Open the AI table"
       },
       "connection": {

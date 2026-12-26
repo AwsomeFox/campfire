@@ -34,7 +34,7 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
 
   const armed = async (name: string): Promise<number> => {
     const campaignId = await h.createCampaign(name);
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     return campaignId;
   };
   const setCollab = (campaignId: number, enabled: boolean, headers = dm) =>
@@ -43,7 +43,32 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
   const pending = async (campaignId: number) =>
     (await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm)).body;
 
-  it('is DM-only and off by default', async () => {
+  it('is on when a DM first lets the AI run the game, whatever the seat was before', async () => {
+    for (const before of [undefined, 'off', 'co_dm'] as const) {
+      const campaignId = await h.createCampaign(`First Choice ${before}`);
+      if (before) await h.configureSeat(campaignId, { mode: before });
+      expect((await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 })).body).toMatchObject({ approveChanges: true });
+      expect(await session(campaignId)).toMatchObject({ collaborative: true, state: 'collaborative' });
+    }
+  });
+
+  it('is saved with the mode in one request, and an AI that may act alone keeps that while it is off', async () => {
+    const campaignId = await h.createCampaign('One Request');
+    const alone = await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
+    expect(alone.body).toMatchObject({ mode: 'driver', approveChanges: false });
+    expect(await session(campaignId)).toMatchObject({ collaborative: false, state: 'running' });
+    await h.configureSeat(campaignId, { mode: 'off' });
+    await h.configureSeat(campaignId, { mode: 'driver' });
+    expect(await session(campaignId)).toMatchObject({ collaborative: false, state: 'running' });
+
+    // Both ways to change it change the same setting, and the AI that is running hears of it.
+    expect((await h.configureSeat(campaignId, { approveChanges: true })).body).toMatchObject({ mode: 'driver', approveChanges: true });
+    expect(await session(campaignId)).toMatchObject({ collaborative: true, state: 'collaborative' });
+    expect((await setCollab(campaignId, false)).body).toMatchObject({ collaborative: false, state: 'running' });
+    expect((await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm`).set(dm)).body).toMatchObject({ mode: 'driver', approveChanges: false });
+  });
+
+  it('is DM-only', async () => {
     const campaignId = await armed('Collab Gate');
     expect((await session(campaignId)).state).toBe('running');
     expect((await setCollab(campaignId, true, player)).status).toBe(403);
@@ -272,7 +297,7 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
 
     it('leaves the game unchanged until a DM approves, then does exactly what was asked', async () => {
       const campaignId = await h.createCampaign('Every Change');
-      await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 });
+      await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 });
       const ts = '2026-07-27T00:00:00.000Z';
       const [user] = await db()
         .insert(users)

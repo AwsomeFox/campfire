@@ -43,7 +43,7 @@ describe('ai-dm driver — answering a whole AI turn (#2366)', () => {
 
   async function table() {
     const campaignId = await h.createCampaign('Whole turn');
-    expect((await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 })).status).toBe(200);
+    expect((await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 })).status).toBe(200);
     const { id: mira } = (await api('post', `campaigns/${campaignId}/characters`, { name: 'Mira', hpCurrent: 90, hpMax: 90 })).body;
     await api('post', `campaigns/${campaignId}/ai-dm/collaborative`, { enabled: true });
     const waiting = async (): Promise<AiDmToolConfirmation[]> =>

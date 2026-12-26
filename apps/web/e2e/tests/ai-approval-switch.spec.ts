@@ -45,7 +45,7 @@ test.afterAll(async () => {
   await new Promise((resolve) => ai.close(resolve));
 });
 
-test('switched on, a change waits for the DM; switched off, it happens at once', async ({ page, baseURL }) => {
+test('a change waits for the DM from the first turn on; switched off, it happens at once', async ({ page, baseURL }) => {
   test.slow();
   page.setDefaultTimeout(15_000);
   const api = page.request;
@@ -91,7 +91,6 @@ test('switched on, a change waits for the DM; switched off, it happens at once',
     await page.goto(`/c/${campaign.id}/settings#ai-dm-mode`);
     await page.getByRole('link', { name: 'Open the AI table' }).click();
 
-    await setSwitch(true);
     await expect(page.locator('.cf-ai-table__bar .cf-chip')).toHaveText('DM approves');
     await turn(-3);
     await expect(waiting).toHaveCount(1);

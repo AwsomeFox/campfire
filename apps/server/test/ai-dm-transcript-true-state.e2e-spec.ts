@@ -24,7 +24,6 @@ describe('ai-dm transcript tells the true state (#2309)', () => {
   const table = async (name: string) => {
     const campaignId = await h.createCampaign(name);
     await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 100_000 });
-    driver.setCollaborative(campaignId, true);
     const mira = await request(h.server)
       .post(`/api/v1/campaigns/${campaignId}/characters`)
       .set(dm)

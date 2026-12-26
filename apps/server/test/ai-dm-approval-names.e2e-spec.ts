@@ -11,7 +11,7 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
     h = await createAiEvalHarness({ model: 'names-model' });
     await h.enableExperimental();
     campaignId = await h.createCampaign('Names');
-    await h.configureSeat(campaignId, { mode: 'driver', tokenBudget: 10_000_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 10_000_000 });
     expect((await api('post', `campaigns/${campaignId}/ai-dm/collaborative`, { enabled: true })).status).toBe(200);
   });
   afterEach(() => h.close());

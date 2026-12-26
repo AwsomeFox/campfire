@@ -98,6 +98,7 @@ function toDomain(row: typeof aiDmSeats.$inferSelect): AiDmSeat {
     // Every reader (settings, AI table, readiness, MCP) then says the same.
     mode: row.enabled ? ((row.mode as AiDmMode) ?? 'off') : 'off',
     enabled: row.enabled,
+    approveChanges: row.approveChanges,
     model: row.model,
     instructions: row.instructions,
     tokenBudget: row.tokenBudget,
@@ -145,6 +146,7 @@ function defaultSeat(campaignId: number, defaults?: AiDmSeatDefaults): AiDmSeat 
     campaignId,
     mode: 'off', // follows from `enabled`; the default mode is used once the seat is switched on
     enabled: false, // never inherited: switching a seat on is a human's decision (#1070)
+    approveChanges: true,
     model: '',
     instructions: defaults?.instructions ?? '',
     tokenBudget: defaults?.tokenBudget ?? 0,
@@ -231,6 +233,7 @@ function withComprehensionProfile(instructions: string, profile: AiDmSeat['compr
 }
 
 type DriverSessionTeardown = (campaignId: number, by: RequestUser) => void;
+type DriverApprovalChanged = (campaignId: number, enabled: boolean, tellTheTable: boolean) => void;
 
 @Injectable()
 export class AiDmService implements OnApplicationBootstrap {
@@ -242,6 +245,7 @@ export class AiDmService implements OnApplicationBootstrap {
    * session without creating an AiDm→AiDriver DI cycle.
    */
   private driverSessionTeardown?: DriverSessionTeardown;
+  private driverApprovalChanged?: DriverApprovalChanged;
   private proactiveSettingsCallback?: (
     campaignId: number,
     settings?: AiDmProactiveSettings,
@@ -467,9 +471,13 @@ export class AiDmService implements OnApplicationBootstrap {
     }
   }
 
-  /** Register the driver-session teardown used when the seat stops or starts driving (#1071 / #2292). */
-  registerDriverSessionTeardown(fn: DriverSessionTeardown): void {
+  /**
+   * Register what the live driver session does when the seat stops or starts driving (#1071 / #2292),
+   * and when a DM changes whether every change waits for approval.
+   */
+  registerDriverSessionTeardown(fn: DriverSessionTeardown, approvalChanged: DriverApprovalChanged): void {
     this.driverSessionTeardown = fn;
+    this.driverApprovalChanged = approvalChanged;
   }
 
   /** 403 unless the server-wide experimental flag is on. The single choke point for the whole feature. */
@@ -1056,8 +1064,8 @@ export class AiDmService implements OnApplicationBootstrap {
 
   /** Configure the seat (dm only). Gated on the server experimental flag. Upserts; omitted fields are left unchanged. */
   async configure(campaignId: number, input: AiDmSeatUpdateInput, user: RequestUser): Promise<AiDmSeat> {
-    // Who runs the game is a person's choice; `enabled` is the same switch by its older name.
-    if (input.mode !== undefined || input.enabled !== undefined) assertSignedInPerson(user);
+    // Who runs the game, and whether the AI asks, is a person's choice; `enabled` is the older name of the same switch.
+    if (input.mode !== undefined || input.enabled !== undefined || input.approveChanges !== undefined) assertSignedInPerson(user);
     await this.assertExperimentalEnabled();
     const ts = nowIso();
     const existing = await this.findRow(campaignId);
@@ -1090,14 +1098,19 @@ export class AiDmService implements OnApplicationBootstrap {
       if (now?.mode !== existing?.mode || now?.enabled !== existing?.enabled) return this.configure(campaignId, input, user);
     }
 
+    // Read and saved without a pause in between, so that two DMs at once cannot leave the live
+    // session with another answer than the seat.
+    const approvedBefore =
+      this.db.select({ on: aiDmSeats.approveChanges }).from(aiDmSeats).where(eq(aiDmSeats.campaignId, campaignId)).get()?.on ?? true;
     if (!existing) {
       // #1070: `current` seeds the new row from the server defaults for every field this call
       // did not specify. Detaching is whole-seat, so without seeding the act of saving ONE field
       // would silently revert the others to the built-in zeros the DM never chose.
-      await this.db.insert(aiDmSeats).values({
+      this.db.insert(aiDmSeats).values({
         campaignId,
         mode: nextMode,
         enabled: nextEnabled ?? current.enabled,
+        approveChanges: input.approveChanges ?? current.approveChanges,
         model: input.model ?? current.model,
         instructions: input.instructions ?? current.instructions,
         tokenBudget: input.tokenBudget ?? current.tokenBudget,
@@ -1114,12 +1127,13 @@ export class AiDmService implements OnApplicationBootstrap {
         proactiveSettings: (input.proactiveSettings ?? current.proactiveSettings) as any,
         stylePresets: (input.stylePresets ?? current.stylePresets) as any,
         comprehensionProfile: (input.comprehensionProfile ?? current.comprehensionProfile) as any,
-      });
+      }).run();
     } else {
-      await this.db
+      this.db
         .update(aiDmSeats)
         .set({
           ...(nextEnabled !== undefined ? { mode: nextMode, enabled: nextEnabled } : {}),
+          ...(input.approveChanges !== undefined ? { approveChanges: input.approveChanges } : {}),
           ...(input.model !== undefined ? { model: input.model } : {}),
           ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
           ...(input.tokenBudget !== undefined ? { tokenBudget: input.tokenBudget } : {}),
@@ -1129,7 +1143,14 @@ export class AiDmService implements OnApplicationBootstrap {
           ...(input.actionQueueDepth !== undefined ? { actionQueueDepth: input.actionQueueDepth } : {}),
           updatedAt: ts,
         })
-        .where(eq(aiDmSeats.campaignId, campaignId));
+        .where(eq(aiDmSeats.campaignId, campaignId))
+        .run();
+    }
+    // Switched on, a seat starts afresh: older versions kept the session of a seat that was disabled.
+    const drove = current.enabled && storedMode === 'driver';
+    const startsAfresh = drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver');
+    if (input.approveChanges !== undefined && input.approveChanges !== approvedBefore) {
+      this.driverApprovalChanged?.(campaignId, input.approveChanges, !startsAfresh);
     }
 
     const changed = Object.keys(input).filter((k) => (input as Record<string, unknown>)[k] !== undefined);
@@ -1147,9 +1168,7 @@ export class AiDmService implements OnApplicationBootstrap {
     // Leaving Driver must drop the live in-memory session (status/state/actingDm/vote/stuck),
     // by whichever switch. Otherwise a driver→off→driver cycle can strand the seat behind a
     // human_control handback the DM has no reason to perform (#1071).
-    // Switched on, it starts afresh too: older versions kept the session of a seat that was disabled.
-    const drove = current.enabled && storedMode === 'driver';
-    if (drove !== driverOn || (storedMode === 'driver' && nextMode !== 'driver')) {
+    if (startsAfresh) {
       this.driverSessionTeardown?.(campaignId, user);
     }
 
