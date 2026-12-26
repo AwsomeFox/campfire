@@ -205,6 +205,28 @@ describe('creature armor class in attacks (issue #2228)', () => {
     expect(await state(f.heroId)).toMatchObject({ hpCurrent: 0, deathState: 'dying' });
   });
 
+  it('leaves it down with the damage buttons too, and takes none of its Resolve', async () => {
+    const f = await fight('starfinder-1e', { rpCurrent: 2, rpMax: 2 });
+    const state = async (id: number) => (await db().select().from(combatants).where(eq(combatants.id, id)))[0];
+    const creatures = [await f.add({ name: 'Goblin', hpMax: 6 }), await f.add({ kind: 'npc', name: 'Captain', hpMax: 6, ruleEntryId: await entry({ resolve: 3 }) })];
+    for (const id of creatures) {
+      const { rpCurrent } = await state(id);
+      // To 0, again while it is down, and far past its maximum.
+      for (const hpDelta of [-6, -1, -40]) {
+        await f.patch(id, { hpDelta });
+        expect(await state(id)).toMatchObject({ hpCurrent: 0, deathState: 'none', rpCurrent });
+      }
+    }
+    expect((await state(creatures[1])).rpCurrent).toBe(3);
+
+    await f.patch(f.heroId, { hpDelta: -20 });
+    expect(await state(f.heroId)).toMatchObject({ hpCurrent: 0, deathState: 'dying', rpCurrent: 2 });
+    await f.patch(f.heroId, { hpDelta: -1 });
+    expect(await state(f.heroId)).toMatchObject({ deathState: 'dying', rpCurrent: 1 });
+    await f.patch(f.heroId, { hpDelta: -1 });
+    expect(await state(f.heroId)).toMatchObject({ deathState: 'dead', rpCurrent: 0 });
+  });
+
   it('keeps Stamina and Resolve on the sheet after a fight that a character joined without them', async () => {
     const f = await fight('starfinder-1e', { spCurrent: 4, spMax: 4, rpCurrent: 2, rpMax: 2 });
     // How party members joined before they brought these along.

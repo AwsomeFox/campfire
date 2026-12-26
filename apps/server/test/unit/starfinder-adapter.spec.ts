@@ -162,6 +162,7 @@ describe('applyStarfinderDamage', () => {
   it('overflows damage from temp HP -> SP -> HP', () => {
     const res = applyStarfinderDamage(
       {
+        kind: 'character',
         hpCurrent: 20,
         hpMax: 20,
         spCurrent: 10,
@@ -183,6 +184,7 @@ describe('applyStarfinderDamage', () => {
   it('overflows to HP when SP is exhausted', () => {
     const res = applyStarfinderDamage(
       {
+        kind: 'character',
         hpCurrent: 20,
         hpMax: 20,
         spCurrent: 10,
@@ -203,6 +205,7 @@ describe('applyStarfinderDamage', () => {
   it('enters dying state when HP hits 0', () => {
     const res = applyStarfinderDamage(
       {
+        kind: 'character',
         hpCurrent: 5,
         hpMax: 20,
         spCurrent: 0,
@@ -221,6 +224,7 @@ describe('applyStarfinderDamage', () => {
   it('loses 1 RP when taking damage while dying', () => {
     const res = applyStarfinderDamage(
       {
+        kind: 'character',
         hpCurrent: 0,
         hpMax: 20,
         spCurrent: 0,
@@ -239,6 +243,7 @@ describe('applyStarfinderDamage', () => {
   it('dies when RP hits 0 while taking damage', () => {
     const res = applyStarfinderDamage(
       {
+        kind: 'character',
         hpCurrent: 0,
         hpMax: 20,
         spCurrent: 0,

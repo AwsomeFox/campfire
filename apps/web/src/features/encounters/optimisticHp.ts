@@ -24,6 +24,7 @@ export function applyOptimisticHpDelta(
   if (isStarfinder && delta < 0) {
     const sfResult = applyStarfinderDamage(
       {
+        kind: c.kind,
         hpCurrent: c.hpCurrent,
         hpMax: c.hpMax,
         spCurrent: c.spCurrent ?? 0,
