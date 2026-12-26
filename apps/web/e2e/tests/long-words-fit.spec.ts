@@ -48,7 +48,7 @@ for (const locale of ['en', 'ar']) {
       // Draws the character's own card, with the name in its heading.
       await post(`${on}/inventory`, { name: 'Rope', ownerType: 'character', characterId: character.id, qty: 1, weight: 7 });
       await post(`${on}/inventory`, { name: WORD, ownerType: 'party', qty: 1 });
-      await post(`${on}/sessions`, { number: 1, title: WORD });
+      const session = await post(`${on}/sessions`, { number: 1, title: WORD });
       await post(`${on}/timeline`, { title: WORD });
       await post(`${on}/encounters`, { name: WORD });
       await post(`${on}/library/tags`, { name: WORD.slice(0, 80) });
@@ -62,6 +62,8 @@ for (const locale of ['en', 'ar']) {
       for (const place of ['', '/members', '/timeline', '/encounters', '/library', `/search?q=${WORD.slice(0, 12)}`]) {
         await expectToFit(page, `/c/${id}${place}`);
       }
+      // The session's own link opens its recap, with the title as a heading.
+      await expectToFit(page, `/c/${id}/sessions?session=${session.id}`);
       await expectToFit(page, '/notifications');
       await expectToFit(page, '/preferences');
       await expectToFit(page, '/');

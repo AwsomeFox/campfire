@@ -22,7 +22,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import type { TimelineEvent, TimelineCalendar, TimelineListPage } from '@campfire/schema';
-import { TIMELINE_LIST_DEFAULT_LIMIT } from '@campfire/schema';
+import { TIMELINE_LIST_DEFAULT_LIMIT, TIMELINE_LIST_MAX_LIMIT } from '@campfire/schema';
 import { api, API, ApiError, isStaleWrite } from '../../lib/api';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { Markdown } from '../../components/Markdown';
@@ -30,7 +30,7 @@ import { Card, Skeleton, ErrorNote, EmptyState, Btn, TextInput, TextArea, DmPane
 import { AudienceField, audienceToHidden, type AudienceValue } from '../../components/AudienceField';
 import { VisibleToPlayersBar } from '../../components/VisibleToPlayersBar';
 import { GameIcon } from '../../components/GameIcon';
-import { entityTargetProps } from '../../lib/entityLinks';
+import { entityDomId, entityTargetProps } from '../../lib/entityLinks';
 import { PageHeader } from '../../components/PageHeader';
 import { StaleWriteConflict, type ConflictField } from '../../components/StaleWriteConflict';
 import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
@@ -118,6 +118,12 @@ function focusField(id: string) {
   });
 }
 
+/** The events of `page` that are not in `shown`: one can move to a later page between two requests. */
+function newEvents(shown: TimelineEvent[], page: TimelineEvent[]): TimelineEvent[] {
+  const seen = new Set(shown.map((e) => e.id));
+  return page.filter((e) => !seen.has(e.id));
+}
+
 export default function TimelinePage() {
   const { t } = useTranslation();
   const { campaignId } = useParams<{ campaignId: string }>();
@@ -168,31 +174,45 @@ export default function TimelinePage() {
   const restoreNewEventFocusRef = useRef(false);
   const restoreEditFocusIdRef = useRef<number | null>(null);
   const restoreCalendarFocusRef = useRef(false);
+  const loadMoreRef = useRef<HTMLButtonElement>(null);
+  const focusEventIdRef = useRef<number | null>(null);
   const loadSequence = useRef(0);
+  const shownCount = useRef(0);
+  shownCount.current = events.length;
 
   const buildTimelineQuery = useCallback(
-    (cursor?: string) => {
+    (cursor?: string, wanted = 0) => {
       const params = new URLSearchParams();
-      params.set('limit', String(TIMELINE_LIST_DEFAULT_LIMIT));
+      params.set('limit', String(Math.min(TIMELINE_LIST_MAX_LIMIT, Math.max(TIMELINE_LIST_DEFAULT_LIMIT, wanted))));
       if (cursor) params.set('cursor', cursor);
       return `${API}/campaigns/${cid}/timeline?${params.toString()}`;
     },
     [cid],
   );
 
-  const load = useCallback(async () => {
+  /** Reads the timeline again, with as many events as are on the page now, and `added` new ones. */
+  const load = useCallback(async (added = 0) => {
     const sequence = ++loadSequence.current;
+    const wanted = shownCount.current + added;
     setLoading(true);
+    // The answer to an earlier "Load more" is not used any more.
+    setLoadingMore(false);
     setError(null);
     setForbidden(false);
     try {
-      const [cal, page] = await Promise.all([
+      const [cal, firstPage] = await Promise.all([
         api.get<TimelineCalendar>(`${API}/campaigns/${cid}/timeline/calendar`),
-        api.get<TimelineListPage>(buildTimelineQuery()),
+        api.get<TimelineListPage>(buildTimelineQuery(undefined, wanted)),
       ]);
+      let page = firstPage;
+      const items = [...page.items];
+      while (page.nextCursor && items.length < wanted && sequence === loadSequence.current) {
+        page = await api.get<TimelineListPage>(buildTimelineQuery(page.nextCursor, wanted - items.length));
+        items.push(...newEvents(items, page.items));
+      }
       if (sequence !== loadSequence.current) return;
       setCalendar(cal);
-      setEvents(page.items);
+      setEvents(items);
       setTotal(page.total);
       setHasMore(page.hasMore);
       setNextCursor(page.nextCursor);
@@ -214,10 +234,11 @@ export default function TimelinePage() {
     try {
       const page = await api.get<TimelineListPage>(buildTimelineQuery(nextCursor));
       if (sequence !== loadSequence.current) return;
-      setEvents((prev) => {
-        const seen = new Set(prev.map((e) => e.id));
-        return [...prev, ...page.items.filter((e) => !seen.has(e.id))];
-      });
+      // The button moves below the new events, or goes away: go on with the first of them.
+      if (document.activeElement === loadMoreRef.current) {
+        focusEventIdRef.current = newEvents(events, page.items)[0]?.id ?? null;
+      }
+      setEvents((prev) => [...prev, ...newEvents(prev, page.items)]);
       setTotal(page.total);
       setHasMore(page.hasMore);
       setNextCursor(page.nextCursor);
@@ -227,13 +248,20 @@ export default function TimelinePage() {
     } finally {
       if (sequence === loadSequence.current) setLoadingMore(false);
     }
-  }, [nextCursor, loadingMore, loading, buildTimelineQuery]);
+  }, [nextCursor, loadingMore, loading, buildTimelineQuery, events]);
 
   useEffect(() => setActionError(null), [cid]);
 
   useEffect(() => {
+    shownCount.current = 0;
     if (Number.isFinite(cid)) void load();
   }, [cid, load]);
+
+  useEffect(() => {
+    if (focusEventIdRef.current === null) return;
+    document.getElementById(entityDomId('timeline', focusEventIdRef.current))?.focus();
+    focusEventIdRef.current = null;
+  }, [events]);
 
   useEffect(() => {
     if (creating) {
@@ -325,7 +353,7 @@ export default function TimelinePage() {
       restoreNewEventFocusRef.current = true;
       setCreating(false);
       if (!created.hidden) setVisibilityEventId(created.id);
-      await load();
+      await load(1);
     } catch {
       setActionError("Couldn't create the event.");
       focusField(timelineFieldId(TIMELINE_NEW_FORM_PREFIX, 'title'));
@@ -407,7 +435,7 @@ export default function TimelinePage() {
     if (!pendingUndo) return;
     await api.post(`${API}/timeline/${pendingUndo.id}/restore`);
     setPendingUndo(null);
-    await load();
+    await load(1);
   }
 
   if (!Number.isFinite(cid)) {
@@ -776,11 +804,13 @@ export default function TimelinePage() {
 
       {hasMore && (
         <div style={{ display: 'flex', justifyContent: 'center' }}>
+          {/* Not disabled while it loads: a disabled button loses the keyboard's place. */}
           <Btn
+            ref={loadMoreRef}
             type="button"
             ghost
             style={{ fontSize: 12 }}
-            disabled={loadingMore || loading}
+            aria-disabled={loadingMore || loading || undefined}
             onClick={() => void loadMore()}
           >
             {loadingMore ? 'Loading…' : 'Load more'}

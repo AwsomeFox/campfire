@@ -1,6 +1,25 @@
 {
   "library": {
     "title": "Campaign library",
-    "subtitle": "Search, organize, and reuse campaign material."
+    "subtitle": "Search, organize, and reuse campaign material.",
+    "fields": {
+      "search": "بحث",
+      "type": "النوع",
+      "tag": "الوسم",
+      "collection": "التجميعة",
+      "visibility": "الظهور",
+      "status": "الحالة",
+      "owner": "المالك",
+      "newStatus": "الحالة، مثل active/current/friendly",
+      "characterId": "معرّف الشخصية",
+      "taxonomyKind": "وسم أو تجميعة",
+      "name": "الاسم",
+      "aliases": "أسماء بديلة",
+      "color": "اللون",
+      "description": "الوصف",
+      "parent": "العنصر الأب",
+      "templateName": "اسم القالب"
+    },
+    "selectEntry": "تحديد {{name}}"
   }
 }

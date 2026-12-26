@@ -1,6 +1,25 @@
 {
   "library": {
     "title": "Campaign library",
-    "subtitle": "Search, organize, and reuse campaign material."
+    "subtitle": "Search, organize, and reuse campaign material.",
+    "fields": {
+      "search": "Search",
+      "type": "Type",
+      "tag": "Tag",
+      "collection": "Collection",
+      "visibility": "Visibility",
+      "status": "Status",
+      "owner": "Owner",
+      "newStatus": "Status, e.g. active/current/friendly",
+      "characterId": "Character id",
+      "taxonomyKind": "Tag or collection",
+      "name": "Name",
+      "aliases": "Aliases",
+      "color": "Color",
+      "description": "Description",
+      "parent": "Parent",
+      "templateName": "Template name"
+    },
+    "selectEntry": "Select {{name}}"
   }
 }
