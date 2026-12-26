@@ -51,6 +51,8 @@ test.describe('public recap sharing and public invites keep unsaved settings tex
       const description = page.locator('#settings-desc');
       await description.fill('Unsaved description');
 
+      // Recap sharing is under Advanced; public invites are always in view.
+      if (policy.name === 'public recap sharing') await page.locator('#campaign .settings-fold > summary').click();
       const card = page.getByTestId(policy.testId);
       const expectDraftsKept = async () => {
         await expect(description).toHaveValue('Unsaved description');
