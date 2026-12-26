@@ -48,6 +48,13 @@ function called(id: number, known: NonNullable<Names>[string] | undefined, unkno
   return known.hp ? say('sameName', { name: known.name, id, ...known.hp }) : known.name;
 }
 
+/** The server stops at the maximum, and sends today's when more is asked for. A waiting change can still raise it. */
+function setHp(who: string, value: number, known: NonNullable<Names>[string] | undefined): string {
+  return known?.hpMax === undefined
+    ? say('detail.setHp', { who, value })
+    : say('detail.setHpAboveMax', { who, value, max: known.hpMax });
+}
+
 /** Everybody in `characterIds`, once each; empty when that is not a list of characters. */
 function everyone(args: Record<string, unknown>, names: Names): string[] {
   const ids = Array.isArray(args.characterIds) ? args.characterIds.map(num) : [];
@@ -128,7 +135,7 @@ export function summariseToolConfirmation(
       if (set !== null) {
         take('set');
         take('hpSet');
-        return done(say('detail.setHp', { who, value: set }));
+        return done(setHp(who, set, names?.characterId));
       }
       take('delta');
       take('hpDelta');
@@ -162,7 +169,10 @@ export function summariseToolConfirmation(
       if (num(args.hpSet) !== null && args.hpDelta !== undefined) {
         // They exclude each other, and what comes of both depends on the rules: say neither.
       } else if (num(args.hpSet) !== null) {
-        parts.push(say('detail.setHp', { who, value: Number(take('hpSet')) }));
+        const newMax = num(args.hpMax);
+        const set = Number(take('hpSet'));
+        // A new maximum in the same change comes first, on the server too.
+        parts.push(setHp(who, newMax === null ? set : Math.min(set, newMax), names?.combatantId));
       } else if (delta !== null && delta > 0) {
         take('hpDelta');
         parts.push(say('detail.heal', { who, amount: delta }));
