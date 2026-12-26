@@ -107,6 +107,16 @@ test.describe('Undo snackbar mobile chrome clearance (issue #794)', () => {
       return snackBox.y + snackBox.height <= tabBox.y + 1;
     }).toBe(true);
 
+    // The keyboard of the phone lifts it by the same height.
+    const bottom = async () => {
+      const box = (await snackbar.boundingBox())!;
+      return box.y + box.height;
+    };
+    const without = await bottom();
+    await page.evaluate(() => document.documentElement.style.setProperty('--cf-keyboard-inset', '200px'));
+    expect(await bottom()).toBeCloseTo(without - 200, 0);
+    await page.evaluate(() => document.documentElement.style.setProperty('--cf-keyboard-inset', '0px'));
+
     const undo = snackbar.getByRole('button', { name: 'Undo' });
     const dismiss = snackbar.getByRole('button', { name: 'Dismiss' });
     const undoBox = await undo.boundingBox();
