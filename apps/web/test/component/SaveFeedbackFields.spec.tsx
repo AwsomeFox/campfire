@@ -16,7 +16,7 @@ import { StatusHeader } from '../../src/features/dashboard/StatusHeader';
 import AiDmCard from '../../src/features/settings/AiDmCard';
 import CampaignSettingsPage from '../../src/features/settings/CampaignSettingsPage';
 import { ProviderForm } from '../../src/features/settings/ProviderForm';
-import { AT, renderAs, serve } from './support/appServer';
+import { AT, refuse, renderAs, serve } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 import { campaign } from './support/fight';
 
@@ -37,6 +37,8 @@ const open = (ui: ReactElement, path?: string) => {
     'GET /campaigns/1': () => campaign(),
     'GET /campaigns/1/ai-dm': () => AiDmSeat.parse({ campaignId: 1, createdAt: AT, updatedAt: AT }),
     'PUT /campaigns/1/ai-dm': () => { throw new TypeError('Failed to fetch'); },
+    'PUT /campaigns/1/ai-provider': () => refuse(500, 'No room'),
+    'PATCH /campaigns/1': () => refuse(500, 'No room'),
     'GET /campaigns/1/ai-dm/readiness': () => null,
     'GET /campaigns/1/ai-provider': () => null,
     'GET /campaigns/1/export/preview': () => null,
@@ -105,6 +107,32 @@ test('AI instructions that do not reach the server are still there, and the note
   fireEvent.click(screen.getByRole('button', { name: 'Save instructions' }));
   expect(await screen.findByText('Save failed for AI instructions. Your edits are still here; try again.')).toBeTruthy();
   expect(text.value).toBe('Be terse.');
+});
+
+test('a failed save opens its fold in the AI settings, and stays on the fold when it is closed again', async () => {
+  open(<AiDmCard campaignId={1} campaign={campaign()} onCampaignSaved={() => {}} />);
+  await screen.findByTestId('ai-provider-form-campaign');
+  for (const [id, save, subject] of [
+    ['ai-dm-instructions-input', 'Save instructions', 'AI instructions'],
+    ['ai-dm-style', 'Save table style', 'Table style'],
+    ['ai-dm-comprehension', 'Save', 'Easy to read'],
+    ['ai-dm-narration-language', 'Save language', 'Narration language'],
+    ['ai-provider-model-campaign', 'Save provider', 'Campaign AI provider'],
+  ]) {
+    const place = document.getElementById(id)!;
+    const field = fieldsIn(place)[0] ?? place as Field;
+    const fold = field.closest('details')!;
+    const note = () => fold.querySelector('summary')!.textContent!;
+    change(field);
+    fold.open = false;
+    fireEvent.click(screen.getByRole('button', { name: save, hidden: true }));
+    await waitFor(() => expect(fold.open, id).toBe(true));
+    fold.open = false;
+    expect(note()).toContain(`Save failed for ${subject}`);
+    // Changing it again is the next attempt: the note goes, as it does beside the button.
+    change(field);
+    expect(note()).not.toContain('Save failed');
+  }
 });
 
 test('the AI console: the limit and the allowed models', async () => {

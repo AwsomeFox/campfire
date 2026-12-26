@@ -1,5 +1,10 @@
 {
   "locations": {
+    "statusWord": {
+      "unexplored": "غير مستكشف",
+      "explored": "مستكشف",
+      "current": "الحالي"
+    },
     "noCampaign": "لم يتم اختيار حملة.",
     "loadFailed": "تعذّر تحميل locations.",
     "createFailed": "تعذّر الإنشاء the location.",

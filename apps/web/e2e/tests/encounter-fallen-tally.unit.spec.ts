@@ -69,6 +69,17 @@ test.describe('encounter ended summary tallies (issue #492)', () => {
     expect(survivors.map((c) => c.name)).toEqual(['Ember']);
   });
 
+  test('counts nobody as fallen whose hit points are not filled in (issue #2472)', () => {
+    const { dead, downed, survivors } = endedSummaryTallies([
+      { name: 'Guard', kind: 'npc', hpCurrent: 0, hpMax: 0, deathState: 'none' },
+      { name: 'Eda', kind: 'character', hpCurrent: 0, hpMax: 0, deathState: 'none' },
+      { name: 'Goblin', kind: 'monster', hpCurrent: 0, hpMax: 7, deathState: 'none' },
+    ]);
+    expect(dead.map((c) => c.name)).toEqual(['Goblin']);
+    expect(downed).toEqual([]);
+    expect(survivors.map((c) => c.name)).toEqual(['Guard', 'Eda']);
+  });
+
   test('filterPlayerSafeCombatants excludes hidden combatants from player view (issue #1470)', () => {
     const roster = [
       { name: 'Ember', kind: 'character' as const, hpCurrent: 12, hidden: false },

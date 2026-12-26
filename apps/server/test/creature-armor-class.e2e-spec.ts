@@ -2,7 +2,7 @@ import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { campaigns, ruleEntries, rulePacks } from '../src/db/schema';
+import { campaigns, combatants, ruleEntries, rulePacks } from '../src/db/schema';
 import { CURRENT_SCHEMA_REVISION } from '../src/modules/backup/backup-manifest';
 
 /**
@@ -61,8 +61,8 @@ describe('creature armor class in attacks (issue #2228)', () => {
       return res.body.id;
     };
     const attacker = await add({ name: 'Attacker' });
-    const resolve = (targetId: number) =>
-      http().post(`/api/v1/encounters/${encounter.id}/actions/resolve`).set(dm).send({ actorCombatantId: attacker, spec: attack, targetIds: [targetId] });
+    const resolve = (targetId: number, spec: Record<string, unknown> = attack, rest: Record<string, unknown> = {}) =>
+      http().post(`/api/v1/encounters/${encounter.id}/actions/resolve`).set(dm).send({ actorCombatantId: attacker, spec, targetIds: [targetId], ...rest });
     return {
       campaignId,
       encounterId: encounter.id as number,
@@ -139,6 +139,83 @@ describe('creature armor class in attacks (issue #2228)', () => {
 
     expect(await f.vs(await f.add({ statblock: { ac: 18 } }))).toBe(18);
     expect(await f.vs(await f.add({ ruleEntryId: await entry({ ac: 13, hp: 20 }) }))).toBe(13);
+  });
+
+  it('attacks the Starfinder energy armor class with energy damage only, and names the one it used', async () => {
+    const f = await fight('starfinder-1e', { eac: 12, kac: 15 });
+    const lineIn = async (resolve: typeof f.resolve, targetId: number, ...types: string[]): Promise<string> => {
+      const res = await resolve(targetId, { ...attack, outcomes: { hit: { damage: types.map((type) => ({ flat: 1, type })) } } });
+      expect(res.status).toBe(200);
+      const { vsValue, dmText } = res.body.resolution.targets[0];
+      const named = /vs ([A-Z]+ \d+)/.exec(dmText)![1];
+      expect(named).toContain(` ${vsValue}`);
+      return named;
+    };
+    const line = (targetId: number, ...types: string[]) => lineIn(f.resolve, targetId, ...types);
+    for (const type of ['acid', 'cold', 'electricity', 'Fire', 'sonic', 'E & F']) expect(await line(f.heroId, type)).toBe('EAC 12');
+    expect(await line(f.heroId, 'fire', 'cold')).toBe('EAC 12');
+    for (const types of [['piercing'], [''], ['force'], [], ['fire', 'slashing']]) expect(await line(f.heroId, ...types)).toBe('KAC 15');
+
+    const creature = await f.add({ ruleEntryId: await entry({ eac: 10, kac: 12, hp: 20 }) });
+    expect(await line(creature, 'fire')).toBe('EAC 10');
+    await f.patch(creature, { eac: 11 });
+    expect(await line(creature, 'fire')).toBe('EAC 11');
+    // Nobody stated its energy armor class.
+    expect(await line(await f.add({ statblock: { ac: 18 } }), 'fire')).toBe('KAC 18');
+
+    const dnd = await fight('', { ac: 14, eac: 3 });
+    expect(await lineIn(dnd.resolve, dnd.heroId, 'fire')).toBe('AC 14');
+  });
+
+  it('takes Starfinder damage from temporary hit points, then Stamina, then hit points, and undoes all three', async () => {
+    const pools = { hpTemp: 3, spCurrent: 4, spMax: 4, rpCurrent: 2, rpMax: 2, hpCurrent: 20, hpMax: 20 };
+    const f = await fight('starfinder-1e', { eac: 1, kac: 1, ...pools });
+    await f.patch(f.heroId, { initiative: 10 });
+    await f.patch(f.attacker, { initiative: 20 });
+    expect((await http().post(`/api/v1/encounters/${f.encounterId}/start`).set(dm).send({})).status).toBe(201);
+    const now = async () => {
+      const { combatants } = (await http().get(`/api/v1/encounters/${f.encounterId}`).set(dm)).body;
+      const hero = combatants.find((c: { id: number }) => c.id === f.heroId);
+      const sheet = (await http().get(`/api/v1/characters/${hero.characterId}`).set(dm)).body;
+      for (const key of Object.keys(pools)) expect([key, sheet[key]]).toEqual([key, hero[key]]);
+      return hero;
+    };
+    expect(await now()).toMatchObject(pools);
+    const save = { ...attack, mode: 'save', save: { ability: 'DEX', dc: { kind: 'fixed', dc: 60 } }, outcomes: { failure: { damage: [{ flat: 9, type: 'fire' }] } } };
+    const hit = await f.resolve(f.heroId, save, { commit: true });
+    expect(hit.body).toMatchObject({ applied: true, resolution: { targets: [{ totalDamage: 9 }] } });
+    expect(await now()).toMatchObject({ hpTemp: 0, spCurrent: 0, hpCurrent: 18, rpCurrent: 2 });
+    expect((await http().post(`/api/v1/encounters/${f.encounterId}/actions/undo`).set(dm).send(hit.body.undoToken)).status).toBeLessThan(300);
+    expect(await now()).toMatchObject(pools);
+
+    expect((await http().post(`/api/v1/encounters/${f.encounterId}/end`).set(dm).send({})).status).toBeLessThan(300);
+    expect(await now()).toMatchObject(pools);
+  });
+
+  it('leaves a creature that falls to 0 simply down in Starfinder, while a character is dying', async () => {
+    const f = await fight('starfinder-1e', { eac: 1, kac: 1, rpCurrent: 2, rpMax: 2 });
+    const goblin = await f.add({ name: 'Goblin', hpMax: 6 });
+    const hit = { ...attack, cost: { slot: '' }, mode: 'save', save: { ability: 'DEX', dc: { kind: 'fixed', dc: 60 } }, outcomes: { failure: { damage: [{ flat: 20, type: 'fire' }] } } };
+    const state = async (id: number) => (await db().select().from(combatants).where(eq(combatants.id, id)))[0];
+    for (let i = 0; i < 2; i++) {
+      expect((await f.resolve(goblin, hit, { commit: true })).body).toMatchObject({ applied: true });
+      expect(await state(goblin)).toMatchObject({ hpCurrent: 0, deathState: 'none' });
+    }
+    expect((await f.resolve(f.heroId, hit, { commit: true })).body).toMatchObject({ applied: true });
+    expect(await state(f.heroId)).toMatchObject({ hpCurrent: 0, deathState: 'dying' });
+  });
+
+  it('keeps Stamina and Resolve on the sheet after a fight that a character joined without them', async () => {
+    const f = await fight('starfinder-1e', { spCurrent: 4, spMax: 4, rpCurrent: 2, rpMax: 2 });
+    // How party members joined before they brought these along.
+    await db().update(combatants).set({ spCurrent: 0, spMax: 0, rpCurrent: 0, rpMax: 0 }).where(eq(combatants.id, f.heroId));
+    await f.patch(f.heroId, { initiative: 10 });
+    await f.patch(f.attacker, { initiative: 20 });
+    expect((await http().post(`/api/v1/encounters/${f.encounterId}/start`).set(dm).send({})).status).toBe(201);
+    await f.patch(f.heroId, { hpDelta: -1 });
+    expect((await http().post(`/api/v1/encounters/${f.encounterId}/end`).set(dm).send({})).status).toBeLessThan(300);
+    const [sheet] = (await http().get(`/api/v1/campaigns/${f.campaignId}/characters`).set(dm)).body;
+    expect(sheet).toMatchObject({ hpCurrent: 19, spCurrent: 4, spMax: 4, rpCurrent: 2, rpMax: 2 });
   });
 
   it('reads Open Legend Guard and descending armor class', async () => {

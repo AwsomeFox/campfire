@@ -43,6 +43,15 @@
       "refresh": "Refresh"
     },
     "lifecycleSteps": "Steps of a fight",
+    "lifecycle": {
+      "initiative": "Initiative",
+      "turnOrder": "Turn order",
+      "preparingDetail": "Roster & map",
+      "initiativeDetail": "Roll or set order",
+      "turnOrderDetail": "Drag the roster into order",
+      "runningDetail": "Take turns",
+      "endedDetail": "Write HP back to sheets"
+    },
     "turnTimer": {
       "elapsed": "Turn elapsed {{elapsed}}",
       "elapsedOfLimit": "Turn elapsed {{elapsed}} of {{limit}}",

@@ -110,8 +110,8 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
     const noRoll = encounterLifecycleSteps(false);
     expect(noRoll.map((s) => s.id)).toEqual(ENCOUNTER_LIFECYCLE_STEPS.map((s) => s.id));
     const middle = noRoll.find((s) => s.id === 'initiative');
-    expect(middle?.label).toBe('Turn order');
-    expect(middle?.detail).toMatch(/roster/i);
+    expect(middle?.labelKey).toBe('encounters.lifecycle.turnOrder');
+    expect(middle?.detailKey).toBe('encounters.lifecycle.turnOrderDetail');
     // Every other step is the same object content as the rolling variant.
     expect(noRoll.filter((s) => s.id !== 'initiative')).toEqual(
       ENCOUNTER_LIFECYCLE_STEPS.filter((s) => s.id !== 'initiative'),

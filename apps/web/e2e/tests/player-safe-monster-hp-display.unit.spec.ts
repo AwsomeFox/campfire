@@ -34,6 +34,12 @@ function encounterFixture(fields: Partial<EncounterWithCombatants>): EncounterWi
 }
 
 test.describe('safeCombatant — monsterHpDisplay mode matrix (issue #1925)', () => {
+  test('a creature without a maximum is not down in any mode (issue #2472)', () => {
+    for (const mode of ['band', 'hidden', 'exact'] as const) {
+      expect(safeCombatant(monster({ hpCurrent: 0, hpMax: 0, hpBand: null }), mode)).toMatchObject({ down: false, hpBand: null });
+    }
+  });
+
   test("'band' mode (default): exact numbers withheld, coarse band shown", () => {
     const c = monster({ hpCurrent: null, hpMax: null, hpBand: 'bloodied' });
     const safe = safeCombatant(c, 'band');

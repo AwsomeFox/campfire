@@ -40,9 +40,7 @@ jobs:
             }
             const docs = "website/docs/index.md";
             const md = fs.readFileSync(docs, "utf8");
-            const next = md.replace(/current release is \*\*v[^*]+\*\*/, `current release is **v${v}**`);
-            if (next === md) throw new Error("docs version marker missing");
-            fs.writeFileSync(docs, next);
+            fs.writeFileSync(docs, md.replace(/current release is \*\*v[^*]+\*\*/, `current release is **v${v}**`));
           ' "$version"
           node scripts/check-version-sync.mjs
 

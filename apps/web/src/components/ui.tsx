@@ -314,10 +314,11 @@ export function HpBar({ current, max, colorVisionAssist = false }: { current: nu
 
 /** Accent-tinted DM-only panel. Render ONLY when the effective role is dm and content is non-empty. */
 export function DmPanel({ children, density = 'default' }: { children: ReactNode; density?: UiDensity }) {
+  const { t } = useTranslation();
   return (
     <div className={`cf-dm-panel ${densityClass(density)} space-y-1.5`}>
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-[var(--color-accent)]">
-        <GameIcon slug="padlock" size={UI_ICON_SIZE.xs} reserveSpace /> DM only
+        <GameIcon slug="padlock" size={UI_ICON_SIZE.xs} reserveSpace /> {t('common.dmOnly')}
       </p>
       <div className="text-sm text-[var(--color-neutral-300)]">{children}</div>
     </div>

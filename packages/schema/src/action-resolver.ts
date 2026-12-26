@@ -748,6 +748,7 @@ export const ResolvedTarget = z.object({
   attackTotal: z.number().int().nullable().default(null),
   naturalRoll: z.number().int().nullable().default(null),
   vsValue: z.number().int().nullable().default(null), // the AC / DC compared against
+  vsEac: z.boolean().default(false), // Starfinder: `vsValue` is the energy armor class, not the kinetic one
   escalationDie: z.number().int().min(0).max(6).default(0),
   escalationApplied: z.boolean().default(false),
   escalationPrevented: z.boolean().default(false),

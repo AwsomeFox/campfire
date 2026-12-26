@@ -38,6 +38,7 @@ import {
   expandStatblockActions,
   hasAutomaticEffect,
   hpModelForAdapter,
+  isCombatantDown,
   isResolvableSpec,
   missingAbilityScore,
   normalizeStats,
@@ -46,6 +47,9 @@ import {
   rollBranchDamage,
   ruleSystemAdapter,
   signedModifier,
+  applyStarfinderDamage,
+  starfinderArmorClasses,
+  starfinderAttackTargetsEac,
   STARFINDER_ADAPTER_ID,
   statblockFromRuleEntry,
   // #1571 — the SAME overspend rule `CharactersService.patchSpellSlots` enforces (#1039),
@@ -119,6 +123,12 @@ type ResolvedActionEconomyCost = {
 
 /** The limited-use pool an action draws on; `key` is null for an untracked action. */
 type ActionUsesSpend = { key: string | null; max: number; label: string };
+
+/**
+ * What the server keeps for an undo: also Starfinder's Stamina and Resolve, which the token sent
+ * back does not carry. Snapshots from before they were kept do not have them.
+ */
+type StoredUndoTarget = ActionUndoTarget & { spBefore?: number; rpBefore?: number };
 
 /** A resolved action that is stored and not applied yet. */
 interface PendingResolution {
@@ -405,6 +415,12 @@ export class ActionResolverService {
     const compendium = Number.isFinite(parsed) ? parsed : null;
     const ownKac = usesKac && row.kac !== compendium ? row.kac : null;
     return ownKac ?? this.inlineStatblock(row)?.ac ?? compendium;
+  }
+
+  /** A Starfinder target's energy armor class, in the same order of sources as {@link targetDefenseValue}. */
+  private targetEac(row: typeof combatants.$inferSelect): number | null {
+    const data = this.statblockData(row);
+    return this.linkedCharacter(row)?.eac ?? row.eac ?? (data ? starfinderArmorClasses(data).eac : null);
   }
 
   /**
@@ -1125,6 +1141,7 @@ export class ActionResolverService {
               ...t,
               name: visibleTargetNames[i],
               vsValue: null,
+              vsEac: false,
               saveTotal: visibleSaveTotals[i],
               // The die of a creature's save is shown once the action is used, never for a free look.
               naturalRoll: applied || t.saveTotal === visibleSaveTotals[i] ? t.naturalRoll : null,
@@ -1159,6 +1176,7 @@ export class ActionResolverService {
       attackTotal: null as number | null,
       naturalRoll: null as number | null,
       vsValue: null as number | null,
+      vsEac: false,
       escalationDie: 0,
       escalationApplied: false,
       escalationPrevented: false,
@@ -1184,7 +1202,11 @@ export class ActionResolverService {
       const escalationPrevented = adapter.id === ARCHMAGE_ADAPTER_ID && actor.kind === 'character' && this.isFearPreventingEscalation(actor);
       const escalationApplied = actor.kind === 'character' && escalationDie > 0 && !escalationPrevented;
       if (escalationApplied) modifier += escalationDie;
-      const ac = this.targetDefenseValue(target, adapter as unknown as RuleSystemAdapter);
+      const isStarfinder = adapter.id === STARFINDER_ADAPTER_ID;
+      const damageTypes = pickOutcomeBranch(spec, 'hit')?.damage.map((part) => part.type) ?? [];
+      // A target without a known EAC is still attacked at its KAC, and the DM's line says so.
+      const eac = isStarfinder && starfinderAttackTargetsEac(damageTypes) ? this.targetEac(target) : null;
+      const ac = eac ?? this.targetDefenseValue(target, adapter as unknown as RuleSystemAdapter);
       if (ac === null) {
         throw new BadRequestException(
           `Target "${visibleName}" has no known AC. ` +
@@ -1216,6 +1238,7 @@ export class ActionResolverService {
       base.attackTotal = total;
       base.naturalRoll = nat;
       base.vsValue = ac;
+      base.vsEac = eac !== null;
       base.escalationDie = escalationDie;
       base.escalationApplied = escalationApplied;
       base.escalationPrevented = escalationPrevented;
@@ -1230,7 +1253,7 @@ export class ActionResolverService {
       // `nat` is null for a system with no single "natural roll" to show as d20-style evidence
       // (Open Legend's exploding pool) — named separately so the byte-identical `(d20 N +M)`
       // phrasing every existing #414 test asserts on is UNCHANGED for every system that has one.
-      const targetLabel = attackResult.targetLabel ?? `AC ${ac}`;
+      const targetLabel = attackResult.targetLabel ?? `${eac !== null ? 'EAC' : isStarfinder ? 'KAC' : 'AC'} ${ac}`;
       dmDetail =
         nat === null
           ? `attack ${total}${detail} vs ${targetLabel} → ${outcome}`
@@ -2013,7 +2036,7 @@ export class ActionResolverService {
     const adapter = this.adapterForCampaign(encounter.campaignId);
     for (const target of resolution.targets) {
       const row = rows.find((r) => r.id === target.combatantId)!;
-      const ac = this.targetDefenseValue(row, adapter);
+      const ac = (target.vsEac ? this.targetEac(row) : null) ?? this.targetDefenseValue(row, adapter);
       if (ac !== target.vsValue) {
         return `the armor class of ${target.name} is now ${ac ?? 'unknown'}, and this was rolled against ${target.vsValue}.`;
       }
@@ -2331,7 +2354,7 @@ export class ActionResolverService {
     const performedBy = this.performedByFrom(user, role);
     const adapter = this.adapterForCampaign(encounter.campaignId);
     const ruleSystem = adapter.id;
-    const undoTargets: ActionUndoToken['targets'] = [];
+    const undoTargets: StoredUndoTarget[] = [];
     let concentrationBefore: string | null = null;
     let pendingConcentrationChecksBefore: PendingConcentrationCheck[] = [];
     let actorConcentrationTouched = false;
@@ -2488,7 +2511,7 @@ export class ActionResolverService {
       // Issue #1452: snapshot all resolution targets before any consequences are written,
       // so cascade snapshots added later in the loop do not overwrite a target's own
       // pre-apply condition instances.
-      const targetUndoById = new Map<number, ActionUndoToken['targets'][number]>();
+      const targetUndoById = new Map<number, StoredUndoTarget>();
       for (const t of resolution.targets) {
         const fresh = tx.select().from(combatants).where(eq(combatants.id, t.combatantId)).get();
         if (!fresh) continue;
@@ -2499,6 +2522,8 @@ export class ActionResolverService {
           combatantId: fresh.id,
           hpBefore: fresh.hpCurrent,
           hpTempBefore: fresh.hpTemp,
+          spBefore: fresh.spCurrent,
+          rpBefore: fresh.rpCurrent,
           deathStateBefore: fresh.deathState,
           deathSaveSuccessesBefore: fresh.deathSaveSuccesses,
           deathSaveFailuresBefore: fresh.deathSaveFailures,
@@ -2525,7 +2550,7 @@ export class ActionResolverService {
             resolution.costCount,
           );
         }
-        const actorDropped = actorFresh.hpCurrent === 0 || actorFresh.deathState === 'dying' || actorFresh.deathState === 'dead';
+        const actorDropped = isCombatantDown(actorFresh) || actorFresh.deathState === 'dying' || actorFresh.deathState === 'dead';
         const actorIsConcentrating =
           turnState.concentration != null ||
           concentrationBefore != null ||
@@ -2617,17 +2642,27 @@ export class ActionResolverService {
           deathSaveSuccesses: fresh.deathSaveSuccesses,
           deathSaveFailures: fresh.deathSaveFailures,
         };
+        // Temp HP doesn't stack — take the higher of current and the grant.
+        const hpTemp = Math.max(fresh.hpTemp, t.tempHp);
         const result = applyCombatantHp(
           state,
           {
             hpDelta: net !== 0 ? net : undefined,
-            // Temp HP doesn't stack — take the higher of current and the grant.
-            hpTemp: t.tempHp > 0 ? Math.max(fresh.hpTemp, t.tempHp) : undefined,
+            hpTemp,
           },
           // #1503 — route the HP/death model through the adapter so a system without 5e death
           // saves never has them written to its combatants.
           hpModelForAdapter(adapter),
         );
+        // Starfinder damage goes through Stamina before hit points, as it does in the tracker.
+        let { spCurrent, rpCurrent } = fresh;
+        if (adapter.id === STARFINDER_ADAPTER_ID && net < 0) {
+          const damaged = applyStarfinderDamage({ ...state, hpTemp, spCurrent, spMax: fresh.spMax, rpCurrent, rpMax: fresh.rpMax }, -net);
+          ({ spCurrent, rpCurrent } = damaged);
+          Object.assign(result, { hpCurrent: damaged.hpCurrent, hpTemp: damaged.hpTemp });
+          // Only characters are dying; a creature at 0 is simply down (applyCombatantHp).
+          if (fresh.kind === 'character') result.deathState = damaged.deathState;
+        }
         const isConcentratingForDamage =
           concentratingCombatantIds.has(fresh.id) &&
           !(fresh.id === actor.id && resolution.startsConcentration);
@@ -2669,6 +2704,8 @@ export class ActionResolverService {
           .set({
             hpCurrent: result.hpCurrent,
             hpTemp: result.hpTemp,
+            spCurrent,
+            rpCurrent,
             deathState: result.deathState,
             deathSaveSuccesses: result.deathSaveSuccesses,
             deathSaveFailures: result.deathSaveFailures,
@@ -2695,6 +2732,7 @@ export class ActionResolverService {
             .set({
               hpCurrent: result.hpCurrent,
               hpTemp: result.hpTemp,
+              ...(fresh.spMax > 0 || fresh.rpMax > 0 ? { spCurrent, rpCurrent } : {}),
               deathState: result.deathState,
               deathSaveSuccesses: result.deathSaveSuccesses,
               deathSaveFailures: result.deathSaveFailures,
@@ -2721,7 +2759,7 @@ export class ActionResolverService {
         // its concentration the same way tracker damage does. Skip self-targets; the actor
         // break below handles them and avoids a double cascade.
         const targetDropped =
-          result.hpCurrent === 0 || result.deathState === 'dying' || result.deathState === 'dead';
+          isCombatantDown({ ...result, hpMax: fresh.hpMax }) || result.deathState === 'dying' || result.deathState === 'dead';
         if (targetDropped && fresh.id !== actor.id && concentratingCombatantIds.has(fresh.id)) {
           // Issue #1452: before breaking the target's concentration, snapshot the condition
           // instances of any other combatant sustaining the target's spell, so undo can
@@ -2758,7 +2796,7 @@ export class ActionResolverService {
         }
 
         // Combat-log lines (name-free detail; deltas only — never a monster's exact HP).
-        const poolDelta = result.hpCurrent + result.hpTemp - (fresh.hpCurrent + fresh.hpTemp);
+        const poolDelta = result.hpCurrent + result.hpTemp + spCurrent - (fresh.hpCurrent + fresh.hpTemp + fresh.spCurrent);
         if (poolDelta < 0) consequenceLogs.push({ type: 'damage', target: fresh.name, targetId: fresh.id, detail: `took ${-poolDelta} damage` });
         else if (poolDelta > 0) consequenceLogs.push({ type: 'heal', target: fresh.name, targetId: fresh.id, detail: `healed ${poolDelta} HP` });
         for (const c of conditions) if (!conditionsBefore.includes(c)) consequenceLogs.push({ type: 'condition', target: fresh.name, targetId: fresh.id, detail: `gained ${c}` });
@@ -2954,7 +2992,7 @@ export class ActionResolverService {
 
     const targetsAllowParsed = ActionTargetAllow.safeParse(chain.targetsAllow);
     const targetsAllow: ActionTargetAllow = targetsAllowParsed.success ? targetsAllowParsed.data : 'any';
-    const storedTargets = fromJsonText<ActionUndoTarget[]>(chain.targetsJson, []);
+    const storedTargets = fromJsonText<StoredUndoTarget[]>(chain.targetsJson, []);
     const actorIsStoredTarget = storedTargets.some((t) => t.combatantId === actor.id && !t.isCascadeSnapshot);
     // Issue #1449: re-run the same target-allow gate `apply()` enforced at commit time, for
     // defense in depth — every stored target that still EXISTS is scoped to this encounter
@@ -3050,6 +3088,8 @@ export class ActionResolverService {
           : {
               hpCurrent: t.hpBefore,
               hpTemp: t.hpTempBefore,
+              spCurrent: t.spBefore,
+              rpCurrent: t.rpBefore,
               deathState: t.deathStateBefore,
               deathSaveSuccesses: t.deathSaveSuccessesBefore,
               deathSaveFailures: t.deathSaveFailuresBefore,
@@ -3079,6 +3119,7 @@ export class ActionResolverService {
             : {
                 hpCurrent: t.hpBefore,
                 hpTemp: t.hpTempBefore,
+                ...(fresh.spMax > 0 || fresh.rpMax > 0 ? { spCurrent: t.spBefore, rpCurrent: t.rpBefore } : {}),
                 deathState: t.deathStateBefore,
                 deathSaveSuccesses: t.deathSaveSuccessesBefore,
                 deathSaveFailures: t.deathSaveFailuresBefore,

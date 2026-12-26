@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, ne, or, s
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
+import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, starfinderHitPoints, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
   // Issue #1921 — limited-use/recharge action pools: the recharge-condition parser used by
   // the turn tick, the same pure math the resolver uses so this service can never decide a
   // pool recharges differently than an apply/reject message described it.
@@ -838,6 +838,14 @@ export function redactMonsterHp(
     rpMax: null,
     hpTemp: null,
   };
+}
+
+/**
+ * The Stamina and Resolve a fight writes back to the sheet. Party members used to join without them,
+ * so a combatant that has neither pool leaves those of the sheet alone.
+ */
+function sheetPoolsOf(c: { spCurrent: number; spMax: number; rpCurrent: number; rpMax: number }) {
+  return c.spMax > 0 || c.rpMax > 0 ? { spCurrent: c.spCurrent, spMax: c.spMax, rpCurrent: c.rpCurrent, rpMax: c.rpMax } : {};
 }
 
 /** True if a combatant's token centre lies inside any revealed fog rectangle (issue #40). */
@@ -3231,6 +3239,12 @@ export class EncountersService {
             hpCurrent: character.hpCurrent,
             hpMax: character.hpMax,
             hpTemp: character.hpTemp,
+            spCurrent: character.spCurrent,
+            spMax: character.spMax,
+            rpCurrent: character.rpCurrent,
+            rpMax: character.rpMax,
+            eac: character.eac,
+            kac: character.kac,
             deathState: character.deathState,
             deathSaveSuccesses: character.deathSaveSuccesses,
             deathSaveFailures: character.deathSaveFailures,
@@ -4513,6 +4527,12 @@ export class EncountersService {
             hpCurrent: character.hpCurrent,
             hpMax: character.hpMax,
             hpTemp: character.hpTemp,
+            spCurrent: character.spCurrent,
+            spMax: character.spMax,
+            rpCurrent: character.rpCurrent,
+            rpMax: character.rpMax,
+            eac: character.eac,
+            kac: character.kac,
             deathState: character.deathState,
             deathSaveSuccesses: character.deathSaveSuccesses,
             deathSaveFailures: character.deathSaveFailures,
@@ -4621,12 +4641,14 @@ export class EncountersService {
     // Issue #625: split the down tally by kind. `downCount` reports only PCs/NPCs who
     // fell (the meaningful "who's down" glance); `monstersDefeated` reports dead monsters
     // separately so a pile of goblin corpses no longer inflates the party's casualties.
+    // At 0 of 0 nobody has filled the hit points in (isCombatantDown, issue #2472).
+    const fallen = sql`((${combatants.hpCurrent} <= 0 AND ${combatants.hpMax} != 0) OR ${combatants.deathState} = 'dead')`;
     const tally = await this.db
       .select({
         encounterId: combatants.encounterId,
         total: sql<number>`COUNT(*)`,
-        down: sql<number>`SUM(CASE WHEN ${combatants.kind} != 'monster' AND (${combatants.hpCurrent} <= 0 OR ${combatants.deathState} = 'dead') THEN 1 ELSE 0 END)`,
-        monstersDefeated: sql<number>`SUM(CASE WHEN ${combatants.kind} = 'monster' AND (${combatants.hpCurrent} <= 0 OR ${combatants.deathState} = 'dead') THEN 1 ELSE 0 END)`,
+        down: sql<number>`SUM(CASE WHEN ${combatants.kind} != 'monster' AND ${fallen} THEN 1 ELSE 0 END)`,
+        monstersDefeated: sql<number>`SUM(CASE WHEN ${combatants.kind} = 'monster' AND ${fallen} THEN 1 ELSE 0 END)`,
       })
       .from(combatants)
       .where(inArray(combatants.encounterId, encounterIds))
@@ -4892,8 +4914,9 @@ export class EncountersService {
       // 5e reads dataJson.hitPoints and derives init from abilityScores.dexterity — rather
       // than inlining those field names here, so a non-5e monster statblock maps its own way.
       if (hpMax === undefined) {
-        const hp = input.statblock?.hp ?? adapter.monsterHitPoints(data);
-        hpMax = hp ?? 0;
+        // The Starfinder adapter's figure includes Stamina, which this combatant holds in its own pool below.
+        const hitPoints = adapter.id === STARFINDER_ADAPTER_ID ? starfinderHitPoints(data).hitPoints : 0;
+        hpMax = input.statblock?.hp ?? (hitPoints > 0 ? hitPoints : adapter.monsterHitPoints(data)) ?? 0;
       }
       const mapped = adapter.mapStatblock(data) as StarfinderStatblockData;
       if ((input.duplicateOfCombatantId === undefined || replacesSourceRuleEntry) && mapped.stamina != null && typeof mapped.stamina === 'number') {
@@ -6081,8 +6104,8 @@ export class EncountersService {
 
         if (recomputeHp) {
           const effectiveHpMax = hpMaxChanged ? Math.max(1, patch.hpMax!) : fresh.hpMax;
-          // A character that never had a maximum starts at full when somebody fills it in, as on its sheet.
-          const hpCurrent = fresh.kind === 'character' && fresh.hpMax < 1 ? effectiveHpMax : fresh.hpCurrent;
+          // Whoever never had a maximum starts at full when somebody fills it in, as on a character sheet.
+          const hpCurrent = fresh.hpMax < 1 ? effectiveHpMax : fresh.hpCurrent;
           const isDnd5e = adapter.id === DND5E_ADAPTER_ID;
           const shouldCheckConcentration =
             isDnd5e && patch.hpSet === undefined && patch.hpDelta !== undefined && patch.hpDelta < 0;
@@ -6284,10 +6307,7 @@ export class EncountersService {
           if (recomputeHp || spFieldsTouched || deathStateTouched) {
             sheetSet.hpCurrent = updated.hpCurrent;
             sheetSet.hpTemp = updated.hpTemp;
-            sheetSet.spCurrent = updated.spCurrent;
-            sheetSet.spMax = updated.spMax;
-            sheetSet.rpCurrent = updated.rpCurrent;
-            sheetSet.rpMax = updated.rpMax;
+            Object.assign(sheetSet, sheetPoolsOf(updated));
             sheetSet.deathState = updated.deathState;
             sheetSet.deathSaveSuccesses = updated.deathSaveSuccesses;
             sheetSet.deathSaveFailures = updated.deathSaveFailures;
@@ -10249,10 +10269,7 @@ export class EncountersService {
         const set: Partial<typeof characters.$inferInsert> = {
           hpCurrent: w.hpCurrent,
           hpTemp: w.hpTemp,
-          spCurrent: w.spCurrent,
-          spMax: w.spMax,
-          rpCurrent: w.rpCurrent,
-          rpMax: w.rpMax,
+          ...sheetPoolsOf(w),
           deathState: w.deathState,
           deathSaveSuccesses: w.deathSaveSuccesses,
           deathSaveFailures: w.deathSaveFailures,

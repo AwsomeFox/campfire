@@ -132,10 +132,17 @@ running on 8080 — maps to the container's internal 8080).
 ### Image
 
 - `ghcr.io/awsomefox/campfire:latest` and `:<version>` — built for `linux/amd64` and
-  `linux/arm64` on every tagged release (`v*`) by `.github/workflows/ci.yml`'s
-  `release` job.
+  `linux/arm64` by `.github/workflows/release.yml` whenever a release is published.
 - Single stateful volume: `/data` — the SQLite database (`campfire.db`) and uploaded
   attachments both live under here. Back up this volume; that's the entire app state.
+
+### Making a release
+
+1. Raise the version in a pull request, so that an image built by hand reports it too:
+   run `npm version X.Y.Z --workspaces --include-workspace-root --no-git-tag-version`, put
+   the same version into `website/docs/index.md` ("current release is"), and check with
+   `npm run check:version`.
+2. Merge it, then publish the GitHub release `vX.Y.Z`. That builds the image.
 
 ### Environment variables
 
