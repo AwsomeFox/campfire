@@ -30,6 +30,7 @@ import {
   computeSaveDc,
   creatureSaveModifier,
   saveAbilityForAdapter,
+  saveRankForAdapter,
   CombatantStatblock,
   CombatantTurnState,
   ConditionInstance,
@@ -487,8 +488,15 @@ export class ActionResolverService {
       const score = stats[key] ?? missingAbilityScore(adapter);
       const mod = adapter.abilityModifier(score);
       if (mode === 'check') return mod;
-      const profs = fromJsonText<string[]>(character.saveProficiencies, []).map((a) => a.toUpperCase());
-      return mod + (profs.includes(key) ? this.proficiencyBonus(adapter, character.level) : 0);
+      const rank = saveRankForAdapter(
+        adapter,
+        {
+          saveProficiencies: fromJsonText<string[]>(character.saveProficiencies, []),
+          saveRanks: fromJsonText<Record<string, string>>(character.saveRanks, {}),
+        },
+        key,
+      );
+      return mod + (rank === 'untrained' ? 0 : checkProficiencyBonusForAdapter(adapter, character.level, rank));
     }
     return this.creatureModifier(row, ability, adapter, mode);
   }

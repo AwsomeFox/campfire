@@ -36,9 +36,9 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   });
 
   // ── #377 ────────────────────────────────────────────────────────────────────
-  it('#377 a model-emitted propose:false on a canon tool is coerced to a PROPOSAL, never a direct write', async () => {
+  it('#377 while a DM approves every change, a model-emitted propose:false on a canon tool is coerced to a PROPOSAL', async () => {
     const campaignId = await h.createCampaign('Sec Propose False');
-    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: true, tokenBudget: 100_000 });
 
     // The model tries to bypass review by explicitly setting propose:false on a proposal-capable tool.
     h.script(
@@ -139,7 +139,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   });
 
   // ── #1021 ────────────────────────────────────────────────────────────────────
-  it('#1021 driver executes adjust_treasury and add_inventory_item after DM confirmation during live play', async () => {
+  it('#1021 a driver that runs the game alone executes adjust_treasury and add_inventory_item during live play', async () => {
     const campaignId = await h.createCampaign('Loot Live Play');
     await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
 
@@ -166,18 +166,9 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
     const res = await h.sendMessage(campaignId, { input: 'loot the room' });
     expect(res.status).toBe(201);
     expect(res.body.toolCalls).toEqual([
-      { name: 'adjust_treasury', isError: false, proposed: false, pendingConfirmation: true },
-      { name: 'add_inventory_item', isError: false, proposed: false, pendingConfirmation: true },
+      { name: 'adjust_treasury', isError: false, proposed: false },
+      { name: 'add_inventory_item', isError: false, proposed: false },
     ]);
-
-    const pending = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
-    expect(pending.body).toHaveLength(2);
-    for (const entry of pending.body as Array<{ id: string }>) {
-      await request(h.server)
-        .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
-        .set(dm)
-        .send({ action: 'approve', confirmationId: entry.id });
-    }
 
     // Verify treasury and inventory persistence directly on campaign resources.
     const treasury = await request(h.server).get(`/api/v1/campaigns/${campaignId}/treasury`).set(dm);
@@ -275,7 +266,7 @@ describe('ai-dm driver — security + correctness regressions (#375–#387, e2e)
   // ── #383 ────────────────────────────────────────────────────────────────────
   it('#383 an autonomous driver proposal is attributed to the AI (ai-dm: prefix), badge-able in review', async () => {
     const campaignId = await h.createCampaign('Sec Attribution');
-    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: true, tokenBudget: 100_000 });
     h.script(
       { text: 'A thread emerges…', toolCalls: [{ id: 'q', name: 'create_quest', arguments: { campaignId, title: 'AI-authored thread' } }] },
       { text: 'It spreads.' },

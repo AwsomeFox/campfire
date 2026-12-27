@@ -19,14 +19,14 @@ export function AudienceField({
 }: {
   value: AudienceValue;
   onChange: (next: AudienceValue) => void;
-  /** Short noun for copy — "NPC", "quest", "encounter", … */
+  /** Short noun for copy — "NPC", "quest", "encounter", … Only the English text uses it. */
   entityLabel: string;
   name?: string;
 }) {
   const { t } = useTranslation();
   return (
     <fieldset className="space-y-2" style={{ border: 0, padding: 0, margin: 0 }}>
-      <legend className="text-xs font-bold text-slate-400 uppercase tracking-wide">Audience</legend>
+      <legend className="text-xs font-bold text-slate-400 uppercase tracking-wide">{t('secrecy.audience.label')}</legend>
       <div className="flex flex-col gap-2">
         <label className="flex items-start gap-2 text-sm text-slate-300 cursor-pointer select-none">
           <input
@@ -39,7 +39,7 @@ export function AudienceField({
           />
           <span>
             <strong className="text-slate-200">{t('common.dmOnly')}</strong>
-            <span className="block text-xs text-slate-400">Hidden from players until you reveal it. Default for prep.</span>
+            <span className="block text-xs text-slate-400">{t('secrecy.audience.dmHelp')}</span>
           </span>
         </label>
         <label className="flex items-start gap-2 text-sm text-slate-300 cursor-pointer select-none">
@@ -52,8 +52,8 @@ export function AudienceField({
             className="mt-0.5"
           />
           <span>
-            <strong className="text-slate-200">Visible to players</strong>
-            <span className="block text-xs text-slate-400">Appears in their lists, search, and links immediately.</span>
+            <strong className="text-slate-200">{t('secrecy.audience.players')}</strong>
+            <span className="block text-xs text-slate-400">{t('secrecy.audience.playersHelp')}</span>
           </span>
         </label>
       </div>
@@ -63,8 +63,7 @@ export function AudienceField({
           data-testid="audience-public-warning"
           className="text-xs text-amber-400/90 border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 rounded px-2.5 py-2"
         >
-          Players will see this {entityLabel} as soon as you create it — including in lists, search, and shared links.
-          You can hide it again right after if that was a mistake.
+          {t('secrecy.audience.warning', { entity: entityLabel })}
         </p>
       )}
     </fieldset>

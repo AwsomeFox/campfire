@@ -307,6 +307,11 @@ export interface DriverToolset {
  * surface so it never collides with SDK properties.
  */
 const TOOL_COLLECTOR = Symbol('driverToolCollector');
+/** The campaign that the driver's tools act in, for tools that do not name one. */
+const DRIVER_CAMPAIGN = Symbol('driverCampaign');
+
+/** Tools that write lasting text and name only the quest, so the text check needs the campaign from elsewhere. */
+const QUEST_TEXT_TOOLS: ReadonlySet<string> = new Set(['update_quest', 'add_objective', 'update_objective']);
 
 const CampaignIdArg = z.number().int().positive().describe('Campaign id — from list_campaigns or get_campaign_summary');
 const ProposeArg = z
@@ -747,7 +752,9 @@ export class McpToolsService {
     });
     // When a collector is supplied (driver runtime), tool() records every tool onto it
     // as it binds it on the server — so the driver executes the exact same callbacks.
-    if (collector) (server as unknown as { [TOOL_COLLECTOR]?: Map<string, DriverTool> })[TOOL_COLLECTOR] = collector;
+    if (collector) {
+      Object.assign(server, { [TOOL_COLLECTOR]: collector, [DRIVER_CAMPAIGN]: user.tokenContext?.campaignId ?? undefined });
+    }
     this.registerReadTools(server, user);
     this.registerWriteTools(server, user);
     this.registerResources(server, user);
@@ -883,8 +890,11 @@ export class McpToolsService {
           campaignId,
         });
 
-        if (writtenByDriver && mutating && campaignId) {
-          await this.assertDriverTextAllowed(campaignId, validated);
+        const checkedCampaign =
+          campaignId ??
+          (QUEST_TEXT_TOOLS.has(name) ? (server as unknown as { [DRIVER_CAMPAIGN]?: number })[DRIVER_CAMPAIGN] : undefined);
+        if (writtenByDriver && mutating && checkedCampaign) {
+          await this.assertDriverTextAllowed(checkedCampaign, validated);
         }
 
         // Its own copy of the context, because one POST can carry several calls. The transport
@@ -3136,7 +3146,7 @@ export class McpToolsService {
         'with the same name (case-insensitive, same campaign) is updated in place — a true upsert, so an identical ' +
         're-run is idempotent rather than duplicating. A genuinely new name creates a new location. DM; with ' +
         'propose:true any member may submit a proposal instead. Supports a dmSecret field (DM-only text, stripped ' +
-        'from non-DM reads). Use set_location_discovery to change `status` with the "current location" demotion side-effect.',
+        'from non-DM reads). A location set to status "current" becomes the campaign\'s only current location, as with set_location_discovery.',
       {
         campaignId: CampaignIdArg,
         locationId: Id.optional().describe('Existing location id (update); omit to create'),
@@ -4566,9 +4576,8 @@ export class McpToolsService {
     // modifier and proficiency bonus alike — not a hardcoded 5e formula. 5e (and every
     // unaudited/homebrew system, via the adapter-agnostic default) still gets exactly the
     // same numbers as before; PF2e/SF2e now get a real (non-zero) proficiency bonus instead
-    // of silently 5e's. See `checkProficiencyBonusForAdapter` (action-resolver.ts) for the
-    // full reasoning, including why PF2e's answer is a "trained" floor rather than an exact
-    // per-save rank (the character sheet does not track rank, only proficient/not). Outcome
+    // of silently 5e's, by the rank of that save on the sheet (issue #2538). See
+    // `checkProficiencyBonusForAdapter` (action-resolver.ts) for the full reasoning. Outcome
     // classification is intentionally still the legacy d20 total-vs-DC boolean; callers that
     // need PF2e/SF2e degree-of-success or system-specific roll modes should use `roll_check`.
     this.writeTool(
@@ -4579,6 +4588,8 @@ export class McpToolsService {
         'Server reads the ability score, computes the modifier via the campaign\'s rule-system adapter, adds that adapter\'s ' +
         'proficiency bonus (0 for a system that has not implemented one — e.g. OSR, whose saves are a different shape ' +
         'entirely — never a silent guess) when the ability is in saveProficiencies, then rolls 1d20 (or 2d20kh1/kl1). ' +
+        'In Pathfinder 2e and Starfinder 2e the saves are Fortitude (CON), Reflex (DEX) and Will (WIS), each at least ' +
+        'trained, and the bonus is the level plus the rank in saveRanks; there the result also has the rank. ' +
         'The returned success boolean is only a legacy total >= DC comparison; it does not apply PF2e/SF2e degree-of-success ' +
         'or natural-1/natural-20 outcome shifts. Use roll_check for adapter-owned outcome classification. Returns ' +
         '{characterId, ability, dc, mode, score, abilityMod, profBonus, proficient, bonus, total, rolls, success, diceLogId}. ' +
@@ -4604,11 +4615,12 @@ export class McpToolsService {
         const resolved = resolveSavingThrow({
           stats: fromJsonText<Record<string, number>>(character.stats, {}),
           saveProficiencies: fromJsonText<string[]>(character.saveProficiencies, []),
+          saveRanks: fromJsonText<Record<string, string>>(character.saveRanks, {}),
           ability: abilityKey,
           level: character.level,
           adapter,
         });
-        const { score, abilityMod, proficient, profBonus, bonus } = resolved;
+        const { score, abilityMod, proficient, rank, profBonus, bonus } = resolved;
 
         const diceExpr =
           rollMode === 'advantage'
@@ -4617,7 +4629,7 @@ export class McpToolsService {
               ? `2d20kl1${bonus >= 0 ? `+${bonus}` : bonus}`
               : `1d20${bonus >= 0 ? `+${bonus}` : bonus}`;
 
-        const label = `${abilityKey} save (${proficient ? 'proficient' : 'unproficient'})`;
+        const label = `${abilityKey} save (${rank ?? (proficient ? 'proficient' : 'unproficient')})`;
         const persisted = await this.encounters.rollDiceForCampaign(
           character.campaignId,
           { expr: diceExpr, label, dc: dcNum, visibility: 'party_shared' },
@@ -4634,6 +4646,7 @@ export class McpToolsService {
           abilityMod,
           profBonus,
           proficient,
+          ...(rank ? { rank } : {}),
           bonus,
           total: persisted.total,
           rolls: persisted.rolls,

@@ -28,6 +28,7 @@
  */
 import { z } from 'zod';
 import { readDamageList } from './damage-list';
+import type { ProficiencyRank } from './proficiency';
 
 // ---------------------------------------------------------------------------
 // Rule-system seam (structural — no runtime import of index.ts, so no cycle).
@@ -111,14 +112,11 @@ export interface ResolverAdapter {
    *
    * Deliberately NOT named `proficiencyBonus` to avoid colliding with
    * `Pf2eRuleSystemAdapter.proficiencyBonus`, which additionally takes a proficiency RANK
-   * (trained/expert/master/legendary). The resolver only ever knows a boolean "is this
-   * character proficient" — from `character.saveProficiencies`, a plain list with no rank — so
-   * it can only ever call a ONE-argument hook. PF2e's implementation of THIS hook (see
-   * `Pf2eAdapter` in index.ts) answers with `pf2eProficiencyBonus(level, 'trained')`: the
-   * correct floor for "marked proficient" given the sheet does not track finer rank — the same
-   * degrade `Pf2eAdapter.initiativeModifier` already makes for Perception.
+   * (trained/expert/master/legendary). Here the rank is optional: a saving throw passes the one
+   * on the sheet (issue #2538), and an attacker's own save DC passes none, because the sheet
+   * records no rank for it — PF2e then answers with trained. 5e has one bonus for every rank.
    */
-  checkProficiencyBonus?(level: number): number;
+  checkProficiencyBonus?(level: number, rank?: ProficiencyRank): number;
 }
 
 /**
@@ -217,8 +215,8 @@ export function defaultCheckProficiencyBonus(): number {
  * {@link defaultCheckProficiencyBonus} (issue #1599). Mirrors {@link resolveAttackForAdapter}'s
  * shape exactly — one call site, so a future caller cannot reinvent (or forget) the fallback.
  */
-export function checkProficiencyBonusForAdapter(adapter: ResolverAdapter, level: number): number {
-  return adapter.checkProficiencyBonus ? adapter.checkProficiencyBonus(level) : defaultCheckProficiencyBonus();
+export function checkProficiencyBonusForAdapter(adapter: ResolverAdapter, level: number, rank?: ProficiencyRank): number {
+  return adapter.checkProficiencyBonus ? adapter.checkProficiencyBonus(level, rank) : defaultCheckProficiencyBonus();
 }
 
 /**
@@ -303,11 +301,10 @@ export function hasDegreesOfSuccessForAdapter(adapter: Pick<ResolverAdapter, 'de
  *      rank exceeds Trained) than the old blanket 0. Turning on `commit:true` autonomy for that
  *      residual case would be the same overclaim `resolverMath`'s whole design fights.
  *
- * A THIRD, PF2e-shaped profile value is the honest path to widening this gate for PF2e/SF2e —
- * gated on the character sheet actually tracking per-save proficiency rank, not just a boolean.
- * Not built here: it is a data-model change (a new field, a migration, sheet UI), not the
- * narrow "make proficiency adapter-owned" scope this issue asked for. OSR/Open Legend remain
- * excluded for the original, unchanged reason above.
+ * Since issue #2538 the sheet records the rank of each save (`Character.saveRanks`), so point 2
+ * no longer holds for a PF2e saving throw; the DC of a character's own actions still counts as
+ * trained. A THIRD, PF2e-shaped profile value remains the honest path to widening this gate for
+ * PF2e/SF2e. OSR/Open Legend remain excluded for the original, unchanged reason above.
  */
 export const ResolverMathProfile = z.literal('d20-ascending-ac-5e-proficiency');
 export type ResolverMathProfile = z.infer<typeof ResolverMathProfile>;

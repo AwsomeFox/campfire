@@ -1872,6 +1872,8 @@ h1, h2, h3, h4, h5, h6 {
 .cf-input::placeholder {
   color: var(--cf-faint);
 }
+/* `dir="auto"` reads an empty field as left-to-right; it follows the page instead. */
+[dir='rtl'] :is(input, textarea)[dir='auto']:placeholder-shown { direction: rtl; }
 
 .cf-textarea,
 .cf-select {

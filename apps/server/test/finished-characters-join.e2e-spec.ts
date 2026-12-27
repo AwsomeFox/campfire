@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { auditLog, campaigns, ruleEntries, rulePacks } from '../src/db/schema';
+import { auditLog, campaigns, combatants, ruleEntries, rulePacks } from '../src/db/schema';
 
 type Agent = ReturnType<typeof request.agent>;
 type Send = (id: number | undefined, fields: object) => Promise<Character>;
@@ -74,7 +74,7 @@ describe('finished characters join fights (issue #2323)', () => {
       expect(status).toBe('draft');
       const { hpMax, ...rest } = essentials;
       expect(await send(id, rest)).toMatchObject({ status: 'draft' });
-      expect(lastAudit(id).detail).toBe('');
+      expect(lastAudit(id).detail).not.toContain('now active');
       // It starts at full hit points, not at the blank sheet's 0.
       expect(await send(id, { hpMax })).toMatchObject({ status: 'active', hpMax: 12, hpCurrent: 12 });
       expect(lastAudit(id)).toMatchObject({ actor: actor(), action: 'character.update', detail: 'draft finished, now active' });
@@ -137,6 +137,28 @@ describe('finished characters join fights (issue #2323)', () => {
     const { combatants } = (await dm.get(`/api/v1/encounters/${fightId}`)).body;
     const initMod = (characterId: number) => combatants.find((c: { characterId: number }) => c.characterId === characterId).initMod;
     expect([open, typed, rolled].map(initMod)).toEqual([2, 5, 0]);
+  });
+
+  // Before issue #2538 a fight stored the initiative of a Pathfinder 2e character as if Perception were trained.
+  it.each(['pf2e', 'sf2e'])('%s: a fight prepared before the update still takes the initiative from the sheet', async (ruleSystem) => {
+    const campaign = (await dm.post('/api/v1/campaigns').send({ name: 'Upgrade' })).body.id;
+    const db = ctx.app.get<DrizzleDb>(DB);
+    db.update(campaigns).set({ ruleSystem }).where(eq(campaigns.id, campaign)).run();
+    // Level 5 and WIS +1: +8 trained, +10 expert.
+    const sheet = { ...essentials, level: 5, skills: { Perception: 'expertise' } };
+    const [old, typed] = await Promise.all(['Ida', 'Jon'].map(async (name) =>
+      (await dm.post(`/api/v1/campaigns/${campaign}/characters`).send({ name, ...sheet })).body.id as number));
+    const fight = (await dm.post(`/api/v1/campaigns/${campaign}/encounters`).send({ name: 'Fight' })).body;
+    const row = (characterId: number) => fight.combatants.find((c: { characterId: number }) => c.characterId === characterId);
+    expect(row(old).initMod).toBe(10);
+    const before = JSON.stringify({ die: 20, roll: null, modifier: 8, total: null, terms: [{ label: 'initiative', value: 8 }], formula: 'd20 initiative +8' });
+    db.update(combatants).set({ initMod: 8, initiativeBreakdown: before }).where(eq(combatants.id, row(old).id)).run();
+    // The DM typed the same number into a fight of today.
+    await dm.patch(`/api/v1/encounters/${fight.id}/combatants/${row(typed).id}`).send({ initMod: 8 }).expect(200);
+
+    for (const id of [old, typed]) await dm.patch(`/api/v1/characters/${id}`).send({ level: 9, skills: { Perception: 'master' } }).expect(200);
+    const after = (await dm.get(`/api/v1/encounters/${fight.id}`)).body.combatants as Array<{ characterId: number; initMod: number }>;
+    expect([old, typed].map((id) => after.find((c) => c.characterId === id)!.initMod)).toEqual([16, 8]);
   });
 
   it('lets the DM add a draft without hit points to a fight', async () => {

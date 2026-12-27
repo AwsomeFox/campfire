@@ -3480,6 +3480,7 @@ export class CampaignsService {
             // authoritative; stale instances are dropped and combat-only fields are nulled.
             ...characterConditionWriteSetForImport(c),
             saveProficiencies: jsonCol(c.saveProficiencies, '[]'),
+            saveRanks: jsonCol(c.saveRanks, '{}'),
             skills: jsonCol(c.skills, '{}'),
             // Issue #2144 review (chatgpt-codex-connector P2): omitted, the column default
             // silently replaced every imported character's weapon training with `{}` — so a

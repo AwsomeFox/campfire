@@ -1,0 +1,20 @@
+{
+  "imageUpload": {
+    "choose": "Drop an image, or click to choose",
+    "badType": "Unsupported file type — use {{types}}.",
+    "tooLarge": "File is too large — 32MB max.",
+    "linkFailed": "Couldn't link the uploaded image.",
+    "failed": "Couldn't upload the image.",
+    "uploading": "Uploading…",
+    "saving": "Saving…",
+    "notSaved": "Not saved",
+    "uploadFailed": "Upload failed",
+    "retry": "Retry",
+    "discard": "Discard",
+    "linking": "Stored — linking to your page…",
+    "preview": "Preview — not saved yet.",
+    "replaceMap": "Replace map",
+    "uploadMap": "Upload map",
+    "removeMap": "Remove map"
+  }
+}

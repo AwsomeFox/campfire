@@ -216,6 +216,8 @@ CREATE TABLE IF NOT EXISTS characters (
   -- conditions names. No backticks in this file: it is one big TS template literal.
   condition_instances TEXT,
   save_proficiencies TEXT NOT NULL DEFAULT '[]',
+  -- Issue #2538: ability -> rank of the saving throw JSON (Pathfinder 2e, Starfinder 2e); absent key = trained.
+  save_ranks TEXT NOT NULL DEFAULT '{}',
   skills TEXT NOT NULL DEFAULT '{}',
   -- Issue #2144: weapon-or-category -> proficiency rank JSON; absent key = untrained.
   weapon_proficiencies TEXT NOT NULL DEFAULT '{}',

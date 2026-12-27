@@ -16,12 +16,6 @@ import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useAnnounce } from '../../components/Announcer';
 import { Field, sanitizeFieldPrefix } from '../../components/Field';
 import {
-  COMMENT_BODY_HELP,
-  COMMENT_BODY_LABEL,
-  COMMENT_EDIT_HELP,
-  COMMENT_EDIT_LABEL,
-  COMMENT_SPEAKER_HELP,
-  COMMENT_SPEAKER_LABEL,
   COMMENTS_COMPOSE_PREFIX,
   COMMENTS_EDIT_PREFIX,
   COMMENTS_FIELD,
@@ -37,9 +31,6 @@ import { timeAgo, useTimeTick } from '../../lib/format';
 import { markCommentThreadRead } from './useCommentThreadState';
 
 interface CommentDraft { body: string }
-const COMMENT_CONFLICT_FIELDS: Array<ConflictField<CommentDraft>> = [{ key: 'body', label: 'Comment', merge: true }];
-
-
 
 type LoadedThread = CommentThread & {
   /** Replies merged from preview + any load-more pages (deduped by id). */
@@ -175,11 +166,11 @@ export function CommentsThread({
       }
     } catch {
       if (sequence !== loadSequence.current) return;
-      setLoadError("Couldn't load the discussion.");
+      setLoadError(t('comments.loadFailed'));
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [campaignId, entityType, entityId, toLoadedThread, myUserId]);
+  }, [campaignId, entityType, entityId, toLoadedThread, myUserId, t]);
 
   const loadMoreThreads = useCallback(async () => {
     if (!nextThreadCursor || loadingMoreThreads || loading) return;
@@ -192,19 +183,19 @@ export function CommentsThread({
       );
       if (sequence !== loadSequence.current) return;
       setThreads((prev) => {
-        const seen = new Set(prev.map((t) => t.root.id));
-        return [...prev, ...page.items.filter((t) => !seen.has(t.root.id)).map(toLoadedThread)];
+        const seen = new Set(prev.map((thread) => thread.root.id));
+        return [...prev, ...page.items.filter((thread) => !seen.has(thread.root.id)).map(toLoadedThread)];
       });
       setTotalComments(page.totalComments);
       setHasMoreThreads(page.hasMore);
       setNextThreadCursor(page.nextCursor);
     } catch {
       if (sequence !== loadSequence.current) return;
-      setError("Couldn't load more discussion.");
+      setError(t('comments.loadMoreFailed'));
     } finally {
       setLoadingMoreThreads(false);
     }
-  }, [campaignId, entityType, entityId, nextThreadCursor, loadingMoreThreads, loading, toLoadedThread]);
+  }, [campaignId, entityType, entityId, nextThreadCursor, loadingMoreThreads, loading, toLoadedThread, t]);
 
   const loadMoreReplies = useCallback(async (rootId: number) => {
     const thread = threads.find((t) => t.root.id === rootId);
@@ -232,12 +223,12 @@ export function CommentsThread({
         ),
       );
     } catch {
-      setError("Couldn't load more replies.");
+      setError(t('comments.loadRepliesFailed'));
       setThreads((prev) =>
         prev.map((t) => (t.root.id === rootId ? { ...t, loadingMoreReplies: false } : t)),
       );
     }
-  }, [campaignId, entityType, entityId, threads]);
+  }, [campaignId, entityType, entityId, threads, t]);
 
   useEffect(() => setError(null), [campaignId, entityType, entityId]);
 
@@ -265,7 +256,7 @@ export function CommentsThread({
       setConfirmingDelete(null);
       await load();
     } catch {
-      setError("Couldn't delete the comment.");
+      setError(t('comments.deleteFailed'));
     }
   }
 
@@ -276,16 +267,16 @@ export function CommentsThread({
       aria-labelledby={`discussion-heading-${entityType}-${entityId}`}
     >
       <h3 id={`discussion-heading-${entityType}-${entityId}`} className="card-kicker font-bold flex items-center gap-2">
-        Discussion
+        {t('comments.title')}
         {totalComments > 0 && <span className="tag">{totalComments}</span>}
       </h3>
       {error && <ErrorNote message={error} onDismiss={() => setError(null)} />}
       {loadError && <ErrorNote message={loadError} onRetry={load} />}
 
       {loading ? (
-        <p className="text-sm text-secondary">Loading discussion…</p>
+        <p className="text-sm text-secondary">{t('comments.loading')}</p>
       ) : threads.length === 0 ? (
-        <p className="text-sm text-secondary">No comments yet — start the conversation.</p>
+        <p className="text-sm text-secondary">{t('comments.empty')}</p>
       ) : (
         <>
         <ul className="space-y-3 list-none p-0 m-0">
@@ -300,7 +291,7 @@ export function CommentsThread({
                 onChanged={load}
               />
               {loadedReplies.length > 0 && (
-                <ul className="space-y-2 list-none p-0 m-0 ml-5 border-l border-slate-800 pl-4">
+                <ul className="space-y-2 list-none p-0 m-0 ms-5 border-s border-slate-800 ps-4">
                   {loadedReplies.map((reply) => (
                     <li key={reply.id}>
                       <CommentCard
@@ -315,7 +306,7 @@ export function CommentsThread({
                 </ul>
               )}
               {replyHasMore && (
-                <div className="ml-5 pl-4">
+                <div className="ms-5 ps-4">
                   <Btn density="xs"
                     ghost
                     className="text-xs"
@@ -323,19 +314,19 @@ export function CommentsThread({
                     disabled={loadingMoreReplies}
                   >
                     {loadingMoreReplies
-                      ? 'Loading replies…'
-                      : `Show ${replyCount - loadedReplies.length} more ${replyCount - loadedReplies.length === 1 ? 'reply' : 'replies'}`}
+                      ? t('comments.loadingReplies')
+                      : t('comments.moreReplies', { count: replyCount - loadedReplies.length })}
                   </Btn>
                 </div>
               )}
               {replyTo === root.id && canMemberWrite && (
-                <div className="ml-5 pl-4">
+                <div className="ms-5 ps-4">
                   <ComposeBox
                     campaignId={campaignId}
                     entityType={entityType}
                     entityId={entityId}
                     parentId={root.id}
-                    placeholder="Write a reply…"
+                    placeholder={t('comments.writeReply')}
                     ownedCharacters={ownedCharacters}
                     onPosted={() => {
                       setReplyTo(null);
@@ -356,7 +347,7 @@ export function CommentsThread({
               onClick={() => void loadMoreThreads()}
               disabled={loadingMoreThreads}
             >
-              {loadingMoreThreads ? 'Loading more…' : 'Load older threads'}
+              {loadingMoreThreads ? t('comments.loadingMore') : t('comments.older')}
             </Btn>
           </div>
         )}
@@ -369,7 +360,7 @@ export function CommentsThread({
         entityType={entityType}
         entityId={entityId}
         parentId={null}
-        placeholder="Add to the discussion…"
+        placeholder={t('comments.write')}
         ownedCharacters={ownedCharacters}
         onPosted={load}
       />
@@ -403,6 +394,8 @@ function CommentCard({
   onDelete: () => void;
   onChanged: () => void;
 }) {
+  const { t } = useTranslation();
+  const conflictFields: Array<ConflictField<CommentDraft>> = [{ key: 'body', label: t('comments.comment'), merge: true }];
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.body);
   const [base, setBase] = useState<CommentDraft>({ body: comment.body });
@@ -425,7 +418,7 @@ function CommentCard({
       await api.post(`${API}/comments/${comment.id}/restore`);
       onChanged();
     } catch {
-      setError("Couldn't restore the comment.");
+      setError(t('comments.restoreFailed'));
     } finally {
       setRestoring(false);
     }
@@ -456,10 +449,10 @@ function CommentCard({
           setBase(theirs);
           setExpectedUpdatedAt(latest.updatedAt);
         } catch {
-          setError("The comment changed, but the latest version couldn't be loaded. Your draft is still here.");
+          setError(t('comments.conflictLoadFailed'));
         }
       } else {
-        setError("Couldn't save the edit.");
+        setError(t('comments.saveFailed'));
       }
     } finally {
       setSaving(false);
@@ -474,10 +467,10 @@ function CommentCard({
         )}
         <div className="flex items-center gap-2 flex-wrap text-xs min-w-0">
           <span className="font-bold text-slate-300 break-words">{characterLabel || accountLabel}</span>
-          {comment.inCharacter && <span className="tag tag-accent">In character</span>}
+          {comment.inCharacter && <span className="tag tag-accent">{t('comments.inCharacter')}</span>}
           {characterLabel && (
-            <span className="text-secondary" aria-label={`Posted by account ${accountLabel}`}>
-              Posted by {accountLabel}
+            <span className="text-secondary" aria-label={t('comments.postedByAccount', { name: accountLabel })}>
+              {t('comments.postedBy', { name: accountLabel })}
             </span>
           )}
           <span className="text-timestamp">{timeAgo(comment.createdAt)}</span>
@@ -486,7 +479,7 @@ function CommentCard({
             // honestly instead of a bare "edited" — the author of record never wrote
             // the current body. A self-edit has no editedBy, so it stays a plain badge.
             <span className="text-secondary italic">
-              {comment.editedBy ? `edited by ${comment.editedBy}` : 'edited'}
+              {comment.editedBy ? t('comments.editedBy', { name: comment.editedBy }) : t('comments.edited')}
             </span>
           )}
         </div>
@@ -499,7 +492,7 @@ function CommentCard({
               base={conflict.base}
               mine={{ body: draft }}
               theirs={conflict.theirs}
-              fields={COMMENT_CONFLICT_FIELDS}
+              fields={conflictFields}
               onResolve={(_key, value) => setDraft(String(value))}
               onReloadAll={() => { setDraft(conflict.theirs.body); setBase(conflict.theirs); setConflict(null); }}
             />
@@ -508,20 +501,20 @@ function CommentCard({
             idPrefix={editPrefix}
             name={COMMENTS_FIELD.body}
             as="textarea"
-            label={COMMENT_EDIT_LABEL}
+            label={t('comments.edit')}
             labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            help={COMMENT_EDIT_HELP}
+            help={t('comments.editHelp')}
             minHeight={80}
             required
           />
           <div className="flex gap-2 justify-end">
             <Btn density="xs" ghost className="text-xs" onClick={() => setEditing(false)}>
-              Cancel
+              {t('common.cancel')}
             </Btn>
             <Btn density="xs" className="text-xs" onClick={save} disabled={saving}>
-              {saving ? 'Saving…' : conflict ? 'Save resolution' : 'Save'}
+              {saving ? t('common.saving') : conflict ? t('comments.saveResolution') : t('common.save')}
             </Btn>
           </div>
         </div>
@@ -534,7 +527,7 @@ function CommentCard({
         <div className="flex gap-3 text-xs">
           {onReply && (
             <button onClick={onReply} className="text-secondary hover:text-[var(--color-neutral-300)]">
-              Reply
+              {t('comments.reply')}
             </button>
           )}
           {comment.deletedAt !== null ? (
@@ -544,7 +537,7 @@ function CommentCard({
                 disabled={restoring}
                 className="text-[var(--color-accent)] hover:underline font-semibold disabled:opacity-50"
               >
-                {restoring ? 'Restoring…' : 'Restore'}
+                {restoring ? t('comments.restoring') : t('comments.restore')}
               </button>
             )
           ) : (
@@ -560,12 +553,12 @@ function CommentCard({
                   }}
                   className="text-secondary hover:text-[var(--color-neutral-300)]"
                 >
-                  Edit
+                  {t('common.edit')}
                 </button>
               )}
               {canModerate && (
                 <button onClick={onDelete} className="text-rose-400 hover:text-rose-300">
-                  Delete
+                  {t('common.delete')}
                 </button>
               )}
               {comment.quarantinedAt === null && (
@@ -583,7 +576,7 @@ function CommentCard({
           expectedUpdatedAt={comment.updatedAt}
           reloadNonce={historyNonce}
           onRestored={() => { setHistoryNonce((value) => value + 1); onChanged(); }}
-          label="Comment history"
+          label={t('comments.history')}
         />
       )}
     </div>
@@ -640,6 +633,7 @@ function ComposeBox({
   onPosted: () => void;
   onCancel?: () => void;
 }) {
+  const { t } = useTranslation();
   const announce = useAnnounce();
   const composeReactId = useId();
   const composePrefix = `${COMMENTS_COMPOSE_PREFIX}-${sanitizeFieldPrefix(composeReactId)}`;
@@ -663,7 +657,7 @@ function ComposeBox({
     if (ownedCharacters.length === 0) {
       setInCharacter(false);
       setCharacterId(null);
-      const message = 'In-character posting turned off — no owned characters remain.';
+      const message = t('comments.speakerNone');
       setSpeakerNotice(message);
       announce(message);
       return;
@@ -672,11 +666,11 @@ function ComposeBox({
     // require an explicit choice, with visible + announced feedback.
     if (characterId != null && selectedCharacterId == null) {
       setCharacterId(null);
-      const message = 'Your previous speaking character is no longer available. Choose another.';
+      const message = t('comments.speakerGone');
       setSpeakerNotice(message);
       announce(message);
     }
-  }, [announce, characterId, inCharacter, ownedCharacters.length, selectedCharacterId]);
+  }, [announce, characterId, inCharacter, ownedCharacters.length, selectedCharacterId, t]);
 
   async function post() {
     if (!body.trim()) return;
@@ -697,7 +691,7 @@ function ComposeBox({
       setCharacterId(null);
       onPosted();
     } catch {
-      setError("Couldn't post the comment.");
+      setError(t('comments.postFailed'));
     } finally {
       setPosting(false);
     }
@@ -715,19 +709,19 @@ function ComposeBox({
         idPrefix={composePrefix}
         name={COMMENTS_FIELD.body}
         as="textarea"
-        label={COMMENT_BODY_LABEL}
+        label={t('comments.comment')}
         labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
         value={body}
         onChange={(e) => setBody(e.target.value)}
         placeholder={placeholder}
-        help={COMMENT_BODY_HELP}
+        help={t('comments.commentHelp')}
         minHeight={72}
         required
       />
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 sm:justify-end">
         <label
-          className={`flex items-center gap-1.5 text-xs mr-auto ${ownedCharacters.length ? 'text-secondary cursor-pointer' : 'text-secondary cursor-not-allowed'}`}
-          title={ownedCharacters.length ? undefined : 'Create or claim a character before posting in character.'}
+          className={`flex items-center gap-1.5 text-xs me-auto ${ownedCharacters.length ? 'text-secondary cursor-pointer' : 'text-secondary cursor-not-allowed'}`}
+          title={ownedCharacters.length ? undefined : t('comments.needCharacter')}
         >
           <input
             type="checkbox"
@@ -744,14 +738,14 @@ function ComposeBox({
               );
             }}
           />
-          In character
+          {t('comments.inCharacter')}
         </label>
         {inCharacter && (
           <Field
             idPrefix={composePrefix}
             name={COMMENTS_FIELD.characterId}
             as="select"
-            label={COMMENT_SPEAKER_LABEL}
+            label={t('comments.speaker')}
             labelClassName="text-xs text-slate-400"
             className="field min-w-0 sm:max-w-[18rem]"
             selectClassName="cf-select text-xs w-full cf-density-xs"
@@ -765,12 +759,12 @@ function ComposeBox({
                   : null,
               );
             }}
-            help={COMMENT_SPEAKER_HELP}
+            help={t('comments.speakerHelp')}
             required
           >
             {selectedCharacterId == null && (
               <option value="" disabled>
-                Choose a character…
+                {t('comments.chooseSpeaker')}
               </option>
             )}
             {ownedCharacters.map((character) => (
@@ -780,7 +774,7 @@ function ComposeBox({
         )}
         {onCancel && (
           <Btn density="xs" ghost className="text-xs" onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </Btn>
         )}
         <Btn density="xs"
@@ -788,7 +782,7 @@ function ComposeBox({
           onClick={post}
           disabled={posting || !body.trim() || (inCharacter && selectedCharacterId == null)}
         >
-          {posting ? 'Posting…' : 'Post'}
+          {posting ? t('comments.posting') : t('comments.post')}
         </Btn>
       </div>
     </div>

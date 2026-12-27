@@ -28,6 +28,7 @@
     "searchPlaceholder": "Search items…",
     "searchAria": "Search inventory items by name or notes",
     "searchNoResults": "No items match \"{{query}}\".",
+    "filterNoResults": "No items match these filters.",
     "filterOwner": {
       "all": "All owners",
       "party": "Party stash",
@@ -170,7 +171,19 @@
     },
     "compendium": {
       "statsLabel": "Statistics",
-      "sourceDetails": "Source details"
-    }
+      "sourceDetails": "Source details",
+      "open": "Open in Compendium",
+      "source": "Source ↗",
+      "refresh": "Refresh source",
+      "keepLocal": "Keep local",
+      "detach": "Detach",
+      "state": {
+        "linked": "linked",
+        "linked_updated": "linked updated",
+        "overridden": "overridden",
+        "detached": "detached"
+      }
+    },
+    "coinChange": "→ {{value}}"
   }
 }

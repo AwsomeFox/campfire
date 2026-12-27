@@ -19,6 +19,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { GameIcon } from './GameIcon';
 import { TextArea, TextInput } from './ui';
 import { UI_ICON_SIZE } from '../lib/uiIcons';
@@ -219,7 +220,7 @@ export function LabeledField(props: LabeledFieldProps) {
 
 export type DmPrivacyGroupProps = {
   idPrefix: string;
-  /** Singular entity noun used in copy, e.g. "NPC" or "faction". */
+  /** Singular entity noun used in copy, e.g. "NPC" or "faction". Only the English text uses it. */
   entityLabel: string;
   dmSecret: string;
   onDmSecretChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
@@ -249,6 +250,7 @@ export function DmPrivacyGroup({
   disabled,
   describedBy,
 }: DmPrivacyGroupProps) {
+  const { t } = useTranslation();
   const legendId = `${idPrefix}-dm-privacy-legend`;
   const helpId = `${idPrefix}-dm-privacy-help`;
   const hiddenIds = labeledFieldIds(idPrefix, PRIVACY_FIELD_NAMES.hidden);
@@ -265,23 +267,22 @@ export function DmPrivacyGroup({
     >
       <legend id={legendId} className="text-[10px] text-amber-400 font-bold uppercase tracking-wide px-1">
         <span className="inline-flex items-center gap-1">
-          <GameIcon slug="padlock" size={UI_ICON_SIZE.xs} /> DM-only privacy
+          <GameIcon slug="padlock" size={UI_ICON_SIZE.xs} /> {t('secrecy.privacy.title')}
         </span>
       </legend>
       <p id={helpId} className="m-0 text-xs text-slate-300">
-        The DM secret is private field content never shown to players. Hiding the {entityLabel} conceals
-        the whole entity from players — not just the secret.
+        {t('secrecy.privacy.help', { entity: entityLabel })}
       </p>
       <LabeledField
         idPrefix={idPrefix}
         name={PRIVACY_FIELD_NAMES.dmSecret}
         as="textarea"
-        label="DM secret"
+        label={t('common.dmSecret')}
         labelClassName="!text-amber-400"
         value={dmSecret}
         onChange={onDmSecretChange}
         minHeight={90}
-        help="Secret-field privacy: stays on this record for DMs only."
+        help={t('secrecy.privacy.secretHelp')}
         error={dmSecretError}
         disabled={disabled}
         describedBy={describedBy}
@@ -302,8 +303,8 @@ export function DmPrivacyGroup({
             aria-describedby={hiddenDescribedBy}
           />
           <span className="inline-flex items-center gap-1">
-            <GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> Hidden from players (whole {entityLabel}, not just the
-            secret)
+            <GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} />{' '}
+            {t('secrecy.privacy.hideWhole', { entity: entityLabel })}
           </span>
         </label>
         {hiddenError ? (

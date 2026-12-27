@@ -1,19 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { sheetText } from '../lib/sheetText';
+import locationsEn from '../../src/i18n/locales/en/locations.json';
 import { describedByFor, fieldIds, sanitizeFieldPrefix } from '../../src/components/Field';
 import {
   AI_TABLE_FIELD,
   AI_TABLE_PREFIX,
   CHARACTER_EDIT_PREFIX,
   CHARACTER_FIELD,
-  COMMENT_BODY_LABEL,
   COMMENTS_COMPOSE_PREFIX,
   ENCOUNTER_CREATE_PREFIX,
   ENCOUNTER_FIELD,
   INVENTORY_ADD_PREFIX,
   INVENTORY_FIELD,
   INVENTORY_NAME_LABEL,
-  LOCATION_DM_SECRET_HELP,
   LOCATION_EDIT_PREFIX,
   LOCATION_FIELD,
   MAP_FILE_ACCEPT,
@@ -31,7 +30,8 @@ import {
   SESSION_ZERO_SUPPORT_LABEL,
 } from '../../src/components/formFieldLabels';
 import { ENCOUNTER_NAME_ID } from '../../src/features/encounters/postCreateGuidance';
-import { NOTE_BODY_LABEL } from '../../src/components/noteVisibilityA11y';
+import commentsEn from '../../src/i18n/locales/en/comments.json';
+import notesEn from '../../src/i18n/locales/en/notes.json';
 
 /**
  * Issue #886 — shared Field primitive id/help/error contract + vocabulary for
@@ -87,7 +87,7 @@ test.describe('form field vocabulary (issue #886)', () => {
     expect(fieldIds(LOCATION_EDIT_PREFIX, LOCATION_FIELD.dmSecret).controlId).toBe(
       'location-editor-dmSecret',
     );
-    expect(LOCATION_DM_SECRET_HELP.toLowerCase()).toMatch(/players never|stripped|non-dm/);
+    expect(locationsEn.locations.secretHelp.toLowerCase()).toMatch(/players never|stripped|non-dm/);
   });
 
   test('session zero charter + support fields keep one-per-line / optional help', () => {
@@ -114,8 +114,8 @@ test.describe('form field vocabulary (issue #886)', () => {
     expect(NOTES_EDIT_PREFIX).not.toBe(NOTES_COMPOSE_PREFIX);
     expect(NOTES_FIELD.body).toBe('body');
     expect(NOTES_FIELD.whisperTo).toBe('whisperTo');
-    expect(NOTE_BODY_LABEL).toBe('Note body');
-    expect(COMMENT_BODY_LABEL).toBe('Comment');
+    expect(notesEn.notes.rail.body).toBe('Note body');
+    expect(commentsEn.comments.comment).toBe('Comment');
     expect(AI_TABLE_PREFIX).toBe('ai-table');
     expect(AI_TABLE_FIELD.action).toBe('action');
     expect(AI_TABLE_FIELD.scene).toBe('scene');

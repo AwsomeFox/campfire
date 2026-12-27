@@ -147,6 +147,38 @@
       "session": "Session",
       "character": "Character",
       "encounter": "Encounter"
+    },
+    "visibility": {
+      "group": "Note visibility",
+      "name": {
+        "private": "Private",
+        "dm_shared": "DM",
+        "party_shared": "Party",
+        "whisper": "Whisper"
+      },
+      "help": {
+        "private": "Only you can read this note. The DM cannot see private notes.",
+        "dm_shared": "Shared with the DM. Other players cannot read it.",
+        "party_shared": "Visible to the whole party on this entity.",
+        "whisper": "Secret to exactly one player plus the DM. Choose a recipient."
+      },
+      "option": "{{name}} — {{help}}"
+    },
+    "rail": {
+      "title": "Notes",
+      "loadFailed": "Couldn't load notes.",
+      "loadMoreFailed": "Couldn't load more notes.",
+      "saveFailed": "Couldn't save the note.",
+      "whisperedTo": "Whisper → {{name}}",
+      "more": "Show more notes",
+      "body": "Note body",
+      "bodyHelp": "Private by default until you pick a visibility scope below.",
+      "placeholder": "Add a note… (private by default)",
+      "whisperTo": "Whisper to",
+      "whisperHelp": "Secret to exactly one player plus the DM.",
+      "choosePlayer": "Choose a player…",
+      "dm": "{{name}} (DM)",
+      "user": "User {{id}}"
     }
   }
 }

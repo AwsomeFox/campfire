@@ -46,11 +46,11 @@ export default function FactionListPage() {
       const data = await api.get<Faction[]>(`${API}/campaigns/${id}/factions`);
       setFactions(data);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't load factions.");
+      setError(err instanceof ApiError ? err.message : t('factions.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
     if (Number.isFinite(id)) void load();
@@ -74,7 +74,7 @@ export default function FactionListPage() {
       await load();
       navigate(`/c/${id}/factions/${faction.id}`);
     } catch (err) {
-      setCreateError(err instanceof ApiError ? err.message : "Couldn't create the faction.");
+      setCreateError(err instanceof ApiError ? err.message : t('factions.createFailed'));
     } finally {
       setSaving(false);
     }
@@ -83,7 +83,7 @@ export default function FactionListPage() {
   if (!Number.isFinite(id)) {
     return (
       <div className="max-w-7xl cf-page">
-        <ErrorNote message="No campaign selected." />
+        <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
@@ -113,7 +113,7 @@ export default function FactionListPage() {
         primaryAction={
           canDmWrite && !creating ? (
             <Btn ghost type="button" className="cf-page-header__action" onClick={() => setCreating(true)}>
-              + New faction
+              {t('factions.new')}
             </Btn>
           ) : undefined
         }
@@ -122,8 +122,8 @@ export default function FactionListPage() {
       {canDmWrite && creating && (
         <div className="cf-inset p-3.5 space-y-2">
           {createError && <ErrorNote message={createError} />}
-          <TextInput aria-label="Faction name" placeholder="Name (e.g. Thieves' Guild)" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} autoFocus />
-          <TextInput aria-label="Faction kind" placeholder="Kind (e.g. guild, cult, government)" value={newKind} onChange={(e) => setNewKind(e.target.value)} maxLength={60} />
+          <TextInput aria-label={t('factions.nameLabel')} placeholder={t('factions.namePlaceholder')} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} autoFocus />
+          <TextInput aria-label={t('factions.kindLabel')} placeholder={t('factions.kindPlaceholder')} value={newKind} onChange={(e) => setNewKind(e.target.value)} maxLength={60} />
           <AudienceField value={audience} onChange={setAudience} entityLabel="faction" name="faction-audience" />
           <div className="flex items-center justify-end gap-2">
             <Btn density="xs"
@@ -137,17 +137,17 @@ export default function FactionListPage() {
                 setCreateError(null);
               }}
             >
-              Cancel
+              {t('common.cancel')}
             </Btn>
             <Btn density="xs" className="text-xs" disabled={saving || !newName.trim()} onClick={createFaction}>
-              {saving ? 'Creating…' : 'Create'}
+              {saving ? t('common.creating') : t('common.create')}
             </Btn>
           </div>
         </div>
       )}
 
       {factions.length === 0 ? (
-        <EmptyState icon="black-flag" title="No factions yet" hint={isDm ? 'Add the first one above.' : 'The DM has not added any factions yet.'} />
+        <EmptyState icon="black-flag" title={t('factions.emptyTitle')} hint={isDm ? t('factions.emptyHintDm') : t('factions.emptyHintPlayer')} />
       ) : (
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))' }}>
           {factions.map((faction) => (
@@ -156,7 +156,7 @@ export default function FactionListPage() {
               to={`/c/${id}/factions/${faction.id}`}
               className="cf-card-hover"
               title={faction.name}
-              aria-label={`Faction: ${faction.name}`}
+              aria-label={t('factions.cardLabel', { name: faction.name })}
               nameClassName="font-bold text-slate-200 text-sm truncate cf-name-reveal"
               /* className="font-bold text-slate-200 text-sm truncate cf-name-reveal" */
               subtitle={faction.kind}
@@ -166,8 +166,8 @@ export default function FactionListPage() {
                   <Chip variant={standingVariant(faction.standing)}>
                     {formatStandingChip(faction.standing, faction.reputation, t)}
                   </Chip>
-                  {isDm && faction.hidden && <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> Hidden</span></Chip>}
-                  {isDm && faction.dmSecret && <Chip variant="proposal">DM secret</Chip>}
+                  {isDm && faction.hidden && <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> {t('common.hidden')}</span></Chip>}
+                  {isDm && faction.dmSecret && <Chip variant="proposal">{t('common.dmSecret')}</Chip>}
                 </>
               }
             />
