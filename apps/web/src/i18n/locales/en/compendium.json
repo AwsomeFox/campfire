@@ -21,6 +21,10 @@
       "sourceUnavailable": "Source unavailable"
     },
     "homebrew": "Homebrew",
+    "homebrewAc": {
+      "ascending": "Campfire counts AC up for this game: a higher number is harder to hit.",
+      "descending": "Campfire counts AC down for this game: a lower number is harder to hit."
+    },
     "facts": {
       "level": "Level",
       "rank": "Rank",

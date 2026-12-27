@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
  * nextCursor? }`. The page load-mores (append), keeps prior results visible while
  * a filter refetch is in flight (stale), and surfaces error + retry.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, API, translateApiError } from '../../lib/api';
 import type { RuleEntry, RulePack, RuleSearchFacet, RuleSearchPage, HomebrewRuleEntryInput, CampaignLibraryMonster } from '@campfire/schema';
@@ -37,7 +37,7 @@ import {
   parseCompendiumTypeParam,
   type CompendiumUrlType,
 } from './compendiumA11y';
-import { importExpectedUpdatedAt, serializeHomebrewEditor, shouldRenderCompendiumResults } from './homebrewEditor';
+import { creatureFormFor, importExpectedUpdatedAt, serializeHomebrewEditor, shouldRenderCompendiumResults } from './homebrewEditor';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 type TypeChip = { key: CompendiumUrlType; label: string; count?: number };
@@ -74,6 +74,7 @@ export default function CompendiumPage() {
   const { isDm, canDmWrite } = useCampaignAccess();
   const { loading: campaignsLoading, error: campaignsError, refresh: refreshCampaigns } = useCampaigns();
   const campaignPack = campaign?.ruleSystem || '';
+  const creatureForm = creatureFormFor(campaign);
   const contentPackSlugs = useMemo(
     () => [...new Set([campaignPack, ...(campaign?.enabledPackSlugs ?? [])].filter(Boolean))],
     [campaignPack, campaign?.enabledPackSlugs],
@@ -420,7 +421,7 @@ export default function CompendiumPage() {
             <textarea className="input" placeholder="Markdown details" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
             <label><input type="checkbox" checked={rawMode} onChange={(e) => setRawMode(e.target.checked)} /> Raw JSON data</label>
             {!rawMode && <div className="flex gap-2 flex-wrap" aria-label="Structured homebrew fields">
-              {(draft.type === 'spell' ? [['level', 'Level'], ['school', 'School'], ['castingTime', 'Casting time'], ['range', 'Range'], ['duration', 'Duration']] : draft.type === 'monster' ? [['ac', 'AC'], ['hp', 'HP'], ['cr', 'CR'], ['abilities', 'Abilities'], ['actions', 'Actions (JSON array)']] : draft.type === 'item' ? [['category', 'Category'], ['rarity', 'Rarity'], ['weight', 'Weight'], ['value', 'Value']] : []).map(([key, label]) => <input key={key} className="input" aria-label={label} placeholder={label} value={structuredData[key] ?? ''} onChange={(e) => setStructuredData({ ...structuredData, [key]: e.target.value })} />)}
+              {(draft.type === 'spell' ? [['level', 'Level'], ['school', 'School'], ['castingTime', 'Casting time'], ['range', 'Range'], ['duration', 'Duration']] : draft.type === 'monster' ? [['ac', 'AC'], ['hp', 'HP'], ['cr', creatureForm.ratingLabel], ['abilities', 'Abilities'], ['actions', 'Actions (JSON array)']] : draft.type === 'item' ? [['category', 'Category'], ['rarity', 'Rarity'], ['weight', 'Weight'], ['value', 'Value']] : []).map(([key, label]) => <Fragment key={key}><input className="input" aria-label={label} aria-describedby={key === 'ac' && creatureForm.acHint ? 'homebrew-ac-hint' : undefined} placeholder={label} value={structuredData[key] ?? ''} onChange={(e) => setStructuredData({ ...structuredData, [key]: e.target.value })} />{key === 'ac' && creatureForm.acHint && <p id="homebrew-ac-hint" className="text-muted" style={{ margin: 0, fontSize: 12 }}>{t(creatureForm.acHint)}</p>}</Fragment>)}
             </div>}
             {rawMode && <textarea className="input" aria-label="Homebrew JSON object" value={draft.dataJson} onChange={(e) => setDraft({ ...draft, dataJson: e.target.value })} />}
             <select className="input" value={draft.rightsStatus} onChange={(e) => setDraft({ ...draft, rightsStatus: e.target.value })}><option value="private_original">Private original — no license required</option><option value="permission_granted">Permission granted</option><option value="open_licensed">Open licensed</option></select>
