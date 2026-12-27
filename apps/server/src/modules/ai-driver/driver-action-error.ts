@@ -38,6 +38,9 @@ const SAFE_MESSAGES: readonly RegExp[] = [
   /^Action preview is from a previous turn\.$/,
   /^Provide qty or qtyDelta, not both$/,
   /^qtyDelta requires idempotencyKey$/,
+  // The name is the caller's own.
+  /^remove: ".+" is not on this sheet in \w+\. Nothing was changed\.$/,
+  /^remove needs characterId: a new character has nothing to take off\.$/,
 ];
 
 /** Common mistakes whose own message names a creature or an action, with fixed advice instead. */

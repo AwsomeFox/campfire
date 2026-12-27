@@ -22,6 +22,9 @@ export const SHEET_ENTRY_FIELDS = [
   'conditions', 'actions', 'spellSlots',
 ] as const;
 
+/** Two entries of such a list whose names are the same here are the same entry. */
+export const plainEntryName = (name: unknown): string => String(name ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
 /** Those that an update only adds to: an entry that it does not name stays. */
 const ADDED_TO: readonly string[] = ['stats', 'resources'];
 
@@ -37,7 +40,7 @@ const TOGETHER = [
 const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null;
 /** The server keeps two resources apart whose names differ only in upper and lower case. */
-const plain = (field: string, name: string) => (field === 'resources' ? name : name.trim().toLowerCase());
+const plain = (field: string, name: string) => (field === 'resources' ? name : plainEntryName(name));
 
 /** The entries of a list by plain name. Several can have the same one, such as two attacks. */
 function entriesOf(field: string, value: unknown): Map<string, Named[]> {

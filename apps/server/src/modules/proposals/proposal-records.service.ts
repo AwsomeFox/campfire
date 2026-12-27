@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { AiGenerationProvenance } from '@campfire/schema';
+import { AiGenerationProvenance, CharacterEntriesUpdate } from '@campfire/schema';
 import type { EntityType, Proposal, ProposalAction, Role } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
 import { proposals, quests, npcs, locations, sessions, characters, factions, storyArcs, storyBeats, auditLog, ruleEntries, timelineEvents } from '../../db/schema';
@@ -22,7 +22,7 @@ import { toDomain as npcToDomain } from '../npcs/npcs.service';
 import { toDomain as locationToDomain } from '../locations/locations.service';
 import { toDomain as sessionToDomain } from '../sessions/sessions.service';
 import { toDomain as characterToDomain } from '../characters/characters.service';
-import { keepUnnamedEntries, type SheetEntry } from '../characters/sheet-entries';
+import { entriesLeftOut, keepUnnamedEntries, notOnSheet, type SheetEntry } from '../characters/sheet-entries';
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
 import { isSnapshotHiddenFromNonDm, projectProposals, redactProposalRecord } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
@@ -771,6 +771,21 @@ export class ProposalRecordsService {
     return list.map((p) => (turns.has(p.id) ? { ...p, aiTurnId: turns.get(p.id) } : p));
   }
 
+  /** Say what of a character sheet these ask to take off that is not on it: the payload shows nothing of that. For DMs only. */
+  async withRemoveNotFound(list: Proposal[]): Promise<Proposal[]> {
+    const ids = list.filter((p) => p.entityType === 'character' && p.action === 'update').map((p) => p.id);
+    if (ids.length === 0) return list;
+    const rows = await this.db
+      .select({ id: proposals.id, payload: proposals.proposedPayload })
+      .from(proposals)
+      .where(and(inArray(proposals.id, ids), isNotNull(proposals.proposedPayload)));
+    const asked = new Map(rows.map((row) => [row.id, fromJsonText<{ remove?: SheetEntry[] }>(row.payload!, {}).remove]));
+    return list.map((p) => {
+      const removeNotFound = notOnSheet(p.snapshot ?? {}, asked.get(p.id));
+      return removeNotFound.length > 0 ? { ...p, removeNotFound } : p;
+    });
+  }
+
   async latestForCampaign(campaignId: number, limit = 500, role: Role = 'dm'): Promise<Proposal[]> {
     const rows = await this.db
       .select()
@@ -853,21 +868,33 @@ export class ProposalRecordsService {
    * pending (lost a race to a resolver). Ownership is checked by the caller.
    * `role` projects the returned proposal for non-DM proposers (#817).
    * `singleEntries`: over MCP, a part of a character sheet keeps its other entries. The same goes for
-   * whoever filed one that way and was not shown the others. What it takes off stays taken off.
+   * whoever filed one that way and was not shown the others. What it takes off stays taken off, and
+   * `sent` is `payload` as it came, without what the schema puts in where nothing was said. Whoever
+   * sees the whole of one that was filed that way says with it what is taken off from now on.
    */
-  async revisePayload(id: number, payload: Record<string, unknown>, role: Role, singleEntries = false): Promise<Proposal | null> {
+  async revisePayload(
+    id: number,
+    payload: Record<string, unknown>,
+    role: Role,
+    singleEntries = false,
+    sent: Record<string, unknown> = payload,
+  ): Promise<Proposal | null> {
     const row0 = await this.getRowOrThrow(id);
     const { campaignId, entityType, action, snapshot, payload: stored } = toDomain(row0);
     const sawWhole = role === 'dm' || snapshot?.ownerUserId === row0.proposerUserId;
-    const asked =
-      entityType === 'character' && action === 'update' && snapshot && (singleEntries || (row0.proposedPayload !== null && !sawWhole))
-        ? { ...payload, remove: fromJsonText<{ remove?: SheetEntry[] }>(row0.proposedPayload, {}).remove }
-        : null;
-    if (asked) payload = keepUnnamedEntries(snapshot!, payload, asked.remove);
+    let proposed: Record<string, unknown> | null = null;
+    if (entityType === 'character' && action === 'update' && snapshot && (singleEntries || (row0.proposedPayload !== null && !sawWhole))) {
+      const { remove } = fromJsonText<{ remove?: SheetEntry[] }>(row0.proposedPayload, {});
+      const entries = CharacterEntriesUpdate.parse(sent);
+      proposed = { ...entries, remove };
+      payload = keepUnnamedEntries(snapshot, entries, remove);
+    } else if (row0.proposedPayload !== null && snapshot) {
+      proposed = { ...payload, remove: entriesLeftOut(snapshot, payload) };
+    }
     payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role, stored);
     const [row] = await this.db
       .update(proposals)
-      .set({ payload: toJsonText(payload), proposedPayload: asked && toJsonText(asked), updatedAt: nowIso() })
+      .set({ payload: toJsonText(payload), proposedPayload: proposed && toJsonText(proposed), updatedAt: nowIso() })
       .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')))
       .returning();
     return row ? this.projectOne(toDomain(row), role) : null;

@@ -255,6 +255,31 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect(await sheet()).toMatchObject({ actions: [{ name: 'Bow' }, { name: 'Net' }], saveRanks: { CON: 'expert', DEX: 'expert' } });
   });
 
+  it('gives no spent spell slot back by leaving out how many are spent, and hears when it removes nothing', async () => {
+    const spellSlots = { 1: { max: 4, used: 3 }, 2: { max: 2, used: 2 } };
+    expect((await api('patch', `characters/${miraId}`, { spellSlots })).status).toBe(200);
+    const change = (args: object) => call('upsert_character', { campaignId, characterId: miraId, ...args });
+    const sheet = async () => (await api('get', `characters/${miraId}`)).body;
+    expect(await turn(change({ spellSlots: { 1: { max: 4 } } }))).toEqual(['done']);
+    expect((await sheet()).spellSlots).toEqual(spellSlots);
+    expect(await turn(change({ spellSlots: { 1: { max: 2 } } }))).toEqual(['proposed']);
+    expect(await turn(change({ spellSlots: { 1: { max: 4 } }, remove: [{ field: 'spellSlots', name: '1' }] }))).toEqual(['done']);
+    expect((await sheet()).spellSlots).toEqual(spellSlots);
+
+    const { updatedAt } = await sheet();
+    await turn(change({ remove: [{ field: 'skills', name: 'Nope' }] }));
+    const [answer] = h.mock.received.at(-1)!.messages.filter((m) => m.role === 'tool').slice(-1);
+    expect(answer.content).toContain('is not on this sheet');
+    expect((await sheet()).updatedAt).toBe(updatedAt);
+
+    await approveEverything(true);
+    expect(await turn(change({ remove: [{ field: 'skills', name: 'Nope' }] }))).toEqual(['proposed']);
+    expect(told()).not.toContain('is not on this sheet');
+    expect(told()).not.toContain('removeNotFound');
+    const filed = (await proposals()) as Array<{ removeNotFound?: object }>;
+    expect(filed[0].removeNotFound).toEqual([{ field: 'skills', name: 'Nope' }]);
+  });
+
   it('suggests one entry of a sheet without losing the others, and is not told them', async () => {
     const skills = { Arcana: 'expert', Stealth: 'trained' };
     expect((await api('patch', `characters/${miraId}`, { skills })).status).toBe(200);

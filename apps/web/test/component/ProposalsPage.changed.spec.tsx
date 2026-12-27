@@ -143,3 +143,18 @@ test('shows only what approving writes, and names what somebody else changed (#2
   await waitFor(() => expect(document.body.textContent).toMatch(/1 .*this was changed after the suggestion was made: skills: Stealth\./));
   expect(document.body.textContent).not.toContain('server text');
 });
+
+test('says what a suggestion asks to take off that is not on the sheet', async () => {
+  cleanup();
+  pending = [{
+    ...version('', read), entityType: 'character', entityId: 3, action: 'update',
+    payload: { skills: { Stealth: 'trained' } }, snapshot: { name: 'Mira', skills: { Stealth: 'trained' } },
+    removeNotFound: [{ field: 'skills', name: 'Nope' }],
+  }];
+  render(
+    <MemoryRouter initialEntries={['/c/7/proposals']}>
+      <Routes><Route path="/c/:campaignId/proposals" element={<ProposalsPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  expect((await screen.findByText(/not on the sheet/)).textContent).toContain('skills: Nope');
+});

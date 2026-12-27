@@ -23,4 +23,11 @@ describe('keepUnnamedEntries', () => {
   it('survives what an AI may send before it is checked', () => {
     expect(keepUnnamedEntries({ actions: [sword] }, { actions: null }, [null as never])).toEqual({ actions: [sword] });
   });
+
+  it('keeps what is spent of a spell slot level that does not say it, and survives a level that is no object', () => {
+    const spellSlots = { 1: { max: 4, used: 3 } };
+    expect(keepUnnamedEntries({ spellSlots }, { spellSlots: { 1: { max: 2 }, 3: { max: 1 }, 4: null } })).toEqual({
+      spellSlots: { 1: { max: 2, used: 2 }, 3: { max: 1, used: 0 }, 4: null },
+    });
+  });
 });
