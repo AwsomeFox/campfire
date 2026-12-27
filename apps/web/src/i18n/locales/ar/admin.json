@@ -64,12 +64,12 @@
       "lend": "أنت سيد لعبة مؤقت هنا. لا يمكن إلا لسيد لعبة دائم تعيين سيد لعبة أو إعارة صلاحياته."
     },
     "actorRole": {
-      "serverAdmin": "Server admin",
-      "serverAdminTitle": "Server admin — a privileged operator action (server-scoped)",
-      "dm": "DM",
-      "player": "Player",
-      "viewer": "Viewer",
-      "campaignTitle": "Campaign role: {{role}}"
+      "serverAdmin": "مسؤول الخادم",
+      "serverAdminTitle": "مسؤول الخادم — إجراء تشغيلي بصلاحيات على مستوى الخادم",
+      "dm": "سيد اللعبة",
+      "player": "لاعب",
+      "viewer": "مشاهد",
+      "campaignTitle": "الدور في الحملة: {{role}}"
     },
     "rules": {
       "backToSetup": "Back to campaign setup",
@@ -82,10 +82,10 @@
       "noTokensHint": "Create one above to use the REST API or MCP.",
       "noRulePacks": "لم يتم تثبيت حزم القواعد",
       "noRulePacksHint": "Install one from a source below.",
-      "noMembers": "No members yet",
-      "noMembersHint": "Add one above.",
+      "noMembers": "لا أعضاء بعد",
+      "noMembersHint": "أضف عضوًا من الأعلى.",
       "noIntegrityIssues": "All campaigns have usable DM authority",
-      "noActivity": "No activity yet"
+      "noActivity": "لا نشاط بعد"
     },
     "pricing": {
       "heading": "Model pricing",

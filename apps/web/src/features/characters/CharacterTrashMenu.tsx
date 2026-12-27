@@ -15,6 +15,7 @@
  *  - dialog: see ConfirmDialog — role=dialog, focus trap, Escape cancels, Enter confirms
  */
 import { useEffect, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Card, Btn } from '../../components/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useDialog } from '../../components/useDialog';
@@ -36,6 +37,7 @@ export function CharacterTrashMenu({
   /** Optional accessible label suffix for the trigger, to disambiguate multiple cards. */
   triggerLabel?: string;
 }) {
+  const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,8 +85,8 @@ export function CharacterTrashMenu({
   }
 
   const triggerAriaLabel = triggerLabel
-    ? `Actions for ${characterName} (${triggerLabel})`
-    : `Actions for ${characterName}`;
+    ? t('characters.trash.actionsForIn', { name: characterName, place: triggerLabel })
+    : t('characters.trash.actionsFor', { name: characterName });
 
   return (
     <div className="relative" ref={containerRef}>
@@ -105,16 +107,13 @@ export function CharacterTrashMenu({
       )}
       {confirming && (
         <ConfirmDialog
-          title={`Move ${characterName} to the Trash?`}
+          title={t('characters.trash.title', { name: characterName })}
           body={
             <p>
-              Removes <strong>{characterName}</strong> from this campaign. Encounters referencing{' '}
-              {characterName} keep their combatant records; ownership of any linked resource stays with
-              the campaign. You can undo this right away, or restore {characterName} later from the
-              campaign Trash.
+              <Trans i18nKey="characters.trash.body" values={{ name: characterName }} components={[<strong key="name" />]} />
             </p>
           }
-          confirmLabel="Move to Trash"
+          confirmLabel={t('characters.trash.confirm')}
           busy={busy}
           onConfirm={confirmTrash}
           onCancel={() => setConfirming(false)}
@@ -133,6 +132,7 @@ function CharacterTrashMenuItems({
   onTrash: () => void;
   busy: boolean;
 }) {
+  const { t } = useTranslation();
   // Not a modal — Tab may fall through — so no focus trap. Escape + outside-click are
   // handled by the parent; useDialog still restores focus to the trigger on close.
   const menuRef = useDialog<HTMLDivElement>({ onClose, trapFocus: false });
@@ -141,7 +141,7 @@ function CharacterTrashMenuItems({
       as="div"
       ref={menuRef}
       role="menu"
-      aria-label="Character actions"
+      aria-label={t('characters.trash.menu')}
       density="compact" elev="md" className="absolute right-0 top-9 w-52 p-1.5 space-y-0.5 text-sm z-40"
     >
       <button
@@ -151,7 +151,7 @@ function CharacterTrashMenuItems({
         onClick={onTrash}
         disabled={busy}
       >
-        Move to Trash…
+        {t('characters.trash.move')}
       </button>
     </Card>
   );

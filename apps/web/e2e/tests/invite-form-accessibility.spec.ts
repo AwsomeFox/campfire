@@ -1,10 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-  INVITE_COPY_FAILURE,
-  INVITE_COPY_SUCCESS,
-  inviteCopyButtonLabel,
-  inviteLinkFieldLabel,
-} from '../../src/features/admin/inviteRoleOptions';
+import en from '../../src/i18n/locales/en/members.json';
 import { seed, stateFor, restoreSeedEncounter } from './seed';
 
 function politeAnnouncement(page: import('@playwright/test').Page, message: string) {
@@ -41,17 +36,17 @@ test.describe('invite form accessibility (issue #516)', () => {
     expect(createResponse.status()).toBe(201);
     const created = (await createResponse.json()) as { id: number; role: 'viewer' };
 
-    const linkField = card.getByRole('textbox', { name: inviteLinkFieldLabel('viewer', created.id) });
+    const linkField = card.getByRole('textbox', { name: `Viewer invite link ${created.id}, read-only` });
     await expect(linkField).toHaveAttribute('id', `invite-link-${created.id}`);
     await expect(linkField).toHaveAttribute('readonly', '');
     await expect(linkField).toHaveAttribute('aria-readonly', 'true');
 
     const copyButton = card.getByRole('button', {
-      name: inviteCopyButtonLabel('viewer', created.id),
+      name: `Copy Viewer invite link ${created.id}`,
     });
     await copyButton.click();
     await expect(copyButton).toBeFocused();
-    await expect(politeAnnouncement(page, INVITE_COPY_SUCCESS)).toBeAttached();
+    await expect(politeAnnouncement(page, en.members.invite.copied)).toBeAttached();
   });
 
   test('announces a copy failure via the polite live region without moving focus', async ({
@@ -94,17 +89,17 @@ test.describe('invite form accessibility (issue #516)', () => {
     const created = (await createResponse.json()) as { id: number; role: 'viewer' };
 
     const copyButton = card.getByRole('button', {
-      name: inviteCopyButtonLabel('viewer', created.id),
+      name: `Copy Viewer invite link ${created.id}`,
     });
     await copyButton.click();
 
     // Failure still announces via the polite live region, and focus stays on
     // the Copy button rather than moving anywhere (same contract as success).
-    await expect(politeAnnouncement(page, INVITE_COPY_FAILURE)).toBeAttached();
+    await expect(politeAnnouncement(page, en.members.invite.copyFailed)).toBeAttached();
     await expect(copyButton).toBeFocused();
     // Visible, but not a second (assertive) announcement of the same message —
     // that's already covered by the polite live-region check above.
-    await expect(card.getByText(INVITE_COPY_FAILURE)).toBeVisible();
-    await expect(card.getByText(INVITE_COPY_FAILURE)).not.toHaveAttribute('role', 'alert');
+    await expect(card.getByText(en.members.invite.copyFailed)).toBeVisible();
+    await expect(card.getByText(en.members.invite.copyFailed)).not.toHaveAttribute('role', 'alert');
   });
 });
