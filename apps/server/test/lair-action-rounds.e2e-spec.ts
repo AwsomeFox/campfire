@@ -119,7 +119,7 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
     const seen: string[] = [];
     for (let i = 0; i < back.length; i++) seen.push(await undo(f));
     expect(seen).toEqual(back);
-    await expect(undo(f)).rejects.toThrow('Cannot undo past the start');
+    await expect(undo(f)).rejects.toThrow('There is no saved turn to go back to');
   });
 
   it('comes when the last creature at 20 or higher is dead', async () => {
@@ -226,7 +226,7 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
     const back = [...after, ...before];
     expect(await undoAll(f, back.length)).toEqual(back);
     expect((await turnOf(f)).canUndoTurn).toBe(false);
-    await expect(undo(f)).rejects.toThrow('Cannot undo past the start');
+    await expect(undo(f)).rejects.toThrow('There is no saved turn to go back to');
   });
 
   it('counts each turn once when it goes on after undoing the death of the only creature with lair actions', async () => {
@@ -278,7 +278,7 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
     expect([where(undone), await ticks(f)]).toEqual(['2 Elf', back[0]]);
     expect(await undoAll(f, 3)).toEqual(back.slice(1));
     expect((await turnOf(f)).canUndoTurn).toBe(false);
-    await expect(undo(f)).rejects.toThrow('Cannot undo past the start');
+    await expect(undo(f)).rejects.toThrow('There is no saved turn to go back to');
     await advance(f, 2);
     expect(await ticks(f)).toBe('2 Rat | Elf 1/1, Wolf 0/0, Rat 2/1');
   });
@@ -347,15 +347,11 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
     expect([await undo(f), await undo(f)]).toEqual(['2 Lair', '1 Wolf']);
   });
 
-  it('undoes turns that were stored before the update', async () => {
-    const f = await startWithTimers([['Elf', 25], ['Wolf', 21], ['Rat', 5], ['Dragon', 3]]);
-    const back = await recordWhile(f, Array.from({ length: 7 }, () => () => next(f)));
-    expect(back[0]).toMatch(/^2 Wolf/);
-    // Version 0.19 stored where an advance led to, not where it came from.
-    const to = [...back].reverse().map((t) => t.split(' | ')[0]).slice(1).concat(await now(f));
+  /** Rewrites the stored turns to the form of version 0.19: where each advance led to, not where it came from. */
+  const storeAsOldVersion = async (f: Fight, to: string[], resume: string | null = null): Promise<void> => {
     const rows = (await db.select().from(encounterEvents).where(eq(encounterEvents.encounterId, f.id)).orderBy(encounterEvents.id))
       .filter((r) => r.metadataJson?.includes('turnTickSnapshot'));
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(to.length);
     for (const [i, row] of rows.entries()) {
       const metadata = JSON.parse(row.metadataJson!) as { turnTickSnapshot: Record<string, unknown> };
       const [round, name] = to[i].split(' ');
@@ -363,12 +359,45 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
       delete snapshot.from;
       Object.assign(snapshot, {
         toRound: Number(round), toPhase: name === 'Lair' ? 'lair' : 'combatant',
-        toCurrentCombatantId: f.ids[name] ?? null, toLairResumeCombatantId: name === 'Lair' ? f.ids.Rat : null,
+        toCurrentCombatantId: f.ids[name] ?? null, toLairResumeCombatantId: name === 'Lair' && resume ? f.ids[resume] : null,
       });
       await db.update(encounterEvents).set({ metadataJson: JSON.stringify({ ...metadata, turnTickSnapshot: snapshot }) }).where(eq(encounterEvents.id, row.id));
     }
+  };
+
+  it('undoes turns that were stored before the update', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Wolf', 21], ['Rat', 5], ['Dragon', 3]]);
+    const back = await recordWhile(f, Array.from({ length: 7 }, () => () => next(f)));
+    expect(back[0]).toMatch(/^2 Wolf/);
+    await storeAsOldVersion(f, [...back].reverse().map((t) => t.split(' | ')[0]).slice(1).concat(await now(f)), 'Rat');
     expect(await undoAll(f, 7)).toEqual(back);
     expect((await turnOf(f)).canUndoTurn).toBe(false);
+  });
+
+  it('finds the right round in turns stored before the update when the creature that opened it was removed', async () => {
+    const f = await start([['Elf', 25], ['Wolf', 21], ['Rat', 5]]);
+    await storeAsOldVersion(f, await advance(f, 4));
+    expect(await now(f)).toBe('2 Wolf');
+    await rest('delete', `/encounters/${f.id}/combatants/${f.ids.Elf}`);
+    expect(await undo(f)).toBe('1 Rat');
+    expect(await next(f)).toBe('2 Wolf');
+    // The Rat did not open a round, so its removal changes none.
+    await undo(f);
+    await rest('delete', `/encounters/${f.id}/combatants/${f.ids.Rat}`);
+    expect(await now(f)).toBe('2 Wolf');
+    expect(await undo(f)).toBe('1 Wolf');
+  });
+
+  it('goes back to nobody, not to a lair action, in turns stored before the update', async () => {
+    const f = await start([['Elf', 25], ['Wolf', 21]]);
+    const seen = await advance(f, 1);
+    for (const name of ['Elf', 'Wolf']) await kill(f, name);
+    seen.push(await next(f));
+    await patch(f, 'Wolf', { hpDelta: 20 });
+    seen.push(await next(f));
+    expect(seen).toEqual(['1 Wolf', '2 -', '2 Wolf']);
+    await storeAsOldVersion(f, seen);
+    expect([await undo(f), await undo(f), await undo(f)]).toEqual(['2 -', '1 Wolf', '1 Elf']);
   });
 
   it('goes back to the lair action during which everybody died', async () => {

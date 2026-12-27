@@ -8,7 +8,7 @@
       "allInitiativeRolled": "Every combatant already has initiative.",
       "needsCombatantsToStart": "Add at least one combatant before starting.",
       "needsInitiativeToStart": "Roll initiative for all combatants before starting.",
-      "undoNothingToUndo": "This is the first turn — there's nothing earlier to undo.",
+      "undoNothingToUndo": "There is no saved turn to go back to.",
       "safetyHold": "The table has called a safety pause — combat actions are paused until it's resolved."
     }
   }

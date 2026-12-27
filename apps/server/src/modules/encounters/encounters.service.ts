@@ -162,6 +162,7 @@ type LegacyTurnTickDelta = Omit<TurnTickDelta, 'from'> & {
   from?: undefined;
   toRound: number;
   toCurrentCombatantId: number | null;
+  toPhase: EncounterTurnPhase;
   toLairResumeCombatantId: number | null;
 };
 /** A turn advance that has not been undone yet, as its event stores it. */
@@ -9244,8 +9245,7 @@ export class EncountersService {
   }
 
   /** The turn advances that have not been undone yet, the newest first, with what they changed (issue #1445). */
-  private *turnAdvances(tx: SyncDb, encounterId: number): Generator<StoredTurnAdvance> {
-    let eventId = Number.MAX_SAFE_INTEGER;
+  private *turnAdvances(tx: SyncDb, encounterId: number, eventId = Number.MAX_SAFE_INTEGER): Generator<StoredTurnAdvance> {
     for (;;) {
       const event = tx
         .select({ id: encounterEvents.id, metadataJson: encounterEvents.metadataJson })
@@ -9287,14 +9287,23 @@ export class EncountersService {
       if (snapshot.from) {
         from = snapshot.from;
       } else {
-        // By the order, as it is now. Only a lair action has no creature whose turn ends.
+        // By the order, as it is now. Where that does not tell, by where the advance before led to.
         const { ending, toRound, toCurrentCombatantId, toLairResumeCombatantId } = snapshot;
         const to = toCurrentCombatantId ?? toLairResumeCombatantId;
-        const newRound = ending && (to === null || (placeOf(to) >= 0 && placeOf(to) <= placeOf(ending.combatantId)));
+        const [earlier] = this.turnAdvances(tx, encounterId, advance.eventId);
+        const before = earlier && !earlier.snapshot.from ? earlier.snapshot : undefined;
+        const newRound =
+          ending &&
+          (to === null ||
+            (placeOf(to) < 0
+              ? before?.toCurrentCombatantId === ending.combatantId && before.toRound < toRound
+              : placeOf(to) <= placeOf(ending.combatantId)));
+        // No creature's turn ended: it was a lair action, or everybody was down and nobody had the turn.
+        const nobody = before?.toPhase === 'combatant' && before.toCurrentCombatantId === null;
         from = {
           round: Math.max(1, newRound ? toRound - 1 : toRound),
           currentCombatantId: ending?.combatantId ?? null,
-          phase: ending ? 'combatant' : 'lair',
+          phase: ending || nobody ? 'combatant' : 'lair',
           lairResumeCombatantId: null,
           lairRound: null,
         };
@@ -9346,14 +9355,14 @@ export class EncountersService {
       // end-turn) with its own roster read, and had no equivalent guard — so it still
       // returned success on a running encounter emptied out from under it (see
       // assertRunningRosterNonEmpty's doc for why that state is reachable). Checked here, before
-      // the "cannot undo past the start of the encounter" check below, so an empty roster always
+      // the "no saved turn" check below, so an empty roster always
       // gets the same recovery message next-turn/end-turn give.
       const rows = tx.select().from(combatants).where(eq(combatants.encounterId, encounterId)).all();
       this.assertRunningRosterNonEmpty(rows);
       const sorted = this.sortCombatantsWithAdapter(rows.map(combatantToDomain), 'running', adapter);
       const previous = this.previousTurn(tx, encounterId, sorted);
       if (!previous) {
-        throw new BadRequestException('Cannot undo past the start of the encounter');
+        throw new BadRequestException('There is no saved turn to go back to');
       }
       const { round, currentCombatantId, phase, lairResumeCombatantId, lairRound, undone } = previous;
       newRound = round;
