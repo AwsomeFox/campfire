@@ -553,6 +553,10 @@ export class QuestsService {
       throw new ForbiddenException('Only dm may change objective text/sortOrder');
     }
 
+    if (!wantsTextOrOrder && patch.done === undefined) {
+      throw new BadRequestException('Nothing to change: give at least one field, such as text or done');
+    }
+
     const update: Partial<typeof questObjectives.$inferInsert> = {};
     if (patch.done !== undefined) update.done = patch.done;
     if (patch.text !== undefined) update.text = patch.text;

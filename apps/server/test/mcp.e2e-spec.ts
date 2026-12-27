@@ -2778,6 +2778,10 @@ describe('mcp endpoint (e2e, real sessions + PATs)', () => {
     expect(updatedObj.text).toBe('Find the golden key');
     expect(updatedObj.done).toBe(true);
 
+    const emptyObjResult = await client.callTool({ name: 'update_objective', arguments: { questId: quest.id, objectiveId: objective.id } });
+    expect(emptyObjResult.isError).toBe(true);
+    expect(parseResult(emptyObjResult)).toMatchObject({ error: { status: 400, message: expect.stringMatching(/^Nothing to change/) } });
+
     const removeObjResult = await client.callTool({ name: 'remove_objective', arguments: { questId: quest.id, objectiveId: objective.id } });
     expect(removeObjResult.isError).toBeFalsy();
 
