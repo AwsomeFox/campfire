@@ -151,6 +151,23 @@ describe('what others saved stays (e2e)', () => {
       expect(JSON.stringify(await listed(other, refused.id))).not.toMatch(secrets);
     });
 
+    it('tells whoever suggested it what is to be taken off, and still takes it off after a revision', async () => {
+      const remove = [{ field: 'skills', name: 'Arcana' }];
+      const filed = (await upsert(otherApp, { remove, propose: true })).body.proposal as Listed;
+      expect(filed.payload).toEqual({ remove });
+      expect((await listed(other, filed.id)).payload).toEqual({ remove });
+      expect((await listed(dm, filed.id)).payload).toEqual({ skills: { Stealth: 'trained' } });
+
+      const revise = (await tool(otherApp, 'revise_proposal', { proposalId: filed.id, payload: { resistances: ['cold'] } })).body as Listed;
+      expect(revise.payload).toEqual({ resistances: ['cold'], remove });
+      expect((await other.patch(`/api/v1/proposals/${filed.id}`).send({ payload: revise.payload })).body).toMatchObject({ payload: revise.payload });
+      // It cannot be changed this way, and that is said.
+      expect((await other.patch(`/api/v1/proposals/${filed.id}`).send({ payload: { remove: [] } })).status).toBe(400);
+      expect((await approve(filed.id)).status).toBe(201);
+      expect(await sheet()).toMatchObject({ resistances: ['fire', 'cold'] });
+      expect((await sheet()).skills).toEqual({ Stealth: 'trained' });
+    });
+
     it('keeps the others when an app revises its suggestion', async () => {
       const filed = (await owner.patch(`/api/v1/characters/${characterId}?proposed=true`).send({ skills: { ...SHEET.skills, Stealth: 'expert' } })).body.proposal as Listed;
       expect((await tool(ownerApp, 'revise_proposal', { proposalId: filed.id, payload: { skills: { Stealth: 'master' } } })).isError).toBe(false);

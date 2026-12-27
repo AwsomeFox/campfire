@@ -48,6 +48,7 @@ import {
   mutationsEnabledForRoute,
   RouteBoundLoadSequencer,
 } from '../../lib/routeBoundRecord';
+import { formAfterReload } from '../../lib/formAfterReload';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 
@@ -370,13 +371,9 @@ export default function LocationPage() {
     setConflict(false);
     try {
       const fresh = await api.get<Location>(`${API}/locations/${id}`);
-      // What was not typed over takes the new value too, or saving would undo the other edit.
       const [opened, latest] = [formOf(location), formOf(fresh)];
       setLocation(fresh);
-      setForm((f) => ({
-        ...latest,
-        ...Object.fromEntries(Object.entries(f).filter(([key, value]) => !['body', 'dmSecret'].includes(key) && value !== opened[key as keyof typeof opened])),
-      }));
+      setForm((f) => formAfterReload(f, opened, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('locations.reloadFailed'));
     }

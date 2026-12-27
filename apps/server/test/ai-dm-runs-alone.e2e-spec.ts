@@ -238,7 +238,8 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
   it('adds one entry to a sheet it cannot read, and asks a DM before it takes one off', async () => {
     const skills = { Arcana: 'expert' };
     const actions = [{ name: 'Bow', damage: '1d8' }];
-    expect((await api('patch', `characters/${miraId}`, { skills, actions })).status).toBe(200);
+    const saveRanks = { CON: 'expert' };
+    expect((await api('patch', `characters/${miraId}`, { skills, actions, saveRanks })).status).toBe(200);
     const add = (change: object) => call('upsert_character', { campaignId, characterId: miraId, ...change });
     const sheet = async () => (await api('get', `characters/${miraId}`)).body;
 
@@ -246,7 +247,12 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect(await sheet()).toMatchObject({ skills: { ...skills, Stealth: 'trained' }, actions: [{ name: 'Bow', damage: '1d8' }, { name: 'Net' }] });
     expect(await turn(add({ skills: { Arcana: 'untrained' } }))).toEqual(['proposed']);
     expect(await turn(add({ remove: [{ field: 'actions', name: 'Bow' }] }))).toEqual(['proposed']);
-    expect((await sheet()).actions).toHaveLength(2);
+    const [answer] = h.mock.received.at(-1)!.messages.filter((m) => m.role === 'tool').slice(-1);
+    expect(answer.content).toContain('"payload":{"remove":[{"field":"actions","name":"Bow"}]}');
+    expect(await turn(add({ remove: [{ field: 'saveRanks', name: 'CON' }] }))).toEqual(['proposed']);
+    expect(await turn(add({ saveRanks: { CON: 'untrained' } }))).toEqual(['proposed']);
+    expect(await turn(add({ saveRanks: { DEX: 'expert' } }))).toEqual(['done']);
+    expect(await sheet()).toMatchObject({ actions: [{ name: 'Bow' }, { name: 'Net' }], saveRanks: { CON: 'expert', DEX: 'expert' } });
   });
 
   it('suggests one entry of a sheet without losing the others, and is not told them', async () => {

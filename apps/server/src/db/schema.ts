@@ -1598,8 +1598,9 @@ export const proposals = sqliteTable('proposals', {
   entityId: integer('entity_id'),
   action: text('action').notNull(),
   payload: text('payload').notNull().default('{}'),
-  // What its author proposed, when the DM changed it while approving; NULL when `payload` is
-  // still that. It is what the author reads while they may not see the result.
+  // What its author sent, when `payload` is not just that: the DM changed it while approving, or it
+  // holds the other entries of a character sheet too. The author reads this while they may not see
+  // the result.
   proposedPayload: text('proposed_payload'),
   // JSON snapshot of the target entity at propose time (update proposals only; NULL for
   // creates and for rows written before this column existed) — powers before/after diffs.

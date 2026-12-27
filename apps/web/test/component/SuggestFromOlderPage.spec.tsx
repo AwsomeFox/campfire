@@ -31,7 +31,8 @@ const PAGES: Array<[string, ReactElement, string, object, object]> = [
   ['locations', <LocationPage />, 'locationId', Location.parse({ ...own, name: 'Ford', status: 'explored' }), { kind: 'river' }],
 ];
 
-test.each(PAGES)('%s: the page says so, and the newer values are in the next try', async (kind, page, param, old, changed) => {
+/** Opens the form as a player. `save` is what somebody else saves meanwhile; `send` sends the form, which is refused, and loads the latest. */
+async function openForm(kind: string, page: ReactElement, param: string, old: object) {
   let stored: Record<string, unknown> = { ...old };
   const server = serve({
     'GET /campaigns': () => [Campaign.parse({ id: 1, name: 'Table', status: 'active', createdAt: AT, updatedAt: AT })],
@@ -42,15 +43,39 @@ test.each(PAGES)('%s: the page says so, and the newer values are in the next try
   });
   renderAs('player', <CampaignProvider><CampaignAccessProvider campaignId={1}><Routes><Route path={`/c/:campaignId/${kind}/:${param}`} element={page} /></Routes></CampaignAccessProvider></CampaignProvider>, `/c/1/${kind}/5`);
   fireEvent.click(await screen.findByRole('button', { name: /Suggest an edit/ }));
-  stored = { ...stored, ...changed, body: 'New text', updatedAt: LATER };
   const send = () => fireEvent.click(screen.getByRole('button', { name: 'Suggest to the DM' }));
-  send();
-  expect(await screen.findByText(/changed since you opened it/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /Reload latest/ }));
-  await waitFor(() => expect(screen.queryByText(/changed since you opened it/)).toBeNull());
+  return {
+    save: (changed: object) => (stored = { ...stored, ...changed, updatedAt: LATER }),
+    sendAndReload: async () => {
+      send();
+      expect(await screen.findByText(/changed since you opened it.*copy your text first/i)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /Reload latest/ }));
+      await waitFor(() => expect(screen.queryByText(/changed since you opened it/)).toBeNull());
+    },
+    sendAgain: async () => {
+      send();
+      await waitFor(() => expect(server.to('PATCH', `/${kind}/5`)).toHaveLength(2));
+      expect(await screen.findByText(/waiting for approval|sent to the DM/i)).toBeTruthy();
+      return server.to('PATCH', `/${kind}/5`)[1].body;
+    },
+  };
+}
+
+test.each(PAGES)('%s: the page says so, and the newer values are in the next try', async (kind, page, param, old, changed) => {
+  const form = await openForm(kind, page, param, old);
+  form.save({ ...changed, body: 'New text' });
+  await form.sendAndReload();
   await screen.findByDisplayValue('New text');
-  send();
-  await waitFor(() => expect(server.to('PATCH', `/${kind}/5`)).toHaveLength(2));
-  expect(server.to('PATCH', `/${kind}/5`)[1].body).toMatchObject({ ...changed, body: 'New text', expectedUpdatedAt: LATER });
-  expect(await screen.findByText(/waiting for approval|sent to the DM/i)).toBeTruthy();
+  expect(await form.sendAgain()).toMatchObject({ ...changed, body: 'New text', expectedUpdatedAt: LATER });
+});
+
+test.each(PAGES)('%s: what the player wrote stays when the DM changed something else', async (kind, page, param, old, changed) => {
+  const form = await openForm(kind, page, param, old);
+  const called = kind === 'quests' ? 'title' : 'name';
+  const typed = { [called]: 'A better name', body: 'A long text that the player wrote.' };
+  fireEvent.change(screen.getByDisplayValue((old as Record<string, string>)[called]), { target: { value: typed[called] } });
+  fireEvent.change(screen.getByDisplayValue('Old text'), { target: { value: typed.body } });
+  form.save(changed);
+  await form.sendAndReload();
+  expect(await form.sendAgain()).toMatchObject({ ...changed, ...typed, expectedUpdatedAt: LATER });
 });

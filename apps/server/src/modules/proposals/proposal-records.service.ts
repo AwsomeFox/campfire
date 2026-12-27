@@ -150,8 +150,8 @@ export class ProposalRecordsService {
     if (opts?.expectedUpdatedAt && baseUpdatedAt !== null && opts.expectedUpdatedAt !== baseUpdatedAt) {
       throw staleWrite(opts.expectedUpdatedAt, baseUpdatedAt);
     }
-    const asked = opts?.sheetEntries && snapshot !== null ? payload : null;
-    if (asked) payload = keepUnnamedEntries(snapshot!, asked, opts!.sheetEntries!.remove);
+    const asked = opts?.sheetEntries && snapshot !== null ? { ...payload, remove: opts.sheetEntries.remove } : null;
+    if (asked) payload = keepUnnamedEntries(snapshot!, payload, asked.remove);
     payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role);
 
     const ts = nowIso();
@@ -853,7 +853,7 @@ export class ProposalRecordsService {
    * pending (lost a race to a resolver). Ownership is checked by the caller.
    * `role` projects the returned proposal for non-DM proposers (#817).
    * `singleEntries`: over MCP, a part of a character sheet keeps its other entries. The same goes for
-   * whoever filed one that way and was not shown the others.
+   * whoever filed one that way and was not shown the others. What it takes off stays taken off.
    */
   async revisePayload(id: number, payload: Record<string, unknown>, role: Role, singleEntries = false): Promise<Proposal | null> {
     const row0 = await this.getRowOrThrow(id);
@@ -861,9 +861,9 @@ export class ProposalRecordsService {
     const sawWhole = role === 'dm' || snapshot?.ownerUserId === row0.proposerUserId;
     const asked =
       entityType === 'character' && action === 'update' && snapshot && (singleEntries || (row0.proposedPayload !== null && !sawWhole))
-        ? payload
+        ? { ...payload, remove: fromJsonText<{ remove?: SheetEntry[] }>(row0.proposedPayload, {}).remove }
         : null;
-    if (asked) payload = keepUnnamedEntries(snapshot!, asked);
+    if (asked) payload = keepUnnamedEntries(snapshot!, payload, asked.remove);
     payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role, stored);
     const [row] = await this.db
       .update(proposals)

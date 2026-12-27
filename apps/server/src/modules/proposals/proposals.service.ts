@@ -710,7 +710,11 @@ export class ProposalsService {
     if (action === 'delete') {
       throw new BadRequestException('Delete proposals have no payload to revise');
     }
-    const validated = this.validatePayload(existing.entityType, action, input.payload);
+    // Whoever may not read a sheet sees in the payload what they asked to take off, and sends it back.
+    const { remove, ...fields } = input.payload;
+    const shown = fromJsonText<{ remove?: unknown }>(existing.proposedPayload, {}).remove;
+    const same = remove !== undefined && stableStringify(remove) === stableStringify(shown);
+    const validated = this.validatePayload(existing.entityType, action, same ? fields : input.payload);
     const revised = await this.records.revisePayload(id, validated, role, singleEntries);
     if (!revised) {
       const current = await this.records.getRowOrThrow(id);

@@ -42,6 +42,7 @@ import {
 } from '../../components/LabeledField';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { initials } from '../../lib/avatarText';
+import { formAfterReload } from '../../lib/formAfterReload';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 import { useKeptPageHeight } from '../../hooks/useKeptPageHeight';
@@ -266,13 +267,9 @@ export default function NpcPage() {
     setConflict(false);
     try {
       const fresh = await api.get<Npc>(`${API}/npcs/${id}`);
-      // What was not typed over takes the new value too, or saving would undo the other edit.
       const [opened, latest] = [formOf(npc), formOf(fresh)];
       setNpc(fresh);
-      setForm((f) => ({
-        ...latest,
-        ...Object.fromEntries(Object.entries(f).filter(([key, value]) => !['body', 'dmSecret'].includes(key) && value !== opened[key as keyof typeof opened])),
-      }));
+      setForm((f) => formAfterReload(f, opened, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('npcs.reloadFailed'));
     }

@@ -799,7 +799,7 @@ export const Character = z.object({
    * Only such a system reads it; `saveProficiencies` keeps its meaning everywhere else.
    */
   saveRanks: z.record(AbilityKey, SkillRank).default({}).describe(
-    'Pathfinder 2e and Starfinder 2e only: the rank of each saving throw (trained, expert, master or legendary), by ability: CON is Fortitude, DEX is Reflex, WIS is Will. A save that is left out counts as trained. An update replaces the whole record.',
+    'Pathfinder 2e and Starfinder 2e only: the rank of each saving throw (trained, expert, master or legendary), by ability: CON is Fortitude, DEX is Reflex, WIS is Will. A save without an entry counts as trained.',
   ),
   skills: z.record(z.string().max(40), SkillRank).default({}), // skill name -> rank; absent = unproficient
   /**

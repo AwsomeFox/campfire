@@ -3521,7 +3521,7 @@ export class McpToolsService {
               sheetEntries: { remove: remove as SheetEntry[] | undefined },
             });
             // The AI that runs the game may not read a sheet, so it gets back only what it sent.
-            return { proposal: user.proposalAttribution ? { ...proposal, payload: validated } : proposal };
+            return { proposal: user.proposalAttribution ? { ...proposal, payload: { ...validated, remove } } : proposal };
           }
           const role = await this.access.requireRole(user, row.campaignId, 'player');
           const whole = CharacterUpdate.parse(keepUnnamedEntries(characterToDomain(row), validated, remove as SheetEntry[] | undefined));
@@ -4246,7 +4246,8 @@ export class McpToolsService {
       'revise_proposal',
       'Revise YOUR OWN still-pending proposal\'s create/update payload before the DM acts (issue #124). Only the ' +
         'original proposer may revise; 403 otherwise, 409 if already resolved. Delete proposals cannot be revised. For a ' +
-        'character update, skills, actions and the other lists of upsert_character keep the stored entries that you do not send.',
+        'character update, skills, actions and the other lists of upsert_character keep the stored entries that you do not send, ' +
+        'and what you named in remove is still taken off.',
       { proposalId: Id.describe('Proposal id'), ...ProposalRevise.shape },
       async ({ proposalId, payload }) => {
         const row = await this.proposals.getRowOrThrow(proposalId as number);

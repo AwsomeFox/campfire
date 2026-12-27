@@ -48,6 +48,7 @@ import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
 import { StatusMenuButton } from '../../components/StatusMenuButton';
 import { useAnnounce } from '../../components/Announcer';
 import { entityTargetProps } from '../../lib/entityLinks';
+import { formAfterReload } from '../../lib/formAfterReload';
 import {
   QUEST_NEW_FORM_PREFIX,
   questFieldErrorId,
@@ -59,6 +60,14 @@ type QuestWithObjectives = Quest & { objectives: QuestObjective[] };
 type QuestStatusValue = Quest['status'];
 
 const STATUS_OPTIONS: QuestStatusValue[] = QuestStatus.options;
+
+const formOf = (quest: Quest) => ({
+  title: quest.title,
+  body: quest.body,
+  reward: quest.reward ?? '',
+  giver: quest.giverNpcId ? String(quest.giverNpcId) : '',
+  parent: quest.parentId ? String(quest.parentId) : '',
+});
 
 export default function QuestPage() {
   useTimeTick();
@@ -288,18 +297,21 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   }
 
   async function reloadBody() {
+    if (!quest) return;
     setError(null);
     setProposalError(null);
     setLoadError(null);
     setBodyConflict(false);
     try {
       const fresh = await api.get<QuestWithObjectives>(`${API}/quests/${questId}`);
+      const typed = { title: titleDraft, body: bodyDraft, reward: rewardDraft, giver: giverNpcIdDraft, parent: parentIdDraft };
+      const form = formAfterReload(typed, formOf(quest), formOf(fresh));
       setQuest(fresh);
-      setTitleDraft(fresh.title);
-      setBodyDraft(fresh.body);
-      setRewardDraft(fresh.reward ?? '');
-      setGiverNpcIdDraft(fresh.giverNpcId ? String(fresh.giverNpcId) : '');
-      setParentIdDraft(fresh.parentId ? String(fresh.parentId) : '');
+      setTitleDraft(form.title);
+      setBodyDraft(form.body);
+      setRewardDraft(form.reward);
+      setGiverNpcIdDraft(form.giver);
+      setParentIdDraft(form.parent);
     } catch {
       setLoadError(t('quests.loadOneFailed'));
     }
