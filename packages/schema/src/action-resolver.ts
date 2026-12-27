@@ -872,9 +872,9 @@ export const ActionUndoTarget = z.object({
 export type ActionUndoTarget = z.infer<typeof ActionUndoTarget>;
 
 /**
- * A self-contained reversal payload returned by an apply and passed back to undo (issue #414).
- * It carries each target's pre-apply HP/condition/effect snapshot plus the actor's spent
- * resources, so undo restores the exact prior state atomically without any server-side staging.
+ * The receipt returned by an apply and passed back to undo (issue #414).
+ * Undo looks up `chainId` and restores from the server's own copy. The rest is for the reader: a
+ * non-DM's token leaves out the targets whose hit points their view of the fight does not show.
  */
 export const ActionUndoToken = z.object({
   encounterId: z.number().int(),

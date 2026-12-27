@@ -134,7 +134,9 @@ describe('factions (e2e) — issue #221', () => {
     // Empty patch -> 400
     expect((await request(server).patch(`/api/v1/factions/${factionId}/reputation`).set(dm).send({})).status).toBe(400);
 
-    // Non-dm cannot adjust
+    // Non-dm cannot adjust, whether they know of the faction or not
+    expect((await request(server).patch(`/api/v1/factions/${factionId}/reputation`).set(player).send({ delta: 1 })).status).toBe(404);
+    await request(server).patch(`/api/v1/factions/${factionId}`).set(dm).send({ hidden: false });
     expect((await request(server).patch(`/api/v1/factions/${factionId}/reputation`).set(player).send({ delta: 1 })).status).toBe(403);
   });
 

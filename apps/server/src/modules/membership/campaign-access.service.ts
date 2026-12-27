@@ -89,6 +89,27 @@ export class CampaignAccessService {
   }
 
   /**
+   * The row of a thing that somebody asks for by number, given back if they may know that it exists.
+   * A request about one thing starts here, before its own role check: to a non-DM a hidden thing, an
+   * unexplored place and all that is for the DM alone answer as things that do not exist, and no
+   * other refusal may tell that the number is real. Whoever is not in the campaign is refused by the
+   * role check that follows. `what` is the word of the service's own "not found".
+   */
+  async visibleRow<T extends { id: number; campaignId: number; hidden?: boolean; status?: string; uploaderUserId?: string }>(
+    user: RequestUser,
+    what: 'Quest' | 'NPC' | 'Faction' | 'Location' | 'Timeline event' | 'Story arc' | 'Story beat' | 'Attachment',
+    row: T,
+  ): Promise<T> {
+    // Whoever uploaded a file knows of it while it is still hidden from the others.
+    const secret = (row.hidden && row.uploaderUserId !== user.id) || what.startsWith('Story') || (what === 'Location' && row.status === 'unexplored');
+    if (secret) {
+      const role = await this.effectiveRole(user, row.campaignId);
+      if (role && role !== 'dm') throw new NotFoundException(`${what} ${row.id} not found`);
+    }
+    return row;
+  }
+
+  /**
    * Authoritative lifecycle snapshot for a campaign: `status` + `deletedAt`.
    * A missing row returns null — callers keep their own 404 path for existence.
    */
@@ -277,7 +298,7 @@ export class CampaignAccessService {
   /**
    * Requires a DM with their own seat. Lent DM rights never pass, whatever scopes they carry:
    * this is for what would outlast them: making someone a DM, lending the rights on, letting
-   * people in by invite, and taking a copy with the DM's secrets along.
+   * people in by invite, taking a copy with the DM's secrets along, and choosing the AI provider.
    */
   async requirePermanentDm(user: RequestUser, campaignId: number, opts?: CampaignAccessOpts): Promise<Role> {
     const role = await this.requireRole(user, campaignId, 'dm', opts);

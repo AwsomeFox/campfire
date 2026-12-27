@@ -4,6 +4,7 @@
  * friendly placeholder instead of white-screening the whole app.
  */
 import { Component, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { PageHeader } from '../components/PageHeader';
 
 interface Props {
@@ -12,6 +13,23 @@ interface Props {
 
 interface State {
   error: Error | null;
+}
+
+function RouteErrorScreen() {
+  const { t } = useTranslation();
+  return (
+    <div className="cf-page space-y-4">
+      <PageHeader title={t('common.pageError.title')} subtitle={t('common.pageError.body')} />
+      <div className="flex gap-2">
+        <button className="btn btn-secondary" onClick={() => window.location.reload()}>
+          {t('common.pageError.reload')}
+        </button>
+        <a href="/" className="btn btn-primary">
+          {t('common.pageError.back')}
+        </a>
+      </div>
+    </div>
+  );
 }
 
 export class RouteErrorBoundary extends Component<Props, State> {
@@ -27,22 +45,7 @@ export class RouteErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.error) {
-      return (
-        <div className="cf-page space-y-4">
-          <PageHeader
-            title="Something went wrong on this screen"
-            subtitle="You can try reloading, or head back to your campaigns."
-          />
-          <div className="flex gap-2">
-            <button className="btn btn-secondary" onClick={() => window.location.reload()}>
-              Reload
-            </button>
-            <a href="/" className="btn btn-primary">
-              Back to campaigns
-            </a>
-          </div>
-        </div>
-      );
+      return <RouteErrorScreen />;
     }
     return this.props.children;
   }

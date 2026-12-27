@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CampaignMember, SafetyControl } from '@campfire/schema';
 import { api, API } from '../../lib/api';
 import { Card, Btn, ErrorNote, Skeleton } from '../../components/ui';
@@ -28,6 +29,7 @@ export function SafetyControlsCard({
   members: CampaignMember[];
   myUserId: number | null;
 }) {
+  const { t } = useTranslation();
   const announce = useAnnounce();
   const [controls, setControls] = useState<SafetyControl[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,7 +44,7 @@ export function SafetyControlsCard({
       setControls(rows);
       setError(null);
     } catch {
-      setError('Could not load your blocks and mutes.');
+      setError(t('safety.controls.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -64,7 +66,7 @@ export function SafetyControlsCard({
       announce(message);
       await load();
     } catch {
-      setError('That change could not be saved. Try again.');
+      setError(t('safety.controls.saveFailed'));
     } finally {
       setBusy(false);
     }
@@ -75,10 +77,9 @@ export function SafetyControlsCard({
 
   return (
     <Card className="space-y-2.5" data-testid="safety-controls-card">
-      <h2 className="font-bold text-white text-sm border-b border-slate-700 pb-2 m-0">Blocks and mutes</h2>
+      <h2 className="font-bold text-white text-sm border-b border-slate-700 pb-2 m-0">{t('safety.controls.title')}</h2>
       <p className="text-muted text-[11px] m-0">
-        These are yours alone. Nobody else can see them — not other members, and not your DM. The person you block
-        is never told, and their messages keep appearing to succeed on their side; they simply never reach you.
+        {t('safety.controls.intro')}
       </p>
 
       {error && <ErrorNote message={error} onRetry={load} />}
@@ -87,14 +88,14 @@ export function SafetyControlsCard({
       ) : (
         <>
           <div className="space-y-1.5">
-            <h3 className="text-[12px] font-semibold text-white m-0">Blocked</h3>
+            <h3 className="text-[12px] font-semibold text-white m-0">{t('safety.controls.blocked')}</h3>
             {blocks.length === 0 ? (
-              <p className="text-muted text-[11px] m-0">You haven&rsquo;t blocked anyone.</p>
+              <p className="text-muted text-[11px] m-0">{t('safety.controls.noneBlocked')}</p>
             ) : (
               blocks.map((c) => (
                 <div key={c.id} className="flex items-center gap-2 text-[12px]">
                   <span className="flex-1 min-w-0 truncate">{c.targetName || c.targetUserId}</span>
-                  <span className="text-muted text-[10px]">all campaigns</span>
+                  <span className="text-muted text-[10px]">{t('safety.controls.allCampaigns')}</span>
                   <button
                     type="button"
                     className="text-[11px] text-secondary hover:text-white"
@@ -102,11 +103,11 @@ export function SafetyControlsCard({
                     onClick={() =>
                       void act(
                         () => api.delete(`${API}/campaigns/${campaignId}/safety/controls/${c.id}`),
-                        `Unblocked ${c.targetName || c.targetUserId}.`,
+                        t('safety.controls.unblocked', { name: c.targetName || c.targetUserId }),
                       )
                     }
                   >
-                    Unblock
+                    {t('safety.controls.unblock')}
                   </button>
                 </div>
               ))
@@ -114,13 +115,12 @@ export function SafetyControlsCard({
           </div>
 
           <div className="space-y-1.5">
-            <h3 className="text-[12px] font-semibold text-white m-0">Muted</h3>
+            <h3 className="text-[12px] font-semibold text-white m-0">{t('safety.controls.muted')}</h3>
             <p className="text-muted text-[10px] m-0">
-              A mute only stops notifications. Their posts stay visible, and anything they already sent you stays in
-              your inbox.
+              {t('safety.controls.muteHelp')}
             </p>
             {mutes.length === 0 ? (
-              <p className="text-muted text-[11px] m-0">Nothing muted.</p>
+              <p className="text-muted text-[11px] m-0">{t('safety.controls.noneMuted')}</p>
             ) : (
               mutes.map((c) => (
                 <div key={c.id} className="flex items-center gap-2 text-[12px]">
@@ -136,11 +136,11 @@ export function SafetyControlsCard({
                     onClick={() =>
                       void act(
                         () => api.delete(`${API}/campaigns/${campaignId}/safety/controls/${c.id}`),
-                        'Mute lifted.',
+                        t('safety.controls.unmuted'),
                       )
                     }
                   >
-                    Unmute
+                    {t('safety.controls.unmute')}
                   </button>
                 </div>
               ))
@@ -151,10 +151,10 @@ export function SafetyControlsCard({
             <select
               className="cf-select text-xs flex-1 cf-density-xs"
               value={target}
-              aria-label="Member to block or mute"
+              aria-label={t('safety.controls.member')}
               onChange={(e) => setTarget(e.target.value)}
             >
-              <option value="">Choose a member…</option>
+              <option value="">{t('safety.controls.choose')}</option>
               {blockable.map((m) => (
                 <option key={m.id} value={String(m.userId)}>
                   {m.displayName || m.username}
@@ -167,11 +167,11 @@ export function SafetyControlsCard({
               onClick={() =>
                 void act(
                   () => api.post(`${API}/campaigns/${campaignId}/safety/mutes`, { targetUserId: target }),
-                  'Muted.',
+                  t('safety.controls.muteDone'),
                 ).then(() => setTarget(''))
               }
             >
-              Mute
+              {t('safety.controls.mute')}
             </Btn>
             <Btn
               danger
@@ -179,11 +179,11 @@ export function SafetyControlsCard({
               onClick={() =>
                 void act(
                   () => api.post(`${API}/campaigns/${campaignId}/safety/blocks`, { targetUserId: target }),
-                  'Blocked.',
+                  t('safety.controls.blockDone'),
                 ).then(() => setTarget(''))
               }
             >
-              Block
+              {t('safety.controls.block')}
             </Btn>
           </div>
         </>

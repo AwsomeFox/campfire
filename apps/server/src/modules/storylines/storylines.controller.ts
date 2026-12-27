@@ -66,7 +66,7 @@ export class ArcsController {
   @ApiOperation({ summary: 'Get a story arc (with beats and branches)', description: 'DM only.' })
   @ApiResponse({ status: 200, description: 'Arc with its beats and branches.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.storylines.getArcRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(id));
     await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
     return this.storylines.getArcWithBeatsOrThrow(id);
   }
@@ -80,7 +80,7 @@ export class ArcsController {
     @Body() body: StoryArcUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.storylines.getArcRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     const { expectedUpdatedAt, ...fields } = body;
     return this.storylines.updateArc(id, fields, user, role, { expectedUpdatedAt });
@@ -94,7 +94,7 @@ export class ArcsController {
     @Body() body: StoryArcStatusPatchDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.storylines.getArcRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.setArcStatus(id, body, user, role);
   }
@@ -103,7 +103,7 @@ export class ArcsController {
   @ApiOperation({ summary: 'Delete (trash) a story arc', description: 'DM only. Soft-delete (issue #701) — moves the arc and its beats to the campaign Trash; branches and revisions survive for restore.' })
   @ApiResponse({ status: 200, description: 'Trashed.' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.storylines.getArcRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.removeArc(id, user, role);
   }
@@ -112,7 +112,7 @@ export class ArcsController {
   @ApiOperation({ summary: 'Restore a trashed story arc', description: 'DM only. Restores the arc and every beat trashed with it (issue #701).' })
   @ApiResponse({ status: 201, description: 'Restored arc with beats.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.storylines.getArcRowOrThrow(id, true);
+    const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(id, true));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.restoreArc(id, user, role);
   }
@@ -126,7 +126,7 @@ export class ArcsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.storylines.getArcRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     res.status(201);
     return this.storylines.addBeat(id, body, user, role);
@@ -145,7 +145,7 @@ export class BeatsController {
   @ApiOperation({ summary: 'Get a beat (with branches)', description: 'DM only.' })
   @ApiResponse({ status: 200, description: 'Beat with its branches.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.storylines.getBeatRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id));
     await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
     return this.storylines.getBeatWithBranchesOrThrow(id);
   }
@@ -159,7 +159,7 @@ export class BeatsController {
     @Body() body: StoryBeatUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.storylines.getBeatRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     const { expectedUpdatedAt, ...fields } = body;
     return this.storylines.updateBeat(id, fields, user, role, { expectedUpdatedAt });
@@ -173,7 +173,7 @@ export class BeatsController {
     @Body() body: StoryBeatStatusPatchDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.storylines.getBeatRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.setBeatStatus(id, body, user, role);
   }
@@ -182,7 +182,7 @@ export class BeatsController {
   @ApiOperation({ summary: 'Delete (trash) a beat', description: 'DM only. Soft-delete (issue #701) — branches and revisions survive for restore.' })
   @ApiResponse({ status: 200, description: 'Trashed.' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.storylines.getBeatRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.removeBeat(id, user, role);
   }
@@ -192,7 +192,7 @@ export class BeatsController {
   @ApiResponse({ status: 201, description: 'Restored beat.' })
   @ApiResponse({ status: 409, description: 'Parent arc is still trashed — restore the arc first.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.storylines.getBeatRowOrThrow(id, true);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id, true));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.restoreBeat(id, user, role);
   }
@@ -210,7 +210,7 @@ export class BeatsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.storylines.getBeatRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     res.status(201);
     return this.storylines.addBranch(id, body, user, role);
@@ -226,7 +226,7 @@ export class BeatsController {
     @Body() body: StoryBranchUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.storylines.getBeatRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.updateBranch(id, branchId, body, user, role);
   }
@@ -239,7 +239,7 @@ export class BeatsController {
     @Param('branchId', ParseIntPipe) branchId: number,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.storylines.getBeatRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.storylines.removeBranch(id, branchId, user, role);
   }

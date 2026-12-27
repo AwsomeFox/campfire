@@ -31,7 +31,99 @@
       "installNotConfirmed": "The server did not confirm the install. Please try again. ({{message}})",
       "create": "Create campaign",
       "createWithout": "Create without the rules",
-      "creating": "Creating…"
+      "creating": "Creating…",
+      "nameMissing": "Give your campaign a name.",
+      "createFailed": "Failed to create campaign.",
+      "toCampaigns": "← Campaigns",
+      "detailsHint": "You'll be the DM. Invite players once it exists.",
+      "namePlaceholder": "e.g. The Salt Road",
+      "descriptionPlaceholder": "One line for the campaign card",
+      "packMeta": "v{{version}} · {{license}} · {{entries}} entries",
+      "homebrewMeta": "No installed compendium or rules text"
+    },
+    "allowance": {
+      "restricted": "Campaign creation is currently restricted on this server.",
+      "adminsOnly": "Only server admins may create or import a campaign on this server.",
+      "needsApproval": "Campaign creation is restricted to approved organizers on this server.",
+      "activePerUser": "You have reached this server's limit on active campaigns per user.",
+      "totalPerUser": "You have reached this server's limit on total campaigns per user.",
+      "activeServerWide": "This server has reached its limit on active campaigns.",
+      "totalServerWide": "This server has reached its limit on total campaigns.",
+      "requestFailed": "Could not file the request.",
+      "used": "{{used}} of {{max}} active campaigns used",
+      "pending": "Your request is pending review by a server admin.",
+      "requesting": "Requesting…",
+      "request": "Request organizer access"
+    },
+    "statusWord": {
+      "active": "active",
+      "paused": "paused",
+      "completed": "completed"
+    },
+    "position": {
+      "none": "No sessions yet",
+      "session": "Session {{number}}",
+      "recaps": "{{count}} recaps",
+      "recaps_one": "{{count}} recap"
+    },
+    "danger": {
+      "low": "Low",
+      "moderate": "Moderate",
+      "high": "High",
+      "deadly": "Deadly"
+    },
+    "fields": {
+      "characters": "{{used}}/{{max}} characters.",
+      "description": "Description",
+      "name": "Name",
+      "nameRequired": "Campaign name is required.",
+      "required": "(required)",
+      "danger": "Campaign danger level"
+    },
+    "import": {
+      "notExport": "That file is not a Campfire export — pick a .zip (with maps/portraits) or a .json export.",
+      "failed": "Import failed.",
+      "busy": "Importing…",
+      "action": "Import from export (.zip / .json)"
+    },
+    "readOnly": "read-only",
+    "openDashboard": "Dashboard",
+    "trash": {
+      "restoreFailed": "Couldn't restore campaign.",
+      "filesPending": "“{{name}}” is gone from the database, but some uploaded files could not be erased from disk yet. A server admin can finish cleanup under Storage.",
+      "purgeFailed": "Couldn't permanently delete campaign.",
+      "intro": "Deleted campaigns are kept here — every note, session and uploaded file is intact. Restore one, or delete it permanently to reclaim its space.",
+      "deletedWhen": "Deleted {{when}}",
+      "working": "Working…",
+      "restore": "Restore",
+      "purge": "Delete permanently",
+      "openStorage": "Open Storage",
+      "purgeTitle": "Permanently delete \"{{name}}\"?",
+      "purgeBody": "This permanently removes every database row for this campaign. Uploaded files are erased from disk as part of the same operation when the filesystem allows; if cleanup fails, the server keeps retrying and Storage shows what is still pending."
+    },
+    "subtitle": "Everything on this server, one sign-in. Roles are per campaign. Opening a campaign resumes the matching module or your last place there.",
+    "loadFailed": "Couldn't reach the server to load your campaigns.",
+    "emptyTitle": "No campaigns yet — light the first fire.",
+    "emptyBody": "New here as a player? Follow a campaign invite, or ask a DM or server admin to add your account — no need to create a campaign.",
+    "filters": {
+      "label": "Filter campaigns",
+      "search": "Search",
+      "searchPlaceholder": "Name or description",
+      "role": "Role",
+      "allRoles": "All roles",
+      "status": "Status",
+      "allStatuses": "All statuses",
+      "none": "No campaigns match these filters."
+    },
+    "status": {
+      "active": "Active",
+      "paused": "Paused",
+      "completed": "Completed"
+    },
+    "recent": "Recent",
+    "archive": {
+      "title": "Archive",
+      "intro": "Paused and completed campaigns are read-only until a DM sets them back to active."
     }
   }
 }

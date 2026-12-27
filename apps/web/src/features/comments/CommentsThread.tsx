@@ -7,6 +7,7 @@
  * edit/delete. One level of threading: top-level comments, with replies nested one deep.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Character, Comment, CommentReplyPage, CommentThread, CommentThreadPage, EntityType } from '@campfire/schema';
 import { COMMENTS_THREAD_DEFAULT_LIMIT } from '@campfire/schema';
 import { api, API, isStaleWrite } from '../../lib/api';
@@ -100,6 +101,7 @@ export function CommentsThread({
   entityId: number;
 }) {
   useTimeTick();
+  const { t } = useTranslation();
   const { me } = useAuth();
   const myUserId = me ? String(me.user.id) : null;
   const { isDm, canMemberWrite } = useCampaignAccess();
@@ -375,9 +377,9 @@ export function CommentsThread({
 
       {confirmingDelete !== null && (
         <ConfirmDialog
-          title="Delete comment?"
-          body="The comment will be hidden and shown as [deleted], but any replies are preserved. A DM or the author can restore it later."
-          confirmLabel="Delete"
+          title={t('comments.deleteDialog.title')}
+          body={t('comments.deleteDialog.body')}
+          confirmLabel={t('common.delete')}
           onConfirm={() => remove(confirmingDelete)}
           onCancel={() => setConfirmingDelete(null)}
         />

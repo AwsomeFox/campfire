@@ -54,6 +54,9 @@ function FightPage() {
   );
 }
 
+/** A page of its own for each campaign, as in router.tsx. */
+const TablePage = () => <AiTablePage key={useParams().campaignId} />;
+
 async function arm(campaignId: number, chainId: string, actionName: string) {
   armed[campaignId] = { chainId, actionName };
   await act(async () => invalidateAiDm(client, campaignId));
@@ -103,7 +106,7 @@ afterEach(() => {
   process.off('unhandledRejection', onUnhandled);
 });
 
-describe.each([['AI table', AiTablePage], ['fight', FightPage]] as const)('undo of an AI action on the %s page', (_name, Page) => {
+describe.each([['AI table', TablePage], ['fight', FightPage]] as const)('undo of an AI action on the %s page', (_name, Page) => {
   beforeEach(async () => {
     render(
       <QueryClientProvider client={client}>

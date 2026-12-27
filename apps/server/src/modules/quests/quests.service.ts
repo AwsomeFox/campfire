@@ -16,6 +16,7 @@ import { quests, questObjectives, npcs, sessions } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { notDeleted } from '../../common/soft-delete';
 import { redactSecret, redactSecrets, filterHidden, isVisibleTo, resolveCreateHidden } from '../../common/redact';
+import { LINKED_THINGS, withoutUnseenLinks } from '../../common/anchor-visibility';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RevisionsService } from '../revisions/revisions.service';
@@ -110,7 +111,7 @@ export class QuestsService {
       .where(and(eq(quests.campaignId, campaignId), notDeleted(quests.deletedAt)))
       .orderBy(asc(quests.sortOrder), asc(quests.id));
     // Drop hidden quests wholesale for non-DM BEFORE redacting dmSecret (issue #42).
-    return redactSecrets(filterHidden(rows.map(toDomain), role), role);
+    return withoutUnseenLinks(this.db, campaignId, redactSecrets(filterHidden(rows.map(toDomain), role), role), LINKED_THINGS.quest, role);
   }
 
   async listForCampaignByStatus(campaignId: number, status: string | undefined, role: Role): Promise<Quest[]> {
@@ -274,7 +275,8 @@ export class QuestsService {
     // A hidden quest must be indistinguishable from a nonexistent one for non-DM —
     // 404 (not 403), so its very existence isn't leaked (issue #42).
     if (!isVisibleTo(quest, role)) throw new NotFoundException(`Quest ${id} not found`);
-    return redactSecret(quest, role);
+    const [readable] = await withoutUnseenLinks(this.db, quest.campaignId, [redactSecret(quest, role)], LINKED_THINGS.quest, role);
+    return readable;
   }
 
   async getWithObjectivesOrThrow(id: number, role: Role) {

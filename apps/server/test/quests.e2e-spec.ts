@@ -583,7 +583,7 @@ describe('quests (e2e)', () => {
 
     it('player cannot reorder objectives (403)', async () => {
       const server = ctx.app.getHttpServer();
-      const qRes = await request(server).post(`/api/v1/campaigns/${campaignId}/quests`).set(dm).send({ title: 'Player reorder quest' });
+      const qRes = await request(server).post(`/api/v1/campaigns/${campaignId}/quests`).set(dm).send({ title: 'Player reorder quest', hidden: false });
       const qId = qRes.body.id;
       const o1 = (await request(server).post(`/api/v1/quests/${qId}/objectives`).set(dm).send({ text: 'M' })).body.id;
       const o2 = (await request(server).post(`/api/v1/quests/${qId}/objectives`).set(dm).send({ text: 'N' })).body.id;

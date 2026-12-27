@@ -12,6 +12,8 @@
  * with a stable `key` when entering edit so the initializer picks up the tip.
  */
 import { useEffect, useState } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import type { Note } from '@campfire/schema';
 import { api, API } from '../../lib/api';
 
@@ -19,25 +21,20 @@ export type EntityTypeValue = Exclude<Note['entityType'], null>;
 export type EntityLink = { entityType: EntityTypeValue; entityId: number };
 
 /** Entity types quick-capture can attach to (campaign excluded — nothing anchors "to the campaign" here). */
-const ATTACHABLE: { value: EntityTypeValue; label: string; listPath: string }[] = [
-  { value: 'quest', label: 'Quest', listPath: 'quests' },
-  { value: 'npc', label: 'NPC', listPath: 'npcs' },
-  { value: 'faction', label: 'Faction', listPath: 'factions' },
-  { value: 'location', label: 'Location', listPath: 'locations' },
-  { value: 'session', label: 'Session', listPath: 'sessions' },
-  { value: 'character', label: 'Character', listPath: 'characters' },
-  { value: 'encounter', label: 'Encounter', listPath: 'encounters' },
+const ATTACHABLE: { value: EntityTypeValue; listPath: string }[] = [
+  { value: 'quest', listPath: 'quests' },
+  { value: 'npc', listPath: 'npcs' },
+  { value: 'faction', listPath: 'factions' },
+  { value: 'location', listPath: 'locations' },
+  { value: 'session', listPath: 'sessions' },
+  { value: 'character', listPath: 'characters' },
+  { value: 'encounter', listPath: 'encounters' },
 ];
 
-interface EntityOption {
-  id: number;
-  label: string;
-}
-
-function optionLabel(type: EntityTypeValue, row: Record<string, unknown>): string {
+function optionLabel(type: EntityTypeValue, row: Record<string, unknown>, t: TFunction): string {
   if (type === 'session') {
     const title = typeof row.title === 'string' && row.title ? ` — ${row.title}` : '';
-    return `Session ${String(row.number ?? row.id)}${title}`;
+    return `${t('notes.picker.sessionName', { number: String(row.number ?? row.id) })}${title}`;
   }
   const name = row.title ?? row.name;
   return typeof name === 'string' && name ? name : `#${String(row.id)}`;
@@ -57,9 +54,10 @@ export function EntityPicker({
   /** Existing anchor to seed (My Notes edit). Cleared/re-seeded when resetKey changes. */
   initial?: EntityLink | null;
 }) {
+  const { t } = useTranslation();
   const [type, setType] = useState<EntityTypeValue | ''>(() => initial?.entityType ?? '');
   const [id, setId] = useState<number | ''>(() => initial?.entityId ?? '');
-  const [options, setOptions] = useState<EntityOption[]>([]);
+  const [options, setOptions] = useState<Record<string, unknown>[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
 
   // Parent-driven reset (compose save). Edit mode remounts via `key` so the
@@ -84,7 +82,7 @@ export function EntityPicker({
       .get<Record<string, unknown>[]>(`${API}/campaigns/${campaignId}/${meta.listPath}`)
       .then((rows) => {
         if (cancelled) return;
-        setOptions(rows.map((row) => ({ id: Number(row.id), label: optionLabel(type, row) })));
+        setOptions(rows);
       })
       .catch(() => {
         if (!cancelled) setOptions([]);
@@ -106,7 +104,7 @@ export function EntityPicker({
     <div className="flex gap-2 flex-wrap w-full">
       <select
         className="cf-select text-xs cf-density-xs"
-        aria-label="Attach note to entity type"
+        aria-label={t('notes.picker.type')}
         value={type}
         disabled={disabled}
         onChange={(e) => {
@@ -116,17 +114,17 @@ export function EntityPicker({
           emit(next, '');
         }}
       >
-        <option value="">No entity</option>
+        <option value="">{t('notes.picker.none')}</option>
         {ATTACHABLE.map((l) => (
           <option key={l.value} value={l.value}>
-            {l.label}
+            {t(`notes.picker.${l.value}`)}
           </option>
         ))}
       </select>
       {type && (
         <select
           className="cf-select text-xs flex-1 min-w-0 cf-density-xs"
-          aria-label="Attach note to entity"
+          aria-label={t('notes.picker.entity')}
           value={id}
           disabled={disabled || optionsLoading}
           onChange={(e) => {
@@ -135,10 +133,10 @@ export function EntityPicker({
             emit(type, next);
           }}
         >
-          <option value="">{optionsLoading ? 'Loading…' : options.length === 0 ? 'Nothing to attach' : 'Pick one…'}</option>
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
+          <option value="">{t(optionsLoading ? 'notes.picker.loading' : options.length === 0 ? 'notes.picker.empty' : 'notes.picker.choose')}</option>
+          {options.map((row) => (
+            <option key={Number(row.id)} value={Number(row.id)}>
+              {optionLabel(type, row, t)}
             </option>
           ))}
         </select>

@@ -22,6 +22,7 @@ import { NOTES_LIST_DEFAULT_LIMIT } from '@campfire/schema';
 import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { queryKeys, useServerAiOff } from '../../lib/query';
+import { hasLentDm, useAuth } from '../../app/auth';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign } from '../../app/CampaignContext';
 import { archivedWriteBlockedReason } from '../../app/campaignAccess';
@@ -698,6 +699,7 @@ function SweepResultCard({
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
+  const lentDm = hasLentDm(useAuth().me, campaignId);
   const { job, items } = result;
   const aiOff = job.disabledReason === 'server-ai-off';
   // A disabled sweep stopped partway, so itemsTotal also counts items it never looked at.
@@ -709,9 +711,10 @@ function SweepResultCard({
       {job.status === 'disabled' && (
         <div className="cf-inset p-3 space-y-1.5 border-amber-600/40">
           <p className="m-0 text-sm text-amber-200">{aiOff ? t('common.aiOffServerWide') : job.detail || t('notes.sweepNoProvider')}</p>
+          {!aiOff && lentDm && <p className="m-0 text-sm">{t('aiOnboarding.checklist.providerRepair.askDm')}</p>}
           <div className="flex items-center gap-3">
             {/* The campaign's provider settings cannot turn the server-wide switch back on. */}
-            {!aiOff && (
+            {!aiOff && !lentDm && (
               <Link to={`/c/${campaignId}/settings#ai-dm-provider`} className="text-xs text-purple-400 hover:underline">
                 {t('notes.sweepOpenAiSettings')}
               </Link>

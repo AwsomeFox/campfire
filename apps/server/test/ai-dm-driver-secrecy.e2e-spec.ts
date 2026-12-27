@@ -293,6 +293,25 @@ describe('ai-dm driver — #557 secret-bearing read tools cannot feed public nar
     );
   });
 
+  it('the AI hears that the creature checks of its hidden fight need an approval, not that the fight is missing', async () => {
+    const campaignId = await h.createCampaign('Secrecy Creature Hidden Fight');
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
+    const { encounterId, combatantId } = await startCreatureCheckEncounter(campaignId);
+    expect((await request(h.server).patch(`/api/v1/encounters/${encounterId}`).set(dm).send({ hidden: true })).status).toBe(200);
+
+    h.script({
+      text: 'Looking it up…',
+      toolCalls: [{ id: 'list-hidden', name: 'list_creature_checks', arguments: { encounterId, combatantId } }],
+    }, CARRY_ON);
+    const listed = await h.sendMessage(campaignId, { input: 'what can this creature do' });
+    expect(listed.body.toolCalls).toEqual([{ name: 'list_creature_checks', isError: true, proposed: false, encounterId }]);
+    const result = toolResultFor(h, 'list-hidden') ?? '';
+    expect(result).toContain('forbidden_secret_read');
+    expect(result).toContain('requires a DM approval');
+    expect(result).not.toContain('not found');
+    expect(result).not.toContain('stealth');
+  });
+
   it('a creature check can be rolled again on Retry after a new approval, and its result is not saved (#2232)', async () => {
     const campaignId = await h.createCampaign('Secrecy Creature Retry');
     await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });

@@ -63,7 +63,7 @@ describe('membership + effective roles (e2e, real cookie sessions)', () => {
   });
 
   it('B can tick an objective on a quest A creates', async () => {
-    const questRes = await userA.post(`/api/v1/campaigns/${campaignId}/quests`).send({ title: 'Clear the cellar' });
+    const questRes = await userA.post(`/api/v1/campaigns/${campaignId}/quests`).send({ title: 'Clear the cellar', hidden: false });
     expect(questRes.status).toBe(201);
     const questId = questRes.body.id;
 

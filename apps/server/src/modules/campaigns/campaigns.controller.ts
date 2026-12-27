@@ -214,8 +214,8 @@ export class CampaignsController {
   @ApiResponse({ status: 200, description: 'Campaign.' })
   @ApiResponse({ status: 403, description: 'Not a member of this campaign.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    await this.access.requireMember(user, id);
-    return this.campaigns.getOrThrow(id);
+    const role = await this.access.requireMember(user, id);
+    return this.campaigns.getForMember(id, role);
   }
 
   @Get(':id/status-transitions')

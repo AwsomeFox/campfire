@@ -44,6 +44,7 @@ import { entityTargetProps } from '../../lib/entityLinks';
 import { initials } from '../../lib/avatarText';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
+import { useKeptPageHeight } from '../../hooks/useKeptPageHeight';
 
 export default function NpcPage() {
   const { t } = useTranslation();
@@ -70,6 +71,7 @@ export default function NpcPage() {
       : next));
   }, []);
   const [loading, setLoading] = useState(true);
+  const placeholderHeight = useKeptPageHeight();
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
 
@@ -297,7 +299,7 @@ export default function NpcPage() {
 
   if (loading && !npc) {
     return (
-      <div className="max-w-5xl cf-page">
+      <div className="max-w-5xl cf-page" style={{ minHeight: placeholderHeight }}>
         <Card>
           <Skeleton lines={6} />
         </Card>
