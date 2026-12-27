@@ -5243,6 +5243,11 @@ export interface RuleSystemAdapter {
    */
   readonly supportsDdbImport?: boolean;
   /**
+   * `false` for a game that has no experience points at all (13th Age), so no page offers or shows
+   * any. Leave it out for a game that has them, with or without a threshold table below.
+   */
+  readonly usesExperiencePoints?: boolean;
+  /**
    * Whether this adapter owns XP threshold math for advisory progress UI (issue #441). D&D-family
    * systems opt in; milestone-first systems (13th Age, Open Legend, OSR, Starforged) omit it so
    * the sheet does not show misleading 5e guidance.
@@ -9827,6 +9832,14 @@ export type AiDmTranscriptEventKind = z.infer<typeof AiDmTranscriptEventKind>;
  */
 export const AiDmChangeOutcome = z.enum(['waiting', 'applied', 'rejected', 'failed', 'unknown']);
 export type AiDmChangeOutcome = z.infer<typeof AiDmChangeOutcome>;
+
+/**
+ * A message that the AI has not read: `payload.unread` of its `player.action` event. It waits for its
+ * turn, or it was dropped, for example because the AI was paused, and never gets one. Then the AI is not
+ * told of it later either, so it can be sent again. A message that the AI took up has none.
+ */
+export const AiDmUnread = z.enum(['waiting', 'dropped']);
+export type AiDmUnread = z.infer<typeof AiDmUnread>;
 
 /**
  * Row-level role redaction for a transcript event, enforced server-side at BOTH the

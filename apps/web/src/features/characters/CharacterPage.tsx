@@ -57,6 +57,7 @@ import { formatNumber, useFormattingLocale } from '../../lib/format';
 import {
   abilityLabelForAdapter,
   xpProgressForCharacter,
+  PF1E_ADAPTER_ID,
   ruleSystemAdapter,
   PROFICIENCY_RANKS,
   normalizeProficiencyRank,
@@ -1212,6 +1213,7 @@ function XpCard({
 
   const progress = xpProgressForCharacter(adapter, character.level, character.xp);
   const { supported, atCap, nextThreshold, ready, pct } = progress;
+  const usesXp = adapter.usesExperiencePoints !== false;
   const capLabel =
     adapter.maxLevel === Infinity
       ? t('characterSheet.xp.noCap')
@@ -1276,7 +1278,9 @@ function XpCard({
   return (
     <Card className="space-y-3" data-testid="character-xp">
       <div className="flex items-baseline gap-2.5 flex-wrap">
-        <h2 id={`${characterSheetSectionId('xp')}-heading`} className="card-kicker mb-0">{t('characterSheet.xp.title')}</h2>
+        <h2 id={`${characterSheetSectionId('xp')}-heading`} className="card-kicker mb-0">
+          {usesXp ? t('characterSheet.xp.title') : t('characters.xp.levelTitle')}
+        </h2>
         {supported && ready && (
           <span className="tag tag-accent cf-anim-ready">
             {t('characterSheet.levelUpReady')}
@@ -1301,22 +1305,26 @@ function XpCard({
           </span>
         </div>
       )}
-      <div className="flex items-center gap-3.5 flex-wrap">
-        <span className="font-heading text-[34px] leading-none">
-          {formatNumber(character.xp)}
-          <span className="text-base text-secondary">
-            {' '}
-            {supported && nextThreshold != null ? t('characterSheet.xp.ofNext', { xp: formatNumber(nextThreshold) }) : t('characterSheet.xp.unit')}
+      {usesXp && (
+        <div className="flex items-center gap-3.5 flex-wrap">
+          <span className="font-heading text-[34px] leading-none">
+            {formatNumber(character.xp)}
+            <span className="text-base text-secondary">
+              {' '}
+              {supported && nextThreshold != null ? t('characterSheet.xp.ofNext', { xp: formatNumber(nextThreshold) }) : t('characterSheet.xp.unit')}
+            </span>
           </span>
-        </span>
-        {supported && (
-          <div className="flex-1 min-w-[120px] h-[7px] rounded bg-[var(--color-neutral-800)] overflow-hidden">
-            <div className="h-full bg-[var(--color-accent)]" style={{ width: `${pct}%` }} />
-          </div>
-        )}
-      </div>
+          {supported && (
+            <div className="flex-1 min-w-[120px] h-[7px] rounded bg-[var(--color-neutral-800)] overflow-hidden">
+              <div className="h-full bg-[var(--color-accent)]" style={{ width: `${pct}%` }} />
+            </div>
+          )}
+        </div>
+      )}
       <p className="text-xs text-secondary">
-        {atCap
+        {!usesXp
+          ? t(atCap ? 'characters.xp.noneAtCap' : 'characters.xp.none', { level: character.level })
+          : atCap
           ? capLabel
           : !supported
             ? t('characterSheet.xp.dmDecides')
@@ -1324,45 +1332,52 @@ function XpCard({
               ? t('characterSheet.xp.enough', { level: character.level + 1 })
               : t('characterSheet.xp.toNext', { xp: formatNumber(nextThreshold! - character.xp), level: character.level + 1 })}
       </p>
+      {adapter.id === PF1E_ADAPTER_ID && !atCap && (
+        <p className="text-xs text-secondary">{t('characters.xp.mediumTable')}</p>
+      )}
       {canEdit && (
         <div className="flex gap-2 flex-wrap items-end cf-print-hide">
-          {/* Labeled XP award (issue #448): associated label/help/error so the
-              control is not an unnamed spinbutton/textbox. type="text" +
-              inputMode="numeric" (issue #633) preserves locale digits. */}
-          <div className="space-y-1">
-            <label htmlFor={xpFieldId} className="block text-[10px] font-bold uppercase tracking-wide text-secondary">
-              {t('characterSheet.xp.amount')}
-            </label>
-            <input
-              id={xpFieldId}
-              type="text"
-              inputMode="numeric"
-              value={amount}
-              aria-invalid={amountError != null}
-              aria-describedby={xpDescribedBy}
-              onChange={(e) => {
-                setAmount(e.target.value);
-                setAmountError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isImeComposing(e)) void addXp();
-              }}
-              placeholder={t('characterSheet.xp.placeholder')}
-              className="cf-input !w-24 text-sm"
-              style={{ minHeight: 44, padding: '4px 10px' }}
-            />
-            <p id={xpHelpId} className="text-[11px] text-secondary m-0 max-w-[16rem]">
-              {t('characterSheet.xp.amountHelp')}
-            </p>
-            {amountError && (
-              <p id={xpErrorId} role="alert" className="text-xs text-rose-400 m-0">
-                {amountError}
-              </p>
-            )}
-          </div>
-          <Btn className="" style={{ minHeight: 44 }} disabled={busy || !amount.trim()} onClick={addXp}>
-            {t('characterSheet.xp.award')}
-          </Btn>
+          {usesXp && (
+            <>
+              {/* Labeled XP award (issue #448): associated label/help/error so the
+                  control is not an unnamed spinbutton/textbox. type="text" +
+                  inputMode="numeric" (issue #633) preserves locale digits. */}
+              <div className="space-y-1">
+                <label htmlFor={xpFieldId} className="block text-[10px] font-bold uppercase tracking-wide text-secondary">
+                  {t('characterSheet.xp.amount')}
+                </label>
+                <input
+                  id={xpFieldId}
+                  type="text"
+                  inputMode="numeric"
+                  value={amount}
+                  aria-invalid={amountError != null}
+                  aria-describedby={xpDescribedBy}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    setAmountError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !isImeComposing(e)) void addXp();
+                  }}
+                  placeholder={t('characterSheet.xp.placeholder')}
+                  className="cf-input !w-24 text-sm"
+                  style={{ minHeight: 44, padding: '4px 10px' }}
+                />
+                <p id={xpHelpId} className="text-[11px] text-secondary m-0 max-w-[16rem]">
+                  {t('characterSheet.xp.amountHelp')}
+                </p>
+                {amountError && (
+                  <p id={xpErrorId} role="alert" className="text-xs text-rose-400 m-0">
+                    {amountError}
+                  </p>
+                )}
+              </div>
+              <Btn className="" style={{ minHeight: 44 }} disabled={busy || !amount.trim()} onClick={addXp}>
+                {t('characterSheet.xp.award')}
+              </Btn>
+            </>
+          )}
           {!atCap && !levellingUp && (
             <Btn
               ghost={!ready}

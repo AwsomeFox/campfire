@@ -22,6 +22,12 @@
       "announceSpent": "{{name}} spent",
       "announceRestored": "{{name}} restored"
     },
+    "xp": {
+      "levelTitle": "Level",
+      "mediumTable": "This is the medium experience table, the usual one. If your group plays slow or fast, go by your rulebook.",
+      "none": "This game has no experience points. Level up when your DM says so.",
+      "noneAtCap": "Level {{level}} is the highest level in this game."
+    },
     "ddbImport": {
       "summaryTitle": "Imported from D&D Beyond",
       "actionsCount_one": "{{count}} attack/action imported",

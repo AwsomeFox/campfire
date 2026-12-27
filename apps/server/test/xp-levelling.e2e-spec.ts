@@ -78,6 +78,20 @@ describe('xp & levelling (e2e)', () => {
     expect(res.body.xp).toBe(0);
   });
 
+  it('a character keeps its level when the points say more or less', async () => {
+    const server = ctx.app.getHttpServer();
+    const created = await request(server)
+      .post(`/api/v1/campaigns/${campaignId}/characters`)
+      .set(dm)
+      .send({ name: 'Early Bird', level: 5, xp: 0, status: 'inactive' });
+    expect(created.status).toBe(201);
+    for (const xp of [0, 10_000, 3_600_000]) {
+      await request(server).post(`/api/v1/characters/${created.body.id}/xp`).set(dm).send({ set: xp }).expect(201);
+      const read = await request(server).get(`/api/v1/characters/${created.body.id}`).set(dm);
+      expect(read.body).toMatchObject({ level: 5, xp });
+    }
+  });
+
   it('non-owner, non-dm player gets 403 on xp patch', async () => {
     const server = ctx.app.getHttpServer();
     const res = await request(server).post(`/api/v1/characters/${characterId}/xp`).set(nonOwner).send({ delta: 100 });

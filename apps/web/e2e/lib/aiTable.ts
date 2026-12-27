@@ -114,7 +114,7 @@ export async function mockAiTable(
   campaignId: number,
   /** Several are all true at once, as a table can have them. */
   state: AiTableState | AiTableState[],
-  opts: { seat?: Record<string, unknown>; held?: boolean; claims?: unknown[] } = {},
+  opts: { seat?: Record<string, unknown>; held?: boolean; claims?: unknown[]; lines?: number } = {},
 ): Promise<AiTableMock> {
   const mock: AiTableMock = { posts: [], held: opts.held ?? false, states: [state].flat(), claims: opts.claims ?? [] };
   const seat = {
@@ -170,7 +170,7 @@ export async function mockAiTable(
     }
     if (path.endsWith('/ai-dm/grounding')) return json(mock.claims);
     if (path.endsWith('/ai-dm/transcript')) {
-      const items = mock.states.includes('empty') ? [] : transcriptEvents(campaignId, 60);
+      const items = mock.states.includes('empty') ? [] : transcriptEvents(campaignId, opts.lines ?? 60);
       return json({ items, total: items.length, hasMore: false, nextCursor: null });
     }
     return route.fallback();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, count, desc, eq, gt, inArray, lt, max, or, sql } from 'drizzle-orm';
+import { BadRequestException, Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { and, asc, count, desc, eq, gt, inArray, lt, max, or, sql, type SQL } from 'drizzle-orm';
 import {
   AI_DM_TRANSCRIPT_LIST_DEFAULT_LIMIT,
   AI_DM_TRANSCRIPT_LIST_MAX_LIMIT,
@@ -11,6 +11,7 @@ import {
   type AiDmTranscriptExport,
   type AiDmTranscriptPage,
   type AiDmTranscriptVisibility,
+  type AiDmUnread,
   type Role,
 } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
@@ -241,14 +242,40 @@ export function turnsOfProposals(db: Pick<DrizzleDb, 'select'>, campaignId: numb
   return new Map(rows.flatMap((row) => (row.turnId === null ? [] : [[row.proposalId, row.turnId]])));
 }
 
+/** The rows that {@link isPromptHistoryEvent} lets through, without the messages that the AI has not read. */
+function promptHistoryOf(campaignId: number): SQL | undefined {
+  const e = aiDmTranscriptEvents;
+  return and(
+    eq(e.campaignId, campaignId),
+    eq(e.visibility, 'all'),
+    inArray(e.kind, [...AI_DM_PROMPT_HISTORY_KINDS]),
+    sql`json_extract(${e.payload}, '$.unread') IS NULL`,
+  );
+}
+
 @Injectable()
-export class AiDmTranscriptService {
+export class AiDmTranscriptService implements OnModuleInit {
   private readonly logger = new Logger(AiDmTranscriptService.name);
 
   constructor(
     @Inject(DB) private readonly db: DrizzleDb,
     private readonly stream: AiDmStreamService,
   ) {}
+
+  /** The line of messages is in memory, so those that waited when the server stopped get no turn any more. */
+  onModuleInit(): void {
+    const { kind, payload } = aiDmTranscriptEvents;
+    try {
+      this.db
+        .update(aiDmTranscriptEvents)
+        .set({ payload: sql`json_set(${payload}, '$.unread', ${'dropped' satisfies AiDmUnread})` })
+        .where(and(eq(kind, 'player.action'), sql`json_extract(${payload}, '$.unread') = ${'waiting' satisfies AiDmUnread}`))
+        .run();
+    } catch (err) {
+      // The server must start all the same.
+      this.logger.error(`Messages that waited for the AI could not be marked as unread: ${String(err)}`);
+    }
+  }
 
   /**
    * Persist ONE transcript event and broadcast it, in that order.
@@ -345,11 +372,25 @@ export class AiDmTranscriptService {
    * `quiet` keeps the word off the wire while the change is still being made.
    */
   setChangeOutcome(campaignId: number, eventId: string, outcome: AiDmChangeOutcome, quiet = false): void {
+    this.changePayload(campaignId, eq(aiDmTranscriptEvents.eventId, eventId), { outcome }, quiet);
+  }
+
+  /**
+   * Say in the story whether the AI has read a message; null: it has. Nothing happens when that is not
+   * `from`, so a story that was erased meanwhile, and counts from 1 again, keeps its new lines as they are.
+   */
+  setUnread(campaignId: number, seq: number, from: AiDmUnread | null, to: AiDmUnread | null): void {
+    const { seq: place, kind, payload } = aiDmTranscriptEvents;
+    const which = sql`${place} = ${seq} AND ${kind} = 'player.action' AND json_extract(${payload}, '$.unread') IS ${from}`;
+    this.changePayload(campaignId, which, { unread: to ?? undefined });
+  }
+
+  private changePayload(campaignId: number, which: SQL, change: Record<string, unknown>, quiet = false): void {
     try {
-      const where = and(eq(aiDmTranscriptEvents.campaignId, campaignId), eq(aiDmTranscriptEvents.eventId, eventId));
+      const where = and(eq(aiDmTranscriptEvents.campaignId, campaignId), which);
       const row = this.db.select().from(aiDmTranscriptEvents).where(where).get();
       if (!row) return;
-      const payload = JSON.stringify({ ...parsePayload(row.payload), outcome });
+      const payload = JSON.stringify({ ...parsePayload(row.payload), ...change });
       this.db.update(aiDmTranscriptEvents).set({ payload }).where(where).run();
       if (quiet) return;
       this.stream.emit({
@@ -360,7 +401,7 @@ export class AiDmTranscriptService {
       });
     } catch (err) {
       // Best-effort, like record(): the decision itself must not fail over its line in the story.
-      this.logger.warn(`AI-DM transcript outcome not written for campaign ${campaignId}: ${String(err)}`);
+      this.logger.warn(`AI-DM transcript line not changed for campaign ${campaignId}: ${String(err)}`);
     }
   }
 
@@ -497,9 +538,9 @@ export class AiDmTranscriptService {
    * The newest narrative history for a campaign, oldest-first, for PROMPTING (#1038).
    *
    * Synchronous by design: `runTurn` reads it in the same step in which it takes the turn, so
-   * that no message can come in between. It holds the action being answered THIS turn as well,
-   * and those that wait for theirs (#572 records an accepted action before the AI replies).
-   * `runTurn` leaves those out.
+   * that no message can come in between. It holds the action being answered THIS turn as well
+   * (#572 records an accepted action before the AI replies); `runTurn` leaves that out. Messages
+   * that the AI has not read are not in it: they get a turn of their own, or were dropped.
    *
    * Selection happens in SQL — the visibility and kind filters are a WHERE clause, not a
    * post-filter — so a row this projection excludes is never even loaded, and `limit` counts
@@ -507,17 +548,12 @@ export class AiDmTranscriptService {
    */
   listForPrompt(campaignId: number, opts: { limit: number } = { limit: 0 }): AiDmTranscriptEvent[] {
     if (opts.limit <= 0) return [];
-    const conds = [
-      eq(aiDmTranscriptEvents.campaignId, campaignId),
-      eq(aiDmTranscriptEvents.visibility, 'all'),
-      inArray(aiDmTranscriptEvents.kind, [...AI_DM_PROMPT_HISTORY_KINDS]),
-    ];
     // Newest-first with a LIMIT is what makes this cheap on a long campaign; reversed here
     // so the caller always receives chronological order.
     const rows = this.db
       .select()
       .from(aiDmTranscriptEvents)
-      .where(and(...conds))
+      .where(promptHistoryOf(campaignId))
       .orderBy(desc(aiDmTranscriptEvents.seq))
       .limit(opts.limit)
       .all();
@@ -529,13 +565,7 @@ export class AiDmTranscriptService {
     const row = this.db
       .select({ value: count() })
       .from(aiDmTranscriptEvents)
-      .where(
-        and(
-          eq(aiDmTranscriptEvents.campaignId, campaignId),
-          eq(aiDmTranscriptEvents.visibility, 'all'),
-          inArray(aiDmTranscriptEvents.kind, [...AI_DM_PROMPT_HISTORY_KINDS]),
-        ),
-      )
+      .where(promptHistoryOf(campaignId))
       .get();
     return row?.value ?? 0;
   }

@@ -190,6 +190,7 @@
     "undoAiFailed": "Couldn't undo the AI's last action. It may already be reversed.",
     "emptyTitle": "The table is quiet",
     "emptyHint": "Type an action below to begin the scene.",
+    "storyFailed": "تعذّر تحميل القصة.",
     "transcriptLabel": "Table transcript",
     "narrationLogLabel": "Narration announcements",
     "jumpToLatest": "Jump to latest",
@@ -267,6 +268,10 @@
       "failed": "فشل",
       "unknown": "النتيجة غير معروفة",
       "asked": "طلب الذكاء الاصطناعي الموافقة على: {{action}}"
+    },
+    "unread": {
+      "waiting": "بانتظار الذكاء الاصطناعي",
+      "dropped": "لم يقرأ الذكاء الاصطناعي هذه الرسالة. أرسلها مرة أخرى للحصول على رد."
     },
     "offTitle": "The AI DM is off",
     "offHint": "لا يدير الذكاء الاصطناعي هذه الطاولة. يمكن لسيد اللعبة في إعدادات الحملة أن يدع الذكاء الاصطناعي يدير اللعبة (يتصرف بصفته سيد اللعبة) أو يساعد فقط (يقترح، ويوافق سيد اللعبة).",
