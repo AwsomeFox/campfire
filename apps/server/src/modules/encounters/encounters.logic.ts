@@ -571,23 +571,56 @@ export function shouldSkipTurnOnAdvance(c: Combatant): boolean {
 export interface EncounterTurnAdvanceState extends NextTurnState {
   phase: EncounterTurnPhase;
   lairResumeCombatantId: number | null;
+  /** The last round that had its lair action; null when the fight has none (#2544). */
+  lairRound: number | null;
   roundWrapped: boolean;
 }
 
-function initiativeValue(init: number | null): number {
-  return init ?? Number.NEGATIVE_INFINITY;
+/** Where a fight stands: the stored turn pointer. */
+export interface EncounterTurnPosition {
+  round: number;
+  currentCombatantId: number | null;
+  phase: EncounterTurnPhase;
+  lairResumeCombatantId: number | null;
+  lairRound: number | null;
 }
 
-/** True when this combatant is the last with initiative >= 20 before lower initiatives. */
-export function shouldEnterLairAfterCombatant(combatant: Combatant, sorted: Combatant[]): boolean {
-  const init = combatant.initiative;
-  if (init === null || init < LAIR_INITIATIVE_COUNT) return false;
-  const idx = sorted.findIndex((c) => c.id === combatant.id);
-  if (idx < 0) return false;
-  const next = sorted[idx + 1];
-  if (!next) return true;
-  const nextInit = next.initiative;
-  return nextInit === null || nextInit < LAIR_INITIATIVE_COUNT;
+/** The turn pointer as an encounter row stores it. */
+export function turnPositionOf(row: {
+  round: number;
+  currentCombatantId: number | null;
+  turnPhase: string;
+  lairResumeCombatantId: number | null;
+  lairRound: number | null;
+}): EncounterTurnPosition {
+  const { round, currentCombatantId, lairResumeCombatantId, lairRound } = row;
+  return { round, currentCombatantId, phase: row.turnPhase as EncounterTurnPhase, lairResumeCombatantId, lairRound };
+}
+
+type OrderedCombatant = Pick<Combatant, 'id' | 'initiative'>;
+
+/** The place of the lair action in the running order: it loses ties, so it comes after everyone at 20 or higher. */
+export function lairPlace(sorted: readonly OrderedCombatant[]): number {
+  return sorted.filter((c) => c.initiative !== null && c.initiative >= LAIR_INITIATIVE_COUNT).length;
+}
+
+/**
+ * The last round that had its lair action. A fight that was running before this was stored, or
+ * that got its first creature with lair actions just now, goes by the place of its turn in the order.
+ */
+export function lastLairRound(sorted: readonly OrderedCombatant[], at: EncounterTurnPosition): number {
+  if (at.lairRound !== null) return at.lairRound;
+  const placeOf = (id: number | null): number => sorted.findIndex((c) => id !== null && c.id === id);
+  if (at.phase === 'combatant') return placeOf(at.currentCombatantId) >= lairPlace(sorted) ? at.round : at.round - 1;
+  // Before #2544, a lair action at the end of a round was already counted as the next one.
+  const resume = placeOf(at.lairResumeCombatantId);
+  return resume >= 0 && resume < lairPlace(sorted) ? at.round - 1 : at.round;
+}
+
+/** Who acts after a lair action: the first below 20 who can, else the first of the next round. */
+export function firstAfterLair(sorted: readonly Combatant[]): number | null {
+  const place = lairPlace(sorted);
+  return [...sorted.slice(place), ...sorted.slice(0, place)].find((c) => !shouldSkipTurnOnAdvance(c))?.id ?? null;
 }
 
 /** Lair fires before anyone when no combatant rolled initiative 20+. */
@@ -596,9 +629,10 @@ export function lairLeadsRound(sorted: Combatant[]): boolean {
 }
 
 /**
- * Advance the encounter turn pointer, inserting a lair-action slot at initiative count 20
- * when `hasLairSlot` is true (issue #618). Legendary usage is tracked separately on each
- * combatant's turn state and resets on round wrap in the service layer.
+ * Advance the encounter turn pointer. With `hasLairSlot`, every round has one lair action at
+ * initiative count 20 (issues #618 and #2544), wherever that falls. A creature moved past count 20
+ * during its own turn does not cost the round its lair action, or give it a second one. Legendary
+ * usage is tracked on each combatant's turn state and resets on round wrap in the service layer.
  */
 export function advanceEncounterTurn(
   sorted: Combatant[],
@@ -607,77 +641,62 @@ export function advanceEncounterTurn(
   phase: EncounterTurnPhase,
   hasLairSlot: boolean,
   lairResumeCombatantId: number | null,
+  lairRound: number | null = null,
 ): EncounterTurnAdvanceState {
-  const count = sorted.length;
-  if (count === 0) {
-    return {
-      turnIndex: 0,
-      round,
-      currentCombatantId: null,
-      skipped: [],
-      phase: 'combatant',
-      lairResumeCombatantId: null,
-      roundWrapped: false,
-    };
+  if ((!hasLairSlot && phase !== 'lair') || sorted.every(shouldSkipTurnOnAdvance)) {
+    const basic = advanceTurn(sorted, currentCombatantId, round);
+    return { ...basic, phase: 'combatant', lairResumeCombatantId: null, lairRound: null, roundWrapped: basic.round > round };
   }
 
-  if (phase === 'lair') {
-    const resumeId = lairResumeCombatantId ?? sorted.find((c) => initiativeValue(c.initiative) < LAIR_INITIATIVE_COUNT)?.id ?? sorted[0]?.id ?? null;
-    const resumeIdx = resumeId === null ? 0 : turnIndexFor(sorted, resumeId);
-    return {
-      turnIndex: resumeIdx,
-      round,
-      currentCombatantId: resumeId,
-      skipped: [],
-      phase: 'combatant',
-      lairResumeCombatantId: null,
-      roundWrapped: false,
-    };
+  const place = lairPlace(sorted);
+  const lastLair = lastLairRound(sorted, { round, currentCombatantId, phase, lairResumeCombatantId, lairRound });
+  const currentIdx = sorted.findIndex((c) => c.id === currentCombatantId);
+  const skipped: SkippedTurnCombatant[] = [];
+  let idx = phase === 'lair' ? place : currentIdx + 1;
+  let at = phase === 'lair' ? lastLair : round;
+  let lairDone = lastLair >= at;
+  for (;;) {
+    if (hasLairSlot && !lairDone && idx >= place) {
+      return {
+        turnIndex: Math.max(0, currentIdx),
+        round: at,
+        currentCombatantId: null,
+        skipped,
+        phase: 'lair',
+        lairResumeCombatantId: firstAfterLair(sorted),
+        lairRound: at,
+        roundWrapped: at > round,
+      };
+    }
+    if (idx >= sorted.length) {
+      idx = 0;
+      at += 1;
+      lairDone = false;
+    } else if (shouldSkipTurnOnAdvance(sorted[idx])) {
+      skipped.push({ id: sorted[idx].id, name: sorted[idx].name, round: at });
+      idx += 1;
+    } else {
+      return {
+        turnIndex: idx,
+        round: at,
+        currentCombatantId: sorted[idx].id,
+        skipped,
+        phase: 'combatant',
+        lairResumeCombatantId: null,
+        lairRound: hasLairSlot ? (lairDone ? at : at - 1) : null,
+        roundWrapped: at > round,
+      };
+    }
   }
-
-  const basic = advanceTurn(sorted, currentCombatantId, round);
-  const roundWrapped = basic.round > round;
-  const ending =
-    currentCombatantId === null ? undefined : sorted.find((c) => c.id === currentCombatantId);
-  const starting =
-    basic.currentCombatantId === null ? undefined : sorted.find((c) => c.id === basic.currentCombatantId);
-
-  if (!hasLairSlot || !ending) {
-    return {
-      ...basic,
-      phase: 'combatant',
-      lairResumeCombatantId: null,
-      roundWrapped,
-    };
-  }
-
-  if (shouldEnterLairAfterCombatant(ending, sorted) && starting) {
-    return {
-      turnIndex: turnIndexFor(sorted, ending.id),
-      round: basic.round,
-      currentCombatantId: null,
-      skipped: basic.skipped,
-      phase: 'lair',
-      lairResumeCombatantId: starting.id,
-      roundWrapped: false,
-    };
-  }
-
-  return {
-    ...basic,
-    phase: 'combatant',
-    lairResumeCombatantId: null,
-    roundWrapped,
-  };
 }
 
 /** Initial turn state when combat starts — lair may lead the round (issue #618). */
 export function initialEncounterTurnState(
   sorted: Combatant[],
   hasLairSlot: boolean,
-): Pick<EncounterTurnAdvanceState, 'currentCombatantId' | 'turnIndex' | 'phase' | 'lairResumeCombatantId'> {
+): Pick<EncounterTurnAdvanceState, 'currentCombatantId' | 'turnIndex' | 'phase' | 'lairResumeCombatantId' | 'lairRound'> {
   if (sorted.length === 0) {
-    return { turnIndex: 0, currentCombatantId: null, phase: 'combatant', lairResumeCombatantId: null };
+    return { turnIndex: 0, currentCombatantId: null, phase: 'combatant', lairResumeCombatantId: null, lairRound: null };
   }
   
   let firstIdx = 0;
@@ -687,7 +706,7 @@ export function initialEncounterTurnState(
   
   if (firstIdx >= sorted.length) {
     // All combatants skip
-    return { turnIndex: 0, currentCombatantId: null, phase: 'combatant', lairResumeCombatantId: null };
+    return { turnIndex: 0, currentCombatantId: null, phase: 'combatant', lairResumeCombatantId: null, lairRound: null };
   }
 
   if (hasLairSlot && lairLeadsRound(sorted)) {
@@ -697,6 +716,7 @@ export function initialEncounterTurnState(
       currentCombatantId: null,
       phase: 'lair',
       lairResumeCombatantId: first.id,
+      lairRound: 1,
     };
   }
   return {
@@ -704,12 +724,14 @@ export function initialEncounterTurnState(
     currentCombatantId: sorted[firstIdx].id,
     phase: 'combatant',
     lairResumeCombatantId: null,
+    lairRound: hasLairSlot ? 0 : null,
   };
 }
 
 /**
  * Reverse of {@link advanceEncounterTurn} for DM undo (issue #618). The caller restores timed
- * condition and effect ticks from the advance event's snapshot (issue #1445).
+ * condition and effect ticks from the advance event's snapshot (issue #1445). Null when there is
+ * nothing before the lair action or turn that opened the fight.
  */
 export function retreatEncounterTurn(
   sorted: Combatant[],
@@ -718,79 +740,52 @@ export function retreatEncounterTurn(
   phase: EncounterTurnPhase,
   hasLairSlot: boolean,
   lairResumeCombatantId: number | null,
-): EncounterTurnAdvanceState {
-  if (sorted.length === 0) {
-    return {
-      turnIndex: 0,
-      round: Math.max(1, round),
-      currentCombatantId: null,
-      skipped: [],
-      phase: 'combatant',
-      lairResumeCombatantId: null,
-      roundWrapped: false,
-    };
+  lairRound: number | null = null,
+): EncounterTurnAdvanceState | null {
+  const currentIdx = sorted.findIndex((c) => c.id === currentCombatantId);
+  if (phase !== 'lair' && (!hasLairSlot || currentIdx < 0)) {
+    const basic = retreatTurn(sorted, currentCombatantId, round);
+    return { ...basic, phase: 'combatant', lairResumeCombatantId: null, lairRound: null, roundWrapped: basic.round < round };
   }
 
-  if (phase === 'lair') {
-    const resumeId = lairResumeCombatantId ?? sorted[0]?.id ?? null;
-    let prev: Combatant | undefined;
-    let wrappedToPrevRound = false;
-    if (resumeId !== null) {
-      const resumeIdx = sorted.findIndex((c) => c.id === resumeId);
-      if (resumeIdx > 0) prev = sorted[resumeIdx - 1];
-      else {
-        prev = sorted[sorted.length - 1];
-        wrappedToPrevRound = true;
-      }
-    }
-    const retreatRound = wrappedToPrevRound ? Math.max(1, round - 1) : round;
-
-    if (prev && hasLairSlot && shouldEnterLairAfterCombatant(prev, sorted)) {
+  const place = lairPlace(sorted);
+  const lastLair = lastLairRound(sorted, { round, currentCombatantId, phase, lairResumeCombatantId, lairRound });
+  let idx = (phase === 'lair' ? place : currentIdx) - 1;
+  let at = phase === 'lair' ? lastLair : round;
+  let lairDone = phase !== 'lair' && lastLair >= round;
+  for (;;) {
+    if (hasLairSlot && lairDone && idx < place) {
       return {
-        turnIndex: turnIndexFor(sorted, prev.id),
-        round: retreatRound,
-        currentCombatantId: prev.id,
+        turnIndex: Math.max(0, idx),
+        round: at,
+        currentCombatantId: null,
+        skipped: [],
+        phase: 'lair',
+        lairResumeCombatantId: firstAfterLair(sorted),
+        lairRound: at,
+        roundWrapped: at < round,
+      };
+    }
+    if (idx < 0) {
+      if (at <= 1) return null;
+      idx = sorted.length - 1;
+      at -= 1;
+      lairDone = true;
+    } else if (shouldSkipTurnOnAdvance(sorted[idx])) {
+      idx -= 1;
+    } else {
+      return {
+        turnIndex: idx,
+        round: at,
+        currentCombatantId: sorted[idx].id,
         skipped: [],
         phase: 'combatant',
         lairResumeCombatantId: null,
-        roundWrapped: wrappedToPrevRound,
+        lairRound: hasLairSlot ? (lairDone ? at : at - 1) : null,
+        roundWrapped: at < round,
       };
     }
-    return {
-      turnIndex: prev ? turnIndexFor(sorted, prev.id) : 0,
-      round: retreatRound,
-      currentCombatantId: prev?.id ?? null,
-      skipped: [],
-      phase: 'combatant',
-      lairResumeCombatantId: null,
-      roundWrapped: wrappedToPrevRound,
-    };
   }
-
-  const basic = retreatTurn(sorted, currentCombatantId, round);
-  const ending =
-    currentCombatantId === null ? undefined : sorted.find((c) => c.id === currentCombatantId);
-  const starting =
-    basic.currentCombatantId === null ? undefined : sorted.find((c) => c.id === basic.currentCombatantId);
-
-  if (hasLairSlot && starting && shouldEnterLairAfterCombatant(starting, sorted)) {
-    return {
-      turnIndex: turnIndexFor(sorted, starting.id),
-      round: basic.round,
-      currentCombatantId: null,
-      skipped: [],
-      phase: 'lair',
-      lairResumeCombatantId: ending?.id ?? currentCombatantId,
-      roundWrapped: false,
-    };
-  }
-
-  return {
-    ...basic,
-    phase: 'combatant',
-    lairResumeCombatantId: null,
-    roundWrapped: basic.round < round,
-  };
 }
 
 /** Clear legendary-action usage for a new round (issue #618). */

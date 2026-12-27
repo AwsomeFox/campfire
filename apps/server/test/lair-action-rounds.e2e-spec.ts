@@ -1,0 +1,272 @@
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import type { Combatant, EncounterEvent, EncounterWithCombatants, TurnWorkspace } from '@campfire/schema';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { DB, type DrizzleDb } from '../src/db/db.module';
+import { encounters, ruleEntries, rulePacks } from '../src/db/schema';
+import { CampaignEventsService } from '../src/modules/events/campaign-events.service';
+import { ActionResolverService } from '../src/modules/encounters/action-resolver.service';
+import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
+
+const PASSWORD = 'lair-password-1';
+type Fight = { id: number; ids: Record<string, number> };
+/** [name, initiative]; the creature called Dragon has lair actions. */
+type Roster = Array<[string, number]>;
+
+/** A lair action comes on initiative count 20 of every round and loses ties (#2544). */
+describe('lair actions in every round (e2e, REST + MCP)', () => {
+  let ctx: TestAppContext;
+  let db: DrizzleDb;
+  let campaignId: number;
+  let dragonEntryId: number;
+  let mcp: Client;
+  const tokens = { dm: '', player: '' };
+
+  const rest = async <T>(method: 'get' | 'post' | 'patch' | 'delete', path: string, body?: object, who: 'dm' | 'player' = 'dm'): Promise<T> => {
+    const res = await request(ctx.app.getHttpServer())[method](`/api/v1${path}`).set('Authorization', `Bearer ${tokens[who]}`).send(body);
+    if (res.status >= 300) throw new Error(`${res.status} ${JSON.stringify(res.body)}`);
+    return res.body as T;
+  };
+  const tool = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
+    const res = (await mcp.callTool({ name, arguments: args })) as { isError?: boolean; content: Array<{ text: string }> };
+    if (res.isError) throw new Error(res.content[0].text);
+    return JSON.parse(res.content[0].text) as T;
+  };
+
+  /** "1 Lair", "2 Wolf": the round and who has the turn. */
+  const where = (e: EncounterWithCombatants): string =>
+    `${e.round} ${e.turnPhase === 'lair' ? 'Lair' : (e.combatants.find((c) => c.id === e.currentCombatantId)?.name ?? '-')}`;
+  const read = (f: Fight) => rest<EncounterWithCombatants>('get', `/encounters/${f.id}`);
+  const now = async (f: Fight) => where(await read(f));
+  const next = async (f: Fight) => where(await rest<EncounterWithCombatants>('post', `/encounters/${f.id}/next-turn`));
+  const undo = async (f: Fight) => where(await rest<EncounterWithCombatants>('post', `/encounters/${f.id}/undo-turn`));
+  const advance = async (f: Fight, times: number): Promise<string[]> => {
+    const seen: string[] = [];
+    for (let i = 0; i < times; i++) seen.push(await next(f));
+    return seen;
+  };
+  const patch = (f: Fight, name: string, body: object) => rest('patch', `/encounters/${f.id}/combatants/${f.ids[name]}`, body);
+  const kill = (f: Fight, name: string) => patch(f, name, { hpDelta: -20 });
+  const turnOf = (f: Fight, who: 'dm' | 'player' = 'dm') => rest<TurnWorkspace>('get', `/encounters/${f.id}/turn`, undefined, who);
+  const join = async (f: Fight, name: string, initiative: number): Promise<void> => {
+    const c = await rest<Combatant>('post', `/encounters/${f.id}/combatants`, {
+      kind: 'monster', name, hpMax: 20, ...(name === 'Dragon' ? { ruleEntryId: dragonEntryId } : {}),
+    });
+    f.ids[name] = c.id;
+    await patch(f, name, { initiative });
+  };
+  let live: Fight | null = null;
+  const start = async (roster: Roster, before?: (f: Fight) => Promise<unknown>): Promise<Fight> => {
+    const { id } = await rest<{ id: number }>('post', `/campaigns/${campaignId}/encounters`, { name: 'Lair fight', hidden: false });
+    const f: Fight = { id, ids: {} };
+    for (const [name, initiative] of roster) await join(f, name, initiative);
+    await before?.(f);
+    await rest('post', `/encounters/${id}/start`);
+    live = f;
+    return f;
+  };
+
+  beforeAll(async () => {
+    ctx = await createTestAppNoDevAuth();
+    await ctx.app.listen(0);
+    const server = ctx.app.getHttpServer();
+    const dm = request.agent(server);
+    await dm.post('/api/v1/auth/setup').send({ username: 'lair-dm', password: PASSWORD });
+    tokens.dm = (await dm.post('/api/v1/tokens').send({ name: 'dm', scope: 'dm', writeScope: 'direct' })).body.token;
+    const playerId = (await dm.post('/api/v1/users').send({ username: 'lair-player', password: PASSWORD, serverRole: 'user' })).body.id;
+    const player = request.agent(server);
+    await player.post('/api/v1/auth/login').send({ username: 'lair-player', password: PASSWORD });
+    tokens.player = (await player.post('/api/v1/tokens').send({ name: 'player', scope: 'player', writeScope: 'direct' })).body.token;
+    mcp = new Client({ name: 'lair-dm', version: '0.0.1' });
+    await mcp.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${tokens.dm}` } },
+      }),
+    );
+    db = ctx.app.get<DrizzleDb>(DB);
+    const ts = new Date().toISOString();
+    const [pack] = await db.insert(rulePacks).values({ slug: 'open5e-srd', name: 'Open5e', installedAt: ts }).returning();
+    const [entry] = await db
+      .insert(ruleEntries)
+      .values({
+        packId: pack.id, slug: 'lair-dragon', type: 'monster', name: 'Lair Dragon', createdAt: ts, updatedAt: ts,
+        dataJson: JSON.stringify({ lairActions: [{ name: 'Tremor', desc: 'The ground shakes.' }], legendaryActions: [{ name: 'Detect', desc: 'Looks.' }] }),
+      })
+      .returning();
+    dragonEntryId = entry.id;
+    campaignId = (await rest<{ id: number }>('post', '/campaigns', { name: 'Lair', ruleSystem: 'open5e-srd' })).id;
+    await rest('post', `/campaigns/${campaignId}/members`, { userId: playerId, role: 'player' });
+  });
+  afterEach(async () => {
+    if (live) await rest('post', `/encounters/${live.id}/end`);
+    live = null;
+  });
+  afterAll(async () => {
+    await mcp.close();
+    await closeTestApp(ctx);
+  });
+
+  it.each<[string, Roster, string, string[]]>([
+    ['leads each round when nobody has 20', [['Dragon', 15], ['Wolf', 10]], '1 Lair', ['1 Dragon', '1 Wolf', '2 Lair', '2 Dragon', '2 Wolf', '3 Lair', '3 Dragon']],
+    ['comes between, after a tie at 20', [['Wolf', 25], ['Elf', 20], ['Dragon', 15]], '1 Wolf', ['1 Elf', '1 Lair', '1 Dragon', '2 Wolf', '2 Elf', '2 Lair', '2 Dragon', '3 Wolf']],
+    ['ends each round when everybody has 20', [['Dragon', 25], ['Wolf', 20]], '1 Dragon', ['1 Wolf', '1 Lair', '2 Dragon', '2 Wolf', '2 Lair', '3 Dragon']],
+  ])('%s', async (_what, roster, first, order) => {
+    const f = await start(roster);
+    expect(await now(f)).toBe(first);
+    expect(await advance(f, order.length)).toEqual(order);
+    const back = [first, ...order].reverse().slice(1);
+    const seen: string[] = [];
+    for (let i = 0; i < back.length; i++) seen.push(await undo(f));
+    expect(seen).toEqual(back);
+    await expect(undo(f)).rejects.toThrow('Cannot undo past the start');
+  });
+
+  it('comes when the last creature at 20 or higher is dead', async () => {
+    const f = await start([['Elf', 25], ['Wolf', 21], ['Dragon', 15]]);
+    await kill(f, 'Wolf');
+    expect(await advance(f, 5)).toEqual(['1 Lair', '1 Dragon', '2 Elf', '2 Lair', '2 Dragon']);
+    await kill(f, 'Elf');
+    expect(await advance(f, 3)).toEqual(['3 Lair', '3 Dragon', '4 Lair']);
+    const log = await rest<EncounterEvent[]>('get', `/encounters/${f.id}/events`);
+    const skipped = log.filter((e) => e.detail === 'skipped (down)').map((e) => `${e.round} ${e.actor}`);
+    expect(skipped.sort()).toEqual(['1 Wolf', '2 Wolf', '3 Elf', '3 Wolf', '4 Elf', '4 Wolf']);
+    expect(log.filter((e) => e.type === 'turn' && e.actor === 'Lair').map((e) => e.round).sort()).toEqual([1, 2, 3, 4]);
+  });
+
+  it('stops with the last creature that has lair actions', async () => {
+    const f = await start([['Elf', 25], ['Dragon', 22], ['Wolf', 15]]);
+    await kill(f, 'Dragon');
+    expect(await advance(f, 3)).toEqual(['1 Wolf', '2 Elf', '2 Wolf']);
+    await patch(f, 'Dragon', { hpDelta: 20 });
+    expect(await advance(f, 4)).toEqual(['3 Elf', '3 Dragon', '3 Lair', '3 Wolf']);
+  });
+
+  it('comes once when creatures move past count 20 during the round, and undo goes back the same way', async () => {
+    const f = await start([['Elf', 25], ['Wolf', 22], ['Dragon', 15], ['Rat', 5]]);
+    // Delayed by the DM before it acted.
+    await rest('post', `/encounters/${f.id}/combatants/${f.ids.Wolf}/reorder`, { afterCombatantId: f.ids.Dragon });
+    expect(await advance(f, 5)).toEqual(['1 Lair', '1 Dragon', '1 Wolf', '1 Rat', '2 Elf']);
+    // The creature on turn is moved below 20 before the lair action.
+    await patch(f, 'Elf', { initiative: 1 });
+    expect(await advance(f, 2)).toEqual(['2 Lair', '2 Dragon']);
+    // And one is moved above 20 after it.
+    await patch(f, 'Dragon', { initiative: 23 });
+    expect(await advance(f, 5)).toEqual(['2 Wolf', '2 Rat', '2 Elf', '3 Dragon', '3 Lair']);
+    expect([await undo(f), await undo(f), await undo(f), await undo(f)]).toEqual(['3 Dragon', '2 Elf', '2 Rat', '2 Wolf']);
+    expect([await undo(f), await undo(f), await undo(f)]).toEqual(['2 Dragon', '2 Lair', '2 Elf']);
+    expect(await next(f)).toBe('2 Lair');
+  });
+
+  it('comes once when creatures join or leave during the round', async () => {
+    const f = await start([['Elf', 25], ['Dragon', 15]]);
+    await join(f, 'Wolf', 21);
+    expect(await advance(f, 2)).toEqual(['1 Wolf', '1 Lair']);
+    // Between the lair action and the dragon that was to act next.
+    await join(f, 'Rat', 18);
+    expect((await turnOf(f)).next?.name).toBe('Rat');
+    expect(await advance(f, 3)).toEqual(['1 Rat', '1 Dragon', '2 Elf']);
+    // Each creature is removed on its own turn, or is the one after the lair action.
+    const remove = (name: string) => rest<{ undoToken: string }>('delete', `/encounters/${f.id}/combatants/${f.ids[name]}`);
+    expect(await next(f)).toBe('2 Wolf');
+    const { undoToken } = await remove('Wolf');
+    expect(await now(f)).toBe('2 Lair');
+    await rest('post', `/encounters/${f.id}/combatants/undo-remove`, { undoToken });
+    expect(await now(f)).toBe('2 Wolf');
+    expect(await next(f)).toBe('2 Lair');
+    await remove('Rat');
+    expect(await now(f)).toBe('2 Lair');
+    expect(await advance(f, 3)).toEqual(['2 Dragon', '3 Elf', '3 Wolf']);
+    await remove('Dragon');
+    expect(await advance(f, 2)).toEqual(['4 Elf', '4 Wolf']);
+    // Count 20 has passed when this one arrives, so its first lair action is in the next round.
+    await join(f, 'Rat', 10);
+    expect(await next(f)).toBe('4 Rat');
+    await join(f, 'Dragon', 3);
+    expect(await advance(f, 4)).toEqual(['4 Dragon', '5 Elf', '5 Wolf', '5 Lair']);
+  });
+
+  it('keeps timed effects, legendary actions, the live event, the log and the audit log in step', async () => {
+    const f = await start([['Dragon', 15], ['Wolf', 10]]);
+    const live: Array<{ round?: number; currentCombatantId?: number | null }> = [];
+    const sub = ctx.app.get(CampaignEventsService).streamFor(campaignId).subscribe((e) => {
+      if (e.type === 'encounter.turn_changed') live.push({ round: e.round, currentCombatantId: e.currentCombatantId });
+    });
+    const legendary = async () => (await read(f)).combatants.find((c) => c.name === 'Dragon')!.legendaryActions!.used;
+    const rounds = async () => (await read(f)).combatants.find((c) => c.name === 'Dragon')!.conditionInstances[0]?.roundsRemaining ?? 0;
+    await patch(f, 'Dragon', {
+      conditionInstances: [{ id: 'c1', name: 'Hexed', timing: 'start-of-turn', durationRounds: 3, roundsRemaining: 3, stacks: 1, custom: true }],
+    });
+    expect(await next(f)).toBe('1 Dragon');
+    expect(await rounds()).toBe(2);
+    expect(await undo(f)).toBe('1 Lair');
+    expect(await rounds()).toBe(3);
+    expect(await advance(f, 2)).toEqual(['1 Dragon', '1 Wolf']);
+    await rest('post', `/encounters/${f.id}/combatants/${f.ids.Dragon}/turn-state`, { useSlot: 'legendary' });
+    expect(await legendary()).toBe(1);
+    live.length = 0;
+    const before = (await read(f)).turnStartedAt;
+    expect(where(await tool<EncounterWithCombatants>('next_turn', { encounterId: f.id }))).toBe('2 Lair');
+    expect((await read(f)).turnStartedAt).not.toBe(before);
+    expect(await legendary()).toBe(0);
+    expect(await rounds()).toBe(2);
+    expect(await next(f)).toBe('2 Dragon');
+    expect(await rounds()).toBe(1);
+    expect(live).toEqual([{ round: 2, currentCombatantId: null }, { round: 2, currentCombatantId: f.ids.Dragon }]);
+    sub.unsubscribe();
+    const audit = await rest<Array<{ action: string; entityId: number; detail: string }>>('get', `/campaigns/${campaignId}/audit`);
+    expect(audit.filter((a) => a.action === 'encounter.next_turn' && a.entityId === f.id).slice(0, 3).map((a) => a.detail)).toEqual(['round 2', 'round 2', 'round 1']);
+  });
+
+  it('says who is next, and whether there is a turn to undo', async () => {
+    const f = await start([['Elf', 25], ['Wolf', 21], ['Dragon', 15]]);
+    await kill(f, 'Wolf');
+    expect(await turnOf(f)).toMatchObject({ next: null, nextIsLair: true, canUndoTurn: false });
+    expect(await tool('get_turn', { encounterId: f.id })).toMatchObject({ next: null, nextIsLair: true });
+    // Not told ahead: the stat block may not be revealed yet.
+    expect(await turnOf(f, 'player')).toMatchObject({ next: { name: 'Dragon' }, nextIsLair: false, canUndoTurn: false });
+    await next(f);
+    expect(await turnOf(f)).toMatchObject({ current: null, next: { name: 'Dragon' }, nextIsLair: false, canUndoTurn: true });
+    await next(f);
+    expect(await turnOf(f)).toMatchObject({ next: { name: 'Elf' }, nextIsLair: false });
+  });
+
+  it('allows undo from the first creature back to the lair action that opened the fight', async () => {
+    const f = await start([['Dragon', 15]]);
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
+    await next(f);
+    expect((await turnOf(f)).canUndoTurn).toBe(true);
+    expect(await undo(f)).toBe('1 Lair');
+  });
+
+  it('does not repeat the lair action of a round in which the fight was ended and opened again', async () => {
+    const f = await start([['Dragon', 15], ['Wolf', 10]]);
+    expect(await now(f)).toBe('1 Lair');
+    await rest('post', `/encounters/${f.id}/end`);
+    await rest('post', `/encounters/${f.id}/reopen`);
+    expect(await now(f)).toBe('1 Dragon');
+    expect(await advance(f, 3)).toEqual(['1 Wolf', '2 Lair', '2 Dragon']);
+  });
+
+  it('knows the round of the next turn of a creature during a lair action that ends the round', async () => {
+    const f = await start([['Dragon', 25], ['Wolf', 20]]);
+    await advance(f, 2);
+    expect(await now(f)).toBe('1 Lair');
+    const resolver = ctx.app.get(ActionResolverService) as unknown as { nextTurnRound(e: object, id: number): number | null };
+    const [row] = await db.select().from(encounters).where(eq(encounters.id, f.id));
+    expect(resolver.nextTurnRound(row, f.ids.Wolf)).toBe(2);
+  });
+
+  it('goes on with a fight that was running before the update', async () => {
+    const f = await start([['Dragon', 25], ['Wolf', 20]]);
+    // The earlier version did not store the round of the lair action, and counted one at the end of round 1 as round 2.
+    await db.update(encounters)
+      .set({ turnPhase: 'lair', currentCombatantId: null, lairResumeCombatantId: f.ids.Dragon, round: 2, lairRound: null })
+      .where(eq(encounters.id, f.id));
+    expect(await advance(f, 4)).toEqual(['2 Dragon', '2 Wolf', '2 Lair', '3 Dragon']);
+    await patch(f, 'Dragon', { initiative: 15 });
+    await patch(f, 'Wolf', { initiative: 10 });
+    await db.update(encounters).set({ round: 4, currentCombatantId: f.ids.Wolf, lairRound: null }).where(eq(encounters.id, f.id));
+    expect(await advance(f, 2)).toEqual(['5 Lair', '5 Dragon']);
+  });
+});
