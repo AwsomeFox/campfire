@@ -169,6 +169,11 @@ describe('OsrAdapter — statblock mapping', () => {
     expect(mapped.abilityScores).toBeUndefined(); // OSR monsters have no ability scores
   });
 
+  it('reads the rating that the homebrew form saves as cr, after the hit dice', () => {
+    expect(OsrAdapter.mapStatblock({ ac: 12, hp: 9, cr: 2 }).challengeRating).toBe(2);
+    expect(OsrAdapter.mapStatblock({ hitDice: '3', cr: 2 }).challengeRating).toBe('3');
+  });
+
   it('descending-native prefers descending AC even when ascending is also provided', () => {
     const mapped = OsrAdapter.mapStatblock({ armorClass: 13, armorClassAscending: 7 });
     expect(mapped.armorClass).toBe(13); // Basic Fantasy is descending-native

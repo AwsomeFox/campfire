@@ -217,6 +217,33 @@ describe('membership + effective roles (e2e, real cookie sessions)', () => {
       expect(stillOwner).toMatchObject({ role: 'dm', primaryOwner: true });
     });
 
+    it('lets the protected owner leave only after a server admin has made someone else the owner', async () => {
+      const newUser = async (username: string) =>
+        (await adminAgent.post('/api/v1/users').send({ username, password: 'password-leave-545', serverRole: 'user' }).expect(201)).body.id as number;
+      const [friendId, guestId] = [await newUser('friend-545'), await newUser('lent-545')];
+      const { id } = (await userA.post('/api/v1/campaigns').send({ name: 'To be handed on' }).expect(201)).body;
+      const members = `/api/v1/campaigns/${id}/members`;
+      const own = (await userA.get(members)).body.find((m: { userId: number }) => m.userId === userAId);
+      const expectRefused = async () => {
+        const refused = await userA.delete(`${members}/${own.id}`).expect(409);
+        expect(refused.body.message).toBe(
+          'You are the protected owner of this campaign. Before you can leave, a server admin must make someone else the owner (Server admin → Campaigns → Reassign owner).',
+        );
+      };
+
+      await userA.post(members).send({ userId: guestId, role: 'player' }).expect(201);
+      await userA.post(`${members}/grants`).send({ granteeUserId: guestId, expiresAt: new Date(Date.now() + 60_000).toISOString() }).expect(201);
+      await expectRefused();
+      await userA.post(members).send({ userId: friendId, role: 'dm' }).expect(201);
+      await expectRefused();
+
+      const handedOn = await adminAgent
+        .post('/api/v1/admin/campaigns/bulk')
+        .send({ operation: 'reassign_owner', campaignIds: [id], toUserId: friendId, dryRun: false });
+      expect(handedOn.body.applied).toBe(1);
+      await userA.delete(`${members}/${own.id}`).expect(204);
+    });
+
     it('default guest DM grant can run play, but cannot manage members or trash the campaign, and expires', async () => {
       const createGuest = await adminAgent
         .post('/api/v1/users')

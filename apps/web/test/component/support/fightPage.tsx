@@ -37,6 +37,14 @@ export function fight(overrides: Record<string, unknown> = {}): EncounterWithCom
 
 const sheet = Character.parse({ id: 7, campaignId: 1, name: 'Aria', ownerUserId: '2', ...SAVED_AT });
 
+/** Who is signed in: the DM is user 1, Aria's player user 2. */
+interface Who {
+  role?: Role;
+  userId?: number;
+  /** The server did not answer who this is, so the page goes by what it knew before. */
+  staleIdentity?: boolean;
+}
+
 interface Options {
   role?: Role;
   encounter?: EncounterWithCombatants;
@@ -47,6 +55,8 @@ interface Options {
 export async function openFight({ role = 'dm', encounter = fight(), routes = {} }: Options = {}): Promise<{
   server: ReturnType<typeof stubServer>;
   view: ReturnType<typeof renderInApp>;
+  /** Changes who is signed in, while the page stays open. */
+  signIn: (who: Who) => void;
 }> {
   const server = stubServer({
     'GET /campaigns': () => [campaign()],
@@ -62,10 +72,9 @@ export async function openFight({ role = 'dm', encounter = fight(), routes = {} 
     'POST /encounters/1/presence': () => ({ members: [] }),
     ...routes,
   });
-  const player = role === 'player';
-  const view = renderInApp(
+  const pageFor = ({ role = 'dm', userId = role === 'player' ? 2 : 1, staleIdentity }: Who) => (
     <AnnounceProvider>
-      <AsMember role={role} userId={player ? 2 : 1} characterId={player ? 7 : null}>
+      <AsMember role={role} userId={userId} characterId={role === 'player' ? 7 : null} staleIdentity={staleIdentity}>
         <KeyboardCommandProvider campaignId={1}>
           <Link to="/c/1/encounters/2">Go to the other fight</Link>
           <Link to="/c/1/encounters/1">Back to the first fight</Link>
@@ -76,10 +85,10 @@ export async function openFight({ role = 'dm', encounter = fight(), routes = {} 
           </Routes>
         </KeyboardCommandProvider>
       </AsMember>
-    </AnnounceProvider>,
-    '/c/1/encounters/1',
+    </AnnounceProvider>
   );
+  const view = renderInApp(pageFor({ role }), '/c/1/encounters/1');
   await screen.findByTestId('encounter-lifecycle-checklist');
   await liveStream.status('connected');
-  return { server, view };
+  return { server, view, signIn: (who) => view.rerenderInApp(pageFor(who)) };
 }

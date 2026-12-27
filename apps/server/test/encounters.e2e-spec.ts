@@ -10316,10 +10316,9 @@ describe('encounters — issue #1928: generator/preview difficulty honesty for a
     const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'PF2e Generator Campaign' });
     campaignId = camp.body.id;
 
-    // 'pf2e' is a registered adapter family id (not an installed-pack slug), set directly —
-    // same DB-write bypass of the installed-pack REST validation characters.e2e-spec.ts uses.
+    // Set directly, before the pack below exists: the REST validation wants an installed pack.
     const db = ctx.app.get<DrizzleDb>(DB);
-    await db.update(campaigns).set({ ruleSystem: 'pf2e' }).where(eq(campaigns.id, campaignId));
+    await db.update(campaigns).set({ ruleSystem: 'pf2e-srd' }).where(eq(campaigns.id, campaignId));
 
     for (const name of ['Aria', 'Borin']) {
       const res = await request(server).post(`/api/v1/campaigns/${campaignId}/characters`).set(dm).send({ name, level: 5, hpCurrent: 30, hpMax: 30 });
@@ -10329,7 +10328,7 @@ describe('encounters — issue #1928: generator/preview difficulty honesty for a
     const ts = new Date().toISOString();
     const [pack] = await db
       .insert(rulePacks)
-      .values({ slug: 'pf2e-gen-pack', name: 'PF2e Gen Pack', version: '1', license: 'ORC', sourceUrl: '', installedAt: ts, entryCount: 1 })
+      .values({ slug: 'pf2e-srd', name: 'PF2e Gen Pack', version: '1', license: 'ORC', sourceUrl: '', installedAt: ts, entryCount: 1 })
       .returning();
     const [orc] = await db
       .insert(ruleEntries)
@@ -10435,7 +10434,13 @@ describe('encounters — issue #1928: generator/preview difficulty honesty for a
     const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Basic Fantasy Campaign' });
     await db.update(campaigns).set({ ruleSystem: 'basic-fantasy' }).where(eq(campaigns.id, camp.body.id));
     const [orc] = await db.select().from(ruleEntries).where(eq(ruleEntries.id, orcEntryId));
-    const { id: _id, ...entry } = orc;
+    const { id: _id, packId: _packId, ...rest } = orc;
+    // The generator only uses the packs of the campaign's own game (#2530).
+    const [pack] = await db
+      .insert(rulePacks)
+      .values({ slug: 'basic-fantasy', name: 'Basic Fantasy', version: '1', license: '', sourceUrl: '', installedAt: new Date().toISOString(), entryCount: 2 })
+      .returning();
+    const entry = { ...rest, packId: pack.id };
     const monsters = await db
       .insert(ruleEntries)
       .values([
@@ -10453,6 +10458,108 @@ describe('encounters — issue #1928: generator/preview difficulty honesty for a
       { name: 'Goblin', cr: 0, xp: 10, ownXp: true },
       { name: 'Rat', cr: 0, xp: 10, ownXp: false },
     ]);
+  });
+});
+
+describe('encounter generator uses only creatures of the campaign\'s own game (e2e)', () => {
+  let ctx: TestAppContext;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    const db = ctx.app.get<DrizzleDb>(DB);
+    const ts = new Date().toISOString();
+    const addPack = async (slug: string, creatures: Array<[string, Record<string, unknown>]>, extendsPackSlug: string | null = null) => {
+      const [pack] = await db
+        .insert(rulePacks)
+        .values({ slug, name: slug, version: '1', license: 'OGL', sourceUrl: '', installedAt: ts, entryCount: creatures.length, kind: extendsPackSlug ? 'extension' : 'base', extendsPackSlug })
+        .returning();
+      for (const [name, data] of creatures) {
+        await db.insert(ruleEntries).values({ packId: pack.id, slug: name.toLowerCase(), name, type: 'monster', summary: '', body: '', dataJson: JSON.stringify(data), createdAt: ts, updatedAt: ts });
+      }
+    };
+    await addPack('open5e-srd', [['Ogre', { challengeRating: 2, hitPoints: 59 }]]);
+    await addPack('5e-extra', [['Rat', { challengeRating: 1, hitPoints: 20 }]], 'open5e-srd');
+    await addPack('swords-wizardry', []);
+    await addPack('basic-fantasy', [['Skeleton', { hitDice: '1', hitPoints: 5 }]]);
+    await addPack('open-legend', [['Shade', { hpMax: 20 }]]);
+    await addPack('osric', []);
+    await addPack('osric-extra', [['Kobold', { hitDice: '1', hitPoints: 3 }]], 'osric');
+  });
+
+  afterAll(async () => {
+    await closeTestApp(ctx);
+  });
+
+  async function campaign(body: Record<string, unknown>): Promise<number> {
+    const res = await request(ctx.app.getHttpServer()).post('/api/v1/campaigns').set(dm).send({ name: 'Own game', ...body });
+    expect(res.status).toBe(201);
+    return res.body.id;
+  }
+
+  /** Every creature that preview and generate offer over many seeds, and the reason when there is none. */
+  async function offered(campaignId: number, filters?: Record<string, unknown>) {
+    const names = new Set<string>();
+    const reasons = new Set<string | null>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const body = { difficulty: 'medium', party: [3, 3, 3], seed, filters };
+      const preview = await request(ctx.app.getHttpServer()).post(`/api/v1/campaigns/${campaignId}/encounters/preview`).set(dm).send(body);
+      const generated = await request(ctx.app.getHttpServer()).post(`/api/v1/campaigns/${campaignId}/encounters/generate`).set(dm).send(body);
+      for (const c of [...preview.body.roster, ...generated.body.combatants]) names.add(c.name);
+      reasons.add(preview.body.noCreatures?.code ?? null);
+      reasons.add(generated.body.noCreatures?.code ?? null);
+    }
+    return { names: [...names].sort(), reasons: [...reasons] };
+  }
+
+  it('offers the creatures of the own game and its enabled extensions, also when another game is enabled to read', async () => {
+    expect(await offered(await campaign({ ruleSystem: 'open5e-srd', enabledPackSlugs: ['basic-fantasy'] }))).toEqual({ names: ['Ogre'], reasons: [null] });
+    expect(await offered(await campaign({ ruleSystem: 'open5e-srd', enabledPackSlugs: ['5e-extra'] }))).toEqual({ names: ['Ogre', 'Rat'], reasons: [null] });
+    expect(await offered(await campaign({ ruleSystem: 'basic-fantasy' }))).toEqual({ names: ['Skeleton'], reasons: [null] });
+  });
+
+  it('a campaign without a game still gets creatures from every pack', async () => {
+    // Without a game, creatures are read as D&D 5e, which finds no rating for the Skeleton.
+    expect(await offered(await campaign({}))).toEqual({ names: ['Ogre', 'Rat'], reasons: [null] });
+  });
+
+  it('says why there is no creature', async () => {
+    const swords = await campaign({ ruleSystem: 'swords-wizardry', enabledPackSlugs: ['open5e-srd'] });
+    expect(await offered(swords)).toEqual({ names: [], reasons: ['no_creatures_for_game'] });
+    const preview = await request(ctx.app.getHttpServer()).post(`/api/v1/campaigns/${swords}/encounters/preview`).set(dm).send({ difficulty: 'medium', party: [3, 3, 3] });
+    expect(preview.body.fallbacks).toEqual([]); // no "the roster is still valid" without a roster
+    // Asking for the pack of another game does not bring its creatures in.
+    expect(await offered(swords, { packSlug: 'open5e-srd' })).toEqual({ names: [], reasons: ['no_creatures_match'] });
+    expect(await offered(await campaign({ ruleSystem: 'open5e-srd' }), { minCr: 20 })).toEqual({ names: [], reasons: ['no_creatures_match'] });
+    expect(await offered(await campaign({ ruleSystem: 'open-legend' }))).toEqual({ names: [], reasons: ['no_creatures_rated'] });
+  });
+
+  it('says that an installed add-on of the game must be turned on', async () => {
+    const osric = await campaign({ ruleSystem: 'osric' });
+    const preview = await request(ctx.app.getHttpServer()).post(`/api/v1/campaigns/${osric}/encounters/preview`).set(dm).send({ difficulty: 'medium', party: [3, 3, 3] });
+    expect(preview.body.noCreatures.code).toBe('no_creatures_for_game');
+    expect(preview.body.noCreatures.message).not.toContain('This server has no creatures');
+    expect(preview.body.noCreatures.message).toContain('turned on in the campaign settings (Additional content packs)');
+    expect(await offered(await campaign({ ruleSystem: 'osric', enabledPackSlugs: ['osric-extra'] }))).toEqual({ names: ['Kobold'], reasons: [null] });
+  });
+
+  it('does not save a fight without a creature, and uses the homebrew once there is some', async () => {
+    const server = ctx.app.getHttpServer();
+    const campaignId = await campaign({ ruleSystem: 'swords-wizardry' });
+    const generate = () => request(server).post(`/api/v1/campaigns/${campaignId}/encounters/generate?commit=true`).set(dm).send({ difficulty: 'medium', party: [3, 3, 3], seed: 1 });
+
+    const refused = await generate();
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ code: 'no_creatures_for_game', message: expect.stringContaining('creatures from other games are not used') });
+    expect((await request(server).get(`/api/v1/campaigns/${campaignId}/encounters`).set(dm)).body).toEqual([]);
+
+    // The fields as the "Add homebrew" form saves them.
+    const homebrew = await request(server)
+      .post(`/api/v1/campaigns/${campaignId}/homebrew`)
+      .set(dm)
+      .send({ slug: 'bog-thing', name: 'Bog Thing', type: 'monster', summary: '', body: '', data: { ac: 12, hp: 9, cr: 2 }, rightsStatus: 'private_original' });
+    expect(homebrew.status).toBe(201);
+    expect(await offered(campaignId)).toEqual({ names: ['Bog Thing'], reasons: [null] });
+    expect((await generate()).status).toBe(200);
   });
 });
 

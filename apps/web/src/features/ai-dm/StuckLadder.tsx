@@ -1,25 +1,25 @@
 /**
  * AI-DM stuck-recovery UI (issue #340) — the player-facing surface for the stuck ladder
- * (#314). Mounted at the `#340 SEAM` in AiTablePage, between the header and the transcript.
+ * (#314). `AiControls` mounts its parts on the AI table and in the fight page's panel.
  *
  * It reads the THIN server truth (useAiDmSession → state/stuck/levers/vote/actingDm/
  * takeoverRequestedBy, #338) and drives the eight recovery endpoints on
- * ai-driver.controller.ts. Nothing here invents state: the levers rendered are exactly the
- * `session.levers[]` the server offers, and every mutation refetches the session so the
+ * ai-driver.controller.ts. Nothing here invents state: a lever is rendered only while the
+ * server offers it in `session.levers[]`, and every mutation refetches the session so the
  * banner/vote/takeover surfaces reconcile live off server truth (the SSE stuck/recovered/
  * vote/takeover signals already invalidate the session query — see AiTablePage).
  *
  * Gating mirrors the server's role matrix (all enforced server-side; the client just hides
  * affordances a player can't use):
- *   - nudge/retry, flag, vote (open+cast), rules-lookup, request-takeover, handback → player+
- *   - pause, resume, grant-takeover → DM only
+ *   - nudge/retry, flag, vote (open+cast), rules-lookup, handback → player+
+ *   - grant-takeover → DM only
  *   - viewers → read-only (banners/vote render, no action controls)
  *
  * Recovery is automatic: a `recovered`/`state` SSE signal invalidates the session, so when
  * the seat leaves `awaiting_players`/`human_control` the banner simply unmounts, and the
  * transcript reducer drops the matching divider line.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CampaignMember } from '@campfire/schema';
@@ -30,38 +30,27 @@ import { Btn, TextArea, TextInput } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { NoteAction } from './NoteAction';
+import { NO_TOOL, type ToolState } from './useAiControls';
 
-/** Which lever ids the server may offer (mirrors AiDriverService.leversFor). */
-type Lever = 'retry' | 'continue_without_ai' | 'nudge' | 'flag' | 'vote' | 'rules_lookup' | 'request_takeover' | 'pause';
-
-/** Levers the server gates to the DM role — hidden for players (they'd 403). */
-const DM_ONLY_LEVERS = new Set<Lever>(['pause']);
-
-/**
- * The ambient "table tools" menu (healthy play) is deliberately narrower than the full
- * server lever list: it offers the proactive table tools (flag a ruling, call a vote, rules
- * lookup, request takeover) and omits recovery-only levers (retry/nudge) + `pause` (the DM
- * already has a header pause/resume). The STUCK banner still renders the server list verbatim.
- */
-const AMBIENT_LEVERS = new Set<Lever>(['flag', 'vote', 'rules_lookup', 'request_takeover']);
+/** The levers of the server that stand here. Pausing and asking to take over are in `AiBar`. */
+type Lever = 'retry' | 'continue_without_ai' | 'nudge' | 'flag' | 'vote' | 'rules_lookup';
 
 /** Recovery that has to stay in sight while the table is stopped; the rest are tools. */
-const URGENT_LEVERS = new Set<Lever>(['retry', 'continue_without_ai']);
-
-/** Levers the AI table keeps in its own bar, so its tools do not repeat them. */
-const TABLE_BAR_LEVERS = new Set<Lever>(['request_takeover', 'pause']);
+const URGENT_LEVERS: Lever[] = ['retry', 'continue_without_ai'];
+const TOOL_LEVERS: Lever[] = ['flag', 'vote', 'rules_lookup'];
 
 type WaitingSection = 'stopped' | 'takeover' | 'vote';
 
 interface StuckLadderProps {
   /**
-   * Which part to render. The AI table shows each thing that needs an answer in a panel of its
-   * own (`stopped` is a stopped turn or a human in the seat) and keeps the rest behind its More
-   * button (`tools`); the encounter dock shows everything in one place (`all`).
+   * Which part to render: something that needs an answer (`stopped` is a stopped turn or a human in
+   * the seat), or the `tools` behind the More button.
    */
-  section?: 'all' | 'tools' | WaitingSection;
+  section: 'tools' | WaitingSection;
+  /** The state of the tools, held where it outlives the dialog they stand in. */
+  kept?: [ToolState, Dispatch<SetStateAction<ToolState>>];
   /** Called after an action succeeds, so the surface that opened the tools can close them. */
-  onDone?: () => void;
+  onDone?: (press?: string) => void;
   campaignId: number;
   session: AiDmSession;
   isDm: boolean;
@@ -73,18 +62,18 @@ interface StuckLadderProps {
   onRulesAnswer: (query: string, answer: string) => void;
 }
 
-type Dialog = 'nudge' | 'flag' | 'vote' | 'rules' | null;
-
-export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm, canAct, myUserId, onRulesAnswer }: StuckLadderProps) {
+export function StuckLadder({ section, kept, onDone, campaignId, session, isDm, canAct, myUserId, onRulesAnswer }: StuckLadderProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
-  const [dialog, setDialog] = useState<Dialog>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const own = useState(NO_TOOL);
+  const [{ dialog, text, busy, error }, setState] = kept ?? own;
+  const set = (change: Partial<ToolState>) => setState((old) => ({ ...old, ...change }));
+  const closeForm = () => set({ dialog: null, text: '', error: null });
   // What a lever answered was about the turn that had stopped then, not about the next one.
   const stoppedAt = session.stuck?.since;
-  useEffect(() => setError(null), [stoppedAt]);
+  const setOwn = own[1];
+  useEffect(() => setOwn((old) => ({ ...old, error: null })), [setOwn, stoppedAt]);
 
   // Roster resolves the acting-DM / requester user ids to display names for the banners.
   const membersQuery = useQuery({
@@ -102,52 +91,47 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
 
   const stuck = session.state === 'awaiting_players' && session.stuck !== null;
   const humanControl = session.state === 'human_control';
-  const levers = (session.levers ?? []) as Lever[];
   const vote = session.vote && !session.vote.resolved ? session.vote : null;
 
   /** Run a lever mutation: refetch the session on success, surface a 4xx verbatim. */
   async function run(key: string, fn: () => Promise<unknown>, onOk?: () => void) {
-    setBusy(key);
-    setError(null);
+    set({ busy: key, error: null });
     try {
       await fn();
       invalidateAiDm(queryClient, campaignId);
       onOk?.();
-      onDone?.();
+      onDone?.(key);
     } catch (err) {
-      setError(translateApiError(err, t));
+      set({ error: translateApiError(err, t) });
     } finally {
-      setBusy(null);
+      set({ busy: null });
     }
   }
 
   const post = (path: string, body?: unknown) => api.post(`${API}/campaigns/${campaignId}/ai-dm/${path}`, body);
 
-  function openDialog(d: Dialog) {
-    setError(null);
+  function openDialog(d: ToolState['dialog']) {
     // A DM reads there who will get the words.
     if (isDm) void queryClient.invalidateQueries({ queryKey: queryKeys.aiDmSession(campaignId) });
-    setDialog((prev) => (prev === d ? null : d));
+    set({ dialog: dialog === d ? null : d, text: '', error: null });
   }
 
   // ---- Individual lever actions -----------------------------------------
   const doRetry = () => run('retry', () => post('nudge', {}));
   const doContinueWithoutAi = () => run('continue_without_ai', () => post('continue-without-ai'));
   const doNudge = (hint: string) =>
-    run('nudge', () => post('nudge', hint.trim() ? { hint: hint.trim() } : {}), () => setDialog(null));
+    run('nudge', () => post('nudge', hint.trim() ? { hint: hint.trim() } : {}), closeForm);
   const doFlag = (objection: string) =>
-    run('flag', () => post('flag', { objection: objection.trim() }), () => setDialog(null));
+    run('flag', () => post('flag', { objection: objection.trim() }), closeForm);
   const doOpenVote = (kind: 'override' | 'pause') =>
-    run('vote-open', () => post('vote', { action: 'open', kind }), () => setDialog(null));
+    run('vote-open', () => post('vote', { action: 'open', kind }), closeForm);
   const doCastVote = (choice: boolean) => run(`cast-${choice}`, () => post('vote', { action: 'cast', choice }));
-  const doRequestTakeover = () => run('request_takeover', () => post('request-takeover', {}));
   /** Granting the seat or handing it back; its own dialog reports a failure. */
   const passSeat = (path: 'grant-takeover' | 'handback') => async (note: string) => {
     await post(path, note ? { note } : {});
     invalidateAiDm(queryClient, campaignId);
     onDone?.();
   };
-  const doPause = () => run('pause', () => post('pause', { paused: true }));
   const doRulesLookup = (query: string) =>
     run('rules', async () => {
       const res = await api.post<{ query: string; result: string }>(
@@ -155,32 +139,16 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
         { query: query.trim() },
       );
       onRulesAnswer(res.query, res.result);
-    }, () => setDialog(null));
+    }, closeForm);
 
-  // Nothing to show for a healthy seat with no vote/request when the viewer can't act.
-  const healthy = canAct && !stuck && !humanControl && (session.state === 'running' || session.state === 'collaborative');
-  const shows = (part: WaitingSection) => section === 'all' || section === part;
-  const toolbarLevers = section === 'tools'
-    ? levers.filter((l) => !TABLE_BAR_LEVERS.has(l) && (stuck ? !URGENT_LEVERS.has(l) : AMBIENT_LEVERS.has(l)))
-    : levers.filter((l) => AMBIENT_LEVERS.has(l));
-  const showToolbar = section === 'all'
-    ? healthy
-    : section === 'tools' && (healthy || (canAct && stuck)) && toolbarLevers.length > 0;
-  const showStopped = shows('stopped') && (stuck || humanControl);
-  const showVote = shows('vote') && vote !== null;
-  const showTakeover = shows('takeover') && isDm && !humanControl && !!session.takeoverRequestedBy;
+  const offered = (levers: Lever[]) => levers.filter((lever) => session.levers?.includes(lever));
+  // A hint is for a turn that stopped; there is no other to try again.
+  const tools = canAct ? offered(stuck ? ['nudge', ...TOOL_LEVERS] : TOOL_LEVERS) : [];
+  const showToolbar = section === 'tools' && tools.length > 0;
+  const showStopped = section === 'stopped' && (stuck || humanControl);
+  const showVote = section === 'vote' && vote !== null;
+  const showTakeover = section === 'takeover' && isDm && !humanControl && !!session.takeoverRequestedBy;
   if (!showStopped && !showVote && !showTakeover && !showToolbar) return null;
-
-  const stoppedActions = canAct ? (
-    <LeverBar
-      levers={section === 'stopped' ? levers.filter((l) => URGENT_LEVERS.has(l)) : levers}
-      isDm={isDm}
-      busy={busy}
-      onLever={(l) => onLever(l)}
-    />
-  ) : (
-    <p className="text-xs text-secondary">{t('ladder.viewerStuckHint')}</p>
-  );
 
   return (
     <div className="flex flex-col gap-2">
@@ -231,15 +199,17 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
               <p className="text-sm font-semibold text-[var(--color-text)]">
                 {t(`ladder.reason.${session.stuck.reason}`, { defaultValue: t('ladder.stuckTitle') })}
               </p>
-              {/* On the AI table the way out comes before the explanation, which may be cut off. */}
-              {section === 'stopped' && (
-                <div className="cf-ai-table__need my-2">
-                  {stoppedActions}
-                  {canAct && session.stuck.reason !== 'budget_exhausted' && (
-                    <p className="cf-ai-table__carry-on text-xs m-0">{t('ladder.stuckCarryOn')}</p>
-                  )}
-                </div>
-              )}
+              {/* The way out comes before the explanation, which may be cut off. */}
+              <div className="cf-ai-table__need my-2">
+                {canAct ? (
+                  <LeverBar levers={offered(URGENT_LEVERS)} busy={busy} onLever={onLever} />
+                ) : (
+                  <p className="text-xs text-secondary">{t('ladder.viewerStuckHint')}</p>
+                )}
+                {canAct && session.stuck.reason !== 'budget_exhausted' && (
+                  <p className="cf-ai-table__carry-on text-xs m-0">{t('ladder.stuckCarryOn')}</p>
+                )}
+              </div>
               {/* Server's player-readable detail — verbatim. */}
               <p className="text-sm text-[var(--color-neutral-200)] mt-0.5">{session.stuck.detail}</p>
               <p className="text-[11px] text-secondary mt-1">
@@ -247,7 +217,6 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
               </p>
             </div>
           </div>
-          {section === 'all' && stoppedActions}
         </div>
       )}
 
@@ -279,47 +248,51 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
         </div>
       )}
 
-      {/* ---- Ambient table-tools bar (healthy play) ---- */}
+      {/* ---- Table tools ---- */}
       {showToolbar && (
         <div className="cf-inset p-2 flex flex-wrap items-center gap-2">
           <span className="text-[10px] font-bold uppercase tracking-widest text-secondary px-1">
             {t('ladder.tableTools')}
           </span>
-          <LeverBar
-            levers={toolbarLevers}
-            isDm={isDm}
-            busy={busy}
-            onLever={(l) => onLever(l)}
-            compact
-          />
+          <LeverBar levers={tools} busy={busy} onLever={onLever} compact />
         </div>
       )}
 
       {/* ---- Dialogs shared by both bars ---- */}
       {dialog === 'nudge' && (
         <NoteDialog
+          text={text}
+          onText={(next) => set({ text: next })}
           placeholder={t('ladder.nudgeHintPlaceholder')}
           submitLabel={t('ladder.nudgeConfirm')}
           busy={busy === 'nudge'}
           forDms={isDm && session.leverForDms === true}
-          onCancel={() => setDialog(null)}
+          onCancel={closeForm}
           onSubmit={doNudge}
           required={false}
         />
       )}
       {dialog === 'flag' && (
         <NoteDialog
+          text={text}
+          onText={(next) => set({ text: next })}
           placeholder={t('ladder.flagObjectionPlaceholder')}
           submitLabel={t('ladder.flagConfirm')}
           busy={busy === 'flag'}
           forDms={isDm && session.leverForDms === true}
-          onCancel={() => setDialog(null)}
+          onCancel={closeForm}
           onSubmit={doFlag}
           required
         />
       )}
       {dialog === 'rules' && (
-        <RulesDialog busy={busy === 'rules'} onCancel={() => setDialog(null)} onSubmit={doRulesLookup} />
+        <RulesDialog
+          query={text}
+          onQuery={(query) => set({ text: query })}
+          busy={busy === 'rules'}
+          onCancel={closeForm}
+          onSubmit={doRulesLookup}
+        />
       )}
       {dialog === 'vote' && (
         <div className="cf-inset p-3 flex flex-col gap-2">
@@ -331,14 +304,14 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
             <Btn onClick={() => doOpenVote('pause')} disabled={busy !== null}>
               {t('ladder.voteOpenPause')}
             </Btn>
-            <Btn ghost onClick={() => setDialog(null)} disabled={busy !== null}>
+            <Btn ghost onClick={closeForm} disabled={busy !== null}>
               {t('common.cancel', { defaultValue: 'Cancel' })}
             </Btn>
           </div>
         </div>
       )}
 
-      {error && <p className="text-xs text-rose-400 px-1">{error}</p>}
+      {error && <p role="alert" className="text-xs text-rose-400 px-1">{error}</p>}
     </div>
   );
 
@@ -357,33 +330,25 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
         return openDialog('vote');
       case 'rules_lookup':
         return openDialog('rules');
-      case 'request_takeover':
-        return void doRequestTakeover();
-      case 'pause':
-        return void doPause();
     }
   }
 }
 
-/** The row of lever buttons, filtered to what this role may use. */
 function LeverBar({
   levers,
-  isDm,
   busy,
   onLever,
   compact = false,
 }: {
   levers: Lever[];
-  isDm: boolean;
   busy: string | null;
   onLever: (l: Lever) => void;
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const visible = levers.filter((l) => isDm || !DM_ONLY_LEVERS.has(l));
   return (
     <div className="flex flex-wrap gap-2">
-      {visible.map((l) => (
+      {levers.map((l) => (
         <Btn key={l} ghost={compact} onClick={() => onLever(l)} disabled={busy !== null}>
           {t(`ladder.lever.${l}`)}
         </Btn>
@@ -455,6 +420,8 @@ function VoteCard({
 
 /** A one-field note/objection/hint dialog. `required` gates the submit on non-empty text. */
 function NoteDialog({
+  text,
+  onText,
   placeholder,
   submitLabel,
   busy,
@@ -463,6 +430,8 @@ function NoteDialog({
   onCancel,
   onSubmit,
 }: {
+  text: string;
+  onText: (text: string) => void;
   placeholder: string;
   submitLabel: string;
   busy: boolean;
@@ -473,14 +442,13 @@ function NoteDialog({
   onSubmit: (text: string) => void;
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState('');
   const readersId = useId();
   const canSubmit = !busy && (!required || text.trim().length > 0);
   return (
     <div className="cf-inset p-3 flex flex-col gap-2">
       <TextArea
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onText(e.target.value)}
         placeholder={placeholder}
         rows={2}
         disabled={busy}
@@ -502,22 +470,25 @@ function NoteDialog({
 
 /** Rules-lookup dialog: a single question that routes to the compendium (no model budget). */
 function RulesDialog({
+  query,
+  onQuery,
   busy,
   onCancel,
   onSubmit,
 }: {
+  query: string;
+  onQuery: (query: string) => void;
   busy: boolean;
   onCancel: () => void;
   onSubmit: (query: string) => void;
 }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState('');
   return (
     <div className="cf-inset p-3 flex flex-col gap-2">
       <p className="text-xs text-[var(--color-neutral-400)]">{t('ladder.rulesHint')}</p>
       <TextInput
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => onQuery(e.target.value)}
         placeholder={t('ladder.rulesPlaceholder')}
         disabled={busy}
         autoFocus

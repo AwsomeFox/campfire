@@ -214,6 +214,7 @@
     "composerLockedHuman": "A human has taken the DM seat.",
     "composerLockedEnded": "This session has ended. Start a new one to keep playing.",
     "composerLockedApproval": "Approve or reject the waiting changes first.",
+    "composerNoCharacter": "Reload the page to get your character.",
     "waitingForDm": "Waiting for the DM",
     "composerUnlocked": "Composer unlocked. You can send an action.",
     "narrationReady": "The table is ready.",

@@ -3,14 +3,14 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, ne, or, s
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, starfinderHitPoints, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
+import { ActionSpec, ActiveEffect, AoeTemplate, AoeTemplateDeclare, AoeTemplateUpdate, CampaignConditionDefinitions, CheckRollRequest, CombatantCreate, CombatantInitiativeBreakdown, CombatantStatblock, CombatantStatblockPatch, CombatantTurnState, CombatantUpdate, ConditionInstance, DND5E_ADAPTER_ID, EncounterCommit, EncounterCreate, EncounterEscalationUpdate, EncounterPreviewRequest, EncounterReopen, EncounterUpdate, EscalationDieHistoryEntry, FogState, ManualRollRequest, MapObject, MapObjectCreate, MapObjectUpdate, PHYSICAL_ROLL_EXPR, damagePartAmount, quickDamageParts, RollRequest, ActionRollRequest, QuickRollRequest, STARFINDER_ADAPTER_ID, applyCombatantStatblockPatch, applyDamageModifiers, applyStarfinderDamage, starfinderHitPoints, actionEconomyForAdapter, buildDifficultyExplanation, combatantActionsFromStatblock, creatureCheckCatalogForAdapter, checkRollExpr, formatCheckBreakdown, damageDefensesFromStatblock, defaultCombatantStatblock, deriveConditionNames, deriveTurnSpells, encounterDifficultySupported, estimateEncounterDifficultyForRuleSystem, expandStatblockActions, filterAoeTemplatesForViewer, filterMapObjectsForViewer, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, hasOnlyDefaultAbilityScores, hpModelForAdapter, initiativeModelForAdapter, isKnownCondition, isResolvableSpec, leveledConditionTrackFor, normalizeStats, parseCr, pointInRevealedRegion, rulePackFitsCampaign, ruleSystemAdapter, LEGENDARY_ACTIONS_PER_ROUND, LEGENDARY_ACTION_SLOT, statblockSectionHasEntries, EncounterAftermathLoot, EncounterAftermathLootItem, EncounterAftermathApplyXpInput, EncounterAftermathLootTransferInput, EncounterAftermathQuestUpdateInput, EncounterAftermathBeatUpdateInput, EncounterAftermathTimelineEventInput, EncounterAftermathOutcome, EncounterAftermathCombatant,
   // Issue #1921 — limited-use/recharge action pools: the recharge-condition parser used by
   // the turn tick, the same pure math the resolver uses so this service can never decide a
   // pool recharges differently than an apply/reject message described it.
   parseRechargeRange,
   effectiveActionUsesMax } from '@campfire/schema';
 import { z as zod } from 'zod';
-import type { ActiveEffect as ActiveEffectType, AoeTemplate as AoeTemplateType, CampaignLibraryMonster, Combatant, CombatantRemoveResult, CombatantReorderRequest, CombatantTurnStatePatch as CombatantTurnStatePatchInput, CheckRollResponse, CreatureCheckCatalogInput, DiceRoll, Encounter, EncounterAftermath, EncounterBacklink, EncounterCreatureInspection, EncounterDifficulty, EncounterDigest, EncounterEndTurn as EncounterEndTurnInput, EncounterNextTurn as EncounterNextTurnInput, EncounterEvent, EncounterEventMetadata, EncounterEventPerformedBy, EncounterEventPhase, EncounterEventType, EncounterGenerate, EncounterLinkMeta, EncounterPreview, EncounterRollInitiativeResult, EncounterRosterSlot, EncounterStatus, EncounterSuggestion, EncounterTurnPhase, EncounterWithCombatants, FogRect, GridType, HexOrientation, HomebrewMechanicsProfile, HpSyncConflict, MapObject as MapObjectType, MapPing, MonsterHpDisplay, Role, RollCheckDefinition, RollResult, RuleSystemAdapter, SpellSlotLevel, StarfinderStatblockData, TargetDefenses, TokenSize, TurnActor, TurnSpellEntry, TurnSuggestedAction, TurnWorkspace } from '@campfire/schema';
+import type { ActiveEffect as ActiveEffectType, AoeTemplate as AoeTemplateType, CampaignLibraryMonster, Combatant, CombatantRemoveResult, CombatantReorderRequest, CombatantTurnStatePatch as CombatantTurnStatePatchInput, CheckRollResponse, CreatureCheckCatalogInput, DiceRoll, Encounter, EncounterAftermath, EncounterBacklink, EncounterCreatureInspection, EncounterDifficulty, EncounterDigest, EncounterEndTurn as EncounterEndTurnInput, EncounterNextTurn as EncounterNextTurnInput, EncounterEvent, EncounterEventMetadata, EncounterEventPerformedBy, EncounterEventPhase, EncounterEventType, EncounterGenerate, EncounterLinkMeta, EncounterNoCreatures, EncounterPreview, EncounterRollInitiativeResult, EncounterRosterSlot, EncounterStatus, EncounterSuggestion, EncounterTurnPhase, EncounterWithCombatants, FogRect, GridType, HexOrientation, HomebrewMechanicsProfile, HpSyncConflict, MapObject as MapObjectType, MapPing, MonsterHpDisplay, Role, RollCheckDefinition, RollResult, RuleSystemAdapter, SpellSlotLevel, StarfinderStatblockData, TargetDefenses, TokenSize, TurnActor, TurnSpellEntry, TurnSuggestedAction, TurnWorkspace } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
 import { attachments, auditLog, campaignMembers, campaigns, characters, combatants, combatantRemovalUndos, encounterEvents, encounters, inventoryItems, locations, npcs, quests, questObjectives, ruleEntries, rulePacks, sessions, encounterTokenBatches, campaignTokenFormations } from '../../db/schema';
 import { nowIso } from '../../common/time';
@@ -616,6 +616,8 @@ function eventToDomain(row: typeof encounterEvents.$inferSelect): EncounterEvent
   // metadataJson for undo, but never returned in public combat-log responses.
   const metadata = row.metadataJson ? (JSON.parse(row.metadataJson) as Record<string, unknown>) : {};
   delete metadata.turnTickSnapshot;
+  // Internal too: it only tells a later rename of the account to leave this name.
+  delete metadata.typedName;
   return {
     id: row.id,
     encounterId: row.encounterId,
@@ -3935,25 +3937,27 @@ export class EncountersService {
 
   /**
    * Load the compendium monsters a generation may pick from (issue #304), scored for the
-   * 5e budget math. Reads rule_entries of type 'monster' (installed packs only — that's all
-   * rule_entries ever contains), and also type 'hazard' when `filters.includeHazards` is set,
+   * 5e budget math. Reads rule_entries of type 'monster' — the campaign's own homebrew plus
+   * the packs of its own game (`rulePackFitsCampaign`), or every installed pack when the
+   * campaign has no game — and also type 'hazard' when `filters.includeHazards` is set,
    * maps each statblock via the campaign's RuleSystemAdapter (#70) to a CR/HP, computes
    * per-monster XP from the #58 CR→XP table, and applies the optional creature-type /
-   * environment / CR-range / pack filters. Never persists.
+   * environment / CR-range / pack filters. Never persists. When none can be picked,
+   * `noCreatures` says why.
    */
   private async loadMonsterCandidates(
     adapter: RuleSystemAdapter,
     filters: EncounterGenerateInput['filters'],
     campaignId: number,
-  ): Promise<GeneratorCandidate[]> {
-    // Optional single-pack scoping: resolve the slug to a pack id, or short-circuit to no
-    // candidates if the slug isn't installed (mirrors RulesService.search's pack filter).
-    let packId: number | undefined;
-    if (filters?.packSlug) {
-      const [pack] = await this.db.select({ id: rulePacks.id }).from(rulePacks).where(eq(rulePacks.slug, filters.packSlug)).limit(1);
-      if (!pack) return [];
-      packId = pack.id;
-    }
+    campaign: { ruleSystem: string | null; enabledPackSlugs: string[] },
+  ): Promise<{ candidates: GeneratorCandidate[]; noCreatures: EncounterNoCreatures | null }> {
+    const packs = await this.db
+      .select({ id: rulePacks.id, slug: rulePacks.slug, extendsPackSlug: rulePacks.extendsPackSlug })
+      .from(rulePacks);
+    const packIds = packs
+      .filter((pack) => !campaign.ruleSystem || rulePackFitsCampaign(pack, campaign))
+      .filter((pack) => !filters?.packSlug || pack.slug === filters.packSlug)
+      .map((pack) => pack.id);
 
     const allowedTypes = filters?.includeHazards ? ['monster', 'hazard'] as const : ['monster'] as const;
     const typeWhere = inArray(ruleEntries.type, [...allowedTypes]);
@@ -3965,10 +3969,10 @@ export class EncountersService {
     // live under a dedicated internal pack id (RulesService.homebrewPackId()), never under a
     // real installed pack's id, so an explicit pack filter naturally excludes homebrew without
     // extra logic — packSlug stays pack-only, unchanged from before this issue.
-    const where =
-      packId !== undefined
-        ? and(typeWhere, isNull(ruleEntries.campaignId), eq(ruleEntries.packId, packId))
-        : and(typeWhere, or(isNull(ruleEntries.campaignId), and(eq(ruleEntries.campaignId, campaignId), isNull(ruleEntries.archivedAt))));
+    const fromPacks = and(isNull(ruleEntries.campaignId), inArray(ruleEntries.packId, packIds));
+    const where = filters?.packSlug
+      ? and(typeWhere, fromPacks)
+      : and(typeWhere, or(fromPacks, and(eq(ruleEntries.campaignId, campaignId), isNull(ruleEntries.archivedAt))));
     const rows = await this.db
       .select({ id: ruleEntries.id, name: ruleEntries.name, type: ruleEntries.type, dataJson: ruleEntries.dataJson, campaignId: ruleEntries.campaignId })
       .from(ruleEntries)
@@ -4014,7 +4018,29 @@ export class EncountersService {
         source: row.campaignId != null ? 'homebrew' : 'pack',
       });
     }
-    return candidates;
+
+    let noCreatures: EncounterNoCreatures | null = null;
+    if (rows.length === 0 && !filters?.packSlug) {
+      noCreatures = campaign.ruleSystem
+        ? {
+            code: 'no_creatures_for_game',
+            message:
+              "This campaign has no creatures from its own game, and creatures from other games are not used. A server admin can install a rule pack with creatures for this game. An extra pack must be an extension of this game and turned on in the campaign settings (Additional content packs). You can also add your own creatures in the compendium (Add homebrew).",
+          }
+        : {
+            code: 'no_creatures_installed',
+            message:
+              'There are no creatures on this server yet. A server admin can install a rule pack with creatures, or you can add your own in the compendium (Add homebrew).',
+          };
+    } else if (candidates.length === 0) {
+      noCreatures = { code: 'no_creatures_match', message: 'No creature fits these limits. Change or clear the limits, then try again.' };
+    } else if (!candidates.some((candidate) => candidate.xp > 0)) {
+      noCreatures = {
+        code: 'no_creatures_rated',
+        message: 'The creatures here have no rating that Campfire can use, so it cannot pick any. Create a fight and add them by hand.',
+      };
+    }
+    return { candidates, noCreatures };
   }
 
   /**
@@ -4033,10 +4059,10 @@ export class EncountersService {
     // the adapter from it locally — `ruleSystemAdapter` is pure — rather than calling both
     // `adapterForCampaign` (which re-reads `campaigns.ruleSystem` itself) and
     // `ruleSystemForCampaign`, which would run the same SELECT twice on this hot path.
-    const { ruleSystem, customMechanicsProfile } = await this.ruleSystemForCampaign(campaignId);
+    const { ruleSystem, customMechanicsProfile, enabledPackSlugs } = await this.ruleSystemForCampaign(campaignId);
     const adapter = ruleSystemAdapter(ruleSystem, customMechanicsProfile);
     const partyLevels = await this.resolvePartyLevels(campaignId, input.party);
-    const candidates = await this.loadMonsterCandidates(adapter, input.filters, campaignId);
+    const { candidates, noCreatures } = await this.loadMonsterCandidates(adapter, input.filters, campaignId, { ruleSystem, enabledPackSlugs });
 
     // Mint a seed when the caller didn't supply one, so the result is reproducible: the
     // returned seed round-trips back through `seed` to rebuild the identical group.
@@ -4090,6 +4116,7 @@ export class EncountersService {
       seed: result.seed,
       matchedBand: result.matchedBand,
       difficultySupport: encounterDifficultySupported(ruleSystem) ? 'supported' : 'heuristic',
+      noCreatures,
     };
   }
 
@@ -4109,6 +4136,11 @@ export class EncountersService {
     role: Role,
   ): Promise<{ encounter: EncounterWithCombatants; suggestion: EncounterSuggestion }> {
     const suggestion = await this.generateEncounter(campaignId, input, role);
+    // Say what is missing instead of saving a fight without a creature. A campaign without a
+    // game still gets the empty fight.
+    if (suggestion.noCreatures && (await this.ruleSystemForCampaign(campaignId)).ruleSystem) {
+      throw new BadRequestException(suggestion.noCreatures);
+    }
 
     const name = input.name ?? `Generated ${input.difficulty} encounter`;
     const encounter = await this.create(
@@ -4144,19 +4176,21 @@ export class EncountersService {
 
   /**
    * Look up a campaign's rule system slug (for adapter-owned difficulty + support status)
-   * alongside its persisted homebrew mechanics profile (issue #1502), in the one SELECT.
+   * alongside its persisted homebrew mechanics profile (issue #1502) and its enabled packs,
+   * in the one SELECT.
    */
   private async ruleSystemForCampaign(
     campaignId: number,
-  ): Promise<{ ruleSystem: string | null; customMechanicsProfile: HomebrewMechanicsProfile | null }> {
+  ): Promise<{ ruleSystem: string | null; customMechanicsProfile: HomebrewMechanicsProfile | null; enabledPackSlugs: string[] }> {
     const [row] = await this.db
-      .select({ ruleSystem: campaigns.ruleSystem, customMechanicsProfile: campaigns.customMechanicsProfile })
+      .select({ ruleSystem: campaigns.ruleSystem, customMechanicsProfile: campaigns.customMechanicsProfile, enabledPackSlugs: campaigns.enabledPackSlugs })
       .from(campaigns)
       .where(eq(campaigns.id, campaignId))
       .limit(1);
     return {
       ruleSystem: row?.ruleSystem ?? null,
       customMechanicsProfile: fromJsonText<HomebrewMechanicsProfile | null>(row?.customMechanicsProfile, null),
+      enabledPackSlugs: fromJsonText<string[]>(row?.enabledPackSlugs, []),
     };
   }
 
@@ -4260,8 +4294,8 @@ export class EncountersService {
    * `difficulty` it generates a fresh roster; passing back `roster` (the plan) + a `tune` op
    * applies a deterministic tuning step (reroll all / reroll one slot / swap / adjust count /
    * pin / add / remove). Returns the resolved multi-slot roster with per-creature inspection,
-   * the adapter-owned difficulty + a human-readable explanation, actionable warnings, and
-   * actionable fallbacks when the compendium is empty or the system lacks budget math. Persists
+   * the adapter-owned difficulty + a human-readable explanation, actionable warnings,
+   * `noCreatures` when there is nothing to pick, and fallbacks when the system lacks budget math. Persists
    * NOTHING — any member (or AI) may preview; committing is the separate write path.
    */
   async previewEncounter(campaignId: number, input: EncounterPreviewInput, _viewerRole?: Role): Promise<EncounterPreview> {
@@ -4270,9 +4304,9 @@ export class EncountersService {
     // profile-aware path; a slug-only `ruleSystemAdapter` here would silently give a homebrew
     // campaign 5e's monster/difficulty maths for generated encounters.
     const adapter = await this.adapterForCampaign(campaignId);
-    const { ruleSystem } = await this.ruleSystemForCampaign(campaignId);
+    const { ruleSystem, enabledPackSlugs } = await this.ruleSystemForCampaign(campaignId);
     const partyLevels = await this.resolvePartyLevels(campaignId, input.party);
-    const candidates = await this.loadMonsterCandidates(adapter, input.filters, campaignId);
+    const { candidates, noCreatures } = await this.loadMonsterCandidates(adapter, input.filters, campaignId, { ruleSystem, enabledPackSlugs });
     const seed = input.seed ?? Math.floor(Math.random() * 0xffffffff);
     const maxCount = input.count ?? 12;
 
@@ -4342,7 +4376,7 @@ export class EncountersService {
       };
     });
 
-    const fallbacks = this.buildPreviewFallbacks(candidates.length, reported.status, ruleSystem, partyLevels);
+    const fallbacks = this.buildPreviewFallbacks(result.picks.length, reported.status, ruleSystem, partyLevels);
 
     return {
       roster,
@@ -4366,18 +4400,14 @@ export class EncountersService {
       warnings,
       fallbacks,
       difficultySupport: encounterDifficultySupported(ruleSystem) ? 'supported' : 'heuristic',
+      noCreatures,
     };
   }
 
-  /** Actionable guidance when the compendium is empty or the system can't score difficulty (issue #412). */
-  private buildPreviewFallbacks(candidateCount: number, status: EncounterDifficulty['status'], ruleSystem: string | null, partyLevels: number[]): string[] {
+  /** Actionable guidance when the system can't score difficulty or there is no party (issue #412). */
+  private buildPreviewFallbacks(creatureCount: number, status: EncounterDifficulty['status'], ruleSystem: string | null, partyLevels: number[]): string[] {
     const out: string[] = [];
-    if (candidateCount === 0) {
-      out.push(
-        'No monsters are installed for this campaign. Install a rule pack (Rules → Browse packs, e.g. the SRD monster pack) or import monsters, then regenerate. You can still create an empty encounter and add combatants manually.',
-      );
-    }
-    if (status === 'unsupported') {
+    if (creatureCount > 0 && status === 'unsupported') {
       out.push(
         `${ruleSystem ?? 'This rule system'} has no built-in XP/CR encounter budget, so difficulty can't be estimated. The roster is still valid — commit it and judge the balance yourself, or switch the campaign to a supported system for automatic difficulty.`,
       );
@@ -10914,6 +10944,8 @@ export class EncountersService {
           damageType,
           damageIcon: damageTypeIcon,
           total: rollRes.total,
+          // A name the DM typed stays, even if their account is called the same later.
+          ...(isDm && actorId === null && actorName !== (user.name || 'DM') ? { typedName: true } : {}),
         }),
         createdAt: now,
       })
