@@ -5243,6 +5243,11 @@ export interface RuleSystemAdapter {
    */
   readonly supportsDdbImport?: boolean;
   /**
+   * `false` for a game that has no experience points at all (13th Age), so no page offers or shows
+   * any. Leave it out for a game that has them, with or without a threshold table below.
+   */
+  readonly usesExperiencePoints?: boolean;
+  /**
    * Whether this adapter owns XP threshold math for advisory progress UI (issue #441). D&D-family
    * systems opt in; milestone-first systems (13th Age, Open Legend, OSR, Starforged) omit it so
    * the sheet does not show misleading 5e guidance.

@@ -66,13 +66,13 @@ depends on the game. The app says this in one line where you choose a game: in t
 - **Starfinder 2e** — Campfire works out: initiative, ability checks, attack rolls, weapon
   attack bonuses, actions in a turn, and when a level-up is due. You do or check yourself:
   skills, saving throws, counting spell slots, rests, dying, and how hard a fight is.
-- **Pathfinder 1e SRD** — Campfire works out: initiative, ability checks, attack rolls, and
-  counting spell slots. You do or check yourself: skills, saving throws, critical hits, weapon
-  attack bonuses, actions in a turn, rests, dying, when a level-up is due, and how hard a
-  fight is.
-- **Starfinder 1e** — Campfire works out: initiative, ability checks, attack rolls, and rests.
-  You do or check yourself: skills, saving throws, critical hits, weapon attack bonuses,
-  actions in a turn, counting spell slots, dying, when a level-up is due, and how hard a fight
+- **Pathfinder 1e SRD** — Campfire works out: initiative, ability checks, attack rolls,
+  counting spell slots, and when a level-up is due. You do or check yourself: skills, saving
+  throws, critical hits, weapon attack bonuses, actions in a turn, rests, dying, and how hard
+  a fight is.
+- **Starfinder 1e** — Campfire works out: initiative, ability checks, attack rolls, rests, and
+  when a level-up is due. You do or check yourself: skills, saving throws, critical hits,
+  weapon attack bonuses, actions in a turn, counting spell slots, dying, and how hard a fight
   is.
 - **13th Age (Archmage SRD)** — Campfire works out: initiative and attack rolls. You do or
   check yourself: ability checks, skills, saving throws, critical hits, weapon attack bonuses,
@@ -123,9 +123,9 @@ What the words mean:
   massive damage, it marks the character dead. The Resolve Points lost each turn and getting
   stable are up to you. In the other games, a character at 0 hit points is just down.
 - **When a level-up is due** — Campfire compares the experience points with the table of the
-  game. In Pathfinder 1e and Starfinder 1e it uses the table of an older game that asks for
-  fewer points, so check your rulebook when the sheet says **Ready to level up**. The level-up
-  itself adds one level and the hit points you type in, nothing more.
+  game. Pathfinder 1e has three tables, and Campfire uses the medium one. If your group plays
+  slow or fast, go by your rulebook. 13th Age has no experience points, so its sheets show none.
+  The level-up itself adds one level and the hit points you type in, nothing more.
 
 ## Using it
 

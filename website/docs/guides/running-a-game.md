@@ -72,8 +72,9 @@ link** you can send them.
 After an encounter or a session, award XP from the **Party** page (**✦ Award XP**,
 DM only — every character gets the amount) or from a character sheet's
 **Experience** card (owner or DM, any amount, even negative to fix a mistake).
-The sheet shows progress toward the next D&D 5e threshold and flags the character
-when the XP qualifies for the next level.
+In a game with an experience table that Campfire knows, the sheet shows progress toward
+the next level and flags the character when the XP is enough. Pathfinder 1e uses the medium
+table. 13th Age has no experience points, so none of this shows there.
 
 When it's time to level, hit **⬆ Level up** on the sheet's Experience card: it
 bumps the level by one and asks for the new max HP — the hit points gained are

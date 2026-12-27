@@ -222,10 +222,13 @@ export const PF1E_STATBLOCK_PRESENTATION: StatblockPresentation = {
   creatureType: { full: 'Type' },
 };
 
-/** PF1e / 3.5e cumulative XP thresholds (CRB table, issue #441). */
+/**
+ * PF1e cumulative XP thresholds: the medium column of the Core Rulebook table, which also has a
+ * slow and a fast one. Not the table of D&D 3.5, which asks for less from level 2 on.
+ */
 const PF1E_XP_THRESHOLDS = [
-  0, 1_000, 3_000, 6_000, 10_000, 15_000, 21_000, 28_000, 36_000, 45_000, 55_000, 66_000, 78_000, 91_000,
-  105_000, 120_000, 136_000, 153_000, 171_000, 190_000,
+  0, 2_000, 5_000, 9_000, 15_000, 23_000, 35_000, 51_000, 75_000, 105_000, 155_000, 220_000, 315_000, 445_000,
+  635_000, 890_000, 1_300_000, 1_800_000, 2_550_000, 3_600_000,
 ] as const;
 
 function pf1eXpForLevel(level: number): number {

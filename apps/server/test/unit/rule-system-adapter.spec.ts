@@ -285,14 +285,36 @@ describe('RuleSystemAdapter — XP progression per system (issue #441)', () => {
     expect(Pf2eAdapter.levelForXp!(3_000)).toBe(4);
   });
 
-  it('PF1e uses the 3.5e/PF1 cumulative table (differs from 5e)', () => {
-    expect(Pathfinder1eAdapter.xpForLevel!(5)).toBe(10_000);
-    expect(Dnd5eAdapter.xpForLevel!(5)).toBe(6_500);
+  // The whole tables, each number checked against two copies of the rules: the medium column of
+  // Pathfinder 1e (Core Rulebook, Table 3-1) and Starfinder 1e (Core Rulebook, Table 2-4).
+  it.each([
+    [Pathfinder1eAdapter, [
+      0, 2_000, 5_000, 9_000, 15_000, 23_000, 35_000, 51_000, 75_000, 105_000,
+      155_000, 220_000, 315_000, 445_000, 635_000, 890_000, 1_300_000, 1_800_000, 2_550_000, 3_600_000,
+    ]],
+    [StarfinderAdapter, [
+      0, 1_300, 3_300, 6_000, 10_000, 15_000, 23_000, 34_000, 50_000, 71_000,
+      105_000, 145_000, 210_000, 295_000, 425_000, 600_000, 850_000, 1_200_000, 1_700_000, 2_400_000,
+    ]],
+  ])('$label asks for the points of its own table, level by level', (adapter, table) => {
+    expect(table).toHaveLength(adapter.maxLevel);
+    table.forEach((points, i) => {
+      expect(adapter.xpForLevel!(i + 1)).toBe(points);
+      expect(adapter.levelForXp!(points)).toBe(i + 1);
+      if (i > 0) expect(adapter.levelForXp!(points - 1)).toBe(i);
+    });
   });
 
-  it('13th Age does not model XP thresholds (milestone-first)', () => {
+  it('a character ahead of the table is not ready, and its bar is empty', () => {
+    expect(xpProgressForCharacter(Pathfinder1eAdapter, 5, 10_000)).toMatchObject({
+      currentThreshold: 15_000, nextThreshold: 23_000, ready: false, pct: 0,
+    });
+  });
+
+  it('13th Age is the one game without experience points', () => {
     expect(Archmage13aAdapter.maxLevel).toBe(10);
     expect(xpProgressionSupported(Archmage13aAdapter)).toBe(false);
+    expect(listRuleSystemAdapters().filter((a) => a.usesExperiencePoints === false).map((a) => a.id)).toEqual([Archmage13aAdapter.id]);
   });
 
   it('xpProgressionFromThresholds rejects an empty threshold table', () => {
