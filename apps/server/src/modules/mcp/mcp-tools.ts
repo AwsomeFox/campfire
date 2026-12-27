@@ -4193,7 +4193,10 @@ export class McpToolsService {
       server,
       user,
       'approve_proposal',
-      'DM only: approve a pending proposal — applies it through the normal service write path.',
+      'DM only: approve a pending proposal — applies it through the normal service write path. If the target was changed ' +
+        'after an update was filed, only what differs between its snapshot and its payload is written, entry by entry for the ' +
+        'lists of a character sheet, and the rest stays as it is now. If somebody changed one of those too, the call fails with ' +
+        '409 STALE_PROPOSAL_TARGET, names them, and changes nothing. A deletion fails after any change of the target.',
       {
         proposalId: Id.describe('Proposal id'),
         note: z.string().max(1000).optional().describe('Resolution note'),

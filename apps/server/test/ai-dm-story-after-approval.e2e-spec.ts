@@ -551,7 +551,7 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     h.script(done(quest), { text: DEAD });
     await t.say();
     const [id] = await t.proposals();
-    await ok('patch', `quests/${quest}`, { title: 'Kill the old baron' });
+    await ok('patch', `quests/${quest}`, { status: 'failed' });
     expect((await api('post', `proposals/${id}/approve`, {})).status).toBe(409);
     expect(await t.players()).not.toContain('baron is dead');
     expect(await t.session()).toMatchObject({ waitingForDm: true });
@@ -669,10 +669,10 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect((await listed('rejected'))[0]).not.toHaveProperty('aiTurnId');
 
     // One cannot be applied: it says why with a code, and the other one is approved all the same.
-    await ok('patch', `quests/${quests[1]}`, { title: 'Free the old town' });
+    await ok('patch', `quests/${quests[1]}`, { status: 'failed' });
     const expectedUpdatedAt = Object.fromEntries(ofTurn.map((p) => [p.id, p.updatedAt]));
     const { results } = await ok('post', 'proposals/batch/approve', { ids: [ofTurn[1].id, ofTurn[2].id], expectedUpdatedAt });
-    expect(results).toMatchObject([{ ok: false, status: 409, code: 'STALE_PROPOSAL_TARGET' }, { ok: true }]);
+    expect(results).toMatchObject([{ ok: false, status: 409, code: 'STALE_PROPOSAL_TARGET', changed: ['status'] }, { ok: true }]);
     expect((await listed()).filter((p) => p.aiTurnId).map((p) => p.id)).toEqual([ofTurn[1].id]);
     // The version that the DM saw is not the one that waits.
     const late = await ok('post', 'proposals/batch/approve', { ids: [ofTurn[1].id], expectedUpdatedAt: { [ofTurn[1].id]: '2020-01-01T00:00:00.000Z' } });
@@ -713,21 +713,17 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect(await t.session()).toMatchObject({ lastNarration: STORY, waitingForDm: false });
   });
 
-  it.each<[string, (npcId: number) => Promise<unknown>, object]>([
-    ['somebody else edited it before', (id) => ok('patch', `npcs/${id}`, { role: 'Miller' }), { body: 'Ada draws a knife.' }],
-    ['it would take the change back', async () => undefined, { disposition: 'neutral' }],
-  ])('the proposal stays outdated when %s (#2484)', async (_when, before, update) => {
+  it('the proposal is outdated when it would take the change back (#2484)', async () => {
     const t = await table();
     const { id: ada } = await ok('post', `${t.at}/npcs`, { name: 'Ada', disposition: 'friendly' });
     h.script(
       { text: '', toolCalls: [
         { id: 'a', name: 'set_npc_disposition', arguments: { npcId: ada, disposition: 'hostile' } },
-        { id: 'b', name: 'upsert_npc', arguments: { campaignId: t.campaignId, npcId: ada, name: 'Ada', ...update } },
+        { id: 'b', name: 'upsert_npc', arguments: { campaignId: t.campaignId, npcId: ada, name: 'Ada', disposition: 'neutral' } },
       ] },
       { text: STORY },
     );
     await t.say();
-    await before(ada);
     await t.answerAll('approve');
     const { results } = await ok('post', 'proposals/batch/approve', { ids: await t.proposals() });
     expect(results).toMatchObject([{ ok: false, code: 'STALE_PROPOSAL_TARGET' }]);
@@ -743,12 +739,12 @@ describe('ai-dm driver — the story after the approval (#2452)', () => {
     expect(waiting[0]).not.toHaveProperty('aiTurnId');
   });
 
-  it('two proposals for one quest: the second cannot be approved, and the AI tells it again once it is rejected', async () => {
+  it('two proposals for the same field of a quest: the second cannot be approved, and the AI tells it again once it is rejected', async () => {
     const t = await table();
     const quest = await t.quest('Kill the baron');
     h.script(
       { text: '', toolCalls: [
-        { id: 'a', name: 'set_quest_status', arguments: { questId: quest, status: 'completed' } },
+        { id: 'a', name: 'update_quest', arguments: { questId: quest, status: 'completed', reward: '50 gp' } },
         { id: 'b', name: 'update_quest', arguments: { questId: quest, reward: '100 gp' } },
       ] },
       { text: DEAD },

@@ -391,9 +391,9 @@ only DMs see its text and what it does; players see "Waiting for the DM".
   AI wrote up to then stays with the DMs for good. If nothing else changes in that turn, players get
   what it wrote afterwards. If you approve other changes of the turn, also the same one put right, the AI
   tells it again. A lookup, a preview or a roll that fails holds nothing back.
-- If the AI files two proposals for the same quest, NPC or place, you can approve only one of them,
-  because the first changes what the second was written for. Reject the other one. The AI then tells the
-  story again from what you approved.
+- If the AI files two proposals that change the same thing in different ways, such as the reward of one
+  quest, you can approve only one of them. Reject the other one. The AI then tells the story again from
+  what you approved. Two proposals for different things of the same quest, NPC or place can both be approved.
 
 The AI starts no new turn while a change or one of these proposals waits. Nobody can send it a message then, and what a player
 has typed stays in the box. Messages sent while it was still writing are answered afterwards. If you
@@ -546,8 +546,9 @@ condition lasts.
   stops there and says how many were made and why it stopped. The rest keep waiting.
 - **Proposals for your world are on the same card**, but only those the AI filed in that turn. Open one to
   read what is new or what changes. **Approve all** approves them last. One that cannot be applied, for
-  example because somebody has edited the quest since, stays open and says why; the others are approved.
-  A change from the same turn is not such an edit, unless the proposal would take it back.
+  example because somebody has since changed the same thing, stays open and says what that is; the others
+  are approved. A change of something else is no obstacle: it stays, and only what the proposal changes is
+  written. For a character sheet this goes for each skill, attack or condition.
   If you want to edit one before you approve it, do that on the Proposals page.
 - It covers only the changes on your screen. What the AI asks for meanwhile waits for its own answer.
   The buttons are off for a moment after the list has changed, so that a second tap does not approve

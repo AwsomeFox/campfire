@@ -108,7 +108,7 @@
     "willDeleteEntity": "This entity will be permanently deleted.",
     "willDelete": "Will be deleted",
     "noFields": "No fields in this proposal.",
-    "unchanged": "unchanged",
+    "changesNothing": "This suggestion changes nothing.",
     "mine": {
       "loadFailed": "Couldn't load your proposals.",
       "withdrawFailed": "Couldn't withdraw this proposal.",

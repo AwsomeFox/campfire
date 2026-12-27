@@ -108,7 +108,7 @@
     "willDeleteEntity": "سيُحذف هذا المحتوى نهائيًا.",
     "willDelete": "سيُحذف",
     "noFields": "لا توجد حقول في هذا المقترح.",
-    "unchanged": "دون تغيير",
+    "changesNothing": "هذا الاقتراح لا يغيّر شيئًا.",
     "mine": {
       "loadFailed": "تعذّر تحميل مقترحاتك.",
       "withdrawFailed": "تعذّر سحب هذا المقترح.",

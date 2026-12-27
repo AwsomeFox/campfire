@@ -17,7 +17,7 @@ import {
 import { useMoving } from '../../lib/useMoving';
 import { Btn, ErrorNote, TextInput } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
-import { DeleteView, DiffView, proposalGist, proposalTitle } from '../proposals/ProposalParts';
+import { DeleteView, DiffView, batchFailure, proposalGist, proposalTitle, type BatchAnswer } from '../proposals/ProposalParts';
 import { summariseToolConfirmation } from './toolConfirmationSummary';
 
 type Action = 'approve' | 'reject';
@@ -197,7 +197,7 @@ export function ToolConfirmationsPanel({
     /** The same for the proposals, through the answer of the Proposals page. Each stands for itself. */
     const answerProposals = async (): Promise<number | null> => {
       try {
-        const { results } = await api.post<{ results: Array<{ id: number; ok: boolean; error?: string; code?: string }> }>(
+        const { results } = await api.post<{ results: BatchAnswer[] }>(
           `${API}/proposals/batch/${action}`,
           {
             ids: suggested.map(({ proposal }) => proposal.id),
@@ -211,11 +211,12 @@ export function ToolConfirmationsPanel({
         const notDone = results.filter((result) => !result.ok);
         if (notDone.length > 0) {
           const left = await queryClient.fetchQuery(aiTurnProposalsQuery(campaignId)).catch(() => null);
-          for (const { id, code, error } of notDone) {
+          for (const result of notDone) {
+            const { id } = result;
             const change = suggested.find(({ proposal }) => proposal.id === id);
             if (!change) continue;
             if (left && !left.some((p) => p.id === id)) fail(change, nameOf(change), t('table.confirmations.elsewhere'));
-            else fail(change, nameOf(change), translateApiError(new ApiError(409, error ?? '', [], code), t), true);
+            else fail(change, nameOf(change), batchFailure(t, result), true);
           }
         }
         queryClient.setQueryData(aiTurnProposalsQuery(campaignId).queryKey, (list) => list?.filter((p) => !done.includes(p.id)));

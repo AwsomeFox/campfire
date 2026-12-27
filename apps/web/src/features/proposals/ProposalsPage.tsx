@@ -23,7 +23,7 @@ import {
   retainPendingSelection,
   summarizeProposalBatch,
 } from './proposalSelection';
-import { DeleteView, DiffView, EntityTitle, actionLabel, entityTypeLabel, iconFor, proposalTitle } from './ProposalParts';
+import { DeleteView, DiffView, EntityTitle, actionLabel, batchFailure, entityTypeLabel, iconFor, proposalTitle, type BatchAnswer } from './ProposalParts';
 import { ProposalPayloadEditor, type ProposalPayloadEditorHandle } from './ProposalPayloadEditor';
 import { timeAgo, useTimeTick } from '../../lib/format';
 import { setPendingProposalsBadge } from '../../lib/proposalsBadgeBus';
@@ -149,7 +149,7 @@ export default function ProposalsPage() {
     setBatchBusy(true);
     setError(null);
     try {
-      const { results } = await api.post<{ results: { id: number; ok: boolean; error?: string }[] }>(
+      const { results } = await api.post<{ results: BatchAnswer[] }>(
         `${API}/proposals/batch/${action}`,
         action === 'approve'
           ? { ids, expectedUpdatedAt: Object.fromEntries(proposals.map((p) => [p.id, p.updatedAt])) }
@@ -166,7 +166,7 @@ export default function ProposalsPage() {
         setError(t(action === 'approve' ? 'proposals.someNotApproved' : 'proposals.someNotRejected', {
           failed: failedIds.length,
           total: ids.length,
-          reason: firstFailure?.error ?? t('proposals.unknownError'),
+          reason: firstFailure ? batchFailure(t, firstFailure) : t('proposals.unknownError'),
         }));
       }
       setBatchConfirmation(null);

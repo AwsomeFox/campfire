@@ -1,11 +1,10 @@
+import { SHEET_ENTRY_FIELDS } from '@campfire/schema';
+
 /**
  * The parts of a character sheet that an update replaces as a whole. Over REST that is what the
  * sheet page wants. An AI that means one skill sends one skill, and the others would be gone.
  */
-export const SHEET_ENTRY_FIELDS = [
-  'skills', 'saveRanks', 'saveProficiencies', 'weaponProficiencies', 'resistances', 'vulnerabilities', 'immunities',
-  'conditions', 'actions', 'spellSlots',
-] as const;
+export { SHEET_ENTRY_FIELDS };
 
 export type SheetEntry = { field: (typeof SHEET_ENTRY_FIELDS)[number]; name: string };
 
