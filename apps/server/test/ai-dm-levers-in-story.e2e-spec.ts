@@ -44,6 +44,11 @@ describe('ai-dm driver — Retry, hints and disputes', () => {
       .filter((e) => e.kind === 'control' && ['retry', 'dispute'].includes(String(e.payload.control)))
       .map((e) => e.payload);
   }
+  /** What the table is told about a dispute from now on, outside the story. */
+  function disputeNotices(): () => string[] {
+    const notify = jest.spyOn(h.ctx.app.get(NotificationsService), 'notifyCampaign');
+    return () => notify.mock.calls.map(([, , notice]) => notice).filter((n) => n.title === 'A ruling was disputed').map((n) => n.body ?? '');
+  }
   /** `act` happens while the AI writes its next answer. */
   function whileWriting(act: () => Promise<unknown>): void {
     const real = h.mock.stream.bind(h.mock);
@@ -124,6 +129,7 @@ describe('ai-dm driver — Retry, hints and disputes', () => {
 
     it('waits while the AI writes, and is answered then', async () => {
       h.script({ text: 'You go in.' }, { text: 'The gate stays shut.' });
+      const told = disputeNotices();
       let waiting: { answer: Promise<number> } | undefined;
       whileWriting(async () => {
         // It is about the message that is being repeated now, and says something new.
@@ -134,6 +140,7 @@ describe('ai-dm driver — Retry, hints and disputes', () => {
       expect(await waiting?.answer).toBe(201);
       expect(await levers()).toEqual([{ control: 'retry' }, line]);
       expect(sent(1)).toContain(words);
+      expect(told()).toEqual(lever === 'flag' ? [expect.stringContaining(words)] : []);
     });
 
     it('is marked when the AI is paused before it was read, and Retry leaves it out', async () => {
@@ -178,10 +185,12 @@ describe('ai-dm driver — Retry, hints and disputes', () => {
       expect(await levers()).toEqual([{ control: 'retry' }, { ...line, unread: 'dropped' }]);
     });
 
-    it('is not in the story when it was refused', async () => {
+    it('is not in the story when it was refused, and nobody is told that the AI decides again', async () => {
       await pause(true);
+      const told = disputeNotices();
       expect((await h.lever(campaignId, lever, body, player)).status).toBe(503);
       expect(await levers()).toEqual([]);
+      expect(told()).toEqual([]);
     });
 
     it('of a DM about a text that players never got is only for DMs', async () => {

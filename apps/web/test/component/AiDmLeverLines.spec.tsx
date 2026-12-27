@@ -36,6 +36,9 @@ test.each([
   [{ control: 'safety_hold', state: 'paused' }, 'The table was paused.'],
   [{ control: 'safety_hold_released', state: 'paused' }, 'The table is no longer paused.'],
   [{ control: 'vote_expired_on_restart', kind: 'pause' }, 'A table vote ran out while the server was off.'],
+  [{ control: 'takeover', action: 'requested', memberId: '7' }, 'Runa asked for a human to take the DM seat.'],
+  [{ control: 'takeover', action: 'granted', memberId: '7' }, 'A human took over the DM seat.'],
+  [{ control: 'takeover', action: 'handback', memberId: '7' }, 'The DM seat went back to the AI.'],
   [{ control: 'from_a_newer_server', state: 'odd' }, 'Something changed at the table.'],
 ])('%j', async (payload, words) => {
   expect(await read('en', payload)).toBe(words);

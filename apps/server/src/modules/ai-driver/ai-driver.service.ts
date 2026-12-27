@@ -3821,6 +3821,10 @@ export class AiDriverService {
         triggeredBy,
         opts.leverForDms ? 'dm' : 'all',
       );
+      // Not awaited: a dispute that waits must be in the queue before anything else happens.
+      if (opts.lever === 'flag' && !opts.leverForDms) {
+        void this.notify(campaignId, triggeredBy, 'A ruling was disputed', `${excerpt(opts.displayText ?? '', 160)} — the AI is re-deciding.`);
+      }
       // Without words there is nothing that the AI could leave unread.
       return words && seq;
     }
@@ -8541,7 +8545,8 @@ export class AiDriverService {
   /**
    * Flag a ruling (#314): a player disputes the AI's last decision. The objection is injected
    * back into context and the turn is re-run so the AI must RE-DECIDE with the dispute in view.
-   * The dispute itself is audited and notified regardless of the re-decision's outcome.
+   * The dispute itself is audited in any case. The table is told once it is accepted, whatever
+   * the AI then decides.
    */
   async flag(campaignId: number, user: RequestUser, objection: string, role: Role = 'player'): Promise<AiDmTurnRunResult> {
     const base = this.requireReplayInput(campaignId);
@@ -8560,7 +8565,6 @@ export class AiDriverService {
       detail: `dispute by ${user.id}: ${excerpt(objection, 160)}`,
     });
     const leverForDms = this.aboutHeldText(campaignId, role);
-    if (!leverForDms) await this.notify(campaignId, user, 'A ruling was disputed', `${excerpt(objection, 160)} — the AI is re-deciding.`);
     return this.runTurn(campaignId, user, input, { lever: 'flag', replayOf, displayText: objection, leverForDms });
   }
 

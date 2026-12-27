@@ -182,7 +182,8 @@ export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string,
     case 'resumed':
       return t('table.systemResumed');
     case 'takeover':
-      return t('table.systemTakeover');
+      if (entry.data?.action === 'requested') return t('table.systemTakeoverRequested', { name: entry.data.name || t('table.somebody') });
+      return entry.data?.action === 'handback' ? t('table.systemHandback') : t('table.systemTakeover');
     case 'vote':
       return t('table.systemVote', { action: entry.data?.action ?? '' });
     case 'rules':
