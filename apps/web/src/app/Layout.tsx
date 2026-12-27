@@ -59,6 +59,7 @@ import {
   type ConnectionSyncState,
 } from '../lib/connectionSync';
 import { KeyboardCommandProvider, useKeyboardCommands, useKeyboardCommandHint } from '../components/KeyboardCommandProvider';
+import { useLeftPageError } from '../components/LeftPageError';
 import { PauseTableButton, SafetyHoldBar } from '../components/SafetyHoldBar';
 import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet, onReportsChanged } from '../lib/proposalsBadgeBus';
 import {
@@ -604,6 +605,7 @@ function LayoutContent() {
     return subscribeConnectionSync(() => setConnectionSync(getConnectionSyncSnapshot()));
   }, []);
   const topStripRef = usePublishedTopStripHeight();
+  const leftPageError = useLeftPageError();
   const formattingLocale = useFormattingLocale();
   const clearAnnouncements = useClearAnnouncements();
   const params = useParams<{ campaignId: string }>();
@@ -1108,8 +1110,8 @@ function LayoutContent() {
       )}
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* One sticky strip for the phone top bar and the "table is paused" banner (#599), so
-            the banner stays in view below the bar however tall the bar is. */}
+        {/* One sticky strip for the top bar and the notes below it, such as the "table is paused"
+            banner (#599), so they stay in view below the bar however tall the bar is. */}
         <div ref={topStripRef} className="sticky top-0 z-30">
         {/* Mobile topbar */}
         <header
@@ -1184,7 +1186,6 @@ function LayoutContent() {
           )}
         </header>
         {campaignId !== undefined && <SafetyHoldBar key={campaignId} campaignId={campaignId} />}
-        </div>
 
         {/* Desktop-only header for non-campaign, non-admin routes (home, tokens,
             preferences, credits) — /admin* gets the sidebar above instead, same
@@ -1192,7 +1193,7 @@ function LayoutContent() {
             and admin links. */}
         {campaignId === undefined && !onAdminRoute && (
           <header
-            className="cf-print-chrome hidden md:flex sticky top-0 z-30 items-center gap-2.5 px-5 py-3 border-b"
+            className="cf-print-chrome hidden md:flex items-center gap-2.5 px-5 py-3 border-b"
             style={{ borderColor: 'var(--color-divider)' }}
           >
             <Link to="/" className="flex items-center gap-2.5">
@@ -1219,6 +1220,8 @@ function LayoutContent() {
             </button>
           </header>
         )}
+        {leftPageError}
+        </div>
 
         {/* Offline / stale-data banner (#579): a real /me failure (not 401) means
             we're serving the last-known identity + cached campaign data. Surface

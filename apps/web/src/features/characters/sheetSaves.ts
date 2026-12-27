@@ -28,9 +28,9 @@ function sameContent(a: unknown, b: unknown): boolean {
   return text(a) === text(b);
 }
 
-/** The sheet already is as the change makes it. */
-function isMade(change: SheetChange, sheet: Character): boolean {
-  return Object.entries(change(sheet) ?? {}).every(([field, value]) => sameContent(value, sheet[field as keyof Character]));
+/** The sheet already has these. */
+function hasFields(sheet: Character, fields: Partial<Character> | null): boolean {
+  return Object.entries(fields ?? {}).every(([field, value]) => sameContent(value, sheet[field as keyof Character]));
 }
 
 type SheetSaver = ReturnType<typeof createSheetSaver>;
@@ -80,7 +80,8 @@ function createSheetSaver(characterId: number) {
           // The server may have saved it all the same: look at what it has now.
           const sheet = await api.get<Character>(url).catch(() => null);
           if (sheet) take(sheet);
-          if (sheet && isMade(change, sheet)) return;
+          // First what was sent: a change that adds one would add another to what it finds now.
+          if (sheet && (hasFields(sheet, fields) || hasFields(sheet, change(sheet)))) return;
         }
         if (!isStaleWrite(err) || tries === MAX_TRIES) throw err;
         take(await api.get<Character>(url));
