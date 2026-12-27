@@ -14,7 +14,7 @@
     "loadFactionsFailed": "Couldn't load factions for the editor.",
     "loadQuestsFailed": "Couldn't load connected quests.",
     "loadOneFailed": "Couldn't load this NPC.",
-    "conflict": "This NPC changed since you opened it — reload the latest before saving so you don't erase the other edit.",
+    "conflict": "This NPC changed since you opened it — reload the latest before saving so you don't erase the other edit. Copy your text first: if the text changed too, the new one replaces yours.",
     "reloadFailed": "Couldn't reload the latest NPC.",
     "deleteFailed": "Couldn't delete this NPC.",
     "noneSelected": "No NPC selected.",

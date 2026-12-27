@@ -18,7 +18,8 @@ import { RulesService } from '../rules/rules.service';
 import { EncountersService } from '../encounters/encounters.service';
 import { ActionResolverService } from '../encounters/action-resolver.service';
 import { MembersService } from '../membership/members.service';
-import { CharactersService } from '../characters/characters.service';
+import { CharactersService, toDomain as characterToDomain } from '../characters/characters.service';
+import { keepUnnamedEntries, type SheetEntry } from '../characters/sheet-entries';
 import { TableSafetyService } from '../safety/table-safety.service';
 import { ProposalsService } from '../proposals/proposals.service';
 import type { AiDmChangeOutcome, AiDmSeat, AiDmToolConfirmationsAnswer, AiDmTranscriptVisibility, AiDmUnread, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
@@ -4650,7 +4651,10 @@ export class AiDriverService {
           .from(characters)
           .where(and(eq(characters.id, Number(args.characterId)), eq(characters.campaignId, campaignId), isNull(characters.deletedAt)))
           .get();
-        return judge(row && { ...row, hidden: false });
+        if (!row) return judge(row);
+        // It sends single entries of a sheet, and the others stay.
+        const remove = Array.isArray(args.remove) ? (args.remove as SheetEntry[]) : [];
+        return verdict(mayChangeWorldAlone({ ...row, hidden: false }, keepUnnamedEntries(characterToDomain(row), args, remove)));
       }
       case 'adjust_treasury':
       case 'add_inventory_item':

@@ -48,6 +48,7 @@ import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
 import { StatusMenuButton } from '../../components/StatusMenuButton';
 import { useAnnounce } from '../../components/Announcer';
 import { entityTargetProps } from '../../lib/entityLinks';
+import { formAfterReload } from '../../lib/formAfterReload';
 import {
   QUEST_NEW_FORM_PREFIX,
   questFieldErrorId,
@@ -59,6 +60,14 @@ type QuestWithObjectives = Quest & { objectives: QuestObjective[] };
 type QuestStatusValue = Quest['status'];
 
 const STATUS_OPTIONS: QuestStatusValue[] = QuestStatus.options;
+
+const formOf = (quest: Quest) => ({
+  title: quest.title,
+  body: quest.body,
+  reward: quest.reward ?? '',
+  giver: quest.giverNpcId ? String(quest.giverNpcId) : '',
+  parent: quest.parentId ? String(quest.parentId) : '',
+});
 
 export default function QuestPage() {
   useTimeTick();
@@ -288,17 +297,22 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   }
 
   async function reloadBody() {
+    if (!quest) return;
     setError(null);
+    setProposalError(null);
     setLoadError(null);
     setBodyConflict(false);
     try {
       const fresh = await api.get<QuestWithObjectives>(`${API}/quests/${questId}`);
+      const [opened, latest] = [formOf(quest), formOf(fresh)];
+      // Reads the field as it is now: somebody may have typed while the page was loading.
+      const field = (key: keyof typeof latest) => (now: string) => formAfterReload({ ...latest, [key]: now }, opened, latest)[key];
       setQuest(fresh);
-      setTitleDraft(fresh.title);
-      setBodyDraft(fresh.body);
-      setRewardDraft(fresh.reward ?? '');
-      setGiverNpcIdDraft(fresh.giverNpcId ? String(fresh.giverNpcId) : '');
-      setParentIdDraft(fresh.parentId ? String(fresh.parentId) : '');
+      setTitleDraft(field('title'));
+      setBodyDraft(field('body'));
+      setRewardDraft(field('reward'));
+      setGiverNpcIdDraft(field('giver'));
+      setParentIdDraft(field('parent'));
     } catch {
       setLoadError(t('quests.loadOneFailed'));
     }
@@ -313,6 +327,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     setGiverNpcIdDraft(quest.giverNpcId ? String(quest.giverNpcId) : '');
     setParentIdDraft(quest.parentId ? String(quest.parentId) : '');
     setTitleError(null);
+    setBodyConflict(false);
     setProposalError(null);
     setProposalDone(false);
     setProposeMode(true);
@@ -343,12 +358,16 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
         reward: rewardDraft,
         giverNpcId: giverNpcIdDraft ? Number(giverNpcIdDraft) : null,
         parentId: parentIdDraft ? Number(parentIdDraft) : null,
+        // As in save(): a suggestion from an older page would ask the DM to undo what was saved since.
+        ...(quest.updatedAt ? { expectedUpdatedAt: quest.updatedAt } : {}),
       });
       setEditingBody(false);
       setProposeMode(false);
       setProposalDone(true);
-    } catch {
-      setProposalError(t('quests.suggestFailed'));
+    } catch (e) {
+      const changed = e instanceof ApiError && e.status === 409;
+      setBodyConflict(changed);
+      setProposalError(t(changed ? 'quests.bodyConflict' : 'quests.suggestFailed'));
     } finally {
       setSubmittingProposal(false);
     }

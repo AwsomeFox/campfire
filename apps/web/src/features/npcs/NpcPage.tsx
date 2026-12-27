@@ -42,9 +42,22 @@ import {
 } from '../../components/LabeledField';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { initials } from '../../lib/avatarText';
+import { formAfterReload } from '../../lib/formAfterReload';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 import { useKeptPageHeight } from '../../hooks/useKeptPageHeight';
+
+const formOf = (npc: Npc) => ({
+  name: npc.name,
+  role: npc.role,
+  disposition: npc.disposition,
+  locationId: npc.locationId ? String(npc.locationId) : '',
+  factionId: npc.factionId ? String(npc.factionId) : '',
+  body: npc.body,
+  dmSecret: npc.dmSecret,
+  iconSlug: npc.iconSlug ?? '',
+  hidden: npc.hidden,
+});
 
 export default function NpcPage() {
   const { t } = useTranslation();
@@ -157,17 +170,7 @@ export default function NpcPage() {
 
   function fillForm() {
     if (!npc) return;
-    setForm({
-      name: npc.name,
-      role: npc.role,
-      disposition: npc.disposition,
-      locationId: npc.locationId ? String(npc.locationId) : '',
-      factionId: npc.factionId ? String(npc.factionId) : '',
-      body: npc.body,
-      dmSecret: npc.dmSecret,
-      iconSlug: npc.iconSlug ?? '',
-      hidden: npc.hidden,
-    });
+    setForm(formOf(npc));
     setSaveError(null);
     setFieldErrors({});
   }
@@ -215,6 +218,8 @@ export default function NpcPage() {
           factionId: form.factionId ? Number(form.factionId) : null,
           body: form.body,
           iconSlug: form.iconSlug,
+          // As below: a suggestion from an older page would ask the DM to undo what was saved since.
+          ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
         });
         setEditing(false);
         setProposeMode(false);
@@ -262,8 +267,9 @@ export default function NpcPage() {
     setConflict(false);
     try {
       const fresh = await api.get<Npc>(`${API}/npcs/${id}`);
+      const [opened, latest] = [formOf(npc), formOf(fresh)];
       setNpc(fresh);
-      setForm((f) => ({ ...f, body: fresh.body, dmSecret: fresh.dmSecret }));
+      setForm((f) => formAfterReload(f, opened, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('npcs.reloadFailed'));
     }

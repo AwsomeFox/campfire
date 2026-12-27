@@ -17,7 +17,7 @@ import {
 import { useMoving } from '../../lib/useMoving';
 import { Btn, ErrorNote, TextInput } from '../../components/ui';
 import { useAnnounce } from '../../components/Announcer';
-import { DeleteView, DiffView, proposalGist, proposalTitle } from '../proposals/ProposalParts';
+import { DeleteView, DiffView, RemoveNotFound, proposalGist, proposalTitle } from '../proposals/ProposalParts';
 import { summariseToolConfirmation } from './toolConfirmationSummary';
 
 type Action = 'approve' | 'reject';
@@ -653,6 +653,7 @@ function ProposalDetails({ campaignId, proposal }: { campaignId: number | undefi
   return (
     <>
       <DiffView payload={proposal.payload} snapshot={proposal.snapshot} />
+      <RemoveNotFound entries={proposal.removeNotFound} />
       <Link to={`/c/${campaignId}/proposals`} className="text-xs self-start">{t('table.confirmations.editProposal')}</Link>
     </>
   );

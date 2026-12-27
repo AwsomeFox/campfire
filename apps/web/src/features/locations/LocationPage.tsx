@@ -48,6 +48,7 @@ import {
   mutationsEnabledForRoute,
   RouteBoundLoadSequencer,
 } from '../../lib/routeBoundRecord';
+import { formAfterReload } from '../../lib/formAfterReload';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 
@@ -63,6 +64,14 @@ const NEXT_STATUS_LABEL_KEY: Record<Location['status'], string> = {
   explored: 'locations.markCurrent',
   current: 'locations.statusWord.current',
 };
+
+const formOf = (location: Location) => ({
+  name: location.name,
+  kind: location.kind,
+  body: location.body,
+  dmSecret: location.dmSecret,
+  parentId: location.parentId != null ? String(location.parentId) : '',
+});
 
 export default function LocationPage() {
   const { t } = useTranslation();
@@ -266,13 +275,7 @@ export default function LocationPage() {
 
   function fillForm() {
     if (!location) return;
-    setForm({
-      name: location.name,
-      kind: location.kind,
-      body: location.body,
-      dmSecret: location.dmSecret,
-      parentId: location.parentId != null ? String(location.parentId) : '',
-    });
+    setForm(formOf(location));
     setSaveError(null);
   }
 
@@ -324,6 +327,8 @@ export default function LocationPage() {
           kind: form.kind.trim(),
           body: form.body,
           parentId: form.parentId ? Number(form.parentId) : null,
+          // As below: a suggestion from an older page would ask the DM to undo what was saved since.
+          ...(location?.updatedAt ? { expectedUpdatedAt: location.updatedAt } : {}),
         });
         setEditing(false);
         setProposeMode(false);
@@ -366,8 +371,9 @@ export default function LocationPage() {
     setConflict(false);
     try {
       const fresh = await api.get<Location>(`${API}/locations/${id}`);
+      const [opened, latest] = [formOf(location), formOf(fresh)];
       setLocation(fresh);
-      setForm((f) => ({ ...f, body: fresh.body, dmSecret: fresh.dmSecret }));
+      setForm((f) => formAfterReload(f, opened, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('locations.reloadFailed'));
     }
