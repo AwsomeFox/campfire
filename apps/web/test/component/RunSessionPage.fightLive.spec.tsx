@@ -577,6 +577,7 @@ describe('HP buttons while the server has not answered yet', () => {
   test('an action can be undone while a tap is being saved, but not the turn', async () => {
     server.encounters.set(1, { ...server.encounters.get(1)!, round: 2 });
     server.turn = turnWorkspace({
+      canUndoTurn: true,
       current: { combatantId: ARIA, name: 'Aria', kind: 'character', characterId: 11 },
       suggestedActions: [{ actionIndex: 0, name: 'Longsword', source: 'action', resolvable: true, spec: attackSpec() }],
     });

@@ -4,7 +4,7 @@ import type { Combatant, Encounter, EncounterEvent, EncounterWithCombatants, Tur
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { encounters, ruleEntries, rulePacks } from '../src/db/schema';
+import { encounterEvents, encounters, ruleEntries, rulePacks } from '../src/db/schema';
 import { CampaignEventsService } from '../src/modules/events/campaign-events.service';
 import { ActionResolverService } from '../src/modules/encounters/action-resolver.service';
 import { closeTestApp, createTestAppNoDevAuth, type TestAppContext } from './test-app';
@@ -261,6 +261,114 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
     await rest('delete', `/encounters/${f.id}/combatants/${f.ids.Rat}`);
     expect(await now(f)).toBe('1 Dragon');
     expect((await undoAll(f, 3)).map((t) => t.replace(/, Dragon.*/, ''))).toEqual(['1 Lair | Elf 1/1, Wolf 1/1', '1 Wolf | Elf 1/1, Wolf 1/0', '1 Elf | Elf 1/0, Wolf 0/0']);
+  });
+
+  // No creature here has lair actions: undo works the same way in every fight.
+  it('goes back to a creature that died on its own turn in a fight without lair actions', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Wolf', 21], ['Rat', 5]]);
+    const back = await recordWhile(f, [
+      () => next(f),
+      async () => { await kill(f, 'Wolf'); await next(f); },
+      () => next(f),
+      async () => { await kill(f, 'Elf'); await next(f); },
+    ]);
+    const end = await ticks(f);
+    expect(end).toBe('2 Rat | Elf 2/2, Wolf 1/1, Rat 2/1');
+    const undone = await tool<EncounterWithCombatants>('undo_turn', { encounterId: f.id });
+    expect([where(undone), await ticks(f)]).toEqual(['2 Elf', back[0]]);
+    expect(await undoAll(f, 3)).toEqual(back.slice(1));
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
+    await expect(undo(f)).rejects.toThrow('Cannot undo past the start');
+    await advance(f, 2);
+    expect(await ticks(f)).toBe('2 Rat | Elf 1/1, Wolf 0/0, Rat 2/1');
+  });
+
+  it('goes back the way the fight came after the creature with lair actions was removed', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Dragon', 22], ['Rat', 5]]);
+    await rest('delete', `/encounters/${f.id}/combatants/${f.ids.Dragon}`);
+    const back = await recordWhile(f, [() => next(f), () => next(f), async () => { await kill(f, 'Elf'); await next(f); }]);
+    expect(await undoAll(f, 3)).toEqual(back);
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
+  });
+
+  it('goes back in the order of play when creatures were moved since', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Wolf', 21], ['Rat', 5]]);
+    const back = await recordWhile(f, [() => next(f), () => next(f)]);
+    await patch(f, 'Elf', { initiative: 1 });
+    expect((await undoAll(f, 2)).map((t) => t.slice(0, 6))).toEqual(back.map((t) => t.slice(0, 6)));
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
+  });
+
+  it.each<[string, Roster, string]>([
+    ['with', [['Elf', 25], ['Wolf', 21], ['Dragon', 15]], '2 Elf'],
+    ['without', [['Elf', 25], ['Wolf', 21], ['Rat', 5]], '2 Elf'],
+  ])('gives back the timers of the turn that began when a creature was removed on its own, in a fight %s lair actions', async (_what, roster, after) => {
+    const f = await startWithTimers(roster);
+    const last = roster[2][0];
+    while ((await now(f)) !== `1 ${last}`) await next(f);
+    const before = (await ticks(f)).replace(/, (Rat|Dragon) .*/, '');
+    const { undoToken } = await rest<{ undoToken: string }>('delete', `/encounters/${f.id}/combatants/${f.ids[last]}`);
+    expect(await ticks(f)).toBe(`${after} | Elf 2/1, Wolf 1/1`);
+    // The log says whose turn it is now, and no longer when the creature is put back.
+    const turns = async () => (await rest<EncounterEvent[]>('get', `/encounters/${f.id}/events`)).filter((e) => e.type === 'turn').map((e) => `${e.round} ${e.actor}`);
+    expect((await turns()).pop()).toBe('2 Elf');
+    await rest('post', `/encounters/${f.id}/combatants/undo-remove`, { undoToken });
+    expect((await ticks(f)).replace(/, (Rat|Dragon) .*/, '')).toBe(before);
+    expect((await turns()).pop()).toBe(`1 ${last}`);
+    await rest('delete', `/encounters/${f.id}/combatants/${f.ids[last]}`);
+    // Past the turn of the one that has left.
+    expect(await undoAll(f, 1)).toEqual([last === 'Rat' ? '1 Wolf | Elf 1/1, Wolf 1/0' : '1 Lair | Elf 1/1, Wolf 1/1']);
+  });
+
+  it.each(['next turn', 'removal'])('gives back the used legendary actions when a new round is undone: %s', async (how) => {
+    const f = await start([['Elf', 25], ['Dragon', 22], ['Rat', 5]]);
+    const legendary = async () => (await read(f)).combatants.find((c) => c.name === 'Dragon')!.legendaryActions!.used;
+    const spend = () => rest('post', `/encounters/${f.id}/combatants/${f.ids.Dragon}/turn-state`, { useSlot: 'legendary' });
+    await advance(f, 3);
+    expect(await now(f)).toBe('1 Rat');
+    await spend();
+    if (how === 'removal') await rest('delete', `/encounters/${f.id}/combatants/${f.ids.Rat}`);
+    else await next(f);
+    expect([await now(f), await legendary()]).toEqual(['2 Elf', 0]);
+    // One more in the new round stays used, like everything else that was done in the turn.
+    await spend();
+    expect([await undo(f), await legendary()]).toEqual([how === 'removal' ? '1 Lair' : '1 Rat', 2]);
+    expect([await next(f), await legendary()]).toEqual(['2 Elf', 0]);
+    expect([await undo(f), await legendary()]).toEqual([how === 'removal' ? '1 Lair' : '1 Rat', 2]);
+  });
+
+  it('goes back past a fight that was ended and opened again', async () => {
+    const f = await start([['Dragon', 15], ['Wolf', 10]]);
+    await advance(f, 3);
+    expect(await now(f)).toBe('2 Lair');
+    await rest('post', `/encounters/${f.id}/end`);
+    await rest('post', `/encounters/${f.id}/reopen`);
+    expect(await now(f)).toBe('2 Dragon');
+    expect([await undo(f), await undo(f)]).toEqual(['2 Lair', '1 Wolf']);
+  });
+
+  it('undoes turns that were stored before the update', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Wolf', 21], ['Rat', 5], ['Dragon', 3]]);
+    const back = await recordWhile(f, Array.from({ length: 7 }, () => () => next(f)));
+    expect(back[0]).toMatch(/^2 Wolf/);
+    // Version 0.19 stored where an advance led to, not where it came from.
+    const to = [...back].reverse().map((t) => t.split(' | ')[0]).slice(1).concat(await now(f));
+    const rows = (await db.select().from(encounterEvents).where(eq(encounterEvents.encounterId, f.id)).orderBy(encounterEvents.id))
+      .filter((r) => r.metadataJson?.includes('turnTickSnapshot'));
+    expect(rows).toHaveLength(7);
+    for (const [i, row] of rows.entries()) {
+      const metadata = JSON.parse(row.metadataJson!) as { turnTickSnapshot: Record<string, unknown> };
+      const [round, name] = to[i].split(' ');
+      const snapshot = { ...metadata.turnTickSnapshot };
+      delete snapshot.from;
+      Object.assign(snapshot, {
+        toRound: Number(round), toPhase: name === 'Lair' ? 'lair' : 'combatant',
+        toCurrentCombatantId: f.ids[name] ?? null, toLairResumeCombatantId: name === 'Lair' ? f.ids.Rat : null,
+      });
+      await db.update(encounterEvents).set({ metadataJson: JSON.stringify({ ...metadata, turnTickSnapshot: snapshot }) }).where(eq(encounterEvents.id, row.id));
+    }
+    expect(await undoAll(f, 7)).toEqual(back);
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
   });
 
   it('goes back to the lair action during which everybody died', async () => {
