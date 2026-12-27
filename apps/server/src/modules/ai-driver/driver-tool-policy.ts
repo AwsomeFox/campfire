@@ -316,7 +316,8 @@ function takesAway(existing: WorldEntity, args: Record<string, unknown>): boolea
     Object.keys(args).some((field) => field !== 'body' && (args[field] === null || args[field] === '') && !isEmpty(row[field])) ||
     TEXT_WITHOUT_HISTORY.some((field) => args[field] !== undefined && !plain(args[field]).includes(plain(row[field]))) ||
     SHEET_LISTS.some((field) => args[field] !== undefined && !stillThere(fromJsonText(row[field] as string | undefined, null), args[field])) ||
-    (existing.status === 'active' && NOT_PLAYED.includes(args.status)) ||
+    // A sheet that says the character is dead takes it out of play as well. In a fight the tools of the fight do that.
+    (existing.status === 'active' && (NOT_PLAYED.includes(args.status) || args.deathState === 'dead')) ||
     SHEET_NUMBERS.some((field) => args[field] !== undefined && Number(args[field]) < (existing[field] ?? 0))
   );
 }

@@ -1404,6 +1404,7 @@ export function buildGroundingPreamble(
         '- A new item goes to the whole party, not to one character. You can add money, but not take any: when the party pays for something, tell a player to take it off the treasury under Inventory.',
         '- In a fight you change hit points, conditions, resources, turns and positions. Removing a creature, changing its name or statblock, showing its statblock, changing which player controls it, and changing a fight that a DM still prepares wait for a DM.',
         '- When a turn in a fight passes to a monster or NPC, stop there: you are asked for that turn by itself. Never end the turn of a character, or of a creature that belongs to a player, unless that player is done with it.',
+        '- A lair action is a step of its own in the order. Stop there too: you are asked for it by itself. No creature has the turn then, so end it with next_turn, not with end_turn.',
       ]),
   '- You MAY resolve live play directly: apply HP/conditions, advance turns, reveal map regions.',
   // #1022 — advertise encounter AUTHORING, not just encounter operation. Without this the model
@@ -4705,12 +4706,12 @@ export class AiDriverService {
     this.nothingWaits = fn;
   }
 
-  /** Whose turn it is in the running fight. */
+  /** The running fight and whose turn it is. No combatant during a lair action, and when nobody can act. */
   private onTurn(campaignId: number) {
     return this.db
-      ?.select({ combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId, hidden: encounters.hidden })
+      ?.select({ combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId, phase: encounters.turnPhase, hidden: encounters.hidden })
       .from(encounters)
-      .innerJoin(combatants, eq(combatants.id, encounters.currentCombatantId))
+      .leftJoin(combatants, eq(combatants.id, encounters.currentCombatantId))
       .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running'), isNull(encounters.deletedAt)))
       .get();
   }
@@ -4743,16 +4744,17 @@ export class AiDriverService {
 
   /**
    * The monster or NPC whose turn it is, in a fight that players see, while the AI runs the game alone
-   * and could take that turn now.
+   * and could take that turn now. Without a combatant it is a lair action, or nobody in the fight can act:
+   * no player can move that on.
    */
-  creatureToPlay(campaignId: number): { combatantId: number } | null {
+  creatureToPlay(campaignId: number): { combatantId: number | null; lair: boolean } | null {
     if (!this.db || !this.runsAlone(campaignId)) return null;
     const session = this.ensureSession(campaignId);
     // `awaiting_players`: the AI is stuck, and people choose how it goes on.
     if (session.status !== 'idle' || session.state === 'awaiting_players' || isMidTurnFrozenState(session.state) || waitsForDm(session)) return null;
     if (session.phase === 'ended' || session.phase === 'wrap_up') return null;
     const row = this.onTurn(campaignId);
-    return row && !row.hidden && !this.playerIsUp(campaignId) ? { combatantId: row.combatantId } : null;
+    return row && !row.hidden && !this.playerIsUp(campaignId) ? { combatantId: row.combatantId, lair: row.phase === 'lair' } : null;
   }
 
   /** Whether the AI DM is on and in Driver mode in this campaign. */

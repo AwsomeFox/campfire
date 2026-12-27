@@ -59,6 +59,25 @@ const PROACTIVE_PROMPTS: Record<string, string> = {
 const ONE_CREATURE_ONLY =
   "\nPlay only this creature's turn. If it has already acted, only end its turn. Then stop: you are asked again for the next creature, and players play their own characters and the creatures given to them.";
 
+/** The step of the lair in the order. Only the DM moves it on. */
+const LAIR_ACTION = [
+  'It is now the lair action in the encounter. No creature has the turn, and no player can go on.',
+  'As the DM, play it:',
+  '- Choose one lair action from the statblock of the creature whose lair this is, and resolve it using tools',
+  '- Narrate it briefly and clearly',
+  '- End it with next_turn. end_turn does not work here',
+  'Play only this lair action. If it has already happened, only end it. Then stop: you are asked again for the next creature, and players play their own characters.',
+].join('\n');
+
+/** For example when the monsters are down and the characters lie stable. */
+const NOBODY_CAN_ACT = [
+  'Nobody in the fight can act now, so the order stands still, and no player can move it on.',
+  'As the DM, decide what happens:',
+  '- If the fight is over, end it with end_encounter',
+  '- If somebody can act again, go on with next_turn. end_turn does not work here',
+  '- Narrate it briefly and clearly, then stop',
+].join('\n');
+
 /** The most creatures the AI plays before a person has to take part again. A large fight has fewer in a round. */
 export const MOST_CREATURES_WITHOUT_A_PERSON = 100;
 
@@ -66,11 +85,12 @@ export const MOST_CREATURES_WITHOUT_A_PERSON = 100;
 interface CreatureTurns {
   subscription: Subscription;
   /**
-   * The creatures the AI was asked to play since a person last took part. Each is asked for once, so
+   * The creatures the AI was asked to play since a person last took part, and null for a step without
+   * a creature, such as a lair action. Each is asked for once, so
    * that a turn that the AI did not end does not start again and again, and that the AI does not play
    * round after round alone.
    */
-  asked: Set<number>;
+  asked: Set<number | null>;
   /** The story says that the AI waits for the players. */
   saidSo: boolean;
 }
@@ -132,15 +152,15 @@ export class ProactiveService implements OnModuleDestroy {
    */
   private watchCreatureTurns(campaignId: number): void {
     if (this.creatureTurns.has(campaignId)) return;
-    const turns = { asked: new Set<number>(), saidSo: false };
+    const turns = { asked: new Set<number | null>(), saidSo: false };
     const subscription = this.events.streamFor(campaignId).subscribe((event) => {
       if (event.type !== 'encounter.turn_changed') return;
       turns.saidSo = false;
       // A person ended the turn, also while the AI still tells the last one, or wrote the message for which the AI ended it.
       if (!this.driver.actsUnasked(campaignId)) turns.asked.clear();
-      // Somebody took a turn back, so what happens next is for them to say.
-      if (event.turnReverted && event.currentCombatantId != null) turns.asked.add(event.currentCombatantId);
-      else void this.playCreature(campaignId);
+      // Somebody took a turn back, so what happens next is for them to say. The story says that the AI waits.
+      if (event.turnReverted) turns.asked.add(event.currentCombatantId ?? null);
+      void this.playCreature(campaignId);
     });
     this.creatureTurns.set(campaignId, Object.assign(turns, { subscription }));
   }
@@ -155,17 +175,20 @@ export class ProactiveService implements OnModuleDestroy {
     const turns = this.creatureTurns.get(campaignId);
     const creature = turns && this.driver.creatureToPlay(campaignId);
     if (!creature) return;
-    if (turns.asked.has(creature.combatantId) || turns.asked.size >= MOST_CREATURES_WITHOUT_A_PERSON) {
-      if (!turns.saidSo) this.driver.tellItWaits(campaignId);
-      turns.saidSo = true;
-      return;
-    }
-    turns.asked.add(creature.combatantId);
-    const began = await this.executeProactiveTurn(
-      campaignId, 'npcTurn', PROACTIVE_PROMPTS.npcTurn + ONE_CREATURE_ONLY, { nowOrNever: true },
-    );
+    const { combatantId, lair } = creature;
+    if (turns.asked.has(combatantId) || turns.asked.size >= MOST_CREATURES_WITHOUT_A_PERSON) return this.sayItWaits(campaignId, turns);
+    turns.asked.add(combatantId);
+    const prompt = combatantId !== null ? PROACTIVE_PROMPTS.npcTurn + ONE_CREATURE_ONLY : lair ? LAIR_ACTION : NOBODY_CAN_ACT;
+    const result = await this.executeProactiveTurn(campaignId, 'npcTurn', prompt, { nowOrNever: true });
     // A message came first. This is asked again after it.
-    if (!began) turns.asked.delete(creature.combatantId);
+    if (result === 'busy') turns.asked.delete(combatantId);
+    // For example no token budget is left.
+    if (result === 'failed' && this.driver.creatureToPlay(campaignId)?.combatantId === combatantId) this.sayItWaits(campaignId, turns);
+  }
+
+  private sayItWaits(campaignId: number, turns: CreatureTurns): void {
+    if (!turns.saidSo) this.driver.tellItWaits(campaignId);
+    turns.saidSo = true;
   }
 
   /**
@@ -312,7 +335,7 @@ export class ProactiveService implements OnModuleDestroy {
     triggerType: string,
     prompt: string,
     opts: RunTurnOptions = { maxSteps: 3, maxTokens: 512 }, // Proactive turns should be brief
-  ): Promise<boolean> {
+  ): Promise<'done' | 'busy' | 'failed'> {
     this.logger.log(`Campaign ${campaignId}: executing proactive turn (trigger: ${triggerType})`);
 
     try {
@@ -328,16 +351,16 @@ export class ProactiveService implements OnModuleDestroy {
       }
 
       this.logger.log(`Campaign ${campaignId}: proactive turn completed (${result?.tokensUsed ?? 0} tokens)`);
-      return true;
+      return 'done';
     } catch (err: unknown) {
       // ConflictException (409) means a turn is already running — that's fine, skip
       if (err instanceof ConflictException) {
         this.logger.debug(`Campaign ${campaignId}: proactive turn skipped (conflict)`);
-        return false;
+        return 'busy';
       }
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Campaign ${campaignId}: proactive turn failed (${triggerType}): ${message}`);
-      return true;
+      return 'failed';
     }
   }
 }

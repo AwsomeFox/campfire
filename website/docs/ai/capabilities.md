@@ -113,13 +113,13 @@ With **The AI alone**, a table can play without a DM. The AI may do all this **w
 | Create quests, NPCs, places and characters, and change those that players can see | Change a quest, an NPC, a faction or a place that you keep hidden | Delete anything, also objectives |
 | Add objectives, change their text, tick them off, complete or fail a quest | Show or hide a quest, an NPC or a place | Read a DM secret, unless you let it read that one |
 | Go on working on a hidden quest, NPC or place that it made itself, until somebody else changes it | Replace a DM secret that is already there | Change factions in any other way |
-| Change the attitude of an NPC or the reputation of a faction | Lower a number on a character sheet, such as the level, XP, maximum HP, AC or an ability score; retire a character or take it out of play in another way | Change the campaign, its members or its settings |
+| Change the attitude of an NPC or the reputation of a faction | Lower a number on a character sheet, such as the level, XP, maximum HP, AC or an ability score; retire a character, mark it dead or take it out of play in another way. In a running fight characters can die as usual | Change the campaign, its members or its settings |
 | Give XP, money and items at any time, and level characters up. New items go to the party stash | Empty or replace a name, a title, a role, a reward or the text on a character sheet or an item; clear a map pin, a home, an attitude or another link | Take money from the party, or give one character an item that no fight left: players do that under **Inventory** |
 | Add to the texts, attacks and skills on a character sheet, and rewrite the description of a quest, an NPC or a place | Remove an attack, a skill, a resource or spell slots | |
 | Hand out what a fight left, and close the quest it belongs to | Change a picture, or who owns a character | |
 | Create, start and end its own fights, and start and end those that players can see | Change a fight that you prepared, changed or showed to players, before it starts; do anything in a fight that you keep hidden | |
 | In a running fight that players can see: change HP, conditions, resources, turns and positions, add creatures, use the map | Remove a creature; change its name, maximum HP or statblock; show its statblock; change which player controls it; replace the battle map | |
-| Play the turns of monsters and NPCs | Change a session, a homebrew rule or a story beat, or add to the timeline | |
+| Play the turns of monsters and NPCs, and lair actions | Change a session, a homebrew rule or a story beat, or add to the timeline | |
 
 This holds at any time, also in the half hour after a fight.
 
@@ -149,13 +149,16 @@ money. The AI may lower the damage dice of an attack or the rank of a skill with
 starts a turn of its own, even if nobody wrote anything, and plays that one creature. It stops when a
 character is up, or a creature that you gave to a player to control. If the AI was paused, a person had
 taken the game over, or you choose this mode while a monster is up, it plays that monster as soon as it may.
+It plays a lair action in the same way, as a step of its own, because no player can end that. If nobody in
+the fight can act any more, it decides whether the fight is over.
 Each of these is a normal AI turn that uses the token budget, so a fight with many
 creatures costs more.
 
-**It does not play on without you.** The AI plays each creature once, and then a person has to take part
+**It does not play on without you.** The AI plays each creature and the lair action once, and then a person has to take part
 again: by ending a turn or by writing to the AI. If that does not happen, for example because the AI
 ended the turn of a character as well or did not end its own, it stops and says in the story that it is
-waiting for the players. Write to it, and it goes on. After a restart of the server in the middle of such a turn, write to
+waiting for the players. Write to it, and it goes on. It says the same when somebody takes a turn back to a
+monster or a lair action, and when it cannot start, for example because no token budget is left; then a DM has to raise the budget first. After a restart of the server in the middle of such a turn, write to
 it as well.
 
 !!! warning "If your campaign already used **The AI alone**"

@@ -264,7 +264,7 @@ describe('ProactiveService', () => {
   });
 
   describe('the turns of monsters while the AI runs the game alone', () => {
-    const turnOf = (combatantId: number, combatantKind: string, turnReverted = false) =>
+    const turnOf = (combatantId: number | null, combatantKind: string | null, turnReverted = false) =>
       eventStream.next({ type: 'encounter.turn_changed', campaignId: 1, encounterId: 5, currentCombatantId: combatantId, combatantKind, turnReverted } as any);
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     let seatChanged: (campaignId: number, settings: null, seatEnabled: boolean) => void;
@@ -272,7 +272,7 @@ describe('ProactiveService', () => {
     beforeEach(() => {
       seatChanged = aiDm.registerProactiveSettingsCallback.mock.calls[0][0] as any;
       seatChanged(1, null, true);
-      driver.creatureToPlay.mockReturnValue({ combatantId: 7 });
+      driver.creatureToPlay.mockReturnValue({ combatantId: 7, lair: false });
     });
 
     /** The AI, in a turn that nobody asked for, ends that turn; the next creature is up when it is done. */
@@ -282,12 +282,12 @@ describe('ProactiveService', () => {
       driver.creatureToPlay.mockReturnValue(null);
       turnOf(combatantId, 'monster');
       driver.actsUnasked.mockReturnValue(false);
-      driver.creatureToPlay.mockReturnValue({ combatantId });
+      driver.creatureToPlay.mockReturnValue({ combatantId, lair: false });
       driver.onNothingWaits.mock.calls[0][0](1);
       await settle();
     };
     const personPassesTo = async (combatantId: number) => {
-      driver.creatureToPlay.mockReturnValue({ combatantId });
+      driver.creatureToPlay.mockReturnValue({ combatantId, lair: false });
       turnOf(combatantId, 'monster');
       await settle();
     };
@@ -326,6 +326,35 @@ describe('ProactiveService', () => {
       for (let id = 81; id <= MOST_CREATURES_WITHOUT_A_PERSON + 5; id += 1) await aiPassesTo(id);
       expect(driver.runTurn).toHaveBeenCalledTimes(MOST_CREATURES_WITHOUT_A_PERSON);
       expect(driver.tellItWaits).toHaveBeenCalled();
+    });
+
+    it('asks for a lair action once, and tells the AI which tool ends it', async () => {
+      const lair = async (turnReverted = false) => {
+        driver.creatureToPlay.mockReturnValue({ combatantId: null, lair: true });
+        turnOf(null, null, turnReverted);
+        await settle();
+      };
+      await lair();
+      expect(driver.runTurn).toHaveBeenCalledTimes(1);
+      expect(driver.runTurn.mock.calls[0][2]).toContain('End it with next_turn');
+      driver.startedItself.mockReturnValue(true);
+      driver.onNothingWaits.mock.calls[0][0](1);
+      await settle();
+      expect(driver.runTurn).toHaveBeenCalledTimes(1);
+      expect(driver.tellItWaits).toHaveBeenCalledTimes(1);
+      // Taken back: it is for the person to say what happens next.
+      await lair(true);
+      expect(driver.runTurn).toHaveBeenCalledTimes(1);
+      expect(driver.tellItWaits).toHaveBeenCalledTimes(2);
+      // The next round.
+      await lair();
+      expect(driver.runTurn).toHaveBeenCalledTimes(2);
+    });
+
+    it('says that it waits when the turn could not start', async () => {
+      driver.runTurn.mockRejectedValueOnce(new Error('no budget'));
+      await personPassesTo(7);
+      expect(driver.tellItWaits).toHaveBeenCalledTimes(1);
     });
 
     it('starts nothing for a turn taken back, or when the AI may not play', async () => {

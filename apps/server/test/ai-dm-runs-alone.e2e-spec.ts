@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { encounters } from '../src/db/schema';
+import { encounters, ruleEntries, rulePacks } from '../src/db/schema';
 import { createAiEvalHarness, dm, type AiEvalHarness } from './ai-eval-harness';
 
 /**
@@ -212,6 +212,7 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       call('upsert_character', { campaignId, characterId: miraId, stats: { STR: 1, DEX: 14 } }),
       call('upsert_character', { campaignId, characterId: miraId, ac: 0, speed: 0 }),
       call('upsert_character', { campaignId, characterId: miraId, status: 'retired' }),
+      call('upsert_character', { campaignId, characterId: miraId, deathState: 'dead' }),
       call('update_quest', { questId: quest.id, title: 'x', body: '', reward: '' }),
     ]) {
       expect({ change, is: await turn(change) }).toEqual({ change, is: ['proposed'] });
@@ -674,6 +675,117 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
         await made(`encounters/${fightId}/next-turn`, {});
         await until(() => h.mock.received.length === round * 2);
       }
+    });
+
+    describe('with a lair action', () => {
+      const phase = async () => (await api('get', `encounters/${fightId}`)).body.turnPhase as string;
+      const story = async () => (await api('get', `campaigns/${campaignId}/ai-dm/transcript?limit=100`)).body.items as Array<{ payload: { control?: string } }>;
+      const waits = async () => (await story()).filter((e) => e.payload.control === 'waits_for_players').length;
+      const forLair = () => h.mock.received.filter((r) => JSON.stringify(r.messages).includes('It is now the lair action')).length;
+      const nextTurn = () => call('next_turn', { encounterId: fightId });
+      const playerEndsTurn = () => request(h.server).post(`/api/v1/encounters/${fightId}/end-turn`).set('Cookie', playerCookie).send({});
+
+      /** Mira acts at 30, then the lair at 20, then a dragon. */
+      beforeEach(async () => {
+        await made(`encounters/${fightId}/end`, {});
+        const db = h.ctx.app.get<DrizzleDb>(DB);
+        const at = new Date().toISOString();
+        const slug = `lair-${campaignId}`;
+        const [pack] = await db.insert(rulePacks).values({ slug, name: slug, installedAt: at }).returning();
+        const dataJson = JSON.stringify({ hit_points: 60, lair_actions: [{ name: 'Rockfall', desc: 'Stones fall from the ceiling.' }] });
+        const [dragon] = await db.insert(ruleEntries).values({ packId: pack.id, slug, name: 'Dragon', type: 'monster', dataJson, createdAt: at, updatedAt: at }).returning();
+        fightId = (await made(`campaigns/${campaignId}/encounters`, { name: 'The den', hidden: false })).id;
+        await made(`encounters/${fightId}/combatants`, { kind: 'monster', name: 'Dragon', hpMax: 60, ruleEntryId: dragon.id });
+        for (const c of (await fight()).combatants) {
+          await api('patch', `encounters/${fightId}/combatants/${c.id}`, { initiative: c.kind === 'character' ? 30 : 10 });
+        }
+        await made(`encounters/${fightId}/start`, {});
+        expect(await onTurn()).toBe('Mira');
+        h.resetMock();
+      });
+
+      it('plays the lair action in every round, and then the creature after it', async () => {
+        for (const round of [1, 2]) {
+          h.resetMock();
+          h.script(
+            { text: '', toolCalls: [nextTurn()] }, { text: `Stones fall, ${round}.` },
+            { text: '', toolCalls: [call('end_turn', { encounterId: fightId })] }, { text: `The dragon roars, ${round}.` },
+          );
+          expect((await playerEndsTurn()).status).toBe(201);
+          await until(async () => h.mock.received.length === 4 && (await phase()) === 'combatant' && (await onTurn()) === 'Mira');
+          await quiet();
+          expect(h.mock.received).toHaveLength(4);
+          expect(forLair()).toBe(2);
+          expect(forCreatures()).toBe(2);
+          expect(told()).toContain('End it with next_turn');
+        }
+        expect(await waits()).toBe(0);
+      });
+
+      it('is asked once when it does not end the lair action, and says in the story that it waits', async () => {
+        h.script({ text: 'Stones fall.' });
+        expect((await playerEndsTurn()).status).toBe(201);
+        await until(async () => (await waits()) === 1);
+        await quiet();
+        expect(h.mock.received).toHaveLength(1);
+        expect(await phase()).toBe('lair');
+        // A person writes, and the AI plays on.
+        h.script({ text: '', toolCalls: [nextTurn()] }, { text: 'The dust settles.' }, { text: 'The dragon growls.' });
+        await request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/message`).set('Cookie', playerCookie).send({ input: 'We run on.' });
+        await until(() => forCreatures() === 1);
+        expect(await onTurn()).toBe('Dragon');
+      });
+
+      it.each([
+        ['a pause', () => api('post', `campaigns/${campaignId}/ai-dm/pause`, { paused: true }), () => api('post', `campaigns/${campaignId}/ai-dm/resume`, {})],
+        ['a takeover', () => api('post', `campaigns/${campaignId}/ai-dm/grant-takeover`, {}), () => api('post', `campaigns/${campaignId}/ai-dm/handback`, {})],
+        ['approval of every change', () => approveEverything(true), () => approveEverything(false)],
+      ])('goes on with the lair action after %s', async (_what, stop, goOn) => {
+        expect((await stop()).status).toBeLessThan(300);
+        expect((await playerEndsTurn()).status).toBe(201);
+        await quiet();
+        expect(h.mock.received).toHaveLength(0);
+        expect(await phase()).toBe('lair');
+        h.script({ text: 'Stones fall.' });
+        expect((await goOn()).status).toBeLessThan(300);
+        await until(() => forLair() === 1);
+        await quiet();
+        expect(h.mock.received).toHaveLength(1);
+      });
+
+      it('starts nothing, but says that it waits, when somebody takes a turn back to the lair action', async () => {
+        h.script({ text: '', toolCalls: [nextTurn()] }, { text: 'Stones fall.' }, { text: 'The dragon growls.' });
+        expect((await playerEndsTurn()).status).toBe(201);
+        await until(async () => (await waits()) === 1);
+        expect((await api('post', `encounters/${fightId}/undo-turn`, {})).status).toBeLessThan(300);
+        await until(async () => (await waits()) === 2);
+        await quiet();
+        expect(await phase()).toBe('lair');
+        expect(h.mock.received).toHaveLength(3);
+      });
+
+      it('says that it waits when its token budget is used up', async () => {
+        h.script({ text: 'The den is dark.' });
+        expect((await h.sendMessage(campaignId, { input: 'We look around.' })).status).toBe(201);
+        h.resetMock();
+        expect((await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 1 })).status).toBe(200);
+        expect((await playerEndsTurn()).status).toBe(201);
+        await until(async () => (await waits()) === 1);
+        expect(h.mock.received).toHaveLength(0);
+        expect(await phase()).toBe('lair');
+      });
+    });
+
+    it('is asked what happens when nobody in the fight can act', async () => {
+      for (const { id, kind } of (await fight()).combatants) {
+        const down = kind === 'character' ? { deathState: 'stable', hpSet: 0 } : { hpSet: 0 };
+        expect((await api('patch', `encounters/${fightId}/combatants/${id}`, down)).status).toBe(200);
+      }
+      h.script({ text: '', toolCalls: [call('end_encounter', { encounterId: fightId })] }, { text: 'The wolves are dead, and Mira sleeps.' });
+      await made(`encounters/${fightId}/next-turn`, {});
+      await until(async () => (await fight()).status === 'ended');
+      await until(() => h.mock.received.length === 2);
+      expect(told()).toContain('Nobody in the fight can act now');
     });
 
     it('starts nothing when somebody takes a turn back', async () => {
