@@ -8,13 +8,6 @@ import type { Location } from '@campfire/schema';
 import { GameIcon } from './GameIcon';
 import { UI_ICON_SIZE } from '../lib/uiIcons';
 
-/** English text per location exploration status, for sentences that are only in English. */
-export const LOCATION_STATUS_LABEL: Record<Location['status'], string> = {
-  unexplored: 'Unexplored',
-  explored: 'Explored',
-  current: 'Current',
-};
-
 /**
  * Status text with a map-marker glyph on the "current" status — the only status
  * that carries an icon (explored/unexplored are text-only, as before).

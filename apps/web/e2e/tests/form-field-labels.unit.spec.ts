@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sheetText } from '../lib/sheetText';
+import locationsEn from '../../src/i18n/locales/en/locations.json';
 import { describedByFor, fieldIds, sanitizeFieldPrefix } from '../../src/components/Field';
 import {
   AI_TABLE_FIELD,
@@ -12,7 +13,6 @@ import {
   INVENTORY_ADD_PREFIX,
   INVENTORY_FIELD,
   INVENTORY_NAME_LABEL,
-  LOCATION_DM_SECRET_HELP,
   LOCATION_EDIT_PREFIX,
   LOCATION_FIELD,
   MAP_FILE_ACCEPT,
@@ -87,7 +87,7 @@ test.describe('form field vocabulary (issue #886)', () => {
     expect(fieldIds(LOCATION_EDIT_PREFIX, LOCATION_FIELD.dmSecret).controlId).toBe(
       'location-editor-dmSecret',
     );
-    expect(LOCATION_DM_SECRET_HELP.toLowerCase()).toMatch(/players never|stripped|non-dm/);
+    expect(locationsEn.locations.secretHelp.toLowerCase()).toMatch(/players never|stripped|non-dm/);
   });
 
   test('session zero charter + support fields keep one-per-line / optional help', () => {

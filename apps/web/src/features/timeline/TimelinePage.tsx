@@ -20,6 +20,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useParams } from 'react-router-dom';
 import type { TimelineEvent, TimelineCalendar, TimelineListPage } from '@campfire/schema';
 import { TIMELINE_LIST_DEFAULT_LIMIT, TIMELINE_LIST_MAX_LIMIT } from '@campfire/schema';
@@ -38,15 +39,8 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { DraftWithAiButton } from '../ai-dm/DraftWithAiButton';
 import {
-  TIMELINE_BODY_HELP,
-  TIMELINE_BODY_LABEL,
-  TIMELINE_DATE_HELP,
-  TIMELINE_DM_SECRET_HELP,
-  TIMELINE_DM_SECRET_LABEL,
   TIMELINE_EDIT_FORM_PREFIX,
   TIMELINE_NEW_FORM_PREFIX,
-  TIMELINE_ORDER_HELP,
-  TIMELINE_ORDER_LABEL,
   firstTimelineFieldErrorId,
   timelineFieldErrorId,
   timelineFieldHelpId,
@@ -68,18 +62,18 @@ interface EventDraft {
 }
 
 interface CalendarDraft { currentDate: string; note: string }
-const EVENT_CONFLICT_FIELDS: Array<ConflictField<EventDraft>> = [
-  { key: 'title', label: 'Title', merge: true },
-  { key: 'inWorldDate', label: 'In-world date', merge: true },
-  { key: 'era', label: 'Era', merge: true },
-  { key: 'sortIndex', label: 'Order' },
-  { key: 'body', label: 'Description', merge: true },
-  { key: 'dmSecret', label: 'DM secret', merge: true },
-  { key: 'hidden', label: 'Hidden from players' },
+const eventConflictFields = (t: TFunction): Array<ConflictField<EventDraft>> => [
+  { key: 'title', label: t('timeline.fields.title'), merge: true },
+  { key: 'inWorldDate', label: t('timeline.fields.date'), merge: true },
+  { key: 'era', label: t('timeline.fields.era'), merge: true },
+  { key: 'sortIndex', label: t('timeline.fields.order') },
+  { key: 'body', label: t('timeline.fields.body'), merge: true },
+  { key: 'dmSecret', label: t('timeline.fields.dmSecret'), merge: true },
+  { key: 'hidden', label: t('timeline.hiddenFromPlayers') },
 ];
-const CALENDAR_CONFLICT_FIELDS: Array<ConflictField<CalendarDraft>> = [
-  { key: 'currentDate', label: 'Current in-world date', merge: true },
-  { key: 'note', label: 'Calendar note', merge: true },
+const calendarConflictFields = (t: TFunction): Array<ConflictField<CalendarDraft>> => [
+  { key: 'currentDate', label: t('timeline.calendar.current'), merge: true },
+  { key: 'note', label: t('timeline.calendar.note'), merge: true },
 ];
 
 function emptyDraft(sortIndex = 0): EventDraft {
@@ -219,12 +213,12 @@ export default function TimelinePage() {
     } catch (e) {
       if (sequence === loadSequence.current) {
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setForbidden(true);
-        else setError("Couldn't load the timeline.");
+        else setError(t('timeline.loadFailed'));
       }
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [cid, buildTimelineQuery]);
+  }, [cid, buildTimelineQuery, t]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore || loading) return;
@@ -244,11 +238,11 @@ export default function TimelinePage() {
       setNextCursor(page.nextCursor);
     } catch {
       // Not in `error`: every reload clears that, and must not take this with it.
-      if (sequence === loadSequence.current) setActionError("Couldn't load more events.");
+      if (sequence === loadSequence.current) setActionError(t('timeline.loadMoreFailed'));
     } finally {
       if (sequence === loadSequence.current) setLoadingMore(false);
     }
-  }, [nextCursor, loadingMore, loading, buildTimelineQuery, events]);
+  }, [nextCursor, loadingMore, loading, buildTimelineQuery, events, t]);
 
   useEffect(() => setActionError(null), [cid]);
 
@@ -326,16 +320,16 @@ export default function TimelinePage() {
           setCalExpected(latest.updatedAt);
           setCalendar(latest);
         } catch {
-          setActionError("The calendar changed, but the latest version couldn't be loaded. Your draft is still here.");
+          setActionError(t('timeline.calendarConflictLoadFailed'));
         }
-      } else setActionError("Couldn't save the current date.");
+      } else setActionError(t('timeline.saveDateFailed'));
     } finally {
       setBusy(false);
     }
   };
 
   const createEvent = async () => {
-    const errors = validateTimelineEventDraft(newDraft);
+    const errors = validateTimelineEventDraft(newDraft, t);
     setNewFieldErrors(errors);
     if (errors.title || errors.order) {
       const focusId = firstTimelineFieldErrorId(TIMELINE_NEW_FORM_PREFIX, errors);
@@ -355,7 +349,7 @@ export default function TimelinePage() {
       if (!created.hidden) setVisibilityEventId(created.id);
       await load(1);
     } catch {
-      setActionError("Couldn't create the event.");
+      setActionError(t('timeline.createFailed'));
       focusField(timelineFieldId(TIMELINE_NEW_FORM_PREFIX, 'title'));
     } finally {
       setBusy(false);
@@ -363,7 +357,7 @@ export default function TimelinePage() {
   };
 
   const saveEdit = async (id: number) => {
-    const errors = validateTimelineEventDraft(editDraft);
+    const errors = validateTimelineEventDraft(editDraft, t);
     setEditFieldErrors(errors);
     if (errors.title || errors.order) {
       const focusId = firstTimelineFieldErrorId(TIMELINE_EDIT_FORM_PREFIX, errors);
@@ -393,10 +387,10 @@ export default function TimelinePage() {
           setEditExpected(latest.updatedAt);
           setEvents((list) => list.map((event) => event.id === id ? latest : event));
         } catch {
-          setActionError("The event changed, but the latest version couldn't be loaded. Your draft is still here.");
+          setActionError(t('timeline.eventConflictLoadFailed'));
         }
       } else {
-        setActionError("Couldn't save the event.");
+        setActionError(t('timeline.saveFailed'));
         focusField(timelineFieldId(TIMELINE_EDIT_FORM_PREFIX, 'title'));
       }
     } finally {
@@ -425,7 +419,7 @@ export default function TimelinePage() {
         }
       });
     } catch {
-      setActionError("Couldn't delete the event.");
+      setActionError(t('timeline.deleteFailed'));
     } finally {
       setDeleting(false);
     }
@@ -441,7 +435,7 @@ export default function TimelinePage() {
   if (!Number.isFinite(cid)) {
     return (
       <div className="max-w-4xl cf-page">
-        <ErrorNote message="No campaign selected." />
+        <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
@@ -449,7 +443,7 @@ export default function TimelinePage() {
   if (forbidden) {
     return (
       <div className="max-w-4xl cf-page">
-        <EmptyState icon="padlock" title="You don't have access to this campaign" />
+        <EmptyState icon="padlock" title={t('timeline.noAccess')} />
       </div>
     );
   }
@@ -465,7 +459,7 @@ export default function TimelinePage() {
             <DraftWithAiButton
               campaignId={cid}
               target="timeline_event"
-              label="Draft with AI"
+              label={t('timeline.draftWithAi')}
             />
             <Btn
               ref={newEventTriggerRef}
@@ -476,7 +470,7 @@ export default function TimelinePage() {
                 setActionError(null);
               }}
             >
-              + New event
+              {t('timeline.new')}
             </Btn>
           </>
         ) : undefined}
@@ -514,36 +508,36 @@ export default function TimelinePage() {
                   base={calConflict.base}
                   mine={calDraft}
                   theirs={calConflict.theirs}
-                  fields={CALENDAR_CONFLICT_FIELDS}
+                  fields={calendarConflictFields(t)}
                   onResolve={(key, value) => setCalDraft((draft) => ({ ...draft, [key]: value }))}
                   onReloadAll={() => { setCalDraft(calConflict.theirs); setCalBase(calConflict.theirs); setCalConflict(null); }}
                 />
               )}
               <label htmlFor="timeline-calendar-current-date" className="text-muted" style={{ fontSize: 11 }}>
-                Current in-world date
+                {t('timeline.calendar.current')}
               </label>
               <TextInput
                 id="timeline-calendar-current-date"
                 value={calDraft.currentDate}
-                placeholder="e.g. 3rd of Flamerule, 1492 DR"
+                placeholder={t('timeline.calendar.placeholder')}
                 aria-describedby="timeline-calendar-current-date-help"
                 onChange={(ev) => setCalDraft((d) => ({ ...d, currentDate: ev.target.value }))}
               />
               <p id="timeline-calendar-current-date-help" className="text-muted" style={{ margin: 0, fontSize: 11 }}>
-                Free-text “today” for the table (any calendar format).
+                {t('timeline.calendar.help')}
               </p>
               <label htmlFor="timeline-calendar-note" className="text-muted" style={{ fontSize: 11 }}>
-                Calendar note (markdown, optional)
+                {t('timeline.calendar.noteLabel')}
               </label>
               <TextArea
                 id="timeline-calendar-note"
                 rows={3}
                 value={calDraft.note}
-                placeholder="Month names, moon phases, holy days…"
+                placeholder={t('timeline.calendar.notePlaceholder')}
                 onChange={(ev) => setCalDraft((d) => ({ ...d, note: ev.target.value }))}
               />
               <div style={{ display: 'flex', gap: 8 }}>
-                <Btn onClick={saveCalendar} disabled={busy}>{calConflict ? 'Save resolution' : 'Save'}</Btn>
+                <Btn onClick={saveCalendar} disabled={busy}>{calConflict ? t('timeline.saveResolution') : t('common.save')}</Btn>
                 <Btn
                   ghost
                   onClick={() => {
@@ -552,7 +546,7 @@ export default function TimelinePage() {
                   }}
                   disabled={busy}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </Btn>
               </div>
             </div>
@@ -563,10 +557,10 @@ export default function TimelinePage() {
                   className="text-muted"
                   style={{ margin: 0, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}
                 >
-                  Current in-world date
+                  {t('timeline.calendar.current')}
                 </h2>
                 <div style={{ fontFamily: 'var(--font-heading)', fontSize: 18, fontWeight: 500, marginTop: 2 }}>
-                  {calendar?.currentDate || <span className="text-muted" style={{ fontStyle: 'italic', fontWeight: 400 }}>Not set</span>}
+                  {calendar?.currentDate || <span className="text-muted" style={{ fontStyle: 'italic', fontWeight: 400 }}>{t('timeline.calendar.notSet')}</span>}
                 </div>
                 {calendar?.note && (
                   <div style={{ marginTop: 8 }}>
@@ -588,7 +582,7 @@ export default function TimelinePage() {
                     setActionError(null);
                   }}
                 >
-                  Edit
+                  {t('common.edit')}
                 </Btn>
               )}
             </div>
@@ -602,7 +596,7 @@ export default function TimelinePage() {
                 expectedUpdatedAt={calendar.updatedAt}
                 reloadNonce={historyNonce}
                 onRestored={() => { setHistoryNonce((value) => value + 1); void load(); }}
-                label="Calendar note history"
+                label={t('timeline.calendar.noteHistory')}
               />
             </div>
           )}
@@ -622,7 +616,7 @@ export default function TimelinePage() {
             onCreateAudienceChange={setCreateAudience}
           />
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-            <Btn onClick={createEvent} disabled={busy}>Create event</Btn>
+            <Btn onClick={createEvent} disabled={busy}>{t('timeline.create')}</Btn>
             <Btn
               ghost
               onClick={() => {
@@ -633,7 +627,7 @@ export default function TimelinePage() {
               }}
               disabled={busy}
             >
-              Cancel
+              {t('common.cancel')}
             </Btn>
           </div>
         </Card>
@@ -647,8 +641,8 @@ export default function TimelinePage() {
       ) : events.length === 0 ? (
         <EmptyState
           icon="calendar"
-          title="No timeline events yet"
-          hint={isDm ? 'Chart your world’s history with "+ New event".' : 'The DM hasn’t charted any history yet.'}
+          title={t('timeline.emptyTitle')}
+          hint={isDm ? t('timeline.emptyHintDm') : t('timeline.emptyHintPlayer')}
         />
       ) : (
         <ol style={{ display: 'flex', flexDirection: 'column', gap: 10, listStyle: 'none', margin: 0, padding: 0 }}>
@@ -662,7 +656,7 @@ export default function TimelinePage() {
                         base={eventConflict.base}
                         mine={editDraft}
                         theirs={eventConflict.theirs}
-                        fields={EVENT_CONFLICT_FIELDS}
+                        fields={eventConflictFields(t)}
                         onResolve={(key, value) => setEditDraft((draft) => ({ ...draft, [key]: value }))}
                         onReloadAll={() => { setEditDraft(eventConflict.theirs); setEditBase(eventConflict.theirs); setEventConflict(null); }}
                       />
@@ -676,11 +670,11 @@ export default function TimelinePage() {
                     onClearFieldError={(field) => setEditFieldErrors((fe) => ({ ...fe, [field]: undefined }))}
                   />
                   <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center' }}>
-                    <Btn onClick={() => saveEdit(e.id)} disabled={busy}>{eventConflict ? 'Save resolution' : 'Save'}</Btn>
+                    <Btn onClick={() => saveEdit(e.id)} disabled={busy}>{eventConflict ? t('timeline.saveResolution') : t('common.save')}</Btn>
                     <DraftWithAiButton
                       campaignId={cid}
                       target="timeline_event"
-                      label="Edit with AI"
+                      label={t('timeline.editWithAi')}
                       entityId={e.id}
                       currentContent={{ title: editDraft.title, prose: editDraft.body }}
                       disabled={busy}
@@ -694,7 +688,7 @@ export default function TimelinePage() {
                       }}
                       disabled={busy}
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </Btn>
                     <div style={{ flex: 1 }} />
                     <Btn
@@ -705,7 +699,7 @@ export default function TimelinePage() {
                       busy={deleting}
                       disabled={busy || deleting}
                     >
-                      Delete
+                      {t('common.delete')}
                     </Btn>
                   </div>
                 </div>
@@ -718,7 +712,7 @@ export default function TimelinePage() {
                       )}
                       {e.era && <span className="tag tag-outline" style={{ fontSize: 10 }}>{e.era}</span>}
                       {isDm && e.hidden && (
-                        <span className="tag tag-outline" style={{ fontSize: 10 }} title="Hidden from players"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />Hidden</span>
+                        <span className="tag tag-outline" style={{ fontSize: 10 }} title={t('timeline.hiddenFromPlayers')}><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" />{t('timeline.hidden')}</span>
                       )}
                     </div>
                     <h2
@@ -770,7 +764,7 @@ export default function TimelinePage() {
                         setActionError(null);
                       }}
                     >
-                      Edit
+                      {t('common.edit')}
                     </Btn>
                   )}
                 </div>
@@ -784,7 +778,7 @@ export default function TimelinePage() {
                     expectedUpdatedAt={e.updatedAt}
                     reloadNonce={historyNonce}
                     onRestored={() => { setHistoryNonce((value) => value + 1); void load(); }}
-                    label="Event description history"
+                    label={t('timeline.eventHistory')}
                   />
                 </div>
               )}
@@ -796,10 +790,10 @@ export default function TimelinePage() {
       {events.length > 0 && (
         <p className="text-muted" style={{ margin: 0, fontSize: 11 }} aria-live="polite">
           {loading
-            ? 'Loading…'
+            ? t('common.loading')
             : hasMore || total > events.length
-              ? `Showing ${events.length} of ${total} events`
-              : `Showing all ${events.length} events`}
+              ? t('timeline.showing', { shown: events.length, total })
+              : t('timeline.showingAll', { shown: events.length })}
         </p>
       )}
 
@@ -814,16 +808,16 @@ export default function TimelinePage() {
             aria-disabled={loadingMore || loading || undefined}
             onClick={() => void loadMore()}
           >
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? t('common.loading') : t('timeline.loadMore')}
           </Btn>
         </div>
       )}
 
       {confirmingDelete && (
         <ConfirmDialog
-          title={`Delete ${confirmingDelete.title}?`}
-          body="This moves the event to the Trash — you can undo it right away, or restore it later from the campaign Trash."
-          confirmLabel="Delete event"
+          title={t('timeline.deleteTitle', { title: confirmingDelete.title })}
+          body={t('timeline.deleteBody')}
+          confirmLabel={t('timeline.delete')}
           busy={deleting}
           onConfirm={() => removeEvent(confirmingDelete.id)}
           onCancel={() => {
@@ -835,7 +829,7 @@ export default function TimelinePage() {
 
       {pendingUndo && (
         <UndoSnackbar
-          message={`${pendingUndo.title} moved to the Trash.`}
+          message={t('timeline.deleted', { title: pendingUndo.title })}
           onUndo={undoDelete}
           onExpire={() => setPendingUndo(null)}
         />
@@ -862,6 +856,7 @@ function EventForm({
   createAudience?: AudienceValue;
   onCreateAudienceChange?: (next: AudienceValue) => void;
 }) {
+  const { t } = useTranslation();
   const isCreate = createAudience != null && onCreateAudienceChange != null;
   const titleId = timelineFieldId(idPrefix, 'title');
   const titleErrorId = timelineFieldErrorId(idPrefix, 'title');
@@ -882,11 +877,11 @@ function EventForm({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <label htmlFor={titleId} className="text-muted" style={{ fontSize: 11 }}>Title</label>
+      <label htmlFor={titleId} className="text-muted" style={{ fontSize: 11 }}>{t('timeline.fields.title')}</label>
       <TextInput
         id={titleId}
         value={draft.title}
-        placeholder="e.g. The Sundering"
+        placeholder={t('timeline.fields.titlePlaceholder')}
         aria-invalid={fieldErrors.title ? true : undefined}
         aria-describedby={titleDescribedBy}
         onChange={(e) => {
@@ -901,29 +896,29 @@ function EventForm({
       )}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 180px' }}>
-          <label htmlFor={dateId} className="text-muted" style={{ fontSize: 11 }}>In-world date</label>
+          <label htmlFor={dateId} className="text-muted" style={{ fontSize: 11 }}>{t('timeline.fields.date')}</label>
           <TextInput
             id={dateId}
             value={draft.inWorldDate}
-            placeholder="3rd of Flamerule, 1492 DR"
+            placeholder={t('timeline.fields.datePlaceholder')}
             aria-describedby={dateHelpId}
             onChange={(e) => setDraft((d) => ({ ...d, inWorldDate: e.target.value }))}
           />
           <p id={dateHelpId} className="text-muted" style={{ margin: '4px 0 0', fontSize: 11 }}>
-            {TIMELINE_DATE_HELP}
+            {t('timeline.fields.dateHelp')}
           </p>
         </div>
         <div style={{ flex: '1 1 140px' }}>
-          <label htmlFor={eraId} className="text-muted" style={{ fontSize: 11 }}>Era (optional)</label>
+          <label htmlFor={eraId} className="text-muted" style={{ fontSize: 11 }}>{t('timeline.fields.eraOptional')}</label>
           <TextInput
             id={eraId}
             value={draft.era}
-            placeholder="Age of Chains"
+            placeholder={t('timeline.fields.eraPlaceholder')}
             onChange={(e) => setDraft((d) => ({ ...d, era: e.target.value }))}
           />
         </div>
         <div style={{ flex: '0 1 110px' }}>
-          <label htmlFor={orderId} className="text-muted" style={{ fontSize: 11 }}>{TIMELINE_ORDER_LABEL}</label>
+          <label htmlFor={orderId} className="text-muted" style={{ fontSize: 11 }}>{t('timeline.fields.order')}</label>
           <TextInput
             id={orderId}
             type="number"
@@ -937,7 +932,7 @@ function EventForm({
             }}
           />
           <p id={orderHelpId} className="text-muted" style={{ margin: '4px 0 0', fontSize: 11 }}>
-            {TIMELINE_ORDER_HELP}
+            {t('timeline.fields.orderHelp')}
           </p>
           {fieldErrors.order && (
             <p id={orderErrorId} role="alert" className="text-muted" style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--color-danger, #f87171)' }}>
@@ -947,7 +942,7 @@ function EventForm({
         </div>
       </div>
       <label htmlFor={bodyId} className="text-muted" style={{ fontSize: 11 }}>
-        {TIMELINE_BODY_LABEL} (markdown, optional)
+        {t('timeline.fields.bodyLabel')}
       </label>
       <TextArea
         id={bodyId}
@@ -957,10 +952,10 @@ function EventForm({
         onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))}
       />
       <p id={bodyHelpId} className="text-muted" style={{ margin: 0, fontSize: 11 }}>
-        {TIMELINE_BODY_HELP}
+        {t('timeline.fields.bodyHelp')}
       </p>
       <label htmlFor={dmSecretId} className="text-muted" style={{ fontSize: 11 }}>
-        {TIMELINE_DM_SECRET_LABEL}
+        {t('timeline.fields.dmSecret')}
       </label>
       <TextArea
         id={dmSecretId}
@@ -970,7 +965,7 @@ function EventForm({
         onChange={(e) => setDraft((d) => ({ ...d, dmSecret: e.target.value }))}
       />
       <p id={dmSecretHelpId} className="text-muted" style={{ margin: 0, fontSize: 11 }}>
-        {TIMELINE_DM_SECRET_HELP}
+        {t('timeline.fields.secretHelp')}
       </p>
       {isCreate ? (
         <AudienceField
@@ -987,7 +982,7 @@ function EventForm({
             checked={draft.hidden}
             onChange={(e) => setDraft((d) => ({ ...d, hidden: e.target.checked }))}
           />
-          Hidden from players (prep)
+          {t('timeline.fields.hidden')}
         </label>
       )}
     </div>

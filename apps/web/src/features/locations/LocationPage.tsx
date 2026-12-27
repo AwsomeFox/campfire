@@ -18,17 +18,10 @@ import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { Card, Chip, Btn, TextInput, Skeleton, ErrorNote, DmPanel, EmptyState, statusVariant } from '../../components/ui';
 import { Field } from '../../components/Field';
 import {
-  LOCATION_BODY_HELP,
-  LOCATION_BODY_LABEL,
-  LOCATION_DM_SECRET_HELP,
-  LOCATION_DM_SECRET_LABEL,
   LOCATION_EDIT_PREFIX,
   LOCATION_FIELD,
-  LOCATION_KIND_LABEL,
-  LOCATION_NAME_LABEL,
-  LOCATION_PARENT_LABEL,
 } from '../../components/formFieldLabels';
-import { LocationStatusLabel, LOCATION_STATUS_LABEL } from '../../components/LocationStatusLabel';
+import { LocationStatusLabel } from '../../components/LocationStatusLabel';
 import { NotFoundState } from '../../components/NotFoundState';
 import { Markdown } from '../../components/Markdown';
 import { PrintControl } from '../../components/PrintControl';
@@ -65,10 +58,10 @@ const NEXT_STATUS: Record<Location['status'], Location['status'] | null> = {
   explored: 'current',
   current: null,
 };
-const NEXT_STATUS_LABEL: Record<Location['status'], string> = {
-  unexplored: 'Mark explored',
-  explored: 'Mark current',
-  current: 'Current',
+const NEXT_STATUS_LABEL_KEY: Record<Location['status'], string> = {
+  unexplored: 'locations.markExplored',
+  explored: 'locations.markCurrent',
+  current: 'locations.statusWord.current',
 };
 
 export default function LocationPage() {
@@ -109,22 +102,22 @@ export default function LocationPage() {
   const locationsPanel = usePanelData<Location[]>(
     useCallback(() => api.get<Location[]>(`${API}/campaigns/${cid}/locations`), [cid]),
     idReady,
-    "Couldn't load the location list.",
+    t('locations.loadListFailed'),
   );
   const npcsPanel = usePanelData<Npc[]>(
     useCallback(() => api.get<Npc[]>(`${API}/campaigns/${cid}/npcs`), [cid]),
     idReady,
-    "Couldn't load NPCs for this location.",
+    t('locations.loadNpcsFailed'),
   );
   const questsPanel = usePanelData<Quest[]>(
     useCallback(() => api.get<Quest[]>(`${API}/campaigns/${cid}/quests`), [cid]),
     idReady,
-    "Couldn't load connected quests.",
+    t('locations.loadQuestsFailed'),
   );
   const campaignPanel = usePanelData<Campaign>(
     useCallback(() => api.get<Campaign>(`${API}/campaigns/${cid}`), [cid]),
     idReady,
-    "Couldn't load the campaign map.",
+    t('locations.loadMapFailed'),
   );
   const allLocations = locationsPanel.data ?? [];
   const npcs = npcsPanel.data ?? [];
@@ -199,7 +192,7 @@ export default function LocationPage() {
       } else if ((err as { name?: string } | undefined)?.name === 'AbortError') {
         // Superseded by a newer navigation — ignore.
       } else {
-        setError(err instanceof ApiError ? err.message : "Couldn't load this location.");
+        setError(err instanceof ApiError ? err.message : t('locations.loadOneFailed'));
       }
     } finally {
       if (loadSequencerRef.current.isCurrent(generation, id)) setLoading(false);
@@ -311,7 +304,7 @@ export default function LocationPage() {
       });
       await load();
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Couldn't save the portrait.");
+      setActionError(err instanceof ApiError ? err.message : t('locations.portraitFailed'));
     }
   }
 
@@ -358,9 +351,9 @@ export default function LocationPage() {
         // Someone saved between our load and this save — keep the draft, block the
         // clobber, and prompt a reload of the latest before saving again.
         setConflict(true);
-        setSaveError(err.message || "This location changed since you opened it — reload the latest before saving so you don't erase the other edit.");
+        setSaveError(t('locations.conflict'));
       } else {
-        setSaveError(err instanceof ApiError ? err.message : "Couldn't save changes.");
+        setSaveError(err instanceof ApiError ? err.message : t('locations.saveFailed'));
       }
     } finally {
       setSaving(false);
@@ -376,7 +369,7 @@ export default function LocationPage() {
       setLocation(fresh);
       setForm((f) => ({ ...f, body: fresh.body, dmSecret: fresh.dmSecret }));
     } catch (err) {
-      setSaveError(err instanceof ApiError ? err.message : "Couldn't reload the latest location.");
+      setSaveError(err instanceof ApiError ? err.message : t('locations.reloadFailed'));
     }
   }
 
@@ -389,7 +382,7 @@ export default function LocationPage() {
       setConfirmingDelete(false);
       setPendingUndo(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't delete this location.");
+      setError(err instanceof ApiError ? err.message : t('locations.deleteFailed'));
     } finally {
       setDeleting(false);
     }
@@ -407,13 +400,13 @@ export default function LocationPage() {
     try {
       const updated = await api.post<Location>(`${API}/locations/${id}/discover`, { status });
       setLocation(updated);
-      announce(`Location status set to ${LOCATION_STATUS_LABEL[status]}.`);
+      announce(t('locations.statusSaved', { status: t(`locations.statusWord.${status}`) }));
     } catch {
       // Selection is preserved (location.status is unchanged). Surface the
       // failure both visually (page-level ErrorNote) and to the screen reader
       // so the user learns the save did not stick. Use the stable generic
       // message so the assertion holds regardless of the server's response.
-      setError("Couldn't update status.");
+      setError(t('locations.updateStatusFailed'));
       throw new Error('status save failed');
     } finally {
       setStatusSaving(false);
@@ -442,11 +435,11 @@ export default function LocationPage() {
       const updated = await api.patch<Location>(`${API}/locations/${id}`, { mapX: clampedX, mapY: clampedY });
       setLocation(updated);
       setMovingPin(false);
-      announce(`Pin saved at ${clampedX}% horizontal, ${clampedY}% vertical.`);
+      announce(t('locations.pin.saved', { x: clampedX, y: clampedY }));
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Couldn't move the pin.";
+      const msg = err instanceof ApiError ? err.message : t('locations.movePinFailed');
       setError(msg);
-      announce(`Failed to save pin position: ${msg}`, { assertive: true });
+      announce(t('locations.pin.saveFailed', { reason: msg }), { assertive: true });
     } finally {
       setPinSaving(false);
     }
@@ -455,7 +448,7 @@ export default function LocationPage() {
   if (!Number.isFinite(cid) || !Number.isFinite(id)) {
     return (
       <div className="max-w-5xl cf-page">
-        <ErrorNote message="No location selected." />
+        <ErrorNote message={t('locations.noLocation')} />
       </div>
     );
   }
@@ -473,7 +466,7 @@ export default function LocationPage() {
   if (notFound && !location) {
     return (
       <div className="max-w-5xl cf-page">
-        <NotFoundState title="Location not found" backTo={`/c/${cid}/locations`} backLabel="← Back to locations" />
+        <NotFoundState title={t('locations.notFound')} backTo={`/c/${cid}/locations`} backLabel={t('locations.backToLocations')} />
       </div>
     );
   }
@@ -518,7 +511,7 @@ export default function LocationPage() {
       <div className="cf-print-chrome"><DetailPageWayfinding
         campaignId={cid}
         defaultPath={`/c/${cid}/locations`}
-        defaultLabel="← Back to locations"
+        defaultLabel={t('locations.backToLocations')}
         trail={
           !editing && ancestors.length > 0
             ? ancestors.map((a) => ({
@@ -532,9 +525,9 @@ export default function LocationPage() {
       <PrintOnly>
         <section className="cf-print-only cf-print-paper">
           <h1>{location.name}</h1>
-          <p>{location.kind || 'Location'} · {t(`locations.statusWord.${location.status}`)}</p>
-          <Markdown>{location.body || 'No description yet.'}</Markdown>
-          <p><strong>Within:</strong> {ancestors.length > 0 ? ancestors[ancestors.length - 1].name : '—'}</p>
+          <p>{location.kind || t('locations.locationFallback')} · {t(`locations.statusWord.${location.status}`)}</p>
+          <Markdown>{location.body || t('locations.noDescription')}</Markdown>
+          <p><strong>{t('locations.factsWithin')}:</strong> {ancestors.length > 0 ? ancestors[ancestors.length - 1].name : '—'}</p>
           {isDm && location.dmSecret && <div className="cf-print-secret"><DmPanel>{location.dmSecret}</DmPanel></div>}
         </section>
       </PrintOnly>
@@ -544,9 +537,9 @@ export default function LocationPage() {
 
       {proposeDone && !editing && (
         <Card density="compact" className="cf-print-hide flex items-center justify-between gap-3 border border-[var(--color-accent-700)] text-sm">
-          <span className="text-slate-200">✅ Suggestion sent to the DM — it's waiting for approval.</span>
+          <span className="text-slate-200">{t('proposals.suggest.sent')}</span>
           <Link to={`/c/${cid}/proposals`} className="text-purple-400 hover:underline shrink-0">
-            View my proposals
+            {t('proposals.suggest.viewMine')}
           </Link>
         </Card>
       )}
@@ -564,7 +557,7 @@ export default function LocationPage() {
                     kind="portrait"
                     shape="rect"
                     previewUrl={location.portraitUrl ?? undefined}
-                    label="Landmark"
+                    label={t('locations.landmark')}
                     onUploaded={savePortrait}
                     onError={setActionError}
                   />
@@ -590,13 +583,13 @@ export default function LocationPage() {
           >
             <Chip variant={statusVariant(location.status)}><LocationStatusLabel status={location.status} /></Chip>
             {/* One right-aligned action cluster — a second ml-auto would split the row. */}
-            <div className="ml-auto flex items-center gap-2 flex-wrap">
+            <div className="ms-auto flex items-center gap-2 flex-wrap">
               <PrintControl
                 resetKey={location.id}
                 allowSecrets={isDm && Boolean(location.dmSecret)}
               />
               {isDm && location.status === 'unexplored' && (
-                <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> Hidden from players</span></Chip>
+                <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> {t('locations.hiddenFromPlayers')}</span></Chip>
               )}
               {canDmWrite && (
                 <div className="cf-print-hide"><EntitySecrecyControls
@@ -616,9 +609,9 @@ export default function LocationPage() {
                 <Btn density="xs" className="cf-print-hide text-xs"
                   disabled={statusSaving}
                   onClick={() => setStatus(nextStatus)}
-                  title={NEXT_STATUS_LABEL[location.status]}
+                  title={t(NEXT_STATUS_LABEL_KEY[location.status])}
                 >
-                  {NEXT_STATUS_LABEL[location.status]}
+                  {t(NEXT_STATUS_LABEL_KEY[location.status])}
                 </Btn>
               )}
               {!isDm && role !== null && (
@@ -627,33 +620,33 @@ export default function LocationPage() {
                     ghost
                     className="text-xs"
                     onClick={startPropose}
-                    title="Suggest a change to the DM for approval"
+                    title={t('proposals.suggest.title')}
                   >
-                    ✎ Suggest an edit
+                    {t('proposals.suggest.button')}
                   </Btn>
                 </div>
               )}
               {canDmWrite && (
                 <div className="cf-print-hide flex gap-2 shrink-0">
                   <Btn density="xs" ghost className="text-xs" onClick={startEdit}>
-                    ✎ Edit
+                    {t('locations.edit')}
                   </Btn>
                   <StatusMenuButton
                     ghost
                     density="compact"
                     className="text-xs"
-                    triggerLabel={`Location status: ${LOCATION_STATUS_LABEL[location.status]}`}
-                    triggerDescription="DM: set status directly"
+                    triggerLabel={t('locations.statusLabel', { status: t(`locations.statusWord.${location.status}`) })}
+                    triggerDescription={t('locations.statusMenuTitle')}
                     value={location.status}
                     options={(LocationStatus.options as Location['status'][]).map((s) => ({
                       value: s,
                       label: <LocationStatusLabel status={s} />,
                     }))}
                     disabled={statusSaving}
-                    triggerText="Status ▾"
+                    triggerText={t('locations.statusMenu')}
                     onSelect={(s) => setStatus(s)}
                     announceFailure={announce}
-                    failureMessage="Couldn't update status."
+                    failureMessage={t('locations.updateStatusFailed')}
                   />
                 </div>
               )}
@@ -668,7 +661,7 @@ export default function LocationPage() {
                   {campaign?.mapAttachmentId ? (
                     <img
                       src={attachmentFileUrl(campaign.mapAttachmentId)}
-                      alt="Campaign map"
+                      alt={t('locations.mapAlt')}
                       className="absolute inset-0 w-full h-full object-cover"
                     />
                   ) : (
@@ -688,18 +681,18 @@ export default function LocationPage() {
                   </span>
                   {canDmWrite && !movingPin && (
                     <Btn density="xs" ghost className="absolute bottom-2 right-2 text-[10px]" onClick={startMovePin}>
-                      Move pin (DM)
+                      {t('locations.pin.move')}
                     </Btn>
                   )}
                   {canDmWrite && movingPin && (
                     <Card density="compact" className="absolute bottom-2 right-2 flex flex-col gap-1.5" role="group" aria-labelledby="pin-position-heading">
                       <span id="pin-position-heading" className="text-[9px] text-slate-400 font-bold uppercase">
-                        Move {location.name} pin
+                        {t('locations.pin.heading', { name: location.name })}
                       </span>
                       <div className="flex items-end gap-2">
                         <div className="space-y-0.5">
                           <label htmlFor="pin-x-input" className="text-[9px] text-secondary font-bold uppercase">
-                            Horizontal position (%)
+                            {t('locations.pin.horizontal')}
                           </label>
                           <TextInput
                             id="pin-x-input"
@@ -715,7 +708,7 @@ export default function LocationPage() {
                         </div>
                         <div className="space-y-0.5">
                           <label htmlFor="pin-y-input" className="text-[9px] text-secondary font-bold uppercase">
-                            Vertical position (%)
+                            {t('locations.pin.vertical')}
                           </label>
                           <TextInput
                             id="pin-y-input"
@@ -730,20 +723,20 @@ export default function LocationPage() {
                           />
                         </div>
                         <Btn density="compact" ghost className="text-[10px]" onClick={() => setMovingPin(false)}>
-                          Cancel
+                          {t('locations.cancel')}
                         </Btn>
                         <Btn density="compact" className="text-[10px]" disabled={pinSaving} onClick={savePin}>
-                          {pinSaving ? '…' : 'Save'}
+                          {pinSaving ? '…' : t('locations.save')}
                         </Btn>
                       </div>
                       <p id="pin-position-help" className="text-[9px] text-secondary m-0">
-                        0% = left/top edge, 100% = right/bottom edge
+                        {t('locations.pin.help')}
                       </p>
                     </Card>
                   )}
                 </div>
 
-                {location.body ? <Markdown>{location.body}</Markdown> : <p className="text-sm text-secondary italic">No description yet.</p>}
+                {location.body ? <Markdown>{location.body}</Markdown> : <p className="text-sm text-secondary italic">{t('locations.noDescription')}</p>}
               </Card>
 
               {isDm && location.dmSecret && <div className="cf-print-secret"><DmPanel>{location.dmSecret}</DmPanel></div>}
@@ -765,7 +758,7 @@ export default function LocationPage() {
               </div>)}
 
               <Card className="space-y-3">
-                <h2 className="font-bold text-white text-sm">Here &amp; connected</h2>
+                <h2 className="font-bold text-white text-sm">{t('locations.hereConnected')}</h2>
                 {/* NPCs + quests are auxiliary (#697): a failure degrades only this card
                     with an inline retry — the location above stays fully rendered. */}
                 {npcsPanel.error && !npcsPanel.data && (
@@ -784,7 +777,7 @@ export default function LocationPage() {
                 {nothingConnected && panelsFailed ? null : nothingConnected && panelsLoading ? (
                   <Skeleton lines={2} />
                 ) : nothingConnected ? (
-                  <EmptyState icon="shaking-hands" title="Nothing connected here yet" />
+                  <EmptyState icon="shaking-hands" title={t('locations.nothingConnected')} />
                 ) : (
                   <div className="grid sm:grid-cols-2 gap-3">
                     {hereNpcs.map((npc) => (
@@ -798,7 +791,7 @@ export default function LocationPage() {
                         className="cf-inset cf-card-hover p-3"
                       >
                         <p className="flex items-center gap-1.5 text-sm font-bold text-purple-400"><GameIcon slug="hooded-figure" size={UI_ICON_SIZE.xs} /> {npc.name}</p>
-                        <p className="text-xs text-slate-400">{npc.role || 'NPC'}</p>
+                        <p className="text-xs text-slate-400">{npc.role || t('locations.npcFallback')}</p>
                       </a>
                     ))}
                     {connectedQuests.map((q) => (
@@ -821,7 +814,7 @@ export default function LocationPage() {
 
               {children.length > 0 && (
                 <Card className="space-y-3">
-                  <h2 className="font-bold text-white text-sm">Contains</h2>
+                  <h2 className="font-bold text-white text-sm">{t('locations.contains')}</h2>
                   <div className="grid sm:grid-cols-2 gap-3">
                     {children.map((child) => (
                       <a
@@ -834,7 +827,7 @@ export default function LocationPage() {
                         className="cf-inset cf-card-hover p-3"
                       >
                         <p className="flex items-center gap-1.5 text-sm font-bold text-amber-400"><GameIcon slug="treasure-map" size={UI_ICON_SIZE.xs} /> {child.name}</p>
-                        <p className="text-xs text-slate-400">{child.kind || 'Location'}</p>
+                        <p className="text-xs text-slate-400">{child.kind || t('locations.locationFallback')}</p>
                       </a>
                     ))}
                   </div>
@@ -849,17 +842,17 @@ export default function LocationPage() {
 
             <div className="space-y-4 min-w-0">
               <Card className="space-y-2">
-                <p className="card-kicker">Facts</p>
+                <p className="card-kicker">{t('locations.facts')}</p>
                 <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="text-muted">Status</span>
+                  <span className="text-muted">{t('locations.factsStatus')}</span>
                   <LocationStatusLabel status={location.status} />
                 </div>
                 <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="text-muted">Kind</span>
+                  <span className="text-muted">{t('locations.factsKind')}</span>
                   <span>{location.kind || '—'}</span>
                 </div>
                 <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="text-muted">Within</span>
+                  <span className="text-muted">{t('locations.factsWithin')}</span>
                   <span>{ancestors.length > 0 ? ancestors[ancestors.length - 1].name : '—'}</span>
                 </div>
               </Card>
@@ -874,7 +867,7 @@ export default function LocationPage() {
         <Card className="cf-print-editor space-y-3" data-testid="location-editor-fields">
           {proposeMode && (
             <p className="text-xs text-slate-400 m-0 rounded-[var(--radius-md)] bg-[var(--color-accent)]/10 border border-[var(--color-accent-700)] px-3 py-2">
-              <GameIcon slug="light-bulb" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />You're suggesting an edit. Your changes go to the DM as a proposal — nothing changes until they approve it.
+              <GameIcon slug="light-bulb" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" />{t('proposals.suggest.hint')}
             </p>
           )}
           {saveError && <ErrorNote message={saveError} />}
@@ -882,7 +875,7 @@ export default function LocationPage() {
             <Field
               idPrefix={LOCATION_EDIT_PREFIX}
               name={LOCATION_FIELD.name}
-              label={LOCATION_NAME_LABEL}
+              label={t('locations.formName')}
               labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -891,7 +884,7 @@ export default function LocationPage() {
             <Field
               idPrefix={LOCATION_EDIT_PREFIX}
               name={LOCATION_FIELD.kind}
-              label={LOCATION_KIND_LABEL}
+              label={t('locations.formKind')}
               labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
               value={form.kind}
               onChange={(e) => setForm({ ...form, kind: e.target.value })}
@@ -902,17 +895,17 @@ export default function LocationPage() {
             idPrefix={LOCATION_EDIT_PREFIX}
             name={LOCATION_FIELD.parentId}
             as="select"
-            label={LOCATION_PARENT_LABEL}
+            label={t('locations.formParent')}
             labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
             selectClassName="cf-input text-sm w-full"
             value={form.parentId}
             onChange={(e) => setForm({ ...form, parentId: e.target.value })}
             optional
           >
-            <option value="">No parent (top level)</option>
+            <option value="">{t('locations.noParent')}</option>
             {parentOptions.map((loc) => (
               <option key={loc.id} value={loc.id}>
-                Inside: {loc.name}
+                {t('locations.insideOption', { name: loc.name })}
               </option>
             ))}
           </Field>
@@ -920,11 +913,11 @@ export default function LocationPage() {
             idPrefix={LOCATION_EDIT_PREFIX}
             name={LOCATION_FIELD.body}
             as="textarea"
-            label={LOCATION_BODY_LABEL}
+            label={t('locations.formDescription')}
             labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
             value={form.body}
             onChange={(e) => setForm({ ...form, body: e.target.value })}
-            help={LOCATION_BODY_HELP}
+            help={t('locations.bodyHelp')}
             minHeight={140}
             optional
           />
@@ -935,13 +928,13 @@ export default function LocationPage() {
               as="textarea"
               label={
                 <span className="inline-flex items-center gap-1">
-                  <GameIcon slug="padlock" size={UI_ICON_SIZE.xs} /> {LOCATION_DM_SECRET_LABEL}
+                  <GameIcon slug="padlock" size={UI_ICON_SIZE.xs} /> {t('locations.dmSecret')}
                 </span>
               }
               labelClassName="text-[10px] text-amber-400 font-bold uppercase tracking-wide"
               value={form.dmSecret}
               onChange={(e) => setForm({ ...form, dmSecret: e.target.value })}
-              help={LOCATION_DM_SECRET_HELP}
+              help={t('locations.secretHelp')}
               minHeight={90}
               optional
             />
@@ -949,7 +942,7 @@ export default function LocationPage() {
           <div className="flex items-center justify-between gap-2">
             {!proposeMode ? (
               <Btn density="xs" danger className="text-xs" busy={deleting} onClick={() => setConfirmingDelete(true)}>
-                {deleting ? 'Deleting…' : 'Delete location'}
+                {deleting ? t('locations.deleting') : t('locations.deleteLocation')}
               </Btn>
             ) : (
               <span />
@@ -957,14 +950,16 @@ export default function LocationPage() {
             <div className="flex gap-2">
               {conflict && (
                 <Btn density="xs" ghost className="text-xs" disabled={saving} onClick={reloadLatest}>
-                  Reload latest
+                  {t('locations.reloadLatest')}
                 </Btn>
               )}
               <Btn density="xs" ghost className="text-xs" onClick={cancelEdit}>
-                Cancel
+                {t('locations.cancel')}
               </Btn>
               <Btn density="xs" className="text-xs" disabled={saving || !form.name.trim()} onClick={save}>
-                {proposeMode ? (saving ? 'Suggesting…' : 'Suggest to the DM') : saving ? 'Saving…' : 'Save'}
+                {proposeMode
+                  ? (saving ? t('proposals.suggest.busy') : t('proposals.suggest.submit'))
+                  : saving ? t('locations.saving') : t('locations.save')}
               </Btn>
             </div>
           </div>
@@ -972,9 +967,9 @@ export default function LocationPage() {
       )}
       {confirmingDelete && (
         <ConfirmDialog
-          title={`Delete ${location?.name}?`}
-          body="This moves the location to the Trash — you can undo it, or restore it from the campaign Trash."
-          confirmLabel="Delete location"
+          title={t('locations.deleteConfirmTitle', { name: location.name })}
+          body={t('locations.deleteConfirmBody')}
+          confirmLabel={t('locations.deleteLocation')}
           busy={deleting}
           onConfirm={remove}
           onCancel={() => setConfirmingDelete(false)}
@@ -982,7 +977,7 @@ export default function LocationPage() {
       )}
       {pendingUndo && (
         <UndoSnackbar
-          message="Location moved to Trash."
+          message={t('locations.deleted')}
           onUndo={undoDelete}
           onExpire={() => navigate(`/c/${cid}/locations`)}
         />
