@@ -36,6 +36,7 @@ import {
 } from '../../components/LabeledField';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { initials } from '../../lib/avatarText';
+import { formAfterReload } from '../../lib/formAfterReload';
 import {
   factionStandingLabel,
   factionStandingOptions,
@@ -45,6 +46,17 @@ import {
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 import { useKeptPageHeight } from '../../hooks/useKeptPageHeight';
+
+const formOf = (faction: Faction) => ({
+  name: faction.name,
+  kind: faction.kind,
+  body: faction.body,
+  goals: faction.goals,
+  dmSecret: faction.dmSecret,
+  hidden: faction.hidden,
+  standing: faction.standing,
+  reputationText: String(faction.reputation),
+});
 
 export default function FactionPage() {
   const { t } = useTranslation();
@@ -62,7 +74,7 @@ export default function FactionPage() {
   const [notFound, setNotFound] = useState(false);
 
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: '', kind: '', body: '', goals: '', dmSecret: '', hidden: false, standing: 'neutral' as FactionStanding, reputation: 0, reputationText: '0' });
+  const [form, setForm] = useState({ name: '', kind: '', body: '', goals: '', dmSecret: '', hidden: false, standing: 'neutral' as FactionStanding, reputationText: '0' });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -101,17 +113,7 @@ export default function FactionPage() {
 
   function startEdit() {
     if (!faction) return;
-    setForm({
-      name: faction.name,
-      kind: faction.kind,
-      body: faction.body,
-      goals: faction.goals,
-      dmSecret: faction.dmSecret,
-      hidden: faction.hidden,
-      standing: faction.standing,
-      reputation: faction.reputation,
-      reputationText: String(faction.reputation),
-    });
+    setForm(formOf(faction));
     setSaveError(null);
     setFieldErrors({});
     setConflict(false);
@@ -200,18 +202,9 @@ export default function FactionPage() {
     setConflict(false);
     try {
       const fresh = await api.get<FactionWithMembers>(`${API}/factions/${id}`);
+      const [opened, latest] = [formOf(faction), formOf(fresh)];
       setFaction(fresh);
-      setForm({
-        name: fresh.name,
-        kind: fresh.kind,
-        body: fresh.body,
-        goals: fresh.goals,
-        dmSecret: fresh.dmSecret,
-        hidden: fresh.hidden,
-        standing: fresh.standing,
-        reputation: fresh.reputation,
-        reputationText: String(fresh.reputation),
-      });
+      setForm((f) => formAfterReload(f, opened, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('factions.reloadFailed'));
     }
@@ -541,11 +534,7 @@ export default function FactionPage() {
               onChange={(e) => {
                 const raw = e.target.value;
                 const parsed = parseLocalizedInteger(raw, undefined, { min: -100, max: 100 });
-                setForm((prev) => ({
-                  ...prev,
-                  reputationText: raw,
-                  reputation: parsed.ok ? parsed.value : prev.reputation,
-                }));
+                setForm((prev) => ({ ...prev, reputationText: raw }));
                 if (!parsed.ok && raw.trim() !== '') {
                   setFieldErrors((prev) => ({ ...prev, reputation: parsed.error }));
                 } else {
