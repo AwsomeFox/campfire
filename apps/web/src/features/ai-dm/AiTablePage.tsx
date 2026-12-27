@@ -134,6 +134,12 @@ const JUMP_STAYS_AFTER_TAP_MS = 700;
 /** A swipe that still rolls when the button is pressed has stopped by then. */
 const SWIPE_ROLLS_MS = 5000;
 
+/**
+ * The table opened last, so that an undo that answers after a switch changes and says nothing in the
+ * next campaign. Outside the page, because each campaign gets a page of its own (router.tsx).
+ */
+const lastOpened: { campaignId?: number } = {};
+
 export default function AiTablePage() {
   const { t } = useTranslation();
   const params = useParams<{ campaignId: string }>();
@@ -225,10 +231,8 @@ export default function AiTablePage() {
   // pre-existed when the DM (re)opened the table (prior visit, or react-query cache rehydration)
   // doesn't pop a stale undo; only actions armed after mount pop. Sticky once set.
   const undoLeverSeededRef = useRef(false);
-  // The campaign on screen, so that an undo that answers after a switch changes and says nothing.
-  const undoCampaignRef = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
-    undoCampaignRef.current = campaignId;
+    lastOpened.campaignId = campaignId;
   }, [campaignId]);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
@@ -303,9 +307,9 @@ export default function AiTablePage() {
   /**
    * Which (viewer, campaign) the reducer state currently holds. Starts as "nobody" —
    * unlike before #573 the reducer no longer hydrates in its initializer — and is
-   * re-pointed by the load effect below. Needed because a table -> table param change (or
-   * an account switch) reuses this component instance, so for one render `campaignId` /
-   * `viewerId` are already the NEW owner while `transcript` still holds the OLD one's
+   * re-pointed by the load effect below. Needed because an account switch reuses
+   * this component instance (another campaign gets a new one, see router.tsx), so for one
+   * render `viewerId` is already the NEW owner while `transcript` still holds the OLD one's
    * entries.
    */
   const transcriptOwnerRef = useRef<string>('');
@@ -409,18 +413,10 @@ export default function AiTablePage() {
     if (transcriptLoadedFor.current === transcriptOwnerKey) return;
     transcriptLoadedFor.current = transcriptOwnerKey;
     setStoryRead('loading');
-    // TABLE -> TABLE campaign switch. `/c/:campaignId/table` is one unkeyed route element,
-    // so React reuses this component instance when only the param changes — the reducer's
-    // lazy initializer does NOT re-run. That transition is reachable: the always-mounted
-    // notifications bell lists cross-campaign items and navigates straight to
-    // `/c/<other>/table` for an ai_dm_alert. Without this reset, the previous campaign's
-    // entries survive, the new campaign's authoritative events MERGE into them, and the
-    // save effect then persists the old table's transcript under the new campaign's cache
-    // key. A transcript is exactly the wrong thing to leak between tables.
-    //
-    // A reset dispatch rather than `key={campaignId}` on the route: remounting would also
-    // discard scroll/follow position and re-run the whole seed + screen-reader settle
-    // sequence, and this is the narrower, local fix.
+    // Another account in the same page: without this reset, the previous account's entries
+    // survive, the authoritative events MERGE into them, and the save effect then persists
+    // them under the new account's cache key. (Another campaign gets a page of its own, see
+    // router.tsx.)
     // Runs on the FIRST established owner as well as on every switch, because since #573
     // the reducer no longer hydrates in its lazy initializer — this effect is the only
     // thing that ever loads the cache, and it cannot run before `/me` has answered.
@@ -923,25 +919,6 @@ export default function AiTablePage() {
     }
   }
 
-  // #1501 — reset the undo-lever state whenever the page switches to a different campaign.
-  // AiTablePage stays mounted across a campaign switch (same route, different :campaignId — see
-  // router.tsx), so without this the seeded flag, seen chain id, open snackbar, and busy/error
-  // state from the PREVIOUS table survive. The newly-opened table's pre-existing lever would
-  // immediately pop a stale undo the DM never asked for (or a stale snackbar would post to the
-  // wrong campaign). Declared before the lever effect so it runs first on the switch render. A
-  // first visit is unaffected: the refs already start false/null and the state is already clear.
-  useEffect(() => {
-    undoLeverSeededRef.current = false;
-    seenUndoChainRef.current = null;
-    setUndoSnackbar(null);
-    setUndoError(null);
-    setUndoBusy(false);
-    setToolsOpen(false);
-    setTakeoverError(null);
-    setApprovalFailures([]);
-    setSceneField('');
-  }, [campaignId]);
-
   // #1501 — when the seat arms a NEW reversible action (after the first session load), surface the
   // standard UndoSnackbar so a DM has the same one-click "X — Undo" affordance every soft-delete in
   // the app offers. The decision (including seeding the "seen" chain id from the first loaded
@@ -959,12 +936,7 @@ export default function AiTablePage() {
     if (step.pop) {
       setUndoSnackbar(step.pop);
     }
-    // `campaignId` is a dep so this re-runs on a table switch. AiTablePage stays mounted across a
-    // /c/:id/table change, and the reset effect above clears the seeded flag on the switch — so
-    // without re-running here, a switch BACK to a table whose session is already cached with
-    // nothing armed (data deps unchanged) would leave `seeded` false and the next armed action
-    // would be absorbed as already-seen (no snackbar) — #1501 review.
-  }, [campaignId, session?.lastUndoableCommit, sessionQuery.isFetched]);
+  }, [session?.lastUndoableCommit, sessionQuery.isFetched]);
 
   /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function undoAiAction(): Promise<void> {
@@ -978,7 +950,7 @@ export default function AiTablePage() {
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
       invalidateAiDm(queryClient, campaignId);
-      if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
+      if (lastOpened.campaignId !== campaignId) throw new Error('The campaign is no longer on screen.');
       closeMessage();
       setToolsOpen(false);
     } catch (err) {
@@ -991,13 +963,13 @@ export default function AiTablePage() {
         err instanceof ApiError ? err.status : undefined,
         translateApiError(err, t) || t('table.undoAiFailed'),
       );
-      const onScreen = undoCampaignRef.current === campaignId;
+      const onScreen = lastOpened.campaignId === campaignId;
       if (onScreen && outcome.dismissSnackbar) closeMessage();
       if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
       if (onScreen && outcome.errorMessage) setUndoError(outcome.errorMessage);
       throw err;
     } finally {
-      if (undoCampaignRef.current === campaignId) setUndoBusy(false);
+      if (lastOpened.campaignId === campaignId) setUndoBusy(false);
     }
   }
 
