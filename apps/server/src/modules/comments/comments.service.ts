@@ -19,16 +19,10 @@ import { DB, type DrizzleDb } from '../../db/db.module';
 import {
   attachments,
   campaignMembers,
-  campaigns,
   characters,
   commentThreadState,
   comments,
-  factions,
-  locations,
-  npcs,
-  quests,
   sessionAttendees,
-  sessions,
   users,
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
@@ -48,7 +42,7 @@ import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { nextUpdatedAt, staleWrite } from '../../common/stale-write';
 import { RevisionsService } from '../revisions/revisions.service';
-import { assertAnchorVisible as assertAnchorVisibleShared } from '../../common/anchor-visibility';
+import { anchorNamesFor, assertAnchorVisible as assertAnchorVisibleShared } from '../../common/anchor-visibility';
 import { assertMayInteract } from '../../common/interactive-capability';
 import { ModerationService, QUARANTINE_BODY } from '../moderation/moderation.service';
 
@@ -475,6 +469,25 @@ export class CommentsService {
   }
 
   /**
+   * The row of a comment that somebody asks for by number. Like `CampaignAccessService.visibleRow`, a
+   * request about one comment starts here, before its own role check (`roleIn` answers for the caller),
+   * so that no refusal tells a non-DM of a comment on a thing they may not see.
+   */
+  async visibleRow(id: number, roleIn: (campaignId: number) => Promise<Role | null>, includeDeleted = false) {
+    const row = await this.getRowOrThrow(id, includeDeleted);
+    const role = await roleIn(row.campaignId);
+    if (role) await this.assertSeen(row, role);
+    return row;
+  }
+
+  /** Refuses as for a comment that does not exist: the thing it hangs on is not named. */
+  private async assertSeen(row: typeof comments.$inferSelect, role: Role): Promise<void> {
+    if (!(await this.isAnchorVisible(row.campaignId, row.entityType as EntityTypeValue, row.entityId, role))) {
+      throw new NotFoundException(`Comment ${row.id} not found`);
+    }
+  }
+
+  /**
    * GET by id 404s (not 403) for a comment on an entity the caller can't see (issue #230).
    * A tombstoned comment is served to everyone who can see the anchor entity (as a
    * redacted placeholder) — it must stay reachable so replies' parent pointer
@@ -483,7 +496,7 @@ export class CommentsService {
    */
   async getOrThrow(id: number, role: Role): Promise<Comment> {
     const row = await this.getRowOrThrow(id, true);
-    await this.assertAnchorVisible(row.campaignId, row.entityType as EntityTypeValue, row.entityId, role);
+    await this.assertSeen(row, role);
     return toDomain(row);
   }
 
@@ -498,6 +511,7 @@ export class CommentsService {
     entityType: EntityTypeValue,
     entityId: number,
     parentId: number,
+    role: Role,
   ): Promise<number> {
     // A reply may anchor to a tombstoned root — that is the entire point of
     // tombstoning rather than hard-deleting (issue #503): the row stays so
@@ -509,6 +523,9 @@ export class CommentsService {
       parent.entityType !== entityType ||
       parent.entityId !== entityId
     ) {
+      // Only somebody who can see that other comment hears that it is on something else.
+      if (parent.campaignId !== campaignId) throw new NotFoundException(`Comment ${parentId} not found`);
+      await this.assertSeen(parent, role);
       throw new BadRequestException('parentId must reference a comment on the same entity');
     }
     return parent.parentId ?? parent.id;
@@ -602,7 +619,7 @@ export class CommentsService {
     await this.assertAnchorVisible(campaignId, entityType, entityId, role);
     let parentId: number | null = null;
     if (input.parentId != null) {
-      parentId = await this.resolveParent(campaignId, entityType, entityId, input.parentId);
+      parentId = await this.resolveParent(campaignId, entityType, entityId, input.parentId, role);
     }
     const attribution = await this.resolveCharacterAttribution(campaignId, input, user);
 
@@ -666,7 +683,7 @@ export class CommentsService {
   ): Promise<Comment> {
     const existing = await this.getRowOrThrow(id);
     // A comment on an entity the caller can no longer see is, to them, nonexistent (issue #230).
-    await this.assertAnchorVisible(existing.campaignId, existing.entityType as EntityTypeValue, existing.entityId, role);
+    await this.assertSeen(existing, role);
     if (existing.authorUserId !== user.id && role !== 'dm') {
       throw new ForbiddenException('Only the author or a DM may edit this comment');
     }
@@ -792,7 +809,7 @@ export class CommentsService {
 
   async listRevisions(id: number, user: RequestUser, role: Role) {
     const existing = await this.getRowOrThrow(id);
-    await this.assertAnchorVisible(existing.campaignId, existing.entityType as EntityTypeValue, existing.entityId, role);
+    await this.assertSeen(existing, role);
     if (existing.authorUserId !== user.id && role !== 'dm') {
       throw new ForbiddenException('Only the author or a DM may view this comment history');
     }
@@ -801,7 +818,7 @@ export class CommentsService {
 
   async restoreRevision(id: number, revisionId: number, user: RequestUser, role: Role) {
     const existing = await this.getRowOrThrow(id);
-    await this.assertAnchorVisible(existing.campaignId, existing.entityType as EntityTypeValue, existing.entityId, role);
+    await this.assertSeen(existing, role);
     if (existing.authorUserId !== user.id && role !== 'dm') {
       throw new ForbiddenException('Only the author or a DM may restore this comment history');
     }
@@ -826,7 +843,7 @@ export class CommentsService {
   async remove(id: number, user: RequestUser, role: Role): Promise<Comment> {
     const existing = await this.getRowOrThrow(id, true);
     // A comment on an entity the caller can no longer see is, to them, nonexistent (issue #230).
-    await this.assertAnchorVisible(existing.campaignId, existing.entityType as EntityTypeValue, existing.entityId, role);
+    await this.assertSeen(existing, role);
     if (existing.authorUserId !== user.id && role !== 'dm') {
       throw new ForbiddenException('Only the author or a DM may delete this comment');
     }
@@ -884,9 +901,9 @@ export class CommentsService {
    */
   async restore(id: number, user: RequestUser, role: Role): Promise<Comment> {
     const existing = await this.getRowOrThrow(id, true);
-    if (existing.deletedAt == null) throw new NotFoundException(`Comment ${id} is not tombstoned`);
     // A comment on an entity the caller can no longer see is, to them, nonexistent (issue #230).
-    await this.assertAnchorVisible(existing.campaignId, existing.entityType as EntityTypeValue, existing.entityId, role);
+    await this.assertSeen(existing, role);
+    if (existing.deletedAt == null) throw new NotFoundException(`Comment ${id} is not tombstoned`);
     if (existing.authorUserId !== user.id && role !== 'dm') {
       throw new ForbiddenException('Only the author or a DM may restore this comment');
     }
@@ -1106,9 +1123,12 @@ export class CommentsService {
       .map((w) => w.userId)
       .filter((id) => authorNumeric === null || id !== authorNumeric);
     if (recipients.length === 0) return;
-
+    // Somebody who watched the thread before its subject was hidden may not read on.
+    const shownToPlayers = await this.isAnchorVisible(row.campaignId, entityType, row.entityId, 'player');
+    const roles = await this.notifications.memberRoles(row.campaignId);
 
     for (const recipient of recipients) {
+      if (!shownToPlayers && roles.get(recipient) !== 'dm') continue;
       await this.notifications.notifyUser(recipient, row.campaignId, user, {
         type: 'comment_reply',
         title: `${user.name || 'Someone'} posted on a ${row.entityType} discussion`,
@@ -1429,16 +1449,11 @@ export class CommentsService {
         ),
       );
     const items: CommentInboxItem[] = [];
-    const visibleAnchor = new Map<string, boolean>();
+    const names = await anchorNamesFor(this.db, campaignId, stateRows, role);
     for (const state of stateRows) {
       const anchorType = state.entityType as EntityTypeValue;
-      const key = `${anchorType}:${state.entityId}`;
-      let visible = visibleAnchor.get(key);
-      if (visible === undefined) {
-        visible = await this.isAnchorVisible(campaignId, anchorType, state.entityId, role);
-        visibleAnchor.set(key, visible);
-      }
-      if (!visible) continue;
+      const entityName = names.get(`${anchorType}:${state.entityId}`);
+      if (entityName === undefined) continue;
       const [agg] = await this.db
         .select({ unread: count(), lastId: max(comments.id), lastAt: max(comments.createdAt) })
         .from(comments)
@@ -1462,7 +1477,7 @@ export class CommentsService {
         campaignId,
         entityType: anchorType,
         entityId: state.entityId,
-        entityName: await this.resolveAnchorName(campaignId, anchorType, state.entityId),
+        entityName: entityName || null,
         watching: true,
         unreadCount,
         lastCommentId: agg?.lastId ?? null,
@@ -1507,54 +1522,6 @@ export class CommentsService {
         ),
       );
     return row?.value ?? 0;
-  }
-
-  /**
-   * Display name of an anchored entity (issue #829 inbox), resolved at read time so
-   * renames stay current. Null when the entity no longer exists. Covers every
-   * anchorable EntityType; types with no name column fall back to null.
-   */
-  private async resolveAnchorName(
-    campaignId: number,
-    entityType: EntityTypeValue,
-    entityId: number,
-  ): Promise<string | null> {
-    switch (entityType) {
-      case 'session': {
-        const [r] = await this.db
-          .select({ title: sessions.title })
-          .from(sessions)
-          .where(and(eq(sessions.id, entityId), eq(sessions.campaignId, campaignId)))
-          .limit(1);
-        return r?.title || null;
-      }
-      case 'quest': {
-        const [r] = await this.db.select({ title: quests.title }).from(quests).where(and(eq(quests.id, entityId), eq(quests.campaignId, campaignId))).limit(1);
-        return r?.title || null;
-      }
-      case 'npc': {
-        const [r] = await this.db.select({ name: npcs.name }).from(npcs).where(and(eq(npcs.id, entityId), eq(npcs.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'location': {
-        const [r] = await this.db.select({ name: locations.name }).from(locations).where(and(eq(locations.id, entityId), eq(locations.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'character': {
-        const [r] = await this.db.select({ name: characters.name }).from(characters).where(and(eq(characters.id, entityId), eq(characters.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'faction': {
-        const [r] = await this.db.select({ name: factions.name }).from(factions).where(and(eq(factions.id, entityId), eq(factions.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'campaign': {
-        const [r] = await this.db.select({ name: campaigns.name }).from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
-        return r?.name || null;
-      }
-      default:
-        return null;
-    }
   }
 
   /**
