@@ -4709,7 +4709,7 @@ export class AiDriverService {
   /** The running fight and whose turn it is. No combatant during a lair action, and when nobody can act. */
   private onTurn(campaignId: number) {
     return this.db
-      ?.select({ combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId, phase: encounters.turnPhase, hidden: encounters.hidden })
+      ?.select({ encounterId: encounters.id, combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId, phase: encounters.turnPhase, hidden: encounters.hidden })
       .from(encounters)
       .leftJoin(combatants, eq(combatants.id, encounters.currentCombatantId))
       .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running'), isNull(encounters.deletedAt)))
@@ -4754,7 +4754,10 @@ export class AiDriverService {
     if (session.status !== 'idle' || session.state === 'awaiting_players' || isMidTurnFrozenState(session.state) || waitsForDm(session)) return null;
     if (session.phase === 'ended' || session.phase === 'wrap_up') return null;
     const row = this.onTurn(campaignId);
-    return row && !row.hidden && !this.playerIsUp(campaignId) ? { combatantId: row.combatantId, lair: row.phase === 'lair' } : null;
+    if (!row || row.hidden || this.playerIsUp(campaignId)) return null;
+    // A DM who takes everybody out is about to put others in.
+    if (row.combatantId === null && !this.db.select({ id: combatants.id }).from(combatants).where(eq(combatants.encounterId, row.encounterId)).get()) return null;
+    return { combatantId: row.combatantId, lair: row.phase === 'lair' };
   }
 
   /** Whether the AI DM is on and in Driver mode in this campaign. */

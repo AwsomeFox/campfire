@@ -357,6 +357,25 @@ describe('ProactiveService', () => {
       expect(driver.tellItWaits).toHaveBeenCalledTimes(1);
     });
 
+    it('says that once, not at every creature, until a turn could start again', async () => {
+      driver.runTurn.mockRejectedValue(new Error('no budget'));
+      for (const id of [7, 8, 7, 8]) await personPassesTo(id);
+      expect(driver.tellItWaits).toHaveBeenCalledTimes(1);
+      driver.runTurn.mockResolvedValue({ tokensUsed: 1 } as any);
+      await personPassesTo(7);
+      // It started, but the creature is still up.
+      expect(driver.tellItWaits).toHaveBeenCalledTimes(2);
+    });
+
+    it('starts and says nothing while AI is off on the whole server', async () => {
+      (aiDm.isExperimentalEnabled as jest.Mock).mockResolvedValue(false);
+      await personPassesTo(7);
+      turnOf(7, 'monster', true);
+      await settle();
+      expect(driver.runTurn).not.toHaveBeenCalled();
+      expect(driver.tellItWaits).not.toHaveBeenCalled();
+    });
+
     it('starts nothing for a turn taken back, or when the AI may not play', async () => {
       turnOf(7, 'monster', true);
       driver.creatureToPlay.mockReturnValue(null);

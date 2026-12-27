@@ -736,6 +736,32 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
         expect(await onTurn()).toBe('Dragon');
       });
 
+      it('says again that it waits when it does not end the lair action after a message either', async () => {
+        h.script({ text: 'Stones fall.' }, { text: 'You run.' }, { text: 'More stones fall.' });
+        expect((await playerEndsTurn()).status).toBe(201);
+        await until(async () => (await waits()) === 1);
+        await request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/message`).set('Cookie', playerCookie).send({ input: 'We run on.' });
+        await until(async () => (await waits()) === 2);
+        await quiet();
+        expect(await waits()).toBe(2);
+        expect(h.mock.received).toHaveLength(3);
+        expect(await phase()).toBe('lair');
+      });
+
+      it('says nothing while AI is off on the whole server and a DM goes on by hand', async () => {
+        expect((await api('patch', 'settings', { experimentalAiDm: false })).status).toBe(200);
+        try {
+          for (let i = 0; i < 6; i += 1) {
+            await made(`encounters/${fightId}/next-turn`, {});
+            await quiet();
+          }
+          expect((await story()).filter((e) => e.payload.control === 'waits_for_players')).toHaveLength(0);
+          expect(h.mock.received).toHaveLength(0);
+        } finally {
+          await h.enableExperimental();
+        }
+      });
+
       it.each([
         ['a pause', () => api('post', `campaigns/${campaignId}/ai-dm/pause`, { paused: true }), () => api('post', `campaigns/${campaignId}/ai-dm/resume`, {})],
         ['a takeover', () => api('post', `campaigns/${campaignId}/ai-dm/grant-takeover`, {}), () => api('post', `campaigns/${campaignId}/ai-dm/handback`, {})],
@@ -773,7 +799,21 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
         await until(async () => (await waits()) === 1);
         expect(h.mock.received).toHaveLength(0);
         expect(await phase()).toBe('lair');
+        // A DM goes on by hand. The story does not say it again for every creature.
+        for (let i = 0; i < 6; i += 1) {
+          await made(`encounters/${fightId}/next-turn`, {});
+          await quiet();
+        }
+        expect(await waits()).toBe(1);
       });
+    });
+
+    it('does not end a fight that a DM empties to put others in', async () => {
+      h.script({ text: '', toolCalls: [call('end_encounter', { encounterId: fightId })] }, { text: 'It is over.' });
+      for (const { id } of [...(await fight()).combatants].reverse()) expect((await api('delete', `encounters/${fightId}/combatants/${id}`)).status).toBeLessThan(300);
+      await quiet();
+      expect(h.mock.received).toHaveLength(0);
+      expect((await fight()).status).toBe('running');
     });
 
     it('is asked what happens when nobody in the fight can act', async () => {
