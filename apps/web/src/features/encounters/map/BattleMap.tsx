@@ -1,4 +1,4 @@
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { UIIcon } from '../../../components/UIIcon';
@@ -24,13 +24,13 @@ import { UndoSnackbar } from '../../../components/UndoSnackbar';
 import { useAnnounce } from '../../../components/Announcer';
 import { GameIcon } from '../../../components/GameIcon';
 import { useDisclosure } from '../../../components/useDisclosure';
-import { FOG_HIDDEN_TOKEN_LABEL, partitionMapTokens } from '../mapTokenPlacement';
-import { planFormationPlacement, planCollisionFreePlacement, resolveDesiredFormation, selectBy, toggleTokenSelection, tokensInLasso, tokensInRectangle, translateGroup } from '../mapTokenBatch';
+import { FOG_HIDDEN_TOKEN_LABEL_KEY, partitionMapTokens } from '../mapTokenPlacement';
+import { NoRoomForTokenError, planFormationPlacement, planCollisionFreePlacement, resolveDesiredFormation, selectBy, toggleTokenSelection, tokensInLasso, tokensInRectangle, translateGroup } from '../mapTokenBatch';
 import { gridCellRevealRect } from '../fogGridReveal';
 import { combatantsInAoe, type AoeHitLayout, type AoeHitTestContext } from '../aoeHitTest';
 import { buildAoeDamageApplications, normalizeDirectDamageType, type DamageSaveOutcome, type DirectDamageMetadata, type TargetDamageApplication } from '../directDamage';
 import { calibrationToPx, clampPercent, computeContainedRect, DEFAULT_GRID_OPACITY, layerPxToMapPercent, mapObjectSizeFromDrag, mapPercentToLayerPx, pointerToMapPercent, resolveGridCalibration, snapMapPercentCalibrated, type GridCalibration, type Rect } from '../mapRenderedBounds';
-import { formatRulerReadout, gridCellUnitPlural, measureToolHelp, rulerDistanceFeet } from '../rulerReadout';
+import { formatRulerReadout, measureToolHelp, rulerDistanceFeet } from '../rulerReadout';
 import { hexAoeCirclePolygons, hexPolygons, hexKeyboardStepPx, mapPercentGridDistance, snapFogRectToHexGrid, snapMapPercentToHex, tokenFootprintDiameterPx } from '../hexGeometry';
 import { dragBudget, dragMoveFt, isCurrentActorDrag, type DragBudget } from '../dragDistance';
 import { scrollBehavior, prefersReducedMotion } from '../../../lib/prefersReducedMotion';
@@ -52,6 +52,12 @@ import {
 import { UI_ICON_SIZE } from '../../../lib/uiIcons';
 import { GridOverlay } from './GridOverlay';
 import { MapObjectsOverlay } from './MapObjectsOverlay';
+
+/** Stressed words inside a translated sentence. */
+const STRESSED = {
+  strong: <strong />,
+  em: <em />,
+};
 export const TOKEN_SIZE_OPTIONS: TokenSize[] = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
 
 /**
@@ -548,7 +554,7 @@ function DragDistanceOverlay({
         }}
       >
         <div>
-          {formatRulerReadout({ cells, scale: gridScale ?? 0, gridUnit, gridType }, 'display')}
+          {formatRulerReadout(t, { cells, scale: gridScale ?? 0, gridUnit, gridType }, 'display')}
         </div>
         {budget && (
           <div data-testid="map-drag-distance-budget">
@@ -622,6 +628,10 @@ export const BattleMap = memo(function BattleMap({
   const effectiveCanMoveToken = isCast ? () => false : canMoveToken;
   const { t } = useTranslation();
   const announce = useAnnounce();
+  /** Why tokens could not be placed; `fallbackKey` when the error itself says nothing. */
+  const planErrorText = (error: unknown, fallbackKey: string) =>
+    error instanceof NoRoomForTokenError ? t(error.messageKey, { name: error.tokenName })
+      : error instanceof Error ? error.message : t(fallbackKey);
   const pingIntentLabel = useCallback((key: PingIntentKey) => t(`encounters.map.ping.intents.${key}`), [t]);
   // A received ping's `label` is plain text — the schema deliberately carries no separate
   // intent slug (issue #1937 keeps the wire shape to color+label only) — so an incoming
@@ -729,7 +739,7 @@ export const BattleMap = memo(function BattleMap({
   }, []);
   const gridDisclosure = useDisclosure({
     focusManagement: false,
-    regionLabel: 'Grid and fog settings',
+    regionLabel: t('battleMap.region.grid'),
   });
   const gridPanelOpen = gridDisclosure.open;
   /**
@@ -744,11 +754,11 @@ export const BattleMap = memo(function BattleMap({
    */
   const mapSetupDisclosure = useDisclosure({
     focusManagement: false,
-    regionLabel: 'Map setup',
+    regionLabel: t('battleMap.region.setup'),
   });
   const selectionDisclosure = useDisclosure({
     focusManagement: false,
-    regionLabel: 'Manage tokens',
+    regionLabel: t('battleMap.region.tokens'),
   });
   // Shared AoE templates (issue #238) live in encounter state; `selectedAoeId` is the DM's local
   // editing selection and `aoeDrag` a live drag override (committed to the encounter on release).
@@ -1131,8 +1141,8 @@ export const BattleMap = memo(function BattleMap({
     lastLocalFogRef.current = prev;
     onSetFog(prev);
     syncFogUndoUi();
-    announce('Fog edit undone.');
-  }, [announce, onSetFog, syncFogUndoUi]);
+    announce(t('battleMap.fog.undone'));
+  }, [announce, onSetFog, syncFogUndoUi, t]);
 
   const redoFogEdit = useCallback(() => {
     if (!fogUndoStackRef.current.canRedo()) return;
@@ -1140,8 +1150,8 @@ export const BattleMap = memo(function BattleMap({
     lastLocalFogRef.current = next;
     onSetFog(next);
     syncFogUndoUi();
-    announce('Fog edit redone.');
-  }, [announce, onSetFog, syncFogUndoUi]);
+    announce(t('battleMap.fog.redone'));
+  }, [announce, onSetFog, syncFogUndoUi, t]);
 
   // A non-DM whose token sits outside revealed fog never receives its coordinates (issue #40).
   // Those combatants land in `hiddenByFog` via tokenHiddenByFog (issue #418), not Unplaced.
@@ -1317,7 +1327,7 @@ export const BattleMap = memo(function BattleMap({
       e.preventDefault();
       commitFogEdit(deleteFogRegion(fog, selectedFogRegionId));
       setSelectedFogRegionId(null);
-      announce('Fog region removed.');
+      announce(t('battleMap.fog.regionRemoved'));
       return;
     }
 
@@ -1327,7 +1337,7 @@ export const BattleMap = memo(function BattleMap({
         e.preventDefault();
         if (!ruler) {
           setRuler({ start: { x: 50, y: 50 }, end: { x: 50, y: 50 } });
-          announce('Measurement started at map center. Arrow keys adjust the endpoint. Enter to finish, Escape to cancel.');
+          announce(t('battleMap.ruler.started'));
         } else if (ruler && canMeasure && mapRect) {
           const cells = mapPercentGridDistance(
             ruler.start,
@@ -1341,6 +1351,7 @@ export const BattleMap = memo(function BattleMap({
           );
           announce(
             formatRulerReadout(
+              t,
               { cells, scale: gridScale ?? 0, gridUnit, gridType },
               'announce',
             ),
@@ -1368,15 +1379,15 @@ export const BattleMap = memo(function BattleMap({
           setRevealCorners({ start: { x: 50, y: 50 }, end: { x: 50, y: 50 } });
           announce(
             tool === 'erase'
-              ? 'Erase rectangle started at map center. Arrow keys to resize, Enter to erase, Escape to cancel.'
-              : 'Reveal rectangle started at map center. Arrow keys to resize, Enter to reveal, Escape to cancel.',
+              ? t('battleMap.fog.eraseStarted')
+              : t('battleMap.fog.revealStarted'),
           );
         } else {
           const rect = fogRectFromCorners(revealCorners.start, revealCorners.end);
           if (rect.w >= 1 && rect.h >= 1) {
             if (tool === 'erase') {
               commitFogEdit(eraseFogRegion(fog, rect));
-              announce(`Erased ${Math.round(rect.w)} by ${Math.round(rect.h)} percent`);
+              announce(t('battleMap.fog.erased', { w: Math.round(rect.w), h: Math.round(rect.h) }));
             } else {
               commitFogReveal(revealCorners.start, revealCorners.end);
             }
@@ -1458,7 +1469,7 @@ export const BattleMap = memo(function BattleMap({
         rect = snapFogRectToHexGrid(rect, calibration, mapRect, hexOrientation);
       }
       commitFogEdit(appendFogReveal(fog, rect));
-      announce(`Revealed ${Math.round(rect.w)} by ${Math.round(rect.h)} percent`);
+      announce(t('battleMap.fog.revealed', { w: Math.round(rect.w), h: Math.round(rect.h) }));
     }
   }
 
@@ -1640,10 +1651,10 @@ export const BattleMap = memo(function BattleMap({
         const cell = gridCellRevealRect(pct, baseCalibration, mapRect);
         if (cell) {
           if ('reason' in cell) {
-            announce(cell.reason);
+            announce(t(`battleMap.fog.problem.${cell.reason}`));
           } else {
             commitFogEdit(appendFogReveal(fog, cell));
-            announce('Revealed grid cell.');
+            announce(t('battleMap.fog.revealedCell'));
           }
           return;
         }
@@ -1826,8 +1837,8 @@ export const BattleMap = memo(function BattleMap({
         // Player movement remains a single permitted token. A DM multi-drag is one
         // server-authoritative atomic batch, never a partial PATCH loop.
         if (effectiveIsDm && group.length > 1 && onBatchTokens) void onBatchTokens(group.map(item => ({ combatantId: item.id, x: item.x, y: item.y })), tokenPlanningAspect).then(result => {
-          beginTokenBatchUndo(result.undoToken); announce(`${group.length} tokens moved together`);
-        }).catch(error => onError(error instanceof Error ? error.message : 'Unable to move selected tokens'));
+          beginTokenBatchUndo(result.undoToken); announce(t('battleMap.token.movedTogether', { count: group.length }));
+        }).catch(error => onError(error instanceof Error ? error.message : t('battleMap.token.moveError')));
         else {
           // Issue #1911: origin is the combatant's pre-drop position — read it BEFORE
           // onMoveToken's patch lands, since a DM multi-select drag (above) never reaches here.
@@ -1844,14 +1855,14 @@ export const BattleMap = memo(function BattleMap({
       const end = finalPoint ?? gesture.end;
       const picked = tokensInRectangle(encounter.combatants, gesture.start, end);
       setSelectedTokenIds(current => gesture.additive ? new Set([...current, ...picked]) : picked);
-      announce(`${picked.size} tokens selected`);
+      announce(t('battleMap.token.picked', { count: picked.size }));
       return;
     }
     if (gesture.kind === 'token-lasso') {
       const points = [...gesture.points, ...(finalPoint ? [finalPoint] : [])];
       const picked = tokensInLasso(encounter.combatants, points);
       setSelectedTokenIds(current => gesture.additive ? new Set([...current, ...picked]) : picked);
-      announce(`${picked.size} tokens selected`);
+      announce(t('battleMap.token.picked', { count: picked.size }));
       return;
     }
     if (gesture.kind === 'aoe') {
@@ -2093,7 +2104,7 @@ export const BattleMap = memo(function BattleMap({
       e.stopPropagation();
       const next = nudgeMapPoint({ x: c.tokenX ?? 0, y: c.tokenY ?? 0 }, e);
       onMoveToken(c.id, next.x, next.y);
-      announce(`${c.name} moved to ${Math.round(next.x)} percent across, ${Math.round(next.y)} percent down`);
+      announce(t('battleMap.token.moved', { name: c.name, x: Math.round(next.x), y: Math.round(next.y) }));
       // Issue #1911: keep the SAME burst (and its origin) going while nudges keep landing on
       // this token; a nudge on a different token, or after the previous burst already
       // committed, starts a fresh one from this token's own pre-nudge position.
@@ -2107,12 +2118,12 @@ export const BattleMap = memo(function BattleMap({
       e.stopPropagation();
       setSelectedTokenId(null);
       onUnplaceToken(c.id);
-      announce(`${c.name} removed from map`);
+      announce(t('battleMap.token.removed', { name: c.name }));
     }
   }
 
-  function onAoeHandleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>, t: AoeTemplate) {
-    if (!canEditAoe(t)) return;
+  function onAoeHandleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>, template: AoeTemplate) {
+    if (!canEditAoe(template)) return;
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -2121,17 +2132,17 @@ export const BattleMap = memo(function BattleMap({
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       e.stopPropagation();
-      const next = nudgeMapPoint({ x: t.x, y: t.y }, e);
-      if (effectiveCanDmWrite) updateAoe(t.id, { x: next.x, y: next.y });
-      else updatePlayerAoeFromDraft(t.id, { x: next.x, y: next.y });
-      announce(`${t.shape} template moved to ${Math.round(next.x)} percent across, ${Math.round(next.y)} percent down`);
+      const next = nudgeMapPoint({ x: template.x, y: template.y }, e);
+      if (effectiveCanDmWrite) updateAoe(template.id, { x: next.x, y: next.y });
+      else updatePlayerAoeFromDraft(template.id, { x: next.x, y: next.y });
+      announce(t(`battleMap.aoe.moved.${template.shape}`, { x: Math.round(next.x), y: Math.round(next.y) }));
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       e.stopPropagation();
-      removeAoe(t.id);
-      announce(`${t.shape} template removed`);
+      removeAoe(template.id);
+      announce(t(`battleMap.aoe.removed.${template.shape}`));
     }
   }
 
@@ -2447,7 +2458,7 @@ export const BattleMap = memo(function BattleMap({
           control in the floating aside, so this card header is card-layout only. */}
       {!isCast && !isVtt && (
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 14px 0', flexWrap: 'wrap' }}>
-        <span className="card-kicker">Battle map</span>
+        <span className="card-kicker">{t('battleMap.title')}</span>
         <div style={{ flex: 1 }} />
         {effectiveCanDmWrite && mapImageUrl && (
           <MapUploadButton
@@ -2498,7 +2509,7 @@ export const BattleMap = memo(function BattleMap({
             campaignId={campaignId}
             kind="map"
             shape="rect"
-            label="Drop a battle map image, or click to choose"
+            label={t('battleMap.upload')}
             onUploaded={(a) => onSetMap(a.id)}
             onError={onError}
           />
@@ -2528,21 +2539,21 @@ export const BattleMap = memo(function BattleMap({
             data-testid="map-toolbar"
             role="toolbar"
             aria-orientation={isVtt ? 'vertical' : undefined}
-            aria-label="Map tools"
+            aria-label={t('battleMap.tool.label')}
           >
-            {modeBtn('move', 'Move')}
-            {effectiveCanDmWrite && modeBtn('token-select', 'Tokens', false, 'Drag a rectangle to select tokens; hold Alt to lasso; Shift, Ctrl, or Command adds.')}
+            {modeBtn('move', t('battleMap.tool.move'))}
+            {effectiveCanDmWrite && modeBtn('token-select', t('battleMap.tool.tokens'), false, t('battleMap.tool.tokensHelp'))}
             {modeBtn(
               'measure',
-              'Measure',
+              t('battleMap.tool.measure'),
               !canMeasure,
-              canMeasure ? measureToolHelp(gridType) : undefined,
+              canMeasure ? measureToolHelp(t, gridType) : undefined,
               canMeasure ? undefined : t('run.gate.measureNoGridScale'),
             )}
-            {modeBtn('ping', 'Ping', false, 'Tap or activate the map to ping a spot for everyone')}
-            {effectiveCanDmWrite && modeBtn('reveal', 'Reveal', undefined, 'Click-drag to reveal a fog region. Shift-click a grid cell when the grid is on.')}
-            {effectiveCanDmWrite && modeBtn('erase', 'Erase', !fogOn, fogOn ? 'Click-drag to hide a fog region' : 'Enable fog first')}
-            {effectiveCanDmWrite && modeBtn('select', 'Select', !fogOn, fogOn ? 'Select, drag, or delete a revealed region' : 'Enable fog first')}
+            {modeBtn('ping', t('battleMap.tool.ping'), false, t('battleMap.tool.pingHelp'))}
+            {effectiveCanDmWrite && modeBtn('reveal', t('battleMap.tool.reveal'), undefined, t('battleMap.tool.revealHelp'))}
+            {effectiveCanDmWrite && modeBtn('erase', t('battleMap.tool.erase'), !fogOn, fogOn ? t('battleMap.tool.eraseHelp') : t('battleMap.tool.fogFirst'))}
+            {effectiveCanDmWrite && modeBtn('select', t('battleMap.tool.select'), !fogOn, fogOn ? t('battleMap.tool.selectHelp') : t('battleMap.tool.fogFirst'))}
             {/* Fog undo/redo and Calibrate are not rail tools in the cockpit. Undo/redo are
                 viewport-level actions, so they sit in the viewport toolbar with pan/zoom;
                 Calibrate only means anything once the grid is on, so it lives inside the
@@ -2554,7 +2565,7 @@ export const BattleMap = memo(function BattleMap({
                   type="button"
                   className="cf-map-tool cf-map-focusable"
                   data-testid="map-fog-undo"
-                  title="Undo last fog edit (Ctrl+Z)"
+                  title={t('battleMap.fog.undoHint')}
                   disabled={!fogUndoUi.canUndo}
                   onClick={undoFogEdit}
                 >
@@ -2564,7 +2575,7 @@ export const BattleMap = memo(function BattleMap({
                   type="button"
                   className="cf-map-tool cf-map-focusable"
                   data-testid="map-fog-redo"
-                  title="Redo fog edit (Ctrl+Shift+Z)"
+                  title={t('battleMap.fog.redoHint')}
                   disabled={!fogUndoUi.canRedo}
                   onClick={redoFogEdit}
                 >
@@ -2572,15 +2583,15 @@ export const BattleMap = memo(function BattleMap({
                 </button>
               </>
             )}
-            {!isVtt && effectiveCanDmWrite && modeBtn('calibrate', 'Calibrate', !canCalibrate, canCalibrate ? 'Drag the anchors to align the grid to the map' : 'Enable the grid first')}
+            {!isVtt && effectiveCanDmWrite && modeBtn('calibrate', t('battleMap.tool.calibrate'), !canCalibrate, canCalibrate ? t('battleMap.tool.calibrateHelp') : t('battleMap.tool.gridFirst'))}
             {effectiveCanDeclareAoe && canAoe && (
               <>
                 {isVtt ? (
                   <>
                     <span className="cf-vtt-rail-sep" aria-hidden />
-                    {railBtn('aoe-circle', '◯', 'Circle', () => addAoe('circle'), { hint: t('encounters.map.aoe.addCircle') })}
-                    {railBtn('aoe-cone', '◭', 'Cone', () => addAoe('cone'), { hint: t('encounters.map.aoe.addCone') })}
-                    {railBtn('aoe-line', '╱', 'Line', () => addAoe('line'), { hint: t('encounters.map.aoe.addLine') })}
+                    {railBtn('aoe-circle', '◯', t('battleMap.aoe.circle'), () => addAoe('circle'), { hint: t('encounters.map.aoe.addCircle') })}
+                    {railBtn('aoe-cone', '◭', t('battleMap.aoe.cone'), () => addAoe('cone'), { hint: t('encounters.map.aoe.addCone') })}
+                    {railBtn('aoe-line', '╱', t('battleMap.aoe.line'), () => addAoe('line'), { hint: t('encounters.map.aoe.addLine') })}
                     {effectiveCanDmWrite && onClearPlayerAoe && (encounter.aoe ?? []).some((template) => template.declaredByUserId != null) &&
                       railBtn('aoe-clear', <UIIcon name="close" size="xs" />, t('encounters.map.aoe.clearPlayers'), onClearPlayerAoe, {
                         hint: t('encounters.map.aoe.clearPlayersHint'),
@@ -2588,10 +2599,10 @@ export const BattleMap = memo(function BattleMap({
                   </>
                 ) : (
                   <>
-                    <span className="text-muted" style={{ fontSize: 11, marginLeft: 4 }}>{t('encounters.map.aoe.label')}:</span>
-                    <button type="button" className="cf-map-tool cf-map-focusable" title={t('encounters.map.aoe.addCircle')} onClick={() => addAoe('circle')}>+ Circle</button>
-                    <button type="button" className="cf-map-tool cf-map-focusable" title={t('encounters.map.aoe.addCone')} onClick={() => addAoe('cone')}>+ Cone</button>
-                    <button type="button" className="cf-map-tool cf-map-focusable" title={t('encounters.map.aoe.addLine')} onClick={() => addAoe('line')}>+ Line</button>
+                    <span className="text-muted" style={{ fontSize: 11, marginInlineStart: 4 }}>{t('encounters.map.aoe.label')}:</span>
+                    <button type="button" className="cf-map-tool cf-map-focusable" title={t('encounters.map.aoe.addCircle')} onClick={() => addAoe('circle')}>+ {t('battleMap.aoe.circle')}</button>
+                    <button type="button" className="cf-map-tool cf-map-focusable" title={t('encounters.map.aoe.addCone')} onClick={() => addAoe('cone')}>+ {t('battleMap.aoe.cone')}</button>
+                    <button type="button" className="cf-map-tool cf-map-focusable" title={t('encounters.map.aoe.addLine')} onClick={() => addAoe('line')}>+ {t('battleMap.aoe.line')}</button>
                     {effectiveCanDmWrite && onClearPlayerAoe && (encounter.aoe ?? []).some((template) => template.declaredByUserId != null) && (
                       <button type="button" className="cf-map-tool cf-map-focusable" title={t('encounters.map.aoe.clearPlayersHint')} onClick={onClearPlayerAoe}>{t('encounters.map.aoe.clearPlayers')}</button>
                     )}
@@ -2626,12 +2637,12 @@ export const BattleMap = memo(function BattleMap({
                   type="button"
                   className="cf-map-tool cf-map-focusable"
                   {...gridDisclosure.buttonProps}
-                  title="Grid & fog settings"
+                  title={t('battleMap.setup.settingsHint')}
                   style={{ borderColor: gridPanelOpen ? 'var(--color-accent)' : isVtt ? 'transparent' : 'var(--color-divider)' }}
                 >
                   {isVtt && <span className="cf-vtt-rail-glyph" aria-hidden>▦</span>}
                   <span className={isVtt ? 'cf-vtt-rail-label' : undefined}>
-                    Grid &amp; fog
+                    {t('battleMap.setup.settings')}
                   </span>
                 </button>
               </>
@@ -2642,7 +2653,7 @@ export const BattleMap = memo(function BattleMap({
                 className="cf-map-tool cf-map-focusable"
                 {...mapSetupDisclosure.buttonProps}
                 data-testid="map-setup-toggle"
-                title="Map setup — token detail and the map file"
+                title={t('battleMap.setup.setupHint')}
                 style={{ borderColor: mapSetupDisclosure.open ? 'var(--color-accent)' : 'transparent' }}
               >
                 <span className="cf-vtt-rail-glyph" aria-hidden>▤</span>
@@ -2655,7 +2666,7 @@ export const BattleMap = memo(function BattleMap({
                 className="cf-map-tool cf-map-focusable"
                 {...selectionDisclosure.buttonProps}
                 data-testid="map-selection-toggle"
-                title="Manage tokens — select, arrange, and place"
+                title={t('battleMap.setup.tokensHint')}
                 style={{ borderColor: selectionDisclosure.open ? 'var(--color-accent)' : 'transparent' }}
               >
                 <span className="cf-vtt-rail-glyph" aria-hidden>⛶</span>
@@ -2743,11 +2754,11 @@ export const BattleMap = memo(function BattleMap({
               style={{ margin: '8px 14px 0', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}
             >
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                <span className="card-kicker">Map attached — next steps</span>
+                <span className="card-kicker">{t('battleMap.setup.nextSteps')}</span>
                 <span style={{ flex: 1 }} />
                 <button
                   type="button"
-                  aria-label="Dismiss map setup guidance"
+                  aria-label={t('battleMap.setup.dismissSteps')}
                   onClick={onDismissGuidance}
                   className="btn btn-ghost"
                   style={{ minHeight: 20, padding: '0 6px' }}
@@ -2756,13 +2767,12 @@ export const BattleMap = memo(function BattleMap({
                 </button>
               </div>
               <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>
-                The map is saved DM-only (hidden from the player Handouts card) with its grid
-                pre-aligned. To make it table-ready:
+                {t('battleMap.setup.stepsIntro')}
               </p>
-              <ol className="text-muted" style={{ fontSize: 12, margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <li><strong>Check the grid</strong> — open <em>Grid &amp; fog</em> to confirm cell size and scale.</li>
-                <li><strong>Set fog</strong> — toggle <em>Fog</em> on, then use the <em>Reveal</em> tool to show only what the party can see.</li>
-                <li><strong>Place tokens</strong> — drop each combatant from the <em>Unplaced</em> tray onto the map.</li>
+              <ol className="text-muted" style={{ fontSize: 12, margin: 0, paddingInlineStart: 18, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <li><Trans i18nKey="battleMap.setup.stepGrid" components={STRESSED} /></li>
+                <li><Trans i18nKey="battleMap.setup.stepFog" components={STRESSED} /></li>
+                <li><Trans i18nKey="battleMap.setup.stepTokens" components={STRESSED} /></li>
               </ol>
               <MapPurposePreview purpose="encounter" surfacePurpose="encounter" mode="preview" />
             </div>
@@ -2776,7 +2786,7 @@ export const BattleMap = memo(function BattleMap({
               data-testid="map-player-preview-note"
               style={{ padding: '6px 14px 0', margin: 0, fontSize: 11 }}
             >
-              Player preview: Cast and player map views use the player-safe fog projection; revealed handouts use the raw file instead.
+              {t('battleMap.playerPreview')}
             </p>
           )}
 
@@ -2785,7 +2795,7 @@ export const BattleMap = memo(function BattleMap({
             <div className="flex flex-wrap gap-3 items-center" style={{ padding: '8px 14px 0', fontSize: 11 }} data-testid="selected-token-panel">
               <span className="text-muted" style={{ textTransform: 'capitalize' }}>{selectedToken.name}</span>
               <label className="flex items-center gap-1 text-muted">
-                x%
+                {t('battleMap.xPercent')}
                 <input
                   type="number"
                   min={0}
@@ -2808,7 +2818,7 @@ export const BattleMap = memo(function BattleMap({
                 />
               </label>
               <label className="flex items-center gap-1 text-muted">
-                y%
+                {t('battleMap.yPercent')}
                 <input
                   type="number"
                   min={0}
@@ -2832,13 +2842,13 @@ export const BattleMap = memo(function BattleMap({
               </label>
               {onSetTokenSize && (
                 <select
-                  aria-label={`Token size for ${selectedToken.name}`}
+                  aria-label={t('battleMap.token.size', { name: selectedToken.name })}
                   value={selectedToken.tokenSize}
                   onChange={(e) => onSetTokenSize(selectedToken.id, e.target.value as TokenSize)}
                   style={{ height: 24, borderRadius: 'var(--radius-md)', border: '1px solid var(--color-divider)', background: 'transparent', color: 'var(--color-text)', fontSize: 12, padding: '0 6px' }}
                 >
                   {TOKEN_SIZE_OPTIONS.map((s) => (
-                    <option key={s} value={s}>{s}</option>
+                    <option key={s} value={s}>{t(`battleMap.token.sizes.${s}`)}</option>
                   ))}
                 </select>
               )}
@@ -2851,7 +2861,7 @@ export const BattleMap = memo(function BattleMap({
                   onUnplaceToken(selectedToken.id);
                 }}
               >
-                Remove
+                {t('battleMap.remove')}
               </button>
             </div>
           )}
@@ -2859,9 +2869,9 @@ export const BattleMap = memo(function BattleMap({
           {/* Selected AoE editor: players only receive controls for their own templates. */}
           {!isCast && selectedAoe && canAoe && canEditAoe(selectedAoe) && (
             <div className="flex flex-wrap gap-3 items-center" style={{ padding: '8px 14px 0', fontSize: 11 }}>
-              <span className="text-muted" style={{ textTransform: 'capitalize' }}>{selectedAoe.shape}</span>
+              <span className="text-muted" style={{ textTransform: 'capitalize' }}>{t(`battleMap.aoe.${selectedAoe.shape}`)}</span>
               <label className="flex items-center gap-1 text-muted">
-                x%
+                {t('battleMap.xPercent')}
                 <input
                   type="number"
                   min={0}
@@ -2884,7 +2894,7 @@ export const BattleMap = memo(function BattleMap({
                 />
               </label>
               <label className="flex items-center gap-1 text-muted">
-                y%
+                {t('battleMap.yPercent')}
                 <input
                   type="number"
                   min={0}
@@ -2907,7 +2917,7 @@ export const BattleMap = memo(function BattleMap({
                 />
               </label>
               <label className="flex items-center gap-1 text-muted">
-                {selectedAoe.shape === 'circle' ? 'radius' : 'length'}
+                {selectedAoe.shape === 'circle' ? t('battleMap.aoe.radius') : t('battleMap.aoe.length')}
                 <input
                   type="number"
                   min={0}
@@ -2931,7 +2941,7 @@ export const BattleMap = memo(function BattleMap({
               </label>
               {selectedAoe.shape !== 'circle' && (
                 <label className="flex items-center gap-1 text-muted">
-                  angle°
+                  {t('battleMap.aoe.angle')}
                   <input
                     type="number"
                     step={15}
@@ -2952,7 +2962,7 @@ export const BattleMap = memo(function BattleMap({
                   />
                 </label>
               )}
-              <button type="button" className="cf-map-tool" style={{ color: 'var(--color-danger, #ef4444)' }} onClick={() => removeAoe(selectedAoe.id)}>Remove</button>
+              <button type="button" className="cf-map-tool" style={{ color: 'var(--color-danger, #ef4444)' }} onClick={() => removeAoe(selectedAoe.id)}>{t('battleMap.remove')}</button>
             </div>
           )}
 
@@ -2972,14 +2982,14 @@ export const BattleMap = memo(function BattleMap({
                   data-testid="map-tool-calibrate"
                   disabled={!canCalibrate}
                   aria-pressed={tool === 'calibrate'}
-                  title={canCalibrate ? 'Drag the anchors to align the grid to the map' : 'Enable the grid first'}
+                  title={canCalibrate ? t('battleMap.tool.calibrateHelp') : t('battleMap.tool.gridFirst')}
                   onClick={() => changeTool('calibrate')}
                   style={{
                     borderColor: tool === 'calibrate' ? 'var(--color-accent)' : 'var(--color-divider)',
                     color: tool === 'calibrate' ? 'var(--color-accent)' : undefined,
                   }}
                 >
-                  Calibrate
+                  {t('battleMap.tool.calibrate')}
                 </button>
               )}
               <label className="flex items-center gap-1">
@@ -2996,13 +3006,13 @@ export const BattleMap = memo(function BattleMap({
                     )
                   }
                 />
-                Grid
+                {t('battleMap.grid.label')}
               </label>
-              <label className="flex items-center gap-1 text-muted" title="How wide one grid cell is, as a percentage of the map's width. Larger = bigger cells.">
-                Cell width %
+              <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.cellWidthHint')}>
+                {t('battleMap.grid.cellWidth')}
                 <input
                   type="number"
-                  aria-label="Cell width (percent of map width)"
+                  aria-label={t('battleMap.grid.cellWidthLabel')}
                   min={1}
                   max={100}
                   step={0.5}
@@ -3012,8 +3022,8 @@ export const BattleMap = memo(function BattleMap({
                   style={{ width: 60 }}
                 />
               </label>
-              <label className="flex items-center gap-1 text-muted" title="Real-world size of one cell (with the unit below) — used by the ruler to read out distances.">
-                scale
+              <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.scaleHint')}>
+                {t('battleMap.grid.scale')}
                 <input
                   type="number"
                   min={0.5}
@@ -3024,7 +3034,7 @@ export const BattleMap = memo(function BattleMap({
                 />
               </label>
               <label className="flex items-center gap-1 text-muted">
-                unit
+                {t('battleMap.grid.unit')}
                 <input
                   type="text"
                   maxLength={12}
@@ -3035,30 +3045,30 @@ export const BattleMap = memo(function BattleMap({
               </label>
               <label className="flex items-center gap-1">
                 <input type="checkbox" checked={encounter.gridSnap} onChange={(e) => onSetGrid({ gridSnap: e.target.checked })} />
-                Snap
+                {t('battleMap.grid.snap')}
               </label>
               <label className="flex items-center gap-1 text-muted">
-                type
+                {t('battleMap.grid.type')}
                 <select
                   value={gridType}
                   disabled={!gridOn}
                   onChange={(e) => onSetGrid({ gridType: e.target.value as GridType })}
                   style={{ fontSize: 12 }}
                 >
-                  <option value="square">square</option>
-                  <option value="hex">hex</option>
+                  <option value="square">{t('battleMap.grid.square')}</option>
+                  <option value="hex">{t('battleMap.grid.hex')}</option>
                 </select>
               </label>
               {gridOn && gridType === 'hex' && (
-                <label className="flex items-center gap-1 text-muted" title="Pointy-top or flat-top hex orientation">
-                  orientation
+                <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.orientationHint')}>
+                  {t('battleMap.grid.orientation')}
                   <select
                     value={hexOrientation}
                     onChange={(e) => onSetGrid({ hexOrientation: e.target.value as typeof hexOrientation })}
                     style={{ fontSize: 12 }}
                   >
-                    <option value="pointy">pointy-top</option>
-                    <option value="flat">flat-top</option>
+                    <option value="pointy">{t('battleMap.grid.pointy')}</option>
+                    <option value="flat">{t('battleMap.grid.flat')}</option>
                   </select>
                 </label>
               )}
@@ -3072,16 +3082,13 @@ export const BattleMap = memo(function BattleMap({
                   style={{ flexBasis: '100%', paddingTop: 4, borderTop: '1px solid var(--color-divider)', marginTop: 4 }}
                 >
                   <p className="text-muted" style={{ flexBasis: '100%', margin: 0, fontSize: 11 }}>
-                    Align the overlay to a map that already has a printed grid: use the{' '}
-                    <strong>Calibrate</strong> tool to drag the anchors, or set these numbers. Origin
-                    moves the grid&rsquo;s top-left corner; cell height differs from width for
-                    non-square cells; rotation matches a skewed print; opacity fades the lines.
+                    <Trans i18nKey="battleMap.grid.calibrateIntro" components={STRESSED} />
                   </p>
-                  <label className="flex items-center gap-1 text-muted" title="Grid origin, horizontal offset from the map's left edge (percent of map width).">
-                    Origin X %
+                  <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.originXHint')}>
+                    {t('battleMap.grid.originX')}
                     <input
                       type="number"
-                      aria-label="Grid origin X offset (percent of map width)"
+                      aria-label={t('battleMap.grid.originXLabel')}
                       min={-100}
                       max={100}
                       step={0.5}
@@ -3090,11 +3097,11 @@ export const BattleMap = memo(function BattleMap({
                       style={{ width: 60 }}
                     />
                   </label>
-                  <label className="flex items-center gap-1 text-muted" title="Grid origin, vertical offset from the map's top edge (percent of map width).">
-                    Origin Y %
+                  <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.originYHint')}>
+                    {t('battleMap.grid.originY')}
                     <input
                       type="number"
-                      aria-label="Grid origin Y offset (percent of map width)"
+                      aria-label={t('battleMap.grid.originYLabel')}
                       min={-100}
                       max={100}
                       step={0.5}
@@ -3103,15 +3110,15 @@ export const BattleMap = memo(function BattleMap({
                       style={{ width: 60 }}
                     />
                   </label>
-                  <label className="flex items-center gap-1 text-muted" title="Cell height (percent of map width). Leave blank for square cells equal to the width.">
-                    Cell height %
+                  <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.cellHeightHint')}>
+                    {t('battleMap.grid.cellHeight')}
                     <input
                       type="number"
-                      aria-label="Cell height (percent of map width); blank for square"
+                      aria-label={t('battleMap.grid.cellHeightLabel')}
                       min={1}
                       max={100}
                       step={0.5}
-                      placeholder="square"
+                      placeholder={t('battleMap.grid.cellHeightSquare')}
                       value={encounter.gridCellHeight ?? ''}
                       onChange={(e) => {
                         const raw = e.target.value.trim();
@@ -3120,11 +3127,11 @@ export const BattleMap = memo(function BattleMap({
                       style={{ width: 66 }}
                     />
                   </label>
-                  <label className="flex items-center gap-1 text-muted" title="Rotate the grid to match a skewed printed grid (degrees, -45 to 45).">
-                    Rotation°
+                  <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.rotationHint')}>
+                    {t('battleMap.grid.rotation')}
                     <input
                       type="number"
-                      aria-label="Grid rotation in degrees"
+                      aria-label={t('battleMap.grid.rotationLabel')}
                       min={-45}
                       max={45}
                       step={0.5}
@@ -3133,11 +3140,11 @@ export const BattleMap = memo(function BattleMap({
                       style={{ width: 60 }}
                     />
                   </label>
-                  <label className="flex items-center gap-1 text-muted" title="Overlay line opacity (0 = invisible, 100 = solid).">
-                    Opacity %
+                  <label className="flex items-center gap-1 text-muted" title={t('battleMap.grid.opacityHint')}>
+                    {t('battleMap.grid.opacity')}
                     <input
                       type="number"
-                      aria-label="Grid overlay opacity (percent)"
+                      aria-label={t('battleMap.grid.opacityLabel')}
                       min={0}
                       max={100}
                       step={5}
@@ -3150,7 +3157,7 @@ export const BattleMap = memo(function BattleMap({
                     type="button"
                     className="cf-map-tool"
                     data-testid="grid-calibration-reset"
-                    title="Reset calibration to a top-left, square, unrotated grid"
+                    title={t('battleMap.grid.resetHint')}
                     onClick={() =>
                       onSetGrid({
                         gridOffsetX: 0,
@@ -3161,7 +3168,7 @@ export const BattleMap = memo(function BattleMap({
                       })
                     }
                   >
-                    Reset calibration
+                    {t('battleMap.grid.reset')}
                   </button>
                 </div>
               )}
@@ -3179,7 +3186,7 @@ export const BattleMap = memo(function BattleMap({
                     }
                   }}
                 />
-                Fog
+                {t('battleMap.fog.label')}
               </label>
               <button
                 type="button"
@@ -3188,7 +3195,7 @@ export const BattleMap = memo(function BattleMap({
                 onClick={() => commitFogEdit({ enabled: true, revealed: [{ x: 0, y: 0, w: 100, h: 100 }] })}
                 style={{ cursor: fogOn ? 'pointer' : 'default', opacity: fogOn ? 1 : 0.5 }}
               >
-                Reveal all
+                {t('battleMap.fog.revealAll')}
               </button>
               <button
                 type="button"
@@ -3197,20 +3204,20 @@ export const BattleMap = memo(function BattleMap({
                 onClick={() => commitFogEdit({ enabled: true, revealed: [] })}
                 style={{ cursor: fogOn && (fog?.revealed.length ?? 0) > 0 ? 'pointer' : 'default', opacity: fogOn && (fog?.revealed.length ?? 0) > 0 ? 1 : 0.5 }}
               >
-                Hide all
+                {t('battleMap.fog.hideAll')}
               </button>
               <div
                 data-testid="map-fog-player-preview"
                 className="cf-inset"
                 style={{ flexBasis: '100%', padding: '8px 10px', fontSize: 11 }}
               >
-                <strong style={{ display: 'block', fontSize: 12 }}>Player fog preview</strong>
+                <strong style={{ display: 'block', fontSize: 12 }}>{t('battleMap.fog.preview')}</strong>
                 <p className="text-muted" style={{ margin: '2px 0 0' }}>
                   {fogOn
-                    ? `Cast/player view shows ${fog?.revealed.length ?? 0} revealed fog region${(fog?.revealed.length ?? 0) === 1 ? '' : 's'}; ${hiddenByFog.length} token${hiddenByFog.length === 1 ? '' : 's'} currently stay hidden by fog.`
-                    : 'Fog is off: players and Cast see the full encounter map image with visible placed tokens.'}
+                    ? `${t('battleMap.fog.previewRegions', { count: fog?.revealed.length ?? 0 })} ${t('battleMap.fog.previewTokens', { count: hiddenByFog.length })}`
+                    : t('battleMap.fog.previewOff')}
                   {' '}
-                  Handout reveal is different: it exposes the raw uploaded file with no fog layer.
+                  {t('battleMap.fog.previewHandout')}
                 </p>
               </div>
             </div>
@@ -3224,7 +3231,7 @@ export const BattleMap = memo(function BattleMap({
             style={{ padding: isCast ? '0 0 8px' : '8px 14px 0' }}
             data-testid="map-viewport-toolbar"
             role="toolbar"
-            aria-label="Map viewport navigation"
+            aria-label={t('battleMap.view.label')}
           >
             {/* Fog history, with the other viewport-level actions. Proper glyphs rather
                 than the bare `↶`/`↷` arrows these carried in the rail. */}
@@ -3234,8 +3241,8 @@ export const BattleMap = memo(function BattleMap({
                   type="button"
                   className="cf-map-tool cf-map-focusable"
                   data-testid="map-fog-undo"
-                  title="Undo last fog edit (Ctrl+Z)"
-                  aria-label="Undo last fog edit"
+                  title={t('battleMap.fog.undoHint')}
+                  aria-label={t('battleMap.fog.undo')}
                   disabled={!fogUndoUi.canUndo}
                   onClick={undoFogEdit}
                 >
@@ -3245,8 +3252,8 @@ export const BattleMap = memo(function BattleMap({
                   type="button"
                   className="cf-map-tool cf-map-focusable"
                   data-testid="map-fog-redo"
-                  title="Redo fog edit (Ctrl+Shift+Z)"
-                  aria-label="Redo fog edit"
+                  title={t('battleMap.fog.redoHint')}
+                  aria-label={t('battleMap.fog.redo')}
                   disabled={!fogUndoUi.canRedo}
                   onClick={redoFogEdit}
                 >
@@ -3260,21 +3267,21 @@ export const BattleMap = memo(function BattleMap({
               className="cf-map-tool cf-map-focusable"
               data-testid="map-viewport-pan"
               aria-pressed={viewportPan}
-              title="Drag to pan the map (touch: one finger when Pan is on; two fingers to pinch-zoom)"
+              title={t('battleMap.view.panHint')}
               onClick={() => setViewportPan((on) => !on)}
               style={{
                 borderColor: viewportPan ? 'var(--color-accent)' : 'var(--color-divider)',
                 color: viewportPan ? 'var(--color-accent)' : undefined,
               }}
             >
-              Pan
+              {t('battleMap.view.pan')}
             </button>
             <button
               type="button"
               className="cf-map-tool"
               data-testid="map-viewport-zoom-in"
-              aria-label="Zoom in"
-              title="Zoom in (+)"
+              aria-label={t('battleMap.view.zoomIn')}
+              title={t('battleMap.view.zoomInHint')}
               onClick={() => zoomViewportAt(MAP_VIEWPORT_ZOOM_STEP, surfaceW / 2, surfaceH / 2)}
             >
               +
@@ -3283,8 +3290,8 @@ export const BattleMap = memo(function BattleMap({
               type="button"
               className="cf-map-tool"
               data-testid="map-viewport-zoom-out"
-              aria-label="Zoom out"
-              title="Zoom out (−)"
+              aria-label={t('battleMap.view.zoomOut')}
+              title={t('battleMap.view.zoomOutHint')}
               onClick={() => zoomViewportAt(1 / MAP_VIEWPORT_ZOOM_STEP, surfaceW / 2, surfaceH / 2)}
             >
               −
@@ -3293,21 +3300,21 @@ export const BattleMap = memo(function BattleMap({
               type="button"
               className="cf-map-tool"
               data-testid="map-viewport-fit"
-              aria-label="Fit map to view"
-              title="Fit map to view"
+              aria-label={t('battleMap.view.fitHint')}
+              title={t('battleMap.view.fitHint')}
               onClick={() => setViewport(fitViewport())}
             >
-              Fit
+              {t('battleMap.view.fit')}
             </button>
             <button
               type="button"
               className="cf-map-tool"
               data-testid="map-viewport-reset"
-              aria-label="Reset viewport"
-              title="Reset zoom and pan (0)"
+              aria-label={t('battleMap.view.resetLabel')}
+              title={t('battleMap.view.resetHint')}
               onClick={() => setViewport(resetViewport())}
             >
-              Reset
+              {t('battleMap.view.reset')}
             </button>
             <span
               className="text-muted"
@@ -3333,7 +3340,7 @@ export const BattleMap = memo(function BattleMap({
                   // an Arabic screen-reader user would otherwise hear an English label with
                   // a single Arabic sentence embedded in it.
                   t('encounters.map.ping.surfaceAriaLabel', { hint: t('encounters.map.ping.keyboardHint') })
-                : 'Battle map viewport. +/− to zoom, 0 to reset, arrow keys to pan when zoomed.'
+                : t('battleMap.view.surface')
             }
             aria-describedby="map-keyboard-help"
             style={{
@@ -3383,7 +3390,7 @@ export const BattleMap = memo(function BattleMap({
               src={mapImageUrl}
               srcSet={mapSrcSet}
               sizes={mapSrcSet ? '100vw' : undefined}
-              alt="Battle map"
+              alt={t('battleMap.title')}
               draggable={false}
               className="absolute inset-0 w-full h-full object-contain"
               style={{ background: 'rgba(15,23,42,.4)' }}
@@ -3520,8 +3527,8 @@ export const BattleMap = memo(function BattleMap({
                   );
                   return (
                     <>
-                      {anchor('origin', originX, originY, 'var(--color-accent)', 'Grid origin anchor — drag to a printed grid corner')}
-                      {anchor('cell', cellX, cellY, 'rgba(239,68,68,.95)', 'Grid cell anchor — drag to one cell away')}
+                      {anchor('origin', originX, originY, 'var(--color-accent)', t('battleMap.grid.originAnchor'))}
+                      {anchor('cell', cellX, cellY, 'rgba(239,68,68,.95)', t('battleMap.grid.cellAnchor'))}
                     </>
                   );
                 })()}
@@ -3570,7 +3577,13 @@ export const BattleMap = memo(function BattleMap({
                   // their drag behavior.
                   const targetClickable = legalTarget && targetAvailable && !targeting?.declared && tool === 'move' && !viewportPan && !movable;
                   const impactTarget = !reducedMotion && impactTargetIds.includes(c.id);
-                  const tokenLabel = `${c.name}${c.tokenSize !== 'medium' ? ` (${c.tokenSize})` : ''}${isCharacter ? ', player character' : ''} token${selectedTarget ? ', target selected' : selectedForBatch ? ', selected' : ''}`;
+                  const sizedName = c.tokenSize !== 'medium'
+                    ? t('battleMap.token.sized', { name: c.name, size: t(`battleMap.token.sizes.${c.tokenSize}`) })
+                    : c.name;
+                  const plainLabel = t(isCharacter ? 'battleMap.token.labelCharacter' : 'battleMap.token.label', { name: sizedName });
+                  const tokenLabel = selectedTarget
+                    ? t('battleMap.token.target', { label: plainLabel })
+                    : selectedForBatch ? t('battleMap.token.selected', { label: plainLabel }) : plainLabel;
                   const hpFraction = tokenHpFraction(c);
                   const hpTone = tokenHpTone(hpFraction);
                   const arc = tokenArcGeometry(sizePx);
@@ -3788,8 +3801,8 @@ export const BattleMap = memo(function BattleMap({
                       {movable && (
                         <button
                           type="button"
-                          aria-label={`Remove ${c.name} from the map`}
-                          title="Remove from map"
+                          aria-label={t('battleMap.token.removeFrom', { name: c.name })}
+                          title={t('battleMap.token.removeHint')}
                           className="cf-map-token-remove"
                           tabIndex={0}
                           disabled={busy}
@@ -3869,7 +3882,7 @@ export const BattleMap = memo(function BattleMap({
                     const x = drag ? drag.x : template.x;
                     const y = drag ? drag.y : template.y;
                     const declarerName = template.declaredByUserId == null ? null : (aoeDeclarerNames.get(template.declaredByUserId) ?? template.declaredByUserId);
-                    const aoeLabel = `${template.shape} template · ${template.sizeFt} ${gridUnit}${template.shape !== 'circle' ? ` · ${template.angleDeg}°` : ''}${declarerName ? ` · ${t('encounters.map.aoe.declaredBy', { name: declarerName })}` : ''}`;
+                    const aoeLabel = `${t(`battleMap.aoe.handle.${template.shape}`, { size: template.sizeFt, unit: gridUnit, angle: template.angleDeg })}${declarerName ? ` · ${t('encounters.map.aoe.declaredBy', { name: declarerName })}` : ''}`;
                     return (
                       <div
                         key={template.id}
@@ -3897,7 +3910,7 @@ export const BattleMap = memo(function BattleMap({
                         onPointerDown={(e) => onAoeHandlePointerDown(e, template)}
                         onKeyDown={(e) => onAoeHandleKeyDown(e, template)}
                         onFocus={() => setSelectedAoeId(template.id)}
-                        title={`${aoeLabel} — drag to move, click to edit`}
+                        title={t('battleMap.aoe.handleHint', { label: aoeLabel })}
                       />
                     );
                   })}
@@ -4001,6 +4014,7 @@ export const BattleMap = memo(function BattleMap({
                         }}
                       >
                         {formatRulerReadout(
+                          t,
                           {
                             cells: rulerReadout.cells,
                             scale: gridScale ?? 0,
@@ -4104,13 +4118,13 @@ export const BattleMap = memo(function BattleMap({
                   const senderName = p.senderName || t('encounters.map.ping.log.unknownSender');
                   return (
                     <div key={p.key} className="bg-surface border py-1 px-2 text-xs rounded shadow-sm flex items-center justify-between pointer-events-auto" style={{ borderColor: p.color || 'var(--color-accent)' }}>
-                      <span className="truncate mr-2 font-medium flex items-center gap-1">
+                      <span className="truncate me-2 font-medium flex items-center gap-1">
                         {intentIcon && <GameIcon slug={intentIcon} size={UI_ICON_SIZE.xs} />}
                         {p.label
                           ? t('encounters.map.ping.log.labeled', { name: senderName, label: p.label })
                           : t('encounters.map.ping.log.plain', { name: senderName })}
                       </span>
-                      <button type="button" className="text-muted hover:text-default flex-none" onClick={(e) => { e.stopPropagation(); onDismissPing(p.key); }} aria-label="Dismiss ping">
+                      <button type="button" className="text-muted hover:text-default flex-none" onClick={(e) => { e.stopPropagation(); onDismissPing(p.key); }} aria-label={t('battleMap.dismissPing')}>
                         <GameIcon slug="cross-mark" size={UI_ICON_SIZE.xs} />
                       </button>
                     </div>
@@ -4196,15 +4210,15 @@ export const BattleMap = memo(function BattleMap({
               {effectiveIsDm && (
                 <div className="cf-token-manage" aria-label={t('encounters.map.manage.title')}>
                   <div className="cf-token-manage__status" aria-live="polite">
-                    {selectedTokenIds.size} token{selectedTokenIds.size === 1 ? '' : 's'} selected
+                    {t('battleMap.token.picked', { count: selectedTokenIds.size })}
                   </div>
                   <div className="cf-token-manage__group" role="group" aria-label={t('encounters.map.manage.select')}>
                     <span className="cf-token-manage__label">{t('encounters.map.manage.select')}</span>
-                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(new Set())}>Clear selection</button>
-                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind === 'character'))}>Select party</button>
-                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind !== 'character'))}>Select enemies</button>
-                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind === 'monster'))}>Select monsters</button>
-                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind === 'npc'))}>Select NPCs</button>
+                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(new Set())}>{t('battleMap.batch.clear')}</button>
+                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind === 'character'))}>{t('battleMap.batch.party')}</button>
+                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind !== 'character'))}>{t('battleMap.batch.enemies')}</button>
+                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind === 'monster'))}>{t('battleMap.batch.monsters')}</button>
+                  <button type="button" className="cf-map-tool cf-map-tool--compact" onClick={() => setSelectedTokenIds(selectBy(placed, c => c.kind === 'npc'))}>{t('battleMap.batch.npcs')}</button>
                   <details>
                     <summary className="cf-map-tool cf-map-tool--compact" style={{ cursor: 'pointer' }}>{t('encounters.map.manage.selectedTokens')}</summary>
                     <div role="group" aria-label={t('encounters.map.manage.selectedTokenList')} className="flex flex-col gap-1" style={{ maxHeight: 150, overflow: 'auto', padding: 6 }}>
@@ -4218,24 +4232,24 @@ export const BattleMap = memo(function BattleMap({
                     const chosen = placed.filter(c => selectedTokenIds.has(c.id));
                     let plan: Array<{ combatantId: number; x: number; y: number }>;
                     try { plan = planFormationPlacement(encounter.combatants, selectedTokenIds, kind, { x: 50, y: 50 }, gridOn ? Math.max(1, gridSize ?? 5) : 5, gridOn && gridType === 'hex' ? 'hex' : 'square', tokenPlanningAspect, calibration, mapRect).map(p => ({ combatantId: p.id, x: p.x, y: p.y })); }
-                    catch (error) { onError(error instanceof Error ? error.message : 'Unable to plan formation'); return; }
+                    catch (error) { onError(planErrorText(error, 'battleMap.batch.planError')); return; }
                     if (!onBatchTokens) return;
-                    if (!window.confirm(`Preview ${kind} formation: ${plan.length} included, ${chosen.length - plan.length} omitted. Apply this atomic placement?`)) return;
-                    void onBatchTokens(plan, tokenPlanningAspect).then(result => { beginTokenBatchUndo(result.undoToken); announce(`${kind} formation preview applied: ${plan.length} included`); }).catch(error => onError(error instanceof Error ? error.message : 'Unable to place formation'));
-                  }}>{kind === 'sides' ? 'Party / enemy sides' : `${kind[0].toUpperCase()}${kind.slice(1)}`}</button>)}
+                    if (!window.confirm(t(`battleMap.batch.confirmKind.${kind}`, { included: plan.length, omitted: chosen.length - plan.length }))) return;
+                    void onBatchTokens(plan, tokenPlanningAspect).then(result => { beginTokenBatchUndo(result.undoToken); announce(t(`battleMap.batch.appliedKind.${kind}`, { included: plan.length })); }).catch(error => onError(error instanceof Error ? error.message : t('battleMap.batch.placeError')));
+                  }}>{t(`battleMap.batch.${kind}`)}</button>)}
                   </div>
                   <div className="cf-token-manage__group" role="group" aria-label={t('encounters.map.manage.formations')}>
                     <span className="cf-token-manage__label">{t('encounters.map.manage.formations')}</span>
                   {/* Grows to the tray's width: at the old fixed 130px the placeholder
                       itself was clipped to "Formation nan", which reads as a bug. */}
-                  <TextInput aria-label="Saved formation name" value={formationName} onChange={(e) => setFormationName(e.target.value)} placeholder="Formation name" style={{ flex: '1 1 11rem', minWidth: '9rem' }} />
+                  <TextInput aria-label={t('battleMap.batch.nameLabel')} value={formationName} onChange={(e) => setFormationName(e.target.value)} placeholder={t('battleMap.batch.namePlaceholder')} style={{ flex: '1 1 11rem', minWidth: '9rem' }} />
                   <button type="button" className="cf-map-tool cf-map-tool--compact" disabled={!tokenPlanningReady || !formationName.trim() || selectedTokenIds.size === 0} onClick={() => {
                     const chosen = placed.filter(c => selectedTokenIds.has(c.id));
                     const anchor = chosen[0]; if (!anchor || anchor.tokenX == null || anchor.tokenY == null) return;
                     void api.post(`${API}/campaigns/${campaignId}/encounters/token-formations`, { name: formationName, slots: chosen.map(c => ({ side: c.kind === 'character' ? 'party' : 'enemy', kind: c.kind, x: (c.tokenX ?? anchor.tokenX!) - anchor.tokenX!, y: (c.tokenY ?? anchor.tokenY!) - anchor.tokenY! })) }).then(() => {
-                      setFormationName(''); void formationsQuery.refetch(); announce('Formation saved');
-                    }).catch(error => onError(error instanceof Error ? error.message : 'Unable to save formation'));
-                  }}>Save formation</button>
+                      setFormationName(''); void formationsQuery.refetch(); announce(t('battleMap.batch.saved'));
+                    }).catch(error => onError(error instanceof Error ? error.message : t('battleMap.batch.saveError')));
+                  }}>{t('battleMap.batch.save')}</button>
                   {(formationsQuery.data ?? []).map(formation => <span key={formation.id} className="flex gap-1 items-center"><button type="button" className="cf-map-tool cf-map-tool--compact" disabled={!tokenPlanningReady} onClick={() => {
                     try {
                       const slots = JSON.parse(formation.layoutJson) as Array<{ side: 'party' | 'enemy' | 'any'; kind?: string; x: number; y: number }>;
@@ -4245,18 +4259,18 @@ export const BattleMap = memo(function BattleMap({
                         if (index < 0) return []; const [c] = remaining.splice(index, 1); return [{ token: c, desired: { x: 50 + slot.x, y: 50 + slot.y } }];
                       });
                       const plan = resolveDesiredFormation(encounter.combatants, assigned, gridOn ? Math.max(1, gridSize ?? 5) : 5, gridOn && gridType === 'hex' ? 'hex' : 'square', tokenPlanningAspect, calibration, mapRect).map(p => ({ combatantId: p.id, x: p.x, y: p.y }));
-                      if (!plan.length) throw new Error('No selected tokens match this formation');
+                      if (!plan.length) throw new Error(t('battleMap.batch.noMatch'));
                       if (!onBatchTokens) return;
-                      if (!window.confirm(`Preview ${formation.name}: ${plan.length} included, ${remaining.length} omitted. Apply this atomic placement?`)) return;
-                      void onBatchTokens(plan, tokenPlanningAspect).then(result => { beginTokenBatchUndo(result.undoToken); announce(`${formation.name} placed`); }).catch(error => onError(error instanceof Error ? error.message : 'Unable to place formation'));
-                    } catch (error) { onError(error instanceof Error ? error.message : 'Invalid saved formation'); }
-                  }}>{formation.name}</button><button type="button" aria-label={`Delete ${formation.name} formation`} className="cf-map-tool cf-map-tool--compact" onClick={() => void api.delete(`${API}/campaigns/${campaignId}/encounters/token-formations/${formation.id}`).then(() => void formationsQuery.refetch())}><UIIcon name="close" size="xs" /></button></span>)}
+                      if (!window.confirm(t('battleMap.batch.confirm', { name: formation.name, included: plan.length, omitted: remaining.length }))) return;
+                      void onBatchTokens(plan, tokenPlanningAspect).then(result => { beginTokenBatchUndo(result.undoToken); announce(t('battleMap.batch.placed', { name: formation.name })); }).catch(error => onError(error instanceof Error ? error.message : t('battleMap.batch.placeError')));
+                    } catch (error) { onError(planErrorText(error, 'battleMap.batch.invalid')); }
+                  }}>{formation.name}</button><button type="button" aria-label={t('battleMap.batch.delete', { name: formation.name })} className="cf-map-tool cf-map-tool--compact" onClick={() => void api.delete(`${API}/campaigns/${campaignId}/encounters/token-formations/${formation.id}`).then(() => void formationsQuery.refetch())}><UIIcon name="close" size="xs" /></button></span>)}
                   </div>
                 </div>
               )}
               {unplaced.length > 0 && (
                 <div className="flex flex-wrap gap-2 items-center">
-                  <span className="text-muted" style={{ fontSize: 11 }}>Unplaced:</span>
+                  <span className="text-muted" style={{ fontSize: 11 }}>{t('battleMap.batch.unplaced')}:</span>
                   {effectiveIsDm && (
                     <button
                       type="button"
@@ -4270,13 +4284,13 @@ export const BattleMap = memo(function BattleMap({
                           const plan = planCollisionFreePlacement(encounter.combatants, { x: 50, y: 50 }, gridOn ? Math.max(1, gridSize ?? 5) : 5, gridOn && gridType === 'hex' ? 'hex' : 'square', tokenPlanningAspect, calibration, mapRect);
                           if (!onBatchTokens) return;
                           void onBatchTokens(plan.map(item => ({ combatantId: item.id, x: item.x, y: item.y })), tokenPlanningAspect).then(result => {
-                            beginTokenBatchUndo(result.undoToken); announce(`${plan.length} tokens placed with collision-free spacing`);
-                          }).catch(error => onError(error instanceof Error ? error.message : 'Unable to place all tokens'));
+                            beginTokenBatchUndo(result.undoToken); announce(t('battleMap.batch.placedAll', { count: plan.length }));
+                          }).catch(error => onError(error instanceof Error ? error.message : t('battleMap.batch.placeAllError')));
                         } catch (error) {
-                          onError(error instanceof Error ? error.message : 'Unable to find collision-free positions');
+                          onError(planErrorText(error, 'battleMap.batch.noPositions'));
                         }
                       }}
-                    >Place all</button>
+                    >{t('battleMap.batch.placeAll')}</button>
                   )}
                   {unplaced.map((c) => {
                     const movable = effectiveCanMoveToken(c);
@@ -4288,7 +4302,7 @@ export const BattleMap = memo(function BattleMap({
                         data-testid={`map-token-unplaced-${c.id}`}
                         disabled={!movable || busy}
                         onClick={() => onMoveToken(c.id, 50, 50)}
-                        title={movable ? 'Place token at center' : 'You can only move your own token'}
+                        title={movable ? t('battleMap.batch.placeCenter') : t('battleMap.batch.ownOnly')}
                         style={{ cursor: movable && !busy ? 'pointer' : 'default', border: '1px dashed var(--color-divider)' }}
                       >
                         {tokenInitials(c.name)} · {c.name}
@@ -4299,13 +4313,13 @@ export const BattleMap = memo(function BattleMap({
               )}
               {hiddenByFog.length > 0 && (
                 <div className="flex flex-wrap gap-2 items-center" data-testid="map-token-fog-hidden">
-                  <span className="text-muted" style={{ fontSize: 11 }}>{FOG_HIDDEN_TOKEN_LABEL}:</span>
+                  <span className="text-muted" style={{ fontSize: 11 }}>{t(FOG_HIDDEN_TOKEN_LABEL_KEY)}:</span>
                   {hiddenByFog.map((c) => (
                     <span
                       key={c.id}
                       className="cf-chip"
                       data-testid={`map-token-fog-hidden-${c.id}`}
-                      title="The DM placed this token outside the revealed fog. It will appear when that area is revealed."
+                      title={t('battleMap.fog.hiddenTokenHelp')}
                       style={{ border: '1px solid var(--color-divider)', cursor: 'default', opacity: 0.85 }}
                     >
                       {tokenInitials(c.name)} · {c.name}
@@ -4319,7 +4333,7 @@ export const BattleMap = memo(function BattleMap({
           {!isCast && (
           <>
           <div id="map-keyboard-help" className="sr-only">
-            Use Tab to focus a token or area-of-effect handle. Arrow keys nudge one grid cell, Shift plus Arrow moves five. Delete or Backspace removes a selected fog region in Select mode. Number keys 1 to 7 switch tools. In measure, reveal, or erase mode, press Enter to start at the map center, arrows to adjust, Enter to finish, Escape to cancel. Ctrl+Z undoes the last fog edit; Ctrl+Shift+Z redoes. Press plus, minus, or zero to zoom, and arrow keys to pan when zoomed.
+            {t('battleMap.keyboardHelp')}
           </div>
           <div
             className="text-muted"
@@ -4327,20 +4341,20 @@ export const BattleMap = memo(function BattleMap({
             aria-hidden="true"
           >
             {tool === 'measure'
-              ? `Click-drag or press Enter to start measuring in ${gridCellUnitPlural(gridType)} at the map center, then arrow keys to aim and Enter to finish. Escape cancels.`
+              ? t(`battleMap.help.measure.${gridType}`)
               : tool === 'reveal'
-                ? 'Click-drag or Shift-click a grid cell to reveal. Press Enter to start a reveal rectangle at the map center, arrow keys to resize, Enter to commit. Escape cancels. Ctrl+Z undoes fog edits.'
+                ? t('battleMap.help.reveal')
                 : tool === 'erase'
-                  ? 'Click-drag or press Enter to erase a revealed region. Escape cancels. Ctrl+Z undoes fog edits.'
+                  ? t('battleMap.help.erase')
                   : tool === 'select'
-                    ? 'Click a revealed region to select it, drag to move, Delete to remove. Escape deselects when a region is focused.'
+                    ? t('battleMap.help.select')
                     : tool === 'ping'
                   ? t('encounters.map.ping.toolHelp', { hint: t('encounters.map.ping.keyboardHint') })
                   : viewportPan
-                    ? 'Drag to pan the map. Pinch with two fingers to zoom on touch devices.'
+                    ? t('battleMap.help.pan')
                     : effectiveIsDm
-                      ? 'Drag a token to move it, or Tab to focus it and use arrow keys. Drag an AoE handle to move a template, or Tab to focus it. Use the viewport toolbar to zoom and pan.'
-                      : 'Drag your own token to move it, or Tab to focus it and use arrow keys. Use the viewport toolbar to zoom and pan.'}
+                      ? t('battleMap.help.moveDm')
+                      : t('battleMap.help.movePlayer')}
           </div>
           </>
           )}
@@ -4350,8 +4364,8 @@ export const BattleMap = memo(function BattleMap({
       {tokenBatchUndo && (
         <UndoSnackbar
           key={tokenBatchUndo}
-          message="Token batch applied."
-          successMessage="Token batch undone."
+          message={t('battleMap.batch.applied')}
+          successMessage={t('battleMap.batch.undone')}
           onUndo={async () => {
             await (onUndoTokenBatch?.(tokenBatchUndo) ?? Promise.resolve());
             setTokenBatchUndo(null);
@@ -4436,6 +4450,7 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
     : {};
   const ref = useRef<HTMLDivElement>(null);
   const announce = useAnnounce();
+  const { t } = useTranslation();
   useEffect(() => {
     // Retried across frames rather than taken once. In the encounter cockpit this bar can
     // mount inside a COLLAPSED side panel — a damage roll from the still-reachable dice
@@ -4457,27 +4472,27 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
       if (attemptsLeft-- > 0) frame = requestAnimationFrame(settle);
     };
     frame = requestAnimationFrame(settle);
-    announce(`Apply ${amount} ${label}. Pick a target.`);
+    announce(t('battleMap.damage.announce', { amount, label }));
     return () => {
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [amount, label, announce]);
+  }, [amount, label, announce, t]);
   return (
     <div
       ref={ref}
       tabIndex={-1}
       className="cf-inset"
       role="group"
-      aria-label={`Apply ${amount} rolled ${label}`}
+      aria-label={t('battleMap.damage.region', { amount, label })}
       data-testid="apply-damage-bar"
       style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 12px' }}
     >
       <span style={{ fontSize: 12.5 }}>
-        <span className="text-muted">Rolled </span>
+        <span className="text-muted">{t('battleMap.damage.rolled')} </span>
         <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>{amount}</span>
-        <span className="text-muted"> — {label}</span>
+        <span className="text-muted"> — <bdi>{label}</bdi></span>
       </span>
-      <div className="seg inline-flex" role="group" aria-label="Apply as" style={{ gap: 4 }}>
+      <div className="seg inline-flex" role="group" aria-label={t('battleMap.damage.applyAs')} style={{ gap: 4 }}>
         {(['damage', 'heal'] as const).map((m) => (
           <button
             key={m}
@@ -4495,38 +4510,38 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
               boxShadow: mode === m ? 'inset 0 0 0 1px var(--color-accent)' : 'none',
             }}
           >
-            {m === 'damage' ? 'Damage' : 'Heal'}
+            {t(`battleMap.damage.${m}`)}
           </button>
         ))}
       </div>
       {mode === 'damage' && supportsDamageRules && (
-        <div className="flex items-center gap-2 flex-wrap" aria-label="Damage modifiers">
+        <div className="flex items-center gap-2 flex-wrap" aria-label={t('battleMap.damage.modifiers')}>
           <label className="text-muted" style={{ fontSize: 11.5 }}>
-            Type{' '}
+            {t('battleMap.damage.type')}{' '}
             {damageTypes.length > 0 ? (
-              <select className="input cf-target-44" style={{ width: 'auto' }} value={damageType} onChange={(event) => setDamageType(event.target.value)} aria-label="Damage type">
-                <option value="">untyped</option>
+              <select className="input cf-target-44" style={{ width: 'auto' }} value={damageType} onChange={(event) => setDamageType(event.target.value)} aria-label={t('battleMap.damage.typeLabel')}>
+                <option value="">{t('battleMap.damage.untyped')}</option>
                 {damageTypes.map((type) => <option key={type} value={type}>{type}</option>)}
               </select>
             ) : (
-              <input className="input cf-target-44" style={{ width: 'auto' }} value={damageType} onChange={(event) => setDamageType(event.target.value)} aria-label="Damage type" placeholder="untyped" maxLength={24} />
+              <input className="input cf-target-44" style={{ width: 'auto' }} value={damageType} onChange={(event) => setDamageType(event.target.value)} aria-label={t('battleMap.damage.typeLabel')} placeholder={t('battleMap.damage.untyped')} maxLength={24} />
             )}
           </label>
           <label className="text-muted" style={{ fontSize: 11.5 }}>
-            Save{' '}
-            <select className="input cf-target-44" style={{ width: 'auto' }} value={saveOutcome} onChange={(event) => setSaveOutcome(event.target.value as DamageSaveOutcome)} aria-label="Save outcome">
-              <option value="full">full damage</option>
-              <option value="half">saved — half</option>
+            {t('battleMap.damage.save')}{' '}
+            <select className="input cf-target-44" style={{ width: 'auto' }} value={saveOutcome} onChange={(event) => setSaveOutcome(event.target.value as DamageSaveOutcome)} aria-label={t('battleMap.damage.saveLabel')}>
+              <option value="full">{t('battleMap.damage.full')}</option>
+              <option value="half">{t('battleMap.damage.half')}</option>
             </select>
           </label>
-          <button type="button" className="btn btn-ghost cf-target-44" aria-pressed={isCrit} disabled={diceTotal === undefined} onClick={() => setIsCrit((value) => !value)} title={diceTotal === undefined ? 'Critical damage requires a dice roll breakdown' : 'Double rolled dice, not flat modifiers'}>
-            Critical{isCrit ? ' × dice' : ''}
+          <button type="button" className="btn btn-ghost cf-target-44" aria-pressed={isCrit} disabled={diceTotal === undefined} onClick={() => setIsCrit((value) => !value)} title={diceTotal === undefined ? t('battleMap.damage.critNeedsDice') : t('battleMap.damage.critHint')}>
+            {isCrit ? t('battleMap.damage.critOn') : t('battleMap.damage.crit')}
           </button>
-          {(damageType || saveOutcome === 'half' || isCrit) && <span className="text-muted" style={{ fontSize: 11.5 }}>Rules modifiers apply per target.</span>}
+          {(damageType || saveOutcome === 'half' || isCrit) && <span className="text-muted" style={{ fontSize: 11.5 }}>{t('battleMap.damage.perTarget')}</span>}
         </div>
       )}
       {isStarfinder && (
-        <div className="seg inline-flex" role="group" aria-label="Target AC" style={{ gap: 4 }}>
+        <div className="seg inline-flex" role="group" aria-label={t('battleMap.damage.targetAc')} style={{ gap: 4 }}>
           {(['KAC', 'EAC'] as const).map((ac) => (
             <button
               key={ac}
@@ -4544,16 +4559,16 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
                 boxShadow: targetAc === ac ? 'inset 0 0 0 1px var(--color-accent)' : 'none',
               }}
             >
-              Target {ac}
+              {t('battleMap.damage.targetAcOf', { ac })}
             </button>
           ))}
         </div>
       )}
       <span className="text-muted" style={{ fontSize: 11.5 }}>
-        {mode === 'heal' ? 'Heal' : 'Apply to'}:
+        {mode === 'heal' ? t('battleMap.damage.healTargets') : t('battleMap.damage.applyTo')}
       </span>
       {targets.length === 0 ? (
-        <span className="text-muted" style={{ fontSize: 11.5 }}>no editable targets</span>
+        <span className="text-muted" style={{ fontSize: 11.5 }}>{t('battleMap.damage.noTargets')}</span>
       ) : (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {targets.map((c) => {
@@ -4565,7 +4580,7 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
                 type="button"
                 className="btn btn-secondary cf-target-44"
                 style={{ fontSize: 12, padding: '0 12px' }}
-                title={`${mode === 'heal' ? 'Heal' : 'Deal'} ${amount} to ${c.name}${acLabel}`}
+                title={t(mode === 'heal' ? 'battleMap.damage.healTo' : 'battleMap.damage.dealTo', { amount, name: `${c.name}${acLabel}` })}
                 disabled={applyDisabled}
                 data-testid={`apply-damage-target-${c.id}`}
                 onClick={() => onApply(c.id, delta, damage)}
@@ -4579,12 +4594,12 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
       {aoeHitContext && aoeTemplates.length > 0 && (
         <>
           <span className="text-muted" style={{ fontSize: 11.5, width: '100%' }}>
-            AoE templates:
+            {t('battleMap.damage.templates')}
           </span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', width: '100%' }}>
-            {aoeTemplates.map((t) => {
-              const affectedCombatants = combatantsInAoe(targets, t, aoeHitContext);
-              const buttonLabel = `Apply to all in ${t.shape} (${t.sizeFt} ft)`;
+            {aoeTemplates.map((template) => {
+              const affectedCombatants = combatantsInAoe(targets, template, aoeHitContext);
+              const buttonLabel = t(`battleMap.damage.applyAll.${template.shape}`, { size: template.sizeFt });
               const applications = mode === 'damage' && supportsDamageRules
                 ? buildAoeDamageApplications(
                     affectedCombatants.map((c) => c.id),
@@ -4594,7 +4609,7 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
                   )
                 : affectedCombatants.map((c) => ({ combatantId: c.id, damage: {} }));
               return (
-                <div key={t.id} className="flex items-center gap-2 flex-wrap">
+                <div key={template.id} className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     className="btn btn-secondary cf-target-44"
@@ -4602,10 +4617,10 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
                     disabled={applyDisabled || affectedCombatants.length === 0}
                     title={
                       affectedCombatants.length === 0
-                        ? `No editable targets inside this ${t.shape} template`
-                        : `${mode === 'heal' ? 'Heal' : 'Deal'} ${amount} to ${affectedCombatants.map((c) => c.name).join(', ')}`
+                        ? t(`battleMap.damage.noneIn.${template.shape}`)
+                        : t(mode === 'heal' ? 'battleMap.damage.healTo' : 'battleMap.damage.dealTo', { amount, name: affectedCombatants.map((c) => c.name).join(', ') })
                     }
-                    data-testid={`apply-damage-aoe-${t.id}`}
+                    data-testid={`apply-damage-aoe-${template.id}`}
                     onClick={() => onApplyToAll(applications, delta)}
                   >
                     {buttonLabel}
@@ -4622,11 +4637,11 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
                           const outcome = event.target.value as DamageSaveOutcome;
                           setAoeSaveOutcomes((current) => ({ ...current, [c.id]: outcome }));
                         }}
-                        aria-label={`Save outcome for ${c.name} in ${t.shape} template`}
-                        data-testid={`aoe-save-outcome-${t.id}-${c.id}`}
+                        aria-label={t(`battleMap.damage.saveFor.${template.shape}`, { name: c.name })}
+                        data-testid={`aoe-save-outcome-${template.id}-${c.id}`}
                       >
-                        <option value="full">full damage</option>
-                        <option value="half">saved — half</option>
+                        <option value="full">{t('battleMap.damage.full')}</option>
+                        <option value="half">{t('battleMap.damage.half')}</option>
                       </select>
                     </label>
                   ))}
@@ -4638,10 +4653,10 @@ export const ApplyDamageBar = memo(function ApplyDamageBar({
       )}
       <button
         type="button"
-        aria-label={`Dismiss apply ${amount} ${label} bar`}
+        aria-label={t('battleMap.damage.dismiss', { amount, label })}
         onClick={onDismiss}
         className="cf-dismiss-target"
-        style={{ marginLeft: 'auto' }}
+        style={{ marginInlineStart: 'auto' }}
         data-testid="apply-damage-dismiss"
       >
         <UIIcon name="close" size="sm" />

@@ -180,6 +180,7 @@ describe('names from the rule system', () => {
     ));
     expect(screen.getByText(INSPIRATION, { exact: false })).toBeTruthy();
     expect(screen.queryByText(/Inspiration/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'راحة قصيرة' }).title).not.toMatch(/[A-Za-z]/);
   });
 
   test('the condition on a token', () => {

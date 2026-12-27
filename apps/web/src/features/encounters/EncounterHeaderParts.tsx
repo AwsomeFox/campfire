@@ -5,7 +5,8 @@ import { LAIR_INITIATIVE_COUNT } from '@campfire/schema';
 import { DetailPageWayfinding } from '../../components/DetailPageWayfinding';
 import { PrintOnly } from '../../components/PrintOnly';
 import { Btn } from '../../components/ui';
-import { DEATH_STATE_LABEL } from './combat/DeathSaves';
+import { adapterConditionLabel } from '../../lib/adapterVocabularyLabel';
+import { DEATH_STATE_LABEL_KEY } from './combat/DeathSaves';
 import { TurnElapsedChip } from './TurnElapsedChip';
 
 const STATUS_TAG_CLASS: Record<string, string> = {
@@ -26,7 +27,7 @@ export function EncounterBackLinks({ campaignId, encounterId, aiRunsGame }: {
       <DetailPageWayfinding
         campaignId={campaignId}
         defaultPath={`/c/${campaignId}/encounters`}
-        defaultLabel="← Back to encounters"
+        defaultLabel={t('common.backTo.encounters')}
       />
       {/* Beside Back because that corner of the header stays on screen at every width. The
           table page uses the state to offer the way back to this fight. */}
@@ -77,12 +78,14 @@ export function EncounterRoundMeta({ encounter, isDm }: {
   encounter: EncounterWithCombatants;
   isDm: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="cf-vtt-meta">
       {encounter.status === 'running' && (
         <span className="tag tag-neutral">
-          Round {encounter.round}
-          {encounter.turnPhase === 'lair' ? ` · Lair (init ${LAIR_INITIATIVE_COUNT})` : ''}
+          {encounter.turnPhase === 'lair'
+            ? t('fight.header.roundLair', { round: encounter.round, init: LAIR_INITIATIVE_COUNT })
+            : t('fight.header.round', { round: encounter.round })}
         </span>
       )}
       {/* Turn timer (issue #1935): DM-cockpit elapsed chip next to the round tag. Players
@@ -104,27 +107,27 @@ export function EncounterPrintSheet({ encounter }: { encounter: EncounterWithCom
   const { t } = useTranslation();
   return (
     <PrintOnly>
-      <section className="cf-print-only cf-print-paper" aria-label="Encounter reference sheet">
+      <section className="cf-print-only cf-print-paper" aria-label={t('fight.print.sheet')}>
         <h1>{encounter.name}</h1>
-        <p><strong>Status:</strong> {t(`encounters.status.${encounter.status}`)} · <strong>Round:</strong> {encounter.round}</p>
+        <p><strong>{t('fight.print.status')}</strong> {t(`encounters.status.${encounter.status}`)} · <strong>{t('fight.print.round')}</strong> {encounter.round}</p>
         <table className="cf-print-roster">
-          <thead><tr><th>Initiative / order</th><th>Combatant</th><th>Type</th><th>AC</th><th>Current / max / temp HP</th><th>Conditions / status</th><th>Notes / tracking</th></tr></thead>
+          <thead><tr><th>{t('fight.print.order')}</th><th>{t('fight.print.combatant')}</th><th>{t('fight.print.type')}</th><th>{t('fight.print.ac')}</th><th>{t('fight.print.hp')}</th><th>{t('fight.print.conditions')}</th><th>{t('fight.print.notes')}</th></tr></thead>
           <tbody>{encounter.combatants.map((combatant, index) => (
             <tr key={combatant.id}>
               <td>{combatant.initiative ?? '—'} / {index + 1}</td>
               <td>{combatant.name}</td>
-              <td>{combatant.kind}</td>
+              <td>{t(`fight.kind.${combatant.kind}`)}</td>
               <td>{combatant.eac != null || combatant.kac != null
                 ? [combatant.eac != null ? `EAC ${combatant.eac}` : null, combatant.kac != null ? `KAC ${combatant.kac}` : null].filter(Boolean).join(' / ')
                 : combatant.statblock?.ac ?? '—'}</td>
               <td>{combatant.hpCurrent == null || combatant.hpMax == null ? '—' : `${combatant.hpCurrent} / ${combatant.hpMax} / ${combatant.hpTemp ?? 0}`}</td>
               <td>{[
-                ...combatant.conditions,
+                ...combatant.conditions.map((condition) => adapterConditionLabel(t, condition)),
                 combatant.deathState !== 'none'
-                  ? (DEATH_STATE_LABEL[combatant.deathState] ?? combatant.deathState)
+                  ? t(DEATH_STATE_LABEL_KEY[combatant.deathState] ?? combatant.deathState)
                   : '',
               ].filter(Boolean).join(', ') || '—'}</td>
-              <td aria-label={`Notes for ${combatant.name}`} />
+              <td aria-label={t('fight.print.notesFor', { name: combatant.name })} />
             </tr>
           ))}</tbody>
         </table>

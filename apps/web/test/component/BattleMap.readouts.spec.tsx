@@ -148,7 +148,7 @@ test('the ping log is one Arabic sentence, also for a ping without a sender', as
       { ...ping, key: 2, senderName: null, label: null },
     ],
   });
-  const log = screen.getAllByRole('button', { name: 'Dismiss ping' }).map((dismiss) => dismiss.parentElement?.textContent ?? '');
+  const log = screen.getAllByRole('button', { name: 'إخفاء الإشارة' }).map((dismiss) => dismiss.parentElement?.textContent ?? '');
   expect(log).toHaveLength(2);
   for (const line of log) {
     expect(line).toMatch(/[\u0600-\u06FF]/);

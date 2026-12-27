@@ -471,7 +471,7 @@ test.describe('a token of normal size under a finger', () => {
       await expect.poll(async () => (await place()).x).toBeGreaterThan(START.tokenX + 3);
 
       // Twice as large on screen, it needs no extra room.
-      const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+      const zoomIn = page.getByRole('button', { name: 'تكبير' });
       for (let i = 0; i < 4; i++) await zoomIn.click();
       await expect.poll(async () => (await room()).box).toBeGreaterThan(32);
       const zoomed = await room();

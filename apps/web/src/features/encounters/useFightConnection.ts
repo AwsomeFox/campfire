@@ -198,14 +198,13 @@ export function useFightConnection({ cid, eid, encounterQuery }: { cid: number; 
   const overrideBannerKey = effectiveEncounterSyncOverride.active
     ? encounterSyncOverrideBannerKey(encounterSync, effectiveEncounterSyncOverride.scope)
     : null;
-  const encounterSyncBanner = overrideBannerKey ? t(overrideBannerKey) : encounterSyncBannerMessage(encounterSync);
+  const encounterSyncBanner = overrideBannerKey ? t(overrideBannerKey) : encounterSyncBannerMessage(t, encounterSync);
   const encounterSyncLastSyncTitle = useMemo(() => {
     if (syncRevision?.lastSyncAt == null) return undefined;
-    return `Last synced ${formatDateTime(syncRevision.lastSyncAt, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    })}`;
-  }, [syncRevision?.lastSyncAt, formattingLocale, timeFormat]);
+    return t('fight.sync.lastSynced', {
+      time: formatDateTime(syncRevision.lastSyncAt, { dateStyle: 'medium', timeStyle: 'short' }),
+    });
+  }, [syncRevision?.lastSyncAt, formattingLocale, timeFormat, t]);
 
   // Issue #1446 review fix (round 3) — the encounter-switch lifecycle, considered as a
   // whole rather than one symptom at a time. `RunSessionPage` is reused across encounters

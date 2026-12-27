@@ -6,6 +6,7 @@ import {
   navigateCastWindow,
   openCastWindow,
 } from '../../src/features/screen/castWindow';
+import { enText as t } from '../lib/enText';
 
 test.describe('cast display window controller', () => {
   test('opens a named popup synchronously and reuses it on the next gesture', () => {
@@ -24,7 +25,7 @@ test.describe('cast display window controller', () => {
     expect(openCastWindow((() => null) as Window['open'])).toBeNull();
     const target = { closed: true, focus: () => undefined } as unknown as Window;
     expect(focusCastWindow(target)).toBe(false);
-    expect(displayStatusLabel('window-closed', null)).toMatch(/closed.*open display/i);
+    expect(displayStatusLabel(t, 'window-closed', null)).toMatch(/closed.*open display/i);
   });
 
   test('reconnects a live-but-not-ready named window by navigating it, while a ready window can focus', () => {
@@ -42,12 +43,12 @@ test.describe('cast display window controller', () => {
   });
 
   test('has explicit connected/followed-encounter status for tablet and keyboard users', () => {
-    expect(displayStatusLabel('popup-blocked', null)).toMatch(/allow popups/i);
-    expect(displayStatusLabel('ready', { encounterId: 42, encounterName: 'Goblin Ambush', isCurrentEncounter: true }))
+    expect(displayStatusLabel(t, 'popup-blocked', null)).toMatch(/allow popups/i);
+    expect(displayStatusLabel(t, 'ready', { encounterId: 42, encounterName: 'Goblin Ambush', isCurrentEncounter: true }))
       .toBe('Display connected · following Goblin Ambush');
-    expect(displayStatusLabel('ready', { encounterId: 77, encounterName: 'Dragon Lair', isCurrentEncounter: false }))
+    expect(displayStatusLabel(t, 'ready', { encounterId: 77, encounterName: 'Dragon Lair', isCurrentEncounter: false }))
       .toBe('Display connected · following another encounter (Dragon Lair)');
-    expect(displayStatusLabel('ready', { encounterId: null, encounterName: null, isCurrentEncounter: false }))
+    expect(displayStatusLabel(t, 'ready', { encounterId: null, encounterName: null, isCurrentEncounter: false }))
       .toBe('Display connected · no running encounter');
   });
 

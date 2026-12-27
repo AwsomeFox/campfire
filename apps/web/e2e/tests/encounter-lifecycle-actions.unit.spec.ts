@@ -11,6 +11,7 @@ import {
   isLifecycleConfirmValid,
   type EncounterLifecycleStatus,
 } from '../../src/features/encounters/encounterLifecycleActions';
+import { enText as t } from '../lib/enText';
 
 const STATUSES: EncounterLifecycleStatus[] = ['preparing', 'running', 'ended'];
 
@@ -46,12 +47,12 @@ test.describe('encounter lifecycle actions matrix (issue #420)', () => {
   });
 
   test('preparing delete/cancel copy states abandon-prep consequences (no sheet write-back)', () => {
-    const preparing = deleteConfirmCopy('preparing');
+    const preparing = deleteConfirmCopy(t, 'preparing');
     expect(preparing.title).toMatch(/Cancel/i);
     expect(preparing.body).toMatch(/character sheets/i);
     expect(preparing.body.toLowerCase()).not.toMatch(/irreversible write|hp write/);
 
-    const ended = deleteConfirmCopy('ended');
+    const ended = deleteConfirmCopy(t, 'ended');
     expect(ended.title).toMatch(/Delete/i);
     expect(ended.body).toMatch(/Trash/i);
     expect(ended.body).toMatch(/Combatants/i);

@@ -14,6 +14,7 @@ import {
   inlineCharacterSheetsStatusLabel,
   shouldInvalidateInlineCharacters,
 } from '../../src/features/encounters/inlineCharacterCards';
+import { enText as t } from '../lib/enText';
 
 const at = '2026-07-23T12:00:00.000Z';
 
@@ -54,10 +55,10 @@ test.describe('inline character cards refresh (issue #421)', () => {
   });
 
   test('status label covers reconnect and in-flight refetch', () => {
-    expect(inlineCharacterSheetsStatusLabel('offline', false)).toMatch(/offline/i);
-    expect(inlineCharacterSheetsStatusLabel('reconnecting', false)).toMatch(/out of date/i);
-    expect(inlineCharacterSheetsStatusLabel('connected', true)).toMatch(/Refreshing/i);
-    expect(inlineCharacterSheetsStatusLabel('connected', false)).toBeNull();
+    expect(inlineCharacterSheetsStatusLabel(t, 'offline', false)).toMatch(/offline/i);
+    expect(inlineCharacterSheetsStatusLabel(t, 'reconnecting', false)).toMatch(/out of date/i);
+    expect(inlineCharacterSheetsStatusLabel(t, 'connected', true)).toMatch(/Refreshing/i);
+    expect(inlineCharacterSheetsStatusLabel(t, 'connected', false)).toBeNull();
   });
 
   test('the live stream accepts character.updated frames', () => {

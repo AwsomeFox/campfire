@@ -494,7 +494,7 @@ export function ResourceTrackerPanel({
         <h3 className="font-semibold text-lg min-w-0 break-words">{t('encounters.resourceTracker.title', { defaultValue: 'Resource Tracker' })}</h3>
         {canDmWrite && campaignId != null && (
           <Link to={`/c/${campaignId}/party`} className="text-xs font-medium underline opacity-80 hover:opacity-100 shrink-0" data-testid="resource-tracker-party-rest-link">
-            {t('encounters.resourceTracker.partyRest', { defaultValue: 'Party Rest' })} →
+            {t('encounters.resourceTracker.partyRest', { defaultValue: 'Party Rest' })} <span aria-hidden="true" className="inline-block rtl:-scale-x-100">→</span>
           </Link>
         )}
       </div>
@@ -523,13 +523,13 @@ export function ResourceTrackerPanel({
                       key={opt.type}
                       density="compact"
                       disabled={pendingKeys.has(pendingTargetKey(scope)) || (opt.type === 'stamina' && rpCurrent != null && rpCurrent < 1)}
-                      title={opt.description}
+                      title={t(`fight.rest.${opt.type}.hint`)}
                       onClick={() => {
-                        if (!window.confirm(t('encounters.resourceTracker.confirmRest', { name, kind: opt.label, defaultValue: `${opt.label} for ${name}?` }))) return;
+                        if (!window.confirm(t('encounters.resourceTracker.confirmRest', { name, kind: t(`fight.rest.${opt.type}.label`) }))) return;
                         restMutation.mutate({ characterId: c.characterId as number, kind: opt.type });
                       }}
                     >
-                      {opt.label}
+                      {t(`fight.rest.${opt.type}.label`)}
                     </Btn>
                   ))}
                 </div>
@@ -550,8 +550,8 @@ export function ResourceTrackerPanel({
                             translates known keys when `res.name` is absent or matches the key or the
                             catalog's English value, while preserving customized or differing names. */}
                         {adapterResourceLabel(t, { key, name: res.name })}
-                        {res.recharge && <span className="ml-2 text-xs opacity-70">({res.recharge})</span>}
-                        {sourceText && <span className="ml-2 text-xs opacity-70">[{sourceText}]</span>}
+                        {res.recharge && <span className="ms-2 text-xs opacity-70">({res.recharge})</span>}
+                        {sourceText && <span className="ms-2 text-xs opacity-70">[{sourceText}]</span>}
                       </div>
                       <Pips
                         max={res.max}

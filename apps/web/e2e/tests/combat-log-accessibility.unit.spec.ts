@@ -9,6 +9,7 @@ import {
   formatCombatLogEventSummary,
   groupCombatLogEvents,
 } from '../../src/features/encounters/combatLogAccessibility';
+import { enText as t } from '../lib/enText';
 
 function event(id: number, type: EncounterEventType, patch: Partial<EncounterEvent> = {}): EncounterEvent {
   return {
@@ -46,15 +47,16 @@ test.describe('combat-log accessibility formatting', () => {
     ];
 
     for (const { value, expected } of cases) {
-      expect(formatCombatLogAnnouncement(value)).toBe(`Round 2. ${expected}.`);
+      expect(formatCombatLogAnnouncement(t, value)).toBe(`Round 2. ${expected}.`);
     }
-    expect(formatCombatLogEventSummary(cases[1].value)).toBe('Mira to Ash Hound: dealt 7 damage');
-    expect(formatCombatLogEventSummary(cases[0].value)).toBe("Mira's turn");
-    expect(formatCombatLogEventSummary(cases[2].value)).toBe('Mira healed 4 HP');
+    expect(formatCombatLogEventSummary(t, cases[1].value)).toBe('Mira to Ash Hound: dealt 7 damage');
+    expect(formatCombatLogEventSummary(t, cases[0].value)).toBe("Mira's turn");
+    expect(formatCombatLogEventSummary(t, cases[2].value)).toBe('Mira healed 4 HP');
   });
 
   test('keeps redacted-monster announcements limited to the already-safe event payload', () => {
     const announcement = formatCombatLogAnnouncement(
+      t,
       event(9, 'damage', { target: 'Secret Ash Hound', detail: 'took 1 damage' }),
     );
     expect(announcement).toBe('Round 2. Target: Secret Ash Hound. Outcome: took 1 damage.');
@@ -80,9 +82,9 @@ test.describe('combat-log accessibility formatting', () => {
     const note = event(4, 'note', { actor: 'Mira', detail: 'The bridge is unstable' });
     const burst = advanceCombatLogAnnouncements([...initial, damage, condition, note, note], duplicateRefetch.cursor);
     expect(burst.appendedEvents.map((entry) => entry.id)).toEqual([3, 4]);
-    expect(formatCombatLogAnnouncementBatch(burst.appendedEvents)).toContain('2 new combat log events');
-    expect(formatCombatLogAnnouncementBatch(burst.appendedEvents).indexOf('gained Prone')).toBeLessThan(
-      formatCombatLogAnnouncementBatch(burst.appendedEvents).indexOf('bridge is unstable'),
+    expect(formatCombatLogAnnouncementBatch(t, burst.appendedEvents)).toContain('2 new combat log events');
+    expect(formatCombatLogAnnouncementBatch(t, burst.appendedEvents).indexOf('gained Prone')).toBeLessThan(
+      formatCombatLogAnnouncementBatch(t, burst.appendedEvents).indexOf('bridge is unstable'),
     );
   });
 
@@ -96,7 +98,7 @@ test.describe('combat-log accessibility formatting', () => {
     const chains = groupCombatLogEvents(events);
     expect(chains).toHaveLength(1);
     expect(chains[0].events).toHaveLength(3);
-    expect(formatCombatLogChainSummary(chains[0])).toBe('Mira: used Fireball');
-    expect(formatCombatLogChainDetails(chains[0])).toEqual(['Ash Hound: Ash Hound failed the save', 'Ash Hound: took 14 damage']);
+    expect(formatCombatLogChainSummary(t, chains[0])).toBe('Mira: used Fireball');
+    expect(formatCombatLogChainDetails(t, chains[0])).toEqual(['Ash Hound: Ash Hound failed the save', 'Ash Hound: took 14 damage']);
   });
 });
