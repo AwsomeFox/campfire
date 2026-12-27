@@ -111,7 +111,7 @@ import { TranscriptRow, systemText } from './AiDmTranscriptUi';
 import { Field } from '../../components/Field';
 import { Toggle } from '../../components/Toggle';
 import { AI_TABLE_FIELD, AI_TABLE_PREFIX } from '../../components/formFieldLabels';
-import { Btn, Card, Chip, Dialog, EmptyState, Skeleton, type ChipVariant } from '../../components/ui';
+import { Btn, Card, Chip, Dialog, EmptyState, ErrorNote, Skeleton, type ChipVariant } from '../../components/ui';
 import { formatUsdRangeValue } from './costEstimate';
 import { appendQuickRequest } from './quickRequest';
 import { CostDisclosure } from './CostDisclosure';
@@ -331,9 +331,11 @@ export default function AiTablePage() {
    * two browsers at the table agreed on what had happened.
    *
    * Fetches the newest page on mount, then gap-fills from the watermark on every later
-   * pass — so the same code path serves the first load AND a reconnect. Failure is soft:
-   * the live stream still works, the client just keeps whatever scrollback it had.
+   * pass — so the same code path serves the first load AND a reconnect. Failure is soft
+   * once the story is here: the live stream still works, the client just keeps whatever
+   * scrollback it had. Until then the page says so (#2485).
    */
+  const [storyRead, setStoryRead] = useState<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
   const fetchTranscript = useCallback(
     async (after?: number) => {
       if (campaignId === undefined) return;
@@ -348,13 +350,17 @@ export default function AiTablePage() {
             `${API}/campaigns/${campaignId}/ai-dm/transcript?limit=${AI_DM_TRANSCRIPT_LIST_MAX_LIMIT}` +
               (watermark ? `&after=${watermark}` : ''),
           );
+          // Another table was opened while this answer was on its way.
+          if (transcriptOwnerRef.current !== transcriptOwnerKey) return;
           if (res.items.length > 0) dispatch({ type: 'serverEvents', events: res.items });
+          if (watermark === undefined) setStoryRead('ready');
           const last = res.items[res.items.length - 1];
           // Only forward (gap-fill) paging continues here; the initial load renders the
           // newest page and older scrollback is paged by `nextCursor` on demand.
           if (watermark === undefined || !res.hasMore || !last) return;
           watermark = last.seq;
         } catch (err) {
+          if (transcriptOwnerRef.current !== transcriptOwnerKey) return;
           // #573: membership removal and campaign deletion are SERVER-side events with no
           // push channel of their own — they surface as the next read being refused. A 403
           // ("not a member of this campaign") or a 404 (campaign gone) means this viewer
@@ -363,7 +369,9 @@ export default function AiTablePage() {
           // the same campaign under its own key and reconciles independently. Any other
           // failure is soft — the live stream still carries the table and the client keeps
           // whatever scrollback it had.
-          if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          const gone = err instanceof ApiError && (err.status === 403 || err.status === 404);
+          setStoryRead((was) => (was === 'ready' && !gone ? was : 'failed'));
+          if (gone) {
             clearTranscript(viewerId, campaignId);
             clearTranscript(viewerId, campaignId, 'activity');
             dispatch({ type: 'reset' });
@@ -373,18 +381,21 @@ export default function AiTablePage() {
         }
       }
     },
-    [campaignId, viewerId],
+    [campaignId, viewerId, transcriptOwnerKey],
   );
+  const retryStory = () => {
+    setStoryRead('retrying');
+    return fetchTranscript();
+  };
 
   const transcriptLoadedFor = useRef<string | null>(null);
-  const [transcriptFetched, setTranscriptFetched] = useState(false);
   useEffect(() => {
     if (campaignId === undefined || !isDriver) return;
     // #573: no hydrate, no fetch, no seed until `/me` has established who is looking.
     if (pendingHydrate.identityPending || viewerId === null) return;
     if (transcriptLoadedFor.current === transcriptOwnerKey) return;
     transcriptLoadedFor.current = transcriptOwnerKey;
-    setTranscriptFetched(false);
+    setStoryRead('loading');
     // TABLE -> TABLE campaign switch. `/c/:campaignId/table` is one unkeyed route element,
     // so React reuses this component instance when only the param changes — the reducer's
     // lazy initializer does NOT re-run. That transition is reachable: the always-mounted
@@ -413,7 +424,7 @@ export default function AiTablePage() {
     // durable `transcript` frames are the transcript, and the thin signal frames that now
     // have durable counterparts are ignored so nothing renders twice.
     dispatch({ type: 'authoritative' });
-    void fetchTranscript().finally(() => setTranscriptFetched(true));
+    void fetchTranscript();
   }, [
     campaignId,
     isDriver,
@@ -452,10 +463,10 @@ export default function AiTablePage() {
     // session seed may still arrive — wait before enabling the live log.
     if (!seatQuery.isFetched) return;
     // #572: never seed a "joined mid-session" placeholder before the AUTHORITATIVE
-    // transcript has had its chance to answer. The placeholder existed only because there
-    // was no server transcript to page through; seeding over one would duplicate the last
-    // narration and give this browser a transcript nobody else has.
-    if (isDriver && !transcriptFetched) return;
+    // transcript has answered, also when it could not at first. The placeholder existed only
+    // because there was no server transcript to page through; seeding over one would duplicate
+    // the last narration and give this browser a transcript nobody else has.
+    if (isDriver && storyRead !== 'ready') return;
     if (!isDriver) {
       // Do NOT set seededRef — a later seat switch into driver with an empty
       // transcript must still run session join-context seeding (#1077 recovery).
@@ -491,7 +502,7 @@ export default function AiTablePage() {
     seatQuery.isFetched,
     sessionQuery.isFetched,
     narrationLogLive,
-    transcriptFetched,
+    storyRead,
   ]);
 
   /** Goes up with everything that is newer than a session read still on its way. */
@@ -743,6 +754,10 @@ export default function AiTablePage() {
     const listening = new AbortController();
     const { signal } = listening;
     el.addEventListener('scroll', () => settle(true), { passive: true, signal });
+    // A lower window can close the page up, so that the story is taller until `useAiTableLayout`
+    // sizes it again. The browser moves it to its end for that moment, which is not the reader.
+    // Someone who reads back is left alone: all of a short story can fit for that moment.
+    window.addEventListener('resize', () => { if (followRef.current.follows) settle(false); }, { signal });
     // A screen reader scrolls without any of these: its jump follows no swipe, and holds nothing.
     const byHand = ({ target }: Event) => {
       jumpWinsUntilRef.current = 0;
@@ -1322,8 +1337,12 @@ export default function AiTablePage() {
           style={{ overflowAnchor: 'none' }}
         >
           <div ref={contentRef} className="space-y-3">
+            {/* First, where the older text will stand: a new line can come in before it. */}
+            {storyRead === 'loading' && <Skeleton lines={4} />}
             {transcript.entries.length === 0 ? (
-              <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
+              storyRead === 'ready' && (
+                <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
+              )
             ) : (
               transcript.entries.map((entry) => (
                 <TranscriptRow
@@ -1333,6 +1352,10 @@ export default function AiTablePage() {
                   encounterId={activeEncounterId}
                 />
               ))
+            )}
+            {/* Last, where someone who follows the story sees it. */}
+            {(storyRead === 'failed' || storyRead === 'retrying') && (
+              <ErrorNote message={t('table.storyFailed')} onRetry={retryStory} pending={storyRead === 'retrying'} />
             )}
           </div>
         </div>
