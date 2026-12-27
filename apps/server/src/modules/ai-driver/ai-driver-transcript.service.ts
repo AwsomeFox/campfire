@@ -269,7 +269,7 @@ export class AiDmTranscriptService implements OnModuleInit {
       this.db
         .update(aiDmTranscriptEvents)
         .set({ payload: sql`json_set(${payload}, '$.unread', ${'dropped' satisfies AiDmUnread})` })
-        .where(and(eq(kind, 'player.action'), sql`json_extract(${payload}, '$.unread') = ${'waiting' satisfies AiDmUnread}`))
+        .where(and(inArray(kind, ['player.action', 'control']), sql`json_extract(${payload}, '$.unread') = ${'waiting' satisfies AiDmUnread}`))
         .run();
     } catch (err) {
       // The server must start all the same.
@@ -376,12 +376,13 @@ export class AiDmTranscriptService implements OnModuleInit {
   }
 
   /**
-   * Say in the story whether the AI has read a message; null: it has. Nothing happens when that is not
-   * `from`, so a story that was erased meanwhile, and counts from 1 again, keeps its new lines as they are.
+   * Say in the story whether the AI has read a message, a hint or a dispute; null: it has. Nothing
+   * happens when that is not `from`, so a story that was erased meanwhile, and counts from 1 again,
+   * keeps its new lines as they are.
    */
   setUnread(campaignId: number, seq: number, from: AiDmUnread | null, to: AiDmUnread | null): void {
     const { seq: place, kind, payload } = aiDmTranscriptEvents;
-    const which = sql`${place} = ${seq} AND ${kind} = 'player.action' AND json_extract(${payload}, '$.unread') IS ${from}`;
+    const which = sql`${place} = ${seq} AND ${kind} IN ('player.action', 'control') AND json_extract(${payload}, '$.unread') IS ${from}`;
     this.changePayload(campaignId, which, { unread: to ?? undefined });
   }
 
@@ -493,6 +494,29 @@ export class AiDmTranscriptService implements OnModuleInit {
       .orderBy(desc(aiDmTranscriptEvents.seq))
       .limit(1)
       .get();
+    return row?.visibility === 'dm';
+  }
+
+  /**
+   * Whether only DMs have what the AI did in its last turn (#2452): its text, or its tools when no text for
+   * everybody followed them. A text that players get after all is newer than the tools of its turn.
+   *
+   * The last turn is the newest one that left something to read. A reply that broke off is in the event
+   * that ends the turn.
+   */
+  lastTurnForDms(campaignId: number): boolean {
+    const e = aiDmTranscriptEvents;
+    const unfinished = and(eq(e.kind, 'turn.ended'), sql`json_extract(${e.payload}, '$.narration') <> ''`);
+    const newest = (...which: Array<SQL | undefined>) => this.db
+      .select({ turnId: e.turnId, visibility: e.visibility })
+      .from(e)
+      .where(and(eq(e.campaignId, campaignId), ...which))
+      .orderBy(desc(e.seq))
+      .limit(1)
+      .get();
+    const turnId = newest(or(inArray(e.kind, ['narration', 'tool']), unfinished))?.turnId;
+    if (!turnId) return false;
+    const row = newest(eq(e.turnId, turnId), or(eq(e.kind, 'narration'), and(eq(e.kind, 'tool'), eq(e.visibility, 'dm'))));
     return row?.visibility === 'dm';
   }
 

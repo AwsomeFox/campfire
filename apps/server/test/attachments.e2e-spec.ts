@@ -979,9 +979,9 @@ describe('attachments (e2e, real cookie sessions — non-member access)', () => 
       expect(res.body.some((a: { id: number }) => a.id === attachmentId)).toBe(true);
     });
 
-    it('a non-DM member cannot reveal (403)', async () => {
+    it('a non-DM member cannot reveal, and is told that it does not exist (404)', async () => {
       const res = await playerAgent.post(`/api/v1/attachments/${attachmentId}/reveal`);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(404);
     });
 
     it('after the DM reveals it, the non-DM member can read the file (200) and see it in the list', async () => {

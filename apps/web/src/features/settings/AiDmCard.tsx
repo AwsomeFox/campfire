@@ -49,7 +49,7 @@ import { AI_DM_STYLE_SECTION_ID, aiDmStyleSelectId } from './aiDmStyleIds';
 import { AI_DM_COMPREHENSION_SECTION_ID, aiDmComprehensionSelectId } from './aiDmComprehensionIds';
 import { ProviderForm } from './ProviderForm';
 import { invalidateAiDm, queryKeys, useAiDmSeat } from '../../lib/query';
-import { useAuth } from '../../app/auth';
+import { hasLentDm, useAuth } from '../../app/auth';
 import { AiCheckNote, AiCheckWarning, AiTransparencyNote, ProviderRepair } from '../ai-dm/AiSetupChecklist';
 import { gameRunner, type GameRunner } from '../ai-dm/aiRunsGame';
 import { CostDisclosure } from '../ai-dm/CostDisclosure';
@@ -118,7 +118,7 @@ export default function AiDmCard({
   onCampaignSaved: (c: Campaign) => void;
 }) {
   const { t } = useTranslation();
-  const { isAdmin } = useAuth();
+  const { isAdmin, me } = useAuth();
   const queryClient = useQueryClient();
   // The sections below save what readiness is worked out from (mode, budget, provider), so each
   // save reads it again; otherwise the connection row would show the answer from before (#519).
@@ -249,17 +249,23 @@ export default function AiDmCard({
         <AiTransparencyNote />
         <AiProviderPrivacyNotice />
       </Fold>
-      <Fold
-        id="ai-dm-provider"
-        title={t('settings.aiDm.folds.provider.title')}
-        summary={t('settings.aiDm.folds.provider.summary')}
-      >
-        <ProviderForm
-          basePath={`/campaigns/${campaignId}/ai-provider`}
-          scope="campaign"
-          onChanged={() => { setProviderSaves((n) => n + 1); refreshAi(); }}
-        />
-      </Fold>
+      {hasLentDm(me, campaignId) ? (
+        <Section id="ai-dm-provider" title={t('settings.aiDm.folds.provider.title')}>
+          <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>{t('settings.temporaryDm.aiProvider')}</p>
+        </Section>
+      ) : (
+        <Fold
+          id="ai-dm-provider"
+          title={t('settings.aiDm.folds.provider.title')}
+          summary={t('settings.aiDm.folds.provider.summary')}
+        >
+          <ProviderForm
+            basePath={`/campaigns/${campaignId}/ai-provider`}
+            scope="campaign"
+            onChanged={() => { setProviderSaves((n) => n + 1); refreshAi(); }}
+          />
+        </Fold>
+      )}
     </Card>
   );
 }
@@ -481,6 +487,7 @@ function ConnectionSection({
   isAdmin: boolean;
 }) {
   const { t } = useTranslation();
+  const lentDm = hasLentDm(useAuth().me, campaignId);
   const [testing, setTesting] = useState(false);
   // What the provider last answered. It counts until the provider answers again.
   const [answer, setAnswer] = useState<{ outcome: 'ok' | 'noTools' | 'failed'; reason?: string } | null>(null);
@@ -547,9 +554,12 @@ function ConnectionSection({
                 model: provider?.model,
               })}
             </span>
-            <button className="btn btn-secondary" style={{ fontSize: 12.5 }} disabled={testing} onClick={() => void test()}>
-              {testing ? t('settings.aiDm.connection.testing') : t('settings.aiDm.connection.test')}
-            </button>
+            {/* The server lets only a permanent DM test the provider. */}
+            {!lentDm && (
+              <button className="btn btn-secondary" style={{ fontSize: 12.5 }} disabled={testing} onClick={() => void test()}>
+                {testing ? t('settings.aiDm.connection.testing') : t('settings.aiDm.connection.test')}
+              </button>
+            )}
           </div>
           <p role="status" className="text-sm" style={{ margin: 0, color: notReached ? undefined : testFailed ? '#f87171' : 'var(--color-accent)' }}>
             {!testing && (notReached ? t('settings.aiDm.connection.testNotReached') : answerText)}

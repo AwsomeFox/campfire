@@ -184,7 +184,7 @@ export class AttachmentsController {
     if (download !== undefined && download !== '1') {
       throw new BadRequestException("Unsupported download — allowed: '1' (or omit for inline)");
     }
-    const row = await this.attachmentsService.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Attachment', await this.attachmentsService.getRowOrThrow(id));
     const role = await this.access.requireMember(user, row.campaignId);
 
     // Issue #97/#463: a hidden (DM-only, unrevealed) attachment must be indistinguishable
@@ -268,7 +268,7 @@ export class AttachmentsController {
     @Body() body: AttachmentMetadataUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.attachmentsService.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Attachment', await this.attachmentsService.getRowOrThrow(id));
     const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
     return this.attachmentsService.updateMetadata(id, body, user, role);
   }
@@ -319,7 +319,7 @@ export class AttachmentsController {
   })
   @ApiResponse({ status: 201, description: 'Ladder re-planned; generation runs in the background.' })
   async retryDerivatives(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.attachmentsService.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Attachment', await this.attachmentsService.getRowOrThrow(id));
     await this.access.requireRole(user, row.campaignId, 'dm');
     return this.attachmentsService.retryDerivatives(row);
   }
@@ -331,7 +331,7 @@ export class AttachmentsController {
    * handout's metadata by forgetting one of the two checks.
    */
   private async requireReadableAttachment(id: number, user: RequestUser) {
-    const row = await this.attachmentsService.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Attachment', await this.attachmentsService.getRowOrThrow(id));
     const role = await this.access.requireMember(user, row.campaignId);
     if (role !== 'dm') {
       if (row.hidden) throw new NotFoundException(`Attachment ${id} not found`);
@@ -366,7 +366,7 @@ export class AttachmentsController {
   @ApiOperation({ summary: 'Reveal an attachment to players', description: 'dm role required. Clears the DM-only flag so all campaign members can fetch the file.' })
   @ApiResponse({ status: 201, description: 'Updated attachment (hidden=false).' })
   async reveal(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.attachmentsService.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Attachment', await this.attachmentsService.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     if (await this.attachmentsService.isFogProtectedEncounterMap(id, row.campaignId)) {
       throw new ConflictException('This attachment is protecting a fogged encounter map — reveal the full board or disable fog first');
@@ -382,7 +382,7 @@ export class AttachmentsController {
   @ApiOperation({ summary: 'Hide an attachment from players', description: 'dm role required. Sets the DM-only flag so non-DM members can no longer fetch or list the file.' })
   @ApiResponse({ status: 201, description: 'Updated attachment (hidden=true).' })
   async hide(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.attachmentsService.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Attachment', await this.attachmentsService.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.attachmentsService.setHidden(id, true, user, role);
   }
@@ -391,7 +391,7 @@ export class AttachmentsController {
   @ApiOperation({ summary: 'Delete an attachment', description: 'Requires campaign membership; the service layer further restricts to the uploader or a dm.' })
   @ApiResponse({ status: 200, description: 'Metadata removed; filesystem erasure verified unless filesPending is true.' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.attachmentsService.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Attachment', await this.attachmentsService.getRowOrThrow(id));
     // Issue #1636: `requireMember(..., { write: true })` only asserts the CAMPAIGN is
     // writable, not that the CALLER has write authority — it returns a viewer's role
     // unchanged. The service's ownership check below (`uploaderUserId === user.id`) is

@@ -1894,7 +1894,7 @@ describe('action resolver (real SQLite, service layer)', () => {
     } as unknown as ActionApplyRequest;
 
     const { undoToken } = service.apply(encounterId, forged, alice, 'player');
-    expect(undoToken.targets[0].hpBefore).toBe(60);
+    expect(undoToken.chainId).toBe(preview.chainId);
     const drakeRow = orm.select().from(combatants).where(eq(combatants.id, drake)).get()!;
     // The HONEST server-derived damage landed — never the forged 999999.
     expect(drakeRow.hpCurrent).toBe(60 - honestDamage);

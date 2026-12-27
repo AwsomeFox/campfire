@@ -1,0 +1,8 @@
+{
+  "comments": {
+    "deleteDialog": {
+      "title": "Delete comment?",
+      "body": "The comment will be hidden and shown as [deleted], but any replies are preserved. A DM or the author can restore it later."
+    }
+  }
+}

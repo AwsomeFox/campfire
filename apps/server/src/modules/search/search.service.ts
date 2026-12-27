@@ -9,7 +9,6 @@ import { CAMPAIGN_SEARCH_FTS_AVAILABLE, DB, type DrizzleDb } from '../../db/db.m
 import {
   characters,
   comments,
-  campaigns,
   encounters,
   factions,
   inventoryItems,
@@ -713,29 +712,26 @@ export class SearchService {
         // repeated here exactly as it is for comments further down.
         notDeleted(notes.quarantinedAt),
       ));
-      const noteEntityNames = await this.resolveNoteEntityNames(campaignId, rows);
       // Issue #597: a personal block hides the blocked member's notes from the blocker's
       // reads, and full-text search must honour the same rule — otherwise the one place
       // blocked content stays reachable is a search box, which is the surface most likely
       // to surface it out of context. Mirrors the filter in NotesService.listForCampaign.
       const blockedAuthors = await blockedTargetsOf(this.db, user.id, campaignId);
-      for (const note of rows) {
+      const readable = rows.filter((note) => {
         const canSee =
           note.visibility === 'party_shared'
           || note.authorUserId === user.id
           || (role === 'dm' && (note.visibility === 'dm_shared' || note.visibility === 'whisper'))
           || (note.visibility === 'whisper' && note.recipientUserId === user.id);
-        if (!canSee) continue;
-        if (note.authorUserId !== user.id && blockedAuthors.has(note.authorUserId)) continue;
-        const entityName = note.entityType && note.entityId != null
-          ? noteEntityNames.get(`${note.entityType}:${note.entityId}`) ?? null
-          : null;
+        return canSee && (note.authorUserId === user.id || !blockedAuthors.has(note.authorUserId));
+      });
+      for (const note of await this.notes.forReader(campaignId, readable, user, role)) {
         addHit({
           type: 'note',
           id: note.id,
-          title: entityName ? `Note on ${entityName}` : 'Note',
+          title: note.entityName ? `Note on ${note.entityName}` : 'Note',
           fields: [{ field: 'body', text: note.body }],
-          extra: { entityType: note.entityType as SearchResult['entityType'], entityId: note.entityId },
+          extra: { entityType: note.entityType, entityId: note.entityId },
         });
       }
     }
@@ -925,81 +921,6 @@ export class SearchService {
       });
     }
     return results;
-  }
-
-  private async resolveNoteEntityNames(
-    campaignId: number,
-    rows: Array<{ entityType: string | null; entityId: number | null }>,
-  ): Promise<Map<string, string>> {
-    const idsByType = new Map<string, Set<number>>();
-    for (const row of rows) {
-      if (!row.entityType || row.entityId == null) continue;
-      const set = idsByType.get(row.entityType) ?? new Set<number>();
-      set.add(row.entityId);
-      idsByType.set(row.entityType, set);
-    }
-
-    const names = new Map<string, string>();
-    const addNames = (type: string, found: Array<{ id: number; name: string }>) => {
-      for (const row of found) names.set(`${type}:${row.id}`, row.name);
-    };
-
-    for (const [type, idSet] of idsByType) {
-      const ids = [...idSet];
-      switch (type) {
-        case 'quest':
-          addNames(type, await this.db
-            .select({ id: quests.id, name: quests.title })
-            .from(quests)
-            .where(and(eq(quests.campaignId, campaignId), inArray(quests.id, ids), notDeleted(quests.deletedAt))));
-          break;
-        case 'npc':
-          addNames(type, await this.db
-            .select({ id: npcs.id, name: npcs.name })
-            .from(npcs)
-            .where(and(eq(npcs.campaignId, campaignId), inArray(npcs.id, ids), notDeleted(npcs.deletedAt))));
-          break;
-        case 'location':
-          addNames(type, await this.db
-            .select({ id: locations.id, name: locations.name })
-            .from(locations)
-            .where(and(eq(locations.campaignId, campaignId), inArray(locations.id, ids), notDeleted(locations.deletedAt))));
-          break;
-        case 'character':
-          addNames(type, await this.db
-            .select({ id: characters.id, name: characters.name })
-            .from(characters)
-            .where(and(eq(characters.campaignId, campaignId), inArray(characters.id, ids), notDeleted(characters.deletedAt))));
-          break;
-        case 'session': {
-          const found = await this.db
-            .select({ id: sessions.id, title: sessions.title, number: sessions.number })
-            .from(sessions)
-            .where(and(eq(sessions.campaignId, campaignId), inArray(sessions.id, ids), notDeleted(sessions.deletedAt)));
-          addNames(type, found.map((row) => ({ id: row.id, name: row.title || `Session ${row.number}` })));
-          break;
-        }
-        case 'campaign':
-          addNames(type, await this.db
-            .select({ id: campaigns.id, name: campaigns.name })
-            .from(campaigns)
-            .where(and(eq(campaigns.id, campaignId), inArray(campaigns.id, ids), notDeleted(campaigns.deletedAt))));
-          break;
-        case 'encounter':
-          addNames(type, await this.db
-            .select({ id: encounters.id, name: encounters.name })
-            .from(encounters)
-            .where(and(eq(encounters.campaignId, campaignId), inArray(encounters.id, ids), notDeleted(encounters.deletedAt))));
-          break;
-        case 'faction':
-          addNames(type, await this.db
-            .select({ id: factions.id, name: factions.name })
-            .from(factions)
-            .where(and(eq(factions.campaignId, campaignId), inArray(factions.id, ids), notDeleted(factions.deletedAt))));
-          break;
-      }
-    }
-    return names;
   }
 
   /**

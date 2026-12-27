@@ -627,9 +627,12 @@ describe('proposals (e2e, real cookie sessions)', () => {
       .patch(`/api/v1/quests/${staleQuestId}?proposed=true`)
       .send({ title: 'Stale Target Quest (proposed)' });
     expect(proposeRes.status).toBe(202);
-    expect(proposeRes.body.proposal.baseSnapshotHash).toBeTruthy();
     expect(proposeRes.body.proposal.baseUpdatedAt).toBeTruthy();
     const proposalId = proposeRes.body.proposal.id;
+    // The hash covers fields that are not for players, so only the DM gets it.
+    expect(proposeRes.body.proposal.baseSnapshotHash).toBeNull();
+    const forDm = await dmAgent.get(`/api/v1/campaigns/${campaignId}/proposals`);
+    expect(forDm.body.find((p: { id: number }) => p.id === proposalId).baseSnapshotHash).toBeTruthy();
 
     await dmAgent.patch(`/api/v1/quests/${staleQuestId}`).send({ title: 'Stale Target Quest (dm edited)' });
 

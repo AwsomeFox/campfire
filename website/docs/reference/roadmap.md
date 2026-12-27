@@ -28,7 +28,7 @@ The end-to-end tabletop loop is complete and covered by an automated test suite.
 - ✅ **Battle maps / VTT** (#39/#40) — a grid the DM configures (size, scale, unit, snap), draggable **tokens** with sizes, a **measure/ruler** tool, and **fog of war**: the DM reveals rectangular regions and a non-DM viewer never learns the position of a token hidden in the dark (the server redacts unrevealed token coordinates)
 - ✅ **Procedural map generator** (#306/#409) — a first-party, offline, license-clean generator (dungeon / cave / wilderness, size, complexity, theme, reproducible seed). The generate/preview REST endpoints and the `generate_map` MCP tool ship the engine; the web **generation wizard** is the human workflow: preview a candidate map and reroll it **without** attaching or spending storage quota, then **Use this map** to atomically attach it to an encounter with an aligned grid (kept DM-only, hidden from Handouts). Discoverable beside upload on the encounter and region-map surfaces
 - ✅ **Dice roller** — server-side, audited, on the dashboard and in combat, with a campaign-shared roll log every member sees; supports keep/drop notation (`khN`/`klN`/`dhN`/`dlN`, i.e. advantage/disadvantage and 4d6-drop-lowest) and an optional DC + label so a roll records success/failure
-- ✅ **Compendium** — **multi-source** rule packs from a per-source picker: **live one-click** imports for D&D 5e (Open5e), Pathfinder 2e (Archives of Nethys) and Open Legend, **mirror-URL / JSON upload** for Pathfinder 1e, Starfinder, 13th Age and OSR retroclones, **plus a generic open-licensed dataset upload** for anything else (license-gated). Installs run as non-blocking background jobs with per-section progress, and a DM (not just the server admin) can install; exact-name-first full-text search and a reader
+- ✅ **Compendium** — **multi-source** rule packs from a per-source picker: **live one-click** imports for D&D 5e (Open5e), Pathfinder 2e and Starfinder 2e (Archives of Nethys), Open Legend, Ironsworn: Starforged and Cepheus Engine (text only), **mirror-URL / JSON upload** for Pathfinder 1e, Starfinder 1e, 13th Age and OSR retroclones, **plus a generic open-licensed dataset upload** for anything else (license-gated). Installs run as non-blocking background jobs with per-section progress, and a DM (not just the server admin) can install; exact-name-first full-text search and a reader
 - ✅ **Campaign search & @-mentions** — campaign-wide, role-safe search across entities, encounters, and scheduled-session title/date/time/table notes, with stable deep links and @-mention link targets
 - ✅ **Proposals** — AI/collab writes queue for DM approval, with before/after diffs against current state
 - ✅ **Notifications** — recap posted, note reply, added to a campaign, next session — with an in-app bell
@@ -91,12 +91,12 @@ who hits them. Grouped by theme:
 
 **Table depth**
 
-- ✅ **XP & levelling** — XP tracking with 5e thresholds, party-wide DM awards, and a guided level-up (level +1, new max HP, damage carried over)
+- ✅ **XP & levelling** — XP tracking (D&D 5e, Pathfinder 1e and 2e, and Starfinder 1e and 2e each with their own level table), DM awards to the characters the DM selects, and a guided level-up (level +1, new max HP, damage carried over)
 - ✅ **Inventory & loot** — party treasury (coin) and per-character items
 - ✅ **Campaign archive** — a real read-only "completed" state, enforced server-wide
 - ✅ **Campaign templates / cloning / import** — full or template (prep-only) duplication, plus import of a Campfire JSON export (round-trips the export)
 - ✅ **D&D Beyond import** — pull a **public** D&D Beyond character sheet by id or URL (unofficial, read-only)
-- ✅ **Multi-system rule packs** — **live one-click** importers for D&D 5e (Open5e), Pathfinder 2e (Archives of Nethys) and Open Legend; **mirror-URL / JSON upload** for Pathfinder 1e, Starfinder, 13th Age and OSR retroclones; and a **generic open-licensed dataset upload** for anything else (all license-gated)
+- ✅ **Multi-system rule packs** — **live one-click** importers for D&D 5e (Open5e), Pathfinder 2e and Starfinder 2e (Archives of Nethys), Open Legend, Ironsworn: Starforged and Cepheus Engine (text only); **mirror-URL / JSON upload** for Pathfinder 1e, Starfinder 1e, 13th Age and OSR retroclones; and a **generic open-licensed dataset upload** for anything else (all license-gated)
 - ✅ **DM-installable content** — a DM (not just the server admin) can install rule packs, and install runs as a non-blocking background job with per-section progress
 
 **Operator confidence**

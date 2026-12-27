@@ -20,6 +20,8 @@
  * `.unit.spec.ts` without a browser.
  */
 
+import type { TFunction } from 'i18next';
+
 export const DISMISS_KEY = 'campfire.installHintDismissed';
 export const MOBILE_QUERY = '(max-width: 768px)';
 export const STANDALONE_QUERY = '(display-mode: standalone)';
@@ -116,40 +118,41 @@ export function shouldRenderInstallHint(status: InstallHintStatus): boolean {
 export function installHintGuidance(
   platform: InstallPlatform,
   hasNativePrompt: boolean,
+  t: TFunction,
 ): InstallHintGuidance {
   if (hasNativePrompt) {
     return {
-      title: 'Install Campfire on this device',
-      body: 'Install for offline access between sessions.',
-      nativeActionLabel: 'Install',
+      title: t('dashboard.install.title'),
+      body: t('dashboard.install.native'),
+      nativeActionLabel: t('dashboard.install.action'),
     };
   }
 
   switch (platform) {
     case 'ios':
       return {
-        title: 'Install Campfire on this device',
-        body: 'Share → Add to Home Screen. Works offline between sessions.',
+        title: t('dashboard.install.title'),
+        body: t('dashboard.install.ios'),
         nativeActionLabel: null,
       };
     case 'android':
       return {
-        title: 'Install Campfire on this device',
-        body: 'Browser menu → Install app / Add to Home Screen. Works offline between sessions.',
+        title: t('dashboard.install.title'),
+        body: t('dashboard.install.android'),
         nativeActionLabel: null,
       };
     case 'desktop':
       return {
-        title: 'Install Campfire on this device',
-        body: 'Browser menu or address-bar install icon → Install Campfire. Works offline between sessions.',
+        title: t('dashboard.install.title'),
+        body: t('dashboard.install.desktop'),
         nativeActionLabel: null,
       };
     default: {
       const _exhaustive: never = platform;
       void _exhaustive;
       return {
-        title: 'Install Campfire on this device',
-        body: 'Browser menu → Add to Home Screen. Works offline between sessions.',
+        title: t('dashboard.install.title'),
+        body: t('dashboard.install.other'),
         nativeActionLabel: null,
       };
     }

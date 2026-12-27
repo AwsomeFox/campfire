@@ -487,6 +487,7 @@ export default function TimelinePage() {
 
       {canDmWrite && visibilityEventId != null && (
         <VisibleToPlayersBar
+          key={visibilityEventId}
           visible={!!events.find((e) => e.id === visibilityEventId && !e.hidden)}
           onHide={async () => {
             await api.patch<TimelineEvent>(`${API}/timeline/${visibilityEventId}`, { hidden: true });

@@ -187,11 +187,22 @@ export interface SystemEntry {
     /** #2303 — a DM switched approval of the AI's changes on or off. */
     | 'approvalOn'
     | 'approvalOff'
+    /** Somebody asked the AI to try again, with a hint in `text` or without. */
+    | 'retry'
+    /** Somebody disputed what the AI said: their words are `text`. */
+    | 'dispute'
+    /** The AI was stopped in the middle of its turn. */
+    | 'cancelled'
+    | 'tablePaused'
+    | 'tableResumed'
+    | 'voteExpired'
     | 'info';
   /** Optional raw text (e.g. a seeded scene label or a stuck detail) for the page to render. */
   text?: string;
   /** Optional structured payload (e.g. the stuck reason, vote outcome) for the page. */
   data?: Record<string, string>;
+  /** As for a message, on a dispute or a hint. */
+  unread?: AiDmUnread;
   /** Authoritative per-campaign order (#572). */
   seq?: number;
   at: string;
@@ -240,7 +251,7 @@ export function transcriptEntryId(event: Pick<AiDmTranscriptEvent, 'eventId' | '
 export function catchUpSeq(state: TranscriptState): number {
   return state.entries.reduce(
     (from, e) => {
-      const waits = (e.kind === 'tool' && e.outcome === 'waiting') || (e.kind === 'player' && e.unread === 'waiting');
+      const waits = (e.kind === 'tool' && e.outcome === 'waiting') || ((e.kind === 'player' || e.kind === 'system') && e.unread === 'waiting');
       return waits && e.seq ? Math.min(from, e.seq - 1) : from;
     },
     state.lastSeq ?? 0,
@@ -252,7 +263,7 @@ export function catchUpSeq(state: TranscriptState): number {
  * result: a known result stays (#2309). The same goes for a message that no longer waits.
  */
 function keepDecision(known: TranscriptEntry | undefined, next: TranscriptEntry): TranscriptEntry {
-  if (known?.kind === 'player' && next.kind === 'player') {
+  if ((known?.kind === 'player' && next.kind === 'player') || (known?.kind === 'system' && next.kind === 'system')) {
     return next.unread === 'waiting' && known.seq !== undefined && known.unread !== 'waiting' ? known : next;
   }
   if (known?.kind !== 'tool' || next.kind !== 'tool' || (next.outcome !== 'waiting' && next.outcome !== 'unknown')) return next;
@@ -745,6 +756,16 @@ function asStringMap(payload: Record<string, unknown>): Record<string, string> {
   return out;
 }
 
+/** `control` events that only need a line of their own. */
+const OTHER_CONTROLS: Record<string, SystemEntry['variant'] | undefined> = {
+  retry: 'retry',
+  dispute: 'dispute',
+  'emergency-pause': 'paused',
+  safety_hold: 'tablePaused',
+  safety_hold_released: 'tableResumed',
+  vote_expired_on_restart: 'voteExpired',
+};
+
 /**
  * Fold one authoritative server transcript event into the view model (#572).
  *
@@ -893,8 +914,7 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
       return upsert({
         id: event.eventId,
         kind: 'system',
-        variant: 'info',
-        text: asText(event.payload.narration) || undefined,
+        variant: 'cancelled',
         data: { stopReason: asText(event.payload.stopReason) },
         seq: event.seq,
         at: event.at,
@@ -968,13 +988,17 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
                           ? 'approvalOn'
                           : control === 'collaborative_ended'
                             ? 'approvalOff'
-                            : 'info';
+                            : OTHER_CONTROLS[control] ?? 'info';
+      const unread = AiDmUnread.safeParse(event.payload.unread);
       return upsert({
         id: event.eventId,
         kind: 'system',
         variant,
-        text: asText(event.payload.detail) || undefined,
-        data: asStringMap(event.payload),
+        // The words of a hint are `text`. An older server kept them as `hint`, when the dialog did not
+        // say yet that the table reads them, so those stay out of the story.
+        text: asText(event.payload.detail) || asText(event.payload.objection) || asText(event.payload.text) || undefined,
+        data: { ...asStringMap(event.payload), ...(event.actorName ? { name: event.actorName } : {}) },
+        ...(unread.success ? { unread: unread.data } : {}),
         seq: event.seq,
         at: event.at,
       });

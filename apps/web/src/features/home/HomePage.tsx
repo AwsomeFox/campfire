@@ -33,18 +33,19 @@ import { formatCampaignSessionPosition } from '../../lib/sessionPosition';
 import { UIIcon } from '../../components/UIIcon';
 
 /** Issue #851 — plain-language reason a blocked create/import shows. */
-const CAMPAIGN_ALLOWANCE_REASON_COPY: Record<CampaignAllowanceReason, string> = {
-  ok: '',
-  policy_admins_only: 'Only server admins may create or import a campaign on this server.',
-  policy_requires_approval: 'Campaign creation is restricted to approved organizers on this server.',
-  limit_active_per_user: "You have reached this server's limit on active campaigns per user.",
-  limit_total_per_user: "You have reached this server's limit on total campaigns per user.",
-  limit_active_server_wide: 'This server has reached its limit on active campaigns.',
-  limit_total_server_wide: 'This server has reached its limit on total campaigns.',
+const CAMPAIGN_ALLOWANCE_REASON_KEY: Record<CampaignAllowanceReason, string> = {
+  ok: 'home.allowance.restricted',
+  policy_admins_only: 'home.allowance.adminsOnly',
+  policy_requires_approval: 'home.allowance.needsApproval',
+  limit_active_per_user: 'home.allowance.activePerUser',
+  limit_total_per_user: 'home.allowance.totalPerUser',
+  limit_active_server_wide: 'home.allowance.activeServerWide',
+  limit_total_server_wide: 'home.allowance.totalServerWide',
 };
 
 /** Deterministic cover gradient per campaign, echoing the design's cc.cover swatches. */
 function NewCampaignTile({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
   return (
     <button
       onClick={onClick}
@@ -64,7 +65,7 @@ function NewCampaignTile({ onClick }: { onClick: () => void }) {
       >
         <UIIcon name="add" size="sm" />
       </span>
-      New campaign
+      {t('home.wizard.title')}
     </button>
   );
 }
@@ -119,6 +120,7 @@ function ImportCampaignTile({
   onImported: (c: Campaign) => void | Promise<void>;
   onError: (message: string) => void;
 }) {
+  const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
 
@@ -143,13 +145,13 @@ function ImportCampaignTile({
         try {
           doc = JSON.parse(text);
         } catch {
-          throw new Error('That file is not a Campfire export — pick a .zip (with maps/portraits) or a .json export.');
+          throw new Error(t('home.import.notExport'));
         }
         created = await api.post<Campaign>(`${API}/campaigns/import`, doc);
       }
       await onImported(created);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Import failed.');
+      onError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : t('home.import.failed'));
     } finally {
       setImporting(false);
     }
@@ -183,7 +185,7 @@ function ImportCampaignTile({
         >
           <UIIcon name="upload" size="sm" />
         </span>
-        {importing ? 'Importing…' : 'Import from export (.zip / .json)'}
+        {importing ? t('home.import.busy') : t('home.import.action')}
       </button>
     </>
   );
@@ -210,6 +212,7 @@ function CampaignCreationEntryPoints({
   onError: (message: string) => void;
   onRequestFiled: () => void;
 }) {
+  const { t } = useTranslation();
   const [requesting, setRequesting] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
 
@@ -220,7 +223,7 @@ function CampaignCreationEntryPoints({
       await api.post(`${API}/campaigns/creation-requests`, {});
       onRequestFiled();
     } catch (err) {
-      setRequestError(err instanceof ApiError ? err.message : 'Could not file the request.');
+      setRequestError(err instanceof ApiError ? err.message : t('home.allowance.requestFailed'));
     } finally {
       setRequesting(false);
     }
@@ -231,7 +234,7 @@ function CampaignCreationEntryPoints({
   if (!allowance || allowance.canCreate) {
     const usageLine =
       allowance && allowance.activePerUser.max != null
-        ? `${allowance.activePerUser.used} of ${allowance.activePerUser.max} active campaigns used`
+        ? t('home.allowance.used', { used: allowance.activePerUser.used, max: allowance.activePerUser.max })
         : null;
     return (
       <>
@@ -248,16 +251,16 @@ function CampaignCreationEntryPoints({
 
   return (
     <div className="col-span-full space-y-2 text-sm text-slate-300" style={{ fontSize: 12.5 }}>
-      <p style={{ margin: 0 }}>{CAMPAIGN_ALLOWANCE_REASON_COPY[allowance.reason] || 'Campaign creation is currently restricted on this server.'}</p>
+      <p style={{ margin: 0 }}>{t(CAMPAIGN_ALLOWANCE_REASON_KEY[allowance.reason] ?? 'home.allowance.restricted')}</p>
       {allowance.reason === 'policy_requires_approval' && (
         <>
           {allowance.hasPendingRequest ? (
             <p className="text-muted" style={{ margin: 0 }}>
-              Your request is pending review by a server admin.
+              {t('home.allowance.pending')}
             </p>
           ) : (
             <Btn density="compact" className="text-xs" onClick={() => void requestAccess()} disabled={requesting}>
-              {requesting ? 'Requesting…' : 'Request organizer access'}
+              {requesting ? t('home.allowance.requesting') : t('home.allowance.request')}
             </Btn>
           )}
         </>
@@ -284,18 +287,19 @@ function CampaignTile({
   archived?: boolean;
   onNavigate?: (event: { preventDefault(): void }) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <Card
       density="compact"
       elev="sm"
       flush
-      className="text-left overflow-hidden flex flex-col gap-0"
+      className="text-start overflow-hidden flex flex-col gap-0"
       style={archived ? { opacity: 0.72 } : undefined}
     >
       <Link
         to={href}
         onClick={onNavigate}
-        className="text-left overflow-hidden flex-1"
+        className="text-start overflow-hidden flex-1"
         style={{ color: 'inherit', textDecoration: 'none' }}
       >
         <CampaignCover
@@ -308,10 +312,10 @@ function CampaignTile({
           <div>
             <div className="card-title" style={{ fontSize: 16 }}>{campaign.name}</div>
             <div className="flex gap-1.5 flex-wrap" style={{ marginTop: 6 }}>
-              <Chip variant={statusVariant(campaign.status)}>{campaign.status}</Chip>
-              {archived && <Chip variant="private">read-only</Chip>}
+              <Chip variant={statusVariant(campaign.status)}>{t(`home.statusWord.${campaign.status}`)}</Chip>
+              {archived && <Chip variant="private">{t('home.readOnly')}</Chip>}
               {role && (
-                <Chip variant="dm">{role === 'dm' ? 'DM' : role === 'player' ? 'Player' : 'Viewer'}</Chip>
+                <Chip variant="dm">{t(role === 'dm' ? 'nav.roleDm' : role === 'player' ? 'nav.rolePlayer' : 'nav.roleViewer')}</Chip>
               )}
             </div>
           </div>
@@ -321,7 +325,7 @@ function CampaignTile({
             </p>
           )}
           <div className="text-muted" style={{ fontSize: 11.5 }}>
-            {formatCampaignSessionPosition(campaign)}
+            {formatCampaignSessionPosition(campaign, t)}
           </div>
         </div>
       </Link>
@@ -331,7 +335,7 @@ function CampaignTile({
           onClick={onNavigate}
           className="cf-btn cf-btn-ghost cf-density-compact text-xs inline-flex w-full justify-center no-underline"
         >
-          Dashboard
+          {t('home.openDashboard')}
         </Link>
       </div>
     </Card>
@@ -348,6 +352,7 @@ function CampaignTile({
  * hub grid picks the campaign back up.
  */
 function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) {
+  const { t } = useTranslation();
   const [trashed, setTrashed] = useState<Campaign[]>([]);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -373,7 +378,7 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
       setTrashed((prev) => prev.filter((x) => x.id !== c.id));
       await onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't restore campaign.");
+      setError(err instanceof ApiError ? err.message : t('home.trash.restoreFailed'));
     } finally {
       setBusyId(null);
     }
@@ -390,11 +395,11 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
       setTrashed((prev) => prev.filter((x) => x.id !== c.id));
       if (outcome.filesPending) {
         setFilesPendingNotice(
-          `“${c.name}” is gone from the database, but some uploaded files could not be erased from disk yet. A server admin can finish cleanup under Storage.`,
+          t('home.trash.filesPending', { name: c.name }),
         );
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't permanently delete campaign.");
+      setError(err instanceof ApiError ? err.message : t('home.trash.purgeFailed'));
     } finally {
       setBusyId(null);
       setPurgeTarget(null);
@@ -406,10 +411,9 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
   return (
     <>
       <div style={{ marginTop: 10 }}>
-        <h4 style={{ margin: 0, color: 'var(--color-neutral-300)' }}>Trash</h4>
+        <h4 style={{ margin: 0, color: 'var(--color-neutral-300)' }}>{t('nav.trash')}</h4>
         <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
-          Deleted campaigns are kept here — every note, session and uploaded file is intact.
-          Restore one, or delete it permanently to reclaim its space.
+          {t('home.trash.intro')}
         </p>
       </div>
       <div className="flex flex-col gap-2">
@@ -418,7 +422,7 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
             <div className="flex-1 min-w-0 wrap-anywhere">
               <div className="card-title" style={{ fontSize: 14 }}>{c.name}</div>
               <div className="text-muted" style={{ fontSize: 11.5 }}>
-                Deleted {timeAgo(c.deletedAt)}
+                {t('home.trash.deletedWhen', { when: timeAgo(c.deletedAt) })}
               </div>
             </div>
             <button
@@ -427,7 +431,7 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
               disabled={busyId === c.id}
               onClick={() => void restore(c)}
             >
-              {busyId === c.id ? 'Working…' : 'Restore'}
+              {busyId === c.id ? t('home.trash.working') : t('home.trash.restore')}
             </button>
             <button
               className="btn btn-ghost btn-danger"
@@ -435,7 +439,7 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
               disabled={busyId === c.id}
               onClick={() => setPurgeTarget(c)}
             >
-              Delete permanently
+              {t('home.trash.purge')}
             </button>
           </Card>
         ))}
@@ -445,21 +449,19 @@ function TrashSection({ onChanged }: { onChanged: () => void | Promise<void> }) 
         <p className="text-muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>
           {filesPendingNotice}{' '}
           <Link to="/admin/storage#fs-cleanup" style={{ color: 'var(--color-accent-400)' }}>
-            Open Storage
+            {t('home.trash.openStorage')}
           </Link>
         </p>
       )}
       {purgeTarget && (
         <ConfirmDialog
-          title={`Permanently delete "${purgeTarget.name}"?`}
+          title={t('home.trash.purgeTitle', { name: purgeTarget.name })}
           body={
             <p style={{ margin: 0 }}>
-              This permanently removes every database row for this campaign. Uploaded files are erased from
-              disk as part of the same operation when the filesystem allows; if cleanup fails, the server
-              keeps retrying and Storage shows what is still pending.
+              {t('home.trash.purgeBody')}
             </p>
           }
-          confirmLabel="Delete permanently"
+          confirmLabel={t('home.trash.purge')}
           busy={busyId === purgeTarget.id}
           onConfirm={() => void purge(purgeTarget)}
           onCancel={() => setPurgeTarget(null)}
@@ -596,7 +598,7 @@ export function HomePage() {
     <div className="max-w-[952px] cf-page pb-12 flex flex-col gap-4.5 cf-authed-shell">
       <PageHeader
         title={t('home.title')}
-        subtitle="Everything on this server, one sign-in. Roles are per campaign. Opening a campaign resumes the matching module or your last place there."
+        subtitle={t('home.subtitle')}
       />
 
       {loading ? (
@@ -604,13 +606,12 @@ export function HomePage() {
           <Skeleton lines={4} />
         </Card>
       ) : error ? (
-        <ErrorNote message="Couldn't reach the server to load your campaigns." onRetry={() => void refresh()} />
+        <ErrorNote message={t('home.loadFailed')} onRetry={() => void refresh()} />
       ) : allCampaigns.length === 0 ? (
         <div className="max-w-md space-y-4">
-          <EmptyState icon="candle-flame" title="No campaigns yet — light the first fire." />
+          <EmptyState icon="candle-flame" title={t('home.emptyTitle')} />
           <p className="text-muted" style={{ fontSize: 12.5, margin: 0 }}>
-            New here as a player? Follow a campaign invite, or ask a DM or server admin to add your account — no
-            need to create a campaign.
+            {t('home.emptyBody')}
           </p>
           <CampaignCreationEntryPoints
             allowance={allowance}
@@ -626,21 +627,21 @@ export function HomePage() {
           <div
             className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-end"
             role="search"
-            aria-label="Filter campaigns"
+            aria-label={t('home.filters.label')}
           >
             <label className="flex flex-col gap-1 flex-1 min-w-[180px]" style={{ fontSize: 12.5 }}>
-              <span className="text-muted">Search</span>
+              <span className="text-muted">{t('home.filters.search')}</span>
               <input
                 type="search"
                 value={filters.query}
                 onChange={(e) => setFilters((prev) => ({ ...prev, query: e.target.value }))}
-                placeholder="Name or description"
+                placeholder={t('home.filters.searchPlaceholder')}
                 className="input"
                 style={{ minHeight: 40 }}
               />
             </label>
             <label className="flex flex-col gap-1" style={{ fontSize: 12.5, minWidth: 140 }}>
-              <span className="text-muted">Role</span>
+              <span className="text-muted">{t('home.filters.role')}</span>
               <select
                 value={filters.role}
                 onChange={(e) =>
@@ -652,14 +653,14 @@ export function HomePage() {
                 className="input"
                 style={{ minHeight: 40 }}
               >
-                <option value="all">All roles</option>
-                <option value="dm">DM</option>
-                <option value="player">Player</option>
-                <option value="viewer">Viewer</option>
+                <option value="all">{t('home.filters.allRoles')}</option>
+                <option value="dm">{t('nav.roleDm')}</option>
+                <option value="player">{t('nav.rolePlayer')}</option>
+                <option value="viewer">{t('nav.roleViewer')}</option>
               </select>
             </label>
             <label className="flex flex-col gap-1" style={{ fontSize: 12.5, minWidth: 140 }}>
-              <span className="text-muted">Status</span>
+              <span className="text-muted">{t('home.filters.status')}</span>
               <select
                 value={filters.status}
                 onChange={(e) =>
@@ -671,10 +672,10 @@ export function HomePage() {
                 className="input"
                 style={{ minHeight: 40 }}
               >
-                <option value="all">All statuses</option>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-                <option value="completed">Completed</option>
+                <option value="all">{t('home.filters.allStatuses')}</option>
+                <option value="active">{t('home.status.active')}</option>
+                <option value="paused">{t('home.status.paused')}</option>
+                <option value="completed">{t('home.status.completed')}</option>
               </select>
             </label>
           </div>
@@ -682,7 +683,7 @@ export function HomePage() {
           {recentItems.length > 0 && (
             <section aria-labelledby="recent-campaigns-heading">
               <h4 id="recent-campaigns-heading" style={{ margin: '0 0 8px', color: 'var(--color-neutral-300)' }}>
-                Recent
+                {t('home.recent')}
               </h4>
               <div
                 className="grid gap-3.5"
@@ -731,7 +732,7 @@ export function HomePage() {
           </div>
           {filtersActive && filtered.length === 0 && (
             <p className="text-muted" style={{ fontSize: 13, margin: 0 }}>
-              No campaigns match these filters.
+              {t('home.filters.none')}
             </p>
           )}
           {importError && <ErrorNote message={importError} />}
@@ -739,9 +740,9 @@ export function HomePage() {
           {archivedCampaigns.length > 0 && (
             <>
               <div style={{ marginTop: 10 }}>
-                <h4 style={{ margin: 0, color: 'var(--color-neutral-300)' }}>Archive</h4>
+                <h4 style={{ margin: 0, color: 'var(--color-neutral-300)' }}>{t('home.archive.title')}</h4>
                 <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
-                  Paused and completed campaigns are read-only until a DM sets them back to active.
+                  {t('home.archive.intro')}
                 </p>
               </div>
               <div

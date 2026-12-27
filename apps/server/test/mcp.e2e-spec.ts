@@ -4687,7 +4687,9 @@ describe('mcp endpoint (e2e, real sessions + PATs)', () => {
         arguments: { arcId: arc.id },
       });
       expect(denied.isError).toBe(true);
-      expect((denied.content as TextContent[])[0].text).toContain('403');
+      // Not 403: the storyline is for the DM alone, and a refusal would tell that this arc exists.
+      expect((denied.content as TextContent[])[0].text).toContain(`Story arc ${arc.id} not found`);
+      expect((await dmClient.callTool({ name: 'get_arc', arguments: { arcId: arc.id } })).isError).toBeFalsy();
     });
 
     it('missing required args return isError for remaining write tools', async () => {

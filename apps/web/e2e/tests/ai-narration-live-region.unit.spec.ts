@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test';
 import {
   advanceNarrationLog,
-  announceableEntryIds,
-  beginNarrationLogLive,
-  collectPreLiveAnnounceableIds,
   formatNarrationLogAddition,
+  hearStory,
   nextComposerStatusAnnouncement,
   NARRATION_LOG_LIVE_REGION,
   NARRATION_STATUS_LIVE_REGION,
@@ -229,18 +227,15 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
     ]);
   });
 
-  test('premature empty cursor would wrongly announce seed (failure mode)', () => {
-    // Guard: if a caller pins `{ seenEntryIds: new Set() }` on [], seed looks live.
-    const bogusCursor: NarrationLogCursor = { seenEntryIds: new Set() };
+  test('the seed is never read out, also when the log is already live', () => {
+    const cursor: NarrationLogCursor = { seenEntryIds: new Set() };
     const seeded = transcriptReducer(emptyTranscript, {
       type: 'seed',
       scene: 'The tavern',
       lastNarration: 'The bard sings.',
       at,
     });
-    const leaked = advanceNarrationLog(seeded.entries, bogusCursor);
-    expect(leaked.additions.length).toBeGreaterThan(0);
-    expect(leaked.additions.some((a) => a.kind === 'system' && a.variant === 'divider')).toBe(true);
+    expect(advanceNarrationLog(seeded.entries, cursor).additions).toEqual([]);
   });
 
   test('turn.start/end and composer lock/unlock produce distinct status messages', () => {
@@ -293,13 +288,7 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
   });
 
   test('streamed turn.end before live is announced after go-live (not silenced away)', () => {
-    // Race: empty mount → full SSE turn lands while narrationLogLive is still false
-    // (seed/hydration not settled). Going live must announce that DM line.
-    const mountBaselineIds = announceableEntryIds([]); // empty localStorage
-    const pending = new Set<string>();
-    const mirror: ReturnType<typeof beginNarrationLogLive>['additions'] = [];
-    let cursor: NarrationLogCursor | null = null;
-
+    // Race: a full SSE turn lands while the story still loads. Going live must announce it.
     const earlyTurn = fold(
       { type: 'turn.start', campaignId: 1, at },
       { type: 'narration.delta', campaignId: 1, text: 'Torches flare along the wall.', at },
@@ -314,27 +303,9 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
       },
     );
 
-    // Pre-live effect: collect finished ids that were not on the mount baseline.
-    for (const id of collectPreLiveAnnounceableIds(earlyTurn, mountBaselineIds)) {
-      pending.add(id);
-    }
-    expect(pending.size).toBe(1);
-
-    // Seed effect flips live because transcript.entries.length > 0.
-    const live = true;
-    if (live && cursor === null) {
-      const started = beginNarrationLogLive(earlyTurn, pending);
-      cursor = started.cursor;
-      pending.clear();
-      mirror.push(...started.additions);
-    }
-
-    expect(cursor).not.toBeNull();
-    expect(mirror).toHaveLength(1);
-    expect(mirror[0]).toMatchObject({
-      kind: 'dm',
-      text: 'Torches flare along the wall.',
-    });
+    const started = hearStory(earlyTurn, null, { newIds: new Set(earlyTurn.map((entry) => entry.id)), oldIds: new Set() });
+    expect(started.cursor).not.toBeNull();
+    expect(started.additions).toMatchObject([{ kind: 'dm', text: 'Torches flare along the wall.' }]);
 
     // Failure mode: silencing the whole transcript with no exceptIds drops the line.
     const silencedAway = silenceNarrationLogBaseline(earlyTurn);
@@ -361,7 +332,7 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
     // completed addition when hydration releases the live region.
     const pending = new Set([transcriptEntryId(narration), transcriptEntryId(ended)]);
     expect(pending).toEqual(new Set(['dm:turn-1']));
-    expect(beginNarrationLogLive(transcript.entries, pending).additions).toMatchObject([
+    expect(hearStory(transcript.entries, null, { newIds: pending, oldIds: new Set() }).additions).toMatchObject([
       { id: 'dm:turn-1', kind: 'dm', text: 'The gate opens.' },
     ]);
   });
@@ -424,20 +395,16 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
         at,
       },
     );
-    const mountBaselineIds = announceableEntryIds(hydrated);
-    const pending = collectPreLiveAnnounceableIds(hydrated, mountBaselineIds);
-    expect(pending.size).toBe(0);
-    const started = beginNarrationLogLive(hydrated, pending);
+    const started = hearStory(hydrated, null, { newIds: new Set(), oldIds: new Set() });
     expect(started.additions).toEqual([]);
 
-    // Seed batched with live=true never enters the pre-live pending set.
     const seeded = transcriptReducer(emptyTranscript, {
       type: 'seed',
       scene: 'Candlelit cellar',
       lastNarration: 'Rats skitter in the dark.',
       at,
     });
-    const seedStarted = beginNarrationLogLive(seeded.entries, new Set());
+    const seedStarted = hearStory(seeded.entries, null, { newIds: new Set(), oldIds: new Set() });
     expect(seedStarted.additions).toEqual([]);
   });
 

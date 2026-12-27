@@ -7,6 +7,7 @@
  * Setup vs login is never chosen while status is unknown.
  */
 import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth';
 import { CampaignProvider } from './CampaignContext';
 import { useAuthStatus } from './AuthStatusGate';
@@ -17,6 +18,7 @@ import { useClearAnnouncementsOnScope } from '../components/useClearAnnouncement
 import { parseCampaignIdParam } from '../lib/parseCampaignIdParam';
 
 function Splash() {
+  const { t } = useTranslation();
   // Pulse is decorative; under prefers-reduced-motion CSS freezes it (issue #594).
   // Keep an explicit status so loading feedback is never motion-only.
   return (
@@ -30,7 +32,7 @@ function Splash() {
       <span className="flex justify-center animate-pulse text-[var(--color-accent)]" aria-hidden="true">
         <GameIcon slug="campfire" size={52} />
       </span>
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
   );
 }

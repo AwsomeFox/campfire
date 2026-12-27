@@ -106,3 +106,22 @@ test('a sheet of another game has one armor class and sends no other', async () 
   expect(saved).not.toHaveProperty('eac');
   expect(saved).not.toHaveProperty('kac');
 });
+
+test('the sheet says that a score can be tapped only where one can', async () => {
+  const hint = 'tap a score to roll a check';
+  open(() => aria);
+  expect(await screen.findByText(hint)).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Roll .*STR.* check/i })).toBeTruthy();
+  for (const [sheet, game] of [
+    // Open Legend rolls its own dice for a score, so the sheet offers no roll.
+    [{ ...aria, stats: { agility: 5 } }, 'open-legend'],
+    [{ ...aria, stats: {} }, 'dnd5e'],
+    [{ ...aria, ownerUserId: '2' }, 'dnd5e'],
+  ] as const) {
+    cleanup();
+    open(() => sheet, game);
+    await screen.findByRole('heading', { name: 'Ability scores' });
+    expect(screen.queryByRole('button', { name: /^Roll .* check/ })).toBeNull();
+    expect(screen.queryByText(hint)).toBeNull();
+  }
+});

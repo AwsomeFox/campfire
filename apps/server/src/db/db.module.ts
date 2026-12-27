@@ -517,6 +517,19 @@ function migrateProposalsTableForBaseSnapshot(sqlite: Database.Database): void {
 }
 
 /**
+ * What the author of a proposal wrote, kept when a DM changes it while approving. For proposals
+ * approved before this column nobody knows whether that happened, so their author reads nothing of
+ * them (`{}`) while the result is hidden.
+ */
+function migrateProposalsTableForProposedPayload(sqlite: Database.Database): void {
+  const columns = sqlite.prepare('PRAGMA table_info(proposals)').all() as Array<{ name: string }>;
+  if (columns.length === 0) return; // fresh DB — BOOTSTRAP_SQL below creates it correctly.
+  if (columns.some((c) => c.name === 'proposed_payload')) return;
+  sqlite.exec('ALTER TABLE proposals ADD COLUMN proposed_payload TEXT');
+  sqlite.exec("UPDATE proposals SET proposed_payload = '{}' WHERE status = 'approved' AND action <> 'delete'");
+}
+
+/**
  * Issue #501: AI consent + generation provenance.
  *
  * Adds the campaign-level external-source policy, per-member consent, and JSON
@@ -5925,6 +5938,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0193_characters_draft_held_2323', run: migrateCharactersTableForDraftHeld2323 },
   { name: '0194_ai_dm_seats_approve_changes_2431', run: migrateAiDmSeatsTableForApproveChanges2431 },
   { name: '0195_ai_driver_grounding_claims_turn_id_2452', run: migrateAiDriverGroundingClaimsTurnId2452 },
+  { name: '0196_proposals_proposed_payload', run: migrateProposalsTableForProposedPayload },
 ];
 
 /**

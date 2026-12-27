@@ -334,6 +334,8 @@ export function GenerateEncounterWizard({
                 <RosterSlotRow
                   key={slot.slotId}
                   slot={slot}
+                  // Outside D&D 5e, points from the D&D 5e table are not the game's own.
+                  showXp={preview.difficultySupport === 'supported' || slot.ownXp}
                   disabled={loading}
                   expanded={!!expanded[slot.slotId]}
                   onToggleExpand={() => setExpanded((e) => ({ ...e, [slot.slotId]: !e[slot.slotId] }))}
@@ -472,6 +474,7 @@ function WarningsPanel({ preview }: { preview: EncounterPreview }) {
 
 function RosterSlotRow({
   slot,
+  showXp,
   disabled,
   expanded,
   onToggleExpand,
@@ -481,6 +484,7 @@ function RosterSlotRow({
   onCount,
 }: {
   slot: EncounterRosterSlot;
+  showXp: boolean;
   disabled: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
@@ -514,7 +518,7 @@ function RosterSlotRow({
           <span className="tag tag-accent text-3xs">{t('encounters.wizard.homebrewBadge', 'Homebrew')}</span>
         )}
         <span className="tag tag-neutral" style={{ fontSize: 10 }}>
-          {slot.cr !== null ? `CR ${slot.cr}` : 'CR ?'} · {slot.xp} XP
+          {slot.cr !== null ? `CR ${slot.cr}` : 'CR ?'}{showXp && ` · ${slot.xp} XP`}
         </span>
         <div className="ml-auto flex items-center gap-1">
           <label className="text-xs text-slate-400 inline-flex items-center gap-1">

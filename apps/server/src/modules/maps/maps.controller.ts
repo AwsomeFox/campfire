@@ -178,7 +178,7 @@ export class EncounterMapController {
     @Body() body: GenerateMapDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.encounters.getRowOrThrow(id);
+    const row = await this.encounters.getRowForCallerOrThrow(id, user);
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.maps.generateForEncounter(id, row.campaignId, body, user, role);
   }

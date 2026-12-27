@@ -1,11 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { sheetText } from '../lib/sheetText';
 import { fieldIds } from '../../src/components/Field';
 import {
   CHARACTER_EDIT_PREFIX,
   CHARACTER_FIELD,
-  CHARACTER_NAME_LABEL,
-  CHARACTER_STATUS_LABEL,
   COMMENT_BODY_LABEL,
   ENCOUNTER_CREATE_PREFIX,
   ENCOUNTER_FIELD,
@@ -117,8 +116,8 @@ test.describe('shared Field labels on authoring surfaces (issue #886)', () => {
     const statusIds = fieldIds(CHARACTER_EDIT_PREFIX, CHARACTER_FIELD.status);
     const strIds = fieldIds(CHARACTER_EDIT_PREFIX, 'STR');
 
-    const name = editor.getByRole('textbox', { name: new RegExp(`^${CHARACTER_NAME_LABEL}`) });
-    const status = editor.getByRole('combobox', { name: CHARACTER_STATUS_LABEL });
+    const name = editor.getByRole('textbox', { name: new RegExp(`^${sheetText('characterSheet.fields.name')}`) });
+    const status = editor.getByRole('combobox', { name: sheetText('characterSheet.fields.status') });
     const str = editor.getByRole('textbox', { name: 'STR' });
 
     await expect(name).toHaveAttribute('id', nameIds.controlId);

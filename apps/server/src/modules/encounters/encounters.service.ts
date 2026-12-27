@@ -20,6 +20,7 @@ import { filterHidden, isVisibleTo, resolveCreateHidden } from '../../common/red
 import { deepJsonEqual, fromJsonText, toJsonText } from '../../common/json';
 import { CharactersService } from '../characters/characters.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { CampaignAccessService } from '../membership/campaign-access.service';
 import { QuestsService } from '../quests/quests.service';
 import { StorylinesService } from '../storylines/storylines.service';
 import { TimelineService } from '../timeline/timeline.service';
@@ -61,6 +62,8 @@ import {
   sortCombatants,
   sortEncountersForList,
   concentrationCheckForDamage,
+  controlsCombatant,
+  showsExactHp,
   tickConditionInstancesAtTurnEnd,
   tickConditionInstancesAtTurnStart,
   tickEffectsAtTurnEnd,
@@ -797,7 +800,7 @@ export function redactMonsterHp(
   }
 
   if (c.kind !== 'monster' && c.kind !== 'npc') return c;
-  const isController = userId != null && c.controllerUserId != null && String(c.controllerUserId) === String(userId);
+  const isController = controlsCombatant(c, userId);
   // Inline homebrew statblocks (issue #425) carry AC, abilities, attacks, and DM notes —
   // withhold from non-DM encounter reads the same way exact HP is banded (issue #43),
   // UNLESS the DM has explicitly revealed this combatant's statblock (issue #1926) —
@@ -824,7 +827,7 @@ export function redactMonsterHp(
   if (isController) return redacted;
   if (redacted.hpCurrent === null || redacted.hpMax === null) return redacted;
   const band = hpBandFor(redacted.hpCurrent, redacted.hpMax);
-  if (mode === 'exact') {
+  if (showsExactHp(c, mode, userId)) {
     return { ...redacted, hpBand: band };
   }
   return {
@@ -914,6 +917,8 @@ export class EncountersService {
      * character branch below falls back to its pre-#1901 sheet-only behavior.
      */
     @Optional() private readonly actionResolver?: ActionResolverService,
+    /** For `getRowForCallerOrThrow`. Optional and last for the same hand-constructed specs. */
+    @Optional() private readonly access?: CampaignAccessService,
   ) {}
 
   private async assertControllerIsCampaignMember(campaignId: number, controllerUserId: number): Promise<void> {
@@ -1256,6 +1261,20 @@ export class EncountersService {
   async getRowOrThrow(id: number, includeDeleted = false) {
     const [row] = await this.db.select().from(encounters).where(eq(encounters.id, id)).limit(1);
     if (!row || (!includeDeleted && row.deletedAt != null)) throw new NotFoundException(`Encounter ${id} not found`);
+    return row;
+  }
+
+  /**
+   * The row of a fight that somebody asks for by id. Every REST and MCP request about one fight
+   * starts here, before its own role check: to a non-DM a hidden fight answers as one that does not
+   * exist (issue #262), and no other refusal may tell that the id is real. Whoever is not in the
+   * campaign is refused by the role check that follows.
+   */
+  async getRowForCallerOrThrow(id: number, user: RequestUser, includeDeleted = false) {
+    const row = await this.getRowOrThrow(id, includeDeleted);
+    if (!this.access) throw new Error('EncountersService needs CampaignAccessService to answer a caller');
+    const role = await this.access.effectiveRole(user, row.campaignId);
+    if (role && !isVisibleTo({ hidden: row.hidden }, role)) throw new NotFoundException(`Encounter ${id} not found`);
     return row;
   }
 
@@ -3983,12 +4002,14 @@ export class EncountersService {
         if (!envs.some((e) => e.includes(envNeedle))) continue;
       }
 
+      const ownXp = [data.xp, data.experience].find((v): v is number => typeof v === 'number' && v > 0);
       candidates.push({
         ruleEntryId: row.id,
         name: row.name,
         entryType: row.type === 'hazard' ? 'hazard' : 'monster',
         cr,
-        xp: typeof data.xp === 'number' && data.xp > 0 ? data.xp : typeof data.experience === 'number' && data.experience > 0 ? data.experience : crToXp(cr),
+        xp: ownXp ?? crToXp(cr),
+        ownXp: ownXp !== undefined,
         hpMax: adapter.monsterHitPoints(data),
         source: row.campaignId != null ? 'homebrew' : 'pack',
       });
@@ -4311,6 +4332,7 @@ export class EncountersService {
         entryType: pick?.entryType ?? 'monster',
         cr,
         xp,
+        ownXp: pick?.ownXp ?? false,
         hpMax,
         count: slotPlan.count,
         pinned: slotPlan.pinned,
@@ -5814,6 +5836,8 @@ export class EncountersService {
     // Kept for the combat log so a DM can see the final rule-adjusted result (including
     // immunity, which has a zero HP delta and would otherwise leave no visible feedback).
     let directDamageSummary: string | null = null;
+    // The change that was asked for, after resistances and the like but before 0 and the maximum cut it off.
+    let requestedHpDelta: number | undefined;
     // Condition snapshots captured inside the tx (off the fresh row + the write
     // result) so combat-log events derive from the actual committed before/after
     // state, not a stale pre-await read (issue #747, mirroring the HP snapshots).
@@ -6153,6 +6177,7 @@ export class EncountersService {
             }
             return -final;
           })();
+          requestedHpDelta = effectiveHpDelta;
           const result = applyCombatantHp(
             state,
             {
@@ -6473,9 +6498,13 @@ export class EncountersService {
 
     // HP damage/heal — only when an HP change was actually requested (not a pure temp-HP
     // grant or a death-save toggle). Compare the TOTAL pool (hp + temp) so temp-HP
-    // absorption shows as the real change; record only the magnitude.
-    if (patch.hpDelta !== undefined || patch.hpSet !== undefined) {
-      const poolDelta = afterHp + afterTemp - (beforeHp + beforeTemp);
+    // absorption shows as the real change; record only the magnitude. A creature's line says what
+    // was entered, as an action's does: what it lost would tell how much it had left. Set to 0, it
+    // only gets the "dropped" line below.
+    const isCreature = existing.kind !== 'character';
+    const creatureSetToZero = isCreature && patch.hpSet !== undefined && afterHp <= 0;
+    if ((patch.hpDelta !== undefined || patch.hpSet !== undefined) && !creatureSetToZero) {
+      const poolDelta = (isCreature && patch.hpSet === undefined ? requestedHpDelta : undefined) ?? afterHp + afterTemp - (beforeHp + beforeTemp);
       if (poolDelta < 0 || directDamageSummary !== null) {
         await this.appendEvent(encounterId, round, 'damage', {
           actor: actorName,

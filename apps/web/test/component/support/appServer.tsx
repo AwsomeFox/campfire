@@ -61,6 +61,11 @@ export function serve(routes: Routes) {
       for (const stream of streams) stream.enqueue(frame);
     }),
     listening: () => streams.size > 0,
+    /** Breaks the live connection. The page connects again by itself after about a second. */
+    drop: () => act(async () => {
+      for (const stream of streams) stream.close();
+      streams.clear();
+    }),
   };
 }
 

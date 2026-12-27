@@ -55,6 +55,7 @@ import {
   invalidateEncounter,
   invalidateTableSafety,
   invalidateAiDmToolConfirmations,
+  invalidateAiDmTurn,
   type AiDmSession,
 } from '../../lib/query';
 import type { DriverLastUndoableCommit } from '@campfire/schema';
@@ -80,15 +81,15 @@ import { invalidateForToolEvent } from './toolActivity';
 import { isTranscriptRememberEnabled, setTranscriptRemember } from './transcriptPrivacy';
 import { usePendingHydrate } from './usePendingHydrate';
 import {
-  advanceNarrationLog,
-  announceableEntryIds,
-  beginNarrationLogLive,
-  collectPreLiveAnnounceableIds,
   formatNarrationLogAddition,
+  hearStory,
   nextComposerStatusAnnouncement,
   NARRATION_LOG_LIVE_REGION,
   NARRATION_STATUS_LIVE_REGION,
   NARRATION_VISUAL_TRANSCRIPT,
+  noStoryNews,
+  noteLiveLine,
+  noteStoryRead,
   resolveComposerA11ySnapshot,
   type ComposerA11ySnapshot,
   type NarrationLogAddition,
@@ -133,6 +134,12 @@ const STATUS_VARIANT: Record<'idle' | 'narrating' | 'paused' | 'human' | 'collab
 const JUMP_STAYS_AFTER_TAP_MS = 700;
 /** A swipe that still rolls when the button is pressed has stopped by then. */
 const SWIPE_ROLLS_MS = 5000;
+
+/**
+ * The table opened last, so that an undo that answers after a switch changes and says nothing in the
+ * next campaign. Outside the page, because each campaign gets a page of its own (router.tsx).
+ */
+const lastOpened: { campaignId?: number } = {};
 
 export default function AiTablePage() {
   const { t } = useTranslation();
@@ -225,10 +232,8 @@ export default function AiTablePage() {
   // pre-existed when the DM (re)opened the table (prior visit, or react-query cache rehydration)
   // doesn't pop a stale undo; only actions armed after mount pop. Sticky once set.
   const undoLeverSeededRef = useRef(false);
-  // The campaign on screen, so that an undo that answers after a switch changes and says nothing.
-  const undoCampaignRef = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
-    undoCampaignRef.current = campaignId;
+    lastOpened.campaignId = campaignId;
   }, [campaignId]);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
@@ -303,9 +308,9 @@ export default function AiTablePage() {
   /**
    * Which (viewer, campaign) the reducer state currently holds. Starts as "nobody" —
    * unlike before #573 the reducer no longer hydrates in its initializer — and is
-   * re-pointed by the load effect below. Needed because a table -> table param change (or
-   * an account switch) reuses this component instance, so for one render `campaignId` /
-   * `viewerId` are already the NEW owner while `transcript` still holds the OLD one's
+   * re-pointed by the load effect below. Needed because an account switch reuses
+   * this component instance (another campaign gets a new one, see router.tsx), so for one
+   * render `viewerId` is already the NEW owner while `transcript` still holds the OLD one's
    * entries.
    */
   const transcriptOwnerRef = useRef<string>('');
@@ -336,6 +341,12 @@ export default function AiTablePage() {
    * scrollback it had. Until then the page says so (#2485).
    */
   const [storyRead, setStoryRead] = useState<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
+  // What a story brings is old to a screen reader, except the lines known to be new.
+  const storyLoadedRef = useRef(false);
+  const storyNewsRef = useRef(noStoryNews());
+  /** Null until the story has loaded, or could not be. */
+  const narrationLogCursorRef = useRef<NarrationLogCursor | null>(null);
+  const [narrationLogMirror, setNarrationLogMirror] = useState<NarrationLogAddition[]>([]);
   const fetchTranscript = useCallback(
     async (after?: number) => {
       if (campaignId === undefined) return;
@@ -352,8 +363,12 @@ export default function AiTablePage() {
           );
           // Another table was opened while this answer was on its way.
           if (transcriptOwnerRef.current !== transcriptOwnerKey) return;
+          if (!storyLoadedRef.current) noteStoryRead(storyNewsRef.current, res.items);
           if (res.items.length > 0) dispatch({ type: 'serverEvents', events: res.items });
-          if (watermark === undefined) setStoryRead('ready');
+          if (watermark === undefined) {
+            storyLoadedRef.current = true;
+            setStoryRead('ready');
+          }
           const last = res.items[res.items.length - 1];
           // Only forward (gap-fill) paging continues here; the initial load renders the
           // newest page and older scrollback is paged by `nextCursor` on demand.
@@ -376,6 +391,9 @@ export default function AiTablePage() {
             clearTranscript(viewerId, campaignId, 'activity');
             dispatch({ type: 'reset' });
             dispatch({ type: 'authoritative' });
+            storyLoadedRef.current = false;
+            storyNewsRef.current = noStoryNews();
+            setNarrationLogMirror([]);
           }
           return;
         }
@@ -396,22 +414,17 @@ export default function AiTablePage() {
     if (transcriptLoadedFor.current === transcriptOwnerKey) return;
     transcriptLoadedFor.current = transcriptOwnerKey;
     setStoryRead('loading');
-    // TABLE -> TABLE campaign switch. `/c/:campaignId/table` is one unkeyed route element,
-    // so React reuses this component instance when only the param changes — the reducer's
-    // lazy initializer does NOT re-run. That transition is reachable: the always-mounted
-    // notifications bell lists cross-campaign items and navigates straight to
-    // `/c/<other>/table` for an ai_dm_alert. Without this reset, the previous campaign's
-    // entries survive, the new campaign's authoritative events MERGE into them, and the
-    // save effect then persists the old table's transcript under the new campaign's cache
-    // key. A transcript is exactly the wrong thing to leak between tables.
-    //
-    // A reset dispatch rather than `key={campaignId}` on the route: remounting would also
-    // discard scroll/follow position and re-run the whole seed + screen-reader settle
-    // sequence, and this is the narrower, local fix.
+    // Another account in the same page: without this reset, the previous account's entries
+    // survive, the authoritative events MERGE into them, and the save effect then persists
+    // them under the new account's cache key. (Another campaign gets a page of its own, see
+    // router.tsx.)
     // Runs on the FIRST established owner as well as on every switch, because since #573
     // the reducer no longer hydrates in its lazy initializer — this effect is the only
     // thing that ever loads the cache, and it cannot run before `/me` has answered.
     lastSeqRef.current = 0;
+    storyLoadedRef.current = false;
+    storyNewsRef.current = noStoryNews();
+    setNarrationLogMirror([]);
     dispatch({ type: 'hydrate', state: loadTranscript(viewerId, campaignId) });
     seededRef.current = false;
     // The seed effect runs LATER IN THIS SAME COMMIT and would still see the previous
@@ -436,15 +449,7 @@ export default function AiTablePage() {
 
   // Seed a fresh transcript (empty localStorage) from thin session state so a brand-new
   // browser drops in behind a "joined mid-session" divider showing scene + last narration.
-  // `narrationLogLive` stays false until this phase settles so the SR log mirror does not
-  // treat the delayed seed as live additions (#1077 / Bugbot).
   const seededRef = useRef(false);
-  const [narrationLogLive, setNarrationLogLive] = useState(false);
-  // When viewer→driver reseeds after the log already went live, re-baseline so join
-  // context is silenced instead of announced as live additions.
-  const silenceSeedBaselineRef = useRef(false);
-  const narrationLogCursorRef = useRef<NarrationLogCursor | null>(null);
-  const pendingPreLiveIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     // A campaign switch queued a hydrate this commit cannot see yet; every branch below
     // reads `transcript.entries`, so this pass's view belongs to the PREVIOUS table.
@@ -452,56 +457,27 @@ export default function AiTablePage() {
     if (transcript.entries.length > 0) {
       // Hydrated history (or seed applied on the previous commit): no further seed.
       if (!seededRef.current) seededRef.current = true;
-      if (!narrationLogLive) setNarrationLogLive(true);
       return;
     }
-    if (seededRef.current) {
-      if (!narrationLogLive) setNarrationLogLive(true);
-      return;
-    }
-    // Seat still loading: `isDriver` is false while data is missing, but a driver
-    // session seed may still arrive — wait before enabling the live log.
-    if (!seatQuery.isFetched) return;
+    if (seededRef.current) return;
+    // Do NOT set seededRef — a later seat switch into driver with an empty
+    // transcript must still run session join-context seeding (#1077 recovery).
+    if (!isDriver) return;
     // #572: never seed a "joined mid-session" placeholder before the AUTHORITATIVE
     // transcript has answered, also when it could not at first. The placeholder existed only
     // because there was no server transcript to page through; seeding over one would duplicate
     // the last narration and give this browser a transcript nobody else has.
-    if (isDriver && storyRead !== 'ready') return;
-    if (!isDriver) {
-      // Do NOT set seededRef — a later seat switch into driver with an empty
-      // transcript must still run session join-context seeding (#1077 recovery).
-      if (!narrationLogLive) setNarrationLogLive(true);
-      return;
-    }
-    // Driver: wait for the session read so join-context seed can land in the same
-    // settle pass as enabling the live log (empty/error session → empty baseline).
+    if (storyRead !== 'ready') return;
     if (!sessionQuery.isFetched) return;
     if (session?.scene || session?.lastNarration) {
-      // If SR log already went live (viewer → driver), hold the live region and
-      // re-baseline so join-context seed is silenced rather than announced.
-      if (narrationLogLive) {
-        narrationLogCursorRef.current = null;
-        pendingPreLiveIdsRef.current.clear();
-        silenceSeedBaselineRef.current = true;
-        setNarrationLogLive(false);
-        dispatch({ type: 'seed', scene: session.scene, lastNarration: session.lastNarration });
-        seededRef.current = true;
-        // Next pass (entries.length > 0) re-enables live and silences the seed.
-        return;
-      }
       dispatch({ type: 'seed', scene: session.scene, lastNarration: session.lastNarration });
     }
     seededRef.current = true;
-    // Batched with the seed dispatch so the next commit sees seeded entries + live
-    // together; the log effect then silences the baseline instead of announcing it.
-    setNarrationLogLive(true);
   }, [
     session,
     isDriver,
     transcript.entries.length,
-    seatQuery.isFetched,
     sessionQuery.isFetched,
-    narrationLogLive,
     storyRead,
   ]);
 
@@ -533,9 +509,12 @@ export default function AiTablePage() {
   useCampaignEvents(isDriver ? campaignId : undefined, {
     onEvent: (event) => {
       if (campaignId === undefined) return;
+      if ((storyRead === 'loading' || !storyLoadedRef.current) && event.type === 'transcript') {
+        noteLiveLine(storyNewsRef.current, event);
+      }
       dispatch({ type: 'stream', event });
       // #2381: a turn takes back the offer to let the AI go on, whoever started it.
-      if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmToolConfirmations(queryClient, campaignId);
+      if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmTurn(queryClient, campaignId);
       if (event.type === 'turn.start') setTurnRuns(true);
       else if (event.type === 'turn.end' || event.type === 'turn.error') setTurnRuns(false);
       else if (event.type === 'tool') {
@@ -550,6 +529,8 @@ export default function AiTablePage() {
         // the (now empty) server transcript has nothing to correct.
         clearTranscript(viewerId, campaignId);
         lastSeqRef.current = 0;
+        storyNewsRef.current = noStoryNews();
+        setNarrationLogMirror([]);
         void fetchTranscript();
       } else if (event.type === 'grounding') {
         // #577: thin signal — refetch the claim list so the review card reconciles with the
@@ -831,48 +812,21 @@ export default function AiTablePage() {
   // #1077: SR live regions. The visible transcript mutates token-by-token, so a
   // mirror only gains finished additions (turn.end / player / system). Status
   // covers turn.start/end + composer lock/unlock without flooding SRs.
-  const [narrationLogMirror, setNarrationLogMirror] = useState<NarrationLogAddition[]>([]);
   const [a11yStatus, setA11yStatus] = useState('');
   const composerA11yRef = useRef<ComposerA11ySnapshot | null>(null);
-  // Hydrated localStorage ids on first commit — never treat as pre-live pending.
-  const mountBaselineIdsRef = useRef<Set<string> | null>(null);
-  if (mountBaselineIdsRef.current === null) {
-    mountBaselineIdsRef.current = announceableEntryIds(transcript.entries);
-  }
 
+  const storyLoading = storyRead === 'loading';
   useEffect(() => {
-    // Delay until seed/hydration settles — an early pass on [] would pin an empty
-    // cursor and then announce the later session seed as live additions.
-    if (!narrationLogLive) {
-      // Viewer→driver reseed hold: do not mark seed lines as pre-live pending.
-      if (silenceSeedBaselineRef.current) return;
-      // Keep early finished turns pending so the go-live silence pass cannot
-      // permanently suppress a streamed DM that completed before seeding (#1077).
-      for (const id of collectPreLiveAnnounceableIds(
-        transcript.entries,
-        mountBaselineIdsRef.current!,
-      )) {
-        pendingPreLiveIdsRef.current.add(id);
-      }
+    // Until the story is here nobody knows which lines are old.
+    if (storyLoading) {
+      narrationLogCursorRef.current = null;
       return;
     }
-    if (narrationLogCursorRef.current === null) {
-      const pending = silenceSeedBaselineRef.current
-        ? new Set<string>()
-        : pendingPreLiveIdsRef.current;
-      silenceSeedBaselineRef.current = false;
-      const started = beginNarrationLogLive(transcript.entries, pending);
-      narrationLogCursorRef.current = started.cursor;
-      pendingPreLiveIdsRef.current.clear();
-      if (started.additions.length === 0) return;
-      setNarrationLogMirror((prev) => [...prev, ...started.additions]);
-      return;
-    }
-    const advanced = advanceNarrationLog(transcript.entries, narrationLogCursorRef.current);
-    narrationLogCursorRef.current = advanced.cursor;
-    if (advanced.additions.length === 0) return;
-    setNarrationLogMirror((prev) => [...prev, ...advanced.additions]);
-  }, [transcript.entries, narrationLogLive]);
+    const heard = hearStory(transcript.entries, narrationLogCursorRef.current, storyNewsRef.current);
+    narrationLogCursorRef.current = heard.cursor;
+    if (heard.additions.length === 0) return;
+    setNarrationLogMirror((prev) => [...prev, ...heard.additions]);
+  }, [transcript.entries, storyLoading]);
 
   useEffect(() => {
     // Non-streaming lock reasons already carry the localized copy; streaming uses
@@ -903,6 +857,7 @@ export default function AiTablePage() {
     // entry instead of rendering the action twice. Deliberately a token, not a content
     // match — two players typing the same words in the same round are two real lines.
     const clientRef = newClientRef();
+    storyNewsRef.current.newIds.add(clientRef);
     const body: {
       input: string;
       scene?: string;
@@ -965,25 +920,6 @@ export default function AiTablePage() {
     }
   }
 
-  // #1501 — reset the undo-lever state whenever the page switches to a different campaign.
-  // AiTablePage stays mounted across a campaign switch (same route, different :campaignId — see
-  // router.tsx), so without this the seeded flag, seen chain id, open snackbar, and busy/error
-  // state from the PREVIOUS table survive. The newly-opened table's pre-existing lever would
-  // immediately pop a stale undo the DM never asked for (or a stale snackbar would post to the
-  // wrong campaign). Declared before the lever effect so it runs first on the switch render. A
-  // first visit is unaffected: the refs already start false/null and the state is already clear.
-  useEffect(() => {
-    undoLeverSeededRef.current = false;
-    seenUndoChainRef.current = null;
-    setUndoSnackbar(null);
-    setUndoError(null);
-    setUndoBusy(false);
-    setToolsOpen(false);
-    setTakeoverError(null);
-    setApprovalFailures([]);
-    setSceneField('');
-  }, [campaignId]);
-
   // #1501 — when the seat arms a NEW reversible action (after the first session load), surface the
   // standard UndoSnackbar so a DM has the same one-click "X — Undo" affordance every soft-delete in
   // the app offers. The decision (including seeding the "seen" chain id from the first loaded
@@ -1001,12 +937,7 @@ export default function AiTablePage() {
     if (step.pop) {
       setUndoSnackbar(step.pop);
     }
-    // `campaignId` is a dep so this re-runs on a table switch. AiTablePage stays mounted across a
-    // /c/:id/table change, and the reset effect above clears the seeded flag on the switch — so
-    // without re-running here, a switch BACK to a table whose session is already cached with
-    // nothing armed (data deps unchanged) would leave `seeded` false and the next armed action
-    // would be absorbed as already-seen (no snackbar) — #1501 review.
-  }, [campaignId, session?.lastUndoableCommit, sessionQuery.isFetched]);
+  }, [session?.lastUndoableCommit, sessionQuery.isFetched]);
 
   /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
   async function undoAiAction(): Promise<void> {
@@ -1020,7 +951,7 @@ export default function AiTablePage() {
     try {
       await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
       invalidateAiDm(queryClient, campaignId);
-      if (undoCampaignRef.current !== campaignId) throw new Error('The campaign is no longer on screen.');
+      if (lastOpened.campaignId !== campaignId) throw new Error('The campaign is no longer on screen.');
       closeMessage();
       setToolsOpen(false);
     } catch (err) {
@@ -1033,13 +964,13 @@ export default function AiTablePage() {
         err instanceof ApiError ? err.status : undefined,
         translateApiError(err, t) || t('table.undoAiFailed'),
       );
-      const onScreen = undoCampaignRef.current === campaignId;
+      const onScreen = lastOpened.campaignId === campaignId;
       if (onScreen && outcome.dismissSnackbar) closeMessage();
       if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
       if (onScreen && outcome.errorMessage) setUndoError(outcome.errorMessage);
       throw err;
     } finally {
-      if (undoCampaignRef.current === campaignId) setUndoBusy(false);
+      if (lastOpened.campaignId === campaignId) setUndoBusy(false);
     }
   }
 
@@ -1145,8 +1076,11 @@ export default function AiTablePage() {
     );
   }
 
-  const addRulesAnswer = (query: string, answer: string) =>
-    dispatch({ type: 'localSystem', variant: 'rules', text: answer, data: { query } });
+  const addRulesAnswer = (query: string, answer: string) => {
+    const id = newClientRef();
+    storyNewsRef.current.newIds.add(id);
+    dispatch({ type: 'localSystem', variant: 'rules', text: answer, data: { query }, id });
+  };
 
   const statusKey: 'idle' | 'narrating' | 'paused' | 'human' | 'collaborative' = streaming
     ? 'narrating'

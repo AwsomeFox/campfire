@@ -33,6 +33,7 @@ import type {
   EncounterWarning,
   HpBand,
   HpModel,
+  MonsterHpDisplay,
   PendingConcentrationCheck,
   RuleSystemAdapter,
   TurnPrompt,
@@ -275,6 +276,8 @@ export interface GeneratorCandidate {
   entryType?: 'monster' | 'hazard';
   cr: number | null;
   xp: number;
+  /** `xp` is printed on the creature itself, not taken from the D&D 5e CR table. */
+  ownXp?: boolean;
   hpMax: number | null;
   // Issue #1927: 'homebrew' for the campaign's own rule_entries row, 'pack' for a globally
   // installed compendium entry. Optional here (pure selection math doesn't need it) — the
@@ -929,6 +932,23 @@ export function advanceTurn(
   }
 
   return { turnIndex: nextIdx, round: nextRound, currentCombatantId: sorted[nextIdx].id, skipped };
+}
+
+/** Whether the DM handed this combatant to the viewer to run (issue #1941). */
+export function controlsCombatant(c: Pick<Combatant, 'controllerUserId'>, viewerUserId?: string | number): boolean {
+  return viewerUserId != null && c.controllerUserId != null && String(c.controllerUserId) === String(viewerUserId);
+}
+
+/**
+ * Whether a non-DM may read a combatant's exact hit points: those of the party always, a creature's
+ * when the fight shows them or the viewer runs it (issues #43, #1925).
+ */
+export function showsExactHp(
+  c: Pick<Combatant, 'kind' | 'controllerUserId'>,
+  mode: MonsterHpDisplay,
+  viewerUserId?: string | number,
+): boolean {
+  return (c.kind !== 'monster' && c.kind !== 'npc') || mode === 'exact' || controlsCombatant(c, viewerUserId);
 }
 
 /**

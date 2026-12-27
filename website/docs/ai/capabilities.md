@@ -699,7 +699,8 @@ recovery ladder as a **provider failure** — distinct from a tool error, with *
 Optional, and off by default.
 
 - **Server-wide:** `PUT /settings/ai-provider/fallback` (server admin)
-- **Per campaign:** `PUT /campaigns/{id}/ai-provider/fallback` (DM)
+- **Per campaign:** `PUT /campaigns/{id}/ai-provider/fallback` (a permanent DM; temporary DM
+  rights are not enough, here or for the primary)
 
 A fallback is a **fully independent** config with its own key, base URL, and model — not a
 second model on the primary's credential. That is deliberate: a key you store is only ever

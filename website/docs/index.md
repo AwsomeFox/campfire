@@ -48,9 +48,10 @@ over **MCP**. You host it. You own the data. One container, one volume.
 
 -   :material-book-open-variant: __Real rule systems__
 
-    Install **D&D 5e, Pathfinder 2e and Open Legend** in one click from open sources
-    (more by mirror URL or open-licensed upload) — statblocks, spells and rules
-    lookups in a searchable compendium, dropped straight into an encounter.
+    Install **D&D 5e, Pathfinder 2e, Starfinder 2e, Open Legend and Ironsworn:
+    Starforged** in one click from open sources (more by mirror URL or open-licensed
+    upload) — statblocks, spells and rules lookups in a searchable compendium, dropped
+    straight into an encounter.
 
 -   :material-robot-happy: __Agent-operable over MCP__
 
@@ -69,7 +70,7 @@ over **MCP**. You host it. You own the data. One container, one volume.
 ---
 
 !!! note "Project status"
-    Campfire is in active development; the current release is **v0.18.0**. The core
+    Campfire is in active development; the current release is **v0.19.0**. The core
     play loop is complete and well-tested, and the AI Dungeon Master is shipping but
     still gated as experimental — see the
     [Roadmap & status](reference/roadmap.md) for exactly what's done, what's

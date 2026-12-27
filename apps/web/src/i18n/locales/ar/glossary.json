@@ -1,67 +1,67 @@
 {
   "glossary": {
-    "title": "Glossary",
-    "navLabel": "Glossary",
-    "intro": "Campfire uses a few table-specific names. These definitions note who can see each surface and whether it affects prep, live play, or campaign canon.",
-    "termHelpAria": "What does {{term}} mean?",
-    "termHelpRegion": "{{term}} help",
-    "openGlossary": "Open glossary",
-    "dismiss": "Dismiss",
-    "metaAudience": "Visible to",
-    "metaVisibility": "Canon and privacy",
+    "title": "المسرد",
+    "navLabel": "المسرد",
+    "intro": "يستخدم Campfire بعض الأسماء الخاصة به. توضح هذه التعريفات من يرى كل صفحة، وهل تخص التحضير أم اللعب المباشر أم أحداث الحملة المعتمدة.",
+    "termHelpAria": "ما معنى «{{term}}»؟",
+    "termHelpRegion": "شرح «{{term}}»",
+    "openGlossary": "فتح المسرد",
+    "dismiss": "إغلاق",
+    "metaAudience": "من يراه",
+    "metaVisibility": "الاعتماد والخصوصية",
     "audience": {
-      "all": "Everyone in the campaign",
-      "dm": "DMs only"
+      "all": "كل من في الحملة",
+      "dm": "سادة اللعبة فقط"
     },
     "visibility": {
-      "playerSafe": "Player-safe live display; secrets stay hidden.",
-      "proposals": "Drafts and suggestions do not become canon until a DM approves them.",
-      "canonGate": "Pending changes wait here before they affect campaign canon.",
-      "rulesOnly": "Rules reference only; it does not expose campaign secrets.",
-      "tableVisible": "Shared table agreement visible to every campaign member.",
-      "dmOnly": "DM-only prep space; players and viewers cannot see it.",
-      "liveCanonSplit": "Acts in live play, while durable canon edits still become proposals.",
+      "playerSafe": "عرض مباشر آمن للاعبين؛ تبقى الأسرار مخفية.",
+      "proposals": "لا تُعتمد المسودات والاقتراحات في الحملة حتى يوافق عليها سيد اللعبة.",
+      "canonGate": "تنتظر التغييرات المعلّقة هنا قبل أن تؤثر في الحملة.",
+      "rulesOnly": "مرجع للقواعد فقط؛ لا يكشف أسرار الحملة.",
+      "tableVisible": "اتفاق مشترك يراه كل أعضاء الحملة.",
+      "dmOnly": "مساحة تحضير لسيد اللعبة فقط؛ لا يراها اللاعبون ولا المشاهدون.",
+      "liveCanonSplit": "يعمل أثناء اللعب المباشر، أما التعديلات الدائمة فتصبح مقترحات.",
       "dmSetTableVisible": "تُعرض لكل أفراد الطاولة، ولا يمكن لغير سيد اللعبة تغييرها."
     },
     "phase": {
-      "livePlay": "Live play",
-      "prepRecords": "Prep and records",
-      "prepCanon": "Prep and canon",
-      "reference": "Reference",
-      "prepSafety": "Table safety",
-      "aiAssist": "AI assist",
+      "livePlay": "اللعب المباشر",
+      "prepRecords": "التحضير والسجلات",
+      "prepCanon": "التحضير والاعتماد",
+      "reference": "مرجع",
+      "prepSafety": "سلامة الطاولة",
+      "aiAssist": "مساعدة الذكاء الاصطناعي",
       "campaignSetting": "إعداد الحملة"
     },
     "terms": {
       "cast": {
-        "label": "Cast",
-        "short": "Cast opens the /screen player or TV display: a secret-free view for the table.",
-        "definition": "Cast is the player/TV display at /screen. It is meant for a shared monitor and shows only player-safe live information, such as revealed encounter details, initiative, and table status."
+        "label": "العرض على الشاشة",
+        "short": "يفتح «العرض على الشاشة» صفحة ‎/screen للاعبين أو التلفاز: عرض بلا أسرار للطاولة.",
+        "definition": "«العرض على الشاشة» هو صفحة ‎/screen المخصصة لشاشة مشتركة أو تلفاز. لا يعرض إلا معلومات مباشرة آمنة للاعبين، مثل تفاصيل المواجهة المكشوفة والمبادرة وحالة الطاولة."
       },
       "scribe": {
-        "label": "Scribe",
-        "short": "Scribe drafts recaps or notes into proposals; it does not write canon by itself.",
-        "definition": "Scribe is the AI assistant that turns session material, inbox items, or recaps into drafts. Its output lands as proposals or previews for a human DM to review before anything becomes canon."
+        "label": "الكاتب",
+        "short": "يكتب «الكاتب» مسودات للملخصات أو الملاحظات على شكل مقترحات؛ ولا يعتمد شيئًا بنفسه.",
+        "definition": "«الكاتب» هو مساعد ذكاء اصطناعي يحوّل مواد الجلسة أو عناصر صندوق الوارد أو الملخصات إلى مسودات. تصل نتائجه كمقترحات أو معاينات يراجعها سيد لعبة بشري قبل اعتماد أي شيء."
       },
       "proposals": {
-        "label": "Proposals",
-        "short": "Proposals are pending edits waiting for DM approval before they become canon.",
+        "label": "المقترحات",
+        "short": "المقترحات تعديلات معلّقة تنتظر موافقة سيد اللعبة قبل اعتمادها.",
         "definition": "الاقتراحات تغييرات مقترحة على الحملة من اللاعبين أو أعضاء آخرين أو الكاتب أو الذكاء الاصطناعي. يوافق عليها سيد لعبة بشري أو يرفضها؛ ولا تغيّر الاقتراحات المعلّقة المرجع الرسمي."
       },
       "compendium": {
-        "label": "Compendium",
-        "short": "Compendium is the searchable rules reference, separate from campaign secrets.",
-        "definition": "Compendium is the installed rules reference for monsters, spells, items, and other game content. It supports play and prep without revealing DM-only campaign notes."
+        "label": "الموسوعة",
+        "short": "الموسوعة مرجع قواعد يمكن البحث فيه، ومنفصل عن أسرار الحملة.",
+        "definition": "الموسوعة هي مرجع القواعد المثبَّت للوحوش والتعاويذ والعناصر وغيرها من محتوى اللعبة. تساعد في اللعب والتحضير من دون كشف ملاحظات سيد اللعبة الخاصة."
       },
       "sessionZero": {
-        "label": "Session Zero",
-        "short": "Session Zero is the shared table agreement for safety, tone, and house rules.",
-        "definition": "Session Zero records the table's agreed boundaries, safety tools, tone, and house rules. Everyone in the campaign can read it; DMs maintain it."
+        "label": "الجلسة الصفرية",
+        "short": "الجلسة الصفرية هي اتفاق الطاولة المشترك على السلامة والأسلوب وقواعد الطاولة الخاصة.",
+        "definition": "تسجّل الجلسة الصفرية ما اتفقت عليه الطاولة من حدود وأدوات سلامة وأسلوب وقواعد خاصة. يمكن لكل من في الحملة قراءتها، ويتولى سيد اللعبة تحديثها."
       },
       "storylines": {
-        "label": "Storylines",
-        "short": "Storylines are DM-only prep for arcs, beats, and branches.",
-        "definition": "Storylines are a DM-only planning space for arcs, beats, branches, and future reveals. They are prep material and can contain secrets players should not see."
+        "label": "خطوط القصة",
+        "short": "خطوط القصة تحضير لسيد اللعبة فقط: أقواس قصصية ومحطات وتفرعات.",
+        "definition": "خطوط القصة مساحة تخطيط لسيد اللعبة فقط، للأقواس القصصية والمحطات والتفرعات وما سيُكشف لاحقًا. هي مواد تحضير، وقد تحتوي أسرارًا لا ينبغي أن يراها اللاعبون."
       },
       "coDm": {
         "label": "سيد اللعبة بمساعدة الذكاء الاصطناعي",

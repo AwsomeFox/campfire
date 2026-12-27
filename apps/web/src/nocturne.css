@@ -278,18 +278,21 @@ textarea.input { min-height: 90px; line-height: 1.45; resize: vertical; }
 }
 .password-input__control {
   /* Reserve a stable gutter so value text never sits under the toggle.
-     Higher specificity beats `.cf-input` padding shorthand used by the
-     change-password dialog in Layout. */
+     Higher specificity beats the `.input` and `.cf-input` padding
+     shorthands in index.css. */
   box-sizing: border-box;
   min-height: 44px;
-  padding: 0.65rem 3.5rem 0.65rem 0.85rem;
+  padding-block: 0.65rem;
+  padding-inline: 0.85rem 3.5rem;
 }
+.password-input__control.input,
 .password-input__control.cf-input {
-  padding-right: 3.5rem;
+  padding-inline-end: 3.5rem;
 }
 .password-input__toggle {
   position: absolute;
-  inset: 0 0 0 auto;
+  inset-block: 0;
+  inset-inline: auto 0;
   box-sizing: border-box;
   min-width: 44px;
   height: 100%;
