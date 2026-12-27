@@ -117,6 +117,9 @@ test('waiting changes, broken-off replies and the turn show as the server has th
     // The provider breaks off in the middle of a reply. The next reply is complete. (While a DM approves
     // every change, players do not get the broken-off one, #2452.)
     await approveChanges(false);
+    // Alone, the AI at once also plays Alder (#2512), and again when a person took part. Then it waits.
+    const waits = (times: number) => both((page) => expect.poll(async () => (await story(page)).split('The AI is waiting for the players').length - 1).toBe(times));
+    await waits(1);
     const breaking = say('I push the gate.', { text: 'The gate creaks and', breakOff: true });
     await both((page) => expect(log(page)).toContainText('The gate creaks and'));
     await breaking;
@@ -127,8 +130,7 @@ test('waiting changes, broken-off replies and the turn show as the server has th
       for (const reply of ['The gate creaks and', 'It swings open at last.']) expect(text.split(reply)).toHaveLength(2);
       expect(text.indexOf('The gate creaks and')).toBeLessThan(text.indexOf('It swings open at last.'));
     });
-    // Alone, the AI also plays Alder when it is done with the messages (#2512).
-    await both((page) => expect(log(page)).toContainText('Nothing was scripted.'));
+    await waits(2);
     await reload();
 
     await approveChanges(true);

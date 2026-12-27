@@ -3834,8 +3834,8 @@ export class AiDriverService {
           this.logger.warn(`The AI could not tell the story again in campaign ${campaignId}: ${String(err)}`);
         }
       }
-      if (this.ensureSession(campaignId).status !== 'running') await this.drainQueue(campaignId);
-      // A turn that starts here ends here as well, so this is asked again after it.
+      // The end of a turn that ran here has already asked what follows.
+      if (this.ensureSession(campaignId).status !== 'running' && (await this.drainQueue(campaignId))) return;
       if (!this.actionQueues.get(campaignId)?.length) this.nothingWaits?.(campaignId);
     })().catch((err) => this.logger.error('Queue drain failed', err));
   }
@@ -6534,9 +6534,9 @@ export class AiDriverService {
     }
   }
 
-  private async drainQueue(campaignId: number): Promise<void> {
+  private async drainQueue(campaignId: number): Promise<boolean> {
     const queue = this.actionQueues.get(campaignId);
-    if (!queue || queue.length === 0) return;
+    if (!queue || queue.length === 0) return false;
 
     // Expire stale entries (older than 60 seconds)
     const now = Date.now();
@@ -6547,14 +6547,14 @@ export class AiDriverService {
 
     if (queue.length === 0) {
       this.actionQueues.delete(campaignId);
-      return;
+      return false;
     }
 
     // #2452: these came in before the DM was asked, so they stay in line and are not refused.
     try {
       this.assertTurnAdmissible(campaignId, this.ensureSession(campaignId), queue[0].opts);
     } catch (err) {
-      if (err instanceof WaitingForDmException) return;
+      if (err instanceof WaitingForDmException) return false;
     }
 
     const next = queue.shift()!;
@@ -6579,6 +6579,7 @@ export class AiDriverService {
       // because the AI is paused by now, and the messages behind it would get no answer at all.
       if (!dequeued.started) return this.drainQueue(campaignId);
     }
+    return true;
   }
 
   /**
