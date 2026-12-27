@@ -259,7 +259,8 @@ export default function TimelinePage() {
 
   useEffect(() => {
     if (creating) {
-      focusField(timelineFieldId(TIMELINE_NEW_FORM_PREFIX, 'title'));
+      // At once: a frame later, the first keys of a quick person would go nowhere, or the focus would jump back.
+      document.getElementById(timelineFieldId(TIMELINE_NEW_FORM_PREFIX, 'title'))?.focus();
       return;
     }
     if (restoreNewEventFocusRef.current) {
@@ -270,7 +271,7 @@ export default function TimelinePage() {
 
   useEffect(() => {
     if (editingId != null) {
-      focusField(timelineFieldId(TIMELINE_EDIT_FORM_PREFIX, 'title'));
+      document.getElementById(timelineFieldId(TIMELINE_EDIT_FORM_PREFIX, 'title'))?.focus();
       return;
     }
     const restoreId = restoreEditFocusIdRef.current;
