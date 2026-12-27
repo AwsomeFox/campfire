@@ -278,6 +278,10 @@
       "unknown": "result unknown",
       "asked": "The AI DM asked for approval: {{action}}"
     },
+    "unread": {
+      "waiting": "Waiting for the AI",
+      "dropped": "The AI did not read this message. Send it again to get an answer."
+    },
 
     "offTitle": "The AI DM is off",
     "offHint": "No AI is running this table. In the campaign settings, the DM can let the AI run the game (it acts as the DM) or only help (it proposes, and the DM approves).",

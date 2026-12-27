@@ -20,7 +20,7 @@ import { MembersService } from '../membership/members.service';
 import { CharactersService } from '../characters/characters.service';
 import { TableSafetyService } from '../safety/table-safety.service';
 import { ProposalsService } from '../proposals/proposals.service';
-import type { AiDmChangeOutcome, AiDmSeat, AiDmToolConfirmationsAnswer, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
+import type { AiDmChangeOutcome, AiDmSeat, AiDmToolConfirmationsAnswer, AiDmUnread, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
 import {
   AI_DM_PROMPT_HISTORY_MAX_DIGEST,
   AI_DM_PROMPT_HISTORY_MAX_MESSAGES,
@@ -3598,7 +3598,7 @@ export class AiDriverService {
       (queue as any).flushed = true;
       this.actionQueues.delete(campaignId);
       for (const entry of queue) {
-        entry.reject(new ConflictException('AI DM session torn down; queued action rejected.'));
+        this.dropWaiting(campaignId, entry, new ConflictException('The AI was switched off before it read your message.'));
       }
     }
     const fresh = this.freshSession(campaignId);
@@ -3792,6 +3792,7 @@ export class AiDriverService {
     triggeredBy: RequestUser,
     input: string,
     opts: RunTurnOptions,
+    waits = false,
   ): number | null {
     // A proactive turn has no player behind it — the AI acted on its own (#1044). Recording
     // one would attribute the system's prompt to a human at the table.
@@ -3816,6 +3817,7 @@ export class AiDriverService {
         text: opts.displayText ?? input,
         ...(opts.characterName ? { characterName: opts.characterName } : {}),
         ...(opts.characterId !== undefined ? { characterId: opts.characterId } : {}),
+        ...(waits ? { unread: 'waiting' satisfies AiDmUnread } : {}),
       },
     })?.seq ?? null;
   }
@@ -4317,12 +4319,23 @@ export class AiDriverService {
     (queue as any).flushed = true;
     this.actionQueues.delete(campaignId);
     for (const entry of queue) {
-      entry.reject(
+      this.dropWaiting(
+        campaignId,
+        entry,
         new ServiceUnavailableException(
           'The table is paused by a safety hold. Your queued action was not sent to the AI DM.',
         ),
       );
     }
+  }
+
+  /**
+   * A message that waited gets no turn. Its request can be long gone (a closed page, a proxy that gave
+   * up), so the story says it as well. A message whose turn has begun keeps its line as it is.
+   */
+  private dropWaiting(campaignId: number, entry: ActionQueueEntry, why: unknown): void {
+    if (entry.opts.actionSeq !== undefined) this.transcript.setUnread(campaignId, entry.opts.actionSeq, 'waiting', 'dropped');
+    entry.reject(why);
   }
 
   /**
@@ -4755,7 +4768,7 @@ export class AiDriverService {
           }
           const queuedActionSeq = opts.dequeued
             ? (opts.actionSeq ?? null)
-            : this.recordPlayerAction(campaignId, triggeredBy, input, opts);
+            : this.recordPlayerAction(campaignId, triggeredBy, input, opts, true);
           return new Promise((resolve, reject) => {
             const queuedOpts: RunTurnOptions = { ...opts, ...(queuedActionSeq !== null ? { actionSeq: queuedActionSeq } : {}) };
             targetQueue.push({ input, characterId: opts.characterId, user: triggeredBy, opts: queuedOpts, resolve, reject, queuedAt: Date.now() });
@@ -4776,7 +4789,7 @@ export class AiDriverService {
         }
         const queuedActionSeq = opts.dequeued
           ? (opts.actionSeq ?? null)
-          : this.recordPlayerAction(campaignId, triggeredBy, input, opts);
+          : this.recordPlayerAction(campaignId, triggeredBy, input, opts, true);
         return new Promise((resolve, reject) => {
           const queuedOpts: RunTurnOptions = { ...opts, ...(queuedActionSeq !== null ? { actionSeq: queuedActionSeq } : {}) };
           targetQueue!.push({ input, characterId: opts.characterId, user: triggeredBy, opts: queuedOpts, resolve, reject, queuedAt: Date.now() });
@@ -4793,6 +4806,9 @@ export class AiDriverService {
     let slotReleased = false;
     let turnStarted = false;
     let turnEndEmitted = false;
+    let actionSeq: number | null = null;
+    /** What a Retry repeats, as it was before this turn. */
+    const before = { input: this.lastInputs.get(campaignId), journal: this.turnJournals.get(campaignId) };
     const turnId = randomUUID();
     let wasHeld = false;
     /** #2452: players do not get the text of this turn now that it is over. */
@@ -4827,7 +4843,7 @@ export class AiDriverService {
     // #1038: `actionSeq` identifies this turn's own action row so the history replay below can
     // exclude it. A dequeued action was recorded when it was accepted and carries its seq in
     // `opts`; a lever/proactive turn records nothing now and leaves this null.
-    const actionSeq = opts.dequeued
+    actionSeq = opts.dequeued
       ? (opts.actionSeq ?? null)
       : this.recordPlayerAction(campaignId, triggeredBy, input, opts);
 
@@ -4837,8 +4853,8 @@ export class AiDriverService {
      * (a `## Recent history` system-prompt section).
      *
      * Read here, before anything is awaited: a message that comes in from now on waits in the queue
-     * and gets a turn of its own, as do those that wait already. All else has happened, also the
-     * reply that was written while this message waited.
+     * and gets a turn of its own, as do those that wait already; the list has neither. All else has
+     * happened, also the reply that was written while this message waited.
      *
      * Best-effort like every other context read on this path: if the transcript read fails the
      * turn still runs, it just runs without memory — degrading to the pre-#1038 behaviour
@@ -4848,12 +4864,11 @@ export class AiDriverService {
     // #2452: from the story, so it is also right after approval was switched off.
     let replyUnread = false;
     try {
-      const ownTurn = new Set([actionSeq, ...(this.actionQueues.get(campaignId) ?? []).map((entry) => entry.opts.actionSeq)]);
       const historyEvents = this.transcript.listForPrompt(campaignId, {
         // Read enough rows to fill BOTH tiers; the builder decides what survives the budget.
         limit: AI_DM_PROMPT_HISTORY_MAX_MESSAGES + AI_DM_PROMPT_HISTORY_MAX_DIGEST,
       });
-      promptHistory = buildPromptHistory(historyEvents.filter((event) => !ownTurn.has(event.seq)), wrapUntrustedPlayerInput);
+      promptHistory = buildPromptHistory(historyEvents.filter((event) => event.seq !== actionSeq), wrapUntrustedPlayerInput);
       replyUnread = this.transcript.lastReplyUnread(campaignId);
     } catch (err) {
       this.logger.warn(`Prompt history unavailable for campaign ${campaignId}: ${String(err)}`);
@@ -5026,6 +5041,7 @@ export class AiDriverService {
     // scrollback from REST groups the same rows into the same DM bubble the live stream did.
     this.currentTurnIds.set(campaignId, turnId);
     if (session.collaborative) this.heldTurns.set(turnId, null);
+    if (opts.dequeued && actionSeq !== null) this.transcript.setUnread(campaignId, actionSeq, 'waiting', null);
     this.stream.emit({
       type: 'turn.start',
       campaignId,
@@ -5926,6 +5942,18 @@ export class AiDriverService {
       session.status = 'idle';
       slotReleased = true;
     }
+    // The AI was never asked, for example because its provider could not be reached. So the message is
+    // sent again as a new one, and not also by a Retry.
+    if (!turnStarted && actionSeq !== null) {
+      if (!session.detached) {
+        if (before.input === undefined) this.lastInputs.delete(campaignId);
+        else this.lastInputs.set(campaignId, before.input);
+        if (before.journal) this.turnJournals.set(campaignId, before.journal);
+        else this.turnJournals.delete(campaignId);
+      }
+      // One that waited is marked by `drainQueue`.
+      if (!opts.dequeued) this.transcript.setUnread(campaignId, actionSeq, null, 'dropped');
+    }
     // Only persist if this turn actually released the slot; otherwise a human-control / pause
     // event has taken ownership and should not be overwritten by our post-loop state.
     if (slotReleased && !session.detached) {
@@ -6204,7 +6232,7 @@ export class AiDriverService {
     const now = Date.now();
     while (queue.length > 0 && now - queue[0].queuedAt > 60_000) {
       const expired = queue.shift()!;
-      expired.reject(new ConflictException('Queued action expired (60s timeout).'));
+      this.dropWaiting(campaignId, expired, new ConflictException('The AI was busy for too long, so it did not read your message. Send it again.'));
     }
 
     if (queue.length === 0) {
@@ -6227,7 +6255,7 @@ export class AiDriverService {
     try {
       this.assertReplayCurrent(campaignId, next.opts);
     } catch (err) {
-      next.reject(err);
+      this.dropWaiting(campaignId, next, err);
       return this.drainQueue(campaignId);
     }
     try {
@@ -6236,7 +6264,7 @@ export class AiDriverService {
       const result = await this.runTurn(campaignId, next.user, next.input, { ...next.opts, dequeued });
       next.resolve(result);
     } catch (err) {
-      next.reject(err);
+      this.dropWaiting(campaignId, next, err);
       // A turn takes the next message when it ends. One that was refused never began, for example
       // because the AI is paused by now, and the messages behind it would get no answer at all.
       if (!dequeued.started) return this.drainQueue(campaignId);
