@@ -3426,13 +3426,16 @@ export const Comment = z.object({
   // Editor provenance for the trust case (issue #783): null on a comment whose
   // only edits are by its own author. Stamped ONLY when a non-author (a DM
   // moderating) edits the body — edited_at then and edited_by (same identity
-  // space as authorUserId / deletedBy) record that editor. The original
+  // space as authorUserId; older rows can hold 'token:<name>') record that editor. The original
   // authorUserId/authorName are NEVER overwritten, so the player who wrote the
   // comment stays its author of record and the UI can render "Author: X (edited
   // by DM Y)". A self-edit leaves both null (the usual updated_at "edited" badge
   // already covers the author touching their own prose).
   editedAt: IsoDate.nullable().default(null),
   editedBy: z.string().max(120).nullable().default(null),
+  // The current name of that editor, looked up on every read. null while nobody else
+  // edited the comment, and where edited_by does not lead to an account of this server.
+  editedByName: z.string().nullable().default(null),
   // Moderation quarantine (issue #601). null = normal; an ISO timestamp means a DM
   // has withheld this comment's body pending review — `body` reads back as a neutral
   // placeholder for EVERY caller, including the author and the DM who quarantined it.
@@ -3456,6 +3459,7 @@ export const CommentCreate = Comment.omit({
   deletedBy: true,
   editedAt: true,
   editedBy: true,
+  editedByName: true,
   quarantinedAt: true,
   createdAt: true,
   updatedAt: true,

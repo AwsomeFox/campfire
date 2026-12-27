@@ -7,6 +7,7 @@ import { Component, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
+import { joinPublicBase } from '../lib/public-base';
 
 interface Props {
   /** The address of the page. The router keeps one boundary for all routes, so it must start afresh. */
@@ -27,7 +28,7 @@ function RouteErrorScreen() {
         <button className="btn btn-secondary" onClick={() => window.location.reload()}>
           {t('common.pageError.reload')}
         </button>
-        <a href="/" className="btn btn-primary">
+        <a href={joinPublicBase('/')} className="btn btn-primary">
           {t('common.pageError.back')}
         </a>
       </div>

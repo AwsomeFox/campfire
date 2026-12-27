@@ -16,6 +16,10 @@ test.describe('quest-board objective progress', () => {
     await expect(card.getByText('1 of 3 objectives complete')).toBeVisible();
     await expect(card.getByRole('progressbar', { name: `Objective progress for ${fixture.quests.active.title}` }))
       .toHaveAttribute('aria-valuenow', '1');
+    // A thin line over the width of the card. It was once a grey oval of 120 pixels.
+    const bar = (await card.getByRole('progressbar').boundingBox())!;
+    expect(bar.height).toBe(5);
+    expect(bar.width).toBeGreaterThan(200);
 
     const nextStep = card.locator('.quest-next-step');
     await expect(nextStep).toContainText('Continue:');
