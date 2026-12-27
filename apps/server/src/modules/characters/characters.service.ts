@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID, createHash } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   CharacterCreate,
@@ -915,6 +915,9 @@ export class CharactersService {
       ),
     );
     if (from.modifier === to.modifier) return;
+    // A fight prepared before issue #2538 has the number without the rank of Perception. Its stored
+    // breakdown tells it from the same number typed by the DM.
+    const withoutRank = characterInitiativeBreakdown(adapter, normalizeStats(fromJsonText<Record<string, number>>(before.stats, {})), before.level);
     const encounterIds = this.db.transaction((tx) => {
       const live = tx.select({ id: encounters.id }).from(encounters)
         .where(and(eq(encounters.campaignId, after.campaignId), ne(encounters.status, 'ended')));
@@ -923,7 +926,10 @@ export class CharactersService {
         .where(and(
           eq(combatants.characterId, after.id),
           isNull(combatants.initiative),
-          eq(combatants.initMod, from.modifier),
+          or(
+            eq(combatants.initMod, from.modifier),
+            and(eq(combatants.initMod, withoutRank.modifier), eq(combatants.initiativeBreakdown, toJsonText(withoutRank))),
+          ),
           inArray(combatants.encounterId, live),
         ))
         .returning({ encounterId: combatants.encounterId })

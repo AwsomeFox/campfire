@@ -79,6 +79,51 @@ test('Pathfinder 2e: the sheet has the saves and skills of the game, and a tap r
   await waitFor(() => expect(saved()[1]).toEqual({ skills: { Persuasion: 'proficient', Stealth: 'master' } }));
 });
 
+/** A sheet that keeps what is sent, as the server does. */
+function openRanked(skills: Character['skills']) {
+  let sheet: Character = { ...aria, level: 5, skills };
+  const { sent, routes } = open(() => sheet, 'pf2e');
+  routes['PATCH /characters/7'] = () => (sheet = { ...sheet, ...(sent.at(-1)!.body as Partial<Character>) });
+  const rankButtons = () => within(screen.getByTestId('character-skills')).getAllByRole('button', { name: /Activate for/ }) as HTMLButtonElement[];
+  const names = () => rankButtons().map((b) => b.getAttribute('aria-label')!.split(':')[0]);
+  return {
+    names,
+    skills: () => sheet.skills,
+    /** Taps the button at one place of the list, whichever skill is there by then. */
+    tapAt: async (place: number) => {
+      const before = sent.filter((c) => c.method === 'PATCH').length;
+      fireEvent.click(rankButtons()[place]);
+      await waitFor(() => expect(sent.filter((c) => c.method === 'PATCH')).toHaveLength(before + 1));
+      await waitFor(() => expect(rankButtons().every((b) => !b.disabled)).toBe(true));
+    },
+  };
+}
+
+test('Pathfinder 2e: a skill stays in its place while its rank goes up', async () => {
+  const sheet = openRanked({ Stealth: 'trained' });
+  await screen.findByTestId('character-skills');
+  const order = sheet.names();
+  for (let tap = 0; tap < 3; tap++) await sheet.tapAt(order.indexOf('Medicine'));
+  expect(sheet.skills()).toEqual({ Stealth: 'trained', Medicine: 'master' });
+  expect(sheet.names()).toEqual(order);
+});
+
+test.each(['Warfare Lore', 'Persuasion'])('Pathfinder 2e: %s can go all the way round and back to trained', async (name) => {
+  const sheet = openRanked({ Arcana: 'trained', [name]: 'trained' });
+  const card = within(await screen.findByTestId('character-skills'));
+  const order = sheet.names();
+  for (let tap = 0; tap < 4; tap++) await sheet.tapAt(order.indexOf(name));
+  // Off the sheet, but its row stays, says so, and cannot be rolled.
+  expect(sheet.skills()).toEqual({ Arcana: 'trained' });
+  expect(sheet.names()).toEqual(order);
+  expect(card.queryByRole('button', { name: new RegExp(`^Roll ${name}`) })).toBeNull();
+  expect(card.getByTestId('skills-removed').textContent).toContain(name);
+  await sheet.tapAt(order.indexOf(name));
+  expect(sheet.skills()).toEqual({ Arcana: 'trained', [name]: 'trained' });
+  expect(card.queryByTestId('skills-removed')).toBeNull();
+  expect(card.getByRole('button', { name: new RegExp(`^Roll ${name}`) })).toBeTruthy();
+});
+
 test('a sheet that could not be loaded is not called missing, and one can try again', async () => {
   const { routes } = open(() => refusal(500, { message: 'The server is busy.' }));
   expect(await screen.findByText('The server is busy.')).toBeTruthy();

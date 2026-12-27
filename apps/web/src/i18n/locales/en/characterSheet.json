@@ -83,7 +83,8 @@
       "roll": "Roll {{skill}} ({{modifier}})",
       "none": "No skills match “{{query}}”.",
       "changed": "{{skill}} proficiency {{rank}}",
-      "otherGame": "From another game, not in {{game}}: {{skills}}. Kept with the same rank. To remove one, tap its letter until it shows ○."
+      "otherGame": "From another game, not in {{game}}: {{skills}}. Kept with the same rank. To remove one, tap its letter until it shows ○.",
+      "removed": "No longer on the sheet: {{skills}}. To keep it, tap ○ before you leave this page."
     },
     "weapons": {
       "help": "a weapon or a category (simple, martial); an equipped weapon with no entry here attacks untrained",

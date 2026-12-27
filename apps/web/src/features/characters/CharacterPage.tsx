@@ -2213,7 +2213,16 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
   const announce = useAnnounce();
 
   const catalog = useMemo(() => sortCheckCatalog(checkCatalogForAdapter(adapter, character)), [adapter, character]);
-  const skillChecks = useMemo(() => catalog.filter((c) => c.category === 'skill'), [catalog]);
+  // An own Lore or a skill of another game is off the sheet at "untrained". Its row stays until one
+  // leaves, so that one tap too many does not lose it.
+  const [removed, setRemoved] = useState<RollCheckDefinition[]>([]);
+  const { skillChecks, gone } = useMemo(() => {
+    const listed = catalog.filter((c) => c.category === 'skill');
+    if (!adapter.skills) return { skillChecks: listed, gone: [] };
+    const gone = removed.filter((c) => !listed.some((l) => l.id === c.id));
+    // By name alone: with trained skills first, a row would move away under the next tap.
+    return { skillChecks: [...listed, ...gone].sort((a, b) => a.label.localeCompare(b.label)), gone };
+  }, [catalog, adapter, removed]);
 
   // Issue #2154: a long skill list is searchable, mirroring the encounter card's
   // `CharacterStatCard` skill search — same shared `filterCheckCatalog`, same
@@ -2223,11 +2232,12 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
 
   // Names from D&D 5e that this system does not have. They stay until someone removes them.
   const otherGame = adapter.skills
-    ? skillChecks.filter((c) => !adapter.skills!.some((s) => s.name === c.label) && DND5E_SKILLS.some((s) => s.name.toLowerCase() === c.label.toLowerCase()))
+    ? skillChecks.filter((c) => !gone.includes(c) && !adapter.skills!.some((s) => s.name === c.label) && DND5E_SKILLS.some((s) => s.name.toLowerCase() === c.label.toLowerCase()))
     : [];
 
-  async function setRank(name: string, rank: ProficiencyRank) {
+  async function setRank(def: RollCheckDefinition, rank: ProficiencyRank) {
     if (!canEdit || busy) return;
+    const name = def.label;
     setBusy(true);
     onError(null);
     try {
@@ -2237,6 +2247,9 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
       );
       if (rank !== 'untrained') next[name] = rank;
       await api.patch(`${API}/characters/${character.id}`, { skills: next });
+      if (rank === 'untrained' && !adapter.skills?.some((s) => s.name === name)) {
+        setRemoved((rows) => [...rows.filter((c) => c.id !== def.id), { ...def, proficiency: null }]);
+      }
       // The next tap starts from the new rank.
       await onChange();
       announce(t('characterSheet.ranks.current', { name, rank: t(`characterSheet.ranks.${rank}`) }));
@@ -2296,7 +2309,7 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
           const isProf = rank != null && rank !== ('untrained' as any);
           const marker = rank === 'expertise' ? '★' : isProf ? '●' : '○';
           return (
-            <div key={def.id} className="flex items-center gap-1.5 text-[13px] min-h-11">
+            <div key={def.id} className={`flex items-center gap-1.5 text-[13px] min-h-11 ${gone.includes(def) ? 'cf-print-hide' : ''}`}>
               {adapter.skills ? (
                 <RankButton
                   name={name}
@@ -2304,7 +2317,7 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
                   lowest={name === 'Perception' ? 'trained' : 'untrained'}
                   canEdit={canEdit}
                   busy={busy}
-                  onPick={(next) => void setRank(name, next)}
+                  onPick={(next) => void setRank(def, next)}
                 />
               ) : canEdit ? (
                 <>
@@ -2337,7 +2350,9 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
                   {marker}
                 </span>
               )}
-              {canEdit ? (
+              {gone.includes(def) ? (
+                <span className="flex-1 text-start truncate text-secondary">{name}</span>
+              ) : canEdit ? (
                 <RollContextMenu
                   allowAdvantage={def.supportsAdvantage}
                   allowCrit={false}
@@ -2371,6 +2386,11 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
           </span>
         )}
       </div>
+      {gone.length > 0 && (
+        <p className="text-[11px] text-secondary cf-print-hide" data-testid="skills-removed">
+          {t('characterSheet.skills.removed', { skills: gone.map((c) => c.label).join(', ') })}
+        </p>
+      )}
       {otherGame.length > 0 && (
         <p className="text-[11px] text-secondary cf-print-hide" data-testid="skills-of-another-game">
           {t('characterSheet.skills.otherGame', { game: adapter.label, skills: otherGame.map((c) => c.label).join(', ') })}
