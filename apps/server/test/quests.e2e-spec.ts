@@ -55,6 +55,10 @@ describe('quests (e2e)', () => {
       .send({ text: 'Nope' });
     expect(textRes.status).toBe(403);
 
+    const emptyRes = await request(server).patch(`/api/v1/quests/${questId}/objectives/${objectiveId}`).set(player).send({});
+    expect(emptyRes.status).toBe(400);
+    expect(emptyRes.body.message).toMatch(/^Nothing to change/);
+
     const statusRes = await request(server)
       .post(`/api/v1/quests/${questId}/status`)
       .set(dm)

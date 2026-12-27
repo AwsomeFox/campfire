@@ -1958,7 +1958,8 @@ export class McpToolsService {
     this.tool(
       server,
       'get_turn',
-      'Get the current-turn workspace (issue #413): the active combatant, round, next actor, and — for the DM or the ' +
+      'Get the current-turn workspace (issue #413): the active combatant, round, next actor (for the DM, nextIsLair says ' +
+        'that a lair action comes first), and — for the DM or the ' +
         'current combatant\'s owner — the adapter-defined action-economy slots (with usage + plain-language help), ' +
         'movement / reaction / concentration / active effects, suggested actions from the sheet, EQUIPPED inventory ' +
         'items (issue #1901 — same merged index space as list_usable_actions/resolve_action), or statblock, the ' +
@@ -5479,6 +5480,8 @@ export class McpToolsService {
       user,
       'next_turn',
       'DM only: advance an encounter to the next combatant’s turn, wrapping to the next round when past the last combatant. ' +
+        'While a creature with lair actions is in the fight, every round has one lair step on initiative count 20: turnPhase is ' +
+        '"lair" and currentCombatantId is null; call next_turn again to go on. ' +
         'Issue #580 — pass idempotencyKey (a stable id minted once for this ONE advance, reused verbatim on every retry) so ' +
         'retrying after a timeout replays the original result instead of advancing twice, and expectedCurrentCombatantId ' +
         '(the combatant you believe holds the turn) so a 409 tells you a human already advanced rather than silently ' +

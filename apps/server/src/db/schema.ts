@@ -1685,6 +1685,9 @@ export const encounters = sqliteTable('encounters', {
   // Boss-fight scheduling (issue #618): 'combatant' | 'lair' (initiative count 20 slot).
   turnPhase: text('turn_phase').notNull().default('combatant'),
   lairResumeCombatantId: integer('lair_resume_combatant_id'),
+  // The last round that had its lair action (#2544). null: no lair actions, or a fight from before
+  // this was stored; the place of the turn in the order then tells (see lastLairRound).
+  lairRound: integer('lair_round'),
   // Optional where/why/when links (issue #126) + battle map (issue #39). Nullable;
   // added by migration on older DBs (see db/db.module.ts).
   locationId: integer('location_id'),

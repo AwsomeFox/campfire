@@ -110,10 +110,13 @@ import {
   cascadeConcentrationLoss,
   concentrationCheckForDamage,
   enqueueConcentrationCheck,
+  lairPlace,
+  lastLairRound,
   movementSlotMax,
   resetTurnStateForStart,
   showsExactHp,
   sortCombatants,
+  turnPositionOf,
   UNKNOWN_COMBATANT_LABEL,
   type CombatantHpState,
 } from './encounters.logic';
@@ -1955,12 +1958,19 @@ export class ActionResolverService {
     if (encounter.status !== 'running' || encounter.currentCombatantId === combatantId) return null;
     const adapter = this.adapterForCampaign(encounter.campaignId);
     const rows = this.db.select().from(combatants).where(eq(combatants.encounterId, encounter.id)).all();
-    const order = sortCombatants(rows, 'running', (a, b) => adapter.initiativeTiebreak(a, b)).map((row) => row.id);
-    // A lair action comes just before the turn of the creature it hands over to.
-    const nextUp = encounter.turnPhase === 'lair'
-      ? order.indexOf(encounter.lairResumeCombatantId ?? -1)
-      : order.indexOf(encounter.currentCombatantId ?? -1) + 1;
-    return order.indexOf(combatantId) >= nextUp ? encounter.round : encounter.round + 1;
+    const order = sortCombatants(rows, 'running', (a, b) => adapter.initiativeTiebreak(a, b));
+    const placeOf = (id: number | null): number => order.findIndex((row) => row.id === id);
+    const place = lairPlace(order);
+    if (encounter.turnPhase === 'lair') {
+      const lairRound = lastLairRound(order, turnPositionOf(encounter));
+      return placeOf(combatantId) >= place ? lairRound : lairRound + 1;
+    }
+    const afterThisTurn = placeOf(encounter.currentCombatantId) + 1;
+    // Everyone below 20 acts after the lair action, also when that is still to come because the
+    // creature on turn was moved down past it.
+    const lairToCome = encounter.lairRound !== null && encounter.lairRound < encounter.round;
+    const nextUp = lairToCome ? Math.min(afterThisTurn, place) : afterThisTurn;
+    return placeOf(combatantId) >= nextUp ? encounter.round : encounter.round + 1;
   }
 
   /**

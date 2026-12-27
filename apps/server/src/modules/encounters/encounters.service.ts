@@ -41,7 +41,6 @@ import { hiddenIdentityCombatantIds, withHiddenIdentity } from './hidden-identit
 import {
   actionEconomySlotMax,
   advanceEncounterTurn,
-  advanceTurn,
   applyCombatantHp,
   buildEncounterRoster,
   cascadeConcentrationLoss,
@@ -50,9 +49,11 @@ import {
   deriveEndTurnPrompts,
   deriveStartTurnPrompts,
   enqueueConcentrationCheck,
+  firstAfterLair,
   generateEncounterGroup,
   hpBandFor,
   initialEncounterTurnState,
+  lastLairRound,
   movementSlotMax,
   redactEncounterEventsForViewer,
   resetLegendaryUsage,
@@ -67,8 +68,12 @@ import {
   tickConditionInstancesAtTurnEnd,
   tickConditionInstancesAtTurnStart,
   tickEffectsAtTurnEnd,
+  shouldSkipTurnOnAdvance,
   turnIndexFor,
+  turnPositionOf,
   undoActionUsesRecharge,
+  type EncounterTurnAdvanceState,
+  type EncounterTurnPosition,
   UNKNOWN_COMBATANT_LABEL,
   characterInitiativeBreakdown,
   initiativeFormula,
@@ -146,6 +151,8 @@ type TurnTickCombatantDelta = {
   actionUsesRecharged?: ActionUsesRechargeDelta[];
 };
 type TurnTickDelta = {
+  /** Where the fight stood before this advance, so that undo can go back exactly there (#2544). */
+  from?: EncounterTurnPosition;
   ending?: TurnTickCombatantDelta;
   starting?: TurnTickCombatantDelta;
   /** Encounter state *after* the advance this snapshot belongs to. Used by undo to
@@ -155,6 +162,12 @@ type TurnTickDelta = {
   toCurrentCombatantId: number | null;
   toPhase: EncounterTurnPhase;
   toLairResumeCombatantId: number | null;
+};
+/** A turn advance that has not been undone yet, as its event stores it. */
+type StoredTurnAdvance = {
+  eventId: number;
+  metadata: EncounterEventMetadata & { turnTickSnapshot?: TurnTickDelta };
+  snapshot: TurnTickDelta;
 };
 type EncounterEventFields = {
   actor?: string | null;
@@ -604,11 +617,16 @@ function enrichCombatantsWithLegendaryPools(
   });
 }
 
-function encounterHasLairSlotFromStatblocks(statblocks: Map<number, ReturnType<RuleSystemAdapter['mapStatblock']>>): boolean {
-  for (const mapped of statblocks.values()) {
-    if (statblockSectionHasEntries(mapped.lairActions)) return true;
-  }
-  return false;
+function hasLairActions(c: Combatant, statblocks: Map<number, ReturnType<RuleSystemAdapter['mapStatblock']>>): boolean {
+  return c.ruleEntryId !== null && statblockSectionHasEntries(statblocks.get(c.ruleEntryId)?.lairActions);
+}
+
+/** Whether a creature with lair actions is still in the fight; a dead or defeated one takes none. */
+function encounterHasLairSlot(
+  roster: Combatant[],
+  statblocks: Map<number, ReturnType<RuleSystemAdapter['mapStatblock']>>,
+): boolean {
+  return roster.some((c) => hasLairActions(c, statblocks) && !shouldSkipTurnOnAdvance(c));
 }
 
 function eventToDomain(row: typeof encounterEvents.$inferSelect): EncounterEvent {
@@ -1980,6 +1998,11 @@ export class EncountersService {
       .select()
       .from(encounters)
       .where(conditions.length > 1 ? and(...conditions) : conditions[0]);
+    for (const row of rows) {
+      if (row.status !== 'running' || row.turnPhase !== 'lair') continue;
+      const roster = (await this.listCombatantRows(row.id)).map(combatantToDomain);
+      row.lairResumeCombatantId = firstAfterLair(this.sortCombatantsWithAdapter(roster, 'running', await this.adapterForCampaign(campaignId)));
+    }
     let list = rows.map(encounterToDomain);
     // Drop hidden encounters wholesale for a non-DM viewer (issue #262). undefined role
     // (DM-facing callers) is never filtered.
@@ -2095,6 +2118,8 @@ export class EncountersService {
     if (status === 'running') {
       const adapter = await this.adapterForCampaign(row.campaignId);
       list = this.sortCombatantsWithAdapter(combatantRows.map(combatantToDomain), status, adapter);
+      // Creatures may have died, moved or joined since the lair action began (#2544).
+      if (row.turnPhase === 'lair') row.lairResumeCombatantId = firstAfterLair(list);
     } else {
       list = sortCombatants(combatantRows.map(combatantToDomain), status);
     }
@@ -6929,6 +6954,7 @@ export class EncountersService {
       let lairResumeCombatantId = freshEncounter.lairResumeCombatantId === combatantId
         ? null
         : freshEncounter.lairResumeCombatantId;
+      let lairRound = freshEncounter.lairRound;
       let startingAfterRemoval: Combatant | null = null;
       let startedCombatantSnapshot: Pick<typeof combatants.$inferSelect, 'id' | 'turnState' | 'conditions' | 'conditionInstances'> | null = null;
       const roundLegendarySnapshots: Array<Pick<typeof combatants.$inferSelect, 'id' | 'turnState'>> = [];
@@ -6950,28 +6976,23 @@ export class EncountersService {
         const advanceRoster = sorted.map((combatant) => combatant.id === combatantId
           ? { ...combatant, hpCurrent: 0, deathState: combatant.kind === 'character' ? 'dead' : combatant.deathState }
           : combatant);
+        const staying = sorted.filter((combatant) => combatant.id !== combatantId);
         if (freshEncounter.currentCombatantId === combatantId) {
-          const advanced = advanceEncounterTurn(advanceRoster, combatantId, freshEncounter.round, turnPhase, encounterHasLairSlotFromStatblocks(statblocks), lairResumeCombatantId);
+          const advanced = advanceEncounterTurn(advanceRoster, combatantId, freshEncounter.round, turnPhase, encounterHasLairSlot(staying, statblocks), lairResumeCombatantId, lairRound);
           newCurrentId = advanced.currentCombatantId;
-          // Lair entry retains the round returned by the basic transition but
-          // deliberately reports no wrap: the lair action itself is still part
-          // of that next round. Derive the removal's round boundary from the
-          // resulting round so escalation and legendary refresh stay aligned.
-          wrappedToNextRound = advanced.round > freshEncounter.round;
+          wrappedToNextRound = advanced.roundWrapped;
           turnPhase = advanced.phase;
           lairResumeCombatantId = advanced.lairResumeCombatantId;
+          lairRound = advanced.lairRound;
           startingAfterRemoval = advanced.phase === 'combatant' && advanced.currentCombatantId !== null
             ? advanceRoster.find((combatant) => combatant.id === advanced.currentCombatantId) ?? null
             : null;
         } else {
-          // A lair slot resumes after the actor it points to. If that actor is
-          // removed, select its successor through advanceTurn so dead/downed rows
-          // are skipped rather than using the lair helper's legacy raw fallback.
-          const resumed = advanceTurn(advanceRoster, combatantId, freshEncounter.round);
-          lairResumeCombatantId = resumed.currentCombatantId;
-          // No eligible actor means there is no lair slot to resume. Exit it now
-          // rather than letting the next advance use the lair helper's raw fallback.
-          if (resumed.currentCombatantId === null) turnPhase = 'combatant';
+          // The round is read from the creature that leaves, so settle it now.
+          lairRound = lastLairRound(sorted, turnPositionOf(freshEncounter));
+          lairResumeCombatantId = firstAfterLair(staying);
+          // No eligible actor means there is no lair slot to resume.
+          if (lairResumeCombatantId === null) turnPhase = 'combatant';
         }
       }
       let afterEncounter = {
@@ -6981,6 +7002,7 @@ export class EncountersService {
         escalationDie: freshEncounter.escalationDie,
         escalationDieHistory: freshEncounter.escalationDieHistory,
         lairResumeCombatantId,
+        lairRound,
         turnPhase,
       };
       // Persist a scalar expected version with the undo snapshot. The database
@@ -7010,6 +7032,7 @@ export class EncountersService {
           escalationDie: escalation.escalationDie,
           escalationDieHistory: escalation.escalationDieHistory ?? freshEncounter.escalationDieHistory,
           lairResumeCombatantId,
+          lairRound,
           turnPhase,
         };
         // Only removal of the active combatant changes the logical turn. Removing
@@ -7128,6 +7151,7 @@ export class EncountersService {
           escalationDie: freshEncounter.escalationDie,
           escalationDieHistory: freshEncounter.escalationDieHistory,
           lairResumeCombatantId: freshEncounter.lairResumeCombatantId,
+          lairRound: freshEncounter.lairRound,
           turnPhase: (freshEncounter.turnPhase as EncounterTurnPhase) ?? 'combatant',
           // Turn timer (issue #1935 review): captured so undo can restore the ORIGINAL
           // stamp, not a fresh one — see the restore side in undoRemoveCombatant for why
@@ -7282,7 +7306,7 @@ export class EncountersService {
         tx.insert(combatants).values(snapshot).run();
         this.fitRestoredIntoOrder(tx, current, snapshot, adapter);
         snapshot.sortOrder = tx.select({ sortOrder: combatants.sortOrder }).from(combatants).where(eq(combatants.id, snapshot.id)).get()!.sortOrder;
-        const before = fromJsonText<{ currentCombatantId: number | null; turnIndex: number; round: number; escalationDie: number; escalationDieHistory: string | null; lairResumeCombatantId: number | null; turnPhase: EncounterTurnPhase; turnStartedAt?: string | null }>(undo.beforeEncounterJson, { currentCombatantId: null, turnIndex: 0, round: 1, escalationDie: 0, escalationDieHistory: null, lairResumeCombatantId: null, turnPhase: 'combatant' });
+        const before = fromJsonText<{ currentCombatantId: number | null; turnIndex: number; round: number; escalationDie: number; escalationDieHistory: string | null; lairResumeCombatantId: number | null; lairRound?: number | null; turnPhase: EncounterTurnPhase; turnStartedAt?: string | null }>(undo.beforeEncounterJson, { currentCombatantId: null, turnIndex: 0, round: 1, escalationDie: 0, escalationDieHistory: null, lairResumeCombatantId: null, turnPhase: 'combatant' });
         const after = fromJsonText<{ currentCombatantId: number | null; turnIndex: number; round: number; escalationDie: number; escalationDieHistory: string | null; lairResumeCombatantId: number | null; turnPhase: EncounterTurnPhase; turnVersion?: number; combatantStateVersion?: number; escalationEventId?: number | null }>(undo.afterEncounterJson, { currentCombatantId: null, turnIndex: 0, round: 1, escalationDie: 0, escalationDieHistory: null, lairResumeCombatantId: null, turnPhase: 'combatant' });
         const runningAdapter = current.status === 'running' ? adapter : null;
         if (current.currentCombatantId === after.currentCombatantId && current.turnIndex === after.turnIndex && current.round === after.round && current.escalationDie === after.escalationDie && current.escalationDieHistory === after.escalationDieHistory && current.lairResumeCombatantId === after.lairResumeCombatantId && current.turnPhase === after.turnPhase && after.turnVersion === current.turnVersion && after.combatantStateVersion === current.combatantStateVersion) {
@@ -7310,6 +7334,8 @@ export class EncountersService {
             escalationDie: before.escalationDie,
             escalationDieHistory: before.escalationDieHistory,
             lairResumeCombatantId: before.lairResumeCombatantId,
+            // Absent in what an earlier version stored; null then reads the round from the order.
+            lairRound: before.lairRound ?? null,
             turnPhase: before.turnPhase,
             ...(before.currentCombatantId !== current.currentCombatantId
               ? {
@@ -8365,7 +8391,7 @@ export class EncountersService {
     // #49), not just position, so later add/remove can't slide the pointer off it.
     const sorted = this.sortCombatantsWithAdapter(rows.map(combatantToDomain), 'running', adapter);
     const statblocks = await this.statblockMapForCombatants(encounterRow.campaignId, sorted);
-    const hasLairSlot = encounterHasLairSlotFromStatblocks(statblocks);
+    const hasLairSlot = encounterHasLairSlot(sorted, statblocks);
     const initial = initialEncounterTurnState(sorted, hasLairSlot);
     const currentCombatantId = initial.currentCombatantId;
     const turnPhase = initial.phase;
@@ -8438,6 +8464,7 @@ export class EncountersService {
           currentCombatantId,
           turnPhase,
           lairResumeCombatantId,
+          lairRound: initial.lairRound,
           escalationDie: escalation.escalationDie,
           escalationDieHistory: escalation.escalationDieHistory ?? encounterRow.escalationDieHistory,
           // Turn timer (issue #1935): stamp the fresh server "now" the very first turn
@@ -8872,7 +8899,7 @@ export class EncountersService {
             statblocks.set(entry.id, adapter.mapStatblock(data));
           }
         }
-        const hasLairSlot = encounterHasLairSlotFromStatblocks(statblocks);
+        const hasLairSlot = encounterHasLairSlot(sorted, statblocks);
 
         const advanced = advanceEncounterTurn(
           sorted,
@@ -8881,13 +8908,15 @@ export class EncountersService {
           freshPhase,
           hasLairSlot,
           fresh.lairResumeCombatantId ?? null,
+          fresh.lairRound ?? null,
         );
-        const { turnIndex, round, currentCombatantId, phase, lairResumeCombatantId, roundWrapped, skipped } = advanced;
+        const { turnIndex, round, currentCombatantId, phase, lairResumeCombatantId, lairRound, roundWrapped, skipped } = advanced;
         newRound = round;
         newCurrentId = currentCombatantId;
 
         // Bind the snapshot to the post-advance encounter state so undo can verify it is
         // consuming the right snapshot when the turn pointer has moved without an advance.
+        turnTickSnapshot.from = turnPositionOf(fresh);
         turnTickSnapshot.toRound = round;
         turnTickSnapshot.toCurrentCombatantId = currentCombatantId;
         turnTickSnapshot.toPhase = phase;
@@ -9042,6 +9071,7 @@ export class EncountersService {
             currentCombatantId,
             turnPhase: phase,
             lairResumeCombatantId,
+            lairRound,
             escalationDie: escalation.escalationDie,
             escalationDieHistory: escalation.escalationDieHistory ?? fresh.escalationDieHistory,
             // Turn timer (issue #1935): a fresh stamp for the NEW current turn, inside the
@@ -9072,7 +9102,7 @@ export class EncountersService {
         const turnMeta: EncounterEventMetadata & { turnTickSnapshot?: TurnTickDelta } = opts.idempotencyKey
           ? { operationId: opts.idempotencyKey }
           : {};
-        if (turnTickSnapshot.ending || turnTickSnapshot.starting) {
+        if (turnTickSnapshot.ending || turnTickSnapshot.starting || phase === 'lair' || freshPhase === 'lair') {
           turnMeta.turnTickSnapshot = turnTickSnapshot;
         }
         this.appendEventInTransaction(tx, encounterId, newRound, 'turn', {
@@ -9203,6 +9233,101 @@ export class EncountersService {
     return view;
   }
 
+  /** The turn advances that have not been undone yet, the newest first, with what they changed (issue #1445). */
+  private *turnAdvances(tx: SyncDb, encounterId: number): Generator<StoredTurnAdvance> {
+    let eventId = Number.MAX_SAFE_INTEGER;
+    for (;;) {
+      const event = tx
+        .select({ id: encounterEvents.id, metadataJson: encounterEvents.metadataJson })
+        .from(encounterEvents)
+        .where(
+          and(
+            eq(encounterEvents.encounterId, encounterId),
+            eq(encounterEvents.type, 'turn'),
+            like(encounterEvents.metadataJson, '%"turnTickSnapshot"%'),
+            lt(encounterEvents.id, eventId),
+          ),
+        )
+        .orderBy(desc(encounterEvents.id))
+        .limit(1)
+        .get();
+      const metadata = event?.metadataJson ? (JSON.parse(event.metadataJson) as StoredTurnAdvance['metadata']) : undefined;
+      if (!event || !metadata?.turnTickSnapshot) return;
+      eventId = event.id;
+      yield { eventId, metadata, snapshot: metadata.turnTickSnapshot };
+    }
+  }
+
+  /**
+   * Where undoing the last advance leads, and which stored advances that takes back; null at the
+   * start of the fight. In a fight that has or had lair actions the order alone does not tell: a
+   * creature may have changed its place since. So this goes back the way the fight came, even to a
+   * creature that has died since, and on past the turns of those who have left the fight. By the
+   * order only when that way is not known.
+   */
+  private previousTurn(
+    tx: SyncDb,
+    encounterId: number,
+    sorted: Combatant[],
+    now: EncounterTurnPosition,
+    statblocks: Map<number, ReturnType<RuleSystemAdapter['mapStatblock']>>,
+  ): (EncounterTurnAdvanceState & { undone: StoredTurnAdvance[] }) | null {
+    const hasLairSlot = encounterHasLairSlot(sorted, statblocks);
+    const left = (id: number | null): boolean => id !== null && !sorted.some((c) => c.id === id);
+    const undone: StoredTurnAdvance[] = [];
+    const [newest] = this.turnAdvances(tx, encounterId);
+    const newestFrom = newest?.snapshot.from;
+    if (
+      now.phase === 'lair' ||
+      newestFrom?.phase === 'lair' ||
+      (newestFrom?.lairRound ?? null) !== null ||
+      sorted.some((c) => hasLairActions(c, statblocks))
+    ) {
+      let at = now;
+      for (const advance of this.turnAdvances(tx, encounterId)) {
+        const { from, toRound, toCurrentCombatantId, toPhase } = advance.snapshot;
+        // Not by who acts after the lair action: that may have changed since. When the creature that
+        // got the turn has left the fight, that is what moved the turn on.
+        const ledHere = toRound === at.round && toCurrentCombatantId === at.currentCombatantId && toPhase === at.phase;
+        if (!ledHere && !left(toCurrentCombatantId)) break;
+        undone.push(advance);
+        if (!from) break;
+        if (!left(from.currentCombatantId)) {
+          return {
+            ...from,
+            lairResumeCombatantId: from.phase === 'lair' ? firstAfterLair(sorted) : null,
+            turnIndex: turnIndexFor(sorted, from.currentCombatantId),
+            skipped: [],
+            roundWrapped: from.round < now.round,
+            undone,
+          };
+        }
+        at = from;
+      }
+    }
+    if (!hasLairSlot && now.phase !== 'lair' && now.round <= 1 && now.currentCombatantId === sorted[0]?.id) return null;
+    const back = retreatEncounterTurn(
+      sorted, now.currentCombatantId, now.round, now.phase, hasLairSlot, now.lairResumeCombatantId, now.lairRound,
+    );
+    if (!back) return null;
+    // Issue #1445: the turn pointer can move without an advance (e.g. removing the current
+    // combatant), so by the order only take back the newest advance when its post-advance state
+    // (round, current, phase, lair resume) or its ending combatant matches the state the undo is
+    // retreating to. This prevents applying a stale snapshot to an unrelated transition.
+    if (
+      undone.length === 0 &&
+      newest &&
+      ((newest.snapshot.toRound === back.round &&
+        newest.snapshot.toCurrentCombatantId === back.currentCombatantId &&
+        newest.snapshot.toPhase === back.phase &&
+        newest.snapshot.toLairResumeCombatantId === (back.lairResumeCombatantId ?? null)) ||
+        newest.snapshot.ending?.combatantId === back.currentCombatantId)
+    ) {
+      undone.push(newest);
+    }
+    return { ...back, undone };
+  }
+
   /**
    * DM undo of the last turn advance (issue #413). Steps the pointer BACKWARD over the sorted
    * order (see {@link retreatTurn}), decrementing the round when unwrapping past the top.
@@ -9233,27 +9358,6 @@ export class EncountersService {
     }> = [];
 
     this.db.transaction((tx) => {
-      // Issue #1445: the turn-advance event carries a snapshot of the ending/starting combatant
-      // conditionInstances and activeEffects from before they were ticked. Read it directly from
-      // metadataJson (not the public event-to-domain mapping) so undo can restore state.
-      const [lastTurnEvent] = tx
-        .select()
-        .from(encounterEvents)
-        .where(
-          and(
-            eq(encounterEvents.encounterId, encounterId),
-            eq(encounterEvents.type, 'turn'),
-            like(encounterEvents.metadataJson, '%"turnTickSnapshot"%'),
-          ),
-        )
-        .orderBy(desc(encounterEvents.id))
-        .limit(1)
-        .all();
-      const turnMeta = lastTurnEvent?.metadataJson
-        ? (JSON.parse(lastTurnEvent.metadataJson) as EncounterEventMetadata & { turnTickSnapshot?: TurnTickDelta })
-        : undefined;
-      let snapshot = turnMeta?.turnTickSnapshot;
-
       const [fresh] = tx.select().from(encounters).where(eq(encounters.id, encounterId)).limit(1).all();
       if (!fresh || (fresh.status as EncounterStatus) !== 'running') {
         throw new BadRequestException('Encounter is not running');
@@ -9285,46 +9389,13 @@ export class EncountersService {
           statblocks.set(entry.id, adapter.mapStatblock(data));
         }
       }
-      const hasLairSlot = encounterHasLairSlotFromStatblocks(statblocks);
-      const freshPhase = (fresh.turnPhase as EncounterTurnPhase) ?? 'combatant';
-
-      if (
-        fresh.round <= 1 &&
-        freshPhase === 'combatant' &&
-        sorted.length > 0 &&
-        fresh.currentCombatantId === sorted[0].id
-      ) {
+      const previous = this.previousTurn(tx, encounterId, sorted, turnPositionOf(fresh), statblocks);
+      if (!previous) {
         throw new BadRequestException('Cannot undo past the start of the encounter');
       }
-
-      const { turnIndex, round, currentCombatantId, phase, lairResumeCombatantId, roundWrapped } = retreatEncounterTurn(
-        sorted,
-        fresh.currentCombatantId,
-        fresh.round,
-        freshPhase,
-        hasLairSlot,
-        fresh.lairResumeCombatantId ?? null,
-      );
+      const { turnIndex, round, currentCombatantId, phase, lairResumeCombatantId, lairRound, roundWrapped, undone } = previous;
       newRound = round;
       newCurrentId = currentCombatantId;
-
-      // Issue #1445: the snapshot belongs to the advance being undone. Because the turn
-      // pointer can move without writing a snapshot (e.g. removing the current combatant),
-      // only apply the newest 'turn' event's snapshot when its post-advance state (round,
-      // current, phase, lair resume) or its ending combatant matches the state the undo
-      // is retreating to. This prevents applying a stale snapshot to an unrelated transition.
-      if (
-        snapshot &&
-        !(
-          (snapshot.toRound === round &&
-            snapshot.toCurrentCombatantId === currentCombatantId &&
-            snapshot.toPhase === phase &&
-            snapshot.toLairResumeCombatantId === (lairResumeCombatantId ?? null)) ||
-          snapshot.ending?.combatantId === currentCombatantId
-        )
-      ) {
-        snapshot = undefined;
-      }
 
       const escalation = this.nextEscalationState(adapter, fresh, round, 'undo');
       escalationValue = escalation.escalationDie;
@@ -9346,7 +9417,8 @@ export class EncountersService {
       // the undo, the row will not be found and the snapshot is skipped (safe, not throw).
       // Apply the stored delta to current state: only adjust roundsRemaining for ticked IDs that
       // are still in the post-tick state, and re-add only the expired IDs that are not present.
-      // Then consume the snapshot so the next undo selects the previous turn's snapshot.
+      // Then consume the snapshot so the next undo selects the previous turn's snapshot. There are
+      // several when the undo goes past the turn of a combatant that has left the fight (#2544).
       const restoredLog: Array<{
         combatantId: number;
         combatantName: string;
@@ -9354,7 +9426,7 @@ export class EncountersService {
         effectNames: string[];
         actionUsesNames: string[];
       }> = [];
-      if (snapshot) {
+      if (undone.length > 0) {
         type Working = {
           row: typeof combatants.$inferSelect;
           conditions: ConditionInstance[];
@@ -9365,8 +9437,7 @@ export class EncountersService {
           actionUsesRestored: string[];
         };
         const workByCombatant = new Map<number, Working>();
-        for (const side of ['ending', 'starting'] as const) {
-          const entry = snapshot[side];
+        for (const entry of undone.flatMap(({ snapshot }) => [snapshot.ending, snapshot.starting])) {
           if (!entry) continue;
           let working = workByCombatant.get(entry.combatantId);
           if (!working) {
@@ -9424,14 +9495,14 @@ export class EncountersService {
         }
 
         // Consume the snapshot so a second consecutive undo selects the previous turn.
-        if (lastTurnEvent && turnMeta) {
-          const consumedMeta: Record<string, unknown> = { ...turnMeta };
+        for (const { eventId, metadata } of undone) {
+          const consumedMeta: Record<string, unknown> = { ...metadata };
           delete consumedMeta.turnTickSnapshot;
           tx.update(encounterEvents)
             .set({
               metadataJson: Object.keys(consumedMeta).length > 0 ? JSON.stringify(consumedMeta) : null,
             })
-            .where(eq(encounterEvents.id, lastTurnEvent.id))
+            .where(eq(encounterEvents.id, eventId))
             .run();
         }
       }
@@ -9457,6 +9528,7 @@ export class EncountersService {
           currentCombatantId,
           turnPhase: phase,
           lairResumeCombatantId,
+          lairRound,
           escalationDie: escalation.escalationDie,
           escalationDieHistory: escalation.escalationDieHistory ?? fresh.escalationDieHistory,
           // Turn timer (issue #1935): undo restores a FRESH stamp, not the pre-advance one —
@@ -9614,8 +9686,10 @@ export class EncountersService {
       round: row.round,
       current: null,
       next: null,
+      nextIsLair: false,
       isYourTurn: false,
       canEndTurn: false,
+      canUndoTurn: false,
       dmControlsTurns,
       requireDmTurnConfirmation,
       actionEconomy: [],
@@ -9632,32 +9706,37 @@ export class EncountersService {
     if (status !== 'running') {
       return base;
     }
+    const isDm = role === 'dm';
+    const visible = (c: Combatant): Combatant => (isDm ? c : this.maskHiddenIdentity(c));
+    const adapter = await this.adapterForCampaign(row.campaignId);
+    const rows = await this.listCombatantRows(encounterId);
+    const sorted = this.sortCombatantsWithAdapter(rows.map(combatantToDomain), 'running', adapter);
+    const at = turnPositionOf(row);
+    const statblocks = await this.statblockMapForCombatants(row.campaignId, sorted);
+    const hasLairSlot = encounterHasLairSlot(sorted, statblocks);
+    if (isDm) {
+      base.canUndoTurn = sorted.length > 0 && this.previousTurn(this.db, encounterId, sorted, at, statblocks) !== null;
+    }
+    const upcoming = advanceEncounterTurn(
+      sorted, at.currentCombatantId, at.round, at.phase, hasLairSlot, at.lairResumeCombatantId, at.lairRound,
+    );
+    const upcomingCombatant = sorted.find((c) => c.id === (upcoming.currentCombatantId ?? upcoming.lairResumeCombatantId));
     if (row.turnPhase === 'lair') {
-      const isDm = role === 'dm';
-      return {
-        ...base,
-        current: null,
-        next: null,
-        isYourTurn: false,
-        canEndTurn: isDm,
-      };
+      return { ...base, next: upcomingCombatant ? await this.toTurnActor(visible(upcomingCombatant)) : null, canEndTurn: isDm };
     }
     if (row.currentCombatantId === null) {
       return base;
     }
 
-    const adapter = await this.adapterForCampaign(row.campaignId);
-    const rows = await this.listCombatantRows(encounterId);
-    const sorted = this.sortCombatantsWithAdapter(rows.map(combatantToDomain), 'running', adapter);
     const currentIdx = sorted.findIndex((c) => c.id === row.currentCombatantId);
     if (currentIdx < 0) return base;
-    const isDm = role === 'dm';
-    const visible = (c: Combatant): Combatant => (isDm ? c : this.maskHiddenIdentity(c));
     const current = visible(sorted[currentIdx]);
-    const nextCombatant = visible(sorted[(currentIdx + 1) % sorted.length]);
+    // Only the DM is told ahead that a lair action is next; players see who acts after it.
+    base.nextIsLair = isDm && upcoming.phase === 'lair';
+    const nextCombatant = visible((hasLairSlot && upcomingCombatant) || sorted[(currentIdx + 1) % sorted.length]);
 
     const currentActor = await this.toTurnActor(current);
-    const nextActor = await this.toTurnActor(nextCombatant);
+    const nextActor = base.nextIsLair ? null : await this.toTurnActor(nextCombatant);
     const isYourTurn = currentActor.ownerUserId !== null && currentActor.ownerUserId === user.id;
     const canEndTurn = isDm || (isYourTurn && !dmControlsTurns);
 
