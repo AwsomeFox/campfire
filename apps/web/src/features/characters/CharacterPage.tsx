@@ -44,7 +44,6 @@ import type {
   ActionSpec,
   Attachment,
   Character,
-  CharacterAction,
   CampaignMember,
   InventoryItem,
   CharacterStatus,
@@ -57,6 +56,7 @@ import type {
 import { formatNumber, useFormattingLocale } from '../../lib/format';
 import {
   abilityLabelForAdapter,
+  CharacterAction,
   xpProgressForCharacter,
   PF1E_ADAPTER_ID,
   ruleSystemAdapter,
@@ -101,8 +101,9 @@ import {
   characterSheetDraftsEqual,
   hasTwoArmorClasses,
   isCharacterSheetDirty,
-  normalizeRestoredDraft,
+  restoreOnSheet,
   snapshotCharacterSheetDraft,
+  type KeptSheetDraft,
 } from './characterSheetFormState';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign } from '../../app/CampaignContext';
@@ -188,7 +189,7 @@ export default function CharacterPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, showActionError] = useState<string | null>(null);
   const [editingSheet, setEditingSheet] = useState(false);
   // Move-to-Trash (issue #716): soft-delete is reversible, so the sheet offers the
   // action for owners + the DM, shows an immediate Undo snackbar, and only redirects
@@ -205,6 +206,12 @@ export default function CharacterPage() {
   // mounted for both tabs and already reads `/inventory`, so this is one campaign-inventory
   // read per sheet, and the Actions card cannot drift from the Inventory list it describes.
   const [packItems, setPackItems] = useState<InventoryItem[]>([]);
+  // A save can end after one went on to another character: what comes of it is not for this page.
+  const shownIdRef = useRef(id);
+  shownIdRef.current = id;
+  const setActionError = useCallback((message: string | null) => {
+    if (id === shownIdRef.current) showActionError(message);
+  }, [id]);
   // Shared dice-log roller for click-to-roll saves/skills/attacks (issue #258).
   const roller = useRoller(cid, setActionError);
   const { liveEncounter } = useLiveEncounterState(Number.isFinite(cid) ? cid : undefined);
@@ -235,9 +242,6 @@ export default function CharacterPage() {
    */
   const characterEpochRef = useRef(0);
 
-  // A save can end after one went on to another character: its answer is not for this page.
-  const shownIdRef = useRef(id);
-  shownIdRef.current = id;
   const saver = useMemo(
     () => createSheetSaver(id, (sheet) => {
       if (id !== shownIdRef.current) return;
@@ -277,6 +281,7 @@ export default function CharacterPage() {
   useEffect(() => {
     if (!Number.isFinite(id)) return;
     setCharacter(null);
+    showActionError(null);
   }, [id]);
 
   useEffect(() => {
@@ -944,13 +949,13 @@ function SheetEditForm({
     twoArmorClasses,
   ]);
 
-  const protectedSheet = useProtectedForm({
+  const protectedSheet = useProtectedForm<KeptSheetDraft>({
     formId: `character-sheet:${character.id}`,
     userId: me?.user.id,
     campaignId: character.campaignId,
     active: true,
     dirty,
-    draft,
+    draft: { ...draft, opened },
     baseline,
     serverUpdatedAt: character.updatedAt,
     isDraftEqual: characterSheetDraftsEqual,
@@ -966,7 +971,7 @@ function SheetEditForm({
     // has no CURRENT equivalent gap, but could gain one the next time a field
     // is added here.
     onRestoreDraft: (restored) => {
-      const safe = normalizeRestoredDraft(restored);
+      const safe = restoreOnSheet(restored, opened);
       setName(safe.name);
       setSpecies(safe.species);
       setClassName(safe.className);
@@ -2521,11 +2526,15 @@ function WeaponTrainingCard({ character: stored, canEdit, save, onError, adapter
   );
 }
 
+const sameAction = (a: CharacterAction | undefined, b: CharacterAction) => JSON.stringify(a) === JSON.stringify(b);
+
 /** Where an action is in a list that may have changed; -1 when it is no longer there as it was. */
 function findAction(actions: readonly CharacterAction[], action: CharacterAction, index: number): number {
-  const wanted = JSON.stringify(action);
-  if (JSON.stringify(actions[index]) === wanted) return index;
-  return actions.findIndex((other) => JSON.stringify(other) === wanted);
+  return sameAction(actions[index], action) ? index : actions.findIndex((other) => sameAction(other, action));
+}
+
+function countAction(actions: readonly CharacterAction[], action: CharacterAction): number {
+  return actions.filter((other) => sameAction(other, action)).length;
 }
 
 function ActionsCard({
@@ -2617,16 +2626,28 @@ function ActionsCard({
     }
   }
 
-  /** Puts something else, or nothing, in the place of one action that is on the sheet. */
-  function replaceAction(action: CharacterAction, index: number, ...next: CharacterAction[]): SheetChange {
+  // What the open form has sent so far, newest first, and the actions before it. The answer to a
+  // save can get lost, so the next one first looks whether the sheet already has it.
+  const sentRef = useRef<{ action: CharacterAction; index: number; before: readonly CharacterAction[] }[]>([]);
+
+  /** Puts what is in the form in the place of the edited action, or at the end of the list. */
+  function putAction(draft: CharacterAction): SheetChange {
+    // As the server keeps it, to find it there again.
+    const next = CharacterAction.safeParse(draft).data ?? draft;
     return (sheet) => {
-      const at = findAction(sheet.actions, action, index);
-      if (at < 0) throw new ChangedElsewhereError(sheet);
-      return { actions: [...sheet.actions.slice(0, at), ...next, ...sheet.actions.slice(at + 1)] };
+      const { actions } = sheet;
+      const saved = sentRef.current.find(({ action, before }) => countAction(actions, action) > countAction(before, action));
+      if (saved && sameAction(saved.action, next)) return null;
+      const old = saved ?? editing;
+      const index = old ? findAction(actions, old.action, old.index) : actions.length;
+      if (index < 0) throw new ChangedElsewhereError(sheet);
+      sentRef.current = [{ action: next, index, before: actions }, ...sentRef.current];
+      return { actions: [...actions.slice(0, index), next, ...actions.slice(index + 1)] };
     };
   }
 
   function resetForm() {
+    sentRef.current = [];
     setName('');
     setKind('');
     setToHit('');
@@ -2648,7 +2669,7 @@ function ActionsCard({
       notes: notes.trim(),
       ...(inferredSpec ? { spec: inferredSpec } : {}),
     };
-    const ok = await saveActions((sheet) => ({ actions: [...sheet.actions, action] }), t('characterSheet.actions.addFailed'), t('characterSheet.actions.added', { name: action.name }));
+    const ok = await saveActions(putAction(action), t('characterSheet.actions.addFailed'), t('characterSheet.actions.added', { name: action.name }));
     if (ok) {
       resetForm();
       setAdding(false);
@@ -2687,7 +2708,7 @@ function ActionsCard({
       notes: notes.trim(),
       spec: nextSpec,
     };
-    const ok = await saveActions(replaceAction(existingAction, editing.index, action), t('characterSheet.actions.saveFailed'), t('characterSheet.actions.updated', { name: action.name }));
+    const ok = await saveActions(putAction(action), t('characterSheet.actions.saveFailed'), t('characterSheet.actions.updated', { name: action.name }));
     if (ok) resetForm();
   }
 
@@ -2700,13 +2721,23 @@ function ActionsCard({
     setDamage(a.damage);
     setTargetAc(a.targetAc ?? '');
     setNotes(a.notes);
+    sentRef.current = [];
     setEditing({ action: a, index });
     setAdding(false);
   }
 
   function remove(action: CharacterAction, index: number) {
+    const shown = character.actions;
     void saveActions(
-      replaceAction(action, index),
+      (sheet) => {
+        const { actions } = sheet;
+        // Already removed, perhaps by a save whose answer got lost. With something new in the
+        // list, someone may have changed it instead.
+        if (countAction(actions, action) < countAction(shown, action) && actions.every((other) => countAction(shown, other) > 0)) return null;
+        const at = findAction(actions, action, index);
+        if (at < 0) throw new ChangedElsewhereError(sheet);
+        return { actions: actions.filter((_, i) => i !== at) };
+      },
       t('characterSheet.actions.removeFailed'),
       t('characterSheet.actions.removed', { name: action.name }),
     );

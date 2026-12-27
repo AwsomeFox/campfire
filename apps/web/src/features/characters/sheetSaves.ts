@@ -4,7 +4,9 @@
  */
 import { useMemo, useRef, useState } from 'react';
 import type { Character } from '@campfire/schema';
+import { isAmbiguousOutcome } from '../../lib/ambiguousMutation';
 import { api, API, ApiError, isStaleWrite } from '../../lib/api';
+import { trackInFlightPromise } from '../../lib/reloadGuard';
 
 /** What one change makes of the sheet: only the fields to send, or null when nothing is left to do. */
 export type SheetChange = (sheet: Character) => Partial<Character> | null;
@@ -44,15 +46,27 @@ export function createSheetSaver(characterId: number, show: (sheet: Character) =
         take(await api.patch<Character>(url, { ...fields, expectedUpdatedAt: newest.updatedAt }));
         return;
       } catch (err) {
+        // The server may have saved it all the same: show what it has now.
+        if (isAmbiguousOutcome(err)) void api.get<Character>(url).then(take, () => {});
         if (!isStaleWrite(err) || tries === MAX_TRIES) throw err;
         take(await api.get<Character>(url));
       }
     }
   }
 
+  // The sheet already shows changes that still wait here, so the browser asks before it closes the page.
+  let waiting = 0;
+  const askBeforeClosing = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = '';
+  };
+
   const save: SaveSheet = (change) => {
-    const saved = queue.then(() => send(change));
-    queue = saved.catch(() => {});
+    if (waiting++ === 0) window.addEventListener('beforeunload', askBeforeClosing);
+    const saved = trackInFlightPromise(queue.then(() => send(change)));
+    queue = saved.catch(() => {}).then(() => {
+      if (--waiting === 0) window.removeEventListener('beforeunload', askBeforeClosing);
+    });
     return saved;
   };
   return { take, save };

@@ -1,4 +1,4 @@
-import { expect, request, test } from '@playwright/test';
+import { expect, request, test, type Locator } from '@playwright/test';
 import { sheetText } from '../lib/sheetText';
 import { assertAxeClean, createAxeBuilder } from '../lib/axe';
 import { CREDS } from '../global-setup';
@@ -152,6 +152,38 @@ test.describe('character sheet accessibility (issue #448)', () => {
       } finally {
         await dm.dispose();
       }
+    });
+
+    test('saving an action again after the answer got lost does it once', async ({ page }) => {
+      const url = `/api/v1/characters/${characterId}`;
+      const actions = async () => ((await (await page.request.get(url)).json()).actions as { name: string }[]).map((action) => action.name);
+      // Twice on the same button: the server stores the first, but its answer never arrives.
+      const pressTwice = async (button: Locator, wanted: string[]) => {
+        await page.route(`**${url}`, async (route) => {
+          if (route.request().method() !== 'PATCH') return route.abort();
+          await route.fetch();
+          return route.abort();
+        });
+        await button.click();
+        await expect(page.getByText(/^Couldn't (add|save|remove) the action\.$/)).toBeVisible();
+        expect(await actions()).toEqual(wanted);
+        await page.unroute(`**${url}`);
+        await button.click();
+        await expect(page.getByText(/^Couldn't (add|save|remove) the action\.$/)).toHaveCount(0);
+        await expect(button).toHaveCount(0);
+        expect(await actions()).toEqual(wanted);
+      };
+
+      await page.goto(`/c/${seed().campaignId}/characters/${characterId}`);
+      await page.getByRole('button', { name: '+ Add', exact: true }).click();
+      await page.getByLabel(/^Action name/).fill('Bow');
+      await page.getByLabel(/^To hit/).fill('+5');
+      await page.getByLabel(/^Damage/).fill('1d8+3 piercing');
+      await pressTwice(page.getByRole('button', { name: 'Add action', exact: true }), ['Bow']);
+      await page.getByRole('button', { name: 'Edit Bow', exact: true }).click();
+      await page.getByLabel(/^Action name/).fill('Longbow');
+      await pressTwice(page.getByTestId('character-action-edit').getByRole('button', { name: 'Save', exact: true }), ['Longbow']);
+      await pressTwice(page.getByRole('button', { name: 'Remove Longbow', exact: true }), []);
     });
   });
 
