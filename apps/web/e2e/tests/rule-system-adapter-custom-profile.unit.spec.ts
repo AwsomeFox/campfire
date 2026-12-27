@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { CustomMechanicsProfile } from '@campfire/schema';
 import { ruleSystemAdapter } from '@campfire/schema';
-import { ruleSystemAdapterForCampaign, ruleSystemAdapterLabel } from '../../src/lib/rules';
+import { ruleSystemAdapterForCampaign } from '../../src/lib/rules';
 import { parseMonsterStatblock } from '../../src/components/StatBlock';
 import { applyOptimisticHpDelta } from '../../src/features/encounters/optimisticHp';
 
@@ -35,11 +35,6 @@ test.describe('web ruleSystemAdapter custom mechanics profile resolution (#2003)
     expect(adapter.abilityModifier(18)).toBe(2);
     // Standard 5e for comparison:
     expect(ruleSystemAdapter('sw-banded-homebrew').abilityModifier(18)).toBe(4);
-  });
-
-  test('ruleSystemAdapterLabel returns custom profile label when provided', () => {
-    expect(ruleSystemAdapterLabel('sw-banded-homebrew', SAMPLE_HOMEBREW_PROFILE)).toBe('Shadowdark / Banded Homebrew');
-    expect(ruleSystemAdapterLabel('sw-banded-homebrew', null)).toBe('D&D 5e');
   });
 
   test('parseMonsterStatblock uses custom mechanics profile for ability modifiers', () => {

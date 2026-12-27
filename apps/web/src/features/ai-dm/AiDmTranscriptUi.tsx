@@ -56,6 +56,7 @@ export function TranscriptRow({
         >
           {entry.text}
         </div>
+        {entry.unread && <div className="text-[11px] text-secondary mt-0.5">{t(`table.unread.${entry.unread}`)}</div>}
       </div>
     );
   }

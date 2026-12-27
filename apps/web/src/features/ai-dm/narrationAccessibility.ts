@@ -62,7 +62,7 @@ export interface NarrationLogCursor {
 /** One addition ready to append to the `role="log"` mirror. */
 export type NarrationLogAddition =
   | { id: string; kind: 'dm'; text: string }
-  | { id: string; kind: 'player'; memberName: string; characterName?: string; text: string }
+  | { id: string; kind: 'player'; memberName: string; characterName?: string; text: string; dropped?: boolean }
   | {
       id: string;
       kind: 'system';
@@ -100,10 +100,13 @@ export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
   return false;
 }
 
-/** A change that waited is read out again once it is decided (#2309); anything else only once. */
+/** A change that waited is read out again once it is decided (#2309), and a message once it is dropped; anything else only once. */
 function announceId(entry: TranscriptEntry): string {
-  // One's own message gets the server's id only when the live line replaces it.
-  if (entry.kind === 'player' && entry.clientRef) return entry.clientRef;
+  if (entry.kind === 'player') {
+    // One's own message gets the server's id only when the live line replaces it.
+    const id = entry.clientRef ?? entry.id;
+    return entry.unread === 'dropped' ? `${id}:dropped` : id;
+  }
   return entry.kind === 'tool' && entry.outcome ? `${entry.id}:${entry.outcome}` : entry.id;
 }
 
@@ -130,11 +133,12 @@ function toAddition(entry: TranscriptEntry): NarrationLogAddition | null {
     const text = entry.text.trim();
     if (!text) return null;
     return {
-      id: entry.id,
+      id: announceId(entry),
       kind: 'player',
       memberName: entry.memberName,
       characterName: entry.characterName,
       text,
+      ...(entry.unread === 'dropped' ? { dropped: true } : {}),
     };
   }
   if (entry.kind === 'system') {
@@ -253,6 +257,8 @@ export type NarrationLogFormatters = {
   formatSystem?: (addition: Extract<NarrationLogAddition, { kind: 'system' }>) => string;
   /** The same words as on screen for what became of a change that waited (#2309). */
   formatOutcome?: (outcome: NonNullable<ToolEntry['outcome']>) => string;
+  /** The same words as on screen for a message that the AI did not read. */
+  formatDropped?: () => string;
 };
 
 /** Concise spoken form for a log addition (English fallback unless formatters provided). */
@@ -265,7 +271,8 @@ export function formatNarrationLogAddition(
     const who = addition.characterName
       ? `${addition.characterName}, played by ${addition.memberName}`
       : addition.memberName;
-    return `${who}: ${addition.text}`;
+    const line = `${who}: ${addition.text}`;
+    return addition.dropped ? `${line} · ${formatters?.formatDropped?.() ?? 'not read'}` : line;
   }
   if (addition.kind === 'tool') {
     return addition.outcome
