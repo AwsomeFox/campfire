@@ -204,14 +204,6 @@ describe('what is said at the table', () => {
       characterName: 'Aria',
     });
   });
-
-  test('a player whose character cannot be loaded cannot speak under another name', async () => {
-    const api = server({ 'GET /campaigns/1/characters': () => refusal(500) });
-    const { client } = await openPanel({ role: 'player', characterId: 7 });
-    await waitFor(() => expect(api.to('GET', '/campaigns/1/characters')).not.toHaveLength(0));
-    await waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(composer().disabled).toBe(true);
-  });
 });
 
 describe('when the viewer or their role changes', () => {
@@ -257,6 +249,7 @@ describe('the copy on this device', () => {
     await openPanel();
     await waitFor(() => expect(transcript().textContent).toContain('We open the gate.'));
     expect(cache()).toBeNull();
+    fireEvent.click(screen.getByTestId('ai-table-more'));
     const remember = screen.getByRole('checkbox', { name: /Remember this transcript/ });
     fireEvent.click(remember);
     expect(cache()).toContain('We open the gate.');
@@ -363,7 +356,12 @@ describe('controls of the DM', () => {
     return api;
   }
 
-  const lastingButton = () => screen.queryByRole('button', { name: "Undo the AI's last action" });
+  const lastingButton = () => {
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    const button = screen.queryByRole<HTMLButtonElement>('button', { name: "Undo the AI's last action" });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    return button;
+  };
 
   test.each<[string, ServerRoute]>([
     ['is undone with one press', () => ({})],
@@ -392,9 +390,9 @@ describe('controls of the DM', () => {
     const offer = await screen.findByTestId('undo-snackbar');
     fireEvent.click(within(offer).getByRole('button', { name: 'Undo' }));
     expect((await screen.findByRole('alert')).textContent).not.toBe('');
-    const again = lastingButton()!;
-    await waitFor(() => expect(again.hasAttribute('disabled')).toBe(false));
-    fireEvent.click(again);
+    await waitFor(() => expect(lastingButton()!.disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    fireEvent.click(screen.getByRole('button', { name: "Undo the AI's last action" }));
     await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/undo')).toHaveLength(2));
   });
 

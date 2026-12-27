@@ -989,7 +989,7 @@ export class MembersService {
       if (row.member.primaryOwner) {
         throw new ConflictException(
           opts?.selfLeave
-            ? 'You are the protected campaign owner — grant temporary DM authority or add a permanent co-DM before leaving'
+            ? 'You are the protected owner of this campaign. Before you can leave, a server admin must make someone else the owner (Server admin → Campaigns → Reassign owner).'
             : 'Cannot remove the protected campaign owner',
         );
       }

@@ -81,7 +81,7 @@ function namePattern(names: Iterable<string>): RegExp | null {
  *
  * `rollerName` is not the only place: a quick roll made for no creature is stored with the name of
  * whoever made it as `actor` and in front of `label`, and a physical roll is logged for whom the
- * person says. That name can be an earlier one, because a rename changes `rollerName` alone. So
+ * person says. That name can be an earlier one, because a rename leaves what a DM typed. So
  * every quick roll for no creature loses its actor, whoever it names, and a physical roll keeps
  * one only if somebody who agreed or something in the campaign is called exactly that: a name
  * nobody has now may be one a member had. It then also loses `rollerName`, or it would read as a

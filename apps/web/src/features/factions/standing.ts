@@ -29,9 +29,8 @@ export function factionStandingLabelKey(standing: FactionStanding): `factions.st
 
 /**
  * Minimal `t` shape for react-i18next call sites without coupling this module.
- * Only `defaultValue` is used today — keep the options bag intentional.
  */
-type Translate = (key: string, options?: { defaultValue?: string }) => string | undefined;
+type Translate = (key: string, options?: { defaultValue?: string; standing?: string; reputation?: string }) => string | undefined;
 
 /** Humanized standing label. Pass `t` to resolve through the i18n catalog. */
 export function factionStandingLabel(standing: FactionStanding, t?: Translate): string {
@@ -44,9 +43,8 @@ export function factionStandingLabel(standing: FactionStanding, t?: Translate): 
 /**
  * Chip / badge copy: "Friendly · +12". Raw enums stay on the wire, not here.
  *
- * i18n scope: only the standing label is localization-ready (via `t`). The
- * middle-dot separator and signed reputation formatting remain fixed English
- * punctuation/order for now — not a full chip-format catalog key.
+ * The catalog has the whole chip, because the sign of the number needs help to
+ * stay in front of it in a right-to-left text.
  */
 export function formatStandingChip(
   standing: FactionStanding,
@@ -54,7 +52,9 @@ export function formatStandingChip(
   t?: Translate,
 ): string {
   const rep = reputation > 0 ? `+${reputation}` : String(reputation);
-  return `${factionStandingLabel(standing, t)} · ${rep}`;
+  const label = factionStandingLabel(standing, t);
+  const chip = `${label} · ${rep}`;
+  return t?.('factions.standingChip', { defaultValue: chip, standing: label, reputation: rep }) ?? chip;
 }
 
 /** Chip color treatment for party standing (hostile→allied scale). */

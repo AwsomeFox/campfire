@@ -103,7 +103,7 @@ export default function QuestListPage() {
     } finally {
       setLoading(false);
     }
-  }, [cid]);
+  }, [cid, t]);
 
   useEffect(() => {
     if (Number.isFinite(cid)) void load();
@@ -219,7 +219,7 @@ export default function QuestListPage() {
                 {q.reward && (
                   <span
                     className="tag tag-neutral"
-                    style={{ fontSize: 10, whiteSpace: 'normal', maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' }}
+                    style={{ fontSize: 10, whiteSpace: 'normal', maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'start' }}
                     title={q.reward}
                   >
                     {q.reward}

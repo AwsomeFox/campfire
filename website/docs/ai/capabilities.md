@@ -85,24 +85,88 @@ A DM answers this question for each campaign, under **Settings → AI Dungeon Ma
   **proposal queue** for the DM to approve or reject; it never writes canon directly.
 - **The AI, and I approve every change** — the AI **runs the live session** as the DM, and
   [every change to the game waits for you](#you-approve-every-change-the-ai-narrates-you-rule).
-- **The AI alone** — the AI runs the live session and makes most changes at once, without
-  asking; [some still wait for you](#approving-what-the-ai-asks-to-do). Campfire asks you once
+- **The AI alone** — the AI runs the live session and makes almost every change at once, without
+  asking, [also to your world](#what-the-ai-does-when-it-runs-the-game-alone). Campfire asks you once
   before it lets the AI do this, and says what that means.
 - **Me, without AI** — the AI takes no part in the campaign.
 
 In the REST API and MCP the stored values are `co_dm`, `driver` (with `approveChanges` on or
 off) and `off`.
 
-An AI that runs the game calls the play tools itself. Even when it runs the game alone,
-**canon writes are still forced through proposals**; it is **tool-scoped to live-play
-tools** (dice, initiative, encounter authoring and turn flow, HP/conditions, XP, loot and
-treasury grants, map reveal, notes) and is **refused** cross-campaign calls and any
-admin/destructive tool (deletes, `update_campaign`, `uninstall_rule_pack`, `withdraw_proposal`).
+An AI that runs the game calls the play tools itself: dice, initiative, encounter authoring and
+turn flow, HP/conditions, XP, loot and treasury grants, map reveal, notes. While you approve every
+change, what it wants to change in your world becomes a proposal. In every mode it is **refused**
+cross-campaign calls and any admin/destructive tool (deletes, `update_campaign`,
+`uninstall_rule_pack`, `withdraw_proposal`).
 
 These are distinct from an **external MCP agent**. An MCP client uses the token's
 own read scope and write mode to operate Campfire tools; it does not supply
 narration to the built-in session chat. That chat lives beside a running encounter
 under **Encounters**, and only when the AI runs the game.
+
+### What the AI does when it runs the game alone
+
+With **The AI alone**, a table can play without a DM. The AI may do all this **without asking anybody**:
+
+| At once, without you | Waits for a DM | Never |
+| --- | --- | --- |
+| Create quests, NPCs, places and characters, and change those that players can see | Change a quest, an NPC, a faction or a place that you keep hidden | Delete anything, also objectives |
+| Add objectives, change their text, tick them off, complete or fail a quest | Show or hide a quest, an NPC or a place | Read a DM secret, unless you let it read that one |
+| Go on working on a hidden quest, NPC or place that it made itself, until somebody else changes it | Replace a DM secret that is already there | Change factions in any other way |
+| Change the attitude of an NPC or the reputation of a faction | Lower a number on a character sheet, such as the level, XP, maximum HP, AC or an ability score; retire a character, mark it dead or take it out of play in another way. In a running fight characters can die as usual | Change the campaign, its members or its settings |
+| Give XP, money and items at any time, and level characters up. New items go to the party stash | Empty or replace a name, a title, a role, a reward or the text on a character sheet or an item; clear a map pin, a home, an attitude or another link | Take money from the party, or give one character an item that no fight left: players do that under **Inventory** |
+| Add to the texts, attacks and skills on a character sheet, and rewrite the description of a quest, an NPC or a place | Remove an attack, a skill, a resource or spell slots | |
+| Hand out what a fight left, and close the quest it belongs to | Change a picture, or who owns a character | |
+| Create, start and end its own fights, and start and end those that players can see | Change a fight that you prepared, changed or showed to players, before it starts; do anything in a fight that you keep hidden | |
+| In a running fight that players can see: change HP, conditions, resources, turns and positions, add creatures, use the map | Remove a creature; change its name, maximum HP or statblock; show its statblock; change which player controls it; replace the battle map | |
+| Play the turns of monsters and NPCs, and lair actions | Change a session, a homebrew rule or a story beat, or add to the timeline | |
+
+This holds at any time, also in the half hour after a fight.
+
+**What waits** is on the Proposals page, if it is a change to a quest, NPC, place, character, session or
+homebrew rule, apart from a level-up and an objective. Everything else waits [with the AI's other questions](#approving-what-the-ai-asks-to-do).
+Asking is not misbehaviour: the AI is not paused because a change waits. Apart from proposals, it can ask for
+three changes in one turn. It is told that a fourth was not asked for, and the rest of its turn goes on.
+
+**New things can be hidden.** A quest or an NPC that the AI makes is hidden from players, and a place is
+unexplored, unless the AI makes it visible from the start, for example because the characters meet the
+NPC now. The AI cannot show it later. Only a DM can, so without a DM it stays hidden.
+
+**Limits.** A gift that is not possible is refused, and the AI can go on. One grant is at most 10,000 of each kind of coin and 100 of one item. In half an hour the
+AI can give at most 50,000 coins and 1,000 items; after a fight that you ended, or whose end you
+approved, this count starts again. What a fight left does not count, but the AI can hand out only what is
+there, and the coins once. More than 100,000 XP for a character in one gift, or more than 1,000 hit, stamina or resolve points,
+waits for a DM, also for a new character. There is no limit on all the XP together. The token budget, the safety pause and the read-only state of a
+paused or completed campaign hold as always, and you can take the game over at any time.
+
+**You can see and repair everything.** Every change is in the campaign's audit log, with the AI as its
+author. The history of a quest, an NPC or a place keeps the description that the AI replaced, and you can
+bring it back there. For a character sheet and an objective the audit log shows the old value; of the story
+on a sheet it only says that it changed. You change those back by hand, and also a status or an amount of
+money. The AI may lower the damage dice of an attack or the rank of a skill without asking.
+
+**The AI plays the monsters by itself.** When the turn in a fight goes to a monster or an NPC, the AI
+starts a turn of its own, even if nobody wrote anything, and plays that one creature. It stops when a
+character is up, or a creature that you gave to a player to control. If the AI was paused, a person had
+taken the game over, or you choose this mode while a monster is up, it plays that monster as soon as it may.
+It plays a lair action in the same way, as a step of its own, because no player can end that. If nobody in
+the fight can act any more, it decides whether the fight is over.
+Each of these is a normal AI turn that uses the token budget, so a fight with many
+creatures costs more.
+
+**It does not play on without you.** The AI plays each creature and the lair action once, and then a person has to take part
+again: by ending a turn or by writing to the AI. If that does not happen, for example because the AI
+ended the turn of a character as well or did not end its own, it stops and says in the story that it is
+waiting for the players. Write to it, and it goes on. It says the same when somebody takes a turn back to a
+monster or a lair action, and when it cannot start, for example because no token budget is left; then a DM has to raise the budget first. After a restart of the server in the middle of such a turn, write to
+it as well.
+
+!!! warning "If your campaign already used **The AI alone**"
+    Up to v0.19.0 quests, NPCs, places and characters were always proposals in this mode, and level-ups
+    and most XP, money and items waited for you. After the update they do not. The AI also plays the
+    monsters by itself, which uses more of the token budget. Campfire shows no message about this in the
+    app. If you do not want it, open **Settings → AI Dungeon Master** and choose
+    **The AI, and I approve every change**.
 
 ### Encounter authoring, and its two limits
 
@@ -118,7 +182,7 @@ its changes ([you approve every change](#you-approve-every-change-the-ai-narrate
 | The fight | You approve nothing | You approve every change |
 | --- | --- | --- |
 | The AI created it, and nobody else changed it | The AI starts it, which also shows it to players, and ends it | Starting and ending wait for you, and it stays hidden until you reveal it |
-| Players can already see it, whoever prepared it | The AI starts and ends it | Starting and ending wait for you |
+| Players can already see it, whoever prepared it | The AI starts and ends it. It does not change one that you prepared, changed or showed, before it starts | Starting and ending wait for you |
 | It is hidden, and you prepared or changed it | Starting and ending wait for you. The AI does not tell players which fight it is | Starting and ending wait for you |
 
 Campfire looks in the campaign's activity log to see who created a fight, so this
@@ -135,8 +199,8 @@ This is a **direct** capability rather than a proposal, and that is deliberate. 
 proposal is a draft that does not exist until you approve it — the AI's very next
 call would have no encounter to add monsters to, so routing encounter creation
 through the queue would not slow the flow down, it would break it. An encounter
-is play state, closer to a dice roll than to canon; new NPCs, quests and
-locations remain proposal-only.
+is play state, closer to a dice roll than to canon. New NPCs, quests and
+locations are proposals, unless the AI runs the game alone.
 
 Two limits bound it, and both are enforced by the server rather than by asking
 the model nicely:
@@ -345,13 +409,14 @@ export made with v0.17.0 or earlier does not hold this setting, so that import s
 on. An app or script that copies or imports with a token always gets approval on, because only a DM
 who is signed in may turn it off.
 
-An update of Campfire changes nothing for a campaign whose AI already runs the game: if it did not
-wait for you before, it still does not.
+An update of Campfire never turns approval on or off in a campaign whose AI already runs the game. What
+an AI without approval may do has grown: see
+[What the AI does when it runs the game alone](#what-the-ai-does-when-it-runs-the-game-alone).
 
 **Turning it off does not answer what is already waiting.** Those changes are neither made nor
 cancelled; approve or reject them as before, because the AI starts no new turn until then. From its
 next turn on, the AI's changes happen at once, apart from
-the ones that [always wait for a DM](#approving-what-the-ai-asks-to-do).
+the ones that [always wait for a DM](#what-the-ai-does-when-it-runs-the-game-alone).
 
 !!! tip "Approving the waiting actions"
     Deferred calls land in the AI's pending tool-confirmation queue, which appears at the top of
@@ -452,16 +517,16 @@ unread, and the incident record tells a DM exactly how much that was.
     llama.cpp, LM Studio, a bare vLLM endpoint, and many OpenAI-compatible proxies — will
     simply report that it finished normally, and **nothing here will fire**. If your table
     needs this protection, it has to come from a provider that performs the check. The
-    session-zero charter, the proposal gate on canon writes, the tool allowlist, and human
-    review all still apply either way.
+    session-zero charter, the tool allowlist, and, unless the AI runs the game alone, your
+    approval all still apply either way.
 
 ### Approving what the AI asks to do
 
-Some actions the AI proposes do not run straight away — they wait for the DM: removing a
-combatant, awarding XP, levelling a character, moving treasury or inventory. For half an hour
-after a fight that you ended, or whose end you approved, the AI may award XP and loot by itself;
-after a fight that it ended alone, it may not. Starting or ending a fight waits only in the cases
-[listed above](#encounter-authoring-and-its-two-limits).
+Some actions the AI asks for do not run straight away — they wait for the DM. While you approve every
+change, [almost all do](#you-approve-every-change-the-ai-narrates-you-rule). While the AI runs the game
+alone, only [a few do](#what-the-ai-does-when-it-runs-the-game-alone), such as removing a combatant from a
+running fight or showing players a place that is still unexplored. Starting or ending a fight waits only
+in the cases [listed above](#encounter-authoring-and-its-two-limits).
 
 **Waiting actions appear at the top of the live session chat on the running encounter as soon as they are queued.** Each one is
 shown as a decision rather than a function call — "Deal 7 damage to Thorne", not
@@ -537,7 +602,8 @@ Players are not notified: they cannot act on it, and the queue is DM-only.
 
 ### Session pacing: start and wrap up
 
-By default the AI answers when someone talks to it and does nothing otherwise. Two controls in
+By default the AI answers when someone talks to it and does nothing otherwise, apart from
+[playing the monsters](#what-the-ai-does-when-it-runs-the-game-alone) while it runs the game alone. Two controls in
 the live session chat on the running encounter give a session a shape:
 
 - **Start Session** — available to **anyone at the table**, because sitting down to play is a

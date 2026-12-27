@@ -9085,8 +9085,9 @@ export type AiDmMode = z.infer<typeof AiDmMode>;
  *   - Driver (`ai-driver.service.ts`) holds the DM seat. The `directActions` list below is
  *     the one rendered into trust copy (login, settings, the transparency note) so the copy
  *     cannot drift from what the seat actually does; it is a description of the server's
- *     DRIVER_LIVE_PLAY_TOOLS allow-list, not a separate grant. Canon edits (new NPCs, quests,
- *     locations) are still forced onto the proposal path in both modes — that is `canonViaProposal`.
+ *     DRIVER_LIVE_PLAY_TOOLS allow-list, not a separate grant. While a DM approves every change,
+ *     canon edits (new NPCs, quests, locations) become proposals — that is `canonViaProposal`. While
+ *     the AI runs the game alone, it makes most of them itself (DRIVER_ALONE_TOOLS on the server).
  *
  * UI copy and the policy-backed content test both read from here so the words a player sees
  * stay anchored to the actual tool permissions.
@@ -9114,7 +9115,7 @@ export const AI_DM_MODE_CAPABILITIES: Readonly<
   },
   driver: {
     // Driver holds the DM seat and resolves live play directly within its budget; canon
-    // edits still become proposals. directActions mirrors DRIVER_LIVE_PLAY_TOOLS.
+    // edits become proposals unless it runs the game alone. directActions mirrors DRIVER_LIVE_PLAY_TOOLS.
     proposes: true,
     directActions: [
       { label: 'narrates the scene', copyKeyword: 'narrat' },
@@ -12017,8 +12018,8 @@ export const EncounterGenerateFilters = z.object({
   // is excluded whenever either bound is set.
   minCr: z.number().min(0).max(30).optional(),
   maxCr: z.number().min(0).max(30).optional(),
-  // Restrict to a single installed rule pack by slug (list_rule_packs). Omitting spans
-  // every installed pack.
+  // Restrict to a single installed rule pack by slug (list_rule_packs). It narrows the packs
+  // of the campaign's own game (rulePackFitsCampaign) and never adds one of another game.
   packSlug: z.string().min(1).max(160).optional(),
   // Hazards are opt-in encounter building blocks. When true, first-class hazard entries
   // join monsters in the same rating/XP budget search; false/omitted preserves legacy output.
@@ -12090,6 +12091,16 @@ export const DifficultySupport = z.enum(['supported', 'heuristic']);
 export type DifficultySupport = z.infer<typeof DifficultySupport>;
 
 /**
+ * Why the generator has no creature to pick from, and what to do about it. `code` is also the
+ * translation key in the web app (`errors.<code>`).
+ */
+export const EncounterNoCreatures = z.object({
+  code: z.enum(['no_creatures_installed', 'no_creatures_for_game', 'no_creatures_match', 'no_creatures_rated']),
+  message: z.string(),
+});
+export type EncounterNoCreatures = z.infer<typeof EncounterNoCreatures>;
+
+/**
  * Read-only result of a generation: the selected monster lines, the computed 5e
  * difficulty (reusing the #58 math), the adjusted total XP, and the seed that produced
  * it. Nothing is persisted — the caller commits via create_encounter + add_combatant.
@@ -12114,6 +12125,8 @@ export const EncounterSuggestion = z.object({
   matchedBand: z.boolean(),
   /** Issue #1928: whether `difficulty` is the system's own audited math or a 5e-shaped heuristic. */
   difficultySupport: DifficultySupport,
+  /** Set when there is no creature to pick; `difficulty` then rates nothing. */
+  noCreatures: EncounterNoCreatures.nullable().default(null),
 });
 export type EncounterSuggestion = z.infer<typeof EncounterSuggestion>;
 
@@ -12254,8 +12267,8 @@ export type EncounterPreviewRequest = z.infer<typeof EncounterPreviewRequest>;
 
 /**
  * Read-only preview result (issue #412): the resolved multi-slot roster, the adapter-owned
- * difficulty + a human-readable explanation, actionable warnings, and, when the compendium or
- * the rule system can't support the request, actionable `fallbacks` (never a dead end). The
+ * difficulty + a human-readable explanation, actionable warnings, `noCreatures` when there is
+ * nothing to pick, and `fallbacks` when the rule system can't rate the fight (never a dead end). The
  * `plan` echoes the round-trippable slot inputs so a client can send them straight back into a
  * tune/commit call.
  */
@@ -12273,10 +12286,12 @@ export const EncounterPreview = z.object({
   matchedBand: z.boolean(),
   party: z.array(z.number().int()),
   warnings: z.array(EncounterWarning),
-  /** Actionable next steps when the compendium is empty or the system lacks budget math. */
+  /** Actionable next steps when the system lacks budget math or no party was found. */
   fallbacks: z.array(z.string().max(400)),
   /** Issue #1928: whether `difficulty` is the system's own audited math or a 5e-shaped heuristic. */
   difficultySupport: DifficultySupport,
+  /** Set when there is no creature to pick; `difficulty` then rates nothing. */
+  noCreatures: EncounterNoCreatures.nullable().default(null),
 });
 export type EncounterPreview = z.infer<typeof EncounterPreview>;
 

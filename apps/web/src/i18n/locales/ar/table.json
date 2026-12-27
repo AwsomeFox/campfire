@@ -71,6 +71,7 @@
         "add_encounter_aftermath_timeline_event": "إضافة القتال إلى الخط الزمني",
         "add_inventory_item": "إضافة غرض إلى المخزون",
         "add_note": "إضافة ملاحظة",
+        "add_objective": "إضافة هدف إلى مهمة",
         "adjust_combatant_resource": "استخدام أو استعادة مورد لأحد المقاتلين",
         "adjust_spell_slots": "استخدام أو استعادة خانات التعاويذ",
         "adjust_treasury": "تعديل خزينة المجموعة",
@@ -114,6 +115,7 @@
         "update_encounter_aftermath_beat": "إضافة القتال الأخير إلى خطة القصة",
         "update_encounter_aftermath_quest": "تحديث مهمة بعد القتال الأخير",
         "update_inventory_item": "تعديل غرض في المخزون",
+        "update_objective": "تعديل نص أحد أهداف المهمة",
         "whisper_to_player": "إرسال رسالة خاصة إلى لاعب واحد"
       },
       "detail": {
@@ -205,6 +207,7 @@
     "composerLockedHuman": "A human has taken the DM seat.",
     "composerLockedEnded": "This session has ended. Start a new one to keep playing.",
     "composerLockedApproval": "وافق على التغييرات المنتظرة أو ارفضها أولًا.",
+    "composerNoCharacter": "أعد تحميل الصفحة. لم يتم تحميل شخصيتك.",
     "waitingForDm": "بانتظار سيد اللعبة",
     "composerUnlocked": "Composer unlocked. You can send an action.",
     "narrationReady": "The table is ready.",
@@ -271,6 +274,7 @@
     "systemTablePaused": "أُوقف اللعب مؤقتًا.",
     "systemTableResumed": "لم يعد اللعب متوقفًا مؤقتًا.",
     "systemVoteExpired": "انتهت مدة تصويت الطاولة أثناء توقف الخادم.",
+    "systemWaitsForPlayers": "ينتظر الذكاء الاصطناعي اللاعبين. اكتبوا له لتستمر المواجهة.",
     "systemInfo": "تغيّر شيء على الطاولة.",
     "change": {
       "waiting": "بانتظار موافقة سيد اللعبة",

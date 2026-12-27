@@ -3,6 +3,7 @@
  * preserving dialog disclosure semantics (aria-expanded / aria-controls).
  */
 import { useId, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CoDmDraftTarget } from '@campfire/schema';
 import type { PageHeaderSecondaryAction } from '../../components/PageHeader';
 import { DraftWithAiButton } from './DraftWithAiButton';
@@ -11,7 +12,7 @@ import { useDraftWithAiAvailable } from './useDraftWithAiAvailable';
 export function usePageHeaderDraftWithAi({
   campaignId,
   target,
-  label = 'Draft with AI',
+  label: labelProp,
   enabled = true,
 }: {
   campaignId: number;
@@ -22,6 +23,8 @@ export function usePageHeaderDraftWithAi({
   secondaryAction: PageHeaderSecondaryAction | null;
   draftDialog: ReactNode;
 } {
+  const { t } = useTranslation();
+  const label = labelProp ?? t('common.draftWithAi');
   const available = useDraftWithAiAvailable(campaignId);
   const [open, setOpen] = useState(false);
   const dialogId = useId();

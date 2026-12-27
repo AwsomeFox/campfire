@@ -4,6 +4,8 @@
  * player-visible, including linked content surfaced on the detail page.
  */
 
+import type { TFunction } from 'i18next';
+
 export type RevealPreviewItem = {
   /** Short category label — "Description", "Connected quest", … */
   label: string;
@@ -23,7 +25,7 @@ export function previewSnippet(text: string, max = PREVIEW_SNIPPET_MAX): string 
   return `${(lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trim()}…`;
 }
 
-export function buildQuestRevealPreview(input: {
+export function buildQuestRevealPreview(t: TFunction, input: {
   title: string;
   body: string;
   reward?: string;
@@ -31,21 +33,21 @@ export function buildQuestRevealPreview(input: {
   giverName?: string | null;
   subquestTitles?: string[];
 }): RevealPreviewItem[] {
-  const items: RevealPreviewItem[] = [{ label: 'Quest', value: input.title }];
+  const items: RevealPreviewItem[] = [{ label: t('secrecy.preview.quest'), value: input.title }];
   const body = previewSnippet(input.body);
-  if (body) items.push({ label: 'Description', value: body });
-  if (input.reward?.trim()) items.push({ label: 'Reward', value: input.reward.trim() });
+  if (body) items.push({ label: t('secrecy.preview.description'), value: body });
+  if (input.reward?.trim()) items.push({ label: t('secrecy.preview.reward'), value: input.reward.trim() });
   for (const o of input.objectives ?? []) {
-    if (o.text.trim()) items.push({ label: 'Objective', value: o.text.trim() });
+    if (o.text.trim()) items.push({ label: t('secrecy.preview.objective'), value: o.text.trim() });
   }
-  if (input.giverName) items.push({ label: 'Quest giver', value: input.giverName });
+  if (input.giverName) items.push({ label: t('secrecy.preview.questGiver'), value: input.giverName });
   for (const title of input.subquestTitles ?? []) {
-    if (title.trim()) items.push({ label: 'Subquest', value: title.trim() });
+    if (title.trim()) items.push({ label: t('secrecy.preview.subquest'), value: title.trim() });
   }
   return items;
 }
 
-export function buildNpcRevealPreview(input: {
+export function buildNpcRevealPreview(t: TFunction, input: {
   name: string;
   role?: string;
   body: string;
@@ -53,38 +55,38 @@ export function buildNpcRevealPreview(input: {
   locationName?: string | null;
   connectedQuestTitles?: string[];
 }): RevealPreviewItem[] {
-  const items: RevealPreviewItem[] = [{ label: 'NPC', value: input.name }];
-  if (input.role?.trim()) items.push({ label: 'Role', value: input.role.trim() });
+  const items: RevealPreviewItem[] = [{ label: t('secrecy.preview.npc'), value: input.name }];
+  if (input.role?.trim()) items.push({ label: t('secrecy.preview.role'), value: input.role.trim() });
   const body = previewSnippet(input.body);
-  if (body) items.push({ label: 'Description', value: body });
-  if (input.factionName) items.push({ label: 'Faction', value: input.factionName });
-  if (input.locationName) items.push({ label: 'Last seen', value: input.locationName });
+  if (body) items.push({ label: t('secrecy.preview.description'), value: body });
+  if (input.factionName) items.push({ label: t('secrecy.preview.faction'), value: input.factionName });
+  if (input.locationName) items.push({ label: t('secrecy.preview.lastSeen'), value: input.locationName });
   for (const title of input.connectedQuestTitles ?? []) {
-    if (title.trim()) items.push({ label: 'Connected quest', value: title.trim() });
+    if (title.trim()) items.push({ label: t('secrecy.preview.connectedQuest'), value: title.trim() });
   }
   return items;
 }
 
-export function buildFactionRevealPreview(input: {
+export function buildFactionRevealPreview(t: TFunction, input: {
   name: string;
   kind?: string;
   body: string;
   goals?: string;
   memberNames?: string[];
 }): RevealPreviewItem[] {
-  const items: RevealPreviewItem[] = [{ label: 'Faction', value: input.name }];
-  if (input.kind?.trim()) items.push({ label: 'Kind', value: input.kind.trim() });
+  const items: RevealPreviewItem[] = [{ label: t('secrecy.preview.faction'), value: input.name }];
+  if (input.kind?.trim()) items.push({ label: t('secrecy.preview.kind'), value: input.kind.trim() });
   const body = previewSnippet(input.body);
-  if (body) items.push({ label: 'Description', value: body });
+  if (body) items.push({ label: t('secrecy.preview.description'), value: body });
   const goals = previewSnippet(input.goals ?? '');
-  if (goals) items.push({ label: 'Goals', value: goals });
+  if (goals) items.push({ label: t('secrecy.preview.goals'), value: goals });
   for (const name of input.memberNames ?? []) {
-    if (name.trim()) items.push({ label: 'Member NPC', value: name.trim() });
+    if (name.trim()) items.push({ label: t('secrecy.preview.memberNpc'), value: name.trim() });
   }
   return items;
 }
 
-export function buildLocationRevealPreview(input: {
+export function buildLocationRevealPreview(t: TFunction, input: {
   name: string;
   kind?: string;
   body: string;
@@ -92,18 +94,18 @@ export function buildLocationRevealPreview(input: {
   connectedQuestTitles?: string[];
   childLocationNames?: string[];
 }): RevealPreviewItem[] {
-  const items: RevealPreviewItem[] = [{ label: 'Location', value: input.name }];
-  if (input.kind?.trim()) items.push({ label: 'Kind', value: input.kind.trim() });
+  const items: RevealPreviewItem[] = [{ label: t('secrecy.preview.location'), value: input.name }];
+  if (input.kind?.trim()) items.push({ label: t('secrecy.preview.kind'), value: input.kind.trim() });
   const body = previewSnippet(input.body);
-  if (body) items.push({ label: 'Description', value: body });
+  if (body) items.push({ label: t('secrecy.preview.description'), value: body });
   for (const name of input.hereNpcNames ?? []) {
-    if (name.trim()) items.push({ label: 'NPC here', value: name.trim() });
+    if (name.trim()) items.push({ label: t('secrecy.preview.npcHere'), value: name.trim() });
   }
   for (const title of input.connectedQuestTitles ?? []) {
-    if (title.trim()) items.push({ label: 'Connected quest', value: title.trim() });
+    if (title.trim()) items.push({ label: t('secrecy.preview.connectedQuest'), value: title.trim() });
   }
   for (const name of input.childLocationNames ?? []) {
-    if (name.trim()) items.push({ label: 'Contains', value: name.trim() });
+    if (name.trim()) items.push({ label: t('secrecy.preview.contains'), value: name.trim() });
   }
   return items;
 }

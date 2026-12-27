@@ -153,13 +153,13 @@ describe('AI Driver loot/treasury tools (#1021)', () => {
     expect(guardDriverLivePlayArgs('adjust_treasury', { campaignId: 1, delta: { gp: -1 } }, session)).toEqual({
       ok: false,
       code: 'forbidden_treasury_spend',
-      message: 'The driver may only grant treasury (positive deltas); spending/reducing treasury requires review.',
+      message: expect.stringContaining('not take any from the party, so nothing was paid'),
     });
 
     expect(guardDriverLivePlayArgs('adjust_treasury', { campaignId: 1, delta: { gp: 0 } }, session)).toEqual({
       ok: false,
       code: 'forbidden_treasury_spend',
-      message: 'The driver may only grant treasury (positive deltas); spending/reducing treasury requires review.',
+      message: expect.stringContaining('not take any from the party, so nothing was paid'),
     });
 
     expect(
@@ -218,14 +218,14 @@ describe('AI Driver loot/treasury tools (#1021)', () => {
     ).toEqual({
       ok: false,
       code: 'forbidden_inventory_owner',
-      message: 'The driver may only grant inventory items to the shared party pool (ownerType must be "party").',
+      message: expect.stringContaining('gives items only to the whole party'),
     });
 
     // characterId alone (without an explicit non-party ownerType) is also refused
     expect(guardDriverLivePlayArgs('add_inventory_item', { name: 'Dagger', characterId: 7 }, session)).toEqual({
       ok: false,
       code: 'forbidden_inventory_owner',
-      message: 'The driver may not target a specific character with add_inventory_item; grants go to the party pool.',
+      message: expect.stringContaining('gives items only to the whole party'),
     });
 
     // an excessive qty is rejected
@@ -402,5 +402,22 @@ describe('AI Driver loot/treasury tools (#1021)', () => {
       ok: false,
       code: 'treasury_grant_cap_exceeded',
     });
+  });
+
+  it('counts what an AI that runs the game alone gives without a fight, for half an hour', () => {
+    const session: Parameters<typeof syncAftermathGrantWindow>[0] = {};
+    const now = Date.parse('2026-01-01T12:00:00.000Z');
+    syncAftermathGrantWindow(session, null, now, true);
+    noteDriverEconomyGrant(session, 'adjust_treasury', { delta: { gp: DRIVER_TREASURY_SESSION_GRANT_CAP } });
+    const guard = () =>
+      guardDriverLivePlayArgs('adjust_treasury', { delta: { gp: 1 } }, { ...session, driverGeneratedMapIds: [], generateMapCallsThisTurn: 0 });
+    syncAftermathGrantWindow(session, null, now + DRIVER_AFTERMATH_WINDOW_MS - 1, true);
+    expect(guard()).toMatchObject({ ok: false, code: 'treasury_grant_cap_exceeded' });
+    syncAftermathGrantWindow(session, null, now + DRIVER_AFTERMATH_WINDOW_MS + 1, true);
+    expect(guard()).toMatchObject({ ok: true });
+
+    // While a DM approves every change, nothing is counted without a fight, as before.
+    syncAftermathGrantWindow(session, null, now, false);
+    expect(session.aftermathGrantWindow).toBeUndefined();
   });
 });

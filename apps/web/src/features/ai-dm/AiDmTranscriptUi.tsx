@@ -223,6 +223,8 @@ export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string,
       return t('table.systemTableResumed');
     case 'voteExpired':
       return t('table.systemVoteExpired');
+    case 'waitsForPlayers':
+      return t('table.systemWaitsForPlayers');
     case 'info':
     default:
       return t('table.systemInfo');

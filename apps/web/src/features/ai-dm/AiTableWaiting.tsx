@@ -1,8 +1,8 @@
 /**
- * What is waiting for an answer on the AI table, most urgent first.
+ * What is waiting for an answer from the AI that runs the game, most urgent first.
  *
  * Several things can wait at once (the AI stops while an approval is open), and the story leaves
- * room for one of them, or for two side by side on a laptop. So those are open with their buttons,
+ * room for one of them, or for two side by side on a laptop's AI table. So those are open with their buttons,
  * and the rest are named, with their count, one press away. Nothing waits unseen below a fold.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -34,9 +34,9 @@ function openWaitingKeys(keys: readonly string[], chosen: string | null, room: n
   return [...new Set([...asked, ...keys])].slice(0, room);
 }
 
-export function AiTableWaiting({ items }: { items: WaitingItem[] }) {
+export function AiTableWaiting({ items, small }: { items: WaitingItem[]; small: boolean }) {
   const { t } = useTranslation();
-  const room = useSideBySide() ? 2 : 1;
+  const room = useSideBySide() && !small ? 2 : 1;
   const mostUrgent = items[0]?.key ?? null;
   // A choice holds until something more urgent turns up; that must not stay folded away.
   const [choice, setChoice] = useState<{ key: string; over: string | null } | null>(null);

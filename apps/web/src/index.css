@@ -1872,6 +1872,8 @@ h1, h2, h3, h4, h5, h6 {
 .cf-input::placeholder {
   color: var(--cf-faint);
 }
+/* `dir="auto"` reads an empty field as left-to-right; it follows the page instead. */
+[dir='rtl'] :is(input, textarea)[dir='auto']:placeholder-shown { direction: rtl; }
 
 .cf-textarea,
 .cf-select {
@@ -2355,6 +2357,11 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   align-items: center;
   gap: 6px;
 }
+/* Beside a fight the bar is as narrow as on a phone, and a scrollbar can take more of it. */
+.cf-ai-table__bar--small > .cf-btn {
+  padding-inline: 7px;
+  font-size: 0.75rem;
+}
 .cf-ai-table__scene {
   flex: 1 1 0;
   min-width: 0;
@@ -2547,6 +2554,12 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
 @media (max-width: 359px) {
   .cf-ai-table__bar > .cf-btn { padding-inline: 4px; }
 }
+/* Beside a fight: the status and the scene in one row, the buttons in the next. */
+.cf-ai-table__bar--small { row-gap: 3px; }
+.cf-ai-table__bar--small::after { content: ''; order: 1; flex: 0 0 100%; }
+.cf-ai-table__bar--small > .cf-btn { order: 2; }
+.cf-ai-table__bar--small > .cf-ai-table__scene { display: block; }
+.cf-ai-table__bar--small > .cf-chip { flex: none; margin-inline-end: 0; }
 /* From here down every line comes out of the story or pushes the message box away. */
 @media (max-width: 767px), (max-height: 799px) {
   .cf-ai-table__alerts .cf-inset { padding: 8px; }

@@ -124,6 +124,45 @@
       },
       "mismatch": "This panel saves as {{surface}}. To use this as {{purpose}}, choose that route explicitly: {{route}}",
       "routeRequired": "Choose {{surface}} here, or switch to {{route}}"
+    },
+    "reloadLatest": "Reload latest",
+    "create": "Create",
+    "creating": "Creating…",
+    "remove": "Remove",
+    "hidden": "Hidden",
+    "hiddenFromPlayers": "Hidden from players",
+    "dmSecret": "DM secret",
+    "nameRequired": "Name is required.",
+    "noDescription": "No description yet.",
+    "saveChangesFailed": "Couldn't save changes.",
+    "maybeDeleted": "It may have been deleted, or it never existed.",
+    "draftWithAi": "Draft with AI",
+    "linkedEncounters": "Linked encounters",
+    "referencedInSessions": "Referenced in sessions",
+    "backTo": {
+      "dashboard": "← Back to dashboard",
+      "party": "← Back to party",
+      "quests": "← Back to quests",
+      "npcs": "← Back to NPCs",
+      "factions": "← Back to factions",
+      "locations": "← Back to locations",
+      "encounters": "← Back to encounters",
+      "search": "← Back to search",
+      "sessions": "← Back to sessions",
+      "timeline": "← Back to timeline",
+      "inventory": "← Back to inventory",
+      "notes": "← Back to notes",
+      "storylines": "← Back to storylines",
+      "inbox": "← Back to inbox",
+      "proposals": "← Back to proposals",
+      "trash": "← Back to trash"
+    },
+    "sessionNumber": "Session {{number}}",
+    "number": {
+      "enter": "Enter a number.",
+      "whole": "Not a whole number.",
+      "min": "Must be {{min}} or higher.",
+      "max": "Must be {{max}} or less."
     }
   }
 }

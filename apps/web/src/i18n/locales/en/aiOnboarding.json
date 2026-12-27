@@ -153,7 +153,7 @@
     },
     "transparency": {
       "title": "What the AI sees and does",
-      "body": "The AI DM gets this campaign's summary and its session-zero charter — never another campaign's data. With an external AI provider, that is sent to the provider; the AI privacy notice in the AI settings lists it. When the DM runs the game with AI help, the AI only drafts proposals, and a human DM must approve each one. When the AI runs the game, it acts as the DM itself — narrating, rolling dice, applying HP and conditions, within the budget. The DM chooses whether every change waits for approval or the AI acts alone; canon edits (new NPCs, quests, locations) become proposals either way. The DM and the table can pause the AI or take the seat back at any time from the running encounter."
+      "body": "The AI DM gets this campaign's summary and its session-zero charter — never another campaign's data. With an external AI provider, that is sent to the provider; the AI privacy notice in the AI settings lists it. When the DM runs the game with AI help, the AI only drafts proposals, and a human DM must approve each one. When the AI runs the game, it acts as the DM itself — narrating, rolling dice, applying HP and conditions, within the budget. The DM chooses whether every change waits for approval or the AI acts alone. With approval, canon edits (new NPCs, quests, locations) become proposals. Alone, the AI makes them itself; it deletes nothing, and what a DM hides from players still waits for a DM. The DM and the table can pause the AI or take the seat back at any time from the running encounter."
     },
     "paths": {
       "title": "Choose the right AI path",

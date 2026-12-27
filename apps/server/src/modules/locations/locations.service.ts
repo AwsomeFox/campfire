@@ -16,6 +16,7 @@ import type { RequestUser } from '../../common/user.types';
 
 type LocationCreateInput = z.infer<typeof LocationCreate>;
 type LocationUpdateInput = z.infer<typeof LocationUpdate>;
+type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 
 export function toDomain(row: typeof locations.$inferSelect): Location {
   return {
@@ -152,9 +153,8 @@ export class LocationsService {
   async create(campaignId: number, input: LocationCreateInput, user: RequestUser, role: Role): Promise<Location> {
     await this.validateParentRef(input.parentId, campaignId);
     const ts = nowIso();
-    const [row] = await this.db
-      .insert(locations)
-      .values({
+    const row = this.db.transaction((tx) => {
+      const [added] = tx.insert(locations).values({
         campaignId,
         parentId: input.parentId ?? null,
         name: input.name,
@@ -167,8 +167,10 @@ export class LocationsService {
         portraitUrl: input.portraitUrl ?? null,
         createdAt: ts,
         updatedAt: ts,
-      })
-      .returning();
+      }).returning().all();
+      if (added.status === 'current') this.moveParty(tx, added, ts);
+      return added;
+    });
     await this.audit.log({
       actor: auditActor(user),
       actorRole: role,
@@ -213,11 +215,12 @@ export class LocationsService {
         user,
       });
     }
-    const [row] = await this.db
-      .update(locations)
-      .set({ ...input, updatedAt: nowIso() })
-      .where(eq(locations.id, id))
-      .returning();
+    const ts = nowIso();
+    const row = this.db.transaction((tx) => {
+      const [changed] = tx.update(locations).set({ ...input, updatedAt: ts }).where(eq(locations.id, id)).returning().all();
+      if (input.status === 'current') this.moveParty(tx, changed, ts);
+      return changed;
+    });
     await this.audit.log({
       actor: auditActor(user),
       actorRole: role,
@@ -274,6 +277,22 @@ export class LocationsService {
     return redactSecret(toDomain(row), role);
   }
 
+  /** The party is at this place now: no other place stays 'current', and the campaign points here. */
+  private moveParty(tx: Tx, to: { id: number; campaignId: number }, ts: string): void {
+    tx.update(locations)
+      .set({ status: 'explored', updatedAt: ts })
+      .where(
+        and(
+          eq(locations.campaignId, to.campaignId),
+          eq(locations.status, 'current'),
+          ne(locations.id, to.id),
+          notDeleted(locations.deletedAt),
+        ),
+      )
+      .run();
+    tx.update(campaigns).set({ currentLocationId: to.id, updatedAt: ts }).where(eq(campaigns.id, to.campaignId)).run();
+  }
+
   /**
    * Set a location's status. When set to 'current', demote any previous
    * 'current' location in the same campaign to 'explored' and set
@@ -295,20 +314,6 @@ export class LocationsService {
         .all();
       if (!existing) throw new NotFoundException(`Location ${id} not found`);
 
-      if (status === 'current') {
-        tx.update(locations)
-          .set({ status: 'explored', updatedAt: ts })
-          .where(
-            and(
-              eq(locations.campaignId, existing.campaignId),
-              eq(locations.status, 'current'),
-              ne(locations.id, id),
-              notDeleted(locations.deletedAt),
-            ),
-          )
-          .run();
-      }
-
       [row] = tx
         .update(locations)
         .set({ status, updatedAt: ts })
@@ -316,12 +321,7 @@ export class LocationsService {
         .returning()
         .all();
 
-      if (status === 'current') {
-        tx.update(campaigns)
-          .set({ currentLocationId: id, updatedAt: ts })
-          .where(eq(campaigns.id, existing.campaignId))
-          .run();
-      }
+      if (status === 'current') this.moveParty(tx, existing, ts);
     });
 
     await this.audit.log({

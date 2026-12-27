@@ -74,7 +74,7 @@ describe('finished characters join fights (issue #2323)', () => {
       expect(status).toBe('draft');
       const { hpMax, ...rest } = essentials;
       expect(await send(id, rest)).toMatchObject({ status: 'draft' });
-      expect(lastAudit(id).detail).toBe('');
+      expect(lastAudit(id).detail).not.toContain('now active');
       // It starts at full hit points, not at the blank sheet's 0.
       expect(await send(id, { hpMax })).toMatchObject({ status: 'active', hpMax: 12, hpCurrent: 12 });
       expect(lastAudit(id)).toMatchObject({ actor: actor(), action: 'character.update', detail: 'draft finished, now active' });

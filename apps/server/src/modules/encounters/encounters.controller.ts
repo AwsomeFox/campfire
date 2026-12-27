@@ -57,7 +57,8 @@ export class CampaignEncountersController {
   @ApiOperation({
     summary: 'Generate an encounter from the compendium (issue #304)',
     description:
-      'Assembles a balanced monster group from installed rule packs, SIZED by a 5e-shaped count/CR ' +
+      'Assembles a balanced monster group from the campaign\'s homebrew and the rule packs of its own game ' +
+      '(every installed pack when it has no game), SIZED by a 5e-shaped count/CR ' +
       'heuristic (issue #58 math) toward the target band you pass — for every rule system. The band ' +
       'is accepted and used for sizing regardless of system, but the REPORTED `difficulty` is only ' +
       'that system\'s own audited math when `difficultySupport` is `supported` (5e or an ' +
@@ -69,7 +70,8 @@ export class CampaignEncountersController {
       '(explicit PC levels) is given. Read-only by default (200, requires membership — any member/AI may preview): ' +
       'nothing is persisted, so commit the returned monsters via POST /encounters + add-combatant (the normal write ' +
       'path). Pass ?commit=true to run generate→create in one call — that branch requires the dm role + write mode ' +
-      'and lands a hidden, `preparing` encounter (issue #262).',
+      'and lands a hidden, `preparing` encounter (issue #262). `noCreatures` ({ code, message }, else null) says ' +
+      'why there is no creature to pick; with ?commit=true a campaign that has a game then gets a 400 instead.',
   })
   @ApiQuery({ name: 'commit', required: false, type: Boolean, description: 'When true, persist the suggestion as a real (hidden, preparing) encounter — requires dm + write mode.' })
   @ApiResponse({
@@ -108,7 +110,7 @@ export class CampaignEncountersController {
       'NON-MUTATING. Assembles a multi-slot roster for a target difficulty and returns per-creature ' +
       'inspection (AC/HP/actions/saves/traits), an XP/difficulty EXPLANATION (not just a band), and actionable ' +
       'warnings (role duplication, action-economy mismatch, missing statblocks, unsupported-system math, ' +
-      'swinginess). Pass back `roster` (the returned plan) with a `tune` op to reroll all/one slot, swap, adjust ' +
+      'swinginess). Creatures come from the same packs as in /generate, and `noCreatures` says why there is none. Pass back `roster` (the returned plan) with a `tune` op to reroll all/one slot, swap, adjust ' +
       'count, or pin — deterministic by the per-slot seeds so pinned slots survive re-rolls. Requires campaign ' +
       'membership; any member/AI may preview. Nothing is persisted — commit via POST .../encounters/commit. ' +
       'Same honesty contract as /generate (issue #1928): the target difficulty SIZES the roster for every ' +

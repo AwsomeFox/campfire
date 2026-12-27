@@ -268,7 +268,7 @@ test('the question about deleting a comment is in the language of the reader', a
   await openEntry('npcs', {
     'GET /campaigns/1/comments': () => ({ items: [thread], totalComments: 1, hasMore: false, nextCursor: null }),
   });
-  fireEvent.click(within(await remark()).getByRole('button', { name: 'Delete' }));
+  fireEvent.click(within(await remark()).getByRole('button', { name: 'حذف' }));
   const dialog = screen.getByRole('dialog');
   // "[deleted]" is what the server really puts in the place of the text.
   expect(dialog.textContent?.replace('[deleted]', '')).not.toMatch(/[a-z]/i);
