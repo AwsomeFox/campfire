@@ -523,6 +523,15 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       expect(h.mock.received).toHaveLength(1);
     });
 
+    it('starts nothing in a fight that is in the trash', async () => {
+      await api('post', `campaigns/${campaignId}/ai-dm/pause`, { paused: true });
+      await made(`encounters/${fightId}/next-turn`, {});
+      expect((await api('delete', `encounters/${fightId}`)).status).toBeLessThan(300);
+      expect((await api('post', `campaigns/${campaignId}/ai-dm/resume`, {})).status).toBeLessThan(300);
+      await quiet();
+      expect(h.mock.received).toHaveLength(0);
+    });
+
     it('leaves that creature to the player also when the older setting for monster turns is on, and cannot take it away', async () => {
       const seat = await h.configureSeat(campaignId, {
         mode: 'driver', approveChanges: false, tokenBudget: 5_000_000, proactiveSettings: { enabled: true, triggers: { npcTurn: true } },

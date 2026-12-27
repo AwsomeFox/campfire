@@ -4696,7 +4696,7 @@ export class AiDriverService {
       ?.select({ combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId, hidden: encounters.hidden })
       .from(encounters)
       .innerJoin(combatants, eq(combatants.id, encounters.currentCombatantId))
-      .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running')))
+      .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running'), isNull(encounters.deletedAt)))
       .get();
   }
 
