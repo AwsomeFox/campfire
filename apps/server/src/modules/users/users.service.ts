@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, eq, like, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, count, eq, exists, isNull, like, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   CAMPAIGN_LIFECYCLE_NOTIFICATION_TYPES,
@@ -230,6 +230,40 @@ export class UsersService {
         ),
       )
       .run();
+
+    // A quick roll for no creature names whoever made it, unless a DM typed another name. The dice
+    // log cannot tell it from a roll for a creature of the same name, so the fight log decides.
+    const ownQuickRoll = and(
+      eq(encounterEvents.type, 'roll'),
+      eq(encounterEvents.phase, 'roll'),
+      isNull(encounterEvents.actorId),
+      eq(encounterEvents.actor, previousLabel),
+      sql`json_extract(${encounterEvents.performedByJson}, '$.userId') = ${stableUserId}`,
+    );
+    tx.update(diceRolls)
+      .set({ actor: nextLabel, label: sql`${nextLabel} || substr(${diceRolls.label}, length(${diceRolls.actor}) + 1)` })
+      .where(
+        and(
+          eq(diceRolls.rollerUserId, stableUserId),
+          isNull(diceRolls.combatantId),
+          exists(
+            tx
+              .select({ id: encounterEvents.id })
+              .from(encounterEvents)
+              .where(
+                and(
+                  ownQuickRoll,
+                  eq(encounterEvents.encounterId, diceRolls.encounterId),
+                  eq(encounterEvents.actor, diceRolls.actor),
+                  sql`${diceRolls.total} = json_extract(${encounterEvents.metadataJson}, '$.total')`,
+                  sql`${diceRolls.label} = ${encounterEvents.actor} || ' · ' || json_extract(${encounterEvents.metadataJson}, '$.actionName') || ' (' || json_extract(${encounterEvents.metadataJson}, '$.kind') || ')'`,
+                ),
+              ),
+          ),
+        ),
+      )
+      .run();
+    tx.update(encounterEvents).set({ actor: nextLabel }).where(ownQuickRoll).run();
 
     // Moderation evidence is an integrity-protected incident snapshot. Every public
     // attribution field it carries is covered by its stored hashes, so account
