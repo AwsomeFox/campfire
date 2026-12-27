@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sheetText } from '../lib/sheetText';
 import {
   Archmage13aAdapter,
   BasicFantasyAdapter,
@@ -40,13 +41,13 @@ import {
 test.describe('roll-mode vocabulary (issue #713)', () => {
   test('exposes exactly Flat / Advantage / Disadvantage, in that order', () => {
     expect(ROLL_MODES).toEqual(['normal', 'advantage', 'disadvantage']);
-    const opts = rollModeOptions();
+    const opts = rollModeOptions(sheetText);
     expect(opts.map((o) => o.mode)).toEqual(['normal', 'advantage', 'disadvantage']);
     expect(opts.map((o) => o.label)).toEqual(['Normal', 'Advantage', 'Disadvantage']);
   });
 
   test('every option has a descriptive accessible name (not just the short label)', () => {
-    for (const opt of rollModeOptions()) {
+    for (const opt of rollModeOptions(sheetText)) {
       // The accessible name must convey the effect, so a screen-reader user
       // picks "roll two d20 and keep the higher" over "Flat" unambiguously.
       expect(opt.description.length).toBeGreaterThan(opt.label.length);
@@ -63,7 +64,7 @@ test.describe('roll-mode summary shown before submission (issue #713)', () => {
   ];
   for (const [mode, re] of cases) {
     test(`${mode} announces the active mode`, () => {
-      expect(rollModeSummary(mode)).toMatch(re);
+      expect(rollModeSummary(sheetText, mode)).toMatch(re);
     });
   }
 });
