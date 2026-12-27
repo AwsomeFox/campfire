@@ -82,6 +82,30 @@ describe('the name of whoever edited a comment for its author', () => {
     expect(await read(id)).toMatchObject({ editedBy: String(codmId), editedByName: 'Morgan' });
   });
 
+  it('is there after a DM restored an older version, but not after the author did', async () => {
+    const restoreOldest = async (agent: request.Agent, id: number) => {
+      const revisions = (await agent.get(`/api/v1/comments/${id}/revisions`).expect(200)).body;
+      await agent.post(`/api/v1/comments/${id}/revisions/${revisions.at(-1).id}/restore`).expect(201);
+    };
+    const id = await write('First');
+    await writer.patch(`/api/v1/comments/${id}`).send({ body: 'Second' }).expect(200);
+    await restoreOldest(writer, id);
+    expect(await read(id)).toMatchObject({ body: 'First', editedBy: null, editedByName: null });
+
+    await writer.patch(`/api/v1/comments/${id}`).send({ body: 'Third' }).expect(200);
+    await restoreOldest(codm, id);
+    const restored = await read(id);
+    expect(restored).toMatchObject({ body: 'First', authorName: 'Wren', editedBy: String(codmId), editedByName: 'Morgan' });
+    expect(restored.editedAt).toBe(restored.updatedAt);
+
+    // Restoring what is already there changes no words, so it names nobody.
+    const same = await write('Same');
+    await writer.patch(`/api/v1/comments/${same}`).send({ body: 'Other' }).expect(200);
+    await writer.patch(`/api/v1/comments/${same}`).send({ body: 'Same' }).expect(200);
+    await restoreOldest(codm, same);
+    expect((await read(same)).editedByName).toBeNull();
+  });
+
   it('is left out where the stored text does not say which account it was', async () => {
     const throughToken = await write('Old change by a program');
     store(throughToken, { editedAt: '2026-01-01T00:00:00.000Z', editedBy: 'token:Old token' });
