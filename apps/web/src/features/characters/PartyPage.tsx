@@ -192,7 +192,9 @@ export default function PartyPage() {
       {error && <ErrorNote message={error} onDismiss={() => setError(null)} />}
       {loadError && <ErrorNote message={loadError} onRetry={load} />}
 
-      {canDmWrite && awarding && (
+      {/* A link opens this before the characters arrive. The form picks its recipients once,
+          when it opens, so it waits for them. */}
+      {canDmWrite && awarding && fullCharacters.length > 0 && (
         <AwardXpForm
           campaignId={id}
           characters={fullCharacters}
