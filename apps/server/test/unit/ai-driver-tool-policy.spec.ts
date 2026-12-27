@@ -4,6 +4,7 @@ import {
   DRIVER_ALONE_TOOLS,
   DRIVER_AFTERMATH_WINDOW_MS,
   DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN,
+  DRIVER_FIGHT_STEPS_PER_TURN,
   DRIVER_FORBIDDEN_PREFIXES,
   DRIVER_GENERATE_MAP_BUDGET_PER_TURN,
   DRIVER_POLICY_VIOLATIONS_BEFORE_EMERGENCY_PAUSE,
@@ -218,6 +219,18 @@ describe('driver-tool-policy (#474)', () => {
       ['a better skill', { ...seen, skills: '{"Stealth":"trained"}' }, { skills: { Stealth: 'expert' } }, true],
       ['less XP', { ...seen, xp: 900 }, { xp: 0 }, false],
       ['a lower level', { ...seen, level: 3 }, { level: 1 }, false],
+      ['a lower ability score', { ...seen, stats: '{"STR":18,"DEX":14}' }, { stats: { STR: 1, DEX: 14 } }, false],
+      ['a higher ability score', { ...seen, stats: '{"STR":18,"DEX":14}' }, { stats: { STR: 19, DEX: 14 } }, true],
+      ['fewer spell slots', { ...seen, spellSlots: '{"1":{"max":4,"used":1}}' }, { spellSlots: { 1: { max: 0, used: 0 } } }, false],
+      ['a spell slot back', { ...seen, spellSlots: '{"1":{"max":4,"used":1}}' }, { spellSlots: { 1: { max: 4, used: 0 } } }, true],
+      ['a lower AC', { ...seen, ac: 15 }, { ac: 0 }, false],
+      ['a first AC', { ...seen, ac: null }, { ac: 12 }, true],
+      ['less speed', { ...seen, speed: 30 }, { speed: 0 }, false],
+      ['less stamina', { ...seen, spMax: 10 }, { spMax: 0 }, false],
+      ['a retired character', { ...seen, status: 'active' }, { status: 'retired' }, false],
+      ['a character back in play', { ...seen, status: 'inactive' }, { status: 'active' }, true],
+      ['a finished quest', { ...seen, status: 'active' }, { status: 'completed' }, true],
+      ['too many stamina points', seen, { spMax: DRIVER_HP_MAX_LIMIT + 1 }, false],
       ['the most XP', { ...seen, xp: 900 }, { xp: 900 + DRIVER_XP_GRANT_MAX }, true],
       ['too much XP', { ...seen, xp: 900 }, { xp: 901 + DRIVER_XP_GRANT_MAX }, false],
       ['too many hit points', { ...seen, hpMax: 20 }, { hpMax: DRIVER_HP_MAX_LIMIT + 1 }, false],
@@ -263,10 +276,16 @@ describe('driver-tool-policy (#474)', () => {
 
   it('enforces per-turn confirm and emergency-pause rate limits', () => {
     const session = { confirmToolAttemptsThisTurn: DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN };
-    expect(checkDriverPolicyRateLimits(session).ok).toBe(false);
+    expect(checkDriverPolicyRateLimits(session, { call: 'asks' }).ok).toBe(false);
+    // The rest of the turn goes on, and starting or ending a fight has a limit of its own.
+    expect(checkDriverPolicyRateLimits(session, { call: 'other' }).ok).toBe(true);
+    expect(checkDriverPolicyRateLimits(session, { call: 'fight' }).ok).toBe(true);
+    const fights = { fightStepsThisTurn: DRIVER_FIGHT_STEPS_PER_TURN };
+    expect(checkDriverPolicyRateLimits(fights, { call: 'fight' }).ok).toBe(false);
+    expect(checkDriverPolicyRateLimits(fights, { call: 'asks' }).ok).toBe(true);
 
     const violations = { policyViolationsThisTurn: DRIVER_POLICY_VIOLATIONS_BEFORE_EMERGENCY_PAUSE };
-    const blocked = checkDriverPolicyRateLimits(violations);
+    const blocked = checkDriverPolicyRateLimits(violations, { call: 'other' });
     expect(blocked.ok).toBe(false);
     if (!blocked.ok) expect(blocked.emergencyPause).toBe(true);
   });

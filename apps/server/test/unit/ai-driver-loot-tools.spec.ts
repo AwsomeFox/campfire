@@ -153,13 +153,13 @@ describe('AI Driver loot/treasury tools (#1021)', () => {
     expect(guardDriverLivePlayArgs('adjust_treasury', { campaignId: 1, delta: { gp: -1 } }, session)).toEqual({
       ok: false,
       code: 'forbidden_treasury_spend',
-      message: 'The driver may only grant treasury (positive deltas); spending/reducing treasury requires review.',
+      message: expect.stringContaining('not take any from the party, so nothing was paid'),
     });
 
     expect(guardDriverLivePlayArgs('adjust_treasury', { campaignId: 1, delta: { gp: 0 } }, session)).toEqual({
       ok: false,
       code: 'forbidden_treasury_spend',
-      message: 'The driver may only grant treasury (positive deltas); spending/reducing treasury requires review.',
+      message: expect.stringContaining('not take any from the party, so nothing was paid'),
     });
 
     expect(
@@ -218,14 +218,14 @@ describe('AI Driver loot/treasury tools (#1021)', () => {
     ).toEqual({
       ok: false,
       code: 'forbidden_inventory_owner',
-      message: 'The driver may only grant inventory items to the shared party pool (ownerType must be "party").',
+      message: expect.stringContaining('gives items only to the whole party'),
     });
 
     // characterId alone (without an explicit non-party ownerType) is also refused
     expect(guardDriverLivePlayArgs('add_inventory_item', { name: 'Dagger', characterId: 7 }, session)).toEqual({
       ok: false,
       code: 'forbidden_inventory_owner',
-      message: 'The driver may not target a specific character with add_inventory_item; grants go to the party pool.',
+      message: expect.stringContaining('gives items only to the whole party'),
     });
 
     // an excessive qty is rejected

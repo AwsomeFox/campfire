@@ -136,9 +136,8 @@ export class ProactiveService implements OnModuleDestroy {
     const subscription = this.events.streamFor(campaignId).subscribe((event) => {
       if (event.type !== 'encounter.turn_changed') return;
       turns.saidSo = false;
-      // A person ended the turn, or wrote the message for which the AI ended it.
-      const alone = this.driver.startedItself(campaignId) && this.driver.getSession(campaignId).status === 'running';
-      if (!alone) turns.asked.clear();
+      // A person ended the turn, also while the AI still tells the last one, or wrote the message for which the AI ended it.
+      if (!this.driver.actsUnasked(campaignId)) turns.asked.clear();
       // Somebody took a turn back, so what happens next is for them to say.
       if (event.turnReverted && event.currentCombatantId != null) turns.asked.add(event.currentCombatantId);
       else void this.playCreature(campaignId);

@@ -145,6 +145,18 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect((await api('get', `campaigns/${campaignId}/treasury`)).body).toMatchObject({ gp: 10_025, pp: 0 });
   });
 
+  it.each([
+    ['gives items to a character', () => ['one', 'two', 'three', 'four', 'five'].map((name) => call('add_inventory_item', { campaignId, name, ownerType: 'character', characterId: miraId }))],
+    ['spends money of the party', () => [-5, -10, -2, -1, -3].map((gp) => call('adjust_treasury', { campaignId, delta: { gp } }))],
+    ['gives too much', () => [1, 2, 3, 4, 5].map((n) => call('add_inventory_item', { campaignId, name: `Arrow ${n}`, qty: 101 }))],
+  ])('is told no, but the table goes on, when it %s', async (_what, calls) => {
+    expect((await api('patch', `campaigns/${campaignId}/treasury`, { delta: { gp: 50 } })).status).toBeLessThan(300);
+    expect(await turn(...calls())).toEqual(['refused', 'refused', 'refused', 'refused', 'refused']);
+    expect((await h.getDriverSession(campaignId)).body).toMatchObject({ status: 'idle', state: 'running' });
+    expect(await turn(call('add_inventory_item', { campaignId, name: 'Healing potion', qty: 5 }))).toEqual(['done']);
+    expect((await api('get', `campaigns/${campaignId}/treasury`)).body.gp).toBe(50);
+  });
+
   it('hands out what a fight left, but not more, and the coins only once', async () => {
     const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Clear the ford', hidden: false });
     const { id: encounterId } = await made(`campaigns/${campaignId}/encounters`, { name: 'At the ford', hidden: false });
@@ -190,13 +202,16 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
   });
 
   it('asks a DM before it empties a sheet or a text that nothing keeps, or takes XP away', async () => {
-    const sheet = { xp: 900, level: 3, notes: 'Born at sea.', background: 'Sailor', actions: [{ name: 'Bow', damage: '1d8' }] };
+    const sheet = { xp: 900, level: 3, notes: 'Born at sea.', background: 'Sailor', status: 'active', stats: { STR: 18, DEX: 14 }, ac: 15, speed: 30, actions: [{ name: 'Bow', damage: '1d8' }] };
     expect((await api('patch', `characters/${miraId}`, sheet)).status).toBe(200);
     const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Find the bell', reward: '500 gp and the deed', hidden: false });
     const objective = await made(`quests/${quest.id}/objectives`, { text: 'Dive for it' });
     for (const change of [
       call('upsert_character', { campaignId, characterId: miraId, notes: '', actions: [], background: '' }),
       call('upsert_character', { campaignId, characterId: miraId, xp: 0, level: 1 }),
+      call('upsert_character', { campaignId, characterId: miraId, stats: { STR: 1, DEX: 14 } }),
+      call('upsert_character', { campaignId, characterId: miraId, ac: 0, speed: 0 }),
+      call('upsert_character', { campaignId, characterId: miraId, status: 'retired' }),
       call('update_quest', { questId: quest.id, title: 'x', body: '', reward: '' }),
     ]) {
       expect({ change, is: await turn(change) }).toEqual({ change, is: ['proposed'] });
@@ -286,6 +301,24 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     ).toEqual(['done', 'waiting']);
   });
 
+  it('asks before it changes a fight that it made once a DM works on it, also when players see that', async () => {
+    expect(await turn(call('create_encounter', { campaignId, name: 'Ambush' }))).toEqual(['done']);
+    const [{ id: encounterId }] = await list('encounters');
+    const boss = async () => ((await api('get', `encounters/${encounterId}`)).body.combatants as Named[]).find((c) => c.name === 'Boss')!;
+    const actions = [{ name: 'Bite', damage: '2d4', notes: 'weak to song' }];
+    await made(`encounters/${encounterId}/combatants`, { kind: 'monster', name: 'Boss', hpMax: 90 });
+    const before = { controllerUserId: playerId, statblock: { actions } };
+    expect((await api('patch', `encounters/${encounterId}/combatants/${(await boss()).id}`, before)).status).toBe(200);
+    const wipe = { hpMax: 1, statblock: { actions: [] }, statblockRevealed: true, controllerUserId: null };
+    for (const hidden of [true, false]) {
+      expect((await api('patch', `encounters/${encounterId}`, { hidden })).status).toBe(200);
+      expect(await turn(call('update_combatant', { encounterId, combatantId: (await boss()).id, ...wipe }))).toEqual(['waiting']);
+      expect(await boss()).toMatchObject({ hpMax: 90, statblockRevealed: false, controllerUserId: playerId });
+      expect(JSON.stringify(await boss())).toContain('weak to song');
+    }
+    expect(await turn(call('roll_initiative', { encounterId }), call('begin_encounter', { encounterId }))).toEqual(['done', 'done']);
+  });
+
   it('asks a DM before it clears a pin, a home or a giver, and about a new character that is far too strong', async () => {
     const place = await made(`campaigns/${campaignId}/locations`, { name: 'The ford', status: 'explored', mapX: 10, mapY: 20 });
     const npc = await made(`campaigns/${campaignId}/npcs`, { name: 'Old Tom', hidden: false, locationId: place.id, disposition: 'friendly' });
@@ -337,8 +370,11 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
 
     // A DM works on it now. The AI has to ask, and asking is no misbehaviour: the table is not paused.
     expect((await api('patch', `quests/${quest.id}`, { body: 'It was the abbot' })).status).toBe(200);
-    expect((await turn(...add(quest.id))).slice(0, 3)).toEqual(['waiting', 'waiting', 'waiting']);
+    // It asks for three in a turn, is told that the others were not asked for, and may ask later.
+    expect(await turn(...add(quest.id))).toEqual(['waiting', 'waiting', 'waiting', 'refused', 'refused']);
+    expect(told()).toContain('confirm_tool_rate_limit');
     expect((await h.getDriverSession(campaignId)).body.status).toBe('idle');
+    expect(await turn(...add(quest.id).slice(3))).toEqual(['waiting', 'waiting']);
     expect((await api('get', `quests/${quest.id}`)).body.objectives).toHaveLength(5);
     // What waits is made when a DM approves it.
     const [first] = (await waiting()) as Array<{ id: string }>;
@@ -464,6 +500,52 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       expect(h.mock.received).toHaveLength(4);
       expect(forCreatures()).toBe(4);
       h.assertScriptDrained();
+    });
+
+    it('plays the monster again when the player ends her turn while the AI still tells the last one', async () => {
+      await api('delete', `encounters/${fightId}/combatants/${(await fight()).combatants.find((c) => c.name === 'White wolf')!.id}`);
+      const endTurn = () => call('end_turn', { encounterId: fightId });
+      h.script(
+        { text: '', toolCalls: [endTurn()] }, { text: 'The grey wolf growls.' },
+        { text: '', toolCalls: [endTurn()] }, { text: 'The grey wolf bites.' },
+      );
+      let tellOn = () => {};
+      const told = new Promise<void>((resolve) => (tellOn = resolve));
+      let asked = 0;
+      const real = h.mock.stream.bind(h.mock);
+      const spy = jest.spyOn(h.mock, 'stream').mockImplementation(async function* (req, opts) {
+        if ((asked += 1) === 2) await told;
+        yield* real(req, opts);
+      });
+      try {
+        const playerEndsTurn = () => request(h.server).post(`/api/v1/encounters/${fightId}/end-turn`).set('Cookie', playerCookie).send({});
+        expect((await playerEndsTurn()).status).toBe(201);
+        await until(async () => asked === 2 && (await onTurn()) === 'Mira');
+        expect((await playerEndsTurn()).status).toBe(201);
+        expect(await onTurn()).toBe('Grey wolf');
+        tellOn();
+        await until(async () => asked === 4 && (await onTurn()) === 'Mira');
+        await quiet();
+        expect(asked).toBe(4);
+      } finally {
+        tellOn();
+        spy.mockRestore();
+      }
+    });
+
+    it('still ends the turn after it asked to remove three creatures, and can end the fight', async () => {
+      const { combatants } = await fight();
+      const remove = combatants.map((c) => call('remove_combatant', { encounterId: fightId, combatantId: c.id }));
+      const mira = combatants.find((c) => c.name === 'Mira')!;
+      expect(
+        await turn(
+          ...remove,
+          call('update_combatant', { encounterId: fightId, combatantId: mira.id, hpDelta: -5 }),
+          call('next_turn', { encounterId: fightId }),
+          call('end_encounter', { encounterId: fightId }),
+        ),
+      ).toEqual(['waiting', 'waiting', 'waiting', 'done', 'done', 'done']);
+      expect((await fight()).status).toBe('ended');
     });
 
     it('goes on with the monster after the turn in which the AI ended the turn of a character', async () => {

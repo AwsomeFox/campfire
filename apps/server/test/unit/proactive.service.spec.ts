@@ -29,6 +29,7 @@ describe('ProactiveService', () => {
       runsAlone: jest.fn().mockReturnValue(false),
       playerIsUp: jest.fn().mockReturnValue(false),
       startedItself: jest.fn().mockReturnValue(false),
+      actsUnasked: jest.fn().mockReturnValue(false),
       tellItWaits: jest.fn(),
     } as any;
 
@@ -277,10 +278,10 @@ describe('ProactiveService', () => {
     /** The AI, in a turn that nobody asked for, ends that turn; the next creature is up when it is done. */
     const aiPassesTo = async (combatantId: number) => {
       driver.startedItself.mockReturnValue(true);
-      driver.getSession.mockReturnValue({ status: 'running' } as any);
+      driver.actsUnasked.mockReturnValue(true);
       driver.creatureToPlay.mockReturnValue(null);
       turnOf(combatantId, 'monster');
-      driver.getSession.mockReturnValue({ status: 'idle' } as any);
+      driver.actsUnasked.mockReturnValue(false);
       driver.creatureToPlay.mockReturnValue({ combatantId });
       driver.onNothingWaits.mock.calls[0][0](1);
       await settle();

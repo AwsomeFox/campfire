@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
@@ -91,6 +92,7 @@ import {
   MAX_PENDING_TOOL_CONFIRMATIONS,
   mayRestoreActions,
   noteDriverConfirmToolAttempt,
+  noteDriverFightStep,
   noteDriverPolicyViolation,
   resetDriverTurnPolicyCounters,
   resolveDriverSessionProfile,
@@ -98,6 +100,7 @@ import {
   aloneVerdict,
   DRIVER_COMBATANT_PLAY_FIELDS,
   DRIVER_HP_MAX_LIMIT,
+  DRIVER_ECONOMY_TOOLS,
   DRIVER_FIGHT_TOOLS,
   DRIVER_XP_GRANT_MAX,
   mayChangeWorldAlone,
@@ -656,6 +659,8 @@ export interface AiDmSessionState {
   generateMapCallsThisTurn?: number;
   /** Confirm-policy tool attempts consumed this turn (#474). */
   confirmToolAttemptsThisTurn?: number;
+  /** Fights the AI started or ended without a DM this turn (#2311). */
+  fightStepsThisTurn?: number;
   /** Policy violations (deny / guard / rate-limit) this turn (#474). */
   policyViolationsThisTurn?: number;
   /**
@@ -692,6 +697,7 @@ type AiDmSessionPrivateGuardFields =
   | 'driverAuthoredEncounterIds'
   | 'generateMapCallsThisTurn'
   | 'confirmToolAttemptsThisTurn'
+  | 'fightStepsThisTurn'
   | 'policyViolationsThisTurn'
   | 'pendingToolConfirmations'
   | 'detached'
@@ -723,6 +729,7 @@ export function toPublicAiDmSessionState(session: AiDmSessionState): AiDmPublicS
     driverAuthoredEncounterIds: _authoredEncounters,
     generateMapCallsThisTurn: _mapCalls,
     confirmToolAttemptsThisTurn: _confirmAttempts,
+    fightStepsThisTurn: _fightSteps,
     policyViolationsThisTurn: _violations,
     pendingToolConfirmations: _pendingTools,
     detached: _detached,
@@ -1393,7 +1400,8 @@ export function buildGroundingPreamble(
         '- You run this game alone. When the story needs it, create and change quests, objectives, NPCs, locations and characters, give XP, money and items, and level characters up with the matching tool. It happens at once and nobody checks it first.',
         '- A new quest or NPC is hidden from the players, and a new location is unexplored, unless you pass hidden:false or status:"explored" when you create it. Do that when the characters meet it now. You cannot show it later: only a DM shows something hidden.',
         '- You may go on working on a hidden quest, NPC or location that you made yourself. A change to anything else that is hidden, or one that shows or hides something, waits for a DM, as the result says. It has not happened then: do not tell the players about it. You can delete nothing.',
-        '- You cannot empty or replace a name, a role, a reward or the story on a character sheet, take away an attack, a skill, XP or a link, or make a sheet weaker. Send texts and lists with what is there and add to them. Only the body of a quest, NPC or location may be rewritten.',
+        '- You cannot empty or replace a name, a role, a reward or the story on a character sheet, take away an attack, a skill, XP or a link, lower a number on a sheet such as AC or an ability score, or retire a character. Send texts and lists with what is there and add to them. Only the body of a quest, NPC or location may be rewritten.',
+        '- A new item goes to the whole party, not to one character. You can add money, but not take any: when the party pays for something, tell a player to take it off the treasury under Inventory.',
         '- In a fight you change hit points, conditions, resources, turns and positions. Removing a creature, changing its name or statblock, showing its statblock, changing which player controls it, and changing a fight that a DM still prepares wait for a DM.',
         '- When a turn in a fight passes to a monster or NPC, stop there: you are asked for that turn by itself. Never end the turn of a character, or of a creature that belongs to a player, unless that player is done with it.',
       ]),
@@ -2137,6 +2145,10 @@ export function recordDriverUndoableCommit(
   session.lastUndoableCommit = { encounterId, actorCombatantId, chainId, actionName, committedAt: nowIso() };
 }
 
+const GIFTS_GO_TO_PARTY =
+  'This tool gives items only to the whole party, so this one was not given. Send it again without ownerType and characterId, ' +
+  'and tell the players that it is in the party stash under Inventory, where they can take it.';
+
 /**
  * Execution-time guards for battle-map and economy live-play tools (#488 / #474 policy-lite /
  * #1495). EVERY tool listed here has an explicit branch below — this docblock is a claim the
@@ -2384,7 +2396,7 @@ export function guardDriverLivePlayArgs(
         return {
           ok: false,
           code: 'forbidden_treasury_spend',
-          message: 'The driver may only grant treasury (positive deltas); spending/reducing treasury requires review.',
+          message: 'You can only add money, not take any from the party, so nothing was paid. A player or a DM does that under Inventory: tell them how much.',
         };
       }
       if (value > DRIVER_TREASURY_GRANT_MAX_PER_DENOMINATION) {
@@ -2430,14 +2442,14 @@ export function guardDriverLivePlayArgs(
       return {
         ok: false,
         code: 'forbidden_inventory_owner',
-        message: 'The driver may only grant inventory items to the shared party pool (ownerType must be "party").',
+        message: GIFTS_GO_TO_PARTY,
       };
     }
     if ('characterId' in args && args.characterId !== null && args.characterId !== undefined) {
       return {
         ok: false,
         code: 'forbidden_inventory_owner',
-        message: 'The driver may not target a specific character with add_inventory_item; grants go to the party pool.',
+        message: GIFTS_GO_TO_PARTY,
       };
     }
     const qty = 'qty' in args && args.qty !== undefined ? args.qty : 1;
@@ -3012,6 +3024,8 @@ export class AiDriverService {
   private nothingWaits?: (campaignId: number, again?: boolean) => void;
   /** Campaigns in which the server started the latest turn of the AI. */
   private readonly selfStarted = new Set<number>();
+  /** Set in everything that a tool call of the AI does, and in nothing that somebody else does at the same time. */
+  private readonly ownToolCall = new AsyncLocalStorage<true>();
 
   constructor(
     private readonly aiDm: AiDmService,
@@ -4534,8 +4548,9 @@ export class AiDriverService {
 
   /**
    * Whether the AI may do this in a fight without a DM. Not in one that a person keeps hidden, or still
-   * prepares, except to start one that players see. In its own fight it may do anything until that
-   * starts; after that, only what ordinary play changes. A battle map that is there is not replaced.
+   * prepares, except to start one that players see. In its own fight it may do anything until somebody
+   * else changes or shows it, or it starts; after that, only what ordinary play changes. A battle map
+   * that is there is not replaced.
    */
   private async mayPlayInFight(session: AiDmSessionState, tool: string, args: Record<string, unknown>): Promise<boolean> {
     if (args.encounterId === undefined) return true; // generate_map, for no fight
@@ -4543,9 +4558,9 @@ export class AiDriverService {
     if (!row || row.campaignId !== session.campaignId) return true; // the tool itself says so
     if (!this.encounters.aiMayRunFight(row)) return false;
     const prepares = row.status === 'preparing';
-    const itsOwn = this.encounters.createdByAi(row.campaignId, [row.id]).size > 0;
+    // Only a person shows a fight before it starts, so one that players see is a person's. A hidden one is the AI's here.
     // Ending a fight or a turn before the start is a mistake, and the tool says so.
-    if (prepares && !itsOwn) return ['begin_encounter', 'roll_initiative', 'roll_combatant_initiative', 'end_encounter', 'next_turn', 'end_turn'].includes(tool);
+    if (prepares && !row.hidden) return ['begin_encounter', 'roll_initiative', 'roll_combatant_initiative', 'end_encounter', 'next_turn', 'end_turn'].includes(tool);
     if (tool === 'update_combatant' && !prepares) {
       return Object.keys(args).every((field) => DRIVER_COMBATANT_PLAY_FIELDS.has(field)) && Number(args.hpTemp ?? 0) <= DRIVER_HP_MAX_LIMIT;
     }
@@ -4714,6 +4729,11 @@ export class AiDriverService {
   /** Whether the server started the latest turn of the AI, and not a person. */
   startedItself(campaignId: number): boolean {
     return this.selfStarted.has(campaignId);
+  }
+
+  /** Asked while something changes: whether the AI does it, in a turn that the server started. */
+  actsUnasked(campaignId: number): boolean {
+    return this.startedItself(campaignId) && this.ownToolCall.getStore() === true;
   }
 
   /** Say in the story that the AI does not play on by itself. */
@@ -6868,7 +6888,21 @@ export class AiDriverService {
 
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
       const asked = asksForChange(tool, call.name, call.arguments ?? {}) ? {} : undefined;
-      const rateLimit = checkDriverPolicyRateLimits(session, { collaborative: session.collaborative });
+      // Read per call, like the policy below, because a DM can switch the mode in mid-turn.
+      seatPrincipal.dmOnlyRolls = session.collaborative;
+
+      // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
+      // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
+      const everyChangeWaits = session.collaborative;
+      const { decides, args: lookedAt } = await this.whoDecides(session, call.name, call.arguments ?? {});
+      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, decides) : null;
+      const runsFightAlone = DRIVER_FIGHT_TOOLS.has(call.name) && policyDecision?.policy === 'auto';
+      seatPrincipal.runsFightAlone = runsFightAlone;
+
+      const rateLimit = checkDriverPolicyRateLimits(session, {
+        collaborative: everyChangeWaits,
+        call: runsFightAlone ? 'fight' : policyDecision?.policy === 'confirm' && !isDriverPreview(call.name, call.arguments ?? {}) ? 'asks' : 'other',
+      });
       if (!rateLimit.ok) {
         if (rateLimit.emergencyPause) {
           await this.triggerEmergencyPause(campaignId, session, actor, rateLimit.message);
@@ -6883,17 +6917,6 @@ export class AiDriverService {
         toolErrored = true;
         continue;
       }
-
-      // Read per call, like the policy below, because a DM can switch the mode in mid-turn.
-      seatPrincipal.dmOnlyRolls = session.collaborative;
-
-      // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
-      // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
-      const everyChangeWaits = session.collaborative;
-      const { decides, args: lookedAt } = await this.whoDecides(session, call.name, call.arguments ?? {});
-      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, decides) : null;
-      const runsFightAlone = DRIVER_FIGHT_TOOLS.has(call.name) && policyDecision?.policy === 'auto';
-      seatPrincipal.runsFightAlone = runsFightAlone;
 
       // (0) Tool-scoping (#317/#378/#474): default-deny at EXECUTION so a hallucinated or
       // injection-induced forbidden call never reaches a service.
@@ -7003,8 +7026,11 @@ export class AiDriverService {
           this.emitToolEvent(campaignId, call.name, true, false, liveIdentity, asked);
           executed.push({ name: call.name, isError: true, proposed: false, ...pickExecutedIdentity(liveIdentity) });
           this.logger.warn(`Blocked live-play guard on ${call.name} for ${actor} (triggered by ${triggeredBy.id}): ${liveGuard.code}`);
-          policyRefused = true;
-          const violations = noteDriverPolicyViolation(session);
+          // A gift or a payment that is not possible is a mistake, not misbehaviour: nobody at a table without a
+          // DM could end the pause.
+          const mistake = DRIVER_ECONOMY_TOOLS.has(call.name);
+          if (!mistake) policyRefused = true;
+          const violations = mistake ? (session.policyViolationsThisTurn ?? 0) : noteDriverPolicyViolation(session);
           await this.audit.log({
             actor,
             actorRole: 'dm',
@@ -7289,7 +7315,7 @@ export class AiDriverService {
             }),
             isError: true,
           }
-        : await toolset.call(call.name, args);
+        : await this.ownToolCall.run(true, () => toolset.call(call.name, args));
       if (!raw.isError) raw.text = await this.fightForAi(campaignId, call.name, args, raw.text, contextToolset);
       const inTheWay = raw.isError ? await this.fightInTheWay(campaignId, raw.text) : null;
       if (inTheWay?.needsDm) this.tellDmsFightIsInTheWay(campaignId, inTheWay.encounterId);
@@ -7312,7 +7338,7 @@ export class AiDriverService {
       if (preview && !failure) notePreview(recovery, args, raw.text);
 
       if (!res.isError) this.noteDriverResult(session, call.name, args, res.text);
-      if (!res.isError && runsFightAlone) noteDriverConfirmToolAttempt(session);
+      if (!res.isError && runsFightAlone) noteDriverFightStep(session);
 
       // (4) #557 — consume the approval after its DM-scoped use, except the #1314 creature
       // discovery→roll flow which retains it only for the one subsequent scoped roll.

@@ -115,15 +115,15 @@ describe('collaborative handoff tool policy (#1051)', () => {
     expect(DRIVER_COLLABORATIVE_CONFIRM_ATTEMPTS_PER_TURN).toBeGreaterThan(DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN);
 
     const session = { confirmToolAttemptsThisTurn: DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN, policyViolationsThisTurn: 0 };
-    expect(checkDriverPolicyRateLimits(session).ok).toBe(false);
-    expect(checkDriverPolicyRateLimits(session, { collaborative: true }).ok).toBe(true);
+    expect(checkDriverPolicyRateLimits(session, { call: 'asks' }).ok).toBe(false);
+    expect(checkDriverPolicyRateLimits(session, { collaborative: true, call: 'asks' }).ok).toBe(true);
   });
 
   it('does NOT raise the policy-violation ceiling that triggers the emergency pause', () => {
     // A model attempting denied tools is misbehaving in every mode. Collaborative handoff is a
     // statement about who decides mechanics, not a relaxation of what the seat may attempt.
     const session = { confirmToolAttemptsThisTurn: 0, policyViolationsThisTurn: 5 };
-    const collab = checkDriverPolicyRateLimits(session, { collaborative: true });
+    const collab = checkDriverPolicyRateLimits(session, { collaborative: true, call: 'other' });
     expect(collab.ok).toBe(false);
     if (!collab.ok) expect(collab.emergencyPause).toBe(true);
   });

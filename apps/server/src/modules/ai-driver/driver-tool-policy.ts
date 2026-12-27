@@ -146,11 +146,10 @@ export const DRIVER_INVENTORY_SESSION_GRANT_CAP = 1_000;
  * post-combat window, not the campaign's permanent steady state.
  */
 export const DRIVER_AFTERMATH_WINDOW_MS = 30 * 60 * 1000;
-/**
- * Max confirm-policy tool calls queued or attempted per driver turn (#474). Fights the AI starts or
- * ends without a DM count as well, so it cannot do that in a loop (#2311).
- */
+/** Max confirm-policy tool calls queued or attempted per driver turn (#474). Other calls still run. */
 export const DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN = 3;
+/** How often the AI may start or end a fight without a DM in one turn, so it cannot do that in a loop (#2311). */
+export const DRIVER_FIGHT_STEPS_PER_TURN = 3;
 /** Policy violations (deny / rate-limit / guard reject) before an emergency pause (#474). */
 export const DRIVER_POLICY_VIOLATIONS_BEFORE_EMERGENCY_PAUSE = 5;
 /** Max unconsumed confirm-policy grants held in a session at once (#474). */
@@ -187,6 +186,9 @@ export function asksForChange(
 ): boolean {
   return !tool || (tool.mutating && !DRIVER_CO_DM_SAFE_TOOLS.has(name) && !isDriverPreview(name, args));
 }
+
+/** Gifts of money and items. A refused one is a mistake of the AI and does not count toward the emergency pause. */
+export const DRIVER_ECONOMY_TOOLS: ReadonlySet<string> = new Set(['adjust_treasury', 'add_inventory_item', 'update_inventory_item']);
 
 /** Changes of turn: a result rolled while one of these waits may be meant for the turn after it (#2275). */
 export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'next_turn', 'end_turn', 'undo_turn']);
@@ -250,11 +252,18 @@ export interface WorldEntity {
   dmSecret: string;
   portraitUrl?: string | null;
   ownerUserId?: string | null;
+  status?: string;
   xp?: number;
   level?: number;
   hpMax?: number;
   hpCurrent?: number;
   hpTemp?: number;
+  spMax?: number;
+  rpMax?: number;
+  ac?: number | null;
+  eac?: number | null;
+  kac?: number | null;
+  speed?: number | null;
   /** The AI made it, and nobody else has changed it since. */
   itsOwn?: boolean;
 }
@@ -266,10 +275,17 @@ const SHEET_LISTS = [
   'actions', 'skills', 'weaponProficiencies', 'saveProficiencies', 'resistances', 'vulnerabilities', 'immunities', 'spellSlots',
   'resources', 'stats',
 ] as const;
+/** Numbers on a character sheet that a DM decides about when they get lower. */
+const SHEET_NUMBERS = ['xp', 'level', 'hpMax', 'spMax', 'rpMax', 'ac', 'eac', 'kac', 'speed'] as const;
+/** What a character that is played may become. Such a character joins no new fight. */
+const NOT_PLAYED: readonly unknown[] = ['draft', 'dead', 'retired', 'inactive'];
 const plain = (text: unknown) => String(text ?? '').trim().toLowerCase();
 const isEmpty = (value: unknown) => value === undefined || value === null || value === '' || value === 'untrained';
 
-/** Whether everything that `before` holds is still there in `after`. It may have another value, except for notes. */
+/**
+ * Whether everything that `before` holds is still there in `after`. It may have another value, except
+ * for notes and for a lower number. `used` counts what was spent, so that one may go down.
+ */
 function stillThere(before: unknown, after: unknown): boolean {
   if (isEmpty(before)) return true;
   if (isEmpty(after)) return false;
@@ -282,22 +298,26 @@ function stillThere(before: unknown, after: unknown): boolean {
       return at >= 0 && left.splice(at, 1).length === 1;
     });
   }
+  if (typeof before === 'number') return Number(after) >= before;
   if (typeof before !== 'object') return true;
   const now = after as Record<string, unknown>;
   return (
     typeof after === 'object' &&
-    Object.entries(before as object).every(([key, old]) => (key === 'notes' ? plain(now[key]).includes(plain(old)) : stillThere(old, now[key])))
+    Object.entries(before as object).every(([key, old]) =>
+      key === 'used' || (key === 'notes' ? plain(now[key]).includes(plain(old)) : stillThere(old, now[key])),
+    )
   );
 }
 
-/** Whether the change removes something for good: a text, a link or a part of a sheet that is kept nowhere, XP or a level. */
+/** Whether the change removes something for good: a text, a link or a part of a sheet that is kept nowhere, or a player's character from play. */
 function takesAway(existing: WorldEntity, args: Record<string, unknown>): boolean {
   const row = existing as unknown as Record<string, unknown>;
   return (
     Object.keys(args).some((field) => field !== 'body' && (args[field] === null || args[field] === '') && !isEmpty(row[field])) ||
     TEXT_WITHOUT_HISTORY.some((field) => args[field] !== undefined && !plain(args[field]).includes(plain(row[field]))) ||
     SHEET_LISTS.some((field) => args[field] !== undefined && !stillThere(fromJsonText(row[field] as string | undefined, null), args[field])) ||
-    (['xp', 'level', 'hpMax'] as const).some((field) => args[field] !== undefined && Number(args[field]) < (existing[field] ?? 0))
+    (existing.status === 'active' && NOT_PLAYED.includes(args.status)) ||
+    SHEET_NUMBERS.some((field) => args[field] !== undefined && Number(args[field]) < (existing[field] ?? 0))
   );
 }
 
@@ -305,7 +325,7 @@ function takesAway(existing: WorldEntity, args: Record<string, unknown>): boolea
 function givesTooMuch(existing: WorldEntity | null, args: Record<string, unknown>): boolean {
   return (
     Number(args.xp ?? 0) - (existing?.xp ?? 0) > DRIVER_XP_GRANT_MAX ||
-    (['hpMax', 'hpCurrent', 'hpTemp'] as const).some((field) => Number(args[field] ?? 0) > Math.max(DRIVER_HP_MAX_LIMIT, existing?.[field] ?? 0))
+    (['hpMax', 'hpCurrent', 'hpTemp', 'spMax', 'rpMax'] as const).some((field) => Number(args[field] ?? 0) > Math.max(DRIVER_HP_MAX_LIMIT, existing?.[field] ?? 0))
   );
 }
 
@@ -445,6 +465,7 @@ const ASK_DM_REASON =
 export interface DriverTurnPolicyCounters {
   generateMapCallsThisTurn?: number;
   confirmToolAttemptsThisTurn?: number;
+  fightStepsThisTurn?: number;
   policyViolationsThisTurn?: number;
 }
 
@@ -452,6 +473,7 @@ export interface DriverTurnPolicyCounters {
 export function resetDriverTurnPolicyCounters(session: DriverTurnPolicyCounters): void {
   session.generateMapCallsThisTurn = 0;
   session.confirmToolAttemptsThisTurn = 0;
+  session.fightStepsThisTurn = 0;
   session.policyViolationsThisTurn = 0;
 }
 
@@ -467,6 +489,10 @@ export function noteDriverConfirmToolAttempt(session: DriverTurnPolicyCounters):
   return next;
 }
 
+export function noteDriverFightStep(session: DriverTurnPolicyCounters): void {
+  session.fightStepsThisTurn = (session.fightStepsThisTurn ?? 0) + 1;
+}
+
 export type DriverPolicyRateLimitResult =
   | { ok: true }
   | { ok: false; code: string; message: string; emergencyPause: boolean };
@@ -478,10 +504,13 @@ export type DriverPolicyRateLimitResult =
  * emergency pause is untouched on purpose: a model attempting denied tools is misbehaving in
  * every mode, and collaborative handoff is a statement about who decides mechanics, not a
  * relaxation of what the seat may attempt.
+ *
+ * `call` says what the next call does: only one that asks a DM, or one that starts or ends a fight
+ * without a DM, meets its limit. The rest of the turn, such as damage and the end of the turn, goes on.
  */
 export function checkDriverPolicyRateLimits(
   session: DriverTurnPolicyCounters,
-  opts?: { collaborative?: boolean },
+  opts: { collaborative?: boolean; call: 'asks' | 'fight' | 'other' },
 ): DriverPolicyRateLimitResult {
   const violations = session.policyViolationsThisTurn ?? 0;
   if (violations >= DRIVER_POLICY_VIOLATIONS_BEFORE_EMERGENCY_PAUSE) {
@@ -492,17 +521,25 @@ export function checkDriverPolicyRateLimits(
       emergencyPause: true,
     };
   }
-  const confirmCap = opts?.collaborative
+  if (opts.call === 'fight' && (session.fightStepsThisTurn ?? 0) >= DRIVER_FIGHT_STEPS_PER_TURN) {
+    return {
+      ok: false,
+      code: 'confirm_tool_rate_limit',
+      message: `You may start or end fights at most ${DRIVER_FIGHT_STEPS_PER_TURN} times per turn. This has not happened. Finish your turn without it.`,
+      emergencyPause: false,
+    };
+  }
+  const confirmCap = opts.collaborative
     ? DRIVER_COLLABORATIVE_CONFIRM_ATTEMPTS_PER_TURN
     : DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN;
   const confirmAttempts = session.confirmToolAttemptsThisTurn ?? 0;
-  if (confirmAttempts >= confirmCap) {
+  if (opts.call === 'asks' && confirmAttempts >= confirmCap) {
     return {
       ok: false,
       code: 'confirm_tool_rate_limit',
       message:
-        `The driver may start or end fights and ask for a DM's confirmation at most ${confirmCap} times per turn.` +
-        (opts?.collaborative ? ' This call was not queued and will not happen. Finish your turn without it.' : ''),
+        `You may ask for a DM's confirmation at most ${confirmCap} times per turn. ` +
+        'This call was not queued and will not happen. Finish your turn without it.',
       emergencyPause: false,
     };
   }
