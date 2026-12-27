@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ruleSystemAdapter } from '@campfire/schema';
+import { creatureCheckCatalogForAdapter, ruleSystemAdapter } from '@campfire/schema';
 import { creatureFormFor, editedHomebrewData, homebrewFormFields, importExpectedUpdatedAt, ruleEntryIconEndpoint, serializeHomebrewEditor, shouldRenderCompendiumResults } from '../../src/features/compendium/homebrewEditor';
 
 const base = { name: 'Spark', slug: 'spark', type: 'spell', summary: '', body: '', rightsStatus: 'private_original', license: '', attribution: '', sourceUrl: '', dataJson: '{}' };
@@ -107,10 +107,36 @@ test('an edit in the form keeps the rest of the data, and a field is saved under
     ['osric', 'monster', { armorClass: 5, armorClassAscending: 14 }, { ac: '5' }, { ac: '4' }, { armorClass: 4 }],
     ['starfinder-1e', 'monster', { eac: 11, kac: 13, stamina: 10, hp: 20 }, { ac: '13', hp: '20' }, { ac: '14', hp: '25' }, { eac: 11, kac: 14, stamina: 10, hp: 25 }],
     ['open-legend', 'monster', { defenses: { guard: 14, toughness: 12 } }, { ac: '14' }, { ac: '15' }, { defenses: { toughness: 12 }, ac: 15 }],
+    ['open-legend', 'monster', { defenses: { guard: '14', toughness: 12 } }, { ac: '14' }, { ac: '15' }, { defenses: { toughness: 12 }, ac: 15 }],
+    // Hit points and armor class written as text become the number the form shows, also when nobody typed. Other text stays.
+    ['', 'monster', { hitPoints: '45', armorClass: '15', cr: '3', hp: 30 }, { hp: '45', ac: '15', cr: '3' }, { hp: '45' }, { hitPoints: 45, armorClass: 15, cr: '3' }],
+    ['osric', 'monster', { ac: '5', hp: '9' }, { ac: '5', hp: '9' }, {}, { ac: 5, hp: 9 }],
+    ['', 'monster', { hp: '45', hitPoints: '45' }, { hp: '45' }, {}, { hp: 45 }],
+    ['starfinder-1e', 'monster', { kac: '', armorClass: 13, hp: '20' }, { ac: '13', hp: '20' }, {}, { armorClass: 13, hp: '20' }],
+    // So do ability scores that an earlier version of the form saved where the game does not read them.
+    ['', 'monster', { abilities: { dexterity: 18 }, hp: 9 }, { abilities: '{"dexterity":18}' }, {}, { abilityScores: { dexterity: 18 }, hp: 9 }],
+    ['ironsworn-starforged', 'monster', { abilities: { edge: 2 } }, { abilities: '{"edge":2}' }, {}, null],
+    ['', 'monster', { hp: '45 (6d8+18)', ac: '' }, { hp: '45 (6d8+18)', ac: '' }, {}, null],
+    // Ability scores and modifiers have different names in Pathfinder 2e and Starfinder 2e.
+    ['pf2e-srd', 'monster', { abilityMods: { dexterity: 3 } }, {}, { abilities: '{"dexterity":16}' }, { abilities: { dexterity: 16 } }],
+    ['sf2e-srd', 'monster', { abilityScores: { dexterity: 16 } }, {}, { abilities: '{"dexterity":4}' }, { abilities: { dexterity: 4 } }],
+    ['pf2e-srd', 'monster', { abilityMods: { str: 4, dex: 3 }, abilities: [{ name: 'Rend' }] }, {}, { abilities: '{"str":18,"dex":16}' }, { abilityScores: { str: 18, dex: 16 }, abilities: [{ name: 'Rend' }] }],
+    // A small change is not a change from one to the other.
+    ['pf2e-srd', 'monster', { abilityMods: { str: 9, dex: 5, con: 8, perception: 20 } }, {}, { abilities: '{"str":10,"dex":5,"con":8,"perception":20}' }, { abilityMods: { str: 10, dex: 5, con: 8, perception: 20 } }],
+    ['pf2e-srd', 'monster', { abilityScores: { dexterity: 12 } }, {}, { abilities: '{"dexterity":8}' }, { abilityScores: { dexterity: 8 } }],
+    // What the game cannot use under another name does not hide the new value.
+    ['pf2e-srd', 'monster', { abilityMods: {}, level: 1 }, { abilities: '' }, { abilities: '{"str":4}' }, { abilities: { str: 4 }, level: 1 }],
+    ['osric', 'monster', { armorClass: '5', hp: 9 }, {}, { ac: '4' }, { ac: 4, hp: 9 }],
+    // In Starforged the rating is a rank, which is a word.
+    ['ironsworn-starforged', 'monster', { rank: 'dangerous', nature: 'Monster' }, { cr: 'dangerous' }, { cr: '4' }, { rank: 4, nature: 'Monster' }],
+    ['ironsworn-starforged', 'monster', { rank: 'dangerous', nature: 'Monster' }, {}, { cr: 'formidable' }, { rank: 'formidable', nature: 'Monster' }],
+    ['ironsworn-starforged', 'monster', { nature: 'Monster' }, { cr: '' }, { cr: 'epic' }, { nature: 'Monster', challengeRating: 'epic' }],
+    ['', 'monster', { rank: 'captain', cr: 3 }, { cr: '3' }, { cr: '4' }, { rank: 'captain', cr: 4 }],
+    ['ironsworn-starforged', 'monster', { tactics: ['Hide'], actions: ['Hide'] }, { actions: '["Hide"]' }, { actions: '["Leap"]' }, { tactics: ['Leap'], actions: ['Hide'] }],
   ] as const) {
     const result = edit(game, type, before, changes);
-    expect(result.shown, JSON.stringify(before)).toMatchObject(shown);
-    expect(result.data).toEqual(after ?? before);
+    expect.soft(result.shown, JSON.stringify(before)).toMatchObject(shown);
+    expect.soft(result.data, JSON.stringify(before)).toEqual(after ?? before);
   }
 });
 
@@ -119,6 +145,23 @@ test('ability scores typed in the form are read by the game', () => {
   for (const ruleSystem of ['', 'pathfinder-1e', 'starfinder-1e', 'pf2e-srd', 'archmage', 'open-legend', 'osric', 'swords-wizardry']) {
     const result = serializeHomebrewEditor({ ...base, type: 'monster' }, { abilities: JSON.stringify(typed) }, false, { ruleSystem });
     expect(result.ok && ruleSystemAdapter(ruleSystem).mapStatblock(result.value.data as Record<string, unknown>).abilityScores, ruleSystem).toEqual(typed);
+  }
+});
+
+test('scores typed over modifiers, and modifiers over scores, give the right bonus', () => {
+  for (const ruleSystem of ['pf2e-srd', 'sf2e-srd']) {
+    for (const [before, dexterity, bonus] of [
+      [{ abilityMods: { dexterity: 3 } }, 16, 3],
+      [{ abilityMods: { dexterity: 3 } }, 4, 4],
+      [{ abilityScores: { dexterity: 16 } }, 4, 4],
+      [{ abilityScores: { dexterity: 16 } }, 18, 4],
+      [{}, 16, 3],
+    ] as const) {
+      const result = serializeHomebrewEditor({ ...base, type: 'monster', dataJson: JSON.stringify(before) }, { abilities: JSON.stringify({ dexterity }) }, false, { ruleSystem });
+      const data = result.ok ? (result.value.data as Record<string, unknown>) : {};
+      const checks = creatureCheckCatalogForAdapter(ruleSystemAdapter(ruleSystem), { data });
+      expect(checks.find((check) => check.id === 'ability:DEX')?.modifier, `${JSON.stringify(before)} -> ${dexterity}`).toBe(bonus);
+    }
   }
 });
 

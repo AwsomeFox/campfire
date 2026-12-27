@@ -1,4 +1,4 @@
-import { DAMAGE_LETTERS, damagePartAmount, parseCr, readDamageAmount, readDamageList, ruleSystemAdapter, statblockPresentation, type MonsterStatblockData } from '@campfire/schema';
+import { ABILITY_KEYS, DAMAGE_LETTERS, damagePartAmount, parseCr, readDamageAmount, readDamageList, ruleSystemAdapter, statblockPresentation, type AbilityRepresentation, type MonsterStatblockData } from '@campfire/schema';
 
 export type HomebrewEditorDraft = { name: string; slug: string; type: string; summary: string; body: string; rightsStatus: string; license: string; attribution: string; author?: string; sourceUrl: string; dataJson: string };
 const STRUCTURED_KEYS: Record<string, readonly string[]> = {
@@ -41,9 +41,9 @@ type HomebrewCampaign = { ruleSystem?: string | null; customMechanicsProfile?: u
 const CREATURE_FIELDS: Record<string, { slot: keyof MonsterStatblockData; names: readonly string[] }> = {
   ac: { slot: 'armorClass', names: ['ac', 'armorClass', 'armor_class', 'armorClassAscending', 'ascendingArmorClass', 'aac', 'kac', 'kineticArmorClass', 'kinetic_armor_class', 'defenses', 'defense'] },
   hp: { slot: 'hitPoints', names: ['hp', 'hitPoints', 'hit_points'] },
-  cr: { slot: 'challengeRating', names: ['cr', 'challengeRating', 'challenge_rating', 'level', 'hitDice', 'hit_dice', 'hd'] },
+  cr: { slot: 'challengeRating', names: ['cr', 'challengeRating', 'challenge_rating', 'level', 'rank', 'hitDice', 'hit_dice', 'hd'] },
   abilities: { slot: 'abilityScores', names: ['abilities', 'abilityScores', 'ability_scores', 'abilityMods', 'ability_mods', 'attributes'] },
-  actions: { slot: 'actions', names: ['actions', 'attacks', 'tactics'] },
+  actions: { slot: 'actions', names: ['tactics', 'actions', 'attacks'] },
 };
 /** The same for spells and items, whose page lists every name. The first one that has a value counts. */
 const FACT_FIELDS: Record<string, readonly string[]> = {
@@ -58,13 +58,33 @@ const asText = (value: unknown): string => (value == null ? '' : typeof value ==
 const isScores = (value: unknown): boolean =>
   !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).some((score) => /^\s*[+-]?\d+\s*$/.test(String(score)));
 
+/**
+ * Whether typed ability numbers are nearer to the old ones than to the same abilities written the other way: a
+ * modifier of +3 is a score of 16. Where the game keeps both, under two names, this tells a change from a rewrite.
+ */
+function isSmallChange(old: unknown, typed: unknown, kind: AbilityRepresentation | undefined): boolean {
+  const known = (map: unknown) =>
+    new Map(Object.entries(map ?? {}).map(([name, value]) => [name.trim().slice(0, 3).toUpperCase(), Number(value)] as const).filter(([name]) => ABILITY_KEYS.some((key) => key === name)));
+  const before = known(old);
+  let change = 0;
+  let rewrite = 0;
+  for (const [name, now] of known(typed)) {
+    const was = before.get(name);
+    if (was === undefined) continue;
+    change += Math.abs(now - was);
+    rewrite += Math.abs(now - (kind === 'modifier' ? 10 + 2 * was : Math.floor((was - 10) / 2)));
+  }
+  return change < rewrite;
+}
+
 /** The names under which the campaign's game reads a form field from this data, the one that counts, and its value. */
 function findField(data: HomebrewData, field: string, campaign: HomebrewCampaign) {
   const creature = CREATURE_FIELDS[field];
   const known = creature?.names ?? FACT_FIELDS[field] ?? [field];
+  const statblock = (part: HomebrewData) => ruleSystemAdapter(campaign?.ruleSystem, campaign?.customMechanicsProfile).mapStatblock(part);
   const read = (part: HomebrewData): unknown =>
     creature
-      ? ruleSystemAdapter(campaign?.ruleSystem, campaign?.customMechanicsProfile).mapStatblock(part)[creature.slot]
+      ? statblock(part)[creature.slot]
       : known.map((name) => part[name]).find((value) => asText(value).trim());
   const counts = (name: string, value: unknown): boolean => (name !== 'abilities' || isScores(value)) && read({ [name]: value }) != null;
   const names = known.filter((name) => counts(name, data[name]));
@@ -72,7 +92,7 @@ function findField(data: HomebrewData, field: string, campaign: HomebrewCampaign
   const name = names.find((one) => asText(read({ [one]: data[one] })) === together) ?? field;
   const value = read({ [name]: data[name] });
   // A number is shown the way the game counts it: old-school armor class can be stored the other way round.
-  return { read, counts, known, names, name, value: typeof value === 'number' ? value : data[name] };
+  return { statblock, read, counts, known, names, name, value: typeof value === 'number' || typeof value === 'string' ? value : data[name] };
 }
 
 function fieldText(data: HomebrewData, field: string, campaign: HomebrewCampaign): string {
@@ -82,21 +102,24 @@ function fieldText(data: HomebrewData, field: string, campaign: HomebrewCampaign
 
 /**
  * Set a form field, or remove it. It goes under the name the data already uses if the game reads the value there, else
- * under one where it does, and no other name for it is left. What only shares a name stays: a second list of attacks,
- * and special abilities.
+ * under one where it does, and no other name for it is left, also not with a value the game cannot use: that would hide
+ * the new one. What only shares a name stays: a second list of attacks, and special abilities.
  */
 function withField(data: HomebrewData, field: string, value: unknown, campaign: HomebrewCampaign): HomebrewData {
-  const { read, counts, known, names, name } = findField(data, field, campaign);
+  const { statblock, read, counts, known, names, name } = findField(data, field, campaign);
   const next = { ...data };
-  const old = field === 'actions' ? [name] : [...names, name, ...(field !== 'abilities' || isScores(data[field]) ? [field] : [])];
+  const unusable = (one: string): boolean => !!CREATURE_FIELDS[field] && data[one] != null && one !== 'abilities' && counts(one, field === 'abilities' ? { STR: 1 } : 1);
+  const old = field === 'actions' ? [name] : [...names, name, ...known.filter(unusable), ...(field !== 'abilities' || isScores(data[field]) ? [field] : [])];
   for (const one of old) {
     delete next[one];
     // Open Legend keeps its armor class (Guard) among the other defenses.
     if (one === 'defenses' || one === 'defense') next[one] = { ...(data[one] as object), guard: undefined, Guard: undefined };
   }
   if (value === undefined) return next;
+  const kind = (one: string, scores: unknown) => statblock({ [one]: scores }).abilityRepresentation;
+  const meant = field !== 'abilities' ? undefined : name !== field && isSmallChange(data[name], value, kind(name, data[name])) ? kind(name, value) : kind(field, value);
   const fits = (one: string): boolean => {
-    if (field === 'abilities' && !isScores(value)) return false;
+    if (field === 'abilities' && (!isScores(value) || kind(one, value) !== meant || next[one] != null)) return false;
     return JSON_FIELDS.includes(field) ? counts(one, value) : asText(read({ [one]: value })) === asText(value);
   };
   next[[name, field, ...known].find(fits) ?? name] = value;
@@ -115,12 +138,17 @@ export function editedHomebrewData(draft: Pick<HomebrewEditorDraft, 'type' | 'da
   if (raw) return { ok: true, data };
   for (const field of STRUCTURED_KEYS[draft.type] ?? []) {
     const typed = (structured[field] ?? '').trim();
-    if (typed === fieldText(data, field, campaign).trim()) continue;
+    // The form can show what a fight does not read: armor class or hit points stored as text, or ability scores under
+    // another name. Typing the same again looks the same here as leaving it, so both repair it.
+    const { read, value: stored } = findField(data, field, campaign);
+    const unread = ['ac', 'hp'].includes(field) ? Number.isFinite(Number(typed)) && typeof read(data) !== 'number' : field === 'abilities' && isScores(stored) && read(data) == null;
+    if (typed === fieldText(data, field, campaign).trim() && !(typed && unread)) continue;
     let value: unknown = typed || undefined;
     if (typed && ['level', 'ac', 'hp', 'cr', 'weight', 'value'].includes(field)) {
       const n = Number(typed);
       if (Number.isFinite(n)) value = n;
-      else if (field !== 'cr' || parseCr(typed) === null) return { ok: false, error: field === 'cr' ? 'The rating must be a number, or written like 1/4 or 3+1.' : `${field} must be a number.` };
+      // Where the game reads a rank, the rating is a word.
+      else if (field !== 'cr' || (parseCr(typed) === null && !findField({ rank: typed }, field, campaign).names.length)) return { ok: false, error: field === 'cr' ? 'The rating must be a number, or written like 1/4 or 3+1.' : `${field} must be a number.` };
     }
     if (typed && JSON_FIELDS.includes(field)) try { value = JSON.parse(typed); } catch { return { ok: false, error: `${field} must be valid JSON.` }; }
     data = withField(data, field, value, campaign);

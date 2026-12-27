@@ -119,6 +119,29 @@ test.describe('editing saved homebrew in the form', () => {
     });
   }
 
+  test('hit points stored as text count in a fight after the same number is typed again', async ({ page }) => {
+    const campaign = await ok(await page.request.post('/api/v1/campaigns', { data: { name: 'Text numbers', ruleSystem: '' } }));
+    try {
+      const entry = await ok(await page.request.post(`/api/v1/campaigns/${campaign.id}/homebrew`, { data: { slug: 'ogre', name: 'Ogre', type: 'monster', data: { hitPoints: '45', armorClass: '15', actions: [] } } }));
+      const encounter = await ok(await page.request.post(`/api/v1/campaigns/${campaign.id}/encounters`, { data: { name: 'Fight' } }));
+      const fighter = async () => ok(await page.request.post(`/api/v1/encounters/${encounter.id}/combatants`, { data: { kind: 'monster', name: 'Ogre', ruleEntryId: entry.id } }));
+      expect((await fighter()).hpMax).toBe(0);
+
+      await page.goto(`/c/${campaign.id}/compendium/${entry.id}`);
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('checkbox', { name: 'Raw JSON data' }).uncheck();
+      const hp = page.getByLabel('Edit hp', { exact: true });
+      await expect(hp).toHaveValue('45');
+      await hp.fill('');
+      await hp.fill('45');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+      expect(await fighter()).toMatchObject({ hpMax: 45, hpCurrent: 45 });
+    } finally {
+      await page.request.delete(`/api/v1/campaigns/${campaign.id}`);
+    }
+  });
+
   test('ability scores typed in the form count in a fight, also after they were emptied', async ({ page }) => {
     const campaign = await ok(await page.request.post('/api/v1/campaigns', { data: { name: 'Typed scores', ruleSystem: '' } }));
     try {
