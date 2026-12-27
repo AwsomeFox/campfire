@@ -125,6 +125,7 @@ export function collectPrivateIdentifiers(raw: Row, extra: ReadonlyArray<unknown
     add(c.authorName);
     add(c.deletedBy);
     add(c.editedBy);
+    add(c.editedByName);
   }
   for (const p of asRows(raw.proposals)) {
     add(p.proposer);

@@ -3,6 +3,8 @@ import { eq } from 'drizzle-orm';
 import { createTestApp, closeTestApp, type TestAppContext } from './test-app';
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { campaigns, characters, combatants } from '../src/db/schema';
+import type { RequestUser } from '../src/common/user.types';
+import { CharactersService } from '../src/modules/characters/characters.service';
 
 const dm = { 'x-dev-role': 'dm', 'x-dev-user': 'dm-1' };
 const owner = { 'x-dev-role': 'player', 'x-dev-user': 'owner-1' };
@@ -2077,6 +2079,16 @@ describe('characters — optimistic concurrency (issue #746, e2e)', () => {
     // Tab A's HP edit survived — the stale save did not clobber it.
     const after = await request(server).get(`/api/v1/characters/${characterId}`).set(owner);
     expect(after.body.hpCurrent).toBe(4);
+  });
+
+  it('of two whole records sent at the same moment with the same version, only one is kept', async () => {
+    const characters = ctx.app.get(CharactersService);
+    const user: RequestUser = { id: 'dev:dm-1', name: 'dm-1', serverRole: 'user' };
+    const row = await characters.getRowOrThrow(characterId);
+    const save = (skills: Record<string, 'proficient'>) =>
+      characters.update(characterId, { skills }, user, 'dm', { expectedUpdatedAt: row.updatedAt });
+    const answers = await Promise.allSettled([save({ Arcana: 'proficient' }), save({ Medicine: 'proficient' })]);
+    expect(answers.map((a) => a.status).sort()).toEqual(['fulfilled', 'rejected']);
   });
 
   // A proposal-applied update never carries expectedUpdatedAt (the DM applies a queued

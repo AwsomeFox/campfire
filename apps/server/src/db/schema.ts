@@ -843,6 +843,9 @@ export const comments = sqliteTable('comments', {
   // so the player who wrote the comment stays its author of record.
   editedAt: text('edited_at'),
   editedBy: text('edited_by'),
+  // edited_by came with an import: it is an identity of the server the campaign came from.
+  // An edit made here clears it.
+  editedByImported: integer('edited_by_imported', { mode: 'boolean' }).notNull().default(false),
   // Moderation quarantine (issue #601). NULL = normal. An ISO timestamp means a DM
   // withheld the body pending review of an open report: toDomain() swaps the prose for
   // a neutral placeholder for EVERY reader (the author included), and the campaign
@@ -1685,6 +1688,9 @@ export const encounters = sqliteTable('encounters', {
   // Boss-fight scheduling (issue #618): 'combatant' | 'lair' (initiative count 20 slot).
   turnPhase: text('turn_phase').notNull().default('combatant'),
   lairResumeCombatantId: integer('lair_resume_combatant_id'),
+  // The last round that had its lair action (#2544). null: no lair actions, or a fight from before
+  // this was stored; the place of the turn in the order then tells (see lastLairRound).
+  lairRound: integer('lair_round'),
   // Optional where/why/when links (issue #126) + battle map (issue #39). Nullable;
   // added by migration on older DBs (see db/db.module.ts).
   locationId: integer('location_id'),

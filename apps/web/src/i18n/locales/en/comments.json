@@ -27,6 +27,7 @@
     "postedByAccount": "Posted by account {{name}}",
     "edited": "edited",
     "editedBy": "edited by {{name}}",
+    "editedByDm": "edited by a DM",
     "comment": "Comment",
     "commentHelp": "Visible to every campaign member. Markdown is supported.",
     "edit": "Edit comment",

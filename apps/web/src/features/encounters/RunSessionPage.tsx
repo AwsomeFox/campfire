@@ -1525,11 +1525,12 @@ export default function RunSessionPage() {
             needsInitiativeCount={needsInitiativeCount}
             initiativeRollSupported={initiativeRollSupported}
             hasNoCombatants={hasNoCombatants}
+            // At the top of round 1 only the server knows whether a lair action came before (#2544).
             undoTurnDisabled={
               encounter.round <= 1
-              && (encounter.turnPhase ?? 'combatant') === 'combatant'
               && orderedCombatants.length > 0
-              && encounter.currentCombatantId === orderedCombatants[0].id
+              && (encounter.turnPhase === 'lair' || encounter.currentCombatantId === orderedCombatants[0].id)
+              && !turnWorkspace?.canUndoTurn
             }
             nextTurnAriaKeyshortcuts={nextTurnShortcut.ariaKeyshortcuts}
             nextTurnTitle={t('fight.page.nextTurn', { shortcut: nextTurnShortcut.titleSuffix })}

@@ -1041,7 +1041,7 @@ describe('encounter turn workspace (real SQLite, service layer)', () => {
       })
       .returning()
       .all();
-    orm.update(combatants).set({ ruleEntryId: lairEntry.id }).where(eq(combatants.id, c1)).run();
+    orm.update(combatants).set({ ruleEntryId: lairEntry.id }).where(eq(combatants.id, c2)).run();
 
     const removal = await service.removeCombatant(encounterId, c1, dmUser, 'dm');
     const [afterRemoval] = orm.select().from(encounters).where(eq(encounters.id, encounterId)).limit(1).all();
@@ -1052,7 +1052,7 @@ describe('encounter turn workspace (real SQLite, service layer)', () => {
     expect(afterUndo).toMatchObject({ turnPhase: 'combatant', currentCombatantId: c1, lairResumeCombatantId: null });
   });
 
-  it('removing the final initiative-20 actor carries a lair-entry round wrap', async () => {
+  it('removing the final initiative-20 actor starts the lair action that ends the round', async () => {
     dataDir = makeTempDataDir();
     const { orm, service } = build();
     const { encounterId, c1, c2 } = seed(orm);
@@ -1075,7 +1075,7 @@ describe('encounter turn workspace (real SQLite, service layer)', () => {
     await service.removeCombatant(encounterId, c2, dmUser, 'dm');
 
     const [afterRemoval] = orm.select().from(encounters).where(eq(encounters.id, encounterId)).limit(1).all();
-    expect(afterRemoval).toMatchObject({ round: 2, turnPhase: 'lair', currentCombatantId: null, lairResumeCombatantId: c1 });
+    expect(afterRemoval).toMatchObject({ round: 1, turnPhase: 'lair', currentCombatantId: null, lairResumeCombatantId: c1 });
   });
 
   it('delay / ready flags persist and are player-authorized on their own combatant', async () => {

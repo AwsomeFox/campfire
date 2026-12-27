@@ -345,6 +345,7 @@ export function TurnWorkspace({
           <h2 className="text-lg font-extrabold text-white m-0">{turn.current.name}</h2>
           <span className="tag tag-neutral">{t('fight.turn.now')}</span>
           {turn.next && <span className="text-sm text-muted">{t('fight.turn.next', { name: turn.next.name })}</span>}
+          {turn.nextIsLair && <span className="text-sm text-muted">{t('encounters.workspace.nextIsLair')}</span>}
         </div>
         {hasSpellbookData && (
           <button

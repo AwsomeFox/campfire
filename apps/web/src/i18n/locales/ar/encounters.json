@@ -328,6 +328,7 @@
     },
     "workspace": {
       "yourTurn": "حان دورك.",
+      "nextIsLair": "التالي: إجراء الوكر",
       "readiedPlaceholder": "متى يُنفَّذ الإجراء المجهّز…",
       "readiedAria": "متى يُنفَّذ الإجراء المجهّز",
       "setReady": "تجهيز",

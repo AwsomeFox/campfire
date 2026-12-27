@@ -113,6 +113,7 @@
       "addFailed": "Couldn't add the action.",
       "added": "Added action {{name}}",
       "saveFailed": "Couldn't save the action.",
+      "changedElsewhere": "Someone else has just changed or removed this action, so nothing was saved. The list shows how it is now.",
       "updated": "Updated action {{name}}",
       "removeFailed": "Couldn't remove the action.",
       "removed": "Removed action {{name}}",

@@ -21,6 +21,10 @@
       "sourceUnavailable": "Source unavailable"
     },
     "homebrew": "هومبريو",
+    "homebrewAc": {
+      "ascending": "في حساب Campfire لهذه اللعبة، تعني فئة الدرع (AC) الأعلى أن إصابة المخلوق أصعب.",
+      "descending": "في حساب Campfire لهذه اللعبة، تعني فئة الدرع (AC) الأدنى أن إصابة المخلوق أصعب."
+    },
     "facts": {
       "level": "المستوى",
       "rank": "الرتبة",
@@ -145,7 +149,7 @@
       "damage_resistances": "مقاومات الضرر",
       "damage_immunities": "مناعات الضرر",
       "damage_vulnerabilities": "نقاط ضعف الضرر",
-      "lairActions": "أفعال العرين",
+      "lairActions": "إجراءات الوكر",
       "initiative": "المبادرة"
     },
     "factValues": {

@@ -751,6 +751,7 @@ CREATE TABLE IF NOT EXISTS comments (
   -- prose. See db/schema.ts for the full column docs.
   edited_at TEXT,
   edited_by TEXT,
+  edited_by_imported INTEGER NOT NULL DEFAULT 0,
   -- Moderation quarantine (issue #601): the body reads back as a neutral
   -- "withheld pending moderation review" placeholder for every caller while set,
   -- and the search index drops the row. Only the moderation queue writes these.
@@ -1428,6 +1429,7 @@ CREATE TABLE IF NOT EXISTS encounters (
   current_combatant_id INTEGER REFERENCES combatants(id) ON DELETE SET NULL,
   turn_phase TEXT NOT NULL DEFAULT 'combatant',
   lair_resume_combatant_id INTEGER REFERENCES combatants(id) ON DELETE SET NULL,
+  lair_round INTEGER,
   location_id INTEGER REFERENCES locations(id) ON DELETE SET NULL,
   quest_id INTEGER REFERENCES quests(id) ON DELETE SET NULL,
   session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,

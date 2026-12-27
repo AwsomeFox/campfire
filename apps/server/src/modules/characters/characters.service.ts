@@ -1531,7 +1531,8 @@ export class CharactersService {
     update.updatedAt = nextUpdatedAt(fresh.updatedAt);
     const becameActive = this.settleDraft(fresh, update, input.status, adapter);
 
-    const [row] = await this.db.update(characters).set(update).where(eq(characters.id, id)).returning();
+    // No `await` between the version check above and this write: another write could slip in there.
+    const [row] = this.db.update(characters).set(update).where(eq(characters.id, id)).returning().all();
 
     // Mirror HP/hpMax edits (e.g. a mid-session level-up) into any live encounter's
     // combatant row (issue #50). Issue #1492: a PATCH that writes the death/temp-HP slice

@@ -3272,6 +3272,37 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
     }
   });
 
+  it('0200 names no editor of a comment that was imported before, and leaves the others alone (#2549)', () => {
+    dataDir = makeTempDataDir();
+    const first = openDatabase(dataDir);
+    first.sqlite.exec('ALTER TABLE comments DROP COLUMN edited_by_imported');
+    first.sqlite.prepare('DELETE FROM __migrations WHERE name = ?').run('0200_comments_edited_by_imported_2549');
+    const ts = '2026-01-01T00:00:00.000Z';
+    first.sqlite.prepare("INSERT INTO campaigns (id, name, created_at, updated_at) VALUES (1, 'Talk', ?, ?)").run(ts, ts);
+    const add = first.sqlite.prepare(
+      `INSERT INTO comments (campaign_id, entity_type, entity_id, author_user_id, body, author_imported, edited_by, created_at, updated_at)
+       VALUES (1, 'campaign', 1, '1', ?, ?, ?, ?, ?)`,
+    );
+    add.run('imported, edited', 1, '2', ts, ts);
+    add.run('imported', 1, null, ts, ts);
+    add.run('edited', 0, '2', ts, ts);
+    first.sqlite.close();
+
+    const read = (db: ReturnType<typeof openDatabase>) =>
+      db.sqlite.prepare('SELECT edited_by_imported FROM comments ORDER BY id').pluck().all();
+    const upgraded = openDatabase(dataDir);
+    expect(read(upgraded)).toEqual([1, 0, 0]);
+    // An edit made here after the upgrade stays one at the next start.
+    upgraded.sqlite.exec('UPDATE comments SET edited_by_imported = 0');
+    upgraded.sqlite.close();
+    const again = openDatabase(dataDir);
+    try {
+      expect(read(again)).toEqual([0, 0, 0]);
+    } finally {
+      again.sqlite.close();
+    }
+  });
+
   it.each(['with', 'without'])('0194 lets every campaign keep whether its AI asks a DM, on a database %s the old setting', (old) => {
     dataDir = makeTempDataDir();
     const first = openDatabase(dataDir);

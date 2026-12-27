@@ -1958,7 +1958,8 @@ export class McpToolsService {
     this.tool(
       server,
       'get_turn',
-      'Get the current-turn workspace (issue #413): the active combatant, round, next actor, and — for the DM or the ' +
+      'Get the current-turn workspace (issue #413): the active combatant, round, next actor (for the DM, nextIsLair says ' +
+        'that a lair action comes first), and — for the DM or the ' +
         'current combatant\'s owner — the adapter-defined action-economy slots (with usage + plain-language help), ' +
         'movement / reaction / concentration / active effects, suggested actions from the sheet, EQUIPPED inventory ' +
         'items (issue #1901 — same merged index space as list_usable_actions/resolve_action), or statblock, the ' +
@@ -3477,6 +3478,9 @@ export class McpToolsService {
         "active|draft|dead|retired|inactive to mark a PC's lifecycle — only active PCs are auto-added to new encounters. " +
         'A draft becomes active by itself once the sheet has what a fight needs; leave status out to allow that. With propose:true ' +
         'any member may submit the create/update as a pending proposal for a dm to approve instead of writing directly. ' +
+        'On an update, skills, saveRanks, saveProficiencies, weaponProficiencies, resistances, vulnerabilities, immunities, ' +
+        'conditions, actions and spellSlots replace what is stored: read the character first and send the whole value, not ' +
+        'only the entry that changes. ' +
         'Pass expectedUpdatedAt (the updatedAt you last read) on an update to opt into optimistic concurrency (issue #746): ' +
         'a stale value returns 409 Conflict instead of silently clobbering a fresher edit from another tab or a connected AI.',
       {
@@ -5479,6 +5483,8 @@ export class McpToolsService {
       user,
       'next_turn',
       'DM only: advance an encounter to the next combatant’s turn, wrapping to the next round when past the last combatant. ' +
+        'While a creature with lair actions is in the fight, every round has one lair step on initiative count 20: turnPhase is ' +
+        '"lair" and currentCombatantId is null; call next_turn again to go on. ' +
         'Issue #580 — pass idempotencyKey (a stable id minted once for this ONE advance, reused verbatim on every retry) so ' +
         'retrying after a timeout replays the original result instead of advancing twice, and expectedCurrentCombatantId ' +
         '(the combatant you believe holds the turn) so a 409 tells you a human already advanced rather than silently ' +

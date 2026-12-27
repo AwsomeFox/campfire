@@ -534,6 +534,37 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       }
     });
 
+    it('plays the monster once after a message that came while it told the last turn', async () => {
+      h.script({ text: 'The grey wolf growls.' }, { text: 'You hide.' }, { text: 'The grey wolf sniffs.' }, { text: 'The grey wolf waits.' });
+      let tellOn = () => {};
+      const told = new Promise<void>((resolve) => (tellOn = resolve));
+      let asked = 0;
+      const real = h.mock.stream.bind(h.mock);
+      const spy = jest.spyOn(h.mock, 'stream').mockImplementation(async function* (req, opts) {
+        if ((asked += 1) === 1) await told;
+        yield* real(req, opts);
+      });
+      try {
+        await made(`encounters/${fightId}/next-turn`, {});
+        await until(() => asked === 1);
+        const answer = request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/message`).set('Cookie', playerCookie).send({ input: 'I hide.' }).then((res) => res.status);
+        await quiet();
+        tellOn();
+        expect(await answer).toBe(201);
+        await until(() => asked === 3);
+        await quiet();
+        // The turn of the wolf, the message, and the wolf again because a person took part.
+        expect(asked).toBe(3);
+        expect(await onTurn()).toBe('Grey wolf');
+        // The story says that the AI waits when it does, not before it plays the wolf.
+        const items = (await api('get', `campaigns/${campaignId}/ai-dm/transcript?limit=100`)).body.items as Array<{ payload: { control?: string } }>;
+        expect(items.map((e) => e.payload.control === 'waits_for_players').indexOf(true)).toBe(items.length - 1);
+      } finally {
+        tellOn();
+        spy.mockRestore();
+      }
+    });
+
     it('still ends the turn after it asked to remove three creatures, and can end the fight', async () => {
       const { combatants } = await fight();
       const remove = combatants.map((c) => call('remove_combatant', { encounterId: fightId, combatantId: c.id }));
@@ -720,6 +751,21 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
           expect(told()).toContain('End it with next_turn');
         }
         expect(await waits()).toBe(0);
+      });
+
+      it('plays the lair action once, and then waits when no player can act any more', async () => {
+        const mira = (await fight()).combatants.find((c) => c.kind === 'character')!;
+        expect((await api('patch', `encounters/${fightId}/combatants/${mira.id}`, { deathState: 'dead', hpSet: 0 })).status).toBe(200);
+        h.script(
+          { text: '', toolCalls: [nextTurn()] }, { text: 'Stones fall.' },
+          { text: '', toolCalls: [call('end_turn', { encounterId: fightId })] }, { text: 'The dragon roars.' },
+        );
+        await made(`encounters/${fightId}/next-turn`, {});
+        await until(async () => (await waits()) === 1);
+        await quiet();
+        expect(h.mock.received).toHaveLength(4);
+        expect([forLair(), forCreatures()]).toEqual([2, 2]);
+        expect([await phase(), (await api('get', `encounters/${fightId}`)).body.round]).toEqual(['lair', 2]);
       });
 
       it('is asked once when it does not end the lair action, and says in the story that it waits', async () => {
