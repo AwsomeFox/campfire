@@ -284,6 +284,7 @@
     "portraitSaved": "حُفظت الصورة",
     "portraitFailed": "تعذّر حفظ الصورة.",
     "trashFailed": "تعذّر نقل هذه الشخصية إلى المحذوفات.",
+    "leftPageError": "لم يُحفظ في ورقة «{{name}}»: {{message}}",
     "restored": "استُعيدت الشخصية",
     "madeActive": "أصبحت الشخصية نشطة",
     "madeActiveFailed": "تعذّر جعل هذه الشخصية نشطة.",

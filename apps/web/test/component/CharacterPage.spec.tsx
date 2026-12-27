@@ -6,6 +6,7 @@ import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-d
 import { Character, CharacterAction, isCharacterSheetComplete, StarfinderAdapter } from '@campfire/schema';
 import '../../src/i18n';
 import { hasInFlightActions } from '../../src/lib/reloadGuard';
+import { LeftPageError } from '../../src/components/LeftPageError';
 import CharacterPage from '../../src/features/characters/CharacterPage';
 import { AsMember, campaign, installBrowserStubs, refusal, stubServer, type Route } from './support/fight';
 
@@ -33,6 +34,7 @@ function open(sheet: Route, ruleSystem = 'dnd5e') {
   const router = createMemoryRouter([{
     element: <AsMember role="player" characterId={7}>
       <Link to="/c/1/characters/8">Go to Borin</Link><Link to="/c/1/characters/7">Go to Aria</Link><Link to="/c/1/party">Go to the party</Link>
+      <LeftPageError />
       <Outlet />
     </AsMember>,
     children: [{ path: '/c/:campaignId/characters/:characterId', element: <CharacterPage /> }, { path: '/c/1/party', element: 'The party' }],
@@ -508,7 +510,11 @@ test('text kept from an earlier visit brings back only what one had typed', asyn
   await waitFor(() => expect(savedSheets(server)).toEqual([{ species: 'Elf', expectedUpdatedAt: '2026-01-02T00:00:00.000Z' }]));
 });
 
-test('a save that fails after one went to another character says nothing there', async () => {
+test.each([
+  ['another character', async () => { await goToBorin(); }],
+  ['the party', async () => { fireEvent.click(screen.getByRole('link', { name: 'Go to the party' })); await screen.findByText('The party'); }],
+  ['the party and back', () => goToListAndBack()],
+])('a save that fails after one went to %s is told there, with the name of the character', async (_where, away) => {
   const server = openShared();
   await screen.findByRole('heading', { level: 1, name: /Aria/ });
   server.routes['GET /characters/8'] = () => ({ ...aria, id: 8, name: 'Borin' });
@@ -516,11 +522,25 @@ test('a save that fails after one went to another character says nothing there',
   const waiting = new Promise<void>((resolve) => { answer = resolve; });
   server.routes['PATCH /characters/7'] = async () => { await waiting; return refusal(500, { message: 'The server is busy.' }); };
   press(/^Medicine proficiency/);
-  fireEvent.click(screen.getByRole('link', { name: 'Go to Borin' }));
-  await screen.findByRole('heading', { level: 1, name: /Borin/ });
+  await away();
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   answer();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(await screen.findByText("Not saved on Aria's sheet: The server is busy.")).toBeTruthy();
+  // Not on the sheet that is open by now, as if it were about that one.
   expect(screen.queryByText('The server is busy.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByText(/^Not saved on/)).toBeNull();
+});
+
+test('a story that someone else changed is called unsaved also after one has left the page', async () => {
+  const server = openShared({ notes: 'Born by the sea.' });
+  fireEvent.click((await screen.findAllByText('✎ Edit'))[0]);
+  server.someoneElseSaves({ notes: 'Born in the hills.' });
+  const form = within(screen.getByTestId('character-story-edit'));
+  fireEvent.change(form.getByRole('textbox', { hidden: true }), { target: { value: 'Born at sea.' } });
+  fireEvent.click(form.getByRole('button', { name: 'Save', hidden: true }));
+  fireEvent.click(screen.getByRole('link', { name: 'Go to the party' }));
+  expect(await screen.findByText("Not saved on Aria's sheet: Couldn't save the story.")).toBeTruthy();
 });
 
 test.each<[string, Partial<Character>, Partial<Character>, Partial<Character>]>([

@@ -59,6 +59,7 @@ import {
   type ConnectionSyncState,
 } from '../lib/connectionSync';
 import { KeyboardCommandProvider, useKeyboardCommands, useKeyboardCommandHint } from '../components/KeyboardCommandProvider';
+import { LeftPageError } from '../components/LeftPageError';
 import { PauseTableButton, SafetyHoldBar } from '../components/SafetyHoldBar';
 import { onPendingProposalsBadgeBump, onPendingProposalsBadgeSet, onInboxCountBadgeSet, onReportsChanged } from '../lib/proposalsBadgeBus';
 import {
@@ -1184,6 +1185,7 @@ function LayoutContent() {
           )}
         </header>
         {campaignId !== undefined && <SafetyHoldBar key={campaignId} campaignId={campaignId} />}
+        <LeftPageError />
         </div>
 
         {/* Desktop-only header for non-campaign, non-admin routes (home, tokens,

@@ -31,7 +31,7 @@
  * show "Imported from D&D Beyond" + a copyable source id (no "sync" overclaim),
  * while manually-created sheets get honest guidance instead of "soon".
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useLiveEncounterState } from '../../lib/useLiveEncounterState';
 import { DetailPageWayfinding } from '../../components/DetailPageWayfinding';
@@ -147,6 +147,7 @@ import {
 import { RollModeChooser } from './RollModeChooser';
 import { allowsCriticalDamageRoll, rollModeForClick, showsInitiativeTile, toCheckRollMode, rollModeSummary } from './rollMode';
 import { useRoller, type Roller } from '../../lib/useRoller';
+import { showLeftPageError } from '../../components/LeftPageError';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { useAnnounce } from '../../components/Announcer';
 import { CopyControl } from '../../components/CopyControl';
@@ -207,12 +208,17 @@ export default function CharacterPage() {
   // mounted for both tabs and already reads `/inventory`, so this is one campaign-inventory
   // read per sheet, and the Actions card cannot drift from the Inventory list it describes.
   const [packItems, setPackItems] = useState<InventoryItem[]>([]);
-  // A save can end after one went on to another character: what comes of it is not for this page.
-  const shownIdRef = useRef(id);
-  shownIdRef.current = id;
+  // A save can end after one has left the page: what comes of it is not for the page that is open by then.
+  const shownIdRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    shownIdRef.current = id;
+    return () => { shownIdRef.current = null; };
+  }, [id]);
+  const shownName = character?.name ?? '';
   const setActionError = useCallback((message: string | null) => {
     if (id === shownIdRef.current) showActionError(message);
-  }, [id]);
+    else if (message) showLeftPageError(t('characterSheet.leftPageError', { name: shownName, message }));
+  }, [id, shownName, t]);
   // Shared dice-log roller for click-to-roll saves/skills/attacks (issue #258).
   const roller = useRoller(cid, setActionError);
   const { liveEncounter } = useLiveEncounterState(Number.isFinite(cid) ? cid : undefined);
@@ -4080,9 +4086,8 @@ function useSheetText({ character, field, label, save, onError, saved, failed }:
       if (err instanceof ChangedElsewhereError) {
         setConflict({ base, theirs: err.sheet[field] });
         setBase(err.sheet[field]);
-      } else {
-        onError(err instanceof ApiError ? err.message : failed);
       }
+      onError(err instanceof ApiError ? err.message : failed);
     } finally {
       setSaving(false);
     }
@@ -4095,7 +4100,7 @@ function useSheetText({ character, field, label, save, onError, saved, failed }:
       theirs={{ text: conflict.theirs }}
       fields={[{ key: 'text', label, merge: true }]}
       onResolve={(_key, value) => setText(value)}
-      onReloadAll={() => { setText(conflict.theirs); setConflict(null); }}
+      onReloadAll={() => { setText(conflict.theirs); setConflict(null); onError(null); }}
     />
   );
   return { editing, text, setText, saving, start, cancel: () => setEditing(false), submit, conflictNote };

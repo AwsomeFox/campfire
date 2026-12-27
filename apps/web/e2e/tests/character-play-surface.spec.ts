@@ -768,6 +768,35 @@ test.describe('character sheet play surface', () => {
     await ctx.dispose();
   });
 
+  test('a save that fails after one has left the sheet is told on the next page', async ({ page, baseURL }) => {
+    const ctx = await request.newContext({ baseURL: baseURL! });
+    await ctx.post('/api/v1/auth/login', { data: CREDS.dm });
+    const characterId = (await (await ctx.post(`/api/v1/campaigns/${ownCampaignId}/characters`, {
+      data: { name: 'Gone Already', className: 'Rogue', level: 3, hpMax: 20, hpCurrent: 20 },
+    })).json()).id as number;
+    await ctx.dispose();
+
+    let fail: (() => void) | null = null;
+    await page.route(`**/api/v1/characters/${characterId}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await new Promise<void>((resolve) => {
+        fail = resolve;
+      });
+      return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"The disk is full."}' });
+    });
+    await page.goto(`/c/${ownCampaignId}/characters/${characterId}`);
+    await page.getByRole('button', { name: /^Medicine proficiency/ }).click();
+    await expect.poll(() => fail !== null).toBe(true);
+    await page.getByRole('link', { name: 'Party', exact: true }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/c/${ownCampaignId}/party$`));
+    fail!();
+
+    const note = page.getByRole('alert').filter({ hasText: "Not saved on Gone Already's sheet: " });
+    await expect(note).toBeInViewport();
+    await note.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(note).toHaveCount(0);
+  });
+
   /**
    * Regression (Codex review on #2115): `PATCH /characters/:id` writes death-save counters
    * verbatim — unlike the encounter path it does NOT derive `deathState` from them — so an
