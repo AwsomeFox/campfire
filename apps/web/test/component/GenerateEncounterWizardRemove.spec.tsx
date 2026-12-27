@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { computeDnd5eEncounterDifficulty } from '@campfire/schema';
 import '../../src/i18n';
 
 const post = vi.hoisted(() => vi.fn());
@@ -21,7 +22,8 @@ test('the button names the creature that it removes', async () => {
     roster: [slot('a', 'Goblin'), slot('b', 'Ogre')],
     plan: [],
     targetBand: 'medium',
-    difficulty: { label: 'medium' },
+    difficulty: computeDnd5eEncounterDifficulty({ partyLevels: [3], monsterChallengeRatings: [1, 1] }),
+    party: [3],
     explanation: { status: 'ok', label: 'Medium', headline: '', detail: [], band: 'medium' },
     matchedBand: true,
     warnings: [],

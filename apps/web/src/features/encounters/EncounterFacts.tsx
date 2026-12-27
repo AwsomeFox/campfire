@@ -3,12 +3,12 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { DifficultyBand, EncounterDifficulty, EncounterWithCombatants } from '@campfire/schema';
-import { buildDifficultyExplanation } from '@campfire/schema';
 import { GameIcon } from '../../components/GameIcon';
 import { useDisclosure } from '../../components/useDisclosure';
 import { api, API, translateApiError } from '../../lib/api';
 import { entityHref } from '../../lib/entityLinks';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { difficultyExplanation, difficultyLabel } from './difficultyText';
 
 // Band colors live as --cf-difficulty-* tokens in index.css (issue #668) so a
 // theme or dark/light swap can reach them; difficulty wants a green→red ramp
@@ -33,15 +33,16 @@ const DIFFICULTY_NEUTRAL_STYLE = {
  * the XP math and warnings visibly (not hover-title-only).
  */
 export function DifficultyBadge({ difficulty }: { difficulty: EncounterDifficulty | null }) {
+  const { t } = useTranslation();
   const { open, buttonProps, regionProps } = useDisclosure({
     focusManagement: true,
-    regionLabel: 'Encounter difficulty details',
+    regionLabel: t('fightList.difficulty.regionLabel'),
   });
 
   if (!difficulty) return null;
   if (difficulty.monsterCount === 0) return null;
 
-  const explanation = buildDifficultyExplanation(difficulty);
+  const explanation = difficultyExplanation(t, difficulty);
   const style =
     difficulty.status === 'unsupported' || difficulty.status === 'unknown' || difficulty.band === null
       ? DIFFICULTY_NEUTRAL_STYLE
@@ -56,15 +57,15 @@ export function DifficultyBadge({ difficulty }: { difficulty: EncounterDifficult
     >
       <div className="inline-flex items-center gap-1">
         <span className="tag" style={style}>
-          <GameIcon slug="crossed-swords" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />
-          {difficulty.label}
+          <GameIcon slug="crossed-swords" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" />
+          {difficultyLabel(t, difficulty)}
         </span>
         <button
           type="button"
           className="btn btn-ghost cf-target-24"
           style={{ fontSize: 11, padding: '0 4px', lineHeight: 1 }}
           data-testid="difficulty-help-toggle"
-          aria-label="Show encounter difficulty details"
+          aria-label={t('fightList.difficulty.show')}
           {...detailsButtonProps}
           onClick={(e) => toggleDetails?.(e)}
         >
@@ -80,7 +81,7 @@ export function DifficultyBadge({ difficulty }: { difficulty: EncounterDifficult
         >
           <p style={{ margin: 0, fontWeight: 600 }}>{explanation.headline}</p>
           {explanation.detail.length > 0 && (
-            <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+            <ul style={{ margin: '6px 0 0', paddingInlineStart: 18 }}>
               {explanation.detail.map((line, i) => (
                 <li key={i} className="text-muted" style={{ fontSize: 11 }}>
                   {line}

@@ -10,10 +10,6 @@ import type { TFunction } from 'i18next';
 
 /** Stable control id — matches Field `fieldIds('encounter', 'name')` (issue #886). */
 export const ENCOUNTER_NAME_ID = 'encounter-name';
-export const ENCOUNTER_NAME_LABEL = 'Encounter name';
-/** Visible help under the name field (also wired via aria-describedby). */
-export const ENCOUNTER_NAME_HELP = 'Required. A short label the table will recognize — for example, Ambush at the ford.';
-export const ENCOUNTER_NAME_PLACEHOLDER = 'Ambush at the ford';
 
 /** Concise preparing → initiative → running → ended checklist for new DMs, as text keys. */
 export const ENCOUNTER_LIFECYCLE_STEPS = [
