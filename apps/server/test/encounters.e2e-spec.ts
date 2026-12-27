@@ -10434,7 +10434,13 @@ describe('encounters — issue #1928: generator/preview difficulty honesty for a
     const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Basic Fantasy Campaign' });
     await db.update(campaigns).set({ ruleSystem: 'basic-fantasy' }).where(eq(campaigns.id, camp.body.id));
     const [orc] = await db.select().from(ruleEntries).where(eq(ruleEntries.id, orcEntryId));
-    const { id: _id, ...entry } = orc;
+    const { id: _id, packId: _packId, ...rest } = orc;
+    // The generator only uses the packs of the campaign's own game (#2530).
+    const [pack] = await db
+      .insert(rulePacks)
+      .values({ slug: 'basic-fantasy', name: 'Basic Fantasy', version: '1', license: '', sourceUrl: '', installedAt: new Date().toISOString(), entryCount: 2 })
+      .returning();
+    const entry = { ...rest, packId: pack.id };
     const monsters = await db
       .insert(ruleEntries)
       .values([
