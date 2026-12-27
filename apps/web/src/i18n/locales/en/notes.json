@@ -131,6 +131,22 @@
     "sweepOutcomeProposed": "Proposed",
     "sweepOutcomeSkipped": "Skipped",
     "sweepOutcomeErrored": "Error",
-    "sweepItemFallbackLabel": "Note #{{noteId}}"
+    "sweepItemFallbackLabel": "Note #{{noteId}}",
+    "picker": {
+      "type": "Attach note to entity type",
+      "entity": "Attach note to entity",
+      "none": "No entity",
+      "loading": "Loading…",
+      "empty": "Nothing to attach",
+      "choose": "Pick one…",
+      "sessionName": "Session {{number}}",
+      "quest": "Quest",
+      "npc": "NPC",
+      "faction": "Faction",
+      "location": "Location",
+      "session": "Session",
+      "character": "Character",
+      "encounter": "Encounter"
+    }
   }
 }

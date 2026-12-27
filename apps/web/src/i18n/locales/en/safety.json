@@ -34,6 +34,28 @@
     "noteLabel": "Note for the table (optional)",
     "notePlaceholder": "Anything the table should know",
     "stillPaused": "The AI DM stays paused. Resume it from the AI Table when you’re ready.",
-    "displayHint": "A DM can resume play from any campaign page."
+    "displayHint": "A DM can resume play from any campaign page.",
+    "controls": {
+      "loadFailed": "Could not load your blocks and mutes.",
+      "saveFailed": "That change could not be saved. Try again.",
+      "title": "Blocks and mutes",
+      "intro": "These are yours alone. Nobody else can see them — not other members, and not your DM. The person you block is never told, and their messages keep appearing to succeed on their side; they simply never reach you.",
+      "blocked": "Blocked",
+      "noneBlocked": "You haven’t blocked anyone.",
+      "allCampaigns": "all campaigns",
+      "unblocked": "Unblocked {{name}}.",
+      "unblock": "Unblock",
+      "muted": "Muted",
+      "muteHelp": "A mute only stops notifications. Their posts stay visible, and anything they already sent you stays in your inbox.",
+      "noneMuted": "Nothing muted.",
+      "unmuted": "Mute lifted.",
+      "unmute": "Unmute",
+      "member": "Member to block or mute",
+      "choose": "Choose a member…",
+      "muteDone": "Muted.",
+      "mute": "Mute",
+      "blockDone": "Blocked.",
+      "block": "Block"
+    }
   }
 }

@@ -28,6 +28,8 @@ export function derivePendingLabel(confirmLabel: string): string {
   if (!label) return 'Working…';
   if (/…$/.test(label)) return label;
   if (/\.\.\.$/.test(label)) return `${label.slice(0, -3)}…`;
+  // Only an English verb takes "-ing"; a translated label keeps its words.
+  if (!/^[a-z]/i.test(label)) return `${label}…`;
 
   // Compound imperatives: gerundify each coordinated clause so
   // "Disable and revoke all" → "Disabling and revoking all…" (not

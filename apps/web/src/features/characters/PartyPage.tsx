@@ -19,13 +19,14 @@ import { useAuth } from '../../app/auth';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign } from '../../app/CampaignContext';
 import { Card, Btn, TextInput, Skeleton, ErrorNote, EmptyState, HpBar } from '../../components/ui';
+import { adapterConditionLabel } from '../../lib/adapterVocabularyLabel';
 import { formatNumber } from '../../lib/format';
 import { PageHeader, type PageHeaderSecondaryAction } from '../../components/PageHeader';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { avatarTone, initials } from './avatar';
 import { CharacterTrashMenu } from './CharacterTrashMenu';
 import { NewCharacterForm } from './NewCharacterForm';
-import { STATUS_LABEL, StatusTag } from './status';
+import { StatusTag } from './status';
 import { PartyRestPanel } from './PartyRestPanel';
 
 export default function PartyPage() {
@@ -112,7 +113,7 @@ export default function PartyPage() {
       setParty(roster);
       setMembers(memberList);
     } catch (err) {
-      setLoadError(err instanceof ApiError ? err.message : "Couldn't load the party.");
+      setLoadError(err instanceof ApiError ? err.message : t('characters.party.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -160,7 +161,7 @@ export default function PartyPage() {
   if (!Number.isFinite(id)) {
     return (
       <div className="max-w-5xl cf-page">
-        <ErrorNote message="No campaign selected." />
+        <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
@@ -172,7 +173,7 @@ export default function PartyPage() {
 
   const secondaryActions: PageHeaderSecondaryAction[] =
     canDmWrite && !awarding && party.length > 0
-      ? [...(usesXp ? [{ key: 'award-xp', label: '✦ Award XP', onClick: () => setAwardingOpen(true) }] : []), { key: 'rest-party', label: 'Rest party', onClick: () => setResting(true) }]
+      ? [...(usesXp ? [{ key: 'award-xp', label: t('characters.party.awardXp'), onClick: () => setAwardingOpen(true) }] : []), { key: 'rest-party', label: t('characters.party.rest'), onClick: () => setResting(true) }]
       : [];
 
   return (
@@ -183,7 +184,7 @@ export default function PartyPage() {
         primaryAction={
           canCreate && !creating && party.length > 0 ? (
             <Btn type="button" className="cf-page-header__action" onClick={() => setCreating(true)}>
-              + New character
+              {t('characters.party.newCharacter')}
             </Btn>
           ) : undefined
         }
@@ -211,7 +212,7 @@ export default function PartyPage() {
           <Skeleton lines={4} />
         </Card>
       ) : party.length === 0 && !canCreate ? (
-        <EmptyState icon="shield" title="No characters yet" hint="Ask the DM to add the party." />
+        <EmptyState icon="shield" title={t('characters.party.emptyTitle')} hint={t('characters.party.emptyHint')} />
       ) : (
         <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
           {party.map((rosterCharacter, i) => {
@@ -266,7 +267,7 @@ export default function PartyPage() {
 
       {pendingUndo && (
         <UndoSnackbar
-          message={`${pendingUndo.name} moved to the Trash.`}
+          message={t('characters.party.movedToTrash', { name: pendingUndo.name })}
           onUndo={undoTrash}
           onExpire={() => setPendingUndo(null)}
         />
@@ -285,17 +286,14 @@ function RosterCharacterCard({
   adapter: RuleSystemAdapter;
   index: number;
 }) {
+  const { t } = useTranslation();
   const tone = avatarTone(index);
   const isActive = character.status === 'active';
-  const classField = adapter.characterSheet?.classField ?? { label: 'Class', placeholder: 'Class', required: true, visible: true };
-  const classSummary = classField.visible && character.className.trim()
-    ? `${character.className} · `
-    : classField.visible
-      ? `${classField.label} not set · `
-      : '';
+  const classVisible = adapter.characterSheet?.classField?.visible ?? true;
+  const classSummary = classVisible ? `${character.className.trim() || t('characters.party.noClass')} · ` : '';
 
   return (
-    <Card density="compact" className={`space-y-2.5 ${isActive ? '' : 'opacity-60'}`} aria-label={`${character.name}, roster entry`}>
+    <Card density="compact" className={`space-y-2.5 ${isActive ? '' : 'opacity-60'}`} aria-label={t('characters.party.rosterEntry', { name: character.name })}>
       <div className="flex items-center gap-2.5">
         {character.portraitUrl ? (
           <img src={character.portraitUrl} alt="" className={`h-10 w-10 shrink-0 rounded-full object-cover border ${tone.border}`} />
@@ -309,19 +307,19 @@ function RosterCharacterCard({
             <p className="font-bold text-white text-[15px] truncate cf-name-reveal" title={character.name} aria-label={character.name}>{character.name}</p>
             {!isActive && <StatusTag status={character.status} className="shrink-0" />}
           </div>
-          <p className="text-[11.5px] text-secondary truncate cf-name-reveal" title={`${classSummary}Lv ${character.level}`}>
-            {classSummary}Lv {character.level}
+          <p className="text-[11.5px] text-secondary truncate cf-name-reveal" title={`${classSummary}${t('characters.party.level', { level: character.level })}`}>
+            {classSummary}{t('characters.party.level', { level: character.level })}
           </p>
         </div>
       </div>
       <div className="flex justify-between text-[11.5px] text-secondary">
-        <span>HP</span>
-        <span>{character.hpMax > 0 ? `${character.hpCurrent} / ${character.hpMax}` : 'Not set'}</span>
+        <span>{t('characters.party.hp')}</span>
+        <span dir="ltr">{character.hpMax > 0 ? `${character.hpCurrent} / ${character.hpMax}` : t('characters.party.hpNotSet')}</span>
       </div>
-      {character.hpMax > 0 ? <HpBar current={character.hpCurrent} max={character.hpMax} /> : <p className="text-[10px] text-secondary">Complete HP on the sheet</p>}
+      {character.hpMax > 0 ? <HpBar current={character.hpCurrent} max={character.hpMax} /> : <p className="text-[10px] text-secondary">{t('characters.party.hpMissing')}</p>}
       {character.conditions.length > 0 && (
         <div className="flex gap-1.5 flex-wrap">
-          <span className="tag tag-outline" style={{ fontSize: 10 }}>{character.conditions.join(', ')}</span>
+          <span className="tag tag-outline" style={{ fontSize: 10 }}>{character.conditions.map((name) => adapterConditionLabel(t, name)).join(', ')}</span>
         </div>
       )}
     </Card>
@@ -369,20 +367,16 @@ function CharacterCard({
       onTrashed(character);
       onChange();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't move this character to the Trash.");
+      onError(err instanceof ApiError ? err.message : t('characters.party.trashFailed'));
     } finally {
       setTrashing(false);
     }
   }
 
   const xpQualifiedLevel = xpProgressionSupported(adapter) ? levelForXpForAdapter(adapter, character.xp) : character.level;
-  const classField = adapter.characterSheet?.classField ?? { label: 'Class', placeholder: 'Class', required: true, visible: true };
-  const classSummary = classField.visible && character.className.trim()
-    ? `${character.className} · `
-    : classField.visible
-      ? `${classField.label} not set · `
-      : '';
-  const summary = `${classSummary}Lv ${character.level}${ownerLabel ? ` · ${ownerLabel}` : ''}`;
+  const classVisible = adapter.characterSheet?.classField?.visible ?? true;
+  const classSummary = classVisible ? `${character.className.trim() || t('characters.party.noClass')} · ` : '';
+  const summary = `${classSummary}${t('characters.party.level', { level: character.level })}${ownerLabel ? ` · ${ownerLabel}` : ''}`;
 
   // The card stays a single click target to the sheet, but the quick-HP steppers
   // and the kebab menu are siblings of the Link (not nested inside it) — nesting
@@ -411,42 +405,42 @@ function CharacterCard({
                 {!isActive && <StatusTag status={character.status} className="shrink-0" />}
               </div>
               <p className="text-[11.5px] text-secondary truncate cf-name-reveal" title={summary} aria-label={summary}>
-                {classSummary}Lv {character.level}
+                {classSummary}{t('characters.party.level', { level: character.level })}
                 {ownerLabel && ` · ${ownerLabel}`}
               </p>
             </div>
             {xpProgressionSupported(adapter) && xpQualifiedLevel > character.level && (
-              <span className="tag tag-accent shrink-0" style={{ fontSize: 9.5 }} title={`${formatNumber(character.xp)} XP — enough for level ${xpQualifiedLevel}${adapter.id === PF1E_ADAPTER_ID ? `. ${t('characters.xp.mediumTable')}` : ''}`}>
-                ⬆ Level up
+              <span className="tag tag-accent shrink-0" style={{ fontSize: 9.5 }} title={`${t('characters.party.levelUpReady', { xp: formatNumber(character.xp), level: xpQualifiedLevel })}${adapter.id === PF1E_ADAPTER_ID ? `. ${t('characters.xp.mediumTable')}` : ''}`}>
+                {t('characters.party.levelUp')}
               </span>
             )}
           </div>
         <div className="flex justify-between text-[11.5px] text-secondary">
-          <span>HP</span>
-          <span>
-            {character.hpMax > 0 ? `${character.hpCurrent} / ${character.hpMax}` : 'Not set'}
+          <span>{t('characters.party.hp')}</span>
+          <span dir="ltr">
+            {character.hpMax > 0 ? `${character.hpCurrent} / ${character.hpMax}` : t('characters.party.hpNotSet')}
           </span>
         </div>
         {character.hpMax > 0 ? (
           <HpBar current={character.hpCurrent} max={character.hpMax} />
         ) : (
-          <p className="text-[10px] text-secondary">Complete HP on the sheet</p>
+          <p className="text-[10px] text-secondary">{t('characters.party.hpMissing')}</p>
         )}
         {character.conditions.length > 0 && (
           <div className="flex gap-1.5 flex-wrap">
             <span className="tag tag-outline" style={{ fontSize: 10 }}>
-              {character.conditions.join(', ')}
+              {character.conditions.map((name) => adapterConditionLabel(t, name)).join(', ')}
             </span>
           </div>
         )}
         </ListDetailLink>
         {canTrash && (
-          <div className="absolute top-0 right-0">
+          <div className="absolute top-0 end-0">
             <CharacterTrashMenu
               characterName={character.name}
               busy={trashing}
               onTrash={trash}
-              triggerLabel="roster card"
+              triggerLabel={t('characters.party.rosterCard')}
             />
           </div>
         )}
@@ -462,6 +456,7 @@ function CharacterCard({
  * full sheet (issue #68). Posts to the existing POST /characters/:id/hp {delta}.
  */
 function QuickHp({ character, onChange }: { character: Character; onChange: () => void }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -473,7 +468,7 @@ function QuickHp({ character, onChange }: { character: Character; onChange: () =
       await api.post(`${API}/characters/${character.id}/hp`, { delta });
       onChange();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't update HP.");
+      setError(err instanceof ApiError ? err.message : t('characters.party.hpFailed'));
     } finally {
       setBusy(false);
     }
@@ -486,10 +481,13 @@ function QuickHp({ character, onChange }: { character: Character; onChange: () =
           <button
             key={step}
             type="button"
+            dir="ltr"
             className="btn btn-secondary cf-density-xs"
             style={{ flex: 1, minHeight: 38, fontSize: 13, fontFamily: 'var(--font-heading)' }}
             disabled={busy}
-            aria-label={`${step < 0 ? 'Reduce' : 'Increase'} ${character.name}'s HP by ${Math.abs(step)} (hold Shift for ${Math.abs(step) * 5}; currently ${character.hpCurrent} of ${character.hpMax})`}
+            aria-label={t(step < 0 ? 'characters.party.hpDown' : 'characters.party.hpUp', {
+              name: character.name, step: Math.abs(step), big: Math.abs(step) * 5, current: character.hpCurrent, max: character.hpMax,
+            })}
             onClick={(e) => void applyDelta(e.shiftKey ? step * 5 : step)}
           >
             {step > 0 ? `+${step}` : `−${Math.abs(step)}`}
@@ -581,7 +579,7 @@ function AwardXpForm({
       });
       onAwarded();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't award XP.");
+      setError(err instanceof ApiError ? err.message : t('characters.party.xpFailed'));
     } finally {
       setSaving(false);
     }
@@ -590,8 +588,8 @@ function AwardXpForm({
   return (
     <Card className="party-xp-card space-y-3">
       <div className="space-y-1">
-        <h2 className="font-bold text-white text-sm">Award party XP</h2>
-        <p className="text-xs text-slate-400">Active characters are selected by default. Review the exact recipients and resulting XP before awarding.</p>
+        <h2 className="font-bold text-white text-sm">{t('characters.party.xpTitle')}</h2>
+        <p className="text-xs text-slate-400">{t('characters.party.xpIntro')}</p>
       </div>
       {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
       <form id="party-xp-form" onSubmit={submit} className="space-y-4">
@@ -601,8 +599,8 @@ function AwardXpForm({
             type="number"
             min={1}
             max={1_000_000}
-            aria-label="XP to award each character"
-            placeholder="XP each"
+            aria-label={t('characters.party.xpAmount')}
+            placeholder={t('characters.party.xpEach')}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             autoFocus
@@ -610,7 +608,7 @@ function AwardXpForm({
         </div>
 
         <fieldset className="space-y-3">
-          <legend className="text-xs font-bold uppercase tracking-wide text-slate-400">Recipients</legend>
+          <legend className="text-xs font-bold uppercase tracking-wide text-slate-400">{t('characters.party.recipients')}</legend>
           <label className="flex items-start gap-2 text-sm text-slate-300">
             <input
               type="checkbox"
@@ -620,19 +618,19 @@ function AwardXpForm({
               disabled={saving}
             />
             <span>
-              Include inactive, retired, or dead characters
-              <span className="block text-xs text-slate-400">Required for deliberate historical corrections; each must still be selected below.</span>
+              {t('characters.party.includeOthers')}
+              <span className="block text-xs text-slate-400">{t('characters.party.includeOthersHelp')}</span>
             </span>
           </label>
 
           <div className="overflow-x-auto rounded-md border border-slate-700/60">
             <table className="w-full text-sm">
-              <thead className="bg-slate-900/40 text-left text-xs uppercase tracking-wide text-slate-400">
+              <thead className="bg-slate-900/40 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
-                  <th scope="col" className="px-3 py-2">Recipient</th>
-                  <th scope="col" className="px-3 py-2">Status</th>
-                  <th scope="col" className="px-3 py-2 text-right">Current XP</th>
-                  <th scope="col" className="px-3 py-2 text-right">Result</th>
+                  <th scope="col" className="px-3 py-2 text-start">{t('characters.party.recipient')}</th>
+                  <th scope="col" className="px-3 py-2 text-start">{t('characters.party.status')}</th>
+                  <th scope="col" className="px-3 py-2 text-right">{t('characters.party.currentXp')}</th>
+                  <th scope="col" className="px-3 py-2 text-right">{t('characters.party.result')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
@@ -648,7 +646,7 @@ function AwardXpForm({
                             checked={selected}
                             disabled={saving || nonActiveLocked}
                             onChange={(event) => selectRecipient(character, event.target.checked)}
-                            aria-label={`Select ${character.name} (${STATUS_LABEL[character.status]}) for XP award`}
+                            aria-label={t('characters.party.selectForXp', { name: character.name, status: t(`characters.statusWord.${character.status}`) })}
                           />
                           <span className="cf-name-reveal inline-block max-w-full" title={character.name} aria-label={character.name}>{character.name}</span>
                         </label>
@@ -669,13 +667,13 @@ function AwardXpForm({
         <div className="flex gap-2 items-center flex-wrap">
           <p aria-live="polite" className="text-xs text-slate-400">
             {recipients.length === 0
-              ? 'Select at least one recipient.'
-              : `${recipients.length} recipient${recipients.length === 1 ? '' : 's'} selected.`}
+              ? t('characters.party.selectRecipient')
+              : t('characters.party.selected', { count: recipients.length })}
           </p>
           <div className="flex-1" />
-          <Btn ghost type="button" onClick={onCancel} disabled={saving}>Cancel</Btn>
+          <Btn ghost type="button" onClick={onCancel} disabled={saving}>{t('common.cancel')}</Btn>
           <Btn type="submit" disabled={saving || !validAmount || recipients.length === 0}>
-            {saving ? 'Awarding…' : `Award XP to ${recipients.length} recipient${recipients.length === 1 ? '' : 's'}`}
+            {saving ? t('characters.party.awarding') : t('characters.party.award', { count: recipients.length })}
           </Btn>
         </div>
       </form>

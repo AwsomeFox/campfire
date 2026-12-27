@@ -13,11 +13,11 @@ import { EntityPicker, type EntityLink } from '../notes/EntityPicker';
 import { useKeyboardCommandHint } from '../../components/KeyboardCommandProvider';
 import { timeAgo, useTimeTick } from '../../lib/format';
 
-const visMeta: Record<Note['visibility'], { chip: ChipVariant; slug: string; label: string }> = {
-  private: { chip: 'private', slug: NOTE_VISIBILITY_ICON.private, label: 'Private' },
-  dm_shared: { chip: 'dm', slug: NOTE_VISIBILITY_ICON.dm_shared, label: 'DM' },
-  party_shared: { chip: 'party', slug: NOTE_VISIBILITY_ICON.party_shared, label: 'Party' },
-  whisper: { chip: 'whisper', slug: NOTE_VISIBILITY_ICON.whisper, label: 'Whisper' },
+const visMeta: Record<Note['visibility'], { chip: ChipVariant; slug: string; labelKey: string }> = {
+  private: { chip: 'private', slug: NOTE_VISIBILITY_ICON.private, labelKey: 'dashboard.notes.private' },
+  dm_shared: { chip: 'dm', slug: NOTE_VISIBILITY_ICON.dm_shared, labelKey: 'nav.roleDm' },
+  party_shared: { chip: 'party', slug: NOTE_VISIBILITY_ICON.party_shared, labelKey: 'nav.party' },
+  whisper: { chip: 'whisper', slug: NOTE_VISIBILITY_ICON.whisper, labelKey: 'dashboard.notes.whisper' },
 };
 
 
@@ -59,13 +59,13 @@ export function NotesQuickRail({
       );
       setNotes(page.items);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't load notes.");
+      setError(err instanceof ApiError ? err.message : t('dashboard.notes.loadFailed'));
       // Keep prior results visible when a refetch fails (stale + recovery).
       setNotes((prev) => prev);
     } finally {
       setLoading(false);
     }
-  }, [campaignId]);
+  }, [campaignId, t]);
 
   useEffect(() => {
     void load();
@@ -98,7 +98,7 @@ export function NotesQuickRail({
         await load();
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : dest === 'inbox' ? "Couldn't send to the DM's inbox." : "Couldn't save the note.");
+      setError(err instanceof ApiError ? err.message : dest === 'inbox' ? t('dashboard.notes.inboxFailed') : t('dashboard.notes.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -107,16 +107,16 @@ export function NotesQuickRail({
   return (
     <Card density="compact" elev="sm">
       <div style={{ display: 'flex', alignItems: 'center' }}>
-        <span className="card-kicker">My notes</span>
+        <span className="card-kicker">{t('dashboard.notes.title')}</span>
         <div style={{ flex: 1 }} />
         {isDm ? (
           <Link to={`/c/${campaignId}/inbox`} className="btn btn-ghost" style={{ fontSize: 12, gap: 6 }}>
-            Inbox
+            {t('dashboard.notes.inbox')}
             {openInboxCount > 0 && <span className="cf-chip cf-chip-active">{openInboxCount}</span>}
           </Link>
         ) : (
           <Link to={`/c/${campaignId}/notes`} className="btn btn-ghost" style={{ fontSize: 12 }}>
-            All →
+            {t('dashboard.notes.all')}
           </Link>
         )}
       </div>
@@ -140,7 +140,7 @@ export function NotesQuickRail({
           >
             <Markdown className="!text-[color:var(--color-neutral-200)]">{n.body}</Markdown>
             <div style={{ display: 'flex', gap: 6, marginTop: 5, alignItems: 'center' }}>
-              <Chip variant={visMeta[n.visibility].chip}><span className="inline-flex items-center gap-1"><GameIcon slug={visMeta[n.visibility].slug} size={UI_ICON_SIZE.xs} /> {visMeta[n.visibility].label}</span></Chip>
+              <Chip variant={visMeta[n.visibility].chip}><span className="inline-flex items-center gap-1"><GameIcon slug={visMeta[n.visibility].slug} size={UI_ICON_SIZE.xs} /> {t(visMeta[n.visibility].labelKey)}</span></Chip>
               <span className="text-muted" style={{ fontSize: 'var(--type-meta)' }}>
                 {timeAgo(n.updatedAt)}
               </span>
@@ -154,10 +154,10 @@ export function NotesQuickRail({
       {!isDm && (
         <div className="flex gap-1.5 pt-1">
           <button type="button" onClick={() => setDest('private')} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
-            <Chip variant={dest === 'private' ? 'active' : 'private'}><span className="inline-flex items-center gap-1"><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} /> Private note</span></Chip>
+            <Chip variant={dest === 'private' ? 'active' : 'private'}><span className="inline-flex items-center gap-1"><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} /> {' '}{t('dashboard.notes.toPrivate')}</span></Chip>
           </button>
           <button type="button" onClick={() => setDest('inbox')} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
-            <Chip variant={dest === 'inbox' ? 'active' : 'dm'}><span className="inline-flex items-center gap-1"><GameIcon slug="envelope" size={UI_ICON_SIZE.xs} /> To DM inbox</span></Chip>
+            <Chip variant={dest === 'inbox' ? 'active' : 'dm'}><span className="inline-flex items-center gap-1"><GameIcon slug="envelope" size={UI_ICON_SIZE.xs} /> {' '}{t('dashboard.notes.toInbox')}</span></Chip>
           </button>
         </div>
       )}
@@ -166,38 +166,38 @@ export function NotesQuickRail({
         <TextInput
           id="dashboard-quick-note-input"
           style={{ minHeight: 0, paddingTop: 8, paddingBottom: 8 }}
-          placeholder={dest === 'inbox' ? 'Leave a note for the DM… goes to their inbox' : 'Quick note… (private, just for you)'}
+          placeholder={dest === 'inbox' ? t('dashboard.notes.inboxPlaceholder') : t('dashboard.notes.privatePlaceholder')}
           value={quickNote}
           onChange={(e) => {
             setQuickNote(e.target.value);
             setSavedTo(null);
           }}
           aria-keyshortcuts={quickCaptureHint.ariaKeyshortcuts}
-          title={`Quick note${quickCaptureHint.titleSuffix}`}
+          title={t('dashboard.notes.quickTitle', { shortcut: quickCaptureHint.titleSuffix })}
           // The `title` is the shortcut hint, and a placeholder disappears the moment you type,
           // so neither is this field's NAME — axe `label-title-only`. The accessible name says
           // where the note goes, which is the one thing about this box that changes.
-          aria-label={dest === 'inbox' ? 'Note for the DM inbox' : 'Quick note, private to you'}
+          aria-label={dest === 'inbox' ? t('dashboard.notes.inboxLabel') : t('dashboard.notes.privateLabel')}
         />
         {/* compact, not xs (issue #1692 review — Codex): the quick-note form's only
             submit control, not a dense inline row action. */}
         <Btn density="compact" type="submit" className="text-sm shrink-0" disabled={saving || !quickNote.trim()}>
-          {dest === 'inbox' ? 'Send' : 'Save'}
+          {dest === 'inbox' ? t('dashboard.notes.send') : t('common.save')}
         </Btn>
       </form>
       {dest === 'private' && (
         <div className="flex items-center gap-2 flex-wrap pt-1">
-          <span className="text-[11px] text-secondary">Attach to:</span>
+          <span className="text-[11px] text-secondary">{t('dashboard.notes.attachTo')}</span>
           <EntityPicker campaignId={campaignId} onChange={setAttach} resetKey={attachResetKey} disabled={saving} />
         </div>
       )}
-      {savedTo === 'private' && <p className="text-[11px] text-emerald-400">Saved to your notes.</p>}
-      {savedTo === 'inbox' && <p className="text-[11px] text-emerald-400">Sent to the DM&apos;s inbox.</p>}
+      {savedTo === 'private' && <p className="text-[11px] text-emerald-400">{t('dashboard.notes.savedPrivate')}</p>}
+      {savedTo === 'inbox' && <p className="text-[11px] text-emerald-400">{t('dashboard.notes.savedInbox')}</p>}
         </>
       )}
       {!isDm && (
         <Link to={`/c/${campaignId}/notes`} className="text-[11px]" style={{ color: 'var(--color-accent-300)' }}>
-          Want to share a longer note with the DM or party? Open My Notes →
+          {t('dashboard.notes.longer')}
         </Link>
       )}
     </Card>

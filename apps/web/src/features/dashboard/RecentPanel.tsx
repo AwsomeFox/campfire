@@ -86,7 +86,7 @@ export function RecentPanel({ campaignId }: { campaignId: number }) {
               >
                 {entry.label}
               </Link>
-              <span className="text-sm" style={{ marginLeft: 'auto', color: 'var(--color-text-secondary)', flexShrink: 0 }}>
+              <span className="text-sm" style={{ marginInlineStart: 'auto', color: 'var(--color-text-secondary)', flexShrink: 0 }}>
                 {timeAgo(entry.visitedAt)}
               </span>
             </li>

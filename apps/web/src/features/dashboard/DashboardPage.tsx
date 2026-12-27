@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { CampaignSummary } from '@campfire/schema';
 import { api, API, ApiError, isReadTimeout, isTransientError } from '../../lib/api';
 import { useCampaignEvents, type CampaignEventsStatus } from '../../lib/useCampaignEvents';
@@ -48,6 +49,7 @@ const POLL_MS = 5000;
 type ScheduleSyncState = 'live' | 'stale' | 'offline';
 
 export default function DashboardPage() {
+  const { t } = useTranslation();
   const { campaignId } = useParams<{ campaignId: string }>();
   const id = Number(campaignId);
   const { roleIn, staleIdentity } = useAuth();
@@ -127,7 +129,7 @@ export default function DashboardPage() {
         }
         setFailure({
           campaignId: id,
-          message: err instanceof ApiError ? err.message : "Couldn't load the campaign dashboard.",
+          message: err instanceof ApiError ? err.message : t('dashboard.loadFailed'),
         });
         if (hasProjection) setSummaryStale(true);
       }
@@ -139,7 +141,7 @@ export default function DashboardPage() {
         setRevalidating(false);
       }
     }
-  }, [id, refreshCampaigns, handleAccessError]);
+  }, [id, refreshCampaigns, handleAccessError, t]);
 
   const cancelLoad = useCallback(() => {
     loadAbortRef.current?.abort();
@@ -149,9 +151,9 @@ export default function DashboardPage() {
     setLoadAttempted(true);
     // Cancel with no projection used to leave bare skeletons and no Retry.
     if (projectionRef.current?.campaignId !== activeCampaignId.current) {
-      setFailure(failureAfterCancel(activeCampaignId.current));
+      setFailure(failureAfterCancel(activeCampaignId.current, t));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (Number.isFinite(id)) {
@@ -199,7 +201,7 @@ export default function DashboardPage() {
   if (!Number.isFinite(id)) {
     return (
       <div className="max-w-7xl cf-page">
-        <ErrorNote message="No campaign selected." />
+        <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
@@ -209,9 +211,9 @@ export default function DashboardPage() {
       <div className="max-w-7xl cf-page">
         <Card className="text-center space-y-2">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
-          <p className="font-bold text-white">You no longer have access to this campaign</p>
+          <p className="font-bold text-white">{t('nav.lostAccessTitle')}</p>
           <Link to="/" className="btn btn-primary" style={{ display: 'inline-flex', marginTop: 4 }}>
-            Back to your campaigns
+            {t('nav.backToCampaigns')}
           </Link>
         </Card>
       </div>
@@ -229,25 +231,25 @@ export default function DashboardPage() {
       <div className="max-w-7xl cf-page space-y-5">
         {loadPending && (
           <div role="status" className="cf-inset text-sm text-[var(--color-neutral-400)] flex items-center justify-between gap-3">
-            <span>Loading campaign dashboard…</span>
+            <span>{t('dashboard.loading')}</span>
             <button
               type="button"
               onClick={cancelLoad}
               className="font-semibold text-[var(--color-neutral-500)] hover:underline shrink-0"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         )}
         {stranded && (
           <div role="status" className="cf-inset text-sm text-[var(--color-neutral-400)] flex items-center justify-between gap-3">
-            <span>Dashboard didn&apos;t finish loading.</span>
+            <span>{t('dashboard.notLoaded')}</span>
             <button
               type="button"
               onClick={() => void load()}
               className="font-semibold text-[var(--cf-accent)] hover:underline shrink-0"
             >
-              Retry
+              {t('common.retry')}
             </button>
           </div>
         )}
@@ -291,26 +293,26 @@ export default function DashboardPage() {
       {error && <ErrorNote message={error} onRetry={() => void load()} pending={loadPending} />}
       {(loadPending || revalidating) && (
         <div role="status" className="cf-inset text-sm text-[var(--color-neutral-400)] flex items-center justify-between gap-3">
-          <span>{revalidating && !loadPending ? 'Refreshing in background…' : 'Refreshing dashboard…'}</span>
+          <span>{revalidating && !loadPending ? t('dashboard.refreshingBackground') : t('dashboard.refreshing')}</span>
           <button
             type="button"
             onClick={cancelLoad}
             className="font-semibold text-[var(--color-neutral-500)] hover:underline shrink-0"
           >
-            Cancel
+            {t('common.cancel')}
           </button>
         </div>
       )}
       {summaryStale && !error && (
         <div role="status" className="cf-inset text-sm text-[var(--color-neutral-400)] flex items-center justify-between gap-3">
-          <span>Showing last-known dashboard — live refresh is delayed.</span>
+          <span>{t('dashboard.lastKnown')}</span>
           <button
             type="button"
             onClick={() => void load()}
             disabled={loadPending || revalidating}
             className="font-semibold text-[var(--cf-accent)] hover:underline shrink-0 disabled:opacity-60"
           >
-            Retry
+            {t('common.retry')}
           </button>
         </div>
       )}
@@ -355,7 +357,7 @@ export default function DashboardPage() {
       <div className="cf-dashboard-deck flex flex-col gap-4 min-w-0 xl:flex-row xl:flex-wrap xl:items-start 2xl:flex-nowrap">
         <aside
           className={`cf-dashboard-rail min-w-0 space-y-4 empty:hidden xl:basis-[17rem] xl:shrink-0 ${hasWorld ? '' : 'xl:grow'}`}
-          aria-label="Session and party"
+          aria-label={t('dashboard.sessionAndParty')}
           data-testid="dashboard-session-rail"
         >
           <SessionLog
@@ -395,7 +397,7 @@ export default function DashboardPage() {
 
         <aside
           className="cf-dashboard-rail min-w-0 xl:basis-full 2xl:basis-[20rem] 2xl:shrink-0"
-          aria-label="Table rail"
+          aria-label={t('dashboard.rail.label')}
           data-testid="dashboard-table-rail"
         >
           <TableRail
@@ -411,7 +413,7 @@ export default function DashboardPage() {
       <OfflinePackBanner campaignId={id} />
 
       <p className="reading-supporting text-secondary pb-4">
-        Players can tick objectives and edit their own character; viewers can read and leave notes.
+        {t('dashboard.roleNote')}
       </p>
     </div>
   );

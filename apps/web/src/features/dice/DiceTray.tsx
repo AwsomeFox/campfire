@@ -21,6 +21,7 @@
  * bits (dialog markup, real localStorage, Undo bar).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { isImeComposing } from '../../lib/compositionSafeSubmit';
 import { openLegendAttributeDicePool, type ActionRollRequest, type DiceRoll } from '@campfire/schema';
@@ -89,12 +90,12 @@ function formatMod(mod: number): string {
 }
 
 /** Human-readable preview of the pending roll. */
-function previewText(pool: Pool, modifier: number, advMode: AdvMode): string {
+function previewText(pool: Pool, modifier: number, advMode: AdvMode, t: TFunction): string {
   if (advMode !== 'flat') {
-    return `2d20 keep ${advMode === 'adv' ? 'highest' : 'lowest'}${formatMod(modifier) ? ` ${formatMod(modifier)}` : ''}`;
+    return `${t(advMode === 'adv' ? 'dice.keepHighest' : 'dice.keepLowest')}${formatMod(modifier) ? ` ${formatMod(modifier)}` : ''}`;
   }
   const entries = poolEntries(pool);
-  if (entries.length === 0) return modifier !== 0 ? formatMod(modifier) : 'Tap dice to build a roll';
+  if (entries.length === 0) return modifier !== 0 ? formatMod(modifier) : t('dice.buildHint');
   return entries.map(([sides, count]) => `${count}d${sides}`).join(' + ') + (formatMod(modifier) ? ` ${formatMod(modifier)}` : '');
 }
 
@@ -603,7 +604,7 @@ export function DiceTray({
               color: 'var(--color-accent)',
             }}
           >
-            {previewText(pool, modifier, advMode)}
+            {previewText(pool, modifier, advMode, t)}
           </span>
         ) : (
           entries.map(([sides, count]) => (
@@ -643,7 +644,7 @@ export function DiceTray({
         )}
         {entries.length === 0 && advMode === 'flat' && (
           <span className="text-muted" style={{ fontSize: 11.5 }}>
-            {previewText(pool, modifier, advMode)}
+            {previewText(pool, modifier, advMode, t)}
           </span>
         )}
         {(entries.length > 0 || modifier !== 0 || advMode !== 'flat') && (
@@ -669,7 +670,7 @@ export function DiceTray({
           // keeps its primary buttons at a readable measure and lets the row breathe.
           style={{ flex: 1, maxWidth: 360, minHeight: compact ? 40 : 48, fontSize: compact ? 14 : 16 }}
         >
-          {rolling ? t('dice.rolling') : exprs.length === 0 ? t('dice.roll') : t('dice.rollExpr', { preview: previewText(pool, modifier, advMode) })}
+          {rolling ? t('dice.rolling') : exprs.length === 0 ? t('dice.roll') : t('dice.rollExpr', { preview: previewText(pool, modifier, advMode, t) })}
         </Btn>
         {feedback && (
           <div style={{ textAlign: 'end', flex: 'none' }}>
