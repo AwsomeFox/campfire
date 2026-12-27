@@ -36,7 +36,7 @@ afterEach(async () => {
  * are not words.
  */
 function englishTexts(): string[] {
-  const texts = [...document.body.querySelectorAll('*:not([data-testid^="check-roll-skill"])')].flatMap((el) => [
+  const texts = [...document.body.querySelectorAll('*:not([data-testid^="check-roll-skill"], [data-testid^="check-roll-skill"] *)')].flatMap((el) => [
     ...[...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent ?? ''),
     ...['aria-label', 'placeholder', 'title', 'alt'].map((name) => el.getAttribute(name) ?? ''),
   ]);
