@@ -1,6 +1,7 @@
 /**
  * Issue #2311 — a player alone with the AI gets through a whole fight. No DM is at the table, so
- * nothing may wait for one: the AI creates the fight, starts it, plays it and ends it.
+ * nothing may wait for one: the AI creates the fight, starts it, plays the monster and ends it.
+ * Afterwards it gives the reward and writes the next quest (#2512).
  *
  * The test plays the AI provider on a loopback port; the rest is the real server and the real UI.
  */
@@ -62,7 +63,7 @@ test('a player alone with the AI gets through a whole fight', async ({ page, pla
       page,
       'I draw my sword.',
       'A dire wolf leaps at you!',
-      { calls: [['add_combatant', { encounterId, kind: 'monster', name: 'Dire wolf', hpMax: 22, initMod: 2 }]] },
+      { calls: [['add_combatant', { encounterId, kind: 'monster', name: 'Dire wolf', hpMax: 22, initMod: -30 }]] },
       { calls: [['roll_initiative', { encounterId }]] },
       { calls: [['begin_encounter', { encounterId }]] },
     );
@@ -73,13 +74,39 @@ test('a player alone with the AI gets through a whole fight', async ({ page, pla
 
     const { combatants } = (await (await forPlayer()).json()) as { combatants: Array<{ id: number; name: string }> };
     const wolf = combatants.find((c) => c.name === 'Dire wolf')!.id;
+    const mira = combatants.find((c) => c.name === 'Mira')!.id;
     await page.goto(`/c/${campaignId}/table`);
+
+    // Mira is first. When her turn ends, the wolf takes its own, and nobody has to write for it.
+    const first = say(page, 'I cut at its flank.', 'Your blade bites.', {
+      calls: [['update_combatant', { encounterId, combatantId: wolf, hpDelta: -5 }], ['next_turn', { encounterId }]],
+    });
+    ai.steps.push(
+      { calls: [['update_combatant', { encounterId, combatantId: mira, hpDelta: -4 }], ['next_turn', { encounterId }]] },
+      { say: 'The wolf tears at your arm.' },
+    );
+    await first;
+    await expect(page.getByRole('log', { name: 'Table transcript' })).toContainText('The wolf tears at your arm.');
+    expect(await (await forPlayer()).json()).toMatchObject({ currentCombatantId: mira, round: 2 });
+
     await say(page, 'I strike at the wolf.', 'The wolf falls.', { calls: [['update_combatant', { encounterId, combatantId: wolf, hpDelta: -22 }]] });
     await say(page, 'Is it over?', 'The reeds are silent again.', { calls: [['end_encounter', { encounterId }]] });
 
     await expect(page.getByTestId('ai-table-fight-link')).toHaveCount(0);
     expect(await (await forPlayer()).json()).toMatchObject({ status: 'ended' });
+
+    await say(page, 'What did it guard?', 'A silver bell, and a name.', {
+      calls: [
+        ['award_xp', { campaignId, amount: 100 }],
+        ['add_inventory_item', { campaignId, name: 'Silver bell' }],
+        ['create_quest', { campaignId, title: 'Whose bell is it?', hidden: false }],
+      ],
+    });
+    await page.goto(`/c/${campaignId}/quests`);
+    await expect(page.getByText('Whose bell is it?').first()).toBeVisible();
+    expect(await send(page.request, 'get', `campaigns/${campaignId}/characters`)).toMatchObject([{ name: 'Mira', xp: 100 }]);
     expect(await send(dm, 'get', `campaigns/${campaignId}/ai-dm/tool-confirmations`)).toEqual([]);
+    expect(await send(dm, 'get', `campaigns/${campaignId}/proposals`)).toEqual([]);
   } finally {
     await send(admin, 'patch', 'settings', { experimentalAiDm: before.experimentalAiDm });
     await admin.dispose();
