@@ -5,7 +5,6 @@ import {
   canStabilizeCombatant,
   hasRestoredTrashedEncounter,
   isCurrentCombatantUndoEncounter,
-  REMOVE_COMBATANT_CONFIRM_BODY,
   withOptimisticHpLifecycle,
 } from '../../src/features/encounters/combatantLifecycle';
 import { applyOptimisticHpDelta } from '../../src/features/encounters/optimisticHp';
@@ -67,6 +66,9 @@ test.describe('combatant lifecycle (issue #1469)', () => {
     expect(canStabilizeCombatant(combatant({ hpCurrent: 0 }))).toBe(true);
     expect(canStabilizeCombatant(combatant({ kind: 'monster', characterId: null, hpCurrent: 0 }))).toBe(false);
     expect(canStabilizeCombatant(combatant({ kind: 'monster', characterId: null, hpCurrent: 0, deathState: 'dying' }))).toBe(true);
+    // A blank character is at 0 of 0 because nobody has filled its hit points in yet.
+    expect(canStabilizeCombatant(combatant({ hpCurrent: 0, hpMax: 0 }))).toBe(false);
+    expect(canStabilizeCombatant(combatant({ hpCurrent: 0, hpMax: 0, deathState: 'dying' }))).toBe(true);
   });
 
   test('damage to 0 HP immediately renders a character as dying', () => {
@@ -221,9 +223,14 @@ test.describe('combatant lifecycle (issue #1469)', () => {
     expect(applyOptimisticHpDelta(down, -1, 'starfinder-1e')).toMatchObject({ rpCurrent: 1, deathState: 'dying', deathSaveFailures: 2 });
   });
 
-  test('remove copy names the lost state and immediate undo recovery', () => {
-    expect(REMOVE_COMBATANT_CONFIRM_BODY).toContain('HP, conditions, initiative, and turn state');
-    expect(REMOVE_COMBATANT_CONFIRM_BODY).toContain('undo it immediately');
+  test('Starfinder: a creature at 0 HP is simply down, however often it is hit', () => {
+    for (const kind of ['monster', 'npc'] as const) {
+      const captain = combatant({ kind, characterId: null, hpCurrent: 5, hpMax: 10, rpCurrent: 1, rpMax: 1 });
+      const down = applyOptimisticHpDelta(captain, -5, 'starfinder-1e');
+      expect(down).toMatchObject({ hpCurrent: 0, rpCurrent: 1, deathState: 'none' });
+      expect(canStabilizeCombatant(down)).toBe(false);
+      expect(applyOptimisticHpDelta(down, -40, 'starfinder-1e')).toMatchObject({ hpCurrent: 0, rpCurrent: 1, deathState: 'none' });
+    }
   });
 
   test('a changed encounter revision proves restoration after the successful local delete', () => {

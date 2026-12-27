@@ -157,7 +157,7 @@ export class CampaignCommentsController {
     @Body() body: CommentThreadStateUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMember(user, campaignId);
+    const role = await this.access.requireMember(user, campaignId, { notAGameChange: true });
     const entityType = EntityType.parse(body.entityType) as EntityTypeValue;
     return this.comments.setThreadState(
       campaignId,
@@ -182,7 +182,7 @@ export class CampaignCommentsController {
     @Body() body: CommentThreadMarkReadDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMember(user, campaignId);
+    const role = await this.access.requireMember(user, campaignId, { notAGameChange: true });
     const entityType = EntityType.parse(body.entityType) as EntityTypeValue;
     return this.comments.markThreadRead(campaignId, entityType, body.entityId, user, role, body.commentId);
   }

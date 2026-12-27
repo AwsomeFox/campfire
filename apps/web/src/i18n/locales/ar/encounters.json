@@ -43,6 +43,15 @@
       "refresh": "تحديث"
     },
     "lifecycleSteps": "مراحل المواجهة",
+    "lifecycle": {
+      "initiative": "المبادرة",
+      "turnOrder": "ترتيب الأدوار",
+      "preparingDetail": "المقاتلون والخريطة",
+      "initiativeDetail": "الرمي أو تحديد الترتيب",
+      "turnOrderDetail": "سحب المقاتلين إلى ترتيبهم",
+      "runningDetail": "كل مقاتل في دوره",
+      "endedDetail": "كتابة نقاط الحياة في أوراق الشخصيات"
+    },
     "turnTimer": {
       "elapsed": "الوقت المنقضي للدور {{elapsed}}",
       "elapsedOfLimit": "الوقت المنقضي للدور {{elapsed}} من {{limit}}",
@@ -83,14 +92,14 @@
     "notFoundDetail": "Encounter not found.",
     "backToList": "← Back to encounters",
     "status": {
-      "preparing": "Preparing",
-      "running": "Running",
-      "ended": "Ended"
+      "preparing": "قيد التحضير",
+      "running": "جارية",
+      "ended": "منتهية"
     },
     "list": {
-      "filterAll": "All",
+      "filterAll": "الكل",
       "searchPlaceholder": "Search by name…",
-      "filterStatus": "Filter by status",
+      "filterStatus": "تصفية حسب الحالة",
       "noResults": "Nothing matches your filters.",
       "resultCount": "{{count}} encounter",
       "resultCount_other": "{{count}} encounters",
@@ -378,6 +387,15 @@
         "confirm": "Reopen encounter",
         "pending": "Reopening encounter…"
       },
+      "removeDialog": {
+        "title": "هل تريد إزالة هذا المقاتل من المواجهة؟",
+        "body": "ستُزال نقاط حياته وحالاته ومبادرته وحالة دوره. يمكنك التراجع فورًا لإعادته.",
+        "confirm": "إزالة",
+        "pending": "جارٍ الإزالة…",
+        "removed": "تمت إزالة \u2068{{name}}\u2069 من المواجهة.",
+        "restored": "تمت إعادة \u2068{{name}}\u2069 إلى المواجهة.",
+        "unnamed": "المقاتل"
+      },
       "addCombatant": "Add combatant",
       "addCombatantHint": "Add manually, search monsters and hazards, or drop a compendium monster/hazard here.",
       "library": {
@@ -455,9 +473,9 @@
       "close": "إغلاق"
     },
     "wizard": {
-      "step1": "1. Parameters",
-      "step2": "2. Roster",
-      "step3": "3. Save encounter",
+      "step1": "1. الإعدادات",
+      "step2": "2. المخلوقات",
+      "step3": "3. حفظ المواجهة",
       "noCreatures": "No creatures — adjust the filters and regenerate, or add one.",
       "none": "— none —",
       "noStatblock": "No statblock detail — HP/CR may be incomplete.",

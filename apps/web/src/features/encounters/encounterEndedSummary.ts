@@ -6,20 +6,17 @@
  * Split into Dead (defeated) vs Downed (still recoverable characters).
  */
 
+import { isCombatantDown } from '@campfire/schema';
+
 export type SummaryCombatant = {
   name: string;
   kind: 'character' | 'monster' | 'npc';
   hpCurrent?: number | null;
+  hpMax?: number | null;
   hpBand?: string | null;
   deathState?: 'none' | 'dying' | 'stable' | 'dead' | string | null;
   hidden?: boolean;
 };
-
-
-/** At 0 HP, or (for a redacted monster) banded 'down'. */
-export function isDown(c: SummaryCombatant): boolean {
-  return c.hpCurrent != null ? c.hpCurrent <= 0 : c.hpBand === 'down';
-}
 
 /**
  * Dead / defeated for the summary tally:
@@ -28,7 +25,7 @@ export function isDown(c: SummaryCombatant): boolean {
  */
 export function isDead(c: SummaryCombatant): boolean {
   if (c.deathState === 'dead') return true;
-  if (c.kind !== 'character' && isDown(c)) return true;
+  if (c.kind !== 'character' && isCombatantDown(c)) return true;
   return false;
 }
 
@@ -37,7 +34,7 @@ export function isDead(c: SummaryCombatant): boolean {
  * Monsters/NPCs are never "downed" in this sense — they count as dead when down.
  */
 export function isDowned(c: SummaryCombatant): boolean {
-  return c.kind === 'character' && isDown(c) && c.deathState !== 'dead';
+  return c.kind === 'character' && isCombatantDown(c) && c.deathState !== 'dead';
 }
 
 export function endedSummaryTallies<T extends SummaryCombatant>(combatants: T[]): {

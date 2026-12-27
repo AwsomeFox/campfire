@@ -57,6 +57,7 @@ import { formatNumber, useFormattingLocale } from '../../lib/format';
 import {
   abilityLabelForAdapter,
   xpProgressForCharacter,
+  PF1E_ADAPTER_ID,
   ruleSystemAdapter,
   PROFICIENCY_RANKS,
   normalizeProficiencyRank,
@@ -81,7 +82,7 @@ import {
 import { DeathSaveTracker } from '../encounters/combat/DeathSaves';
 import { SharedDiceLog } from '../dice/SharedDiceLog';
 import { findLeveledConditionTrack, conditionLevel } from './leveledCondition';
-import { CHARACTER_STATUSES, STATUS_LABEL, StatusTag } from './status';
+import { CHARACTER_STATUSES, StatusTag } from './status';
 import { api, API, ApiError } from '../../lib/api';
 import {
   compositionSafeEscapeHandler,
@@ -1140,7 +1141,7 @@ function SheetEditForm({
         >
           {CHARACTER_STATUSES.map((s) => (
             <option key={s} value={s}>
-              {STATUS_LABEL[s]}
+              {t(`characters.statusWord.${s}`)}
             </option>
           ))}
         </Field>
@@ -1208,6 +1209,7 @@ function XpCard({
   onChange: () => void;
   onError: (msg: string | null) => void;
 }) {
+  const { t } = useTranslation();
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
@@ -1236,6 +1238,7 @@ function XpCard({
 
   const progress = xpProgressForCharacter(adapter, character.level, character.xp);
   const { supported, atCap, nextThreshold, ready, pct } = progress;
+  const usesXp = adapter.usesExperiencePoints !== false;
   const capLabel =
     adapter.maxLevel === Infinity
       ? 'No level cap'
@@ -1300,7 +1303,9 @@ function XpCard({
   return (
     <Card className="space-y-3" data-testid="character-xp">
       <div className="flex items-baseline gap-2.5 flex-wrap">
-        <h2 id={`${characterSheetSectionId('xp')}-heading`} className="card-kicker mb-0">Experience</h2>
+        <h2 id={`${characterSheetSectionId('xp')}-heading`} className="card-kicker mb-0">
+          {usesXp ? 'Experience' : t('characters.xp.levelTitle')}
+        </h2>
         {supported && ready && (
           <span className="tag tag-accent cf-anim-ready">
             Ready to level up
@@ -1325,21 +1330,25 @@ function XpCard({
           </span>
         </div>
       )}
-      <div className="flex items-center gap-3.5 flex-wrap">
-        <span className="font-heading text-[34px] leading-none">
-          {formatNumber(character.xp)}
-          <span className="text-base text-secondary">
-            {supported && nextThreshold != null ? ` / ${formatNumber(nextThreshold)} XP` : ' XP'}
+      {usesXp && (
+        <div className="flex items-center gap-3.5 flex-wrap">
+          <span className="font-heading text-[34px] leading-none">
+            {formatNumber(character.xp)}
+            <span className="text-base text-secondary">
+              {supported && nextThreshold != null ? ` / ${formatNumber(nextThreshold)} XP` : ' XP'}
+            </span>
           </span>
-        </span>
-        {supported && (
-          <div className="flex-1 min-w-[120px] h-[7px] rounded bg-[var(--color-neutral-800)] overflow-hidden">
-            <div className="h-full bg-[var(--color-accent)]" style={{ width: `${pct}%` }} />
-          </div>
-        )}
-      </div>
+          {supported && (
+            <div className="flex-1 min-w-[120px] h-[7px] rounded bg-[var(--color-neutral-800)] overflow-hidden">
+              <div className="h-full bg-[var(--color-accent)]" style={{ width: `${pct}%` }} />
+            </div>
+          )}
+        </div>
+      )}
       <p className="text-xs text-secondary">
-        {atCap
+        {!usesXp
+          ? t(atCap ? 'characters.xp.noneAtCap' : 'characters.xp.none', { level: character.level })
+          : atCap
           ? capLabel
           : !supported
             ? 'XP tracked — level up when your DM says so.'
@@ -1347,45 +1356,52 @@ function XpCard({
               ? `Enough XP for level ${character.level + 1}!`
               : `${formatNumber(nextThreshold! - character.xp)} XP to level ${character.level + 1}.`}
       </p>
+      {adapter.id === PF1E_ADAPTER_ID && !atCap && (
+        <p className="text-xs text-secondary">{t('characters.xp.mediumTable')}</p>
+      )}
       {canEdit && (
         <div className="flex gap-2 flex-wrap items-end cf-print-hide">
-          {/* Labeled XP award (issue #448): associated label/help/error so the
-              control is not an unnamed spinbutton/textbox. type="text" +
-              inputMode="numeric" (issue #633) preserves locale digits. */}
-          <div className="space-y-1">
-            <label htmlFor={xpFieldId} className="block text-[10px] font-bold uppercase tracking-wide text-secondary">
-              {XP_AWARD_LABEL}
-            </label>
-            <input
-              id={xpFieldId}
-              type="text"
-              inputMode="numeric"
-              value={amount}
-              aria-invalid={amountError != null}
-              aria-describedby={xpDescribedBy}
-              onChange={(e) => {
-                setAmount(e.target.value);
-                setAmountError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isImeComposing(e)) void addXp();
-              }}
-              placeholder="XP…"
-              className="cf-input !w-24 text-sm"
-              style={{ minHeight: 44, padding: '4px 10px' }}
-            />
-            <p id={xpHelpId} className="text-[11px] text-secondary m-0 max-w-[16rem]">
-              {XP_AWARD_HELP}
-            </p>
-            {amountError && (
-              <p id={xpErrorId} role="alert" className="text-xs text-rose-400 m-0">
-                {amountError}
-              </p>
-            )}
-          </div>
-          <Btn className="" style={{ minHeight: 44 }} disabled={busy || !amount.trim()} onClick={addXp}>
-            + Award XP
-          </Btn>
+          {usesXp && (
+            <>
+              {/* Labeled XP award (issue #448): associated label/help/error so the
+                  control is not an unnamed spinbutton/textbox. type="text" +
+                  inputMode="numeric" (issue #633) preserves locale digits. */}
+              <div className="space-y-1">
+                <label htmlFor={xpFieldId} className="block text-[10px] font-bold uppercase tracking-wide text-secondary">
+                  {XP_AWARD_LABEL}
+                </label>
+                <input
+                  id={xpFieldId}
+                  type="text"
+                  inputMode="numeric"
+                  value={amount}
+                  aria-invalid={amountError != null}
+                  aria-describedby={xpDescribedBy}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    setAmountError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !isImeComposing(e)) void addXp();
+                  }}
+                  placeholder="XP…"
+                  className="cf-input !w-24 text-sm"
+                  style={{ minHeight: 44, padding: '4px 10px' }}
+                />
+                <p id={xpHelpId} className="text-[11px] text-secondary m-0 max-w-[16rem]">
+                  {XP_AWARD_HELP}
+                </p>
+                {amountError && (
+                  <p id={xpErrorId} role="alert" className="text-xs text-rose-400 m-0">
+                    {amountError}
+                  </p>
+                )}
+              </div>
+              <Btn className="" style={{ minHeight: 44 }} disabled={busy || !amount.trim()} onClick={addXp}>
+                + Award XP
+              </Btn>
+            </>
+          )}
           {!atCap && !levellingUp && (
             <Btn
               ghost={!ready}
@@ -4044,6 +4060,7 @@ function DmSecretCard({
   onChange: () => void;
   onError: (msg: string | null) => void;
 }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -4086,7 +4103,7 @@ function DmSecretCard({
         background: 'color-mix(in srgb, var(--color-accent) 5%, var(--color-surface))',
       }}
     >
-      <h3 id={`${characterSheetSectionId('dm-secret')}-heading`} className="card-kicker">DM only — hidden from players</h3>
+      <h3 id={`${characterSheetSectionId('dm-secret')}-heading`} className="card-kicker">{t('quests.dmOnly')}</h3>
       {editing ? (
         <div className="space-y-2">
           <TextArea style={{ minHeight: 100 }} value={draft} onChange={(e) => setDraft(e.target.value)} />

@@ -168,7 +168,7 @@ const ROLE_IN_CAMPAIGN: Record<Role, string> = { viewer: 'a viewer', player: 'a 
 const ROLE_HELP: Record<Role, string> = {
   viewer: 'Read what a viewer can see, without DM secrets. It cannot change anything.',
   player: 'Also make the changes a player can make, such as to your own characters.',
-  dm: 'Also read DM secrets and change anything in the campaign. Changes apply straight away.',
+  dm: 'Also read DM secrets and change anything in the campaign. Changes apply straight away, but where a DM approves every change of the AI, it can only send suggestions.',
 };
 
 /**

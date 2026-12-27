@@ -4,19 +4,18 @@
  * Approve/Reject (or a decided-status tag once resolved).
  * DM-only guardrail queue for AI/collab writes: nothing touches canon until approved.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import { AI_EXTERNAL_PROVIDER_PRIVACY, type Proposal } from '@campfire/schema';
-import { api, API, ApiError } from '../../lib/api';
+import { api, API, ApiError, translateApiError } from '../../lib/api';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { Card, Chip, Btn, TextInput, EmptyState, Skeleton, ErrorNote } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useAnnounce } from '../../components/Announcer';
 import { TermHelp } from '../../components/TermHelp';
-import { ENTITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
+import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { proposalTargetHref } from '../../lib/entityLinks';
 import {
   deriveProposalSelectionScope,
@@ -24,42 +23,15 @@ import {
   retainPendingSelection,
   summarizeProposalBatch,
 } from './proposalSelection';
+import { DeleteView, DiffView, EntityTitle, actionLabel, entityTypeLabel, iconFor, proposalTitle } from './ProposalParts';
 import { ProposalPayloadEditor, type ProposalPayloadEditorHandle } from './ProposalPayloadEditor';
 import { timeAgo, useTimeTick } from '../../lib/format';
 import { setPendingProposalsBadge } from '../../lib/proposalsBadgeBus';
+import { useCampaignEvents } from '../../lib/useCampaignEvents';
+import { useMoving } from '../../lib/useMoving';
 import { PageHeader } from '../../components/PageHeader';
 import { ReviewHeader } from '../../app/ReviewHeader';
 import { forgetInReview, useKeptInReview } from '../../app/reviewNotes';
-
-type EntityType = Proposal['entityType'];
-
-const entityIcon: Partial<Record<EntityType, string>> = {
-  quest: ENTITY_ICON.quest,
-  npc: ENTITY_ICON.npc,
-  faction: ENTITY_ICON.faction,
-  location: ENTITY_ICON.location,
-  character: ENTITY_ICON.character,
-  session: ENTITY_ICON.session,
-  encounter: ENTITY_ICON.encounter,
-  campaign: ENTITY_ICON.campaign,
-};
-
-/** `entityIcon` slug lookup with a fallback for entity types outside the shared enum
- *  (e.g. a co-DM 'map' draft, #313/#306) — see the `targetHref` comment above. */
-function iconFor(entityType: Proposal['entityType']): string {
-  if (entityType === 'story_arc') return 'open-book';
-  if (entityType === 'story_beat') return 'bookmarklet';
-  return entityIcon[entityType] ?? ENTITY_ICON.location;
-}
-
-/** Entity glyph + title, shared by the pending/history rows. */
-function EntityTitle({ slug, children }: { slug: string; children: ReactNode }) {
-  return (
-    <>
-      <GameIcon slug={slug} size={UI_ICON_SIZE.sm} className="inline align-text-bottom mr-1.5 text-[var(--color-accent)]" /> {children}
-    </>
-  );
-}
 
 export default function ProposalsPage() {
   const { t } = useTranslation();
@@ -85,9 +57,17 @@ export default function ProposalsPage() {
   // proposals so a DM can triage what the AI wrote separately from human/collab edits.
   const [aiOnly, setAiOnly] = useState(false);
 
-  const load = useCallback(async () => {
+  // This page also reloads by itself, so a card can move under the finger of a DM (#2484).
+  const [moving] = useMoving(pending?.map((p) => `${p.id}@${p.updatedAt}`).join(' '));
+
+  /**
+   * `quiet`: nobody asked for it on this page, so a message that stands there stays.
+   * `answered`: the suggestions that the DM has just answered. Of all others, the version that the DM may
+   * be reading stays too. To approve that one is refused, with the reason (#2470).
+   */
+  const load = useCallback(async (quiet = false, answered?: readonly number[]) => {
     setLoading(true);
-    setError(null);
+    if (!quiet) setError(null);
     setForbidden(false);
     try {
       const [pendingList, approved, rejected] = await Promise.all([
@@ -95,7 +75,9 @@ export default function ProposalsPage() {
         api.get<Proposal[]>(`${API}/campaigns/${cid}/proposals?status=approved`),
         api.get<Proposal[]>(`${API}/campaigns/${cid}/proposals?status=rejected`),
       ]);
-      setPending(pendingList);
+      setPending((current) => (quiet || answered
+        ? pendingList.map((p) => (answered?.includes(p.id) ? p : current?.find((read) => read.id === p.id && read.updatedAt !== p.updatedAt) ?? p))
+        : pendingList));
       setPendingProposalsBadge(pendingList.length, cid);
       // A proposal may be resolved by another DM or agent while this page is open.
       // Never retain an invisible, no-longer-pending id after the refresh.
@@ -108,6 +90,7 @@ export default function ProposalsPage() {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setForbidden(true);
       } else {
+        if (quiet) return;
         setError(err instanceof ApiError ? err.message : t('proposals.loadFailed'));
         // An empty list from before says nothing about now.
         setPending((current) => (current?.length ? current : null));
@@ -121,6 +104,14 @@ export default function ProposalsPage() {
     if (Number.isFinite(cid) && isDm) void load();
   }, [cid, isDm, load]);
 
+  // The AI that runs the game filed something, or a DM answered it on the AI table (#2484).
+  useCampaignEvents(Number.isFinite(cid) && isDm ? cid : undefined, {
+    onEvent: (event) => {
+      if (event.type === 'state') void load(true);
+    },
+    onReconnect: () => void load(true),
+  });
+
   async function resolve(
     proposal: Proposal,
     action: 'approve' | 'reject',
@@ -133,6 +124,8 @@ export default function ProposalsPage() {
       // Edit-before-approve: send the DM's amended payload so it's applied instead of
       // the originally proposed one. Only meaningful on approve.
       if (action === 'approve' && amendedPayload) body.payload = amendedPayload;
+      // Otherwise approve only the version shown here: the proposer can still revise it.
+      else if (action === 'approve') body.expectedUpdatedAt = proposal.updatedAt;
       await api.post(`${API}/proposals/${proposal.id}/${action}`, body);
       setExpandedId(null);
       forgetInReview(`proposal.${proposal.id}`);
@@ -141,9 +134,10 @@ export default function ProposalsPage() {
         next.delete(proposal.id);
         return next;
       });
-      await load();
+      await load(false, [proposal.id]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t(`proposals.${action}Failed`));
+      await load(false, [proposal.id]);
+      setError(translateApiError(err, t, { fallbackKey: `proposals.${action}Failed` }));
     }
   }
 
@@ -157,7 +151,9 @@ export default function ProposalsPage() {
     try {
       const { results } = await api.post<{ results: { id: number; ok: boolean; error?: string }[] }>(
         `${API}/proposals/batch/${action}`,
-        { ids },
+        action === 'approve'
+          ? { ids, expectedUpdatedAt: Object.fromEntries(proposals.map((p) => [p.id, p.updatedAt])) }
+          : { ids },
       );
       const succeededIds = new Set(results.filter((result) => result.ok).map((result) => result.id));
       // Treat a missing result as a failure too. The server currently returns one
@@ -165,7 +161,7 @@ export default function ProposalsPage() {
       const failedIds = ids.filter((id) => !succeededIds.has(id));
       const firstFailure = results.find((result) => !result.ok);
       setSelected(new Set(failedIds));
-      await load();
+      await load(false, ids);
       if (failedIds.length > 0) {
         setError(t(action === 'approve' ? 'proposals.someNotApproved' : 'proposals.someNotRejected', {
           failed: failedIds.length,
@@ -257,7 +253,7 @@ export default function ProposalsPage() {
         <Link to="/tokens" className="text-purple-400 hover:underline">{t('proposals.apiTokens')}</Link>.
       </p>
 
-      {error && <ErrorNote message={error} onRetry={load} />}
+      {error && <ErrorNote message={error} onRetry={() => void load()} />}
 
       {pending === null ? null : pending.length === 0 ? (
         <EmptyState icon="crystal-ball" title={t('proposals.emptyTitle')} hint={t('proposals.emptyHint')} />
@@ -300,6 +296,7 @@ export default function ProposalsPage() {
                 proposal={p}
                 campaignId={cid}
                 canResolve={canDmWrite}
+                moving={moving}
                 expanded={expandedId === p.id}
                 selected={selected.has(p.id)}
                 onSelectChange={() => toggleSelected(p.id)}
@@ -336,22 +333,6 @@ export default function ProposalsPage() {
       </p>
     </div>
   );
-}
-
-function actionLabel(t: TFunction, action: Proposal['action']): string {
-  return t(`proposals.action.${action}`);
-}
-
-function entityTypeLabel(t: TFunction, entityType: string): string {
-  return t(`proposals.type.${entityType}`, { defaultValue: entityType.replaceAll('_', ' ') });
-}
-
-function proposalTitle(t: TFunction, p: Proposal): string {
-  const words = { action: actionLabel(t, p.action), type: entityTypeLabel(t, p.entityType) };
-  const source = p.action === 'delete' ? (p.snapshot ?? {}) : p.payload;
-  const name = typeof source.name === 'string' ? source.name : typeof source.title === 'string' ? source.title : null;
-  if (name) return t('proposals.titleNamed', { ...words, name });
-  return p.entityId ? t('proposals.titleNumbered', { ...words, id: p.entityId }) : t('proposals.titlePlain', words);
 }
 
 /** Bulk approve/reject bar for the pending queue (#98) — select many, resolve in one call. */
@@ -457,6 +438,7 @@ function ProposalCard({
   proposal,
   campaignId,
   canResolve,
+  moving,
   expanded,
   selected,
   onSelectChange,
@@ -467,6 +449,8 @@ function ProposalCard({
   proposal: Proposal;
   campaignId: number;
   canResolve: boolean;
+  /** The list has just changed, so a press may be meant for what stood here before. */
+  moving: boolean;
   expanded: boolean;
   selected: boolean;
   onSelectChange: () => void;
@@ -489,6 +473,8 @@ function ProposalCard({
   // 'map' isn't (yet) a member of the shared EntityType enum — see the `targetHref`
   // comment above — hence the string cast rather than a plain literal comparison.
   const isGenerated = proposal.entityType === 'encounter' || (proposal.entityType as string) === 'map';
+  // Not `disabled`: that would take the focus away.
+  const decision = (press: () => void) => ({ 'aria-disabled': moving || undefined, onClick: () => { if (!moving) press(); } });
   const noteId = `proposal-${proposal.id}-note`;
   const noteHelpId = `${noteId}-help`;
 
@@ -604,10 +590,10 @@ function ProposalCard({
             {editing ? t('proposals.cancelEdit') : t('proposals.editPayload')}
           </button>
         )}
-        <Btn density="xs" ghost className="text-xs" onClick={() => act(onReject, false)} disabled={busy}>
+        <Btn density="xs" ghost className="text-xs" disabled={busy} {...decision(() => void act(onReject, false))}>
           {t('proposals.reject')}
         </Btn>
-        <Btn density="xs" className="text-xs" onClick={() => act(onApprove, true)} disabled={busy}>
+        <Btn density="xs" className="text-xs" disabled={busy} {...decision(() => void act(onApprove, true))}>
           {editing ? t('proposals.approveEdited') : t('proposals.approve')}
         </Btn>
         </>
@@ -658,79 +644,6 @@ function GenerationProvenanceView({ proposal }: { proposal: Proposal }) {
       <p className="m-0">{t('proposals.provenance.retention', { notice: retention })}</p>
     </div>
   );
-}
-
-/** Delete proposals carry no payload — show the snapshot of what would be removed. */
-function DeleteView({ snapshot }: { snapshot: Record<string, unknown> | null }) {
-  const { t } = useTranslation();
-  if (snapshot === null) {
-    return <p className="text-xs text-secondary">{t('proposals.willDeleteEntity')}</p>;
-  }
-  const entries = Object.entries(snapshot).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && v.length === 0));
-  return (
-    <div className="border border-[var(--color-divider)] rounded-[var(--radius-md)] overflow-hidden">
-      <div className="px-3 py-1.5 text-[11px] text-red-400 border-b border-[var(--color-divider)]">{t('proposals.willDelete')}</div>
-      {entries.slice(0, 8).map(([key, value], i) => (
-        <div
-          key={key}
-          className="flex gap-2.5 px-3 py-2 text-[12.5px] items-baseline"
-          style={i > 0 ? { borderTop: '1px solid var(--color-divider)' } : undefined}
-        >
-          <span className="text-muted w-[86px] shrink-0 text-[11px]">{key}</span>
-          <span className="line-through text-secondary whitespace-pre-wrap break-all">{formatValue(value)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function DiffView({ payload, snapshot }: { payload: Record<string, unknown>; snapshot: Record<string, unknown> | null }) {
-  const { t } = useTranslation();
-  const entries = Object.entries(payload);
-  if (entries.length === 0) {
-    return <p className="text-xs text-secondary">{t('proposals.noFields')}</p>;
-  }
-  // `snapshot` is the entity's state captured at propose time (update proposals only —
-  // null for creates and for proposals recorded before the server grew snapshots), so
-  // changed fields render as "field: old -> new" with the old value struck through, as
-  // the design depicts. Without a snapshot we fall back to field -> proposed value.
-  return (
-    <div className="border border-[var(--color-divider)] rounded-[var(--radius-md)] overflow-hidden">
-      {entries.map(([key, value], i) => {
-        const hasBefore = snapshot !== null && key in snapshot;
-        const unchanged = hasBefore && sameValue(snapshot[key], value);
-        return (
-          <div
-            key={key}
-            className="flex gap-2.5 px-3 py-2 text-[12.5px] items-baseline"
-            style={i > 0 ? { borderTop: '1px solid var(--color-divider)' } : undefined}
-          >
-            <span className="text-muted w-[86px] shrink-0 text-[11px]">{key}</span>
-            {hasBefore && !unchanged && (
-              <span className="line-through text-secondary whitespace-pre-wrap break-all shrink-0 max-w-[45%]">
-                {formatValue(snapshot[key])}
-              </span>
-            )}
-            <span style={{ color: 'var(--color-accent-300)' }} className="whitespace-pre-wrap break-all">
-              {unchanged ? formatValue(value) : `→ ${formatValue(value)}`}
-            </span>
-            {unchanged && <span className="text-[10px] text-secondary shrink-0">{t('proposals.unchanged')}</span>}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Structural equality for diff purposes — payload/snapshot values are plain JSON. */
-function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-}
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  if (typeof value === 'string') return value;
-  return JSON.stringify(value);
 }
 
 /**

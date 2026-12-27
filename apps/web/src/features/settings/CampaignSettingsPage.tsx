@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { isImporterOnlyRuleSystemSlug } from '@campfire/schema';
 import type {
   AiExternalContentPolicy,
   Campaign,
@@ -36,9 +37,8 @@ import { Card, ErrorNote, Skeleton } from '../../components/ui';
 import { CampaignMetadataFields, isCampaignMetadataDirty } from '../../components/CampaignMetadataFields';
 import {
   capabilityStatusLabel,
-  mechanicsForPackSlug,
   rulesetCapabilitiesForSelection,
-  ruleSystemAdapterLabel,
+  rulesetSupportText,
 } from '../../lib/rules';
 import { scrollBehavior } from '../../lib/prefersReducedMotion';
 import { formatDateTime } from '../../lib/format';
@@ -231,7 +231,7 @@ export default function CampaignSettingsPage() {
         <PageHeader title={t('settings.title')} />
         <Card className="text-center space-y-1">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
-          <p style={{ fontSize: 13, color: 'var(--color-neutral-300)', fontWeight: 600 }}>DM only</p>
+          <p style={{ fontSize: 13, color: 'var(--color-neutral-300)', fontWeight: 600 }}>{t('common.dmOnly')}</p>
           <p className="text-muted" style={{ fontSize: 12 }}>Only this campaign's DM can change its settings.</p>
         </Card>
       </div>
@@ -1825,6 +1825,7 @@ function RuleSystemCard({
   isAdmin: boolean;
   onSaved: (c: Campaign) => void;
 }) {
+  const { t, i18n } = useTranslation();
   const [packs, setPacks] = useState<RulePack[] | null>(null);
   const [selected, setSelected] = useState<string>(campaign.ruleSystem ?? '');
   const [enabledPackSlugs, setEnabledPackSlugs] = useState<string[]>(campaign.enabledPackSlugs ?? []);
@@ -1865,11 +1866,11 @@ function RuleSystemCard({
   const currentSlug = campaign.ruleSystem ?? '';
   const currentPack = packs?.find((p) => p.slug === currentSlug);
   // A campaign can point at a slug whose pack has since been uninstalled (#348). Uninstall
-  // now clears the slug server-side, but a stale reference (older data, or a race) still
-  // resolves to the D&D 5e adapter for combat — surface that plainly rather than a bare slug.
-  const dangling = !!currentSlug && !!packs && !currentPack;
-  const currentMechanics = currentSlug ? mechanicsForPackSlug(currentSlug) : undefined;
-  const currentProfile = packs ? rulesetCapabilitiesForSelection(currentSlug, packs) : null;
+  // now clears the slug server-side, but a stale reference (older data, or a race) can stay.
+  // The game itself still counts by its own rules; only the text is missing. A homebrew
+  // system with its own mechanics profile never had a pack.
+  const dangling =
+    !!currentSlug && !!packs && !currentPack && campaign.customMechanicsProfile?.slug !== currentSlug;
 
   // The pending switch — what mechanically changes if the admin applies `selected` (#348).
   const currentEnabled = campaign.enabledPackSlugs ?? [];
@@ -1880,10 +1881,6 @@ function RuleSystemCard({
   const targetPack = packs?.find((p) => p.slug === selected);
   const targetLabel = selected ? targetPack?.name ?? selected : 'None / homebrew';
   const targetProfile = packs ? rulesetCapabilitiesForSelection(selected, packs) : null;
-  const targetMechanics = targetProfile?.mechanicsSummary ??
-    (selected
-      ? mechanicsForPackSlug(selected) ?? `Falls back to ${ruleSystemAdapterLabel(selected, selected === currentSlug ? campaign.customMechanicsProfile : null)} combat math.`
-      : 'No installed rules text. Combat math falls back to D&D 5e defaults; this does not select a 5e rules pack.');
 
   return (
     <Card
@@ -1918,24 +1915,13 @@ function RuleSystemCard({
         )}
       </div>
       <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-        The primary system powers character math, statblocks, encounter generation and difficulty.
-        None / homebrew is allowed; without additional content it has no rules compendium and uses disclosed fallback combat behavior.
-        Switching keeps existing sheets and combatant stats and only re-interprets them.
+        <strong>{t('common.rulesetSupport.current')}</strong>{' '}
+        {rulesetSupportText(t, i18n.language, currentSlug, campaign.customMechanicsProfile)}
       </p>
-      {currentPack && currentMechanics && (
-        <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-          <strong>Current rules:</strong> {currentMechanics}
-        </p>
-      )}
-      {!currentSlug && currentProfile && (
-        <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-          <strong>Current rules:</strong> {currentProfile.mechanicsSummary}
-        </p>
-      )}
+      <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>{t('common.rulesetSupport.everyGame')}</p>
       {dangling && (
         <p style={{ margin: 0, fontSize: 11.5, color: '#fbbf24' }}>
-          The pack <strong>{currentSlug}</strong> is no longer installed on this server — this campaign is using D&amp;D
-          5e defaults for combat math. Pick an installed system below (or None / homebrew) to clear the stale reference.
+          {t('common.rulesetSupport.textMissing', { pack: currentSlug })}
         </p>
       )}
       {packs && packs.length > 0 && (
@@ -1967,7 +1953,8 @@ function RuleSystemCard({
             }}
           >
             <option value="">None / homebrew</option>
-            {packs.filter((pack) => pack.kind === 'base').map((pack) => (
+            {/* The server refuses a pack that is only text; one that is already chosen stays visible. */}
+            {packs.filter((pack) => pack.kind === 'base' && (pack.slug === currentSlug || !isImporterOnlyRuleSystemSlug(pack.slug, true))).map((pack) => (
               <option key={pack.id} value={pack.slug}>
                 {pack.name} (v{pack.version})
               </option>
@@ -2041,7 +2028,9 @@ function RuleSystemCard({
           <p style={{ margin: 0, color: 'var(--color-text)' }}>
             {primaryDirty ? <>Switch to <strong>{targetLabel}</strong>?</> : 'Update additional content packs?'}
           </p>
-          {primaryDirty && <p className="text-muted" style={{ margin: 0 }}>{targetMechanics}</p>}
+          {primaryDirty && (
+            <p className="text-muted" style={{ margin: 0 }}>{rulesetSupportText(t, i18n.language, selected)}</p>
+          )}
           {primaryDirty && (
             <p className="text-muted" style={{ margin: 0 }}>
               Existing encounters and combatants keep their stored numbers — only the interpretation (initiative,

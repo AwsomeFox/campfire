@@ -43,6 +43,15 @@
       "refresh": "Refresh"
     },
     "lifecycleSteps": "Steps of a fight",
+    "lifecycle": {
+      "initiative": "Initiative",
+      "turnOrder": "Turn order",
+      "preparingDetail": "Roster & map",
+      "initiativeDetail": "Roll or set order",
+      "turnOrderDetail": "Drag the roster into order",
+      "runningDetail": "Take turns",
+      "endedDetail": "Write HP back to sheets"
+    },
     "turnTimer": {
       "elapsed": "Turn elapsed {{elapsed}}",
       "elapsedOfLimit": "Turn elapsed {{elapsed}} of {{limit}}",
@@ -377,6 +386,15 @@
         "noConflicts": "No sheet HP conflicts — combatant snapshots still match the sheets.",
         "confirm": "Reopen encounter",
         "pending": "Reopening encounter…"
+      },
+      "removeDialog": {
+        "title": "Remove this combatant from the encounter?",
+        "body": "This removes their HP, conditions, initiative, and turn state. You can undo it immediately to restore the combatant.",
+        "confirm": "Remove",
+        "pending": "Removing…",
+        "removed": "{{name}} removed from the encounter.",
+        "restored": "{{name}} restored to the encounter.",
+        "unnamed": "Combatant"
       },
       "addCombatant": "Add combatant",
       "addCombatantHint": "Add manually, search monsters and hazards, or drop a compendium monster/hazard here.",

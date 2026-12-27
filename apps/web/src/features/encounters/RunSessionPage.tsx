@@ -1,11 +1,5 @@
 import { CombatLog } from './CombatLog';
 import { ApplyDamageBar } from './map/BattleMap';
-import { AddCombatantPanel } from './combat/AddCombatantPanel';
-import { CombatantRow } from './combat/CombatantRow';
-import { combatantPatchUrl } from './combat/combatantPatchUrl';
-import { duplicateCombatantName } from './duplicateCombatantName';
-import { CombatantStatblock } from './combat/CombatantStatblock';
-import { dismissKillPrompt, shouldShowKillPrompt } from './combat/statblockReveal';
 import { DmLifecycleHeader, EncounterSyncBanner } from './DmLifecycleHeader';
 import {
   actionApplyGateReason,
@@ -13,26 +7,26 @@ import {
   turnTimerControlDisabled,
   turnTimerControlVisible,
 } from './lifecycleGate';
-import { classifyDeathSaveOutcome, deathSaveSpectatorToastInfo, type DeathSaveOutcome } from './combat/deathSaveOutcome';
+import { deathSaveSpectatorToastInfo } from './combat/deathSaveOutcome';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
-import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, CombatantRemoveResult, DiceRoll, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
-import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, LEGENDARY_ACTION_SLOT, ruleSystemAdapter } from '@campfire/schema';
+import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
+import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, ruleSystemAdapter } from '@campfire/schema';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { rulesetCapabilitiesForSelection } from '../../lib/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, API, ApiError, isAmbiguousMutation, isReadTimeout, isTransientError, translateApiError } from '../../lib/api';
+import { api, API, ApiError, isReadTimeout, isTransientError, translateApiError } from '../../lib/api';
 import { formatDateTime, formatTime, useFormattingLocale, useTimeFormat } from '../../lib/format';
 import { PauseTableButton } from '../../components/SafetyHoldBar';
 import { queryKeys, invalidateCampaignCharacters, invalidateCampaignCheckRequests, invalidateEncounter, invalidateEncounterActions, invalidateTableSafety, useTableSafety } from '../../lib/query';
-import { newOperationId, useKeyedMutation } from '../../lib/keyedMutation';
+import { useKeyedMutation } from '../../lib/keyedMutation';
 import { beginReconcile, blocksFurtherActions, clearReconcile, completeReconcile, IDLE_RECONCILE, isAmbiguousOutcome, type ReconcileState } from '../../lib/ambiguousMutation';
 import { useCampaignEvents, type CampaignEventsStatus } from '../../lib/useCampaignEvents';
 import { inlineCharacterSheetsInteractive, inlineCharacterSheetsStatusLabel, shouldInvalidateInlineCharacters } from './inlineCharacterCards';
 import { applyOptimisticSpellSlotDelta } from './optimisticSpellSlots';
-import { hasRestoredTrashedEncounter, isCurrentCombatantUndoEncounter, REMOVE_COMBATANT_CONFIRM_BODY } from './combatantLifecycle';
+import { hasRestoredTrashedEncounter, isCurrentCombatantUndoEncounter } from './combatantLifecycle';
 import { preferNewerEncounterSnapshot, reconcileEncounterPatchResponse, type QueuedEncounterPatch } from './encounterPatchQueue';
 import { EncounterAftermathPanel } from './EncounterAftermathPanel';
 import { DifficultyBadge, EncounterLinks } from './EncounterFacts';
@@ -40,17 +34,20 @@ import { MutationReconcileBanner, SyncOverridePrompts, ViewerReadOnlyBanner } fr
 import { EncounterBackLinks, EncounterPrintSheet, EncounterRoundMeta, EncounterStatusTag } from './EncounterHeaderParts';
 import { LifecycleGuidance, ReopenFightDialog } from './EncounterLifecycle';
 import { FightMoreMenu } from './FightMoreMenu';
-import { ConcentrationCheckCard, EncounterEndedSummary, EscalationDieCard, LairActionCard } from './FightCards';
+import { ConcentrationCheckCard, EscalationDieCard, LairActionCard } from './FightCards';
 import { FightMap } from './FightMap';
 import { EncounterDiceTray } from './EncounterDiceTray';
 import { InitiativeStrip } from './InitiativeStrip';
+import { useCombatantChanges } from './useCombatantChanges';
+import { useCombatantRemoval } from './useCombatantRemoval';
+import { useCombatantRolls } from './useCombatantRolls';
 import { useEncounterPatchQueue } from './useEncounterPatchQueue';
 import { useHitPointQueue } from './useHitPointQueue';
 import { useMapPings } from './useMapPings';
 import { useInitiativeReorder } from './useInitiativeReorder';
 import { useTurnRowInView } from './useTurnRowInView';
 import { PlayerDisplayControls, usePlayerDisplayWindow } from './PlayerDisplayWindow';
-import { hpLogActorId, hpPatchWithActor, HP_LOG_PATCH_KEYS } from './hpLogActor';
+import { hpLogActorId } from './hpLogActor';
 import { TurnWorkspace } from './TurnWorkspace';
 import { PlayerVitalsHeader } from './PlayerVitalsHeader';
 import { TurnChangeBeat, type TurnChangeBeatEvent } from './TurnChangeBeat';
@@ -61,6 +58,7 @@ import { useCampaign, useCampaigns } from '../../app/CampaignContext';
 import { RulesLookupPanel } from './RulesLookupPanel';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
 import { ResourceTrackerPanel } from "./ResourceTrackerPanel";
+import { PartyTab } from './PartyTab';
 import { MapObjectsPanel } from './MapObjectsPanel';
 import { type MapObjectPlacementArm } from './mapObjectsApi';
 import { shouldRevealInitiative } from './initiativeReveal';
@@ -75,14 +73,14 @@ import { fightPageScrolls, focusFightTitle, scrollPanelBodyTo } from './vtt/cock
 import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
 import { GroupActionRunner } from './GroupActionRunner.tsx';
-import { Card, Skeleton, ErrorNote, EmptyState } from '../../components/ui';
+import { Card, Skeleton, ErrorNote } from '../../components/ui';
 import { NotFoundState } from '../../components/NotFoundState';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { VisibleToPlayersBar } from '../../components/VisibleToPlayersBar';
 import { MonsterHpDisplayControl } from './MonsterHpDisplayControl';
 import { useAnnounce } from '../../components/Announcer';
-import { useRollApplyDamageBridge, useRollResultToast } from '../../components/RollResultToastContext';
+import { useRollApplyDamageBridge } from '../../components/RollResultToastContext';
 import { useAiDmLiveActivity } from '../ai-dm/useAiDmLiveActivity';
 import { useAiRunsGame } from '../ai-dm/aiRunsGame';
 import { EncounterAiDriverPanel } from '../ai-dm/EncounterAiDriverPanel';
@@ -118,7 +116,6 @@ export { BattleMap } from './map/BattleMap';
  */
 
 const EMPTY_PACK_SLUGS: string[] = [];
-const EMPTY_RULE_PACKS: RulePack[] = [];
 
 export default function RunSessionPage() {
   const { t } = useTranslation();
@@ -130,9 +127,6 @@ export default function RunSessionPage() {
   const formattingLocale = useFormattingLocale();
   const timeFormat = useTimeFormat();
   const { isDm, isViewer, canDmWrite, canPlayerWrite } = useCampaignAccess();
-  // Issue #1904: the per-combatant "Roll initiative" action animates through the same
-  // shared dice overlay/toast as every other campaign roll.
-  const { beginRollAnimation, cancelRollAnimation, showRoll } = useRollResultToast();
   const campaign = useCampaign(Number.isFinite(cid) ? cid : undefined);
   const { refresh: refreshCampaigns } = useCampaigns();
   const announce = useAnnounce();
@@ -150,15 +144,6 @@ export default function RunSessionPage() {
   const activeAdapter = useMemo(() => ruleSystemAdapter(ruleSystem, campaign?.customMechanicsProfile), [ruleSystem, campaign?.customMechanicsProfile]);
   const isStarfinder = activeAdapter.id === STARFINDER_ADAPTER_ID || ruleSystem?.startsWith('starfinder') || false;
   const isArchmage = activeAdapter.id === ARCHMAGE_ADAPTER_ID;
-  const conditionSuggestions = useMemo(() => {
-    const seen = new Set<string>();
-    return [...activeAdapter.conditions, ...(campaign?.conditionDefinitions ?? []).map((definition) => definition.name)].filter((name) => {
-      const canonical = name.toLowerCase();
-      if (seen.has(canonical)) return false;
-      seen.add(canonical);
-      return true;
-    });
-  }, [activeAdapter, campaign?.conditionDefinitions]);
   // Issue #1910 review: the vitals header's speed fallback must read the ACTIVE
   // campaign's own adapter default, not a hardcoded 30 — a system without a
   // movement slot at all (e.g. PF2e) has no adapter default to fall back to.
@@ -258,27 +243,12 @@ export default function RunSessionPage() {
   useEffect(() => () => {
     if (actionImpactTimerRef.current != null) window.clearTimeout(actionImpactTimerRef.current);
   }, []);
-  // Per-combatant in-flight tracking (issue #73) — replaces the single global `busy`
-  // flag so one combatant's slower edit (rename, condition, initiative…) disables only
-  // that row, never the whole tracker. HP steppers bypass this entirely: they're
-  // optimistic and stay live even while a request is in flight.
-  const [pendingCombatantIds, setPendingCombatantIds] = useState<ReadonlySet<number>>(() => new Set());
   // Issue #1926: combatants for which the DM has resolved (revealed from, or dismissed)
   // the one-tap kill prompt this session. Client-local only — a page reload resets it,
   // same as every other transient run-session UI state; the server-persisted
   // `statblockRevealed` flag itself is the only thing that's actually authoritative.
+  // Kept here: `PartyTab` is taken down while another fight loads.
   const [dismissedKillPromptIds, setDismissedKillPromptIds] = useState<ReadonlySet<number>>(() => new Set());
-  // React state disables the source row after render; the ref closes the same-tick
-  // double-click window before that render can happen.
-  const pendingDuplicateCombatantIds = useRef(new Set<number>());
-  const markCombatantPending = useCallback((combatantId: number, on: boolean) => {
-    setPendingCombatantIds((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(combatantId);
-      else next.delete(combatantId);
-      return next;
-    });
-  }, []);
 
   /**
    * Cockpit chrome state (encounter-vtt design import). Presentation only — which
@@ -347,15 +317,11 @@ export default function RunSessionPage() {
   const [hpResyncChoices, setHpResyncChoices] = useState<Record<number, HpResyncDirection>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingTrashUndo, setPendingTrashUndo] = useState<{ encounterId: number } | null>(null);
+  const activeEncounterIdRef = useRef(eid);
+  activeEncounterIdRef.current = eid;
   const trashedEncounterIdsRef = useRef(new Set<number>());
   const trashedEncounterRevisionsRef = useRef(new Map<number, string>());
-  // Keep one key for a remove intent until a definite response. If its success
-  // response is lost, pressing Remove again must replay the same receipt rather
-  // than turn the retry into a 404 after the original delete committed.
-  const combatantRemovalKeys = useRef(new Map<string, string>());
-  const [pendingCombatantUndo, setPendingCombatantUndo] = useState<{ name: string; undoToken: string; encounterId: number } | null>(null);
   const [dismissTokenUndoNonce, setDismissTokenUndoNonce] = useState(0);
-  const [confirmRemoveCombatantId, setConfirmRemoveCombatantId] = useState<number | null>(null);
   const [eventStatus, setEventStatus] = useState<CampaignEventsStatus | null>(null);
   const [encounterReadStale, setEncounterReadStale] = useState(false);
   const [resyncPending, setResyncPending] = useState(false);
@@ -907,6 +873,8 @@ export default function RunSessionPage() {
   //       post-map-attach UI state.
   //     - encounterReadStale / resyncPending: this encounter's own REST-read staleness.
   //     - syncRevision: this encounter's own updatedAt/lastSyncAt watermark.
+  //     - every open question, undo bar, rolled damage, action or set piece still to be placed:
+  //       answered in the next fight, it would be carried out on that one.
   //
   //   STREAM/SESSION-scoped (deliberately left untouched here):
   //     - eventStatus: tracks `useCampaignEvents(cid, …)` below, keyed on `cid` — the
@@ -935,6 +903,18 @@ export default function RunSessionPage() {
     setEncounterReadStale(false);
     setResyncPending(false);
     setSyncRevision(null);
+    setConfirmEnd(false);
+    setConfirmReopen(false);
+    setConfirmDelete(false);
+    setPendingTrashUndo(null);
+    setActionUndo(null);
+    setPendingApply(null);
+    pendingActionUseIdRef.current = null;
+    setPendingActionUse(null);
+    setActionTargetIds([]);
+    setActionTargetsDeclared(false);
+    setPendingGroupActionUse(null);
+    setMapObjectPlacementArm(null);
   }, [eid]);
 
   // Issue #2212 (#816 slice 2): Co-DM presence. The roster lives in `useEncounterPresence`
@@ -1173,18 +1153,11 @@ export default function RunSessionPage() {
     onStatusChange: useCallback((status: CampaignEventsStatus) => setEventStatus(status), []),
   });
 
-  // Issue #1919 — the roller's own settled death-save outcome (nat 20 revive / fresh
-  // death / fresh stabilization / plain success-or-failure), fed to the ONE combatant's
-  // tracker whose roll it belongs to. `deathSaveBeforeStateRef` captures the pre-roll
-  // deathState at the roll mutation's `onMutate` time (the classifier needs a before/after
-  // pair; the server response only carries "after"). `recentDeathSaveSelfRollRef` marks
-  // this client as the one that just rolled for a combatant, briefly, so the spectator-
-  // toast diff below (which reads the same persisted event this roll produces) does not
-  // also toast the roller their own roll a second time.
-  const deathSaveBeforeStateRef = useRef(new Map<number, string>());
+  // Issue #1919 — `recentDeathSaveSelfRollRef` marks this client as the one that just rolled
+  // for a combatant, briefly, so the spectator-toast diff below (which reads the same
+  // persisted event this roll produces) does not also toast the roller their own roll a
+  // second time.
   const recentDeathSaveSelfRollRef = useRef(new Map<number, number>());
-  const [deathSaveOutcome, setDeathSaveOutcome] = useState<{ combatantId: number; outcome: DeathSaveOutcome } | null>(null);
-  const deathSaveOutcomeTimerRef = useRef<number | null>(null);
   const DEATH_SAVE_SELF_ROLL_WINDOW_MS = 8_000;
 
   // The persisted event stream is the single announcement source for turn, HP,
@@ -1470,6 +1443,12 @@ export default function RunSessionPage() {
   }, []);
   const reconcileBlocks = blocksFurtherActions(reconcile);
 
+  const combatantChanges = useCombatantChanges({ eid, encounter, isDm, riskyBlocked, reconcileBlocks, setActionError, reportError, enterReconciling });
+  const { pendingCombatantIds, markCombatantPending, patchCombatant, combatantTurnState, patchCombatantTurnState } = combatantChanges;
+  const combatantRolls =
+    useCombatantRolls({ cid, eid, encounter, initiativeDie: activeAdapter.initiativeDie, recentDeathSaveSelfRollRef, markCombatantPending, setActionError, reportError, enterReconciling });
+  const { rollDeathSave, deathSaveOutcome } = combatantRolls;
+
   const undoAction = useMutation({
     mutationFn: (token: ActionUndoToken) => api.post(`${API}/encounters/${eid}/actions/undo`, token),
     onSuccess: () => {
@@ -1479,17 +1458,22 @@ export default function RunSessionPage() {
     onError: reportError,
   });
 
-  const dismissCompetingRecoveryUndos = useCallback(() => {
+  const dismissActionAndTokenUndos = useCallback(() => {
     setActionUndo(null);
-    setPendingCombatantUndo(null);
     setDismissTokenUndoNonce((nonce) => nonce + 1);
   }, []);
+  const { confirmRemoveCombatantId, setConfirmRemoveCombatantId, removeCombatant, pendingCombatantUndo, setPendingCombatantUndo, undoRemoveCombatant } =
+    useCombatantRemoval({ eid, encounter, activeEncounterIdRef, trashedEncounterIdsRef, markCombatantPending, dismissOtherUndos: dismissActionAndTokenUndos, setActionError, reportError });
+  const dismissCompetingRecoveryUndos = useCallback(() => {
+    dismissActionAndTokenUndos();
+    setPendingCombatantUndo(null);
+  }, [dismissActionAndTokenUndos, setPendingCombatantUndo]);
   const dismissRecoveryUndosForTokenBatch = useCallback(() => {
     if (!isCurrentCombatantUndoEncounter(eid, activeEncounterIdRef.current) || trashedEncounterIdsRef.current.has(eid)) return false;
     setActionUndo(null);
     setPendingCombatantUndo(null);
     return true;
-  }, [eid]);
+  }, [eid, setPendingCombatantUndo]);
 
   // Encounter-level run controls (roll-initiative / start / next-turn / end / reopen).
   // These are mutually exclusive DM header actions, so one shared pending flag gating
@@ -1529,76 +1513,6 @@ export default function RunSessionPage() {
         dismissCompetingRecoveryUndos();
         setPendingTrashUndo({ encounterId });
       }
-    },
-  });
-
-  // General per-combatant patch (conditions, death saves, initiative, rename, max/temp HP,
-  // token position). Non-optimistic but per-combatant: onMutate flags just this row as
-  // pending, onSettled clears it and reconciles. Concurrent edits to different combatants
-  // don't block each other.
-  const combatantPatch = useMutation({
-    // Issue #1992 (round 7): the URL is built from `encounterId` — a per-call variable
-    // supplied by the caller — never from the outer `eid` closure. See
-    // `combatantPatchUrl`'s own doc comment for why that distinction is the entire fix.
-    mutationFn: ({ combatantId, encounterId, patch }: { combatantId: number; encounterId: number; patch: Record<string, unknown> }) =>
-      api.patch<Combatant>(combatantPatchUrl(API, encounterId, combatantId), patch),
-    onMutate: ({ combatantId }) => {
-      setActionError(null);
-      markCombatantPending(combatantId, true);
-    },
-    onError: reportError,
-    onSettled: (_data, _err, { combatantId }) => {
-      markCombatantPending(combatantId, false);
-      invalidateEncounter(queryClient, eid);
-    },
-  });
-
-  const duplicateCombatant = useMutation({
-    mutationFn: ({ body }: { combatantId: number; body: Record<string, unknown> }) =>
-      api.post<Combatant>(`${API}/encounters/${eid}/combatants`, body),
-    onMutate: () => setActionError(null),
-    onError: (err) => {
-      if (isAmbiguousOutcome(err)) enterReconciling();
-      else reportError(err);
-    },
-    onSettled: (_data, _err, { combatantId }) => {
-      pendingDuplicateCombatantIds.current.delete(combatantId);
-      markCombatantPending(combatantId, false);
-      invalidateEncounter(queryClient, eid);
-    },
-  });
-
-  const requestDuplicateCombatant = useCallback(
-    (combatant: Combatant, rosterNames: readonly string[]) => {
-      if (riskyBlocked || reconcileBlocks || pendingDuplicateCombatantIds.current.has(combatant.id)) return;
-      pendingDuplicateCombatantIds.current.add(combatant.id);
-      markCombatantPending(combatant.id, true);
-      duplicateCombatant.mutate({
-        combatantId: combatant.id,
-        body: {
-          kind: combatant.kind,
-          duplicateOfCombatantId: combatant.id,
-          name: duplicateCombatantName(combatant.name, rosterNames),
-          ruleEntryId: combatant.ruleEntryId ?? undefined,
-          statblock: combatant.statblock ?? undefined,
-          hpMax: typeof combatant.hpMax === 'number' && combatant.hpMax > 0 ? combatant.hpMax : undefined,
-          initMod: combatant.initMod,
-          initiativeGroup: combatant.initiativeGroup ?? undefined,
-          tokenSize: combatant.tokenSize,
-        },
-      });
-    },
-    [duplicateCombatant, markCombatantPending, reconcileBlocks, riskyBlocked],
-  );
-
-  const combatantTurnState = useMutation({
-    mutationFn: ({ combatantId, patch }: { combatantId: number; patch: Record<string, unknown> }) =>
-      api.post(`${API}/encounters/${eid}/combatants/${combatantId}/turn-state`, patch),
-    onMutate: () => setActionError(null),
-    onError: reportError,
-    onSettled: () => {
-      invalidateEncounter(queryClient, eid);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.encounterTurn(eid) });
     },
   });
 
@@ -1761,172 +1675,6 @@ export default function RunSessionPage() {
   const { HP_MUTATION_KEY, hpDelta, hpMutationCount, applyHpDeltaBulk, bulkHpApplyPending, bulkHpApplyPendingRef, hpFeedbackByCombatant } =
     useHitPointQueue({ eid, encounter, campaign, isDm, turnAdvancePendingRef, setActionError, reportError, enterReconciling });
 
-  // Issue #1909 scope note: earlier rounds of this PR added a CAS token + debounce/
-  // serialization queue to this whole-statblock PATCH (the in-app statblock editor's
-  // onChange path), trying to close a pre-existing lost-update on a caller this issue
-  // never named. That mechanism went through five review-caught regressions in a row (no
-  // token → lost updates; token added → 409 on every keystroke; token re-read at send time
-  // → guard defeated by a concurrent writer; token latched per-combatant → permanent
-  // lockout after any other encounter write; draft leaked across an encounter-id change
-  // mid-debounce) — a strong signal it was being built in the wrong place for this PR.
-  // Reverted back to this endpoint's actual, and already-solved, scope: `patchCombatant`
-  // sends every patch (including `statblock`) as a plain, immediate, token-less PATCH,
-  // exactly as it did before this PR touched this file. This restores the PRE-EXISTING
-  // whole-statblock-editor concurrency gap (a concurrent whole-statblock save can still
-  // revert another writer's unrelated edit) rather than introducing a new one — that gap
-  // predates this PR and is now tracked as its own follow-up issue rather than solved here.
-  // What #1909 actually asked for — flipping ONE resource pip no longer clobbers the WHOLE
-  // statblock — is unaffected: the pip path went through `adjustCombatantResource`'s
-  // delta-based endpoint from the very first round and never depended on this mechanism.
-  const patchCombatant = useCallback(
-    // Issue #1992 review: returns whether the write actually landed (never rejects — both
-    // outcomes RESOLVE) so a caller that needs to know (the statblock editor's save-on-blur,
-    // which must not clear its local draft on a rejected write) can await it, while every
-    // OTHER call site keeps ignoring the return value exactly as before. combatantPatch's own
-    // onError still fires unconditionally (the generic error toast), so nothing here changes
-    // what the user is told — only whether CombatantRow discards its draft afterward.
-    //
-    // Round 5: no longer resolves an `updatedAt` — the statblock draft (the only consumer
-    // of that value) moved off a revision-token guard entirely in favor of a content
-    // compare (`expectedStatblock`, see combatantStatblockDraft.ts), so there is nothing
-    // left that needs this write's row-level token.
-    //
-    // Round 7 (Devin): `encounterId` is now a required, explicit parameter — every call
-    // site passes it (usually the page's own `eid`, but `CombatantRow`'s statblock
-    // save-on-blur passes ITS OWN `encounterId` prop instead) rather than this function
-    // resolving it from the surrounding closure. See `combatantPatchUrl`'s doc comment for
-    // why that distinction is what actually fixes the wrong-encounter-on-navigation defect.
-    (encounterId: number, combatantId: number, patch: Record<string, unknown>) => {
-      const needsActor = Object.keys(patch).some((key) => HP_LOG_PATCH_KEYS.has(key));
-      const actorCombatantId =
-        needsActor && encounter?.status === 'running' ? (encounter.currentCombatantId ?? undefined) : undefined;
-      const enriched = needsActor ? hpPatchWithActor(patch, actorCombatantId, combatantId, isDm) : patch;
-      return combatantPatch.mutateAsync({ combatantId, encounterId, patch: enriched }).then(
-        () => ({ ok: true }),
-        () => ({ ok: false }),
-      );
-    },
-    [combatantPatch, encounter?.status, encounter?.currentCombatantId, isDm],
-  );
-
-  const deathSaveRoll = useKeyedMutation({
-    mutationFn: ({ combatantId, idempotencyKey }: { combatantId: number; idempotencyKey: string }) =>
-      api.post<{ combatant: Combatant; roll: DiceRoll }>(`${API}/encounters/${eid}/combatants/${combatantId}/death-save`, { idempotencyKey }),
-    onMutate: ({ combatantId }) => {
-      setActionError(null);
-      markCombatantPending(combatantId, true);
-      const before = encounter?.combatants.find((candidate) => candidate.id === combatantId);
-      deathSaveBeforeStateRef.current.set(combatantId, before?.deathState ?? 'dying');
-      recentDeathSaveSelfRollRef.current.set(combatantId, Date.now());
-      // Issue #1919 — no client-supplied die face: this only starts the shared tumble
-      // animation. The face it settles on always comes from `showRoll(data.roll)` below.
-      beginRollAnimation('1d20');
-    },
-    onSuccess: (data) => {
-      showRoll(data.roll);
-      const before = deathSaveBeforeStateRef.current.get(data.combatant.id) ?? 'dying';
-      const outcome: DeathSaveOutcome = {
-        natural: data.roll.total,
-        kind: classifyDeathSaveOutcome(data.roll.total, before, data.combatant.deathState),
-      };
-      if (deathSaveOutcomeTimerRef.current != null) window.clearTimeout(deathSaveOutcomeTimerRef.current);
-      setDeathSaveOutcome({ combatantId: data.combatant.id, outcome });
-      deathSaveOutcomeTimerRef.current = window.setTimeout(() => setDeathSaveOutcome(null), 2_600);
-    },
-    onError: (err) => {
-      cancelRollAnimation();
-      if (isAmbiguousOutcome(err)) enterReconciling();
-      else reportError(err);
-    },
-    onSettled: (_data, _err, { combatantId }) => {
-      markCombatantPending(combatantId, false);
-      deathSaveBeforeStateRef.current.delete(combatantId);
-      invalidateEncounter(queryClient, eid);
-    },
-  });
-
-  // Issue #1904: server-authoritative "Roll initiative" for one combatant (the DM's own
-  // bulk roll is the `rollInitiative` mutation below). The result animates through the
-  // shared DiceRollOverlay/toast, same as any other campaign roll.
-  const combatantInitiativeRoll = useKeyedMutation({
-    mutationFn: ({ combatantId, idempotencyKey }: { combatantId: number; idempotencyKey: string }) =>
-      api.post<{ combatant: Combatant; roll: DiceRoll | null }>(
-        `${API}/encounters/${eid}/combatants/${combatantId}/roll-initiative`,
-        { idempotencyKey },
-      ),
-    onMutate: ({ combatantId }) => {
-      setActionError(null);
-      markCombatantPending(combatantId, true);
-      beginRollAnimation(`1d${activeAdapter.initiativeDie}`);
-    },
-    onSuccess: (data) => {
-      // Issue #1904 review finding: applyDisabled, not a label heuristic — an initiative
-      // roll under a non-d20 ruleset (e.g. Starforged's 1d6) otherwise passes
-      // looksLikeDamageRoll's "positive, non-d20, not heal/cure-labeled" test and would
-      // offer to apply the initiative value as HP damage while the apply-damage bridge is
-      // active (any running encounter). This is never damage, structurally, regardless of
-      // die size or label wording.
-      if (data.roll) {
-        showRoll(data.roll, { applyDisabled: true });
-        return;
-      }
-      // Issue #1904 review finding: `roll` is null specifically because THIS encounter is
-      // hidden (DM prep) — only the DM can even reach a hidden encounter's roll-initiative
-      // action, and the shared campaign-wide dice log deliberately gets no row for it. The
-      // roll still happened (data.combatant.initiative/initiativeBreakdown are committed);
-      // cancelling the animation into nothing left the roller watching dice tumble and then
-      // vanish with no result. Synthesize a LOCAL, never-persisted DiceRoll from the
-      // committed breakdown so the one person entitled to see it still gets the same toast
-      // every other roll shows, rather than silence.
-      const breakdown = data.combatant.initiativeBreakdown;
-      if (breakdown == null || breakdown.roll == null || breakdown.total == null) {
-        cancelRollAnimation();
-        return;
-      }
-      const expr = breakdown.modifier === 0 ? `1d${breakdown.die}` : `1d${breakdown.die}${breakdown.modifier > 0 ? '+' : ''}${breakdown.modifier}`;
-      const localRoll: DiceRoll = {
-        id: -data.combatant.id, // synthetic, negative so it can never collide with a real row id
-        campaignId: cid,
-        rollerUserId: me?.user.id !== undefined ? String(me.user.id) : '',
-        rollerName: me?.user.displayName || me?.user.username || '',
-        expr,
-        rolls: [breakdown.roll],
-        total: breakdown.total,
-        label: `${data.combatant.name} · Initiative`,
-        source: 'rolled',
-        visibility: 'party_shared',
-        createdAt: new Date().toISOString(),
-      };
-      showRoll(localRoll, { applyDisabled: true });
-    },
-    onError: (err) => {
-      cancelRollAnimation();
-      if (isAmbiguousOutcome(err)) enterReconciling();
-      else reportError(err);
-    },
-    onSettled: (_data, _err, { combatantId }) => {
-      markCombatantPending(combatantId, false);
-      invalidateEncounter(queryClient, eid);
-    },
-  });
-
-  const patchCombatantTurnState = useCallback(
-    (combatantId: number, patch: Record<string, unknown>) => combatantTurnState.mutate({ combatantId, patch }),
-    [combatantTurnState],
-  );
-
-  /** One server roll drives both the death-save outcome and its shared dice-log entry. */
-  const rollDeathSave = useCallback(
-    (combatant: Pick<Combatant, 'id'>) => deathSaveRoll.mutate({ combatantId: combatant.id }),
-    [deathSaveRoll],
-  );
-
-  /** One server roll drives the combatant's initiative and (unless hidden) its shared dice-log entry. */
-  const rollCombatantInitiative = useCallback(
-    (combatant: Pick<Combatant, 'id'>) => combatantInitiativeRoll.mutate({ combatantId: combatant.id }),
-    [combatantInitiativeRoll],
-  );
-
   const rollInitiative = () => runControl.mutate({ action: 'roll-initiative' });
   const startEncounter = () => {
     // New fights are hidden by default, so ask instead of letting a DM run rounds nobody sees.
@@ -2018,66 +1766,6 @@ export default function RunSessionPage() {
     if (!isLifecycleConfirmValid('delete', encounterStatus)) setConfirmDelete(false);
   }, [encounterStatus]);
 
-  const removeCombatant = (combatantId: number) => {
-    const snapshot = encounter?.combatants.find((combatant) => combatant.id === combatantId);
-    const requestEncounterId = eid;
-    const removalKey = `${requestEncounterId}:${combatantId}`;
-    const idempotencyKey = combatantRemovalKeys.current.get(removalKey) ?? newOperationId();
-    combatantRemovalKeys.current.set(removalKey, idempotencyKey);
-    setActionError(null);
-    markCombatantPending(combatantId, true);
-    api
-      .delete<CombatantRemoveResult>(`${API}/encounters/${requestEncounterId}/combatants/${combatantId}`, { json: { idempotencyKey } })
-      .then(({ undoToken }) => {
-        combatantRemovalKeys.current.delete(removalKey);
-        if (
-          !isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current) ||
-          trashedEncounterIdsRef.current.has(requestEncounterId)
-        ) return;
-        setConfirmRemoveCombatantId(null);
-        dismissCompetingRecoveryUndos();
-        setPendingCombatantUndo({ name: snapshot?.name ?? 'Combatant', undoToken, encounterId: requestEncounterId });
-        invalidateEncounter(queryClient, requestEncounterId);
-      })
-      .catch((error) => {
-        // A response from the application conclusively rejected the intent. Keep
-        // the key for transient failures (including retryable HTTP 408/425/429) and
-        // ambiguous mutation timeouts, so Retry remains a safe replay even when the
-        // server committed first.
-        if (!isTransientError(error) && !isAmbiguousMutation(error)) combatantRemovalKeys.current.delete(removalKey);
-        if (isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current)) reportError(error);
-      })
-      .finally(() => {
-        if (isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current)) markCombatantPending(combatantId, false);
-      });
-  };
-
-  async function undoRemoveCombatant() {
-    if (!pendingCombatantUndo) return;
-    if (pendingCombatantUndo.encounterId !== eid) {
-      setPendingCombatantUndo(null);
-      return;
-    }
-    const requestEncounterId = pendingCombatantUndo.encounterId;
-    const undoToken = pendingCombatantUndo.undoToken;
-    try {
-      await api.post(`${API}/encounters/${requestEncounterId}/combatants/undo-remove`, { undoToken });
-      setPendingCombatantUndo((pending) => pending?.undoToken === undoToken ? null : pending);
-      await invalidateEncounter(queryClient, requestEncounterId);
-    } catch (err) {
-      if (isCurrentCombatantUndoEncounter(requestEncounterId, activeEncounterIdRef.current)) reportError(err);
-      throw err;
-    }
-  }
-
-  useEffect(() => {
-    activeEncounterIdRef.current = eid;
-    setPendingCombatantUndo(null);
-    setPendingCombatantIds(new Set());
-  }, [eid]);
-
-  const activeEncounterIdRef = useRef(eid);
-  activeEncounterIdRef.current = eid;
   const { queueEncounterPatch, encounterPatchSaving, encounterPatchConflict, setEncounterPatchConflict, battleMapPendingFog, setEncounterFog } =
     useEncounterPatchQueue({ eid, encounter, canDmWrite, pendingEncounterPatches, activeEncounterIdRef, setActionError, reportError });
 
@@ -2378,6 +2066,13 @@ export default function RunSessionPage() {
     panelTab === 'turn' && !turnTabAvailable ? 'party'
     : panelTab === 'driver' && !driverTabAvailable ? 'party'
     : panelTab;
+  const changeHitPoints = (combatantId: number, delta: number) => {
+    // Belt-and-braces with the `busy` of each row: never let a second damage
+    // intent start while the outcome of the previous one is still unknown (#580).
+    if (reconcileBlocks || turnAdvancePendingRef.current) return;
+    const actorId = hpLogActorId(currentCombatantId, combatantId);
+    hpDelta.mutate({ combatantId, delta, actorId });
+  };
   // Prefer a combatant the viewer can resolve. Fall back only to character combatants
   // (party HP is shared table knowledge); never surface monster/NPC concentration
   // queues to non-resolvers — those embed secret exact damage/DC (#43 / #606).
@@ -2428,6 +2123,7 @@ export default function RunSessionPage() {
     ['group', pendingGroupActionUse],
   ]);
 
+  const removedName = pendingCombatantUndo?.name ?? t('encounters.run.removeDialog.unnamed');
   const lifecycle = dmLifecycleActions(encounter.status);
   const deleteCopy = deleteConfirmCopy(encounter.status);
   // Only a DM can load a hidden encounter at all; the server answers everyone else with a 404.
@@ -2604,7 +2300,9 @@ export default function RunSessionPage() {
       }
       bannerSlot={encounterBanners}
       mapSlot={
+        // The map keeps questions and undo bars of its own.
         <FightMap
+          key={eid}
           encounter={encounter}
           campaignId={cid}
           turnWorkspace={turnWorkspace}
@@ -2817,11 +2515,7 @@ export default function RunSessionPage() {
                   ruleSystem={ruleSystem}
                   campaignId={cid}
                   rulesHintCompendiumAvailable={rulesHintCompendiumAvailable}
-                  onHpDelta={(id, delta) => {
-                    if (reconcileBlocks || turnAdvancePendingRef.current) return;
-                    const actorId = hpLogActorId(currentCombatantId, id);
-                    hpDelta.mutate({ combatantId: id, delta, actorId });
-                  }}
+                  onHpDelta={changeHitPoints}
                   onSetHpMax={(id, max) => {
                     if (reconcileBlocks) return;
                     patchCombatant(eid, id, { hpMax: max });
@@ -2947,217 +2641,23 @@ export default function RunSessionPage() {
               )}
           </VttPanelSection>
           <VttPanelSection id="party" activeTabId={activePanelTab}>
-              {/* The outcome belongs with the roster it describes — and this is the tab an
-                  ended encounter opens on, whereas the Turn tab has no content once combat
-                  is over, so a summary parked there was effectively hidden. */}
-              {encounter.status === 'ended' && <EncounterEndedSummary encounter={encounter} isDm={isDm} />}
-              <Card density="compact" elev="sm" style={{ padding: '6px 0', gap: 0 }}>
-                {sheetsStatusLabel && (
-                  <p
-                    className="text-muted"
-                    data-testid="inline-character-sheets-status"
-                    style={{ fontSize: 11, margin: 0, padding: '8px 14px 0' }}
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {sheetsStatusLabel}
-                  </p>
-                )}
-                {orderedCombatants.length === 0 ? (
-                  <div style={{ padding: 16 }}>
-                    <EmptyState
-                      icon="crossed-swords"
-                      title={t('encounters.empty.noCombatants')}
-                      hint={
-                        isDm
-                          ? characters.some((c) => c.status === 'active')
-                            ? t('encounters.empty.noCombatantsHintDmActive')
-                            : t('encounters.empty.noCombatantsHintDmNoParty')
-                          : t('encounters.empty.noCombatantsHintPlayer')
-                      }
-                    />
-                  </div>
-                ) : (
-                  orderedCombatants.map((c) => (
-                    <CombatantRow
-                      key={c.id}
-                      customMechanicsProfile={campaign?.customMechanicsProfile}
-                      rowRef={getCombatantRowRef(c.id)}
-                      encounterId={eid}
-                      combatant={c}
-                      hpFeedbackEvents={hpFeedbackByCombatant.get(c.id) ?? []}
-                      isCurrentTurn={c.id === currentCombatantId}
-                      colorVisionAssist={me?.user.colorVisionAssist ?? false}
-                      // Permission decides whether these controls MOUNT at all (issue #1746):
-                      // a genuinely unauthorized viewer (wrong owner, ended encounter) never sees
-                      // them. Whether the sync gate currently blocks writes is a separate, transient
-                      // signal passed via `syncBlocked` so the row can render disabled instead of
-                      // unmounting — see CombatantRow's `syncBlocked` prop. Named `canEditPermission`,
-                      // not `canEdit` (Devin review finding): every write-control consumer inside
-                      // CombatantRow must consult BOTH this and `syncBlocked`, and the old name read
-                      // as if permission alone were sufficient.
-                      isDm={isDm}
-                      myUserId={myUserId}
-                      canEditPermission={canEditCombatantPermission(c)}
-                      // Issue #1914: the DM-only controls on this row (identity edit, remove,
-                      // initiative, duplicate) are mounted only for `canDmWrite` regardless of
-                      // this value, so `combatantWriteBlocked` — which can relax below
-                      // `riskyBlocked` for a player's OWNED row via a same-outage
-                      // 'own-combatant' override — never exposes anything beyond that row's own
-                      // HP/temp HP, death saves, and conditions. Every other row (not owned)
-                      // and every DM row (unaffected — a 'dm' override already covers it) sees
-                      // exactly `riskyBlocked`, unchanged.
-                      syncBlocked={combatantWriteBlocked(c)}
-                      turnTopologyBlocked={riskyBlocked}
-                      canEditIdentity={canDmWrite && encounter.status !== 'ended'}
-                      reorder={buildReorderControls(c)}
-                      // Issue #1926: a non-DM viewer mounts the same compendium statblock viewer
-                      // once the DM has revealed this combatant — the ruleEntryId link itself is
-                      // not campaign-secret (unchanged by this issue; see /rules/entries/:id), so
-                      // the server-enforced gate here is `statblockRevealed`, not `isDm`.
-                      statblock={(isDm || c.statblockRevealed) && c.ruleEntryId != null ? <CombatantStatblock ruleEntryId={c.ruleEntryId} ruleSystem={ruleSystem} customMechanicsProfile={campaign?.customMechanicsProfile} campaignId={cid} /> : undefined}
-                      showKillPrompt={isDm && shouldShowKillPrompt(c, dismissedKillPromptIds)}
-                      onDismissKillPrompt={() => setDismissedKillPromptIds((prev) => dismissKillPrompt(prev, c.id))}
-                      canRemove={canDmWrite}
-                      // Issue #1944: DM-only Award for the adapter-declared special resource
-                      // (5e inspiration / PF2e hero points). Same DM-write gate as canRemove —
-                      // CombatantRow additionally requires a resolvable character and an
-                      // adapter that declares one of SPECIAL_RESOURCE_KEYS before it mounts.
-                      canAwardSpecialResource={canDmWrite}
-                      // The catalog is a DM-readable GET even after archival. Its roll controls
-                      // remain disabled whenever the campaign is not writable or combat ended.
-                      canViewCreatureChecks={isDm}
-                      canRollCreatureChecks={canDmWrite && encounter.status !== 'ended'}
-                      onDuplicate={canDmWrite && encounter.status !== 'ended' && (c.kind === 'monster' || c.kind === 'npc')
-                        ? () => requestDuplicateCombatant(c, encounter.combatants.map((combatant) => combatant.name))
-                        : undefined}
-                      canSetInitiative={canDmWrite && encounter.status !== 'ended'}
-                      running={encounter.status === 'running'}
-                      character={
-                        c.characterId != null && (isDm || ownedCharacterIds.has(c.characterId))
-                          ? charactersById.get(c.characterId) ?? null
-                          : null
-                      }
-                      openCardByDefault={
-                        c.characterId != null &&
-                        c.id === currentCombatantId &&
-                        (isDm || ownedCharacterIds.has(c.characterId))
-                      }
-                      openCardOnActiveTurn={
-                        c.characterId != null &&
-                        c.id === currentCombatantId &&
-                        (isDm || ownedCharacterIds.has(c.characterId))
-                      }
-                      // Omit campaignId while sheets are stale so click-to-roll cannot use obsolete mods (#421),
-                      // and until a player's own character has the active turn. The DM may always override.
-                      campaignId={
-                        sheetsInteractive &&
-                        canEditCombatant(c) &&
-                        (canDmWrite || (encounter.status === 'running' && c.id === currentCombatantId))
-                          ? cid
-                          : undefined
-                      }
-                      routeCampaignId={cid}
-                      // Issue #1898 review: the statblock read is a plain GET, not a write —
-                      // it has none of the staleness/edit-permission concerns campaignId above
-                      // guards against, so it must not go `undefined` (and 404 for homebrew) in
-                      // exactly the read-only/offline states this prop exists to detect. Always
-                      // the real route campaign id.
-                      onRollError={surfaceActionError}
-                      onApplyDamage={(amount, label, diceTotal) => onApplyDamageRolled(amount, label, diceTotal, c.id)}
-                      onUseAction={
-                        c.characterId != null &&
-                        canEditCombatant(c) &&
-                        (canDmWrite || (encounter.status === 'running' && c.id === currentCombatantId))
-                          ? // Issue #1901: CharacterStatCard now hands back the SERVER's merged
-                            // action index (sheet actions + equipped-item actions) plus its
-                            // name/spec directly — no more re-deriving them from
-                            // `ch.actions[actionIndex]`, which silently missed anything past
-                            // the raw sheet's length.
-                            (actionIndex, actionName, spec) => onUseActionRequested(c.id, c.name, actionIndex, actionName, spec)
-                          : undefined
-                      }
-                      onUseMonsterAction={
-                        // Permission-only mount (issue #1746): the sync gate disables the rendered
-                        // "Use" buttons via `syncBlocked` below rather than unmounting the list.
-                        canEditCombatantPermission(c) && c.characterId == null && (c.kind === 'monster' || c.kind === 'npc')
-                          ? (actionIndex, actionName, spec) => onUseActionRequested(c.id, c.name, actionIndex, actionName, spec)
-                          : undefined
-                      }
-                      // Issue #1922: identical gating to `onUseMonsterAction` above — DM-only
-                      // (`canEditCombatantPermission` reduces to `canDmWrite` once `characterId`
-                      // is null), monster/npc rows only. The sync gate disables the rendered
-                      // button the same way, via `disabledReason` inside `CombatantActionsList`.
-                      onUseGroupAction={
-                        canEditCombatantPermission(c) && c.characterId == null && (c.kind === 'monster' || c.kind === 'npc')
-                          ? (actionIndex, actionName, spec, action) => onUseGroupActionRequested(c.id, c.name, actionIndex, actionName, spec, action)
-                          : undefined
-                      }
-                      busy={pendingCombatantIds.has(c.id) || reconcileBlocks}
-                      conditionSuggestions={conditionSuggestions}
-                      conditionDefinitions={campaign?.conditionDefinitions}
-                      conditionSourceOptions={canDmWrite ? orderedCombatants.map((source) => ({ id: source.id, name: source.name })) : [{ id: c.id, name: c.name }]}
-                      defaultConditionSourceCombatantId={currentCombatantId ?? c.id}
-                      ruleSystem={ruleSystem}
-                      rulesHintCampaignId={cid}
-                      rulesHintCompendiumAvailable={rulesHintCompendiumAvailable}
-                      onHpDelta={(delta) => {
-                        // Belt-and-braces with the `busy` prop above: never let a second damage
-                        // intent start while the outcome of the previous one is still unknown (#580).
-                        if (reconcileBlocks || turnAdvancePendingRef.current) return;
-                        const actorId = hpLogActorId(currentCombatantId, c.id);
-                        hpDelta.mutate({ combatantId: c.id, delta, actorId });
-                      }}
-                      onSetTempHp={(value) => patchCombatant(eid, c.id, { hpTemp: value })}
-                      onSetDeathSaves={(patch) => patchCombatant(eid, c.id, patch)}
-                      onRollDeathSave={() => rollDeathSave(c)}
-                      deathSaveOutcome={deathSaveOutcome?.combatantId === c.id ? deathSaveOutcome.outcome : null}
-                      onRollInitiative={() => rollCombatantInitiative(c)}
-                      onSetInitiative={(value) => patchCombatant(eid, c.id, { initiative: value })}
-                      onClearInitiative={() => patchCombatant(eid, c.id, { initiative: null })}
-                      onAddCondition={(cond) => patchCombatant(eid, c.id, { addConditions: [cond] })}
-                      onRemoveCondition={(cond) => patchCombatant(eid, c.id, { removeConditions: [cond] })}
-                      onRename={(name) => patchCombatant(eid, c.id, { name })}
-                      onSetHpMax={(value) => patchCombatant(eid, c.id, { hpMax: value })}
-                      onSetTokenSize={(size) => patchCombatant(eid, c.id, { tokenSize: size })}
-                      onPatchCombatant={(patch, targetEncounterId) => patchCombatant(targetEncounterId, c.id, patch)}
-                      members={membersQuery.data}
-                      onSetControllerUserId={canDmWrite ? (userId) => patchCombatant(eid, c.id, { controllerUserId: userId }) : undefined}
-                      onPatchSourceTurnState={
-                        canDmWrite || c.id === currentCombatantId
-                          ? (sourceCombatantId, patch) => patchCombatantTurnState(sourceCombatantId, patch)
-                          : undefined
-                      }
-                      legendaryActions={c.legendaryActions}
-                      onUseLegendary={
-                        canDmWrite && c.legendaryActions
-                          ? () => patchCombatantTurnState(c.id, { useSlot: LEGENDARY_ACTION_SLOT })
-                          : undefined
-                      }
-                      onReleaseLegendary={
-                        canDmWrite && c.legendaryActions && c.legendaryActions.used > 0
-                          ? () => patchCombatantTurnState(c.id, { releaseSlot: LEGENDARY_ACTION_SLOT })
-                          : undefined
-                      }
-                      onRemove={() => setConfirmRemoveCombatantId(c.id)}
-                      targeting={pendingActionUse ? { legal: actionLegalTargetIds.includes(c.id), selected: actionTargetIds.includes(c.id), declared: actionTargetsDeclared, atCapacity: actionTargetsAtCapacity, onToggle: () => toggleActionTarget(c.id) } : null}
-                    />
-                  ))
-                )}
-              </Card>
-              {canDmWrite && encounter.status !== 'ended' && (
-                <AddCombatantPanel
-                  encounterId={eid}
-                  campaignId={cid}
-                  characters={characters}
-                  existingCombatantCharacterIds={new Set(encounter.combatants.map((c) => c.characterId).filter((id): id is number => id != null))}
-                  rulePack={campaign?.ruleSystem || ''}
-                  enabledPackSlugs={campaign?.enabledPackSlugs ?? EMPTY_PACK_SLUGS}
-                  installedPacks={packsQuery.data ?? EMPTY_RULE_PACKS}
-                  customMechanicsProfile={campaign?.customMechanicsProfile}
-                  onAdded={() => queryClient.invalidateQueries({ queryKey: queryKeys.encounter(eid) })}
-                />
-              )}
+            <PartyTab
+              encounter={encounter}
+              campaignId={cid}
+              currentCombatantId={currentCombatantId}
+              sheets={{ characters, charactersById, ownedCharacterIds, sheetsInteractive, sheetsStatusLabel }}
+              rights={{ canEditCombatant, canEditCombatantPermission, combatantWriteBlocked, riskyBlocked, reconcileBlocks }}
+              changes={combatantChanges}
+              rolls={combatantRolls}
+              hitPoints={{ changeHitPoints, hpFeedbackByCombatant }}
+              order={{ getCombatantRowRef, buildReorderControls }}
+              actions={{ onUseActionRequested, onUseGroupActionRequested, onApplyDamageRolled, targeting: battleMapTargeting }}
+              killPrompts={{ dismissedKillPromptIds, setDismissedKillPromptIds }}
+              rules={{ installedPacks: packsQuery.data, rulesHintCompendiumAvailable }}
+              members={membersQuery.data}
+              onAskToRemove={setConfirmRemoveCombatantId}
+              onError={surfaceActionError}
+            />
           </VttPanelSection>
           <VttPanelSection id="log" activeTabId={activePanelTab}>
               <CombatLog events={events} />
@@ -3198,6 +2698,7 @@ export default function RunSessionPage() {
               {isDm && <PlayerDisplayControls {...playerDisplay} currentEncounterId={encounter.id} />}
             {canEditEncounter && (
               <VisibleToPlayersBar
+                key={eid}
                 visible={!encounter.hidden}
                 onHide={async () => {
                   await queueEncounterPatch({ hidden: true });
@@ -3250,7 +2751,7 @@ export default function RunSessionPage() {
               onError={surfaceActionError}
             />
             {canDmWrite && encounter.status === 'ended' && (
-              <EncounterAftermathPanel campaignId={cid} encounterId={eid} />
+              <EncounterAftermathPanel key={`aftermath-${eid}`} campaignId={cid} encounterId={eid} />
             )}
             {/* Issue #415: DM control to request a check/save from a character. DM-only; players see
                 the resulting prompt above via CheckRequestPrompts. */}
@@ -3265,11 +2766,11 @@ export default function RunSessionPage() {
                     `?? []` matches BattleMap's own defensive read of this same field (review:
                     PR #2174) — cheap insurance against any future caller of this panel with an
                     encounter object that predates the field. */}
-                <MapObjectsPanel encounterId={eid} objects={encounter.mapObjects ?? []} canDmWrite={canDmWrite} onError={surfaceActionError} placementArmed={mapObjectPlacementArm != null} onArmPlacement={handleMapObjectPlacementArmChange} />
+                <MapObjectsPanel key={eid} encounterId={eid} objects={encounter.mapObjects ?? []} canDmWrite={canDmWrite} onError={surfaceActionError} placementArmed={mapObjectPlacementArm != null} onArmPlacement={handleMapObjectPlacementArmChange} />
               </>
             )}
             {canDmWrite && <GroupCheckBoard campaignId={cid} />}
-            <EntityDiscussion campaignId={cid} entityType="encounter" entityId={encounter.id} />
+            <EntityDiscussion key={`discussion-${eid}`} campaignId={cid} entityType="encounter" entityId={encounter.id} />
           </VttPanelSection>
         </>
       }
@@ -3360,18 +2861,18 @@ export default function RunSessionPage() {
       {pendingCombatantUndo && (
         <UndoSnackbar
           key={pendingCombatantUndo.undoToken}
-          message={`${pendingCombatantUndo.name} removed from the encounter.`}
+          message={t('encounters.run.removeDialog.removed', { name: removedName })}
           onUndo={undoRemoveCombatant}
           onExpire={() => setPendingCombatantUndo(null)}
-          successMessage={`${pendingCombatantUndo.name} restored to the encounter.`}
+          successMessage={t('encounters.run.removeDialog.restored', { name: removedName })}
         />
       )}
       {confirmRemoveCombatantId != null && (
         <ConfirmDialog
-          title="Remove this combatant from the encounter?"
-          body={REMOVE_COMBATANT_CONFIRM_BODY}
-          confirmLabel="Remove"
-          pendingLabel="Removing…"
+          title={t('encounters.run.removeDialog.title')}
+          body={t('encounters.run.removeDialog.body')}
+          confirmLabel={t('encounters.run.removeDialog.confirm')}
+          pendingLabel={t('encounters.run.removeDialog.pending')}
           busy={pendingCombatantIds.has(confirmRemoveCombatantId)}
           onConfirm={() => removeCombatant(confirmRemoveCombatantId)}
           onCancel={() => setConfirmRemoveCombatantId(null)}

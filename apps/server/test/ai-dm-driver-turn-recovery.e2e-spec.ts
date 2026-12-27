@@ -790,4 +790,46 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
     expect(caps.slice(0, 2)).toEqual([4096, 300]);
     expect(caps[2]).toBeLessThanOrEqual(2_000);
   });
+
+  describe('a turn that the server started itself (#2493)', () => {
+    const PROMPT = 'The encounter has just ended.';
+    /** The messages of the nth request that hold the server's prompt, and what the story says a player wrote. */
+    const prompts = (n: number): string[] =>
+      h.mock.received[n].messages.flatMap((m) => (m.role === 'user' && m.content?.includes(PROMPT) ? [m.content] : []));
+    const playerLines = async (campaignId: number): Promise<unknown[]> =>
+      (await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/transcript`).set(player)).body.items
+        .filter((e: { kind: string }) => e.kind === 'player.action')
+        .map((e: { payload: { text: string } }) => e.payload.text);
+
+    it('is repeated by Retry as the same request, not as something a player wrote', async () => {
+      const { campaignId } = await table('Server turn');
+      h.script(OUTAGE, OUTAGE, { text: 'The dust settles.' });
+      expect((await post(campaignId, 'ai-dm/trigger', { type: 'encounterEnded' })).status).toBe(202);
+      expect((await h.lever(campaignId, 'nudge', {}, player)).status).toBe(201);
+      restart(campaignId);
+      expect((await h.lever(campaignId, 'nudge', { hint: 'Look at the banner.' }, player)).body.narration).toBe('The dust settles.');
+
+      expect(prompts(0)).toHaveLength(1);
+      expect(prompts(0)[0]).not.toContain('PLAYER_MESSAGE');
+      expect(prompts(1)).toEqual(prompts(0));
+      expect(prompts(2)).toEqual(prompts(0));
+      // The hint is still a player's.
+      expect(sent(2)).toMatch(/PLAYER_MESSAGE_START\][^[]*Look at the banner\./);
+      expect(await playerLines(campaignId)).toEqual([]);
+    });
+
+    it('is not put into the mouth of a player who disputes it, nor is the dispute taken for the server', async () => {
+      const { campaignId } = await table('Server turn disputed');
+      h.script({ text: 'The bandits lie dead.' }, OUTAGE, { text: 'You are right, one fled.' }, OUTAGE, { text: 'It opens.' });
+      await post(campaignId, 'ai-dm/trigger', { type: 'encounterEnded' });
+      await h.lever(campaignId, 'flag', { objection: 'One of them fled.' }, player);
+      expect(prompts(1)).toEqual([]);
+      await h.lever(campaignId, 'nudge', {}, player);
+      for (const n of [1, 2]) expect(sent(n)).toMatch(/PLAYER_MESSAGE_START\][^]*DISPUTES[^]*One of them fled[^]*PLAYER_MESSAGE_END/);
+
+      await h.sendMessage(campaignId, { input: 'I open the gate.' }, player);
+      expect((await h.lever(campaignId, 'nudge', {}, player)).body.narration).toBe('It opens.');
+      for (const n of [3, 4]) expect(sent(n)).toMatch(/PLAYER_MESSAGE_START\][^[]*I open the gate\./);
+    });
+  });
 });

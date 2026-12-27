@@ -30,6 +30,7 @@
  * restore promise, chrome measurement, and the render.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAnnounce } from './Announcer';
 import {
   initialUndoState,
@@ -47,7 +48,7 @@ export function UndoSnackbar({
   onUndo,
   onExpire,
   timeoutMs = 7000,
-  successMessage = 'Restored.',
+  successMessage,
 }: {
   message: string;
   /**
@@ -65,6 +66,7 @@ export function UndoSnackbar({
    */
   successMessage?: string;
 }) {
+  const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<UndoSnapshot>(initialUndoState);
   // App-root live region (mounted once in AnnounceProvider, see Announcer.tsx).
   // Durable: survives this snackbar being unmounted by its parent mid-`undo`.
@@ -153,14 +155,14 @@ export function UndoSnackbar({
       // once the restore POST resolves, so this component unmounts before a
       // screen reader would read its own role="status". The Announcer's polite
       // region lives at the app root and survives that unmount.
-      announce(successMessage);
+      announce(successMessage ?? t('common.undoBar.restored'));
       if (mountedRef.current) {
         setSnapshot((cur) => reduceUndo(cur, { type: 'succeeded' }));
       }
     } catch {
       if (mountedRef.current) {
         setSnapshot((cur) =>
-          reduceUndo(cur, { type: 'failed' }),
+          reduceUndo(cur, { type: 'failed', error: t('common.undoBar.failed') }),
         );
       }
     }
@@ -176,12 +178,10 @@ export function UndoSnackbar({
   // string so a screen reader announces the transition (polite: this is a
   // recoverable, non-interrupting affordance).
   const announcement = busy
-    ? 'Restoring…'
-    : failed
-      ? (error ?? 'Restore failed')
-      : message;
+    ? t('common.undoBar.restoring')
+    : (error ?? message);
 
-  const actionLabel = busy ? 'Restoring…' : failed ? 'Retry' : 'Undo';
+  const actionLabel = busy ? t('common.undoBar.restoring') : failed ? t('common.retry') : t('common.undoBar.undo');
 
   return (
     <div
@@ -212,7 +212,7 @@ export function UndoSnackbar({
         <button
           type="button"
           className="cf-undo-snackbar__dismiss"
-          aria-label="Dismiss"
+          aria-label={t('common.dismiss')}
           onClick={() => onExpire()}
           disabled={busy}
         >

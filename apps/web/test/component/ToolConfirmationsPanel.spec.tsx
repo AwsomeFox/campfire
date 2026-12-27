@@ -1,10 +1,11 @@
 /** What the DM sees and can answer for a change that may already have happened (issue #2292). */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { AiDmToolConfirmation } from '@campfire/schema';
+import type { AiDmToolConfirmation, Proposal } from '@campfire/schema';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import '../../src/i18n';
+import i18n from '../../src/i18n';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../src/lib/api', async (original) => ({
@@ -14,7 +15,7 @@ vi.mock('../../src/lib/api', async (original) => ({
 
 import { AnnounceProvider } from '../../src/components/Announcer';
 import { ApiError } from '../../src/lib/api';
-import { invalidateAiDmToolConfirmations } from '../../src/lib/query';
+import { invalidateAiDm, invalidateAiDmToolConfirmations } from '../../src/lib/query';
 import { ToolConfirmationsPanel, type ConfirmationFailure } from '../../src/features/ai-dm/ToolConfirmationsPanel';
 
 const waiting: AiDmToolConfirmation = {
@@ -469,5 +470,154 @@ describe('the changes of one AI turn', () => {
     await screen.findByText('4 changes from AI turn 2');
     press('Approve all');
     expect((await screen.findByTestId('error-note')).textContent).toMatch(/may or may not have gone through.*4 changes from AI turn 2/);
+  });
+});
+
+describe('the proposals of the turn stand on the same card (#2484)', () => {
+  const at = '2026-01-01T00:00:01.000Z';
+  const proposal = (id: number, over: Partial<Proposal> = {}) => ({
+    id, campaignId: 7, entityType: 'quest', entityId: 5, action: 'update', payload: { status: 'completed' }, snapshot: { title: 'Kill the baron', status: 'active' },
+    proposer: 'AI', status: 'pending', createdAt: at, updatedAt: at, aiTurnId: 'turn-a', ...over,
+  }) as Proposal;
+  const hit = { ...waiting, turnId: 'turn-a' };
+  const npc = proposal(2, { entityType: 'npc', entityId: null, action: 'create', payload: { name: 'Ada', role: 'Smith', description: `Tall and loud, ${'with a hammer '.repeat(5)}. Trusts nobody.` }, snapshot: null });
+  let calls: AiDmToolConfirmation[];
+  let proposals: Proposal[];
+
+  function open() {
+    mocks.get.mockImplementation(async (url: string) => (url.endsWith('/proposals?status=pending') ? proposals : calls));
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={client}><AnnounceProvider><Panel /></AnnounceProvider></QueryClientProvider>
+      </MemoryRouter>,
+    );
+  }
+  const button = (name: string | RegExp, expanded?: boolean) => screen.getByRole('button', expanded === undefined ? { name } : { name, expanded });
+  const posted = () => mocks.post.mock.calls.map(([url, body]) => [String(url).replace('/api/v1/', ''), body]);
+
+  test('each says what is new or what changes; those of people and other apps are not here', async () => {
+    calls = [hit];
+    proposals = [proposal(1), npc, proposal(3, { aiTurnId: undefined, payload: { title: 'Find the cat' } })];
+    open();
+    await screen.findByText('3 changes from AI turn 2');
+    expect(screen.getByTestId('ai-tool-confirmations-count').textContent).toBe('3');
+    expect(document.body.textContent).not.toContain('Find the cat');
+    // The line says it already, before anything is opened.
+    fireEvent.click(button('Update quest "Kill the baron" status: active → completed', false));
+    const row = screen.getAllByTestId('ai-tool-confirmation-row')[1];
+    expect(row.textContent).toMatch(/status\s*active\s*→ completed/);
+    expect(within(row).getByRole('link', { name: 'Edit it on the Proposals page' }).getAttribute('href')).toBe('/c/7/proposals');
+    // And that there is more, when it cannot say all.
+    const line = button(/^Create npc "Ada" role: Smith · description: Tall.*… \(open for more\)$/, false);
+    expect(line.textContent).not.toContain('Trusts nobody');
+    fireEvent.click(line);
+    expect(screen.getAllByTestId('ai-tool-confirmation-row')[2].textContent).toMatch(/→ Tall.*Trusts nobody/);
+  });
+
+  test('Approve all takes the changes of the game first, then the versions of the proposals on the card', async () => {
+    calls = [hit];
+    proposals = [proposal(1), npc];
+    mocks.post.mockImplementation(async (url: string) => {
+      if (url.endsWith('tool-confirmation')) return { confirmation: null };
+      // The quest was changed by somebody meanwhile.
+      proposals = [proposal(1, { updatedAt: '2026-01-01T00:09:00.000Z' })];
+      calls = [];
+      return { results: [{ id: 1, ok: false, status: 409, error: 'server words', code: 'STALE_PROPOSAL_TARGET' }, { id: 2, ok: true }] };
+    });
+    open();
+    await screen.findByText('3 changes from AI turn 2');
+    fireEvent.click(button('Approve all'));
+    // It stays open and says why; the rest is done.
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/has changed since it was made.*Update quest "Kill the baron"/);
+    expect(posted()).toEqual([
+      ['campaigns/7/ai-dm/tool-confirmation', { action: 'approve', confirmationId: 'confirm-1' }],
+      ['proposals/batch/approve', { ids: [1, 2], expectedUpdatedAt: { 1: at, 2: at } }],
+    ]);
+    await screen.findByText('2 of 3 changes approved.');
+    await waitFor(() => expect(screen.getAllByTestId('ai-tool-confirmation-row')).toHaveLength(1));
+    expect(button('Reject')).toBeTruthy();
+  });
+
+  test('when a change of the game cannot be made, the proposals of the turn wait with the rest', async () => {
+    calls = [hit];
+    proposals = [npc];
+    mocks.post.mockRejectedValue(new ApiError(409, 'Nothing was changed: the fight is over.', [], 'conflict'));
+    open();
+    await screen.findByText('2 changes from AI turn 2');
+    fireEvent.click(button('Approve all'));
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/the fight is over/);
+    expect(posted()).toHaveLength(1);
+    expect(screen.getAllByTestId('ai-tool-confirmation-row')).toHaveLength(2);
+  });
+
+  test('Reject all gives the reason to both', async () => {
+    calls = [hit];
+    proposals = [npc];
+    mocks.post.mockImplementation(async (url: string) => (url.endsWith('tool-confirmation') ? { confirmation: null } : { results: [{ id: 2, ok: true }] }));
+    open();
+    await screen.findByText('2 changes from AI turn 2');
+    fireEvent.click(button('Say why not'));
+    fireEvent.change(screen.getByRole('textbox', { name: /Why not/ }), { target: { value: 'Too early.' } });
+    fireEvent.click(button('Reject all'));
+    await waitFor(() => expect(posted()).toEqual([
+      ['campaigns/7/ai-dm/tool-confirmation', { action: 'reject', confirmationId: 'confirm-1', reason: 'Too early.' }],
+      ['proposals/batch/reject', { ids: [2], note: 'Too early.' }],
+    ]));
+  });
+
+  test('a new version is shown, and must stand for a moment before it can be approved', async () => {
+    calls = [];
+    proposals = [npc];
+    const revised = { ...npc, payload: { name: 'Ada', role: 'Assassin' }, updatedAt: '2026-01-01T00:09:00.000Z' };
+    mocks.post.mockImplementationOnce(async () => {
+      proposals = [revised];
+      return { results: [{ id: 2, ok: false, status: 409, error: 'server words', code: 'PROPOSAL_CHANGED' }] };
+    }).mockResolvedValue({ results: [{ id: 2, ok: true }] });
+    open();
+    // The only one of its turn is open.
+    await screen.findByText('→ Smith');
+    fireEvent.click(button('Approve'));
+    await screen.findByText('→ Assassin');
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/changed after you read it/);
+    fireEvent.click(button('Approve'));
+    expect(posted()).toHaveLength(1);
+    await settled();
+    fireEvent.click(button('Approve'));
+    await waitFor(() => expect(posted()[1]).toEqual(['proposals/batch/approve', { ids: [2], expectedUpdatedAt: { 2: revised.updatedAt } }]));
+  });
+
+  test('one that was answered elsewhere goes, and an answer that came too late says so', async () => {
+    calls = [];
+    proposals = [proposal(1), npc];
+    open();
+    await screen.findByText("2 changes from the AI's last turn");
+    proposals = [npc];
+    await act(async () => invalidateAiDm(client, 7));
+    await waitFor(() => expect(screen.getAllByTestId('ai-tool-confirmation-row')).toHaveLength(1));
+    await settled();
+    mocks.post.mockImplementation(async () => {
+      proposals = [];
+      return { results: [{ id: 2, ok: false, status: 409, error: 'Proposal 2 is already rejected' }] };
+    });
+    fireEvent.click(button('Approve'));
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/already answered somewhere else.*Create npc "Ada"/);
+    expect(screen.queryByTestId('ai-tool-confirmation-row')).toBeNull();
+  });
+
+  test('a deletion says what goes, and Arabic readers get it in Arabic', async () => {
+    calls = [];
+    proposals = [proposal(1, { action: 'delete', payload: {} }), npc];
+    await i18n.changeLanguage('ar');
+    try {
+      open();
+      await screen.findByText('تغييرات من آخر دور للذكاء الاصطناعي: 2');
+      fireEvent.click(button(/حذف مهمة «Kill the baron»/, false));
+      expect(screen.getAllByTestId('ai-tool-confirmation-row')[0].textContent).toContain('Kill the baronstatusactive');
+      fireEvent.click(button(/إنشاء شخصية غير لاعبة «Ada»/, false));
+      expect(screen.getByRole('link', { name: 'عدّله في صفحة المقترحات' })).toBeTruthy();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

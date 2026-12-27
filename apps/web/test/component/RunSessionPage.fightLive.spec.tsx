@@ -17,13 +17,15 @@ import {
   Campaign,
   Character,
   Combatant,
+  Comment,
+  EncounterAftermath,
   EncounterWithCombatants,
   TurnWorkspace,
   defaultCombatantStatblock,
   type CampaignEvent,
   type TableSafetyHold,
 } from '@campfire/schema';
-import '../../src/i18n';
+import i18n from '../../src/i18n';
 import { attackSpec, turnWorkspace } from './support/fight';
 
 type Write = {
@@ -116,7 +118,10 @@ const server: {
   reads: string[];
   /** Set to hold back reads of the encounter, as a slow server would. */
   holdEncounterReads: boolean;
-} = { encounters: new Map(), characters: [], turn: null, reads: [], holdEncounterReads: false };
+  /** By fight, for the "Table" tab. Fights without an entry have none. */
+  aftermaths: Map<number, EncounterAftermath>;
+  comments: Map<number, Comment>;
+} = { encounters: new Map(), characters: [], turn: null, reads: [], holdEncounterReads: false, aftermaths: new Map(), comments: new Map() };
 
 function combatant(id: number, name: string, extra: Partial<Combatant> = {}): Combatant {
   return Combatant.parse({ id, encounterId: 1, kind: 'monster', name, initiative: 20 - id, hpCurrent: 20, hpMax: 20, sortOrder: id, ...extra });
@@ -134,6 +139,31 @@ function encounter(id: number, combatants: Combatant[]): EncounterWithCombatants
     combatants,
     createdAt: NOW,
     updatedAt: NOW,
+  });
+}
+
+function aftermath(encounterId: number, extra: Partial<EncounterAftermath> = {}): EncounterAftermath {
+  return EncounterAftermath.parse({
+    encounterId,
+    campaignId: CAMPAIGN_ID,
+    outcome: { rounds: 1, dead: [], downed: [], survivors: [] },
+    recapDraft: '',
+    combatLogHighlights: [],
+    xp: { supported: false, suggestedPartyTotal: null, suggestedPerCharacter: null, undistributedXp: null, difficultyLabel: '', warnings: [] },
+    xpAwardedAt: null,
+    xpAwarded: false,
+    milestoneMode: false,
+    loot: { items: [], coins: {} },
+    difficulty: {
+      status: 'unsupported', label: 'None', band: null, thresholds: { easy: 0, medium: 0, hard: 0, deadly: 0 },
+      partySize: 0, partyLevels: [], monsterCount: 0, totalMonsterXp: 0, multiplier: 1, adjustedXp: 0, monstersMissingRating: 0, warnings: [], assumptions: [],
+    },
+    handoffs: { recapPath: '/', awardXpPath: '/', inventoryPath: '/', questPath: null, sessionPath: null, encounterLogPath: '/' },
+    questId: null,
+    sessionId: null,
+    locationId: null,
+    dismissedAt: null,
+    ...extra,
   });
 }
 
@@ -160,6 +190,13 @@ fake.get = async (path: string) => {
   if (path.endsWith('/turn') && server.turn) return structuredClone(server.turn);
   if (path.endsWith('/safety')) return { campaignId: CAMPAIGN_ID, active: false } satisfies Partial<TableSafetyHold>;
   if (path.includes('/rolls?')) return [];
+  const aftermathRead = server.aftermaths.get(Number(/\/encounters\/(\d+)\/aftermath$/.exec(path)?.[1]));
+  if (aftermathRead) return structuredClone(aftermathRead);
+  if (path.includes('/comments?')) {
+    const comment = server.comments.get(Number(new URLSearchParams(path.split('?')[1]).get('entityId')));
+    const items = comment ? [{ root: comment, replies: [], replyCount: 0, replyHasMore: false, replyNextCursor: null }] : [];
+    return { items, total: items.length, totalComments: items.length, hasMore: false, nextCursor: null, limit: 20 };
+  }
   if (/\/(events|members|packs|check-requests|locations|quests|sessions)$/.test(path)) return [];
   throw new ApiError(404, `not part of this test: ${path}`);
 };
@@ -274,6 +311,8 @@ beforeEach(() => {
   server.reads = [];
   server.holdEncounterReads = false;
   server.turn = null;
+  server.aftermaths.clear();
+  server.comments.clear();
   server.characters = [
     Character.parse({ id: 11, campaignId: CAMPAIGN_ID, name: 'Aria', ownerUserId: 'me', createdAt: NOW, updatedAt: NOW }),
   ];
@@ -1038,6 +1077,36 @@ describe('removing a combatant', () => {
     );
   });
 
+  test('the question and the undo speak the language of the reader', async () => {
+    await openFight();
+    fireEvent.click(rowButton(GOBLIN, 'Remove Goblin'));
+    const english = await screen.findByRole('dialog', { name: 'Remove this combatant from the encounter?' });
+    expect(english.textContent).toContain('HP, conditions, initiative, and turn state');
+    expect(english.textContent).toContain('undo it immediately');
+    try {
+      await act(async () => { await i18n.changeLanguage('ar'); });
+      await confirm(/هل تريد إزالة هذا المقاتل/, 'إزالة');
+      await waitFor(() => expect(writes('delete', removal)).toHaveLength(1));
+      expect(screen.getByRole('dialog').textContent).toContain('جارٍ الإزالة…');
+      await answer(writes('delete', removal)[0]!, { ok: { undoToken: 'undo-goblin' } });
+      const bar = within(await screen.findByTestId('undo-snackbar'));
+      expect(bar.getAllByText('تمت إزالة \u2068Goblin\u2069 من المواجهة.').length).toBeGreaterThan(0);
+      expect(bar.getByRole('button', { name: 'إغلاق' })).toBeTruthy();
+      const press = async (name: string, how: Parameters<typeof answer>[1]) => {
+        const sent = writes('post', '/undo-remove').length;
+        fireEvent.click(bar.getByRole('button', { name }));
+        await waitFor(() => expect(writes('post', '/undo-remove')).toHaveLength(sent + 1));
+        await answer(writes('post', '/undo-remove')[sent]!, how);
+      };
+      await press('تراجع', { error: refused() });
+      expect((await bar.findAllByText(/تعذّر التراجع/)).length).toBeGreaterThan(0);
+      await press('إعادة المحاولة', { ok: {} });
+      expect(await screen.findByText('تمت إعادة \u2068Goblin\u2069 إلى المواجهة.')).toBeTruthy();
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+
   test('a late answer offers no undo in the fight you have moved on to', async () => {
     await openFight();
     await askAndConfirm();
@@ -1069,6 +1138,192 @@ describe('removing a combatant', () => {
 
     const offers = await screen.findAllByTestId('undo-snackbar');
     expect(offers.map((offer) => offer.querySelector('[aria-hidden]')?.textContent)).toEqual(['Encounter moved to Trash.']);
+  });
+});
+
+/** The page stays while the DM goes from one fight to another, so whatever was open for the first one has to go. */
+describe('going to another fight', () => {
+  /** Some are drawn inside a tab of the panel that is not in front here, hence `hidden`. */
+  const dialogs = () => screen.queryAllByRole('dialog', { hidden: true }).length;
+  const undoBars = () => screen.queryAllByTestId('undo-snackbar').length;
+  const outsideDialogs = (name: string) =>
+    screen.getAllByRole('button', { name, hidden: true }).find((button) => !button.closest('[role="dialog"]'))!;
+  const inFight = async (id: number, goblin: string) => {
+    await act(async () => goTo(`/c/${CAMPAIGN_ID}/encounters/${id}`));
+    await waitFor(() => expect(screen.getByRole('button', { name: `Remove ${goblin}`, hidden: true })).toBeTruthy());
+  };
+  /** Both fights have been looked at before, as with the browser's Back button: nothing is taken down in between. */
+  const openBoth = async (change: Partial<EncounterWithCombatants> = {}, ready?: () => unknown) => {
+    for (const [id, fight] of server.encounters) server.encounters.set(id, { ...fight, ...change });
+    await openFight('dm', ready);
+    await inFight(2, 'Other goblin');
+    await inFight(1, 'Goblin');
+  };
+  const leave = () => inFight(2, 'Other goblin');
+
+  test.each([
+    ['removing a combatant', 'running', 'Remove Goblin'],
+    ['ending the fight', 'running', 'End'],
+    ['reopening the fight', 'ended', 'Reopen'],
+    ['deleting the fight', 'ended', 'Delete'],
+  ] as const)('closes the question about %s', async (_what, status, button) => {
+    await openBoth({ status }, () => screen.queryByRole('button', { name: status === 'ended' ? 'Reopen' : 'End', hidden: true }));
+    fireEvent.click(outsideDialogs(button));
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await leave();
+    expect(dialogs()).toBe(0);
+    // Nor does it wait for the DM in the first fight.
+    await inFight(1, 'Goblin');
+    expect(dialogs()).toBe(0);
+  });
+
+  test('closes the question about removing a combatant when the other fight still has to load', async () => {
+    await openFight();
+    fireEvent.click(rowButton(GOBLIN, 'Remove Goblin'));
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await leave();
+    expect(dialogs()).toBe(0);
+  });
+
+  test('closes the question about taking the map away', async () => {
+    withMap();
+    await openBoth({ mapAttachmentId: 42 });
+    fireEvent.click(await screen.findByTestId('map-setup-toggle'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove map' }));
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await leave();
+    expect(dialogs()).toBe(0);
+  });
+
+  test('closes the choice of an icon, and forgets the set piece that waits for a press on the map', async () => {
+    await openBoth();
+    const pieces = () => within(screen.getByTestId('map-objects-panel'));
+    const chooseIcon = () => fireEvent.click(pieces().getByRole('button', { name: 'Choose icon', hidden: true }));
+    chooseIcon();
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await leave();
+    expect(dialogs()).toBe(0);
+
+    chooseIcon();
+    await waitFor(() => expect(dialogs()).toBe(1));
+    fireEvent.click(document.querySelector('[data-icon-picker-tile][data-icon-slug]:not([data-icon-slug=""])')!);
+    fireEvent.click(pieces().getByRole('button', { name: 'Place on map', hidden: true }));
+    expect(screen.getByTestId('map-objects-armed-hint')).toBeTruthy();
+    await inFight(1, 'Goblin');
+    expect(screen.queryByTestId('map-objects-armed-hint')).toBeNull();
+  });
+
+  test('closes the question about giving up concentration', async () => {
+    server.turn = turnWorkspace({
+      concentration: 'Haste',
+      spellSlots: { '1': { max: 2, used: 0 } },
+      spells: [{ name: 'Bless', level: 1, concentration: true, castingSlot: 'action', resolvable: false, spec: null, actionIndex: 0 }],
+    });
+    await openBoth();
+    fireEvent.click(await screen.findByTestId('toggle-spellbook-btn'));
+    fireEvent.click(await screen.findByTestId(/^cast-spell-/));
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await leave();
+    expect(dialogs()).toBe(0);
+  });
+
+  test('takes away the offer to put a removed combatant back', async () => {
+    await openBoth();
+    fireEvent.click(rowButton(GOBLIN, 'Remove Goblin'));
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(writes('delete', `/combatants/${GOBLIN}`)).toHaveLength(1));
+    await answer(writes('delete', `/combatants/${GOBLIN}`)[0]!, { ok: { undoToken: 'undo-goblin' } });
+    await waitFor(() => expect(undoBars()).toBe(1));
+    await leave();
+    expect(undoBars()).toBe(0);
+  });
+
+  test('takes away the bar of a deleted fight, which would lead back to the list', async () => {
+    await openBoth({ status: 'ended' }, () => screen.queryByRole('button', { name: 'Reopen', hidden: true }));
+    fireEvent.click(outsideDialogs('Delete'));
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Delete encounter' }));
+    await waitFor(() => expect(writes('delete', '/encounters/1')).toHaveLength(1));
+    await answer(writes('delete', '/encounters/1')[0]!, { ok: {} });
+    await waitFor(() => expect(undoBars()).toBe(1));
+    await leave();
+    expect(undoBars()).toBe(0);
+  });
+
+  test('takes away rolled damage that waits for a target', async () => {
+    await openBoth();
+    act(() => fake.damageRolled!(8, 'Fireball'));
+    await screen.findByTestId(`apply-damage-target-${GOBLIN}`);
+    await leave();
+    expect(screen.queryByTestId(`apply-damage-target-${GOBLIN}`)).toBeNull();
+  });
+
+  test('takes away an action that waits for its targets', async () => {
+    server.turn = turnWorkspace({
+      current: { combatantId: ARIA, name: 'Aria', kind: 'character', characterId: 11 },
+      suggestedActions: [{ actionIndex: 0, name: 'Longsword', source: 'action', resolvable: true, spec: attackSpec() }],
+    });
+    await openBoth();
+    fireEvent.click(await within(document.getElementById('turn-workspace')!).findByTestId('suggested-action-use'));
+    await screen.findByTestId('action-use-panel');
+    await leave();
+    expect(screen.queryByTestId('action-use-panel')).toBeNull();
+  });
+
+  // "Undo" there would change the other fight.
+  test.each(['before', 'after'] as const)('takes away the offer to show a hidden fight again (left %s the server answered)', async (left) => {
+    await openBoth();
+    fireEvent.click(within(screen.getByTestId('visible-to-players-bar')).getByRole('button', { name: 'Hide', hidden: true }));
+    const hide = () => writes('patch', '/encounters/1').find((write) => write.body.hidden === true);
+    await waitFor(() => expect(hide()).toBeTruthy());
+    const hidden = { ...server.encounters.get(1)!, hidden: true, updatedAt: '2026-01-01T00:00:01.000Z' };
+    server.encounters.set(1, hidden);
+    if (left === 'before') await leave();
+    await answer(hide()!, { ok: hidden });
+    if (left === 'after') {
+      await waitFor(() => expect(undoBars()).toBe(1));
+      await leave();
+    }
+    expect(undoBars()).toBe(0);
+    expect(screen.getByTestId('visible-to-players-bar')).toBeTruthy();
+  });
+
+  test('closes the question about deleting a comment, and empties the box for a new one', async () => {
+    server.comments.set(1, Comment.parse({
+      id: 70, campaignId: CAMPAIGN_ID, entityType: 'encounter', entityId: 1, authorUserId: 'me', body: 'About the first fight', createdAt: NOW, updatedAt: NOW,
+    }));
+    await openBoth();
+    await screen.findByText('About the first fight');
+    const box = () => screen.getByPlaceholderText<HTMLTextAreaElement>('Add to the discussion…');
+    fireEvent.change(box(), { target: { value: 'Only for the first fight' } });
+    fireEvent.click(within(document.getElementById('discussion-encounter-1')!).getByRole('button', { name: 'Delete', hidden: true }));
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await leave();
+    expect(dialogs()).toBe(0);
+    expect(box().value).toBe('');
+  });
+
+  test.each(['before', 'after'] as const)('keeps the XP of an ended fight out of the next one (left %s the server answered)', async (left) => {
+    server.aftermaths.set(1, aftermath(1));
+    server.aftermaths.set(2, aftermath(2, { outcome: { rounds: 2, dead: [], downed: [], survivors: [] } }));
+    await openBoth({ status: 'ended' }, () => screen.queryByRole('button', { name: 'Reopen', hidden: true }));
+    const award = () => screen.findByRole('button', { name: 'Award XP to Party', hidden: true });
+    const amount = () => screen.getByPlaceholderText<HTMLInputElement>('Custom XP');
+    const outcome = () => document.getElementById('encounter-aftermath-outcome-heading')!.parentElement!.textContent;
+    await award();
+    await waitFor(() => expect(outcome()).toContain('Rounds: 1'));
+    fireEvent.change(amount(), { target: { value: '500' } });
+    fireEvent.click(await award());
+    const sent = writes('post', '/encounters/1/aftermath/apply-xp')[0]!;
+    if (left === 'before') await leave();
+    await answer(sent, { ok: aftermath(1, { xpAwarded: true }) });
+    if (left === 'after') {
+      await screen.findByText(/XP awarded to party!/);
+      await leave();
+    }
+    await award();
+    expect(outcome()).toContain('Rounds: 2');
+    expect(amount().value).toBe('');
+    expect(screen.queryByText(/XP awarded to party!/)).toBeNull();
   });
 });
 

@@ -22,6 +22,12 @@
       "announceSpent": "{{name}} spent",
       "announceRestored": "{{name}} restored"
     },
+    "xp": {
+      "levelTitle": "Level",
+      "mediumTable": "This is the medium experience table, the usual one. If your group plays slow or fast, go by your rulebook.",
+      "none": "This game has no experience points. Level up when your DM says so.",
+      "noneAtCap": "Level {{level}} is the highest level in this game."
+    },
     "ddbImport": {
       "summaryTitle": "Imported from D&D Beyond",
       "actionsCount_one": "{{count}} attack/action imported",
@@ -33,6 +39,13 @@
       "entriesOmitted_one": "{{count}} additional entry didn't fit and was not imported — add it on the sheet.",
       "entriesOmitted_other": "{{count}} additional entries didn't fit and were not imported — add them on the sheet.",
       "done": "Done"
+    },
+    "statusWord": {
+      "active": "Active",
+      "draft": "Draft",
+      "dead": "Dead",
+      "retired": "Retired",
+      "inactive": "Inactive"
     },
     "statusHelp": "Only active characters join new fights. A draft becomes active by itself when its sheet is filled in. A character you set back to Draft stays a draft until you change the status.",
     "notActiveHelp": "This character stays on the party list but does not join new fights.",

@@ -75,7 +75,7 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
       approve: async (id: string) => expect((await answer(id)).body.result).toMatchObject({ isError: false }),
       /** What the story says became of each change that had to wait, oldest first (#2309). */
       story: async (): Promise<unknown[]> =>
-        ((await api('get', `campaigns/${campaignId}/ai-dm/transcript`, undefined, player)).body.items as AiDmTranscriptEvent[])
+        ((await api('get', `campaigns/${campaignId}/ai-dm/transcript`)).body.items as AiDmTranscriptEvent[])
           .filter((e) => e.payload.pendingConfirmation)
           .sort((a, b) => a.seq - b.seq)
           .map((e) => e.payload.outcome),
@@ -162,19 +162,19 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect(await t.waiting()).toEqual(before);
     expect(await t.hp()).toBe(90);
 
-    // Retry of the same message knows that these wait, and asks for none of them again.
+    // Until a DM has answered, there is no Retry (#2452).
+    expect((await h.lever(t.campaignId, 'nudge', {}, player)).status).toBe(409);
+    for (const { id } of before) await t.approve(id);
+    expect(await t.hp()).toBe(90 - 3 - damage - 4);
+    // Retry of the same message knows that these are made, and asks for none of them again.
     h.script({ text: '', toolCalls: [{ id: 'x', name: t.hit(-3)[0], arguments: t.hit(-3)[1] }] }, { text: 'She staggers.' });
     expect((await h.lever(t.campaignId, 'nudge', {}, player)).status).toBe(201);
     expect(JSON.stringify(h.mock.received.at(-1)?.messages)).toContain('not_repeated');
+    expect(await t.waiting()).toEqual([]);
     // What the AI asks for now does not get the id of an entry from before the restart.
     await t.ai(t.hit(-5));
-    const after = await t.waiting();
-    expect(after.slice(0, 3)).toEqual(before);
-    expect(new Set(after.map((e) => e.id)).size).toBe(4);
-
-    for (const { id } of after) await t.approve(id);
-    expect(await t.hp()).toBe(90 - 3 - damage - 4 - 5);
-    expect(await t.waiting()).toEqual([]);
+    const [after] = await t.waiting();
+    expect(before.map((e) => e.id)).not.toContain(after.id);
   });
 
   it('a change that was being applied when the server died may have happened, and never runs again', async () => {
@@ -276,10 +276,10 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
     expect(await t.waiting()).toEqual([first]);
     expect((await h.getDriverSession(t.campaignId)).body.state).toBe('paused');
     expect((await h.lever(t.campaignId, 'resume')).status).toBe(201);
+    await t.approve(first.id);
     h.script({ text: '', toolCalls: [{ id: 'x', name: t.hit(-3)[0], arguments: t.hit(-3)[1] }] }, { text: 'She staggers.' });
     expect((await h.lever(t.campaignId, 'nudge', {}, player)).status).toBe(201);
-    expect(await t.waiting()).toEqual([first]);
-    await t.approve(first.id);
+    expect(await t.waiting()).toEqual([]);
     expect(await t.hp()).toBe(87);
   });
 
@@ -420,7 +420,8 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
       });
     });
     expect((await t.waiting()).map((e) => e.id)).toEqual(['confirm-1', 'confirm-2', 'confirm-3']);
-    await t.ai(t.hit(-5));
+    // Paused, so that the AI does not tell its story again after the last answer (#2452).
+    await made(`campaigns/${t.campaignId}/ai-dm/pause`, { paused: true });
     await t.approve('confirm-1');
     expect(await t.hp()).toBe(87);
     for (const id of ['confirm-2', 'confirm-3']) {
@@ -430,6 +431,8 @@ describe('ai-dm driver — waiting changes survive a restart (#2292)', () => {
       expect((await t.waiting()).some((e) => e.id === id && !e.mayHaveHappened)).toBe(true);
       expect((await t.answer(id, 'reject')).status).toBe(201);
     }
+    await made(`campaigns/${t.campaignId}/ai-dm/pause`, { paused: false });
+    await t.ai(t.hit(-5));
     expect(await t.waiting()).toHaveLength(1);
     expect(await t.hp()).toBe(87);
   });

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import {
   QuestCreate,
@@ -48,7 +48,7 @@ import {
 } from '../storylines/storylines.service';
 import { RulesService } from '../rules/rules.service';
 import { ProposalRecordsService, isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
-import { assertProposalTargetFresh, staleProposalTarget } from './proposal-snapshot';
+import { assertProposalTargetFresh, hashProposalSnapshot, stableStringify, staleProposalTarget } from './proposal-snapshot';
 
 type ProposalResolveInput = z.infer<typeof ProposalResolve>;
 type ProposalApproveInput = z.infer<typeof ProposalApprove>;
@@ -85,7 +85,7 @@ function revisionUserForApprovedProposal(
 /** One entry in a batch approve/reject result — success carries the resolved proposal, failure the reason. */
 export type BatchResolveResult =
   | { id: number; ok: true; proposal: Proposal }
-  | { id: number; ok: false; status: number; error: string };
+  | { id: number; ok: false; status: number; error: string; /** As in the answer to a single one, e.g. `PROPOSAL_CHANGED`. */ code?: string };
 
 export { isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
 
@@ -129,8 +129,19 @@ const UPDATE_SCHEMAS: Record<ProposableEntityType, z.ZodTypeAny> = {
   timeline_event: TimelineEventUpdate.strict(),
 };
 
+/** The proposer revised it after the DM read it. Nothing is applied; the DM reads it again. */
+const proposalChanged = () =>
+  new ConflictException({
+    code: 'PROPOSAL_CHANGED',
+    message: 'This suggestion was changed after you read it, so it was not approved. Read it again first.',
+  });
+
 @Injectable()
 export class ProposalsService {
+  /** Already `approved` in the table while the change is being made. It can still fail (#2452). */
+  private readonly inApproval: number[] = [];
+  private answerHook: (campaignId: number, proposalId: number) => void = () => {};
+
   constructor(
     private readonly records: ProposalRecordsService,
     private readonly audit: AuditService,
@@ -148,6 +159,48 @@ export class ProposalsService {
     private readonly rules?: RulesService,
   ) {}
 
+  /** Called after every attempt to approve, reject or withdraw a proposal (#2452). It must not throw. */
+  registerAnswerHook(hook: (campaignId: number, proposalId: number) => void): void {
+    this.answerHook = hook;
+  }
+
+  beingApproved(): readonly number[] {
+    return this.inApproval;
+  }
+
+  /**
+   * Call this before a change that a DM approved is made, with the proposals of the same AI turn, and
+   * call what it returns once the change is made (#2484). That change is no edit by somebody else, so a
+   * proposal for the same character, NPC or place does not count as outdated because of it.
+   *
+   * One that was outdated before stays so. So does one that would take back what the change has just done.
+   */
+  async followChange(ids: readonly number[]): Promise<() => Promise<void>> {
+    const target = async (id: number) => {
+      const row = await this.records.getRowOrThrow(id);
+      if (row.status !== 'pending' || row.entityId === null || !isProposableEntityType(row.entityType)) return null;
+      const now = await this.records.getCurrentAuthorizedSnapshot(row.campaignId, row.entityType, row.entityId, 'dm');
+      return now && { row, now };
+    };
+    const upToDate: Array<{ id: number; before: Record<string, unknown> }> = [];
+    for (const id of ids) {
+      const found = await target(id);
+      if (found && hashProposalSnapshot(found.now) === found.row.baseSnapshotHash) upToDate.push({ id, before: found.now });
+    }
+    return async () => {
+      for (const { id, before } of upToDate) {
+        const found = await target(id);
+        if (!found) continue;
+        const { row, now } = found;
+        const payload = fromJsonText<Record<string, unknown>>(row.payload, {});
+        const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
+        if (Object.keys(payload).every((key) => same(now[key], before[key]) || same(now[key], payload[key]))) {
+          await this.records.rebase(id, now);
+        }
+      }
+    };
+  }
+
   async listForCampaign(
     campaignId: number,
     status: string | undefined,
@@ -155,6 +208,12 @@ export class ProposalsService {
     opts?: { proposerUserId?: string },
   ): Promise<Proposal[]> {
     return this.records.listForCampaign(campaignId, status, role, opts);
+  }
+
+  /** What a person or an app reads, over REST and MCP. */
+  async list(campaignId: number, status: string | undefined, role: Role, opts?: { proposerUserId?: string; aiProposer?: string }): Promise<Proposal[]> {
+    const list = await this.records.listForCampaign(campaignId, status, role, opts);
+    return role === 'dm' ? this.records.withAiTurns(campaignId, list) : list;
   }
 
   /**
@@ -365,6 +424,18 @@ export class ProposalsService {
    * after a successful claim; if it throws, we revert the claim to `pending`.
    */
   async approve(id: number, input: ProposalApproveInput, user: RequestUser, role: Role): Promise<Proposal> {
+    const { campaignId } = await this.records.getRowOrThrow(id);
+    this.inApproval.push(id);
+    try {
+      return await this.applyApproval(id, input, user, role);
+    } finally {
+      // Only this attempt: two DMs can press Approve at the same time.
+      this.inApproval.splice(this.inApproval.indexOf(id), 1);
+      this.answerHook(campaignId, id);
+    }
+  }
+
+  private async applyApproval(id: number, input: ProposalApproveInput, user: RequestUser, role: Role): Promise<Proposal> {
     const existing = await this.records.getRowOrThrow(id);
     if (existing.status !== 'pending') {
       throw new ConflictException(`Proposal ${id} is already ${existing.status}`);
@@ -372,6 +443,8 @@ export class ProposalsService {
     if (!isProposableEntityType(existing.entityType)) {
       throw new BadRequestException(`Unsupported proposal entityType: ${existing.entityType}`);
     }
+
+    if (input.expectedUpdatedAt && input.expectedUpdatedAt !== existing.updatedAt) throw proposalChanged();
 
     const action = existing.action as ProposalAction;
     const service = this.serviceFor(existing.entityType);
@@ -430,10 +503,11 @@ export class ProposalsService {
     }
 
     // Atomically claim the proposal (pending -> approved). A null return means it was
-    // already resolved or a concurrent request won the race — do not apply the write.
-    const resolved = await this.records.markResolved(id, 'approved', input.note ?? '', user);
+    // already resolved, revised, or a concurrent request won the race — do not apply the write.
+    const resolved = await this.records.markResolved(id, 'approved', input.note ?? '', user, existing.updatedAt);
     if (!resolved) {
       const current = await this.records.getRowOrThrow(id);
+      if (current.status === 'pending') throw proposalChanged();
       throw new ConflictException(`Proposal ${id} is already ${current.status}`);
     }
 
@@ -564,6 +638,7 @@ export class ProposalsService {
     });
 
     await this.notifyProposerOfResolution(resolved, 'rejected', user);
+    this.answerHook(existing.campaignId, id);
 
     return resolved;
   }
@@ -596,6 +671,7 @@ export class ProposalsService {
       entityId: id,
       campaignId: existing.campaignId,
     });
+    this.answerHook(existing.campaignId, id);
     return withdrawn;
   }
 
@@ -644,6 +720,7 @@ export class ProposalsService {
     note: string | undefined,
     user: RequestUser,
     resolveAccess: (campaignId: number) => Promise<Role>,
+    expectedUpdatedAt: Record<string, string> = {},
   ): Promise<BatchResolveResult[]> {
     const results: BatchResolveResult[] = [];
     for (const id of ids) {
@@ -652,13 +729,15 @@ export class ProposalsService {
         const role = await resolveAccess(row.campaignId);
         const proposal =
           action === 'approve'
-            ? await this.approve(id, { note }, user, role)
+            ? await this.approve(id, { note, expectedUpdatedAt: expectedUpdatedAt[id] }, user, role)
             : await this.reject(id, { note }, user, role);
         results.push({ id, ok: true, proposal });
       } catch (err) {
         const status = typeof (err as { getStatus?: () => number }).getStatus === 'function' ? (err as { getStatus: () => number }).getStatus() : 500;
         const error = err instanceof Error ? err.message : String(err);
-        results.push({ id, ok: false, status, error });
+        const body = err instanceof HttpException ? err.getResponse() : null;
+        const code = body !== null && typeof body === 'object' && 'code' in body && typeof body.code === 'string' ? { code: body.code } : {};
+        results.push({ id, ok: false, status, error, ...code });
       }
     }
     return results;

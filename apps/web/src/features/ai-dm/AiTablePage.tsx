@@ -48,6 +48,7 @@ import {
   useAiDmSeat,
   useAiDmGoOn,
   useAiDmToolConfirmations,
+  useAiTurnProposals,
   useTableSafety,
   useAiDmSession,
   invalidateAiDm,
@@ -69,6 +70,7 @@ import {
   catchUpSeq,
   clearTranscript,
   loadTranscript,
+  messageArrived,
   newClientRef,
   saveTranscript,
   speakerPrefix,
@@ -109,7 +111,7 @@ import { TranscriptRow, systemText } from './AiDmTranscriptUi';
 import { Field } from '../../components/Field';
 import { Toggle } from '../../components/Toggle';
 import { AI_TABLE_FIELD, AI_TABLE_PREFIX } from '../../components/formFieldLabels';
-import { Btn, Card, Chip, Dialog, EmptyState, Skeleton, type ChipVariant } from '../../components/ui';
+import { Btn, Card, Chip, Dialog, EmptyState, ErrorNote, Skeleton, type ChipVariant } from '../../components/ui';
 import { formatUsdRangeValue } from './costEstimate';
 import { appendQuickRequest } from './quickRequest';
 import { CostDisclosure } from './CostDisclosure';
@@ -170,6 +172,8 @@ export default function AiTablePage() {
   // happens in the identity-gated effect below, one commit later. That is the deliberate
   // trade: a frame of empty transcript instead of a frame of somebody else's.
   const [transcript, dispatch] = useReducer(transcriptReducer, emptyTranscript);
+  const latestTranscript = useRef(transcript);
+  latestTranscript.current = transcript;
 
   /**
    * The shared hydrate/identity latch (#572, #573). `viewerId` is null until `/me` has
@@ -239,6 +243,8 @@ export default function AiTablePage() {
   const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
   // Shared with ToolConfirmationsPanel; here for how many are waiting.
   const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
+  const proposalsQuery = useAiTurnProposals(campaignId, isDm && isDriver);
+  const changesWaiting = (confirmationsQuery.data?.length ?? 0) + (proposalsQuery.data?.length ?? 0);
   const canGoOn = useAiDmGoOn(campaignId, isDm && isDriver);
 
   // Party roster — resolves this member's character name for speaker attribution, and
@@ -325,9 +331,11 @@ export default function AiTablePage() {
    * two browsers at the table agreed on what had happened.
    *
    * Fetches the newest page on mount, then gap-fills from the watermark on every later
-   * pass — so the same code path serves the first load AND a reconnect. Failure is soft:
-   * the live stream still works, the client just keeps whatever scrollback it had.
+   * pass — so the same code path serves the first load AND a reconnect. Failure is soft
+   * once the story is here: the live stream still works, the client just keeps whatever
+   * scrollback it had. Until then the page says so (#2485).
    */
+  const [storyRead, setStoryRead] = useState<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
   const fetchTranscript = useCallback(
     async (after?: number) => {
       if (campaignId === undefined) return;
@@ -342,13 +350,17 @@ export default function AiTablePage() {
             `${API}/campaigns/${campaignId}/ai-dm/transcript?limit=${AI_DM_TRANSCRIPT_LIST_MAX_LIMIT}` +
               (watermark ? `&after=${watermark}` : ''),
           );
+          // Another table was opened while this answer was on its way.
+          if (transcriptOwnerRef.current !== transcriptOwnerKey) return;
           if (res.items.length > 0) dispatch({ type: 'serverEvents', events: res.items });
+          if (watermark === undefined) setStoryRead('ready');
           const last = res.items[res.items.length - 1];
           // Only forward (gap-fill) paging continues here; the initial load renders the
           // newest page and older scrollback is paged by `nextCursor` on demand.
           if (watermark === undefined || !res.hasMore || !last) return;
           watermark = last.seq;
         } catch (err) {
+          if (transcriptOwnerRef.current !== transcriptOwnerKey) return;
           // #573: membership removal and campaign deletion are SERVER-side events with no
           // push channel of their own — they surface as the next read being refused. A 403
           // ("not a member of this campaign") or a 404 (campaign gone) means this viewer
@@ -357,7 +369,9 @@ export default function AiTablePage() {
           // the same campaign under its own key and reconciles independently. Any other
           // failure is soft — the live stream still carries the table and the client keeps
           // whatever scrollback it had.
-          if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          const gone = err instanceof ApiError && (err.status === 403 || err.status === 404);
+          setStoryRead((was) => (was === 'ready' && !gone ? was : 'failed'));
+          if (gone) {
             clearTranscript(viewerId, campaignId);
             clearTranscript(viewerId, campaignId, 'activity');
             dispatch({ type: 'reset' });
@@ -367,18 +381,21 @@ export default function AiTablePage() {
         }
       }
     },
-    [campaignId, viewerId],
+    [campaignId, viewerId, transcriptOwnerKey],
   );
+  const retryStory = () => {
+    setStoryRead('retrying');
+    return fetchTranscript();
+  };
 
   const transcriptLoadedFor = useRef<string | null>(null);
-  const [transcriptFetched, setTranscriptFetched] = useState(false);
   useEffect(() => {
     if (campaignId === undefined || !isDriver) return;
     // #573: no hydrate, no fetch, no seed until `/me` has established who is looking.
     if (pendingHydrate.identityPending || viewerId === null) return;
     if (transcriptLoadedFor.current === transcriptOwnerKey) return;
     transcriptLoadedFor.current = transcriptOwnerKey;
-    setTranscriptFetched(false);
+    setStoryRead('loading');
     // TABLE -> TABLE campaign switch. `/c/:campaignId/table` is one unkeyed route element,
     // so React reuses this component instance when only the param changes — the reducer's
     // lazy initializer does NOT re-run. That transition is reachable: the always-mounted
@@ -407,7 +424,7 @@ export default function AiTablePage() {
     // durable `transcript` frames are the transcript, and the thin signal frames that now
     // have durable counterparts are ignored so nothing renders twice.
     dispatch({ type: 'authoritative' });
-    void fetchTranscript().finally(() => setTranscriptFetched(true));
+    void fetchTranscript();
   }, [
     campaignId,
     isDriver,
@@ -446,10 +463,10 @@ export default function AiTablePage() {
     // session seed may still arrive — wait before enabling the live log.
     if (!seatQuery.isFetched) return;
     // #572: never seed a "joined mid-session" placeholder before the AUTHORITATIVE
-    // transcript has had its chance to answer. The placeholder existed only because there
-    // was no server transcript to page through; seeding over one would duplicate the last
-    // narration and give this browser a transcript nobody else has.
-    if (isDriver && !transcriptFetched) return;
+    // transcript has answered, also when it could not at first. The placeholder existed only
+    // because there was no server transcript to page through; seeding over one would duplicate
+    // the last narration and give this browser a transcript nobody else has.
+    if (isDriver && storyRead !== 'ready') return;
     if (!isDriver) {
       // Do NOT set seededRef — a later seat switch into driver with an empty
       // transcript must still run session join-context seeding (#1077 recovery).
@@ -485,7 +502,7 @@ export default function AiTablePage() {
     seatQuery.isFetched,
     sessionQuery.isFetched,
     narrationLogLive,
-    transcriptFetched,
+    storyRead,
   ]);
 
   /** Goes up with everything that is newer than a session read still on its way. */
@@ -737,6 +754,10 @@ export default function AiTablePage() {
     const listening = new AbortController();
     const { signal } = listening;
     el.addEventListener('scroll', () => settle(true), { passive: true, signal });
+    // A lower window can close the page up, so that the story is taller until `useAiTableLayout`
+    // sizes it again. The browser moves it to its end for that moment, which is not the reader.
+    // Someone who reads back is left alone: all of a short story can fit for that moment.
+    window.addEventListener('resize', () => { if (followRef.current.follows) settle(false); }, { signal });
     // A screen reader scrolls without any of these: its jump follows no swipe, and holds nothing.
     const byHand = ({ target }: Event) => {
       jumpWinsUntilRef.current = 0;
@@ -792,7 +813,9 @@ export default function AiTablePage() {
   // still clears it in one click. The seat is not what is unavailable; the session is over, and
   // now the composer says so instead of letting you find out by being refused.
   const ended = phase === 'ended';
-  const locked = streaming || paused || humanControl || ended;
+  // #2452 — the AI takes no new turn while its changes wait for a DM.
+  const waitingForDm = session?.waitingForDm === true;
+  const locked = streaming || paused || humanControl || ended || waitingForDm;
   const lockReason = streaming
     ? t('table.composerLockedStreaming')
     : paused
@@ -801,7 +824,9 @@ export default function AiTablePage() {
         ? t('table.composerLockedHuman')
         : ended
           ? t('table.composerLockedEnded')
-          : null;
+          : waitingForDm
+            ? t(isDm ? 'table.composerLockedApproval' : 'table.waitingForDm')
+            : null;
 
   // #1077: SR live regions. The visible transcript mutates token-by-token, so a
   // mirror only gains finished additions (turn.end / player / system). Status
@@ -905,6 +930,11 @@ export default function AiTablePage() {
       setInput('');
       setSceneField('');
     } catch (err) {
+      if (messageArrived(latestTranscript.current, clientRef, err)) {
+        setInput('');
+        setSceneField('');
+        return;
+      }
       // 403 (gate/turn cap) / 503 (provider) messages are shown verbatim.
       setSubmitError(translateApiError(err, t));
     } finally {
@@ -1134,6 +1164,8 @@ export default function AiTablePage() {
     human: t('table.seatHumanControl'),
     collaborative: t('table.seatCollaborative'),
   }[statusKey];
+  // A player learns that something waits, and no more. A DM has the changes themselves on the page.
+  const playerWaits = waitingForDm && !isDm && !paused && !humanControl;
 
   const aiHeld = tableHeld && paused;
   const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approval.problem].filter((line) => line !== null);
@@ -1160,11 +1192,11 @@ export default function AiTablePage() {
   }
   // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal. But an
   // answer that failed is still said when it was the last one waiting (#2292).
-  if (isDm && (confirmationsQuery.data?.length || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
+  if (isDm && (changesWaiting || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
     waiting.push({
       key: 'approvals',
       label: t('table.waiting.approvals'),
-      count: confirmationsQuery.data?.length || undefined,
+      count: changesWaiting || undefined,
       panel: (
         <ToolConfirmationsPanel
           campaignId={campaignId}
@@ -1216,7 +1248,9 @@ export default function AiTablePage() {
       {/* One row: who holds the seat, and the controls that must never be more than a press away.
           Everything else about the session is behind More. */}
       <div className="cf-ai-table__bar" role="group" aria-label={t('table.barLabel')}>
-        <Chip variant={STATUS_VARIANT[statusKey]}>{statusLabel}</Chip>
+        <Chip variant={STATUS_VARIANT[playerWaits ? 'collaborative' : statusKey]}>
+          {playerWaits ? t('table.waitingForDm') : statusLabel}
+        </Chip>
         <p className="cf-ai-table__scene" title={session?.scene ?? undefined}>
           <span className="sr-only">{t('table.scene')}: </span>
           {session?.scene || t('table.noScene')}
@@ -1303,8 +1337,12 @@ export default function AiTablePage() {
           style={{ overflowAnchor: 'none' }}
         >
           <div ref={contentRef} className="space-y-3">
+            {/* First, where the older text will stand: a new line can come in before it. */}
+            {storyRead === 'loading' && <Skeleton lines={4} />}
             {transcript.entries.length === 0 ? (
-              <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
+              storyRead === 'ready' && (
+                <EmptyState icon="campfire" title={t('table.emptyTitle')} hint={t('table.emptyHint')} />
+              )
             ) : (
               transcript.entries.map((entry) => (
                 <TranscriptRow
@@ -1314,6 +1352,10 @@ export default function AiTablePage() {
                   encounterId={activeEncounterId}
                 />
               ))
+            )}
+            {/* Last, where someone who follows the story sees it. */}
+            {(storyRead === 'failed' || storyRead === 'retrying') && (
+              <ErrorNote message={t('table.storyFailed')} onRetry={retryStory} pending={storyRead === 'retrying'} />
             )}
           </div>
         </div>
@@ -1353,6 +1395,7 @@ export default function AiTablePage() {
           <p key={addition.id}>
             {formatNarrationLogAddition(addition, {
               formatOutcome: (outcome) => t(`table.change.${outcome}`),
+              formatDropped: () => t('table.unread.dropped'),
               // Same localized copy as the visible transcript (not English fallback).
               // Tool additions use their own spoken text (not system/info, which ignores `text`).
               formatSystem: (a) =>

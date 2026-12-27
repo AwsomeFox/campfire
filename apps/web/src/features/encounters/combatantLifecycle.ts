@@ -79,12 +79,13 @@ export function withOptimisticHpLifecycle(
 }
 
 /** Characters use death saves; preserve recovery controls for any non-character
- * already persisted as dying/dead by an adapter such as Starfinder. */
+ * already persisted as dying/dead, by the DM or by an older version (Starfinder). */
 export function canStabilizeCombatant(combatant: Combatant): boolean {
   return (
     (combatant.kind === 'character' || combatant.deathState !== 'none') &&
     (combatant.deathState === 'dying' ||
-      (combatant.hpCurrent != null && combatant.hpCurrent <= 0))
+      // 0 of 0 means that the hit points are not filled in yet, not that the character is down.
+      (combatant.hpCurrent != null && combatant.hpCurrent <= 0 && combatant.hpMax !== 0))
   );
 }
 
@@ -100,6 +101,3 @@ export function hasRestoredTrashedEncounter(
 ): boolean {
   return trashedRevision !== undefined && trashedRevision !== encounterRevision;
 }
-
-export const REMOVE_COMBATANT_CONFIRM_BODY =
-  'This removes their HP, conditions, initiative, and turn state. You can undo it immediately to restore the combatant.';

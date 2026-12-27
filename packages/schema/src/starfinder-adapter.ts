@@ -17,7 +17,7 @@
 // `StarfinderAdapter` with a two-line change. See #275 (candidate rulesets), #70 (the
 // RuleSystemAdapter seam), #295-300 (sibling rulesets following the same pattern).
 
-import type { AbilityRepresentation, MonsterStatblockData, RuleSystemAdapter, StatblockPresentation } from './index';
+import type { AbilityRepresentation, CombatantKind, MonsterStatblockData, RuleSystemAdapter, StatblockPresentation } from './index';
 import { initModDescThenSortOrderAsc } from './initiative-tiebreak';
 import { DEFAULT_STARFINDER_REST_OPTIONS } from './rest';
 
@@ -128,6 +128,23 @@ export function starfinderArmorClasses(d: Record<string, unknown>): StarfinderAr
   };
 }
 
+/** The energy damage types, by name and by the letters that weapon tables print. */
+const STARFINDER_ENERGY_DAMAGE = new Set(['acid', 'a', 'cold', 'c', 'electricity', 'e', 'fire', 'f', 'sonic', 'so']);
+
+/**
+ * Whether an attack with these damage types is made against EAC. It is when all of its damage is
+ * energy damage ("fire", "E & F"). An attack with another, an unknown or no damage type stays on KAC.
+ */
+export function starfinderAttackTargetsEac(damageTypes: readonly string[]): boolean {
+  return (
+    damageTypes.length > 0 &&
+    damageTypes.every((type) => {
+      const names = (type.toLowerCase().match(/[a-z]+/g) ?? []).filter((word) => word !== 'and' && word !== 'damage');
+      return names.length > 0 && names.every((name) => STARFINDER_ENERGY_DAMAGE.has(name));
+    })
+  );
+}
+
 /**
  * Split a Starfinder statblock's damage pool into Stamina + Hit Points + Resolve. Stamina soaks first,
  * so the combat-tracker max HP is their sum. Plain monsters carry only HP (stamina 0); PCs
@@ -165,12 +182,18 @@ export interface StarfinderDamageResult {
   hpDamageTaken: number;
 }
 
+/**
+ * Only characters are dying or dead, and lose Resolve when they are hit while down. A creature at 0 hit
+ * points is simply down, as in every other system here, also when it has Resolve.
+ */
 export function applyStarfinderDamage(
-  state: StarfinderDamageState,
+  state: StarfinderDamageState & { kind: CombatantKind },
   damageAmount: number,
 ): StarfinderDamageResult {
   let { hpCurrent, spCurrent, rpCurrent, hpTemp, deathState } = state;
   const { hpMax } = state;
+  const isCharacter = state.kind === 'character';
+  if (!isCharacter) deathState = 'none';
   let remainingDmg = Math.max(0, damageAmount);
 
   let spDamageTaken = 0;
@@ -196,7 +219,7 @@ export function applyStarfinderDamage(
     hpCurrent = Math.max(0, hpCurrent - remainingDmg);
 
     // Without a maximum the hit points are not filled in yet, so 0 says nothing about dying.
-    if (hpCurrent === 0 && hpMax > 0) {
+    if (isCharacter && hpCurrent === 0 && hpMax > 0) {
       if (wasAtZeroHp || overflowPastZero >= hpMax) {
         // Taking damage while down or massive damage: loses 1 RP.
         rpCurrent = Math.max(0, rpCurrent - 1);
@@ -309,10 +332,10 @@ const STARFINDER_CHARACTER_ABILITY_FIELDS = [
   { key: 'CHA', label: 'CHA' },
 ] as const;
 
-/** Starfinder 1e cumulative XP thresholds (Core Rulebook — same curve as PF1e, issue #441). */
+/** Starfinder 1e cumulative XP thresholds (Core Rulebook): the same numbers as the fast column of PF1e. */
 const STARFINDER_XP_THRESHOLDS = [
-  0, 1_000, 3_000, 6_000, 10_000, 15_000, 21_000, 28_000, 36_000, 45_000, 55_000, 66_000, 78_000, 91_000,
-  105_000, 120_000, 136_000, 153_000, 171_000, 190_000,
+  0, 1_300, 3_300, 6_000, 10_000, 15_000, 23_000, 34_000, 50_000, 71_000, 105_000, 145_000, 210_000, 295_000,
+  425_000, 600_000, 850_000, 1_200_000, 1_700_000, 2_400_000,
 ] as const;
 
 function starfinderXpForLevel(level: number): number {

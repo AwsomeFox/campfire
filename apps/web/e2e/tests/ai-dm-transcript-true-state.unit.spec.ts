@@ -4,8 +4,10 @@ import {
   catchUpSeq,
   dmEntryText,
   emptyTranscript,
+  messageArrived,
   transcriptReducer,
   type DmEntry,
+  type PlayerEntry,
   type ToolEntry,
   type TranscriptState,
 } from '../../src/features/ai-dm/transcript';
@@ -166,4 +168,38 @@ test('a screen reader hears the decision once, in the same words as on screen', 
   // A line that came in while the page was still loading is read out too.
   expect(beginNarrationLogLive(waiting.entries, new Set(['e5'])).additions).toHaveLength(1);
   expect(advanceNarrationLog(run(settled, stored(change('rejected'))).entries, heard.cursor).additions).toHaveLength(0);
+});
+
+const message = (unread?: string) => ({
+  ...row(5, 'player.action', 't1', { text: 'I search.', ...(unread ? { unread } : {}) }), actorName: 'Runa', clientRef: 'ref',
+});
+const messages = (s: TranscriptState) => s.entries.filter((e): e is PlayerEntry => e.kind === 'player');
+
+test('a message says whether the AI has read it, live and after a reload', () => {
+  const waiting = reload(message('waiting'), row(9, 'narration', 't2', { text: 'Later.' }));
+  expect(messages(waiting).map((e) => e.unread)).toEqual(['waiting']);
+  // After a lost connection it is read again, because its line changes in place.
+  expect(catchUpSeq(waiting)).toBe(4);
+  for (const now of [undefined, 'dropped'] as const) {
+    const settled = run(waiting, stored(message(now)));
+    expect(messages(settled).map((e) => e.unread)).toEqual([now]);
+    expect(catchUpSeq(settled)).toBe(9);
+    // A page that was read earlier may arrive later.
+    expect(messages(run(settled, { type: 'serverEvents', events: [message('waiting')] })).map((e) => e.unread)).toEqual([now]);
+  }
+});
+
+test('the typed text is kept when the AI did not read the message', () => {
+  const cutOff = new Error('cut off');
+  expect(messageArrived(reload(message('waiting')), 'ref', cutOff)).toBe(true);
+  expect(messageArrived(reload(message()), 'ref', cutOff)).toBe(true);
+  expect(messageArrived(reload(message('dropped')), 'ref', cutOff)).toBe(false);
+});
+
+test('a screen reader hears once that the AI did not read a message', () => {
+  const waiting = reload(message('waiting'));
+  const { cursor } = beginNarrationLogLive(waiting.entries, new Set());
+  const heard = advanceNarrationLog(run(waiting, stored(message('dropped'))).entries, cursor);
+  expect(heard.additions.map((a) => formatNarrationLogAddition(a, { formatDropped: () => '<dropped>' }))).toEqual(['Runa: I search. · <dropped>']);
+  expect(advanceNarrationLog(run(waiting, stored(message())).entries, cursor).additions).toHaveLength(0);
 });

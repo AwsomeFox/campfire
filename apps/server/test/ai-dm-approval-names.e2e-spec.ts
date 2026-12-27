@@ -40,7 +40,7 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
   const ai = async (...calls: Call[]) => {
     h.resetMock();
     h.script(
-      ...calls.map(([name, args]) => ({ text: '', toolCalls: [{ id: 'call_0', name, arguments: args }] })),
+      { text: '', toolCalls: calls.map(([name, args], i) => ({ id: `call_${i}`, name, arguments: args })) },
       { text: `The air crackles (${Math.random()}).` },
     );
     expect((await h.sendMessage(campaignId, { input: 'Go on.' }, player)).status).toBe(201);
@@ -173,8 +173,6 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
       ['update_inventory_item', { itemId: potion, qtyDelta: 1 }],
       ['update_inventory_item', { itemId: ring, notes: 'gold' }],
       ['update_inventory_item', { itemId: idol, qtyDelta: 1 }],
-    );
-    await ai(
       ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: own }],
       ['add_combatant', { encounterId, kind: 'monster', ruleEntryId: foreign }],
       ['update_combatant', { encounterId, combatantId: goblin, addConditionInstance: { id: 'c1', name: 'Stunned' } }],
@@ -196,10 +194,46 @@ describe('ai-dm driver — who a waiting change is about (#2371)', () => {
     ]);
   });
 
+  it("gives today's maximum when more hit points are asked for, which is where they stop (#2477)", async () => {
+    const mira = await character('Mira');
+    const { encounterId, ids: [goblin] } = await fight('Road', 'Goblin');
+    const set = (hpSet: number, rest = {}): Call => ['update_combatant', { encounterId, combatantId: goblin, hpSet, ...rest }];
+    await ai(
+      ['update_character_hp', { characterId: mira, set: 20 }],
+      ['update_character_hp', { characterId: mira, set: 999 }],
+      set(7), set(8), set(9, { hpMax: 9 }), set(12, { hpMax: 10 }),
+    );
+    const who = async () => (await names()).map((entry) => entry?.characterId ?? entry?.combatantId);
+    const goblins = [{ name: 'Goblin' }, { name: 'Goblin', hpMax: 7 }, { name: 'Goblin' }, { name: 'Goblin' }];
+    expect(await who()).toEqual([{ name: 'Mira' }, { name: 'Mira', hpMax: 20 }, ...goblins]);
+
+    expect((await api('patch', `characters/${mira}`, { hpMax: 25 })).status).toBe(200);
+    expect((await who())[1]).toEqual({ name: 'Mira', hpMax: 25 });
+    const last = (await waiting()).at(-1)!;
+    expect((await api('post', `campaigns/${campaignId}/ai-dm/tool-confirmations`, { action: 'approve', confirmationIds: [last.id] })).status).toBeLessThan(300);
+    const { combatants } = (await api('get', `encounters/${encounterId}`)).body as { combatants: Array<{ id: number; hpCurrent: number; hpMax: number }> };
+    expect(combatants.find((c) => c.id === goblin)).toMatchObject({ hpCurrent: 10, hpMax: 10 });
+  });
+
+  it('a level-up that waits first raises the maximum, and the hit points then go up to the new one (#2477)', async () => {
+    const mira = await character('Mira');
+    await ai(['level_up_character', { characterId: mira, hpMax: 28 }], ['update_character_hp', { characterId: mira, set: 28 }]);
+    expect(await names()).toEqual([{ characterId: { name: 'Mira' } }, { characterId: { name: 'Mira', hpMax: 20 } }]);
+    const approve = async (id: string | number) =>
+      expect((await api('post', `campaigns/${campaignId}/ai-dm/tool-confirmations`, { action: 'approve', confirmationIds: [id] })).status).toBeLessThan(300);
+    const [levelUp, hitPoints] = await waiting();
+    await approve(levelUp.id);
+    expect(await names()).toEqual([{ characterId: { name: 'Mira' } }]);
+    await approve(hitPoints.id);
+    expect((await api('get', `characters/${mira}`)).body).toMatchObject({ hpCurrent: 28, hpMax: 28 });
+  });
+
   it('the first AI turn is turn 1', async () => {
     const mira = await character('Mira');
     await ai(['update_character_hp', { characterId: mira, delta: -1 }]);
+    const [first] = await waiting();
+    await made(`campaigns/${campaignId}/ai-dm/tool-confirmation`, { action: 'reject', confirmationId: first.id });
     await ai(['update_character_hp', { characterId: mira, delta: -2 }]);
-    expect((await waiting()).map((entry) => entry.turnNumber)).toEqual([1, 2]);
+    expect([first, ...(await waiting())].map((entry) => entry.turnNumber)).toEqual([1, 2]);
   });
 });

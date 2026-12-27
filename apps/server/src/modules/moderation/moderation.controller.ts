@@ -67,7 +67,7 @@ export class ModerationController {
     @Body() body: ModerationReportCreateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const role = await this.access.requireMember(user, campaignId, { allowArchived: true });
+    const role = await this.access.requireMember(user, campaignId, { allowArchived: true, notAGameChange: true });
     return this.moderation.createReport(campaignId, body, user, role);
   }
 

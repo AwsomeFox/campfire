@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AdapterResourceDef, Combatant, Character, CustomMechanicsProfile } from '@campfire/schema';
-import { ruleSystemAdapter } from '@campfire/schema';
+import { isCombatantDown, ruleSystemAdapter } from '@campfire/schema';
 import { HpBar, Card, Btn, TextInput } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { useAnnounce } from '../../components/Announcer';
@@ -276,7 +276,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
               />
             )}
 
-            {(c.hpCurrent === 0 || c.deathState === 'dying') && (() => {
+            {(isCombatantDown(c) || c.deathState === 'dying') && (() => {
               const dying = c.deathState === 'dying';
               const canRoll = dying && onRollDeathSave != null;
               const busy = isDeathSaveBusy?.(c.id) ?? false;

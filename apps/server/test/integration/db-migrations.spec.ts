@@ -10,6 +10,7 @@ import {
   getRecordedAppVersion,
 } from '../../src/db/db.module';
 import { makeTempDataDir, writeOldSchemaDb, columnNames, countRows } from './fixtures';
+import { APP_VERSION } from '../../src/common/build-metadata';
 import { legacyIcsUid } from '../../src/modules/sessions/ics.util';
 import { sortCombatants } from '../../src/modules/encounters/encounters.logic';
 
@@ -640,6 +641,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
     // leaving an upgraded install with a subtly different table than a fresh one. Assert the two
     // paths produce the SAME column set, and that the migration is registered + safely re-run.
     expect(MIGRATION_NAMES).toContain('0121_ai_driver_grounding_claims_577');
+    expect(MIGRATION_NAMES).toContain('0195_ai_driver_grounding_claims_turn_id_2452');
 
     const expected = [
       'id',
@@ -657,6 +659,7 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
       'correction',
       'corrected_by',
       'corrected_at',
+      'turn_id',
     ].sort();
 
     const upgradedDir = makeTempDataDir();
@@ -1873,14 +1876,14 @@ describe('db migrations (real SQLite, old-shaped DB)', () => {
 
   // ── app-version compatibility guard (issue #726) ──────────────────────────
   //
-  // The running binary's APP_VERSION is read from apps/server/package.json
-  // (currently 0.14.1). These specs simulate the downgrade scenario — a DB last
+  // The running binary's APP_VERSION is read from apps/server/package.json.
+  // These specs simulate the downgrade scenario — a DB last
   // migrated by a NEWER binary than the one now booting — by opening the file
   // once (which records the binary's own version), then hand-writing a HIGHER
   // version into __db_meta before a second openDatabase() call.
 
-  /** The version openDatabase() will record / compare against (single-sourced from package.json). */
-  const BINARY_VERSION = '0.14.1';
+  /** The version openDatabase() will record / compare against. */
+  const BINARY_VERSION = APP_VERSION;
 
   it('compareAppVersions orders semver triples correctly', () => {
     expect(compareAppVersions('0.14.0', '0.14.1')).toBeLessThan(0);

@@ -4,54 +4,16 @@
  *
  * The test plays the AI provider on a loopback port; the rest is the real server and the real UI.
  */
-import { createServer, type IncomingMessage, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { CREDS } from '../global-setup';
+import { fakeAiProvider, type AiStep } from '../lib/fakeAiProvider';
 import { stateFor } from './seed';
 
-type Step = { calls: Array<[name: string, args: Record<string, unknown>]> } | { say: string };
-
-let provider: Server;
-let baseUrl: string;
-/** What the AI does next, one step per request to the provider. */
-const steps: Step[] = [];
-
-const read = async (req: IncomingMessage): Promise<string> => {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
-};
-
+let ai: Awaited<ReturnType<typeof fakeAiProvider>>;
 test.beforeAll(async () => {
-  let callNo = 0;
-  provider = createServer((req, res) => {
-    void read(req).then(() => {
-      const step = steps.shift() ?? { say: 'The story goes on.' };
-      const frames: unknown[] = [];
-      if ('say' in step) {
-        frames.push({ type: 'response.output_text.delta', delta: step.say });
-      } else {
-        step.calls.forEach(([name, args], output_index) => {
-          const item = { type: 'function_call', call_id: `call_${(callNo += 1)}`, name, arguments: JSON.stringify(args) };
-          frames.push(
-            { type: 'response.output_item.added', output_index, item: { ...item, arguments: '' } },
-            { type: 'response.output_item.done', output_index, item },
-          );
-        });
-      }
-      frames.push({ type: 'response.completed', response: { status: 'completed', output: [], usage: { input_tokens: 5, output_tokens: 5, total_tokens: 10 } } });
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.end(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(''));
-    });
-  });
-  await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
-  baseUrl = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`;
+  ai = await fakeAiProvider();
 });
-
-test.afterAll(async () => {
-  await new Promise((resolve) => provider.close(resolve));
-});
+test.afterAll(() => ai.close());
 
 async function send<T>(ctx: APIRequestContext, method: 'get' | 'post' | 'put' | 'patch', path: string, data?: unknown): Promise<T> {
   const res = await ctx[method](`/api/v1/${path}`, { data });
@@ -60,8 +22,8 @@ async function send<T>(ctx: APIRequestContext, method: 'get' | 'post' | 'put' | 
 }
 
 /** The player speaks at the table and waits for the AI's answer. */
-async function say(page: Page, words: string, answer: string, ...actions: Step[]): Promise<void> {
-  steps.push(...actions, { say: answer });
+async function say(page: Page, words: string, answer: string, ...actions: AiStep[]): Promise<void> {
+  ai.steps.push(...actions, { say: answer });
   await page.getByRole('textbox', { name: 'Your action' }).fill(words);
   await page.getByTestId('ai-table-composer').getByRole('button', { name: 'Send' }).click();
   await expect(page.getByRole('log', { name: 'Table transcript' })).toContainText(answer);
@@ -82,7 +44,7 @@ test('a player alone with the AI gets through a whole fight', async ({ page, pla
     const playerId = users.find((u) => u.username === CREDS.player.username)!.id;
     await send(dm, 'post', `campaigns/${campaignId}/members`, { userId: playerId, role: 'player' });
     await send(page.request, 'post', `campaigns/${campaignId}/characters`, { name: 'Mira', hpCurrent: 20, hpMax: 20, ac: 14 });
-    await send(dm, 'put', `campaigns/${campaignId}/ai-provider`, { providerType: 'openai', model: 'fake-model', baseUrl, apiKey: 'fake-key' });
+    await send(dm, 'put', `campaigns/${campaignId}/ai-provider`, { providerType: 'openai', model: 'fake-model', baseUrl: ai.baseUrl, apiKey: 'fake-key' });
     await send(dm, 'put', `campaigns/${campaignId}/ai-dm`, { mode: 'driver', approveChanges: false, tokenBudget: 1_000_000 });
 
     await page.goto(`/c/${campaignId}/table`);

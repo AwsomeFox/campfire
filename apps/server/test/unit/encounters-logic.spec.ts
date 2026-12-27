@@ -482,8 +482,8 @@ describe('encounters — hpBandFor (issue #43)', () => {
     expect(hpBandFor(100, 100)).toBe('healthy');
   });
 
-  it('treats a zero max defensively (full-hp guard) as down when current<=0, else non-healthy', () => {
-    expect(hpBandFor(0, 0)).toBe('down');
+  it('gives no band at 0 of 0, and never divides by a zero max', () => {
+    expect(hpBandFor(0, 0)).toBeNull(); // nobody filled the hit points in (issue #2472)
     // current>0 with max 0 -> pct 0 -> critical (never divides by zero)
     expect(hpBandFor(5, 0)).toBe('critical');
   });

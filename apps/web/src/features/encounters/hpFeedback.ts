@@ -1,4 +1,4 @@
-import type { Combatant } from '@campfire/schema';
+import { isCombatantDown, type Combatant } from '@campfire/schema';
 
 export type HpFeedbackKind = 'damage' | 'heal' | 'tempHp' | 'down' | 'revive' | 'bandTick';
 
@@ -14,12 +14,12 @@ export type HpFeedbackEvent = {
 
 export type HpFeedbackSnapshot = Pick<
   Combatant,
-  'id' | 'hpCurrent' | 'hpTemp' | 'spCurrent' | 'hpBand' | 'deathState'
+  'id' | 'hpCurrent' | 'hpMax' | 'hpTemp' | 'spCurrent' | 'hpBand' | 'deathState'
 >;
 
 function isDown(combatant: HpFeedbackSnapshot): boolean {
   return combatant.deathState === 'dying' || combatant.deathState === 'dead'
-    || (combatant.hpCurrent != null ? combatant.hpCurrent <= 0 : combatant.hpBand === 'down');
+    || isCombatantDown(combatant);
 }
 
 const HP_BAND_SEVERITY = {

@@ -57,7 +57,7 @@ import { formatUsdRange } from '../ai-dm/costEstimate';
 import { TermHelp } from '../../components/TermHelp';
 import { useSaveFeedback } from '../../components/SaveFeedback';
 import { AiProviderPrivacyNotice } from '../../components/AiProviderPrivacyNotice';
-import { Fold, useFoldNote } from './Fold';
+import { Fold, useFoldNote, useFoldSaveFailure } from './Fold';
 
 const AI_DM_INSTRUCTIONS_SECTION_ID = 'ai-dm-instructions';
 const AI_DM_INSTRUCTIONS_INPUT_ID = 'ai-dm-instructions-input';
@@ -84,7 +84,7 @@ export const MODES: { value: GameRunner; seat: { mode: AiDmMode; approveChanges?
     seat: { mode: 'driver', approveChanges: true },
     label: 'The AI, and I approve every change',
     blurb:
-      'The AI runs the game as the DM: it tells the story and plays the NPCs. HP, conditions, turns, the map and encounters change only after you approve it, and new NPCs, quests and locations wait as proposals.',
+      'The AI runs the game as the DM: it tells the story and plays the NPCs. HP, conditions, turns, the map and encounters change only after you approve it, and new NPCs, quests and locations wait as proposals. Apps and scripts that use a token can then only send suggestions too.',
   },
   {
     value: 'alone',
@@ -312,6 +312,7 @@ function NarrationLanguageSection({
       : t('settings.aiDm.folds.notes.language', { language: t(`settings.aiDm.narrationLanguage.options.${campaign.narrationLanguage}`) }),
   );
   const feedback = useSaveFeedback(t('settings.aiDm.narrationLanguage.feedbackSubject'));
+  useFoldSaveFailure(feedback.failure);
   const saving = feedback.state === 'saving';
   const dirty = narrationLanguage !== campaign.narrationLanguage;
 
@@ -721,6 +722,7 @@ function InstructionsSection({
   const [instructions, setInstructions] = useState(seat.instructions ?? '');
   useFoldNote(seat.instructions ? t('settings.aiDm.folds.notes.instructions') : null);
   const feedback = useSaveFeedback(t('settings.aiDm.instructions.feedbackSubject'));
+  useFoldSaveFailure(feedback.failure);
   const saving = feedback.state === 'saving';
 
   async function save() {
@@ -791,6 +793,7 @@ function TableStyleSection({
   const changed = Object.values(seat.stylePresets).some((value) => value !== 'default');
   useFoldNote(changed ? t('settings.aiDm.folds.notes.style') : null);
   const feedback = useSaveFeedback(t('settings.aiDm.tableStyle.feedbackSubject'));
+  useFoldSaveFailure(feedback.failure);
   const saving = feedback.state === 'saving';
 
   // Deliberately NOT re-synced from `seat`, matching InstructionsSection above.
@@ -882,6 +885,7 @@ function ComprehensionProfileSection({
   const changed = Object.values(seat.comprehensionProfile).some((value) => value !== 'default');
   useFoldNote(changed ? t('settings.aiDm.folds.notes.comprehension') : null);
   const feedback = useSaveFeedback(t('settings.aiDm.comprehension.feedbackSubject'));
+  useFoldSaveFailure(feedback.failure);
   const saving = feedback.state === 'saving';
 
   // Deliberately NOT re-synced from `seat` — same reasoning as TableStyleSection above.

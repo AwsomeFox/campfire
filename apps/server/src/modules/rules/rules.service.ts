@@ -1550,7 +1550,7 @@ export class RulesService implements OnModuleInit {
   async homebrewRevisions(campaignId: number, id: number, user: RequestUser) { await this.getCampaignHomebrew(campaignId, id, user); return this.db.select().from(ruleEntryRevisions).where(and(eq(ruleEntryRevisions.campaignId, campaignId), eq(ruleEntryRevisions.ruleEntryId, id))).orderBy(asc(ruleEntryRevisions.id)); }
 
   async previewHomebrewImport(campaignId: number, input: { entries: unknown[] }, user: RequestUser) {
-    await this.homebrewRole(campaignId, user);
+    await this.access.requireMember(user, campaignId, { notAGameChange: true });
     const existing = await this.db.select({ slug: ruleEntries.slug, id: ruleEntries.id, updatedAt: ruleEntries.updatedAt }).from(ruleEntries).where(eq(ruleEntries.campaignId, campaignId));
     const bySlug = new Map(existing.map((row) => [row.slug, row]));
     return { entries: input.entries.map((raw, index) => { const entry = this.normalizedHomebrew(raw); const conflict = bySlug.get(entry.slug); return { index, slug: entry.slug, valid: true, conflict: conflict ? { id: conflict.id, updatedAt: conflict.updatedAt } : null, entry }; }) };

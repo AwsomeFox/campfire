@@ -81,7 +81,10 @@ export interface AiDmLiveActivityState {
    * value survives StrictMode's double-invoke and reconnect replays cleanly.
    */
   proposalFiledCount: number;
-  /** The last fully-aggregated narration line (`narration.message`) — the player-display ticker's feed. */
+  /**
+   * The last fully-aggregated narration line (`narration.message`) — the player-display ticker's feed.
+   * The table reads it over a DM's shoulder, so never one that is only for DMs (#2452).
+   */
   lastNarration: string | null;
   /** Authoritative narration transcript (#427 encounter dock). */
   transcript: TranscriptState;
@@ -473,7 +476,7 @@ function reduce(prev: typeof INITIAL_STATE, event: any): typeof INITIAL_STATE {
     case 'turn.error':
       return { ...prev, turnActive: false };
     case 'narration.message':
-      return { ...prev, lastNarration: event.text };
+      return event.dmOnly ? prev : { ...prev, lastNarration: event.text };
     case 'tool': {
       const at = Date.now();
       const next = { ...prev, lastToolEvent: event, lastToolAt: at };

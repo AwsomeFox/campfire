@@ -1,5 +1,5 @@
-/** Every field of the campaign library has a name for a screen reader, in both languages. */
-import { cleanup, render, screen } from '@testing-library/react';
+/** The campaign library: what is folded, and a name for every field, in both languages. */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
 import i18n from '../../src/i18n';
@@ -20,6 +20,8 @@ const NAMES = {
     'معرّف الشخصية', 'تحديد Mira', 'وسم أو تجميعة', 'الاسم', 'أسماء بديلة', 'اللون', 'الوصف', 'العنصر الأب', 'اسم القالب'],
 };
 
+const ADVANCED = { en: 'Advanced', ar: 'خيارات متقدمة' };
+
 afterEach(async () => {
   cleanup();
   await i18n.changeLanguage('en');
@@ -36,6 +38,13 @@ test.each(['en', 'ar'] as const)('every field says what it is for (%s)', async (
     </MemoryRouter>,
   );
   await screen.findByRole('checkbox');
+  // The tools that change several entries are folded, and say how many are chosen.
+  const tools = container.querySelector('details')!;
+  expect(tools.open).toBe(false);
+  expect(tools.contains(screen.getByRole('checkbox'))).toBe(false);
+  expect(tools.querySelector('summary')!.textContent).toContain(ADVANCED[language]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(tools.querySelector('summary')!.textContent).toMatch(/: 1$/);
   const fields = [...container.querySelectorAll('input, select, textarea')];
   expect(fields.map((field) => field.getAttribute('aria-label'))).toEqual(NAMES[language]);
 });

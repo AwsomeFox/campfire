@@ -326,6 +326,21 @@ describe('proposals (e2e, real cookie sessions)', () => {
     expect(questsRes.body.some((q: { title: string }) => q.title === 'Batch B')).toBe(true);
   });
 
+  it('batch approve keeps back a proposal that was revised after the dm read it', async () => {
+    const file = async (title: string) =>
+      (await playerAgent.post(`/api/v1/campaigns/${campaignId}/quests?proposed=true`).send({ title })).body.proposal as { id: number; updatedAt: string };
+    const [same, revised] = [await file('Batch same'), await file('Batch read')];
+    await playerAgent.patch(`/api/v1/proposals/${revised.id}`).send({ payload: { title: 'Batch unread' } }).expect(200);
+
+    const res = await dmAgent
+      .post(`/api/v1/proposals/batch/approve`)
+      .send({ ids: [same.id, revised.id], expectedUpdatedAt: { [same.id]: same.updatedAt, [revised.id]: revised.updatedAt } });
+    expect(res.body.results.map((r: { ok: boolean; status?: number }) => [r.ok, r.status])).toEqual([[true, undefined], [false, 409]]);
+    const titles = (await dmAgent.get(`/api/v1/campaigns/${campaignId}/quests`)).body.map((q: { title: string }) => q.title);
+    expect(titles).toContain('Batch same');
+    expect(titles).not.toContain('Batch unread');
+  });
+
   it('dm batch-rejects multiple proposals in one call', async () => {
     const a = await playerAgent.post(`/api/v1/campaigns/${campaignId}/quests?proposed=true`).send({ title: 'Reject A' });
     const b = await playerAgent.post(`/api/v1/campaigns/${campaignId}/quests?proposed=true`).send({ title: 'Reject B' });

@@ -3,9 +3,9 @@
  * open, what the quick requests do, how the page follows the session, and the changes that wait
  * for the DM. The browser specs `ai-tool-confirmations` and `ai-table-readable` cover the layout.
  */
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { EncounterWithCombatants, type Role } from '@campfire/schema';
 import '../../src/i18n';
 import AiTablePage from '../../src/features/ai-dm/AiTablePage';
@@ -84,11 +84,69 @@ describe.each(SURFACES)('writing to the AI on %s', (_name, open) => {
     await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/start-session')).toHaveLength(1));
   });
 
+  test('a DM reads the proposals of the turn on the card for as long as they wait, and a player asks for none (#2484)', async () => {
+    let pending: unknown[] = [{
+      id: 1, campaignId: 1, entityType: 'quest', entityId: null, action: 'create', payload: { title: 'Free the town' }, snapshot: null,
+      status: 'pending', createdAt: AT, updatedAt: AT, aiTurnId: 'turn-a',
+    }];
+    const api = server({ 'GET /campaigns/1/proposals': () => pending });
+    await open('dm');
+    await screen.findByText('Create quest "Free the town"');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+    await waitFor(() => expect(api.listening()).toBe(true));
+    // Answered on the Proposals page, or by another DM.
+    pending = [];
+    await api.live({ type: 'state', state: 'awaiting_players' });
+    await waitFor(() => expect(screen.queryByText('Create quest "Free the town"')).toBeNull());
+
+    cleanup();
+    const before = api.to('GET', '/campaigns/1/proposals').length;
+    pending = [{ id: 1 }];
+    await open('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(false));
+    expect(api.to('GET', '/campaigns/1/proposals')).toHaveLength(before);
+  });
+
   test('an AI that got stuck leaves the box open and says how to carry on', async () => {
     server({ [`GET ${SESSION}`]: () => ({ ...session, state: 'awaiting_players', stuck: { reason: 'provider_error' } }) });
     await open('player');
     await waitFor(async () => expect(helpOf(await box())).toContain('Send a message to carry on'));
     expect((await box()).disabled).toBe(false);
+  });
+
+  test('a request that is cut off: a message that is in the story leaves the box, any other stays', async () => {
+    let cut = () => {};
+    const api = server({
+      'POST /campaigns/1/ai-dm/message': () => new Promise((resolve) => {
+        cut = () => resolve(new Response('<html>', { status: 504, statusText: 'Gateway Timeout' }));
+      }),
+    });
+    await open('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(false));
+    await waitFor(() => expect(api.listening()).toBe(true));
+    const send = async (text: string, nth: number) => {
+      fireEvent.change(await box(), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(api.to('POST', '/campaigns/1/ai-dm/message')).toHaveLength(nth));
+      return api.to('POST', '/campaigns/1/ai-dm/message')[nth - 1]!.body as { clientRef: string };
+    };
+
+    const { clientRef } = await send('I run away.', 1);
+    await api.live({
+      type: 'transcript',
+      event: {
+        campaignId: 1, kind: 'player.action', seq: 1, eventId: 'e1', actorUserId: '2', actorName: 'Runa', clientRef,
+        turnId: null, payload: { text: 'I run away.' }, at: AT,
+      },
+    });
+    cut();
+    await waitFor(async () => expect((await box()).value).toBe(''));
+    expect(screen.queryByText('Gateway Timeout')).toBeNull();
+
+    await send('I hide.', 2);
+    cut();
+    await screen.findByText('Gateway Timeout');
+    expect((await box()).value).toBe('I hide.');
   });
 });
 
@@ -122,6 +180,113 @@ test('the story says in words when the session changed', async () => {
   // A phase that only a newer server knows, and one that a restart cut off.
   expect(story.textContent).toContain('The session phase changed.');
   expect(story.textContent).toContain('A restart interrupted the wrap-up phase.');
+});
+
+describe('reading the story from the server (#2485)', () => {
+  const STORY = (campaignId: number) => `/campaigns/${campaignId}/ai-dm/transcript`;
+  const said = (campaignId: number, seq: number, text: string) => ({
+    campaignId, kind: 'narration', seq, eventId: `s${campaignId}-${seq}`, actorUserId: null, actorName: null,
+    clientRef: null, turnId: `t${seq}`, payload: { text }, at: AT,
+  });
+  const page = (...items: unknown[]) => ({ items, nextCursor: null, hasMore: false });
+  /** Answers when the test says so, in the order it was asked. */
+  function held() {
+    const waiting: ((answer: unknown) => void)[] = [];
+    return {
+      route: () => new Promise((resolve) => { waiting.push(resolve); }),
+      asked: () => waiting.length,
+      answer: (value: unknown) => act(async () => { waiting.shift()!(value); }),
+    };
+  }
+  const story = () => screen.findByRole('log', { name: 'Table transcript' });
+  const loading = (log: HTMLElement) => within(log).queryByText('Loading…');
+  const quiet = (log: HTMLElement) => within(log).queryByText('The table is quiet');
+
+  test('says that it loads, and calls the table quiet only when the server knows no story', async () => {
+    const history = held();
+    server({ [`GET ${STORY(1)}`]: history.route });
+    openTable('player');
+    const log = await story();
+    await waitFor(() => expect(history.asked()).toBe(1));
+    expect(loading(log)).toBeTruthy();
+    expect(quiet(log)).toBeNull();
+    await history.answer(page());
+    expect(loading(log)).toBeNull();
+    expect(quiet(log)).toBeTruthy();
+  });
+
+  test('goes on saying that it loads when a new line comes in first', async () => {
+    const history = held();
+    const api = server({ [`GET ${STORY(1)}`]: history.route });
+    openTable('player');
+    const log = await story();
+    await waitFor(() => expect(history.asked()).toBe(1));
+    await waitFor(() => expect(api.listening()).toBe(true));
+    await api.live({ type: 'transcript', event: said(1, 2, 'Something stirs.') });
+    expect(log.textContent).toMatch(/Loading…[^]*Something stirs\./);
+    await history.answer(page(said(1, 1, 'You wake.'), said(1, 2, 'Something stirs.')));
+    expect(loading(log)).toBeNull();
+    expect(log.textContent).toMatch(/You wake\.[^]*Something stirs\./);
+  });
+
+  test('says when it could not be read, and Retry brings the whole story, each part once', async () => {
+    const history = held();
+    const api = server({
+      [`GET ${STORY(1)}`]: history.route,
+      [`GET ${SESSION}`]: () => ({ ...session, scene: 'The chapel', lastNarration: 'The bell rings.' }),
+    });
+    openTable('player');
+    const log = await story();
+    await waitFor(() => expect(history.asked()).toBe(1));
+    await history.answer(refuse(500));
+    const note = within(log).getByRole('alert');
+    expect(note.textContent).toContain("Couldn't load the story.");
+    expect(quiet(log)).toBeNull();
+    expect(loading(log)).toBeNull();
+
+    // Play goes on meanwhile, and is not the whole story.
+    await waitFor(() => expect(api.listening()).toBe(true));
+    await api.live({ type: 'transcript', event: said(1, 3, 'Something stirs.') });
+    expect(log.textContent).toContain('Something stirs.');
+    expect(within(log).getByRole('alert')).toBe(note);
+
+    fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
+    const again = within(note).getByRole<HTMLButtonElement>('button', { name: 'Retrying…' });
+    expect(again.disabled).toBe(true);
+    await history.answer(refuse(500));
+    fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
+    await history.answer(page(said(1, 1, 'You wake.'), said(1, 2, 'The bell rings.'), said(1, 3, 'Something stirs.')));
+    expect(within(log).queryByRole('alert')).toBeNull();
+    for (const text of ['You wake.', 'The bell rings.', 'Something stirs.']) {
+      expect(log.textContent!.split(text), text).toHaveLength(2);
+    }
+  });
+
+  test('an answer for the table that was open before does not count for this one', async () => {
+    const [one, two] = [held(), held()];
+    server({
+      [`GET ${STORY(1)}`]: one.route,
+      [`GET ${STORY(2)}`]: two.route,
+      'GET /campaigns/2/ai-dm': () => ({ campaignId: 2, mode: 'driver', enabled: true, tokenBudget: 1000, tokensUsed: 0 }),
+      'GET /campaigns/2/ai-dm/session': () => ({ ...session, campaignId: 2 }),
+    });
+    renderAs('player', (
+      <>
+        <Link to="/c/2/table">Other table</Link>
+        <Routes><Route path="/c/:campaignId/table" element={<AiTablePage />} /></Routes>
+      </>
+    ), '/c/1/table');
+    await story();
+    await waitFor(() => expect(one.asked()).toBe(1));
+    fireEvent.click(screen.getByRole('link', { name: 'Other table' }));
+    await waitFor(() => expect(two.asked()).toBe(1));
+    await one.answer(page(said(1, 1, 'You wake.')));
+    const log = await story();
+    expect(log.textContent).not.toContain('You wake.');
+    expect(loading(log)).toBeTruthy();
+    await two.answer(page(said(2, 1, 'The ship sails.')));
+    expect(log.textContent).toContain('The ship sails.');
+  });
 });
 
 describe('quick requests', () => {

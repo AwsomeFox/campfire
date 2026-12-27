@@ -21,9 +21,9 @@ import {
 } from '@campfire/schema';
 import {
   capabilityStatusLabel,
-  mechanicsForPackSlug,
   RULE_SYSTEMS,
   rulesetCapabilitiesForSelection,
+  rulesetSupportText,
   type RuleSystemMeta,
   type RulesetCapabilityProfile,
 } from '../../lib/rules';
@@ -35,11 +35,6 @@ import { buildFormDraftEnvelope, clearFormDraft, formDraftStorageKey, readFormDr
 import { isUnfinished, useServerRules } from './useServerRules';
 
 type Step = 'details' | 'system';
-
-const STEP_TITLES: Record<Step, string> = {
-  details: 'Campaign details',
-  system: 'Rule system',
-};
 
 const DEFAULT_DOCUMENT_TITLE = 'Campfire';
 const HOMEBREW_RULE_SYSTEM_KEY = '__homebrew__';
@@ -63,7 +58,7 @@ export function NewCampaignWizard({
   onCreated: (campaign: Campaign) => void | Promise<void>;
 }) {
   const { isAdmin, me } = useAuth();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const announce = useAnnounce();
   const [step, setStep] = useState<Step>('details');
   // The typed text is kept for this browser tab, so a reload or a trip to another page
@@ -103,9 +98,8 @@ export function NewCampaignWizard({
   }, []);
 
   useEffect(() => {
-    const stepTitle = STEP_TITLES[step];
-    document.title = `New campaign — ${stepTitle} · ${DEFAULT_DOCUMENT_TITLE}`;
-  }, [step]);
+    document.title = `${t('home.wizard.title')} — ${t(`home.wizard.${step}`)} · ${DEFAULT_DOCUMENT_TITLE}`;
+  }, [step, t]);
 
   useEffect(() => {
     const prev = prevStepRef.current;
@@ -114,10 +108,10 @@ export function NewCampaignWizard({
       stepHeadingRef.current?.focus({ preventScroll: true });
     });
     if (prev !== null && prev !== step) {
-      announce(`${STEP_TITLES[step]}.`);
+      announce(`${t(`home.wizard.${step}`)}.`);
     }
     return () => window.cancelAnimationFrame(id);
-  }, [step, announce]);
+  }, [step, announce, t]);
 
   function goToSystemStep(e: FormEvent) {
     e.preventDefault();
@@ -246,7 +240,7 @@ export function NewCampaignWizard({
         aria-labelledby="new-campaign-title"
       >
         <PageHeader
-          title="New campaign"
+          title={t('home.wizard.title')}
           titleId="new-campaign-title"
           subtitle={step === 'details'
             ? "You'll be the DM. Invite players once it exists."
@@ -261,7 +255,7 @@ export function NewCampaignWizard({
               tabIndex={-1}
               style={{ margin: 0, fontSize: 'inherit', fontWeight: 600 }}
             >
-              {STEP_TITLES.details}
+              {t('home.wizard.details')}
             </h2>
             <Card density="compact" elev="sm">
               <div className="field">
@@ -304,7 +298,7 @@ export function NewCampaignWizard({
               </button>
               <div className="flex-1" />
               <button type="submit" className="btn btn-primary" style={{ minHeight: 42 }}>
-                Next: rule system →
+                {t('home.wizard.next')}
               </button>
             </div>
           </form>
@@ -318,7 +312,7 @@ export function NewCampaignWizard({
               tabIndex={-1}
               style={{ margin: 0, fontSize: 'inherit', fontWeight: 600 }}
             >
-              {STEP_TITLES.system}
+              {t('home.wizard.system')}
             </h2>
             <Card density="compact" elev="sm">
               {packs === null && lookError === null ? (
@@ -340,7 +334,7 @@ export function NewCampaignWizard({
                         onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, pack.slug)}
                         title={pack.name}
                         meta={`v${pack.version} · ${pack.license} · ${pack.entryCount} entries`}
-                        description={mechanicsForPackSlug(pack.slug)}
+                        description={rulesetSupportText(t, i18n.language, pack.slug)}
                       />
                     ))}
                     {offeredGames.map((game) => (
@@ -354,7 +348,7 @@ export function NewCampaignWizard({
                         onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, game.packSlug)}
                         title={game.label}
                         meta={t(downloading.includes(game) ? 'home.wizard.downloading' : 'home.wizard.notInstalled')}
-                        description={game === DEFAULT_GAME ? t('home.wizard.about5e') : undefined}
+                        description={`${game === DEFAULT_GAME ? `${t('home.wizard.about5e')} ` : ''}${rulesetSupportText(t, i18n.language, game.packSlug)}`}
                       />
                     ))}
                     <RuleSystemChoice
@@ -366,9 +360,10 @@ export function NewCampaignWizard({
                       onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, null)}
                       title="None / homebrew"
                       meta="No installed compendium or rules text"
-                      description="Sheets, dice and notes still work; combat and difficulty use disclosed fallback behavior."
+                      description={rulesetSupportText(t, i18n.language)}
                     />
                   </div>
+                  <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>{t('common.rulesetSupport.everyGame')}</p>
                   {missingGame && (
                     <InstallRules
                       game={missingGame}
@@ -411,7 +406,7 @@ export function NewCampaignWizard({
             {error && <p className="text-sm" style={{ color: '#f87171' }}>{error}</p>}
             <div className="flex gap-2 items-center">
               <button type="button" className="btn btn-ghost" style={{ fontSize: 13 }} onClick={() => setStep('details')}>
-                ← Back
+                {t('home.wizard.back')}
               </button>
               <div className="flex-1" />
               <button
@@ -437,7 +432,7 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
   onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
   title: string;
   meta: string;
-  description?: string;
+  description: string;
 }>(function RuleSystemChoice({
   selected,
   onSelect,
@@ -457,7 +452,7 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
       role="radio"
       aria-checked={selected}
       aria-labelledby={titleId}
-      aria-describedby={description ? `${metaId} ${descriptionId}` : metaId}
+      aria-describedby={`${metaId} ${descriptionId}`}
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
       onKeyDown={onKeyDown}
@@ -499,11 +494,9 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
         <span id={metaId} className="text-muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>
           {meta}
         </span>
-        {description && (
-          <span id={descriptionId} className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2, opacity: 0.85 }}>
-            {description}
-          </span>
-        )}
+        <span id={descriptionId} className="text-muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>
+          {description}
+        </span>
       </span>
     </button>
   );
@@ -622,12 +615,9 @@ function RulesetCapabilityDisclosure({
         <h3 id="ruleset-capability-heading" style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>
           {profile.isHomebrew ? 'Before you create with None / homebrew' : `Before you create with ${profile.name}`}
         </h3>
-        <p className="text-muted" style={{ margin: 0 }}>
-          {profile.mechanicsSummary}
-        </p>
         {comparingAgainstInstalledPack && (
           <p className="text-muted" style={{ margin: 0 }}>
-            Compared with selecting an installed pack, these capabilities are missing, limited, or using fallbacks:
+            Compared with selecting an installed pack, these are missing or limited:
           </p>
         )}
       </div>

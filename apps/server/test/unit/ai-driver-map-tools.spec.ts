@@ -251,6 +251,7 @@ describe('toPublicAiDmSessionState', () => {
       actingDm: null,
       vote: null,
       takeoverRequestedBy: null,
+      waitingForDm: false,
     });
   });
 });

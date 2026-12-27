@@ -16,6 +16,12 @@ export interface RequestContextStore {
   actor?: string;
   campaignId?: number;
   tool?: string;
+  /**
+   * Set for a call that changes nothing: a read, or a route or tool that only looks things up.
+   * Unset means it may change something, so a forgotten mark refuses instead of letting through.
+   * CampaignAccessService reads it for apps and tokens.
+   */
+  changesNothing?: boolean;
 }
 
 const storage = new AsyncLocalStorage<RequestContextStore>();

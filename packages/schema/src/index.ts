@@ -5243,6 +5243,11 @@ export interface RuleSystemAdapter {
    */
   readonly supportsDdbImport?: boolean;
   /**
+   * `false` for a game that has no experience points at all (13th Age), so no page offers or shows
+   * any. Leave it out for a game that has them, with or without a threshold table below.
+   */
+  readonly usesExperiencePoints?: boolean;
+  /**
    * Whether this adapter owns XP threshold math for advisory progress UI (issue #441). D&D-family
    * systems opt in; milestone-first systems (13th Age, Open Legend, OSR, Starforged) omit it so
    * the sheet does not show misleading 5e guidance.
@@ -8998,6 +9003,12 @@ export const Proposal = z.object({
   // legacy rows. AI-authored proposals keep the model/provider/source/prompt/consent
   // record durably so approval, audit, and exports remain explainable later.
   generationProvenance: AiGenerationProvenance.nullable().default(null),
+  /**
+   * The turn of the AI running the game that filed it, while it waits and the story of that turn waits
+   * with it (#2484): the `turnId` of the changes on the AI table. Only in what a DM lists. It is looked
+   * up, not stored, and a proposal of a person, an app or any other AI feature has none.
+   */
+  aiTurnId: z.string().optional(),
   status: ProposalStatus.default('pending'),
   resolvedBy: z.string().max(200).default(''),
   note: z.string().max(1000).default(''),
@@ -9014,9 +9025,12 @@ export type ProposalRevise = z.infer<typeof ProposalRevise>;
 // proposed create/update body before it's applied through the normal write path.
 // Ignored for `delete` proposals (which carry no payload). Omit `payload` to apply
 // the proposal exactly as submitted.
+// `expectedUpdatedAt` is the `updatedAt` of the proposal the DM read: the proposer can
+// still revise it, and a version nobody read must not be applied (409 PROPOSAL_CHANGED).
 export const ProposalApprove = z.object({
   note: z.string().max(1000).optional(),
   payload: z.record(z.string(), z.unknown()).optional(),
+  expectedUpdatedAt: ExpectedUpdatedAt,
 });
 export type ProposalApprove = z.infer<typeof ProposalApprove>;
 // Batch resolve: approve or reject up to 100 pending proposals in one request. Each
@@ -9027,6 +9041,12 @@ export const ProposalBatchResolve = z.object({
   note: z.string().max(1000).optional(),
 });
 export type ProposalBatchResolve = z.infer<typeof ProposalBatchResolve>;
+export const ProposalBatchApprove = ProposalBatchResolve.extend({
+  expectedUpdatedAt: z
+    .record(z.string(), z.string().max(64))
+    .optional()
+    .describe('By proposal id: the `updatedAt` of the version you read. One that was revised since is not approved.'),
+});
 
 // ---------- experimental: server-side AI Dungeon Master (issue #28) ----------
 // Plumbing for an AI that holds the DM seat of a campaign: everyone else plays,
@@ -9567,6 +9587,8 @@ export const AiDmToolConfirmation = z.object({
         name: z.string(),
         /** Only when another in the same fight or party has the same name: hit points, to tell them apart. */
         hp: z.object({ current: z.number().int(), max: z.number().int() }).optional(),
+        /** Only when the change asks for more hit points than the maximum: today's maximum. Another change can still raise it first. */
+        hpMax: z.number().int().optional(),
       }),
     )
     .optional(),
@@ -9810,6 +9832,14 @@ export type AiDmTranscriptEventKind = z.infer<typeof AiDmTranscriptEventKind>;
  */
 export const AiDmChangeOutcome = z.enum(['waiting', 'applied', 'rejected', 'failed', 'unknown']);
 export type AiDmChangeOutcome = z.infer<typeof AiDmChangeOutcome>;
+
+/**
+ * A message that the AI has not read: `payload.unread` of its `player.action` event. It waits for its
+ * turn, or it was dropped, for example because the AI was paused, and never gets one. Then the AI is not
+ * told of it later either, so it can be sent again. A message that the AI took up has none.
+ */
+export const AiDmUnread = z.enum(['waiting', 'dropped']);
+export type AiDmUnread = z.infer<typeof AiDmUnread>;
 
 /**
  * Row-level role redaction for a transcript event, enforced server-side at BOTH the
@@ -12314,6 +12344,14 @@ export type CombatantKind = z.infer<typeof CombatantKind>;
 export const HpBand = z.enum(['healthy', 'bloodied', 'critical', 'down']);
 export type HpBand = z.infer<typeof HpBand>;
 
+/**
+ * At 0 hit points, or `down` for a viewer who may not read the numbers. With a maximum of 0 nobody
+ * has filled the hit points in yet, so 0 does not mean that the combatant is down.
+ */
+export function isCombatantDown(c: { hpCurrent?: number | null; hpMax?: number | null; hpBand?: string | null }): boolean {
+  return c.hpCurrent != null ? c.hpCurrent <= 0 && c.hpMax !== 0 : c.hpBand === 'down';
+}
+
 // DeathState is declared near the top of the file (ahead of Character) so the
 // persistent Character echo can reference it; see its full docblock there.
 
@@ -13952,7 +13990,8 @@ export const CampaignEvent = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('turn.start'), campaignId: Id, at: IsoDate }),
   z.object({ type: z.literal('narration.delta'), campaignId: Id, text: z.string(), at: IsoDate }),
-  z.object({ type: z.literal('narration.message'), campaignId: Id, text: z.string(), at: IsoDate }),
+  // `dmOnly`: the players have not got this text (#2452), so a page that the whole table looks at leaves it out.
+  z.object({ type: z.literal('narration.message'), campaignId: Id, text: z.string(), dmOnly: z.boolean().optional(), at: IsoDate }),
   z.object({
     type: z.literal('narration.withheld'),
     campaignId: Id,

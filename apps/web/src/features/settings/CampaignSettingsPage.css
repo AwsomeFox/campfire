@@ -123,6 +123,15 @@
   margin-block-start: 0.5rem;
 }
 
+.settings-fold > summary > span {
+  display: block;
+}
+
+/* An open fold says it next to the button already. */
+.settings-fold[open] > summary > .settings-fold__failure {
+  display: none;
+}
+
 .settings-fold__body {
   display: flex;
   flex-direction: column;

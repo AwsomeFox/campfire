@@ -23,6 +23,7 @@ import { toDomain as characterToDomain } from '../characters/characters.service'
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
 import { isSnapshotHiddenFromNonDm, projectProposal, projectProposals } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
+import { turnsOfProposals } from '../ai-driver/ai-driver-transcript.service';
 
 // The entity types that can be filed as a proposal. Co-DM authoring (issue #313) added
 // `encounter` and `map`: a co-DM draft never writes canon directly, so those two must
@@ -660,6 +661,14 @@ export class ProposalRecordsService {
     return projectProposals(filtered, role);
   }
 
+  /** Say which of these a DM answers together with a turn of the AI that runs the game (#2484). */
+  withAiTurns(campaignId: number, list: Proposal[]): Proposal[] {
+    const waiting = list.filter((p) => p.status === 'pending').map((p) => p.id);
+    if (waiting.length === 0) return list;
+    const turns = turnsOfProposals(this.db, campaignId, waiting);
+    return list.map((p) => (turns.has(p.id) ? { ...p, aiTurnId: turns.get(p.id) } : p));
+  }
+
   async latestForCampaign(campaignId: number, limit = 500, role: Role = 'dm'): Promise<Proposal[]> {
     const rows = await this.db
       .select()
@@ -752,6 +761,21 @@ export class ProposalRecordsService {
   }
 
   /**
+   * Take a newer state of the target as the one that a pending proposal is about (#2484). What it
+   * proposes stays the same, so `updatedAt` does too: it is the version that the DM read.
+   */
+  async rebase(id: number, snapshot: Record<string, unknown>): Promise<void> {
+    await this.db
+      .update(proposals)
+      .set({
+        snapshot: toJsonText(snapshot),
+        baseUpdatedAt: typeof snapshot.updatedAt === 'string' ? snapshot.updatedAt : null,
+        baseSnapshotHash: hashProposalSnapshot(snapshot),
+      })
+      .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')));
+  }
+
+  /**
    * Backfill the created entity's id onto an approved create-proposal (issue #124):
    * once the create applies, the proposal record points at the row it produced, so
    * canon provenance survives acceptance. Guarded on `entity_id IS NULL` so it never
@@ -799,6 +823,7 @@ export class ProposalRecordsService {
    *
    * Returns the resolved domain row, or `null` if the proposal was not pending
    * (already resolved, or lost the race to a concurrent resolver).
+   * `readAt` also asks that the proposal was not revised since the caller read it.
    * DM-only callers — full (unprojected) snapshot is returned.
    */
   async markResolved(
@@ -806,11 +831,12 @@ export class ProposalRecordsService {
     status: 'approved' | 'rejected',
     note: string,
     user: RequestUser,
+    readAt?: string,
   ): Promise<Proposal | null> {
     const [row] = await this.db
       .update(proposals)
       .set({ status, resolvedBy: auditActor(user), note, updatedAt: nowIso() })
-      .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')))
+      .where(and(eq(proposals.id, id), eq(proposals.status, 'pending'), readAt ? eq(proposals.updatedAt, readAt) : undefined))
       .returning();
     return row ? toDomain(row) : null;
   }
