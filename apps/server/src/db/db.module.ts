@@ -5223,6 +5223,18 @@ function migrateImportedAttribution842(sqlite: Database.Database): void {
   }
 }
 
+/**
+ * Whether `comments.edited_by` came with an import. For the imported comments that are already here
+ * nobody knows whether the edit was made before or after the import, so none of them names an account.
+ */
+function migrateCommentsTableForImportedEditor(sqlite: Database.Database): void {
+  const columns = sqlite.prepare('PRAGMA table_info(comments)').all() as Array<{ name: string }>;
+  if (columns.length === 0) return; // fresh DB — BOOTSTRAP_SQL below creates it correctly.
+  if (columns.some((c) => c.name === 'edited_by_imported')) return;
+  sqlite.exec('ALTER TABLE comments ADD COLUMN edited_by_imported INTEGER NOT NULL DEFAULT 0');
+  sqlite.exec('UPDATE comments SET edited_by_imported = 1 WHERE author_imported = 1 AND edited_by IS NOT NULL');
+}
+
 function migrateSessionSharesCreator842(sqlite: Database.Database): void {
   const exists = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='session_shares'").get();
   if (!exists) return;
@@ -6022,6 +6034,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0197_quick_roll_names_of_accounts', run: migrateQuickRollNamesOfAccounts },
   { name: '0198_characters_save_ranks_2538', run: migrateCharactersTableForSaveRanks },
   { name: '0199_encounters_lair_round_2544', run: migrateEncountersTableForLairRound },
+  { name: '0200_comments_edited_by_imported_2549', run: migrateCommentsTableForImportedEditor },
 ];
 
 /**

@@ -27,6 +27,7 @@
     "postedByAccount": "نشره الحساب {{name}}",
     "edited": "معدّل",
     "editedBy": "عدّله {{name}}",
+    "editedByDm": "عدّله سيد لعبة",
     "comment": "التعليق",
     "commentHelp": "يراه كل أعضاء الحملة. يمكن استخدام Markdown.",
     "edit": "تعديل التعليق",
