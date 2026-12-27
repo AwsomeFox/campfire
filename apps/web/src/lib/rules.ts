@@ -31,7 +31,6 @@ import {
   PF2E_PACK_SLUG,
   SF2E_PACK_SLUG,
   PF1E_PACK_SLUG,
-  PF1E_ADAPTER_ID,
   resolverImplementsSystemMath,
   STARFINDER_ADAPTER_ID,
   ruleSystemAdapter,
@@ -302,12 +301,9 @@ export interface RulesetSupport {
   byHand: RulesetPart[];
 }
 
-/** Their adapters count experience points with the table of D&D 3.5, which asks for fewer than these games do. */
-const OTHER_XP_TABLE = [PF1E_ADAPTER_ID, STARFINDER_ADAPTER_ID];
-
 /**
  * What Campfire works out for a rule system and what people do or check by hand. Every answer
- * comes from the adapter, so this changes with the code; only {@link OTHER_XP_TABLE} is a list.
+ * comes from the adapter, so this changes with the code.
  * A part is "by hand" too when Campfire shows a general number that is not this game's rule,
  * such as a flat +2 for a trained save.
  */
@@ -338,7 +334,7 @@ export function rulesetSupport(
     spellSlots: d20Checks ? (adapter.characterSheet?.supportsSpellSlotEditor ?? true) : null,
     rests: !!adapter.restModel || !!adapter.restOptions,
     dying: hpModelForAdapter(adapter).deathSaves,
-    levelDue: d20Checks ? !!adapter.supportsXpProgression && !OTHER_XP_TABLE.includes(adapter.id) : null,
+    levelDue: d20Checks ? !!adapter.supportsXpProgression : null,
     difficulty: !!adapter.supportsEncounterDifficulty,
   };
   const names = Object.keys(parts) as RulesetPart[];

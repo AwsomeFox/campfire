@@ -32,14 +32,15 @@ test('D&D 5e is worked out in full; a game without an initiative roll or skills 
 });
 
 test('a part where Campfire uses the rule of another game is by hand', () => {
-  // Experience points: the table of D&D 3.5. Checks: d20 plus the ability, without the level
-  // (13th Age), higher is better (old-school), one d20 for a dice pool (Open Legend).
-  for (const slug of ['pathfinder-1e', 'starfinder-1e']) expect(rulesetSupport(slug).byHand).toContain('levelDue');
+  // Checks: d20 plus the ability, without the level (13th Age), higher is better (old-school),
+  // one d20 for a dice pool (Open Legend).
   for (const slug of ['archmage-srd', 'old-school-essentials', 'open-legend-srd']) expect(rulesetSupport(slug).byHand).toContain('checks');
   expect(rulesetSupport('open-legend-srd').byHand).toContain('initiative');
   // The same parts stay worked out where the rule is the game's own.
   expect(rulesetSupport('pf2e-srd').worksOut).toEqual(expect.arrayContaining(['initiative', 'checks', 'levelDue']));
-  expect(rulesetSupport('pathfinder-1e').worksOut).toEqual(expect.arrayContaining(['initiative', 'checks']));
+  for (const slug of ['pathfinder-1e', 'starfinder-1e']) {
+    expect(rulesetSupport(slug).worksOut).toEqual(expect.arrayContaining(['initiative', 'checks', 'levelDue']));
+  }
 });
 
 test('no game, or a pack Campfire does not know, says it counts as in D&D 5e; a homebrew system with its own rules does not', () => {
