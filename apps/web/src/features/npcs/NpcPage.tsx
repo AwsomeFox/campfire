@@ -243,7 +243,7 @@ export default function NpcPage() {
         // Someone saved between our load and this save — keep the draft, block the
         // clobber, and prompt a reload of the latest before saving again.
         setConflict(true);
-        setSaveError(err.message || t('npcs.conflict'));
+        setSaveError(t('npcs.conflict'));
       } else if (err instanceof ApiError) {
         setFieldErrors(err.fieldMessages());
         setSaveError(err.message);

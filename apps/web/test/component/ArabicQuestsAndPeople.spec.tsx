@@ -140,6 +140,20 @@ test('factions: the number keeps its sign in front', async () => {
   expect(englishWords()).toEqual([]);
 });
 
+test('two people saved the same character or faction: the way out is in Arabic', async () => {
+  open(<NpcPage />, 'npcs/7', 'npcs/:npcId', 'dm', { 'PATCH /npcs/7': () => refuse(409, 'This was changed by someone else') });
+  fireEvent.click(await screen.findByRole('button', { name: '✎ تعديل' }));
+  press('حفظ');
+  expect(await screen.findByText(/^تغيّرت هذه الشخصية بعد أن فتحتها/)).toBeTruthy();
+  expect(englishWords()).toEqual([]);
+  cleanup();
+  open(<FactionPage />, 'factions/8', 'factions/:factionId', 'dm', { 'PATCH /factions/8': () => refuse(409, 'This was changed by someone else') });
+  fireEvent.click(await screen.findByRole('button', { name: '✎ تعديل' }));
+  press('حفظ');
+  expect(await screen.findByText(/^تغيّر هذا الفصيل بعد أن فتحته/)).toBeTruthy();
+  expect(englishWords()).toEqual([]);
+});
+
 test('a page that is gone', async () => {
   open(<NpcPage />, 'npcs/7', 'npcs/:npcId', 'dm', { 'GET /npcs/7': () => refuse(404) });
   expect(await screen.findByText('الشخصية غير اللاعبة غير موجودة')).toBeTruthy();
