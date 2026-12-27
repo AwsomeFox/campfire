@@ -249,7 +249,7 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
     for (const text of [aloneWaits, SETTINGS_CARD_ALONE_BLURB]) {
       expect(text).toContain('deletes nothing');
       expect(text).toContain('audit log');
-      expect(text).toContain('hidden from the players');
+      expect(text).toMatch(/hidden from the players|you hide from the players/);
     }
     expect(aloneWaits).toContain('removing a creature');
   });

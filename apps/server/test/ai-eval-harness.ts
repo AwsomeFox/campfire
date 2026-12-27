@@ -117,6 +117,7 @@ export interface AiEvalHarness {
       stylePresets?: Record<string, string>;
       /** #874 comprehension profile. Same loose typing as stylePresets, for the same reason. */
       comprehensionProfile?: Record<string, string>;
+      proactiveSettings?: Record<string, unknown>;
     },
   ): Promise<request.Response>;
   /** Configure a per-campaign `mock` AI provider (needed before switching a seat to Driver mode). */

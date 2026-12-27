@@ -4,7 +4,7 @@ import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-h
 import { DB, type DrizzleDb } from '../src/db/db.module';
 import { campaignMembers, encounters, users } from '../src/db/schema';
 import { DRIVER_LIVE_PLAY_TOOL_NAMES, isDriverToolAllowed } from '../src/modules/ai-driver/ai-driver.service';
-import { DRIVER_CO_DM_SAFE_TOOLS, resolveDriverToolPolicy } from '../src/modules/ai-driver/driver-tool-policy';
+import { aloneVerdict, DRIVER_ALONE_TOOLS, DRIVER_CO_DM_SAFE_TOOLS, resolveDriverToolPolicy } from '../src/modules/ai-driver/driver-tool-policy';
 import { McpToolsService } from '../src/modules/mcp/mcp-tools';
 
 /**
@@ -276,21 +276,39 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
     const changedSince = (before: Record<string, string>): string[] =>
       Object.entries(game()).flatMap(([name, rows]) => (rows === before[name] ? [] : [name]));
 
-    it('covers every tool the AI can call, in every situation', () => {
+    /** Everything the server offers, that writes. */
+    const writingTools = () => {
       const seat = { id: 'ai-dm-seat:1', name: 'AI', serverRole: 'user' as const, devRole: 'dm' as const };
-      const tools = h.ctx.app.get(McpToolsService).buildToolset(seat).tools.filter((t) => isDriverToolAllowed(t) && t.mutating);
+      return h.ctx.app.get(McpToolsService).buildToolset(seat).tools.filter((t) => t.mutating);
+    };
+
+    it('covers every tool the AI can call, in every situation', () => {
+      const tools = writingTools().filter((t) => isDriverToolAllowed(t));
       expect(tools.length).toBeGreaterThan(DRIVER_LIVE_PLAY_TOOL_NAMES.length);
       const runs = new Set<string>();
       for (const profile of ['prep', 'live', 'aftermath', 'downtime'] as const) {
         for (const tool of tools) {
-          const ctx = { profile, tool, onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOL_NAMES.includes(tool.name) };
-          const solo = resolveDriverToolPolicy(ctx).policy;
-          const coDm = resolveDriverToolPolicy({ ...ctx, collaborative: true }).policy;
-          if (coDm === 'auto') runs.add(tool.name);
-          else expect([tool.name, coDm]).toEqual([tool.name, solo === 'auto' ? 'confirm' : solo]);
+          const ctx = { profile, tool, onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOL_NAMES.includes(tool.name), collaborative: true };
+          const { policy } = resolveDriverToolPolicy(ctx);
+          if (policy === 'auto') runs.add(tool.name);
+          else if (policy === 'deny') expect(['end_encounter', 'remove_combatant']).toContain(tool.name);
+          else expect([tool.name, policy]).toEqual([tool.name, tool.proposalCapable ? 'propose' : 'confirm']);
         }
       }
       expect([...runs].sort()).toEqual([...DRIVER_CO_DM_SAFE_TOOLS].sort());
+    });
+
+    it('has a verdict for every one of them when the AI runs the game alone', () => {
+      const tools = writingTools();
+      const names = tools.map((t) => t.name);
+      // Nobody decided what becomes of these: add them to DRIVER_ALONE_TOOLS.
+      expect(tools.filter((t) => isDriverToolAllowed(t) && !aloneVerdict(t.name)).map((t) => t.name)).toEqual([]);
+      // Nothing in the table is misspelt or gone, and the rest is refused.
+      expect(Object.values(DRIVER_ALONE_TOOLS).flat().filter((name) => !names.includes(name))).toEqual([]);
+      for (const tool of tools.filter((t) => !aloneVerdict(t.name))) {
+        expect(isDriverToolAllowed(tool, true)).toBe(false);
+        expect([tool.name, resolveDriverToolPolicy({ profile: 'live', tool, onLivePlayAllowList: true }).policy]).toEqual([tool.name, 'deny']);
+      }
     });
 
     it('leaves the game unchanged until a DM approves, then does exactly what was asked', async () => {

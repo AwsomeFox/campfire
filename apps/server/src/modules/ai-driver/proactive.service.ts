@@ -57,16 +57,22 @@ const PROACTIVE_PROMPTS: Record<string, string> = {
 
 /** While the AI runs the game alone, each creature gets a turn of its own. */
 const ONE_CREATURE_ONLY =
-  "\nPlay only this creature's turn. When it is over, stop: you are asked again for the next creature, and players play their own characters and the creatures given to them.";
+  "\nPlay only this creature's turn. If it has already acted, only end its turn. Then stop: you are asked again for the next creature, and players play their own characters and the creatures given to them.";
+
+/** The most creatures the AI plays before a person has to take part again. A large fight has fewer in a round. */
+export const MOST_CREATURES_WITHOUT_A_PERSON = 100;
 
 /** The turns of monsters and NPCs while the AI runs the game alone. */
 interface CreatureTurns {
   subscription: Subscription;
   /**
-   * The creatures the AI was asked to play since a character's turn. Each is asked for once, so that a
-   * turn that the AI did not end does not start again and again, and a fight without characters stops.
+   * The creatures the AI was asked to play since a person last took part. Each is asked for once, so
+   * that a turn that the AI did not end does not start again and again, and that the AI does not play
+   * round after round alone.
    */
   asked: Set<number>;
+  /** The story says that the AI waits for the players. */
+  saidSo: boolean;
 }
 
 interface ProactiveCampaignState {
@@ -93,7 +99,10 @@ export class ProactiveService implements OnModuleDestroy {
       );
       return;
     }
-    this.driver.onNothingWaits((campaignId, again) => void this.playCreature(campaignId, again));
+    this.driver.onNothingWaits((campaignId, again) => {
+      if (again || !this.driver.startedItself(campaignId)) this.creatureTurns.get(campaignId)?.asked.clear();
+      void this.playCreature(campaignId);
+    });
     this.aiDm.registerProactiveSettingsCallback((campaignId, settings, seatEnabled) => {
       if (seatEnabled === false) this.stopCreatureTurns(campaignId);
       else this.watchCreatureTurns(campaignId);
@@ -123,15 +132,18 @@ export class ProactiveService implements OnModuleDestroy {
    */
   private watchCreatureTurns(campaignId: number): void {
     if (this.creatureTurns.has(campaignId)) return;
-    const asked = new Set<number>();
+    const turns = { asked: new Set<number>(), saidSo: false };
     const subscription = this.events.streamFor(campaignId).subscribe((event) => {
       if (event.type !== 'encounter.turn_changed') return;
-      if (event.combatantKind === 'character') asked.clear();
+      turns.saidSo = false;
+      // A person ended the turn, or wrote the message for which the AI ended it.
+      const alone = this.driver.startedItself(campaignId) && this.driver.getSession(campaignId).status === 'running';
+      if (!alone) turns.asked.clear();
       // Somebody took a turn back, so what happens next is for them to say.
-      else if (event.turnReverted && event.currentCombatantId != null) asked.add(event.currentCombatantId);
+      if (event.turnReverted && event.currentCombatantId != null) turns.asked.add(event.currentCombatantId);
       else void this.playCreature(campaignId);
     });
-    this.creatureTurns.set(campaignId, { subscription, asked });
+    this.creatureTurns.set(campaignId, Object.assign(turns, { subscription }));
   }
 
   private stopCreatureTurns(campaignId: number): void {
@@ -139,20 +151,22 @@ export class ProactiveService implements OnModuleDestroy {
     this.creatureTurns.delete(campaignId);
   }
 
-  /**
-   * Asked when a turn begins, again when the AI is done with what it was doing then, and when a person
-   * lets the AI play on (`again`), who may then get the same creature a second time.
-   */
-  private async playCreature(campaignId: number, again = false): Promise<void> {
-    const asked = this.creatureTurns.get(campaignId)?.asked;
-    const creature = asked && this.driver.creatureToPlay(campaignId);
-    if (!creature || (asked.has(creature.combatantId) && !again)) return;
-    asked.add(creature.combatantId);
+  /** Asked when a turn begins, when a person lets the AI play on, and when the AI is done with a turn. */
+  private async playCreature(campaignId: number): Promise<void> {
+    const turns = this.creatureTurns.get(campaignId);
+    const creature = turns && this.driver.creatureToPlay(campaignId);
+    if (!creature) return;
+    if (turns.asked.has(creature.combatantId) || turns.asked.size >= MOST_CREATURES_WITHOUT_A_PERSON) {
+      if (!turns.saidSo) this.driver.tellItWaits(campaignId);
+      turns.saidSo = true;
+      return;
+    }
+    turns.asked.add(creature.combatantId);
     const began = await this.executeProactiveTurn(
       campaignId, 'npcTurn', PROACTIVE_PROMPTS.npcTurn + ONE_CREATURE_ONLY, { nowOrNever: true },
     );
     // A message came first. This is asked again after it.
-    if (!began) asked.delete(creature.combatantId);
+    if (!began) turns.asked.delete(creature.combatantId);
   }
 
   /**
@@ -284,7 +298,8 @@ export class ProactiveService implements OnModuleDestroy {
       return 'objectiveCompleted';
     }
     if (event.type === 'encounter.turn_changed' && settings.triggers.npcTurn) {
-      if (event.turnReverted || this.driver.creatureToPlay(event.campaignId)) return null;
+      // While the AI runs the game alone, the watch above plays each creature. What a DM gave to a player is theirs.
+      if (event.turnReverted || this.driver.runsAlone(event.campaignId) || this.driver.playerIsUp(event.campaignId)) return null;
       const kind = event.combatantKind;
       if (kind && kind !== 'character') {
         return 'npcTurn';

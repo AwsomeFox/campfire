@@ -14,10 +14,8 @@ import {
 /**
  * Issue #1051 — collaborative handoff, at the policy seam.
  *
- * `resolveDriverToolPolicy` is a pure function, so the rule "collaborative mode only ever
- * TIGHTENS" is provable here rather than inferred from an end-to-end run. That property is the
- * one worth proving: a mode that could accidentally loosen a policy would be a privilege
- * escalation dressed as a safety feature.
+ * `resolveDriverToolPolicy` is a pure function, so the rule "nothing changes the game without a
+ * person" is provable here rather than inferred from an end-to-end run.
  */
 describe('collaborative handoff tool policy (#1051)', () => {
   const livePlay = (name: string) => ({
@@ -34,16 +32,15 @@ describe('collaborative handoff tool policy (#1051)', () => {
     expect([...DRIVER_CO_DM_SAFE_TOOLS].sort()).toEqual(SAFE);
     for (const name of DRIVER_LIVE_PLAY_TOOL_NAMES) {
       const ctx = { ...livePlay(name), profile };
-      const solo = resolveDriverToolPolicy(ctx);
       const coDm = resolveDriverToolPolicy({ ...ctx, collaborative: true });
-      const expected = SAFE.includes(name) ? 'auto' : solo.policy === 'deny' ? 'deny' : 'confirm';
+      const noFight = (name === 'end_encounter' && profile !== 'live') || (name === 'remove_combatant' && (profile === 'aftermath' || profile === 'downtime'));
+      const expected = SAFE.includes(name) ? 'auto' : noFight ? 'deny' : 'confirm';
       expect({ name, policy: coDm.policy, offer: coDm.offer }).toEqual({ name, policy: expected, offer: expected !== 'deny' });
     }
   });
 
   it.each(PROFILES)('makes a tool nobody listed wait (%s)', (profile) => {
     const ctx = { ...livePlay('some_future_tool'), profile };
-    expect(resolveDriverToolPolicy(ctx).policy).toBe('auto');
     expect(resolveDriverToolPolicy({ ...ctx, collaborative: true })).toMatchObject({ policy: 'confirm', offer: true });
   });
 
@@ -58,8 +55,13 @@ describe('collaborative handoff tool policy (#1051)', () => {
         .action;
     const en = names('en');
     const ar = names('ar');
-    // add_session_recap has a proposal path, so it never waits here.
-    const waiting = DRIVER_LIVE_PLAY_TOOL_NAMES.filter((name) => !SAFE.includes(name) && name !== 'add_session_recap');
+    // add_session_recap has a proposal path, so it never waits here. Objectives have none, and wait
+    // while the AI runs the game alone.
+    const waiting = [
+      ...DRIVER_LIVE_PLAY_TOOL_NAMES.filter((name) => !SAFE.includes(name) && name !== 'add_session_recap'),
+      'add_objective',
+      'update_objective',
+    ];
     expect(Object.keys(en).sort()).toEqual([...waiting].sort());
     for (const name of waiting) {
       expect(en[name]).toMatch(/^[A-Z][^_]+$/);
@@ -67,7 +69,7 @@ describe('collaborative handoff tool policy (#1051)', () => {
     }
   });
 
-  it('only ever tightens — it can never turn a deny or a propose into something weaker', () => {
+  it('refuses what is on no list, proposes what can be proposed, and never deletes', () => {
     const denied = {
       profile: 'live' as DriverSessionProfile,
       tool: { name: 'update_npc', mutating: true, proposalCapable: false },

@@ -110,18 +110,22 @@ With **The AI alone**, a table can play without a DM. The AI may do all this **w
 
 | At once, without you | Waits for a DM | Never |
 | --- | --- | --- |
-| Create quests, NPCs, places and characters, and change those that players can see | Change a hidden quest, NPC or faction, or a place that players have not explored | Delete anything, also objectives |
+| Create quests, NPCs, places and characters, and change those that players can see | Change a quest, an NPC, a faction or a place that you keep hidden | Delete anything, also objectives |
 | Add objectives, change their text, tick them off, complete or fail a quest | Show or hide a quest, an NPC or a place | Read a DM secret, unless you let it read that one |
-| Change the attitude of an NPC or the reputation of a faction | Take levels or maximum HP away, or XP, except with an XP award in the half hour after a fight that you ended | Change factions in any other way |
-| Give XP, money and items at any time, and level characters up | Replace a DM secret that is already there | Change the campaign, its members or its settings |
-| Add to the texts, attacks and skills on a character sheet, and rewrite the description of a quest, an NPC or a place | Empty or replace a name, a title, a role, a reward or the text on a character sheet or an item; remove an attack, a skill or spell slots | |
+| Go on working on a hidden quest, NPC or place that it made itself, until somebody else changes it | Replace a DM secret that is already there | Change factions in any other way |
+| Change the attitude of an NPC or the reputation of a faction | Take levels, maximum HP or XP away | Change the campaign, its members or its settings |
+| Give XP, money and items at any time, and level characters up | Empty or replace a name, a title, a role, a reward or the text on a character sheet or an item; clear a map pin, a home, an attitude or another link | |
+| Add to the texts, attacks and skills on a character sheet, and rewrite the description of a quest, an NPC or a place | Remove an attack, a skill, a resource or spell slots | |
 | Hand out what a fight left, and close the quest it belongs to | Change a picture, or who owns a character | |
-| Create, start and end its own fights, and those that players can see | Start or end a hidden fight that you prepared; remove a creature from a running fight | |
-| Play the turns of monsters and NPCs | Change a session or a homebrew rule | |
+| Create, start and end its own fights, and start and end those that players can see | Change a fight that you prepared, before it starts, also if players can see it; do anything in a fight that you keep hidden | |
+| In a running fight that players can see: change HP, conditions, resources, turns and positions, add creatures, use the map | Remove a creature; change its name, maximum HP or statblock; show its statblock; change which player controls it; replace the battle map | |
+| Play the turns of monsters and NPCs | Change a session, a homebrew rule or a story beat, or add to the timeline | |
+
+This holds at any time, also in the half hour after a fight.
 
 **What waits** is on the Proposals page, if it is a change to a quest, NPC, place, character, session or
-homebrew rule, apart from a level-up. Everything else waits [with the AI's other questions](#approving-what-the-ai-asks-to-do).
-An objective for a hidden quest is refused.
+homebrew rule, apart from a level-up and an objective. Everything else waits [with the AI's other questions](#approving-what-the-ai-asks-to-do).
+Asking is not misbehaviour: the AI is not paused because a change waits.
 
 **New things can be hidden.** A quest or an NPC that the AI makes is hidden from players, and a place is
 unexplored, unless the AI makes it visible from the start, for example because the characters meet the
@@ -130,27 +134,31 @@ NPC now. The AI cannot show it later. Only a DM can, so without a DM it stays hi
 **Limits.** One grant is at most 10,000 of each kind of coin and 100 of one item. In half an hour the
 AI can give at most 50,000 coins and 1,000 items; after a fight that you ended, or whose end you
 approved, this count starts again. What a fight left does not count, but the AI can hand out only what is
-there, and the coins once. More than 100,000 XP for a character in one gift, or more than 1,000 maximum HP,
-waits for a DM. There is no limit on all the XP together. The token budget, the safety pause and the read-only state of a
+there, and the coins once. More than 100,000 XP for a character in one gift, or more than 1,000 HP of any kind,
+waits for a DM, also for a new character. There is no limit on all the XP together. The token budget, the safety pause and the read-only state of a
 paused or completed campaign hold as always, and you can take the game over at any time.
 
 **You can see and repair everything.** Every change is in the campaign's audit log, with the AI as its
 author. The history of a quest, an NPC or a place keeps the description that the AI replaced, and you can
 bring it back there. For a character sheet and an objective the audit log shows the old value; of the story
 on a sheet it only says that it changed. You change those back by hand, and also a status or an amount of
-money.
+money. The AI may lower the damage of an attack or the rank of a skill without asking.
 
 **The AI plays the monsters by itself.** When the turn in a fight goes to a monster or an NPC, the AI
 starts a turn of its own, even if nobody wrote anything, and plays that one creature. It stops when a
 character is up, or a creature that you gave to a player to control. If the AI was paused, a person had
 taken the game over, or you choose this mode while a monster is up, it plays that monster as soon as it may.
 Each of these is a normal AI turn that uses the token budget, so a fight with many
-creatures costs more. The AI is asked once for each creature: if it does not end that turn, write to it
-or press **End turn**. After a restart of the server in the middle of such a turn, write to it as well.
-In a fight without characters it plays each creature once and then waits for you.
+creatures costs more.
+
+**It does not play on without you.** The AI plays each creature once, and then a person has to take part
+again: by ending a turn or by writing to the AI. If that does not happen, for example because the AI
+ended the turn of a character as well or did not end its own, it stops and says in the story that it is
+waiting for the players. Write to it, and it goes on. After a restart of the server in the middle of such a turn, write to
+it as well.
 
 !!! warning "If your campaign already used **The AI alone**"
-    Up to v0.18.0 quests, NPCs, places and characters were always proposals in this mode, and level-ups
+    Up to v0.19.0 quests, NPCs, places and characters were always proposals in this mode, and level-ups
     and most XP, money and items waited for you. After the update they do not. The AI also plays the
     monsters by itself, which uses more of the token budget. Campfire shows no message about this in the
     app. If you do not want it, open **Settings → AI Dungeon Master** and choose
@@ -170,7 +178,7 @@ its changes ([you approve every change](#you-approve-every-change-the-ai-narrate
 | The fight | You approve nothing | You approve every change |
 | --- | --- | --- |
 | The AI created it, and nobody else changed it | The AI starts it, which also shows it to players, and ends it | Starting and ending wait for you, and it stays hidden until you reveal it |
-| Players can already see it, whoever prepared it | The AI starts and ends it | Starting and ending wait for you |
+| Players can already see it, whoever prepared it | The AI starts and ends it. It does not change one that you prepared before it starts | Starting and ending wait for you |
 | It is hidden, and you prepared or changed it | Starting and ending wait for you. The AI does not tell players which fight it is | Starting and ending wait for you |
 
 Campfire looks in the campaign's activity log to see who created a fight, so this

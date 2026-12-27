@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConflictException } from '@nestjs/common';
 import { Subject } from 'rxjs';
-import { ProactiveService } from '../../src/modules/ai-driver/proactive.service';
+import { MOST_CREATURES_WITHOUT_A_PERSON, ProactiveService } from '../../src/modules/ai-driver/proactive.service';
 import { CampaignEventsService } from '../../src/modules/events/campaign-events.service';
 import type { CampaignEvent } from '@campfire/schema';
 import { AiDriverService } from '../../src/modules/ai-driver/ai-driver.service';
@@ -26,6 +26,10 @@ describe('ProactiveService', () => {
       runTurn: jest.fn().mockResolvedValue({ tokensUsed: 100 }),
       onNothingWaits: jest.fn(),
       creatureToPlay: jest.fn().mockReturnValue(null),
+      runsAlone: jest.fn().mockReturnValue(false),
+      playerIsUp: jest.fn().mockReturnValue(false),
+      startedItself: jest.fn().mockReturnValue(false),
+      tellItWaits: jest.fn(),
     } as any;
 
     aiDm = {
@@ -234,6 +238,19 @@ describe('ProactiveService', () => {
     expect(driver.runTurn).not.toHaveBeenCalled();
   });
 
+  it.each(['runsAlone', 'playerIsUp'] as const)('leaves the older npcTurn setting alone when %s', async (reason) => {
+    const triggers = { encounterEnded: false, hpCritical: false, objectiveCompleted: false, npcTurn: true };
+    service.startWatching(1, { enabled: true, triggers, cooldownSeconds: 0, maxProactiveTokensPerHour: 5000 });
+    driver[reason].mockReturnValue(true);
+    eventStream.next({ type: 'encounter.turn_changed', campaignId: 1, combatantKind: 'npc' } as any);
+    await new Promise(setImmediate);
+    expect(driver.runTurn).not.toHaveBeenCalled();
+    driver[reason].mockReturnValue(false);
+    eventStream.next({ type: 'encounter.turn_changed', campaignId: 1, combatantKind: 'npc' } as any);
+    await new Promise(setImmediate);
+    expect(driver.runTurn).toHaveBeenCalledTimes(1);
+  });
+
   it('manualTrigger executes immediately', async () => {
     await service.manualTrigger(1, 'encounterEnded', 'custom prompt');
 
@@ -254,26 +271,63 @@ describe('ProactiveService', () => {
     beforeEach(() => {
       seatChanged = aiDm.registerProactiveSettingsCallback.mock.calls[0][0] as any;
       seatChanged(1, null, true);
-      driver.creatureToPlay.mockReturnValue({ encounterId: 5, combatantId: 7 } as any);
+      driver.creatureToPlay.mockReturnValue({ combatantId: 7 });
     });
+
+    /** The AI, in a turn that nobody asked for, ends that turn; the next creature is up when it is done. */
+    const aiPassesTo = async (combatantId: number) => {
+      driver.startedItself.mockReturnValue(true);
+      driver.getSession.mockReturnValue({ status: 'running' } as any);
+      driver.creatureToPlay.mockReturnValue(null);
+      turnOf(combatantId, 'monster');
+      driver.getSession.mockReturnValue({ status: 'idle' } as any);
+      driver.creatureToPlay.mockReturnValue({ combatantId });
+      driver.onNothingWaits.mock.calls[0][0](1);
+      await settle();
+    };
+    const personPassesTo = async (combatantId: number) => {
+      driver.creatureToPlay.mockReturnValue({ combatantId });
+      turnOf(combatantId, 'monster');
+      await settle();
+    };
 
     it('starts one turn without any proactive setting, with the normal limits, and never as a queued message', async () => {
-      turnOf(7, 'monster');
-      await settle();
+      await personPassesTo(7);
       expect(driver.runTurn).toHaveBeenCalledTimes(1);
       expect(driver.runTurn.mock.calls[0][3]).toEqual({ proactive: true, nowOrNever: true });
-      // The same creature again, before a character had a turn.
-      turnOf(7, 'monster');
-      await settle();
-      expect(driver.runTurn).toHaveBeenCalledTimes(1);
-      turnOf(3, 'character');
-      turnOf(7, 'monster');
-      await settle();
-      expect(driver.runTurn).toHaveBeenCalledTimes(2);
     });
 
-    it('starts nothing for a character, for a turn taken back, or when the AI may not play', async () => {
-      turnOf(3, 'character');
+    it('plays each creature once, then says one time that it waits, until a person takes part', async () => {
+      await personPassesTo(7);
+      await aiPassesTo(8);
+      expect(driver.runTurn).toHaveBeenCalledTimes(2);
+      expect(driver.tellItWaits).not.toHaveBeenCalled();
+      await aiPassesTo(7);
+      driver.onNothingWaits.mock.calls[0][0](1);
+      await settle();
+      expect(driver.runTurn).toHaveBeenCalledTimes(2);
+      expect(driver.tellItWaits).toHaveBeenCalledTimes(1);
+      // A message from a person: the AI is done with it, and the creature is still up.
+      driver.startedItself.mockReturnValue(false);
+      driver.onNothingWaits.mock.calls[0][0](1);
+      await settle();
+      expect(driver.runTurn).toHaveBeenCalledTimes(3);
+      driver.startedItself.mockReturnValue(true);
+      await personPassesTo(7);
+      expect(driver.runTurn).toHaveBeenCalledTimes(4);
+    });
+
+    it('plays a round with 80 monsters, and stops at the limit in any case', async () => {
+      await personPassesTo(1);
+      for (let id = 2; id <= 80; id += 1) await aiPassesTo(id);
+      expect(driver.runTurn).toHaveBeenCalledTimes(80);
+      expect(driver.tellItWaits).not.toHaveBeenCalled();
+      for (let id = 81; id <= MOST_CREATURES_WITHOUT_A_PERSON + 5; id += 1) await aiPassesTo(id);
+      expect(driver.runTurn).toHaveBeenCalledTimes(MOST_CREATURES_WITHOUT_A_PERSON);
+      expect(driver.tellItWaits).toHaveBeenCalled();
+    });
+
+    it('starts nothing for a turn taken back, or when the AI may not play', async () => {
       turnOf(7, 'monster', true);
       driver.creatureToPlay.mockReturnValue(null);
       turnOf(8, 'monster');
@@ -281,10 +335,10 @@ describe('ProactiveService', () => {
       expect(driver.runTurn).not.toHaveBeenCalled();
     });
 
-    it('asks again after the turn that was in the way', async () => {
+    it('asks again after the turn that was in the way, and when a person lets the AI play on', async () => {
       driver.runTurn.mockRejectedValueOnce(new ConflictException('busy'));
-      turnOf(7, 'monster');
-      await settle();
+      await personPassesTo(7);
+      driver.startedItself.mockReturnValue(true);
       const nothingWaits = driver.onNothingWaits.mock.calls[0][0];
       nothingWaits(1);
       await settle();
@@ -292,7 +346,6 @@ describe('ProactiveService', () => {
       nothingWaits(1);
       await settle();
       expect(driver.runTurn).toHaveBeenCalledTimes(2);
-      // A person let the AI play on.
       nothingWaits(1, true);
       await settle();
       expect(driver.runTurn).toHaveBeenCalledTimes(3);

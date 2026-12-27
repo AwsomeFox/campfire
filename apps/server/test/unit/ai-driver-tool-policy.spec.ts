@@ -1,4 +1,5 @@
 import {
+  aloneVerdict,
   checkDriverPolicyRateLimits,
   DRIVER_ALONE_TOOLS,
   DRIVER_AFTERMATH_WINDOW_MS,
@@ -124,7 +125,7 @@ describe('driver-tool-policy (#474)', () => {
     expect(profile).toBe('downtime');
   });
 
-  it('requires confirmation for destructive live-play tools during live play', () => {
+  it('asks a DM when nobody looked at what the call changes', () => {
     for (const name of ['remove_combatant', 'end_encounter', 'award_xp', 'level_up_character']) {
       const decision = resolveDriverToolPolicy({
         profile: 'live',
@@ -136,39 +137,41 @@ describe('driver-tool-policy (#474)', () => {
     }
   });
 
-  describe('changing the world while the AI runs the game alone', () => {
+  describe('while the AI runs the game alone', () => {
     const PROFILES = ['prep', 'live', 'aftermath', 'downtime'] as const;
-    const decide = (name: string, world?: 'alone' | 'ask_dm', { collaborative = false, proposalCapable = false, profile = 'live' as (typeof PROFILES)[number] } = {}) =>
-      resolveDriverToolPolicy({
-        profile, collaborative, world, tool: { name, mutating: true, proposalCapable }, onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOL_NAMES.includes(name),
-      });
+    const decide = (name: string, decides?: 'ai' | 'dm', { proposalCapable = false, profile = 'live' as (typeof PROFILES)[number] } = {}) =>
+      resolveDriverToolPolicy({ profile, decides, tool: writeTool(name, proposalCapable), onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOL_NAMES.includes(name) });
 
-    it.each(PROFILES)('runs every one of these changes at once (%s)', (profile) => {
-      for (const name of DRIVER_ALONE_TOOLS) expect({ name, ...decide(name, 'alone', { profile }) }).toMatchObject({ name, policy: 'auto', offer: true });
-    });
-
-    it('takes the way to a DM that the tool has when the change is not the AI\'s to make', () => {
-      expect(decide('update_quest', 'ask_dm', { proposalCapable: true }).policy).toBe('propose');
-      expect(decide('set_location_discovery', 'ask_dm').policy).toBe('confirm');
-      expect(decide('add_objective', 'ask_dm').policy).toBe('deny');
-    });
-
-    it('changes nothing while a DM approves every change, and nothing for any other tool', () => {
-      for (const name of DRIVER_ALONE_TOOLS) {
-        for (const proposalCapable of [true, false]) {
-          const approve = { collaborative: true, proposalCapable };
-          expect({ name, ...decide(name, 'alone', approve) }).toEqual({ name, ...decide(name, undefined, approve) });
-          expect(decide(name, 'alone', approve).policy).not.toBe('auto');
-        }
+    it.each(PROFILES)('has the same rule at any time (%s)', (profile) => {
+      for (const name of DRIVER_ALONE_TOOLS.runs) expect({ name, ...decide(name, undefined, { profile }) }).toMatchObject({ name, policy: 'auto' });
+      for (const name of DRIVER_ALONE_TOOLS.depends) {
+        expect({ name, ...decide(name, 'ai', { profile }) }).toMatchObject({ name, policy: 'auto' });
+        expect({ name, ...decide(name, 'dm', { profile }) }).toMatchObject({ name, policy: 'confirm', offer: true });
+        expect({ name, ...decide(name, undefined, { profile }) }).toMatchObject({ name, policy: 'confirm', offer: true });
       }
-      for (const name of ['remove_combatant', 'update_session', 'upsert_faction', 'update_campaign']) {
-        expect({ name, ...decide(name, 'alone') }).toEqual({ name, ...decide(name) });
-      }
+      for (const name of DRIVER_ALONE_TOOLS.waits) expect({ name, ...decide(name, 'ai', { profile }) }).toMatchObject({ name, policy: 'confirm', offer: true });
     });
 
-    it('never contains a tool that deletes', () => {
-      for (const name of DRIVER_ALONE_TOOLS) expect(name).not.toMatch(/delete|remove|archive/);
-      expect(decide('delete_quest', 'alone', { proposalCapable: true }).policy).toBe('deny');
+    it('waits as a proposal if the tool can make one', () => {
+      expect(decide('update_quest', 'dm', { proposalCapable: true }).policy).toBe('propose');
+      expect(decide('update_session', 'ai', { proposalCapable: true }).policy).toBe('propose');
+    });
+
+    it('refuses a tool that nobody gave a verdict, and every tool that deletes', () => {
+      for (const proposalCapable of [true, false]) {
+        expect(decide('some_future_tool', 'ai', { proposalCapable })).toMatchObject({ policy: 'deny', offer: false });
+        expect(decide('delete_quest', 'ai', { proposalCapable })).toMatchObject({ policy: 'deny', offer: false });
+      }
+      for (const name of [...DRIVER_ALONE_TOOLS.runs, ...DRIVER_ALONE_TOOLS.depends]) {
+        if (name !== 'undo_remove_combatant' && name !== 'remove_aoe_template') expect(name).not.toMatch(/delete|remove|archive/);
+      }
+      expect(isDriverToolAllowed(writeTool('some_future_tool', true), true)).toBe(false);
+    });
+
+    it('gives each tool one verdict', () => {
+      const names = Object.values(DRIVER_ALONE_TOOLS).flat();
+      expect(new Set(names).size).toBe(names.length);
+      for (const name of DRIVER_LIVE_PLAY_TOOL_NAMES) expect([name, aloneVerdict(name)]).toEqual([name, expect.any(String)]);
     });
 
     const seen = { hidden: false, dmSecret: '', portraitUrl: null, ownerUserId: '7' };
@@ -188,6 +191,15 @@ describe('driver-tool-policy (#474)', () => {
       ['text beside a secret', { ...seen, dmSecret: 'A lich.' }, { body: 'He nods.' }, true],
       ['what is hidden', { ...seen, hidden: true }, { body: 'He nods.' }, false],
       ['showing it', { ...seen, hidden: true }, { hidden: false }, false],
+      ['its own hidden work', { ...seen, hidden: true, itsOwn: true }, { hidden: true, body: 'He nods.' }, true],
+      ['showing its own hidden work', { ...seen, hidden: true, itsOwn: true }, { hidden: false }, false],
+      ['finding its own hidden place', { ...seen, hidden: true, itsOwn: true }, { status: 'explored' }, false],
+      ['a cleared map pin', { ...seen, mapX: 10, mapY: 0 }, { mapX: null }, false],
+      ['a cleared map pin at the edge', { ...seen, mapX: 10, mapY: 0 }, { mapY: null }, false],
+      ['a moved map pin', { ...seen, mapX: 10, mapY: 0 }, { mapX: 20, mapY: 20 }, true],
+      ['a lost home', { ...seen, locationId: 3 }, { locationId: null }, false],
+      ['no attitude', { ...seen, disposition: 'friendly' }, { disposition: '' }, false],
+      ['clearing what is empty', { ...seen, locationId: null, disposition: '' }, { locationId: null, disposition: '' }, true],
       ['an empty reward', { ...seen, reward: '500 gp' }, { reward: '' }, false],
       ['another title', { ...seen, title: 'Find the bell' }, { title: 'x' }, false],
       ['more of a title', { ...seen, title: 'Find the bell' }, { title: 'Find the bell of Ode' }, true],
@@ -197,6 +209,11 @@ describe('driver-tool-policy (#474)', () => {
       ['no attacks', { ...seen, actions: '[{"name":"Bow","damage":"1d8"}]' }, { actions: [] }, false],
       ['an attack without its damage', { ...seen, actions: '[{"name":"Bow","damage":"1d8"}]' }, { actions: [{ name: 'Bow' }] }, false],
       ['a better and a new attack', { ...seen, actions: '[{"name":"Bow","damage":"1d8"}]' }, { actions: [{ name: 'Axe' }, { name: 'Bow', damage: '1d8+1' }] }, true],
+      ['one of two attacks with the same name', { ...seen, actions: '[{"name":"Bow","damage":"1d8"},{"name":"Bow","damage":"2d6"}]' }, { actions: [{ name: 'Bow', damage: '1d8' }] }, false],
+      ['two attacks with the same name', { ...seen, actions: '[{"name":"Bow","damage":"1d8"},{"name":"Bow","damage":"2d6"}]' }, { actions: [{ name: 'Bow', damage: '2d6' }, { name: 'Bow', damage: '1d8' }] }, true],
+      ['other notes on an attack', { ...seen, actions: '[{"name":"Bow","notes":"sings"}]' }, { actions: [{ name: 'Bow', notes: 'x' }] }, false],
+      ['more notes on an attack', { ...seen, actions: '[{"name":"Bow","notes":"sings"}]' }, { actions: [{ name: 'Bow', notes: 'It sings at night.' }] }, true],
+      ['an untrained skill', { ...seen, skills: '{"Stealth":"trained"}' }, { skills: { Stealth: 'untrained' } }, false],
       ['a lost skill', { ...seen, skills: '{"Stealth":"trained"}' }, { skills: { Arcana: 'trained' } }, false],
       ['a better skill', { ...seen, skills: '{"Stealth":"trained"}' }, { skills: { Stealth: 'expert' } }, true],
       ['less XP', { ...seen, xp: 900 }, { xp: 0 }, false],
@@ -204,6 +221,10 @@ describe('driver-tool-policy (#474)', () => {
       ['the most XP', { ...seen, xp: 900 }, { xp: 900 + DRIVER_XP_GRANT_MAX }, true],
       ['too much XP', { ...seen, xp: 900 }, { xp: 901 + DRIVER_XP_GRANT_MAX }, false],
       ['too many hit points', { ...seen, hpMax: 20 }, { hpMax: DRIVER_HP_MAX_LIMIT + 1 }, false],
+      ['too many temporary hit points', seen, { hpTemp: DRIVER_HP_MAX_LIMIT + 1 }, false],
+      ['too many hit points for a new character', null, { name: 'God', hpMax: DRIVER_HP_MAX_LIMIT + 1 }, false],
+      ['too much XP for a new character', null, { name: 'God', xp: DRIVER_XP_GRANT_MAX + 1 }, false],
+      ['a new character', null, { name: 'Ode', hpMax: 20, xp: 900, level: 3 }, true],
     ])('decides about %s', (_what, existing, args, alone) => {
       expect(mayChangeWorldAlone(existing, args)).toBe(alone);
     });
@@ -211,81 +232,23 @@ describe('driver-tool-policy (#474)', () => {
 
   describe('starting and ending a fight (#2311)', () => {
     const PROFILES = ['prep', 'live', 'aftermath', 'downtime'] as const;
-    const decide = (name: string, profile: (typeof PROFILES)[number], fight?: 'alone' | 'ask_dm', collaborative = false) =>
-      resolveDriverToolPolicy({ profile, tool: writeTool(name), onLivePlayAllowList: true, collaborative, fight });
-
-    it.each(PROFILES)('lets the AI start a fight alone only when the fight allows it (%s)', (profile) => {
-      expect(decide('begin_encounter', profile, 'alone')).toMatchObject({ policy: 'auto', offer: true });
-      expect(decide('begin_encounter', profile, 'ask_dm')).toMatchObject({ policy: 'confirm', offer: true });
-      expect(decide('begin_encounter', profile).policy).toBe('confirm');
-    });
-
-    it('lets it end one alone during a fight, and at no other time', () => {
-      expect(decide('end_encounter', 'live', 'alone').policy).toBe('auto');
-      expect(decide('end_encounter', 'live', 'ask_dm').policy).toBe('confirm');
-      expect(decide('end_encounter', 'live').policy).toBe('confirm');
-      for (const profile of ['prep', 'aftermath', 'downtime'] as const) {
-        expect(decide('end_encounter', profile, 'alone').policy).toBe('deny');
-      }
-    });
+    const decide = (name: string, profile: (typeof PROFILES)[number], decides?: 'ai' | 'dm', collaborative = false) =>
+      resolveDriverToolPolicy({ profile, tool: writeTool(name), onLivePlayAllowList: true, collaborative, decides });
 
     it.each(PROFILES)('asks a DM about every fight when a DM approves every change (%s)', (profile) => {
-      expect(decide('begin_encounter', profile, 'alone', true).policy).toBe('confirm');
-      expect(decide('end_encounter', profile, 'alone', true).policy).toBe(profile === 'live' ? 'confirm' : 'deny');
+      expect(decide('begin_encounter', profile, 'ai', true).policy).toBe('confirm');
+      expect(decide('end_encounter', profile, 'ai', true).policy).toBe(profile === 'live' ? 'confirm' : 'deny');
     });
 
-    it.each(PROFILES)('changes nothing for any other tool (%s)', (profile) => {
-      for (const name of DRIVER_LIVE_PLAY_TOOL_NAMES.filter((n) => n !== 'begin_encounter' && n !== 'end_encounter')) {
-        expect({ name, ...decide(name, profile, 'alone') }).toEqual({ name, ...decide(name, profile) });
-      }
+    it('does not offer to remove a creature after a fight when a DM approves every change', () => {
+      expect(decide('remove_combatant', 'aftermath', undefined, true).policy).toBe('deny');
+      expect(decide('remove_combatant', 'downtime', undefined, true).policy).toBe('deny');
+      expect(decide('remove_combatant', 'live', undefined, true).policy).toBe('confirm');
     });
 
-    it('gives the AI words it can pass on when the fight waits', () => {
-      expect(decide('begin_encounter', 'prep', 'ask_dm').reason).toContain('You may tell the players: "The DM has to approve the next step."');
+    it.each([true, false])('gives the AI words it can pass on when the fight waits (a DM approves every change: %s)', (collaborative) => {
+      expect(decide('begin_encounter', 'prep', 'dm', collaborative).reason).toContain('You may tell the players: "The DM has to approve the next step."');
     });
-  });
-
-  it('auto-allows combatant undo so recovery is not blocked behind a second confirmation', () => {
-    const decision = resolveDriverToolPolicy({
-      profile: 'live',
-      tool: writeTool('undo_remove_combatant'),
-      onLivePlayAllowList: true,
-    });
-    expect(decision).toMatchObject({ policy: 'auto', offer: true });
-  });
-
-  it('denies remove_combatant and end_encounter in aftermath', () => {
-    expect(
-      resolveDriverToolPolicy({
-        profile: 'aftermath',
-        tool: writeTool('remove_combatant'),
-        onLivePlayAllowList: true,
-      }).policy,
-    ).toBe('deny');
-    expect(
-      resolveDriverToolPolicy({
-        profile: 'aftermath',
-        tool: writeTool('end_encounter'),
-        onLivePlayAllowList: true,
-      }).policy,
-    ).toBe('deny');
-  });
-
-  it('auto-allows award_xp in aftermath but still confirms level_up_character', () => {
-    expect(
-      resolveDriverToolPolicy({
-        profile: 'aftermath',
-        tool: writeTool('award_xp'),
-        onLivePlayAllowList: true,
-      }).policy,
-    ).toBe('auto');
-    expect(
-      resolveDriverToolPolicy({
-        profile: 'aftermath',
-        tool: writeTool('level_up_character'),
-        onLivePlayAllowList: true,
-      }).policy,
-    ).toBe('confirm');
   });
 
   it('routes proposal-capable canon tools to propose regardless of profile', () => {
@@ -306,17 +269,6 @@ describe('driver-tool-policy (#474)', () => {
     const blocked = checkDriverPolicyRateLimits(violations);
     expect(blocked.ok).toBe(false);
     if (!blocked.ok) expect(blocked.emergencyPause).toBe(true);
-  });
-
-  it('#1495: economy tools require DM confirmation in the neutral downtime profile, not auto', () => {
-    for (const name of ['award_xp', 'adjust_treasury', 'add_inventory_item', 'update_inventory_item']) {
-      const decision = resolveDriverToolPolicy({
-        profile: 'downtime',
-        tool: writeTool(name),
-        onLivePlayAllowList: true,
-      });
-      expect(decision.policy).toBe('confirm');
-    }
   });
 
   describe('#1495 policy-table coverage: every live-play tool has a guard branch or an explicit no-guard entry', () => {
@@ -532,7 +484,7 @@ describe('driver-tool-policy (#474)', () => {
       const secondPending = Object.values(session.pendingToolConfirmations).find((e: any) => e.id === confirmationId) ?? null;
       expect(secondPending).toBeNull();
     });
-  describe('#1500 tool-policy unit coverage gaps: default-deny, delete_ branch, prep overrides, undoable, and precedence', () => {
+  describe('#1500 tool-policy unit coverage gaps: default-deny, delete_ branch and undoable', () => {
     it('isDriverForbiddenToolName detects delete_ prefix hard deletes', () => {
       expect(DRIVER_FORBIDDEN_PREFIXES).toContain('delete_');
       expect(isDriverForbiddenToolName('delete_campaign')).toBe(true);
@@ -576,6 +528,7 @@ describe('driver-tool-policy (#474)', () => {
         profile: 'live',
         tool: writeTool('unlisted_direct_write'),
         onLivePlayAllowList: false,
+        collaborative: true,
       });
       expect(decision).toEqual({
         policy: 'deny',
@@ -584,33 +537,6 @@ describe('driver-tool-policy (#474)', () => {
         reason: 'Not on the live-play allow-list.',
         undoable: false,
       });
-    });
-
-    it('asserts the prep profile overrides table', () => {
-      const prepCases: Array<{ tool: string; expectedPolicy: string }> = [
-        { tool: 'remove_combatant', expectedPolicy: 'auto' },
-        { tool: 'end_encounter', expectedPolicy: 'deny' },
-        { tool: 'begin_encounter', expectedPolicy: 'confirm' },
-        { tool: 'award_xp', expectedPolicy: 'confirm' },
-        { tool: 'apply_encounter_aftermath_xp', expectedPolicy: 'confirm' },
-        { tool: 'transfer_encounter_aftermath_loot', expectedPolicy: 'confirm' },
-        { tool: 'update_encounter_aftermath_quest', expectedPolicy: 'confirm' },
-        { tool: 'update_encounter_aftermath_beat', expectedPolicy: 'confirm' },
-        { tool: 'add_encounter_aftermath_timeline_event', expectedPolicy: 'confirm' },
-        { tool: 'level_up_character', expectedPolicy: 'confirm' },
-        { tool: 'add_note', expectedPolicy: 'auto' },
-        { tool: 'adjust_treasury', expectedPolicy: 'confirm' },
-        { tool: 'add_inventory_item', expectedPolicy: 'confirm' },
-        { tool: 'update_inventory_item', expectedPolicy: 'confirm' },
-      ];
-      for (const { tool, expectedPolicy } of prepCases) {
-        const decision = resolveDriverToolPolicy({
-          profile: 'prep',
-          tool: writeTool(tool),
-          onLivePlayAllowList: true,
-        });
-        expect(decision.policy).toBe(expectedPolicy);
-      }
     });
 
     it('sets undoable flag for DRIVER_UNDOABLE_TOOLS', () => {
@@ -629,15 +555,6 @@ describe('driver-tool-policy (#474)', () => {
         onLivePlayAllowList: true,
       });
       expect(nonUndoable.undoable).toBe(false);
-    });
-
-    it('precedence order: profile overrides take precedence over proposalCapable and live-play allowlist', () => {
-      const decision = resolveDriverToolPolicy({
-        profile: 'aftermath',
-        tool: writeTool('award_xp', true),
-        onLivePlayAllowList: true,
-      });
-      expect(decision.policy).toBe('auto');
     });
   });
 });

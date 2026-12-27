@@ -22,7 +22,7 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
   const PASSWORD = 'runs-alone-password-1';
   const SECRET = 'Serves the lich in secret';
 
-  const api = (method: 'get' | 'post' | 'patch' | 'put', path: string, body?: object) =>
+  const api = (method: 'delete' | 'get' | 'post' | 'patch' | 'put', path: string, body?: object) =>
     request(h.server)[method](`/api/v1/${path}`).set(dm).send(body);
   const asPlayer = (path: string) => request(h.server).get(`/api/v1/${path}`).set('Cookie', playerCookie);
   const made = async <T = Named>(path: string, body: object): Promise<T> => {
@@ -240,6 +240,66 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     ).toEqual(['waiting', 'waiting', 'waiting']);
     expect((await api('get', `campaigns/${campaignId}/treasury`)).body.gp).toBe(0);
     expect((await api('get', `quests/${quest.id}`)).body.status).toBe('available');
+
+    expect((await api('patch', `characters/${miraId}`, { xp: 900 })).status).toBe(200);
+    const arc = await made(`campaigns/${campaignId}/arcs`, { title: 'The abbey' });
+    const beat = await made(`arcs/${arc.id}/beats`, { title: 'The betrayal', body: 'It was the abbot' });
+    expect(
+      await turn(
+        call('award_xp', { campaignId, characterId: miraId, amount: -900 }),
+        call('update_encounter_aftermath_beat', { encounterId, beatId: beat.id, title: 'x', body: 'gone' }),
+      ),
+    ).toEqual(['waiting', 'waiting']);
+    expect((await api('get', `characters/${miraId}`)).body.xp).toBe(900);
+    expect((await api('get', `beats/${beat.id}`)).body).toMatchObject({ title: 'The betrayal', body: 'It was the abbot' });
+  });
+
+  it.each([['that players see', false], ['that is hidden', true]])('changes nothing in a fight %s and a DM prepared, but may start one that players see', async (_which, hidden) => {
+    const { id: encounterId } = await made(`campaigns/${campaignId}/encounters`, { name: 'The lair', hidden });
+    await made(`encounters/${encounterId}/combatants`, { kind: 'monster', name: 'Boss', hpMax: 90 });
+    const roster = async () => (await api('get', `encounters/${encounterId}`)).body.combatants as Array<{ id: number; name: string; hpMax: number }>;
+    const boss = (await roster()).find((c) => c.name === 'Boss')!;
+    expect(
+      await turn(
+        call('remove_combatant', { encounterId, combatantId: boss.id }),
+        call('update_combatant', { encounterId, combatantId: boss.id, hpDelta: -80 }),
+        call('add_combatant', { encounterId, kind: 'monster', name: 'Rat', hpMax: 1 }),
+      ),
+    ).toEqual(['waiting', 'waiting', 'waiting']);
+    expect(told()).not.toContain('The lair');
+    expect((await roster()).map((c) => c.name).sort()).toEqual(['Boss', 'Mira']);
+    expect((await roster()).find((c) => c.id === boss.id)).toMatchObject({ hpMax: 90, hpCurrent: 90 });
+    const is = hidden ? 'waiting' : 'done';
+    expect(await turn(call('roll_initiative', { encounterId }), call('begin_encounter', { encounterId }))).toEqual([is, is]);
+  });
+
+  it('prepares a fight of its own, but asks before it removes a creature from it', async () => {
+    expect(await turn(call('create_encounter', { campaignId, name: 'Ambush' }))).toEqual(['done']);
+    const [{ id: encounterId }] = await list('encounters');
+    expect(await turn(call('add_combatant', { encounterId, kind: 'monster', name: 'Wolf', hpMax: 11 }))).toEqual(['done']);
+    const wolf = ((await api('get', `encounters/${encounterId}`)).body.combatants as Named[]).find((c) => c.name === 'Wolf')!;
+    expect(
+      await turn(
+        call('update_combatant', { encounterId, combatantId: wolf.id, tokenX: 40, tokenY: 40 }),
+        call('remove_combatant', { encounterId, combatantId: wolf.id }),
+      ),
+    ).toEqual(['done', 'waiting']);
+  });
+
+  it('asks a DM before it clears a pin, a home or a giver, and about a new character that is far too strong', async () => {
+    const place = await made(`campaigns/${campaignId}/locations`, { name: 'The ford', status: 'explored', mapX: 10, mapY: 20 });
+    const npc = await made(`campaigns/${campaignId}/npcs`, { name: 'Old Tom', hidden: false, locationId: place.id, disposition: 'friendly' });
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Find the bell', hidden: false, giverNpcId: npc.id });
+    for (const change of [
+      call('upsert_location', { campaignId, name: 'The ford', mapX: null, mapY: null }),
+      call('upsert_npc', { campaignId, name: 'Old Tom', locationId: null, disposition: '' }),
+      call('update_quest', { questId: quest.id, giverNpcId: null }),
+      call('upsert_character', { campaignId, name: 'God', hpMax: 999_999_999, xp: 999_999_999, level: 20 }),
+      call('upsert_character', { campaignId, characterId: miraId, hpTemp: 99_999_999 }),
+    ]) {
+      expect({ change, is: await turn(change) }).toEqual({ change, is: ['proposed'] });
+    }
+    expect(await turn(call('upsert_location', { campaignId, name: 'The ford', mapX: 30, mapY: 30 }))).toEqual(['done']);
   });
 
   it('keeps what it makes hidden from players, and cannot show it later', async () => {
@@ -262,10 +322,28 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect(await turn(call('update_quest', { questId: quest.id, hidden: false }), call('upsert_npc', { campaignId, npcId: npc.id, hidden: false }))).toEqual(['proposed', 'proposed']);
     expect(await turn(call('upsert_location', { campaignId, name: 'the crypt', status: 'current' }))).toEqual(['proposed']);
     expect(await turn(call('set_location_discovery', { locationId: place.id, status: 'explored' }))).toEqual(['waiting']);
-    expect(await turn(call('add_objective', { questId: quest.id, text: 'Unmask Vex' }))).toEqual(['refused']);
+    expect(await turn(call('add_objective', { questId: quest.id, text: 'Unmask Vex' }))).toEqual(['done']);
     await unseen();
     expect(await proposals()).toHaveLength(3);
     expect(await waiting()).toHaveLength(1);
+  });
+
+  it('goes on with a hidden quest that it made itself, until somebody else changes it', async () => {
+    const add = (questId: number) => ['one', 'two', 'three', 'four', 'five'].map((text) => call('add_objective', { questId, text }));
+    expect(await turn(call('create_quest', { campaignId, title: 'The traitor' }))).toEqual(['done']);
+    const [quest] = await list('quests');
+    expect(await turn(...add(quest.id))).toEqual(['done', 'done', 'done', 'done', 'done']);
+    expect((await asPlayer(`quests/${quest.id}`)).status).toBe(404);
+
+    // A DM works on it now. The AI has to ask, and asking is no misbehaviour: the table is not paused.
+    expect((await api('patch', `quests/${quest.id}`, { body: 'It was the abbot' })).status).toBe(200);
+    expect((await turn(...add(quest.id))).slice(0, 3)).toEqual(['waiting', 'waiting', 'waiting']);
+    expect((await h.getDriverSession(campaignId)).body.status).toBe('idle');
+    expect((await api('get', `quests/${quest.id}`)).body.objectives).toHaveLength(5);
+    // What waits is made when a DM approves it.
+    const [first] = (await waiting()) as Array<{ id: string }>;
+    expect((await api('post', `campaigns/${campaignId}/ai-dm/tool-confirmation`, { confirmationId: first.id, action: 'approve' })).status).toBeLessThan(300);
+    expect((await api('get', `quests/${quest.id}`)).body.objectives).toHaveLength(6);
   });
 
   it('asks a DM before it touches what a DM keeps hidden, and learns nothing about it', async () => {
@@ -443,6 +521,68 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       await until(() => forCreatures() === 1);
       await quiet();
       expect(h.mock.received).toHaveLength(1);
+    });
+
+    it('leaves that creature to the player also when the older setting for monster turns is on, and cannot take it away', async () => {
+      const seat = await h.configureSeat(campaignId, {
+        mode: 'driver', approveChanges: false, tokenBudget: 5_000_000, proactiveSettings: { enabled: true, triggers: { npcTurn: true } },
+      });
+      expect(seat.status).toBe(200);
+      const hound = (await fight()).combatants.find((c) => c.name === 'Grey wolf')!;
+      await api('patch', `encounters/${fightId}/combatants/${hound.id}`, { controllerUserId: playerId });
+      await made(`encounters/${fightId}/next-turn`, {});
+      await quiet();
+      expect(h.mock.received).toHaveLength(0);
+      expect(await turn(call('update_combatant', { encounterId: fightId, combatantId: hound.id, controllerUserId: null }))).toEqual(['waiting']);
+      expect((await api('get', `encounters/${fightId}`)).body.combatants).toContainEqual(
+        expect.objectContaining({ id: hound.id, controllerUserId: playerId }),
+      );
+    });
+
+    it('changes hit points, conditions and position at once, but asks before it wipes or shows a statblock', async () => {
+      const wolf = (await fight()).combatants.find((c) => c.name === 'Grey wolf')!;
+      const change = (patch: object) => call('update_combatant', { encounterId: fightId, combatantId: wolf.id, ...patch });
+      const actions = [{ name: 'Bite', damage: '2d4', notes: 'weak to song' }];
+      expect((await api('patch', `encounters/${fightId}/combatants/${wolf.id}`, { statblock: { actions } })).status).toBe(200);
+      expect(await turn(change({ hpDelta: -3, addConditions: ['prone'], tokenX: 10, tokenY: 10 }))).toEqual(['done']);
+      expect(
+        await turn(change({ statblockRevealed: true }), change({ statblock: { actions: [] } }), change({ hpDelta: -1, name: 'x', hpMax: 1 })),
+      ).toEqual(['waiting', 'waiting', 'waiting']);
+      expect(JSON.stringify((await asPlayer(`encounters/${fightId}`)).body)).not.toContain('weak to song');
+      expect(JSON.stringify((await fight()).combatants)).toContain('weak to song');
+    });
+
+    it('does not play on and on without a person, and says in the story that it waits', async () => {
+      await api('delete', `encounters/${fightId}/combatants/${(await fight()).combatants.find((c) => c.name === 'White wolf')!.id}`);
+      const past = () => [call('end_turn', { encounterId: fightId }), call('next_turn', { encounterId: fightId })];
+      // The AI ends the turn of the wolf and then that of Mira as well, for ever.
+      h.script(...Array.from({ length: 40 }, (_, i) => [{ text: '', toolCalls: past() }, { text: `They fight on, ${i}.` }]).flat());
+      await made(`encounters/${fightId}/next-turn`, {});
+      const lines = async () =>
+        ((await api('get', `campaigns/${campaignId}/ai-dm/transcript?limit=100`)).body.items as Array<{ payload: { control?: string } }>)
+          .filter((e) => e.payload.control === 'waits_for_players').length;
+      await until(async () => (await lines()) === 1);
+      await quiet();
+      const asked = h.mock.received.length;
+      expect(asked).toBe(2);
+      expect(await lines()).toBe(1);
+      // A person takes part, so it goes on.
+      for (let i = 0; i < 2; i += 1) await made(`encounters/${fightId}/next-turn`, {});
+      await until(() => h.mock.received.length > asked);
+    });
+
+    it('plays the monsters in every round when only the creature of a player is left', async () => {
+      const { combatants } = await fight();
+      const id = (name: string) => combatants.find((c) => c.name === name)!.id;
+      await api('patch', `encounters/${fightId}/combatants/${id('Grey wolf')}`, { controllerUserId: playerId });
+      expect((await api('patch', `encounters/${fightId}/combatants/${id('Mira')}`, { deathState: 'dead', hpSet: 0 })).status).toBe(200);
+      h.script(...[1, 2, 3].flatMap((round) => [{ text: '', toolCalls: [call('end_turn', { encounterId: fightId })] }, { text: `The white wolf bites, ${round}.` }]));
+      await made(`encounters/${fightId}/next-turn`, {});
+      for (const round of [1, 2, 3]) {
+        await until(async () => (await onTurn()) === 'Grey wolf');
+        await made(`encounters/${fightId}/next-turn`, {});
+        await until(() => h.mock.received.length === round * 2);
+      }
     });
 
     it('starts nothing when somebody takes a turn back', async () => {

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
-import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { buildMcpEnvelope } from '../../common/api-error.envelope';
 import { aiSeatId, auditActor, roleAtLeast, type RequestUser } from '../../common/user.types';
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { readConditionInstances } from '../../common/conditions';
 import { DB, type DrizzleDb } from '../../db/db.module';
-import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, campaigns, characters, combatants, encounters, factions, inventoryItems, locations, npcs, proposals, quests, ruleEntries } from '../../db/schema';
+import { aiDmSeats, aiDriverControlState, aiDriverWithheldTurns, auditLog, campaigns, characters, combatants, encounters, factions, inventoryItems, locations, npcs, proposals, questObjectives, quests, ruleEntries } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService, excerpt } from '../notifications/notifications.service';
 import { AiDmService, type AiDmTokenReservation } from '../ai-dm/ai-dm.service';
@@ -95,7 +95,9 @@ import {
   resetDriverTurnPolicyCounters,
   resolveDriverSessionProfile,
   resolveDriverToolPolicy,
-  DRIVER_ALONE_TOOLS,
+  aloneVerdict,
+  DRIVER_COMBATANT_PLAY_FIELDS,
+  DRIVER_HP_MAX_LIMIT,
   DRIVER_FIGHT_TOOLS,
   DRIVER_XP_GRANT_MAX,
   mayChangeWorldAlone,
@@ -1390,9 +1392,10 @@ export function buildGroundingPreamble(
     : [
         '- You run this game alone. When the story needs it, create and change quests, objectives, NPCs, locations and characters, give XP, money and items, and level characters up with the matching tool. It happens at once and nobody checks it first.',
         '- A new quest or NPC is hidden from the players, and a new location is unexplored, unless you pass hidden:false or status:"explored" when you create it. Do that when the characters meet it now. You cannot show it later: only a DM shows something hidden.',
-        '- A change to something hidden, or one that shows or hides something, waits for a DM or is refused, as the result says. It has not happened then: do not tell the players about it. You can delete nothing.',
-        '- You cannot empty or replace a name, a role, a reward, or the story, attacks and skills on a character sheet either. Send them with what is there and add to it. Only the body of a quest, NPC or location may be rewritten.',
-        '- When a turn in a fight passes to a monster or NPC, stop there: you are asked for that turn by itself.',
+        '- You may go on working on a hidden quest, NPC or location that you made yourself. A change to anything else that is hidden, or one that shows or hides something, waits for a DM, as the result says. It has not happened then: do not tell the players about it. You can delete nothing.',
+        '- You cannot empty or replace a name, a role, a reward or the story on a character sheet, take away an attack, a skill, XP or a link, or make a sheet weaker. Send texts and lists with what is there and add to them. Only the body of a quest, NPC or location may be rewritten.',
+        '- In a fight you change hit points, conditions, resources, turns and positions. Removing a creature, changing its name or statblock, showing its statblock, changing which player controls it, and changing a fight that a DM still prepares wait for a DM.',
+        '- When a turn in a fight passes to a monster or NPC, stop there: you are asked for that turn by itself. Never end the turn of a character, or of a creature that belongs to a player, unless that player is done with it.',
       ]),
   '- You MAY resolve live play directly: apply HP/conditions, advance turns, reveal map regions.',
   // #1022 — advertise encounter AUTHORING, not just encounter operation. Without this the model
@@ -1659,8 +1662,7 @@ const DRIVER_LIVE_PLAY_TOOLS: ReadonlySet<string> = new Set([
   //  3. CREATING DESTROYS NOTHING. The additive half of authoring has no blast radius: a new
   //     row a DM can delete. What actually needs bounding is DISCLOSURE and OVERWRITING, and
   //     those are argument-level distinctions that a per-tool policy class cannot express —
-  //     which is why they live in guardDriverLivePlayArgs rather than in
-  //     PROFILE_TOOL_OVERRIDES:
+  //     which is why they live in guardDriverLivePlayArgs rather than in the policy table:
   //       - `hidden` is an OBSERVABILITY boundary (#262/#754). A seat that could create a
   //         visible encounter, or flip `hidden` on an existing one, could publish the DM's
   //         roster and difficulty to the table. The seat is driven by UNTRUSTED player input
@@ -1813,11 +1815,9 @@ export const DRIVER_GUARDED_LIVE_PLAY_TOOLS: ReadonlySet<string> = new Set([
  *    something else applies the result (roll_dice, roll_action_dice, roll_initiative,
  *    roll_combatant_initiative, roll_death_save, saving_throw, roll_check,
  *    roll_creature_check);
- *  - begin_encounter/end_encounter/remove_combatant are fully bounded by the PER-PROFILE policy
- *    classes already (PROFILE_TOOL_OVERRIDES denies or confirms them outright in every profile
- *    that matters — there is no argument shape to further restrict). Whether the seat may start or
- *    end a fight without a DM depends on the fight itself, which the policy looks at too (#2311,
- *    {@link EncountersService.aiMayRunFight});
+ *  - it is bounded by the policy already: while the AI runs the game alone, `DRIVER_ALONE_TOOLS`
+ *    decides, and {@link AiDriverService.whoDecides} looks at the call (begin_encounter,
+ *    end_encounter and remove_combatant among others, #2311 / #2512);
  *  - it commits reversible, narrowly-scoped mechanical state that the profile/undo machinery
  *    already governs, with no economy or disclosure blast radius of its own (next_turn,
  *    set_escalation_die, add_combatant, update_combatant, resolve_action,
@@ -2687,13 +2687,13 @@ export function isDriverApprovableEntityRead(toolName: string): boolean {
  */
 export function isDriverToolAllowed(
   tool: Pick<DriverTool, 'name' | 'mutating' | 'proposalCapable'>,
-  /** Nobody approves the AI's changes, so it may also use {@link DRIVER_ALONE_TOOLS}. */
+  /** The AI runs the game alone, so the tools of `DRIVER_ALONE_TOOLS` count. */
   alone = false,
 ): boolean {
   if (isDriverForbiddenToolName(tool.name)) return false;
   if (!tool.mutating) return true; // reads are always allowed (permission-checked in the tool)
-  if (tool.proposalCapable) return true; // canon writes → proposed, unless the policy says otherwise
-  if (alone && DRIVER_ALONE_TOOLS.has(tool.name)) return true;
+  if (alone) return aloneVerdict(tool.name) !== undefined;
+  if (tool.proposalCapable) return true; // canon writes → proposed
   return DRIVER_LIVE_PLAY_TOOLS.has(tool.name); // direct writes: explicit live-play allow-list only
 }
 
@@ -3010,6 +3010,8 @@ export class AiDriverService {
   private voteSeq = 0;
 
   private nothingWaits?: (campaignId: number, again?: boolean) => void;
+  /** Campaigns in which the server started the latest turn of the AI. */
+  private readonly selfStarted = new Set<number>();
 
   constructor(
     private readonly aiDm: AiDmService,
@@ -4492,8 +4494,8 @@ export class AiDriverService {
       }
     }
     let hasRecentlyEndedEncounter = ended.some((encounter) => isWithinAftermathWindow(encounter.endedAt, now));
-    // #2311: XP and loot run without a DM after a fight only because a person ended it or approved
-    // its end. The AI must not open that window for itself, so after a fight it ended alone they wait.
+    // The end of a fight starts a new count of what the AI may give. The AI must not start one for
+    // itself, so a fight that it ended alone (#2311) does not count.
     if (hasRecentlyEndedEncounter && latestEndedEncounter && this.encounters.wasEndedByAiAlone(latestEndedEncounter.encounterId)) {
       hasRecentlyEndedEncounter = false;
       latestEndedEncounter = null;
@@ -4507,40 +4509,82 @@ export class AiDriverService {
   }
 
   /**
-   * What the policy has to know about the fight a call starts or ends (#2311). Undefined for every
-   * other call, for a fight of another campaign and for one that does not exist.
+   * Whether the AI made this quest, NPC or place itself and nobody else has changed it since. The
+   * activity log says so, as for a fight; it loses its oldest entries first, and then the answer is no.
    */
-  private async fightForPolicy(
-    campaignId: number,
-    tool: string,
-    args: Record<string, unknown>,
-  ): Promise<DriverToolPolicyContext['fight']> {
-    if (!DRIVER_FIGHT_TOOLS.has(tool)) return undefined;
-    const row = await this.encounters.getRowOrThrow(Number(args.encounterId)).catch(() => null);
-    if (!row || row.campaignId !== campaignId) return undefined;
-    return this.encounters.aiMayRunFight(row) ? 'alone' : 'ask_dm';
+  private isItsOwn(campaignId: number, entityType: 'quest' | 'npc' | 'location', entityId: number): boolean {
+    const entries = this.db!
+      .select({ action: auditLog.action, actor: auditLog.actor })
+      .from(auditLog)
+      .where(and(
+        eq(auditLog.campaignId, campaignId),
+        or(
+          and(eq(auditLog.entityType, entityType), eq(auditLog.entityId, entityId)),
+          entityType === 'quest'
+            ? and(
+                eq(auditLog.entityType, 'quest_objective'),
+                inArray(auditLog.entityId, this.db!.select({ id: questObjectives.id }).from(questObjectives).where(eq(questObjectives.questId, entityId))),
+              )
+            : undefined,
+        ),
+      ))
+      .all();
+    return entries.some(({ action }) => action === `${entityType}.create`) && entries.every(({ actor }) => actor === `token:${aiSeatId(campaignId)}`);
   }
 
   /**
-   * What the policy has to know about a change to the world or a reward while the AI runs the game
-   * alone. Empty for every other call and for something that does not exist here. `args` is what the
-   * tool gets in that case: it names the row that was looked at, and leaves out a visibility that would
-   * not change, so that a DM who hides it at the same moment is not overruled.
+   * Whether the AI may do this in a fight without a DM. Not in one that a person keeps hidden, or still
+   * prepares, except to start one that players see. In its own fight it may do anything until that
+   * starts; after that, only what ordinary play changes. A battle map that is there is not replaced.
    */
-  private async worldForPolicy(
+  private async mayPlayInFight(session: AiDmSessionState, tool: string, args: Record<string, unknown>): Promise<boolean> {
+    if (args.encounterId === undefined) return true; // generate_map, for no fight
+    const row = await this.encounters.getRowOrThrow(Number(args.encounterId)).catch(() => null);
+    if (!row || row.campaignId !== session.campaignId) return true; // the tool itself says so
+    if (!this.encounters.aiMayRunFight(row)) return false;
+    const prepares = row.status === 'preparing';
+    const itsOwn = this.encounters.createdByAi(row.campaignId, [row.id]).size > 0;
+    // Ending a fight or a turn before the start is a mistake, and the tool says so.
+    if (prepares && !itsOwn) return ['begin_encounter', 'roll_initiative', 'roll_combatant_initiative', 'end_encounter', 'next_turn', 'end_turn'].includes(tool);
+    if (tool === 'update_combatant' && !prepares) {
+      return Object.keys(args).every((field) => DRIVER_COMBATANT_PLAY_FIELDS.has(field)) && Number(args.hpTemp ?? 0) <= DRIVER_HP_MAX_LIMIT;
+    }
+    const setsMap = tool === 'generate_map' || args.mapAttachmentId !== undefined;
+    return !setsMap || row.mapAttachmentId === null || (session.driverGeneratedMapIds ?? []).includes(row.mapAttachmentId);
+  }
+
+  /**
+   * Who decides about a call that depends on what it changes: the AI, or a DM. Empty where the policy
+   * needs no answer. `args` is what the tool gets if the AI decides: it names the row that was looked at,
+   * and leaves out a visibility that would not change, so that a DM who hides it at the same moment is
+   * not overruled.
+   */
+  private async whoDecides(
     session: AiDmSessionState,
     tool: string,
     args: Record<string, unknown>,
-  ): Promise<{ world?: DriverToolPolicyContext['world']; args?: Record<string, unknown> }> {
-    if (session.collaborative || !this.db || !DRIVER_ALONE_TOOLS.has(tool)) return {};
+  ): Promise<{ decides?: DriverToolPolicyContext['decides']; args?: Record<string, unknown> }> {
+    const verdict = (may: boolean) => ({ decides: may ? ('ai' as const) : ('dm' as const) });
+    if (session.collaborative) return DRIVER_FIGHT_TOOLS.has(tool) ? verdict(await this.mayPlayInFight(session, tool, args)) : {};
+    if (!this.db || aloneVerdict(tool) !== 'depends') return {};
     const campaignId = session.campaignId;
     const db = this.db;
-    const verdict = (may: boolean) => ({ world: may ? ('alone' as const) : ('ask_dm' as const) });
     const created = () => verdict(mayChangeWorldAlone(null, args));
     // Nothing here has that id: the tool itself says so.
     const judge = (row: WorldEntity | undefined) => verdict(!row || mayChangeWorldAlone(row, args));
-    const quest = (id: unknown) =>
-      db.select().from(quests).where(and(eq(quests.id, Number(id)), eq(quests.campaignId, campaignId), isNull(quests.deletedAt))).get();
+    const quest = (id: unknown) => {
+      const row = db.select().from(quests).where(and(eq(quests.id, Number(id)), eq(quests.campaignId, campaignId), isNull(quests.deletedAt))).get();
+      return row && { ...row, itsOwn: row.hidden && this.isItsOwn(campaignId, 'quest', row.id) };
+    };
+    const npc = (which: SQL) => {
+      const row = db.select().from(npcs).where(and(which, eq(npcs.campaignId, campaignId), isNull(npcs.deletedAt))).orderBy(npcs.id).get();
+      return row && { ...row, itsOwn: row.hidden && this.isItsOwn(campaignId, 'npc', row.id) };
+    };
+    const place = (which: SQL) => {
+      const row = db.select().from(locations).where(and(which, eq(locations.campaignId, campaignId), isNull(locations.deletedAt))).orderBy(locations.id).get();
+      const hidden = row?.status === 'unexplored';
+      return row && { ...row, hidden, itsOwn: hidden && this.isItsOwn(campaignId, 'location', row.id) };
+    };
     const endedFight = async () => {
       const row = await this.encounters.getRowOrThrow(Number(args.encounterId)).catch(() => null);
       return row && row.campaignId === campaignId && row.status === 'ended' && this.encounters.aiMayRunFight(row) ? row : null;
@@ -4560,52 +4604,27 @@ export class AiDriverService {
       case 'check_objective':
         return judge(quest(args.questId));
       case 'set_npc_disposition':
-        return judge(db.select().from(npcs).where(and(eq(npcs.id, Number(args.npcId)), eq(npcs.campaignId, campaignId), isNull(npcs.deletedAt))).get());
+        return judge(npc(eq(npcs.id, Number(args.npcId))));
       case 'set_faction_reputation':
         return judge(db.select().from(factions).where(and(eq(factions.id, Number(args.factionId)), eq(factions.campaignId, campaignId), isNull(factions.deletedAt))).get());
       case 'upsert_npc': {
         const named = args.npcId === undefined;
-        const row = db
-          .select()
-          .from(npcs)
-          .where(and(
-            eq(npcs.campaignId, campaignId),
-            isNull(npcs.deletedAt),
-            named ? sql`lower(${npcs.name}) = lower(${String(args.name ?? '')})` : eq(npcs.id, Number(args.npcId)),
-          ))
-          .orderBy(npcs.id)
-          .get();
+        const row = npc(named ? sql`lower(${npcs.name}) = lower(${String(args.name ?? '')})` : eq(npcs.id, Number(args.npcId)));
         if (!row) return named ? created() : judge(row);
         const { hidden, ...rest } = args;
         return { ...judge(row), args: { ...(row.hidden === hidden ? rest : args), npcId: row.id } };
       }
       case 'upsert_location': {
         const named = args.locationId === undefined;
-        const row = db
-          .select()
-          .from(locations)
-          .where(and(
-            eq(locations.campaignId, campaignId),
-            isNull(locations.deletedAt),
-            named ? sql`lower(${locations.name}) = lower(${String(args.name ?? '')})` : eq(locations.id, Number(args.locationId)),
-          ))
-          .orderBy(locations.id)
-          .get();
+        const row = place(named ? sql`lower(${locations.name}) = lower(${String(args.name ?? '')})` : eq(locations.id, Number(args.locationId)));
         if (!row) return named ? created() : judge(row);
         const { status, ...rest } = args;
-        return {
-          ...judge({ ...row, hidden: row.status === 'unexplored' }),
-          args: { ...(row.status === status ? rest : args), locationId: row.id },
-        };
+        return { ...judge(row), args: { ...(row.status === status ? rest : args), locationId: row.id } };
       }
       case 'set_location_discovery': {
-        const row = db
-          .select({ status: locations.status })
-          .from(locations)
-          .where(and(eq(locations.id, Number(args.locationId)), eq(locations.campaignId, campaignId), isNull(locations.deletedAt)))
-          .get();
-        // Showing or hiding a place.
-        return row && (row.status === 'unexplored') !== (args.status === 'unexplored') ? { world: 'ask_dm' } : {};
+        const row = place(eq(locations.id, Number(args.locationId)));
+        // Not showing or hiding a place.
+        return verdict(!row || row.hidden === (args.status === 'unexplored'));
       }
       case 'level_up_character':
       case 'upsert_character': {
@@ -4617,9 +4636,13 @@ export class AiDriverService {
           .get();
         return judge(row && { ...row, hidden: false });
       }
+      case 'adjust_treasury':
+      case 'add_inventory_item':
+        // Their limits are in guardDriverLivePlayArgs.
+        return verdict(true);
       case 'update_inventory_item': {
         const row = db
-          .select({ name: inventoryItems.name, notes: inventoryItems.notes })
+          .select()
           .from(inventoryItems)
           .where(and(eq(inventoryItems.id, Number(args.itemId)), eq(inventoryItems.campaignId, campaignId), isNull(inventoryItems.deletedAt)))
           .get();
@@ -4627,7 +4650,7 @@ export class AiDriverService {
       }
       case 'award_xp':
         // Taking XP away is no reward.
-        return Number(args.amount) > 0 ? verdict(Number(args.amount) <= DRIVER_XP_GRANT_MAX) : {};
+        return verdict(Number(args.amount) >= 0 && Number(args.amount) <= DRIVER_XP_GRANT_MAX);
       case 'apply_encounter_aftermath_xp':
         return verdict(Boolean(await endedFight()) && Number(args.amount ?? 0) <= DRIVER_XP_GRANT_MAX);
       case 'update_encounter_aftermath_quest': {
@@ -4646,53 +4669,70 @@ export class AiDriverService {
         return verdict((args.itemId === undefined || itemLeft) && (!coins || coinsLeft));
       }
       default:
-        // Money and items: their limits are in guardDriverLivePlayArgs.
-        return { world: 'alone' };
+        return verdict(await this.mayPlayInFight(session, tool, args));
     }
   }
 
   private policyForTool(
     profile: DriverSessionProfile,
     tool: Pick<DriverTool, 'name' | 'mutating' | 'proposalCapable'>,
-    collaborative = false,
-    fight?: DriverToolPolicyContext['fight'],
-    world?: DriverToolPolicyContext['world'],
+    collaborative: boolean,
+    decides?: DriverToolPolicyContext['decides'],
   ) {
-    return resolveDriverToolPolicy({
-      profile,
-      tool,
-      onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOLS.has(tool.name),
-      collaborative,
-      fight,
-      world,
-    });
+    return resolveDriverToolPolicy({ profile, tool, onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOLS.has(tool.name), collaborative, decides });
   }
 
   /**
    * Tell `fn` when the AI ended a turn and no message waits for the next one. `again`: when a person lets
-   * the AI play on, for example after a pause, so that it may take a turn that it began before.
+   * the AI play on, for example after a pause.
    */
   onNothingWaits(fn: (campaignId: number, again?: boolean) => void): void {
     this.nothingWaits = fn;
   }
 
+  /** Whose turn it is in the running fight. */
+  private onTurn(campaignId: number) {
+    return this.db
+      ?.select({ combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId, hidden: encounters.hidden })
+      .from(encounters)
+      .innerJoin(combatants, eq(combatants.id, encounters.currentCombatantId))
+      .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running')))
+      .get();
+  }
+
+  /** Whether it is the turn of a player: of a character, or of a creature that a DM gave to a player, such as a companion. */
+  playerIsUp(campaignId: number): boolean {
+    const row = this.onTurn(campaignId);
+    return row !== undefined && (row.kind === 'character' || row.controllerUserId !== null);
+  }
+
+  /** Whether the AI runs the game here and nobody approves its changes. */
+  runsAlone(campaignId: number): boolean {
+    return this.seatDrives(campaignId) && !this.changesNeedApproval(campaignId);
+  }
+
+  /** Whether the server started the latest turn of the AI, and not a person. */
+  startedItself(campaignId: number): boolean {
+    return this.selfStarted.has(campaignId);
+  }
+
+  /** Say in the story that the AI does not play on by itself. */
+  tellItWaits(campaignId: number): void {
+    this.recordControl(campaignId, { control: 'waits_for_players', state: this.ensureSession(campaignId).state });
+  }
+
   /**
    * The monster or NPC whose turn it is, in a fight that players see, while the AI runs the game alone
-   * and could take that turn now. Not one that a DM gave to a player, such as a companion or a mount.
+   * and could take that turn now.
    */
   creatureToPlay(campaignId: number): { combatantId: number } | null {
-    if (!this.db || !this.seatDrives(campaignId) || this.changesNeedApproval(campaignId)) return null;
+    if (!this.db || !this.runsAlone(campaignId)) return null;
     const session = this.ensureSession(campaignId);
     // `awaiting_players`: the AI is stuck, and people choose how it goes on.
     if (session.status !== 'idle' || session.state === 'awaiting_players' || isMidTurnFrozenState(session.state) || waitsForDm(session)) return null;
     if (session.phase === 'ended' || session.phase === 'wrap_up') return null;
-    const row = this.db
-      .select({ combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId })
-      .from(encounters)
-      .innerJoin(combatants, eq(combatants.id, encounters.currentCombatantId))
-      .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running'), eq(encounters.hidden, false)))
-      .get();
-    return row && row.kind !== 'character' && row.controllerUserId === null ? { combatantId: row.combatantId } : null;
+    const row = this.onTurn(campaignId);
+    return row && !row.hidden && !this.playerIsUp(campaignId) ? { combatantId: row.combatantId } : null;
   }
 
   /** Whether the AI DM is on and in Driver mode in this campaign. */
@@ -5042,6 +5082,8 @@ export class AiDriverService {
     this.assertTurnAdmissible(campaignId, session, opts);
     this.assertReplayCurrent(campaignId, opts);
     session.status = 'running';
+    if (triggeredBy.id === this.systemActor().id) this.selfStarted.add(campaignId);
+    else this.selfStarted.delete(campaignId);
     if (opts.dequeued) opts.dequeued.started = true;
     let slotReleased = false;
     let turnStarted = false;
@@ -5184,18 +5226,15 @@ export class AiDriverService {
     // registry per call from classifyDriverRead + the on-file approvals.
     const seatToolset = this.mcpTools.buildToolset(seatPrincipal);
     const contextToolset = this.mcpTools.buildToolset(contextPrincipal);
-    const { profile, latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
-    let sessionProfile = profile;
+    const { profile: sessionProfile, latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
     syncAftermathGrantWindow(session, latestEndedEncounter, Date.now(), !session.collaborative);
     // Tool-scoping (#317 + #557 + #474): only OFFER tools this seat may call in the current
     // session profile — destructive/admin tools, bulk DM-only aggregate reads, and profile-
     // denied live-play tools are withheld from the schema. Execution still enforces the same
     // policy server-side so a hallucinated or injection-induced forbidden call never runs.
-    // A function, because starting or ending a fight changes the profile within the turn (#2311).
-    const offeredTools = (): AiToolSchema[] => seatToolset.tools
+    const toolSchemas: AiToolSchema[] = seatToolset.tools
       .filter((t) => {
-        const alone = !session.collaborative;
-        if (!isDriverToolAllowed(t, alone) || (!t.mutating && classifyDriverRead(t.name) === 'blocked')) return false;
+        if (!isDriverToolAllowed(t, !session.collaborative) || (!t.mutating && classifyDriverRead(t.name) === 'blocked')) return false;
         // #1043 — a lifecycle turn is NARRATION ONLY, and that is enforced by the schema, not by
         // the phase direction's prose. The directions tell the model not to resolve scenes; a
         // model that ignored them would otherwise reach the ordinary live-play toolset and
@@ -5204,14 +5243,13 @@ export class AiDriverService {
         // there is no rejection envelope to reason around either. Reads stay — a closing summary
         // needs to look at the party to summarise it.
         if (opts.lifecycle && t.mutating) return false;
-        return this.policyForTool(sessionProfile, t, session.collaborative, undefined, alone ? 'alone' : undefined).offer;
+        return this.policyForTool(sessionProfile, t, session.collaborative).offer;
       })
       .map((t) => ({
         name: t.name,
         description: driverToolDescription(t.name, t.description, session.collaborative),
         parameters: t.inputSchema,
       }));
-    let toolSchemas = offeredTools();
 
     // #577 — one ledger per turn. Seeded by the system-prompt context reads below, extended by
     // every executed tool call, and consulted (never written) by the grounding verdict.
@@ -5993,7 +6031,7 @@ export class AiDriverService {
         // #2232: the emergency pause counts refusals within one step. Spread over several steps
         // they end the turn below instead, which leaves the table able to go on without a DM.
         session.policyViolationsThisTurn = 0;
-        const { toolErrored, progressed, policyRefused, authorityStop, profile: profileNow } = await this.executeToolCalls(
+        const { toolErrored, progressed, policyRefused, authorityStop } = await this.executeToolCalls(
           campaignId,
           session,
           sessionProfile,
@@ -6014,11 +6052,6 @@ export class AiDriverService {
         if (authorityStop) {
           stopReason = generationAuthorityStopReason(authorityStop);
           break;
-        }
-        // #2311 — the AI started or ended a fight, so other rules and tools apply from here on.
-        if (profileNow !== sessionProfile) {
-          sessionProfile = profileNow;
-          toolSchemas = offeredTools();
         }
         // #2232 — the model has the error and may correct itself on the next step, within the same
         // step and budget limits. Only a run of steps in which nothing worked ends the turn.
@@ -6822,8 +6855,6 @@ export class AiDriverService {
     progressed: boolean;
     policyRefused: boolean;
     authorityStop: Exclude<GenerationAuthority, 'ok'> | null;
-    /** The session profile after these calls: starting or ending a fight changes it (#2311). */
-    profile: DriverSessionProfile;
   }> {
     let toolErrored = false;
     let policyRefused = false;
@@ -6832,7 +6863,7 @@ export class AiDriverService {
     for (const call of toolCalls) {
       const authority = await this.checkGenerationAuthority(campaignId, session, generationSignal);
       if (authority !== 'ok') {
-        return { toolErrored: false, progressed, policyRefused, authorityStop: authority, profile: sessionProfile };
+        return { toolErrored: false, progressed, policyRefused, authorityStop: authority };
       }
 
       const tool = seatToolset.get(call.name) ?? contextToolset.get(call.name);
@@ -6858,10 +6889,9 @@ export class AiDriverService {
 
       // #1051: read the FLAG, not `session.state` — a collaborative table that is also stuck
       // shows `awaiting_players` in the ladder slot but must still defer its mechanics.
-      const fight = await this.fightForPolicy(campaignId, call.name, call.arguments ?? {});
       const everyChangeWaits = session.collaborative;
-      const { world, args: worldArgs } = await this.worldForPolicy(session, call.name, call.arguments ?? {});
-      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, fight, world) : null;
+      const { decides, args: lookedAt } = await this.whoDecides(session, call.name, call.arguments ?? {});
+      const policyDecision = tool ? this.policyForTool(sessionProfile, tool, everyChangeWaits, decides) : null;
       const runsFightAlone = DRIVER_FIGHT_TOOLS.has(call.name) && policyDecision?.policy === 'auto';
       seatPrincipal.runsFightAlone = runsFightAlone;
 
@@ -7223,18 +7253,15 @@ export class AiDriverService {
       }
 
       // (3) Guardrail (#377): the policy decides whether a canon write is proposed or made, never the
-      // model, whose own `propose` value is ignored. Only while the AI runs the game alone, and not for
-      // something hidden, is it made ({@link worldForPolicy}). `session.collaborative` is read again
-      // here, because a DM can ask to approve every change while the call is looked at.
-      // add_session_recap is an exception: direct seat-authored recaps are allowed in Driver mode (#1498),
-      // but not in co-DM mode, where a person approves every change (#1051).
+      // model, whose own `propose` value is ignored. `session.collaborative` is read again here, because
+      // a DM can ask to approve every change while the call is looked at.
       const canPropose = tool?.proposalCapable ?? false;
       const makes = policyDecision?.policy === 'auto' && !session.collaborative;
-      if (canPropose && (call.name !== 'add_session_recap' || session.collaborative)) args.propose = !makes;
-      if (makes && worldArgs) {
+      if (canPropose) args.propose = !makes;
+      if (makes && lookedAt) {
         // Not merged: a field that was left out must stay out. What the guards refuse is refused by now.
         for (const key of Object.keys(args)) if (key !== 'propose') delete args[key];
-        Object.assign(args, { ...worldArgs, propose: false });
+        Object.assign(args, { ...lookedAt, propose: false });
       }
       const proposed = canPropose && args.propose === true;
 
@@ -7285,12 +7312,7 @@ export class AiDriverService {
       if (preview && !failure) notePreview(recovery, args, raw.text);
 
       if (!res.isError) this.noteDriverResult(session, call.name, args, res.text);
-      if (!res.isError && runsFightAlone) {
-        noteDriverConfirmToolAttempt(session);
-        // The rest of this turn follows the rules for the new situation: once a fight runs, for
-        // example, removing a combatant waits for a DM.
-        sessionProfile = (await this.resolveSessionProfile(campaignId)).profile;
-      }
+      if (!res.isError && runsFightAlone) noteDriverConfirmToolAttempt(session);
 
       // (4) #557 — consume the approval after its DM-scoped use, except the #1314 creature
       // discovery→roll flow which retains it only for the one subsequent scoped roll.
@@ -7414,7 +7436,7 @@ export class AiDriverService {
       if (res.isError) toolErrored = true;
       else progressed = true;
     }
-    return { toolErrored, progressed, policyRefused, authorityStop: null, profile: sessionProfile };
+    return { toolErrored, progressed, policyRefused, authorityStop: null };
   }
 
   /**
@@ -8391,10 +8413,9 @@ export class AiDriverService {
     if (!this.seatDrives(campaignId)) {
       await this.refuseApproval(campaignId, granter, pending, 'the AI does not run the game in this campaign now.');
     }
-    // The change may have waited since an older version of the server. It is judged by the profile it
-    // was asked for in: that the fight has ended since then does not take it from the DM.
+    // The change may have waited since an older version of the server.
     const tool = seatToolset.get(pending.tool);
-    if (!tool || !isDriverToolAllowed(tool) || this.policyForTool(pending.profile, tool).policy === 'deny') {
+    if (!tool || !isDriverToolAllowed(tool, true)) {
       await this.refuseApproval(campaignId, granter, pending, `the AI DM may not use ${pending.tool} any more.`, 'Reject it to take it off the list.');
     }
     syncAftermathGrantWindow(session, latestEndedEncounter, Date.now(), !session.collaborative);

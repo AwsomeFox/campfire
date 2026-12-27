@@ -75,6 +75,7 @@
         "add_encounter_aftermath_timeline_event": "Add the fight to the timeline",
         "add_inventory_item": "Add an inventory item",
         "add_note": "Add a note",
+        "add_objective": "Add a quest objective",
         "adjust_combatant_resource": "Use or restore a fighter's resource",
         "adjust_spell_slots": "Use or restore spell slots",
         "adjust_treasury": "Adjust the party treasury",
@@ -118,6 +119,7 @@
         "update_encounter_aftermath_beat": "Add the last fight to the story plan",
         "update_encounter_aftermath_quest": "Update a quest after the last fight",
         "update_inventory_item": "Change an inventory item",
+        "update_objective": "Change the text of a quest objective",
         "whisper_to_player": "Send a private message to one player"
       },
       "detail": {
@@ -281,6 +283,7 @@
     "systemTablePaused": "The table was paused.",
     "systemTableResumed": "The table is no longer paused.",
     "systemVoteExpired": "A table vote ran out while the server was off.",
+    "systemWaitsForPlayers": "The AI is waiting for the players. Write to it, and the fight goes on.",
     "systemInfo": "Something changed at the table.",
     "change": {
       "waiting": "waits for a DM",

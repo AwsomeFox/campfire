@@ -34,25 +34,20 @@ export interface DriverSessionProfileInput {
 export interface DriverToolPolicyContext {
   profile: DriverSessionProfile;
   tool: Pick<DriverTool, 'name' | 'mutating' | 'proposalCapable'>;
-  /** Whether the tool is on the explicit live-play allow-list (default-deny writes). */
+  /** Whether the tool is on the explicit live-play allow-list. Only read in co-DM mode. */
   onLivePlayAllowList: boolean;
   /**
    * Co-DM mode, stored as the "collaborative" flag (#1051): the AI runs the game and a person
-   * approves. Every change waits for a DM unless it is in {@link DRIVER_CO_DM_SAFE_TOOLS}.
+   * approves. Every change waits for a DM unless it is in {@link DRIVER_CO_DM_SAFE_TOOLS}. Without it
+   * the AI runs the game alone, and {@link DRIVER_ALONE_TOOLS} decides.
    */
   collaborative?: boolean;
   /**
-   * For a call that starts or ends a fight ({@link DRIVER_FIGHT_TOOLS}, #2311): `alone` when players
-   * can already see the fight or the AI created it, `ask_dm` when a person prepared it and it is
-   * hidden. Left out when the fight is not known; the call then follows the table below.
+   * Who decides about this call, as far as that depends on what it changes: for a tool in
+   * `DRIVER_ALONE_TOOLS.depends`, and in both modes for {@link DRIVER_FIGHT_TOOLS} (#2311). Left out
+   * when nobody looked; then a DM decides.
    */
-  fight?: 'alone' | 'ask_dm';
-  /**
-   * For {@link DRIVER_ALONE_TOOLS} while nobody approves the AI's changes: `alone` when the change is
-   * the AI's own to make, `ask_dm` when it touches or shows something players cannot see. Left out in
-   * co-DM mode and when the call is not one of these; it then follows the table below.
-   */
-  world?: 'alone' | 'ask_dm';
+  decides?: 'ai' | 'dm';
 }
 
 /** Result of evaluating a tool call against policy (#474). */
@@ -131,7 +126,7 @@ export const DRIVER_TREASURY_GRANT_MAX_PER_DENOMINATION = 10_000;
 export const DRIVER_INVENTORY_GRANT_MAX_QTY = 100;
 /** The most XP one gift may add to a character without a DM. A fight at the highest levels stays below it. */
 export const DRIVER_XP_GRANT_MAX = 100_000;
-/** The most maximum hit points the AI may give a character without a DM. */
+/** The most hit points of any kind that the AI may give a character without a DM. */
 export const DRIVER_HP_MAX_LIMIT = 1_000;
 /**
  * Cumulative cap on treasury granted (summed across every denomination and every
@@ -200,31 +195,53 @@ export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_enc
 export const DRIVER_FIGHT_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'end_encounter']);
 
 /**
- * Changes to the world, and rewards, that the AI makes without a DM while it runs the game alone. The
- * driver decides per call whether it may ({@link DriverToolPolicyContext.world}). Adding an objective
- * and changing its text are in no other list, so in co-DM mode they stay refused.
+ * What becomes of every tool that writes while the AI runs the game alone (#2512). This is the only
+ * table for that mode: it holds at any time, during a fight or not, and a tool that is not in it is
+ * refused.
  */
-export const DRIVER_ALONE_TOOLS: ReadonlySet<string> = new Set([
-  'create_quest',
-  'update_quest',
-  'set_quest_status',
-  'add_objective',
-  'update_objective',
-  'check_objective',
-  'set_npc_disposition',
-  'set_faction_reputation',
-  'upsert_npc',
-  'upsert_location',
-  'set_location_discovery',
-  'upsert_character',
-  'level_up_character',
-  'award_xp',
-  'adjust_treasury',
-  'add_inventory_item',
-  'update_inventory_item',
-  'apply_encounter_aftermath_xp',
-  'transfer_encounter_aftermath_loot',
-  'update_encounter_aftermath_quest',
+export const DRIVER_ALONE_TOOLS = {
+  /** At once. */
+  runs: [
+    'roll_dice', 'roll_action_dice', 'roll_check', 'saving_throw', 'roll_creature_check', 'request_check', 'resolve_check_request',
+    'generate_ai_map', 'refine_ai_map', 'create_encounter', 'commit_encounter',
+    'update_character_hp', 'set_character_conditions', 'adjust_spell_slots', 'long_rest', 'short_rest',
+    'whisper_to_player', 'add_note', 'add_session_recap',
+  ],
+  /** At once or for a DM: `AiDriverService.whoDecides` looks at what the call changes. */
+  depends: [
+    // The world and rewards.
+    'create_quest', 'update_quest', 'set_quest_status', 'add_objective', 'update_objective', 'check_objective',
+    'upsert_npc', 'set_npc_disposition', 'set_faction_reputation', 'upsert_location', 'set_location_discovery',
+    'upsert_character', 'level_up_character', 'award_xp', 'adjust_treasury', 'add_inventory_item', 'update_inventory_item',
+    'apply_encounter_aftermath_xp', 'transfer_encounter_aftermath_loot', 'update_encounter_aftermath_quest',
+    // A fight.
+    'begin_encounter', 'end_encounter', 'roll_initiative', 'roll_combatant_initiative', 'next_turn', 'end_turn', 'undo_turn',
+    'set_turn_state', 'set_escalation_die', 'add_combatant', 'update_combatant', 'undo_remove_combatant',
+    'adjust_combatant_resource', 'roll_death_save', 'resolve_action', 'apply_action', 'undo_action',
+    'update_encounter', 'generate_map', 'reveal_map_region', 'declare_aoe_template', 'remove_aoe_template',
+  ],
+  /** Always for a DM: as a proposal if the tool can make one, otherwise in the list of waiting changes. */
+  waits: [
+    'remove_combatant', 'update_encounter_aftermath_beat', 'add_encounter_aftermath_timeline_event',
+    'update_session', 'create_campaign_homebrew', 'update_campaign_homebrew',
+  ],
+} as const;
+
+/** The verdict of {@link DRIVER_ALONE_TOOLS} about a tool. */
+export function aloneVerdict(tool: string): keyof typeof DRIVER_ALONE_TOOLS | undefined {
+  return (['runs', 'depends', 'waits'] as const).find((verdict) => (DRIVER_ALONE_TOOLS[verdict] as readonly string[]).includes(tool));
+}
+
+/**
+ * What ordinary play changes on a creature in a fight. Anything else, such as its name, its statblock,
+ * whether players see that, or which player it belongs to, waits for a DM while the AI runs the game alone.
+ */
+export const DRIVER_COMBATANT_PLAY_FIELDS: ReadonlySet<string> = new Set([
+  'encounterId', 'combatantId', 'expectedUpdatedAt', 'expectedStatblock', 'idempotencyKey', 'actorId',
+  'hpDelta', 'hpSet', 'hpTemp', 'damageType', 'damageDice', 'saveOutcome', 'isCrit',
+  'spDelta', 'spSet', 'rpDelta', 'rpSet', 'deathSaveSuccesses', 'deathSaveFailures', 'deathState', 'actionUses',
+  'addConditions', 'removeConditions', 'addConditionInstance', 'removeConditionInstanceId', 'updateConditionInstance', 'conditionInstances',
+  'initiative', 'tokenX', 'tokenY', 'tokenSize',
 ]);
 
 /** What {@link mayChangeWorldAlone} looks at in a quest, NPC, place or character that exists. */
@@ -236,6 +253,10 @@ export interface WorldEntity {
   xp?: number;
   level?: number;
   hpMax?: number;
+  hpCurrent?: number;
+  hpTemp?: number;
+  /** The AI made it, and nobody else has changed it since. */
+  itsOwn?: boolean;
 }
 
 /** Text of a quest, NPC, place, character or item that no history keeps. The history has the body. */
@@ -243,25 +264,37 @@ const TEXT_WITHOUT_HISTORY = ['name', 'title', 'reward', 'role', 'kind', 'specie
 /** What an update of a character sheet replaces as a whole. The row holds it as JSON. */
 const SHEET_LISTS = [
   'actions', 'skills', 'weaponProficiencies', 'saveProficiencies', 'resistances', 'vulnerabilities', 'immunities', 'spellSlots',
+  'resources', 'stats',
 ] as const;
+const plain = (text: unknown) => String(text ?? '').trim().toLowerCase();
+const isEmpty = (value: unknown) => value === undefined || value === null || value === '' || value === 'untrained';
 
-/** Whether everything that `before` holds is still there in `after`. It may have another value. */
+/** Whether everything that `before` holds is still there in `after`. It may have another value, except for notes. */
 function stillThere(before: unknown, after: unknown): boolean {
-  if (!before) return true;
-  if (after === undefined || after === null || after === '') return false;
+  if (isEmpty(before)) return true;
+  if (isEmpty(after)) return false;
   if (Array.isArray(before)) {
     const name = (entry: unknown) => (entry as { name?: unknown } | null)?.name ?? entry;
-    return Array.isArray(after) && before.every((old) => after.some((entry) => name(entry) === name(old) && stillThere(old, entry)));
+    const left: unknown[] = Array.isArray(after) ? [...after] : [];
+    // Each entry of `after` counts once, because two attacks may have the same name.
+    return before.every((old) => {
+      const at = left.findIndex((entry) => name(entry) === name(old) && stillThere(old, entry));
+      return at >= 0 && left.splice(at, 1).length === 1;
+    });
   }
   if (typeof before !== 'object') return true;
-  return typeof after === 'object' && Object.entries(before).every(([key, old]) => stillThere(old, (after as Record<string, unknown>)[key]));
+  const now = after as Record<string, unknown>;
+  return (
+    typeof after === 'object' &&
+    Object.entries(before as object).every(([key, old]) => (key === 'notes' ? plain(now[key]).includes(plain(old)) : stillThere(old, now[key])))
+  );
 }
 
-/** Whether the change removes something for good: text or a part of a sheet that is kept nowhere, XP or a level. */
+/** Whether the change removes something for good: a text, a link or a part of a sheet that is kept nowhere, XP or a level. */
 function takesAway(existing: WorldEntity, args: Record<string, unknown>): boolean {
   const row = existing as unknown as Record<string, unknown>;
-  const plain = (text: unknown) => String(text ?? '').trim().toLowerCase();
   return (
+    Object.keys(args).some((field) => field !== 'body' && (args[field] === null || args[field] === '') && !isEmpty(row[field])) ||
     TEXT_WITHOUT_HISTORY.some((field) => args[field] !== undefined && !plain(args[field]).includes(plain(row[field]))) ||
     SHEET_LISTS.some((field) => args[field] !== undefined && !stillThere(fromJsonText(row[field] as string | undefined, null), args[field])) ||
     (['xp', 'level', 'hpMax'] as const).some((field) => args[field] !== undefined && Number(args[field]) < (existing[field] ?? 0))
@@ -269,16 +302,16 @@ function takesAway(existing: WorldEntity, args: Record<string, unknown>): boolea
 }
 
 /** Whether the change gives a character more than one gift may hold. */
-function givesTooMuch(existing: WorldEntity, args: Record<string, unknown>): boolean {
+function givesTooMuch(existing: WorldEntity | null, args: Record<string, unknown>): boolean {
   return (
-    Number(args.xp ?? 0) - (existing.xp ?? 0) > DRIVER_XP_GRANT_MAX ||
-    Number(args.hpMax ?? 0) > Math.max(DRIVER_HP_MAX_LIMIT, existing.hpMax ?? 0)
+    Number(args.xp ?? 0) - (existing?.xp ?? 0) > DRIVER_XP_GRANT_MAX ||
+    (['hpMax', 'hpCurrent', 'hpTemp'] as const).some((field) => Number(args[field] ?? 0) > Math.max(DRIVER_HP_MAX_LIMIT, existing?.[field] ?? 0))
   );
 }
 
 /**
  * Whether the AI may make this change to a quest, NPC, place, character or item without a DM. Not when
- * players cannot see the entity, when the change shows or hides it, or when it takes something away
+ * a person keeps the entity hidden, when the change shows or hides it, or when it takes something away
  * that nothing keeps, such as a secret that the AI cannot read or the story on a character sheet: that
  * would be deleting it. Pictures and owners are a person's choice as well: an address can point at a
  * hidden handout, and an owner may edit the character.
@@ -287,10 +320,12 @@ export function mayChangeWorldAlone(existing: WorldEntity | null, args: Record<s
   const changes = (field: 'portraitUrl' | 'ownerUserId') =>
     args[field] !== undefined && (args[field] ?? null) !== (existing?.[field] ?? null);
   if (changes('portraitUrl') || changes('ownerUserId')) return false;
+  if (givesTooMuch(existing, args)) return false;
   if (!existing) return true;
-  const hides = args.hidden === true || args.status === 'unexplored';
+  const shows = existing.hidden && (args.hidden === false || args.status === 'explored' || args.status === 'current');
+  const hides = !existing.hidden && (args.hidden === true || args.status === 'unexplored');
   const replacesSecret = args.dmSecret !== undefined && existing.dmSecret !== '' && args.dmSecret !== existing.dmSecret;
-  return !existing.hidden && !hides && !replacesSecret && !takesAway(existing, args) && !givesTooMuch(existing, args);
+  return (!existing.hidden || existing.itsOwn === true) && !shows && !hides && !replacesSecret && !takesAway(existing, args);
 }
 
 /**
@@ -325,81 +360,12 @@ export const DRIVER_UNDOABLE_TOOLS: ReadonlySet<string> = new Set([
   'set_character_conditions',
 ]);
 
-/**
- * Explicit per-profile overrides for live-play and consequential tools (#474).
- * Omitted tools fall through to the default rules in {@link resolveDriverToolPolicy}.
- */
-const PROFILE_TOOL_OVERRIDES: Readonly<
-  Record<DriverSessionProfile, Partial<Record<string, DriverToolPolicyClass>>>
-> = {
-  prep: {
-    remove_combatant: 'auto',
-    end_encounter: 'deny',
-    begin_encounter: 'confirm',
-    award_xp: 'confirm',
-    apply_encounter_aftermath_xp: 'confirm',
-    transfer_encounter_aftermath_loot: 'confirm',
-    update_encounter_aftermath_quest: 'confirm',
-    update_encounter_aftermath_beat: 'confirm',
-    add_encounter_aftermath_timeline_event: 'confirm',
-    level_up_character: 'confirm',
-    add_note: 'auto',
-    adjust_treasury: 'confirm',
-    add_inventory_item: 'confirm',
-    update_inventory_item: 'confirm',
-  },
-  live: {
-    remove_combatant: 'confirm',
-    end_encounter: 'confirm',
-    begin_encounter: 'confirm',
-    award_xp: 'confirm',
-    apply_encounter_aftermath_xp: 'confirm',
-    transfer_encounter_aftermath_loot: 'confirm',
-    update_encounter_aftermath_quest: 'confirm',
-    update_encounter_aftermath_beat: 'confirm',
-    add_encounter_aftermath_timeline_event: 'confirm',
-    level_up_character: 'confirm',
-    add_note: 'auto',
-    adjust_treasury: 'confirm',
-    add_inventory_item: 'confirm',
-    update_inventory_item: 'confirm',
-  },
-  aftermath: {
-    remove_combatant: 'deny',
-    end_encounter: 'deny',
-    begin_encounter: 'confirm',
-    award_xp: 'auto',
-    apply_encounter_aftermath_xp: 'auto',
-    transfer_encounter_aftermath_loot: 'auto',
-    update_encounter_aftermath_quest: 'auto',
-    update_encounter_aftermath_beat: 'auto',
-    add_encounter_aftermath_timeline_event: 'auto',
-    level_up_character: 'confirm',
-    add_note: 'auto',
-    adjust_treasury: 'auto',
-    add_inventory_item: 'auto',
-    update_inventory_item: 'auto',
-  },
-  // #1495 — neutral steady state: no encounter running, prepping, or recently ended. This is
-  // where a campaign spends most of its time (exploration, downtime, social scenes, session
-  // zero), so the economy tools go back to `confirm` here exactly as they do in `prep`/`live` —
-  // `aftermath`'s `auto` grants are a narrow post-combat exception, not the default.
-  downtime: {
-    remove_combatant: 'deny',
-    end_encounter: 'deny',
-    begin_encounter: 'confirm',
-    award_xp: 'confirm',
-    apply_encounter_aftermath_xp: 'confirm',
-    transfer_encounter_aftermath_loot: 'confirm',
-    update_encounter_aftermath_quest: 'confirm',
-    update_encounter_aftermath_beat: 'confirm',
-    add_encounter_aftermath_timeline_event: 'confirm',
-    level_up_character: 'confirm',
-    add_note: 'auto',
-    adjust_treasury: 'confirm',
-    add_inventory_item: 'confirm',
-    update_inventory_item: 'confirm',
-  },
+/** In co-DM mode these are not offered, and refused, while there is no fight that they could be about. */
+const NO_FIGHT_FOR: Readonly<Record<DriverSessionProfile, readonly string[]>> = {
+  prep: ['end_encounter'],
+  live: [],
+  aftermath: ['remove_combatant', 'end_encounter'],
+  downtime: ['remove_combatant', 'end_encounter'],
 };
 
 /**
@@ -438,90 +404,42 @@ export function isDriverForbiddenToolName(name: string): boolean {
 }
 
 /**
- * Campaign-scoped tool policy for the autonomous driver seat (#474).
- * Default-deny for mutating direct writes; proposal-capable canon tools always propose;
- * destructive / irreversible live-play tools require DM confirmation in the active profile, except
- * that the AI may start or end some fights alone (#2311), and, while it runs the game alone, changes
- * the world and gives rewards itself ({@link DRIVER_ALONE_TOOLS}).
+ * Campaign-scoped tool policy for the autonomous driver seat (#474). Default-deny for tools that write;
+ * hard deletes are never possible. There is one rule for each mode: while the AI runs the game alone,
+ * {@link DRIVER_ALONE_TOOLS} decides (#2512). In co-DM mode every change waits for a DM, as a proposal
+ * or in the list of waiting changes, except for {@link DRIVER_CO_DM_SAFE_TOOLS}.
  */
 export function resolveDriverToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDecision {
-  const decision = resolveSoloToolPolicy(ctx);
-  // Co-DM mode only ever tightens: what would run by itself waits, in every session profile. What
-  // is refused, proposed or already waiting stays that way.
-  if (ctx.collaborative && ctx.tool.mutating && decision.policy === 'auto' && !DRIVER_CO_DM_SAFE_TOOLS.has(ctx.tool.name)) {
-    return { ...decision, policy: 'confirm', reason: `${ctx.tool.name} changes the game, so a DM approves it first.` };
-  }
-  return decision;
-}
-
-/** The policy when nobody approves the AI's changes, by session profile. */
-function resolveSoloToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDecision {
-  const { tool, profile, onLivePlayAllowList } = ctx;
+  const { tool, profile } = ctx;
   const undoable = DRIVER_UNDOABLE_TOOLS.has(tool.name);
+  const decide = (policy: DriverToolPolicyClass, reason?: string): DriverToolPolicyDecision =>
+    ({ policy, profile, offer: policy !== 'deny', reason, undoable: undoable && policy !== 'deny' });
 
-  if (isDriverForbiddenToolName(tool.name)) {
-    return { policy: 'deny', profile, offer: false, reason: 'Hard deletes are never permitted.', undoable: false };
+  if (isDriverForbiddenToolName(tool.name)) return decide('deny', 'Hard deletes are never permitted.');
+  if (!tool.mutating) return decide('auto');
+
+  const hiddenFight = ctx.decides === 'dm' && DRIVER_FIGHT_TOOLS.has(tool.name);
+  if (!ctx.collaborative) {
+    const verdict = aloneVerdict(tool.name);
+    if (!verdict) return decide('deny', `The AI may not use ${tool.name}.`);
+    if (verdict === 'runs' || (verdict === 'depends' && ctx.decides === 'ai')) return decide('auto');
+    return decide(tool.proposalCapable ? 'propose' : 'confirm', hiddenFight ? HIDDEN_FIGHT_REASON : ASK_DM_REASON);
   }
 
-  if (ctx.world && !ctx.collaborative && DRIVER_ALONE_TOOLS.has(tool.name)) {
-    if (ctx.world === 'alone') return { policy: 'auto', profile, offer: true, undoable };
-    // It takes the way to a DM that the tool has: a proposal, the list of waiting changes, or none.
-    const policy = tool.proposalCapable ? 'propose' : onLivePlayAllowList ? 'confirm' : 'deny';
-    return { policy, profile, offer: true, reason: WORLD_ASK_DM_REASON, undoable };
-  }
-
-  const override = PROFILE_TOOL_OVERRIDES[profile][tool.name];
-  // #2311: the table asks a DM about every fight. The AI may start or end one alone if players can
-  // see it or the AI created it, but only in a profile that offers the tool at all.
-  if (override === 'confirm' && ctx.fight && DRIVER_FIGHT_TOOLS.has(tool.name)) {
-    return ctx.fight === 'alone'
-      ? { policy: 'auto', profile, offer: true, undoable }
-      : { policy: 'confirm', profile, offer: true, reason: HIDDEN_FIGHT_REASON, undoable };
-  }
-  if (override) {
-    return {
-      policy: override,
-      profile,
-      offer: override !== 'deny',
-      reason: policyReason(override, tool.name, profile),
-      undoable,
-    };
-  }
-
-  if (!tool.mutating) {
-    return { policy: 'auto', profile, offer: true, undoable: false };
-  }
-
-  if (tool.proposalCapable) {
-    return { policy: 'propose', profile, offer: true, reason: 'Canon writes are submitted as proposals.', undoable: false };
-  }
-
-  if (onLivePlayAllowList) {
-    return { policy: 'auto', profile, offer: true, undoable };
-  }
-
-  return {
-    policy: 'deny',
-    profile,
-    offer: false,
-    reason: 'Not on the live-play allow-list.',
-    undoable: false,
-  };
+  if (NO_FIGHT_FOR[profile].includes(tool.name)) return decide('deny', `${tool.name} is not permitted during ${profile} play.`);
+  if (tool.proposalCapable) return decide('propose', 'Canon writes are submitted as proposals.');
+  if (!ctx.onLivePlayAllowList) return decide('deny', 'Not on the live-play allow-list.');
+  if (DRIVER_CO_DM_SAFE_TOOLS.has(tool.name)) return decide('auto');
+  return decide('confirm', hiddenFight ? HIDDEN_FIGHT_REASON : `${tool.name} changes the game, so a DM approves it first.`);
 }
 
 const HIDDEN_FIGHT_REASON =
   'Players cannot see this fight, and it is not yours to show, so a DM decides. It has NOT happened yet. ' +
   'You may tell the players: "The DM has to approve the next step." Do not name the fight, describe it or say who is in it.';
 
-const WORLD_ASK_DM_REASON =
-  'A DM decides about this, because it is hidden from the players, takes something away or gives too much. ' +
+const ASK_DM_REASON =
+  'A DM decides about this, because it is hidden from the players, takes something away, gives too much or is a DM\'s own work. ' +
   'It has NOT happened. Do not tell the players about it.';
-
-function policyReason(policy: DriverToolPolicyClass, tool: string, profile: DriverSessionProfile): string | undefined {
-  if (policy === 'confirm') return `${tool} requires DM confirmation during ${profile} play.`;
-  if (policy === 'deny') return `${tool} is not permitted during ${profile} play.`;
-  return undefined;
-}
 
 /** Per-turn counters reset at the start of each driver turn (#474). */
 export interface DriverTurnPolicyCounters {

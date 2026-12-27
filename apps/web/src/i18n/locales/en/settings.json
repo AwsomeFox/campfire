@@ -64,7 +64,7 @@
         },
         "alone": {
           "label": "The AI alone",
-          "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, plays the monsters, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. It also creates and changes quests, NPCs, locations and characters, and gives XP, money, items and levels, all without asking you. It deletes nothing, and the audit log shows every change. What is hidden from the players still waits for you."
+          "blurb": "The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, plays the monsters, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. It also creates and changes quests, NPCs, locations and characters, and gives XP, money, items and levels, all without asking you. It deletes nothing, and the audit log shows every change. What you hide from the players still waits for you."
         },
         "off": {
           "label": "Me, without AI",
@@ -102,7 +102,7 @@
         "sectionTitle": "Who runs the game?",
         "aloneTitle": "Let the AI run the game alone?",
         "aloneAtOnce": "The AI then does almost everything at once, without asking you: it rolls dice, changes HP and conditions, moves the turns on, plays the monsters, uncovers the map, and creates, starts and ends encounters. It also creates and changes quests, NPCs, locations and characters, gives XP, money and items, and levels characters up.",
-        "aloneWaits": "It deletes nothing, and the audit log shows every change. This still waits for you, among other things: showing or changing anything that is hidden from the players, hiding something, starting or ending a hidden encounter that you prepared, and removing a creature from a running fight.",
+        "aloneWaits": "It deletes nothing, and the audit log shows every change. This still waits for you, among other things: showing anything that is hidden from the players, hiding something, changing what you hid, changing an encounter that you prepared or starting it while it is hidden, and removing a creature from an encounter.",
         "aloneBack": "You can change this here at any time.",
         "aloneConfirm": "Let the AI run it alone"
       },

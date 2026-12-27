@@ -71,7 +71,7 @@
       "driver": {
         "label": "AI runs the game",
         "short": "The AI acts as the DM in live play, alone or with every change approved by a DM.",
-        "definition": "The AI acts as the DM in live play: narrating, rolling dice, applying HP and conditions, and advancing turns within its budget. The DM chooses whether every change waits for approval or the AI acts alone. With approval, durable canon edits such as new NPCs, quests, or locations become proposals for DM review. Alone, the AI makes them itself, but it deletes nothing, and what is hidden from players still waits for a DM."
+        "definition": "The AI acts as the DM in live play: narrating, rolling dice, applying HP and conditions, and advancing turns within its budget. The DM chooses whether every change waits for approval or the AI acts alone. With approval, durable canon edits such as new NPCs, quests, or locations become proposals for DM review. Alone, the AI makes them itself, but it deletes nothing, and what a DM hides from players still waits for a DM."
       },
       "dangerLevel": {
         "label": "Campaign danger level",

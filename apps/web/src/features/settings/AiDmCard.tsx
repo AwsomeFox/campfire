@@ -91,7 +91,7 @@ export const MODES: { value: GameRunner; seat: { mode: AiDmMode; approveChanges?
     seat: { mode: 'driver', approveChanges: false },
     label: 'The AI alone',
     blurb:
-      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, plays the monsters, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. It also creates and changes quests, NPCs, locations and characters, and gives XP, money, items and levels, all without asking you. It deletes nothing, and the audit log shows every change. What is hidden from the players still waits for you.',
+      'The AI runs the game as the DM: it narrates, rolls dice, applies HP and conditions, moves the turns on, plays the monsters, uncovers the map, and creates, starts and ends encounters, which players see from the moment they start. It also creates and changes quests, NPCs, locations and characters, and gives XP, money, items and levels, all without asking you. It deletes nothing, and the audit log shows every change. What you hide from the players still waits for you.',
   },
   {
     value: 'off',
