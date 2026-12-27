@@ -1,9 +1,11 @@
 import request from 'supertest';
+import { DB, type DrizzleDb } from '../src/db/db.module';
+import { encounters } from '../src/db/schema';
 import { createAiEvalHarness, dm, type AiEvalHarness } from './ai-eval-harness';
 
 /**
  * Issue #2512 — while the AI runs the game and nobody approves its changes, it changes the world and
- * gives rewards itself. It deletes nothing, shows nothing hidden, and every change is in the activity
+ * gives rewards itself. It deletes nothing, shows nothing hidden, and every change is in the audit
  * log. With approval on, everything waits as before.
  *
  * The player is a real account with a real session, so what they see is what the server gives them.
@@ -141,6 +143,33 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect(await turn(most)).toEqual(['done']);
     expect(await turn(call('adjust_treasury', { campaignId, delta: { pp: 9_999 } }))).toEqual(['refused']);
     expect((await api('get', `campaigns/${campaignId}/treasury`)).body).toMatchObject({ gp: 10_025, pp: 0 });
+  });
+
+  it('hands out what a fight left, but not more, and the coins only once', async () => {
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Clear the ford', hidden: false });
+    const { id: encounterId } = await made(`campaigns/${campaignId}/encounters`, { name: 'At the ford', hidden: false });
+    await made(`encounters/${encounterId}/roll-initiative`, {});
+    await made(`encounters/${encounterId}/start`, {});
+    await made(`encounters/${encounterId}/end`, {});
+    // Long ago, so that nothing here runs because of the half hour after a fight that a person ended.
+    await h.ctx.app.get<DrizzleDb>(DB).update(encounters).set({ endedAt: '2026-01-01T00:00:00.000Z' });
+    const { loot } = (await api('get', `encounters/${encounterId}/aftermath`)).body as { loot: { items: Array<{ id: string; qty: number }>; coins: { gp: number } } };
+    const [item] = loot.items;
+    const take = (args: object) => call('transfer_encounter_aftermath_loot', { encounterId, ...args });
+
+    expect(await turn(take({ transferCoins: { gp: loot.coins.gp + 1 } }))).toEqual(['waiting']);
+    expect(await turn(take({ itemId: item.id, qty: item.qty + 1 }))).toEqual(['waiting']);
+    expect(
+      await turn(
+        call('apply_encounter_aftermath_xp', { encounterId, amount: 25, characterIds: [miraId] }),
+        take({ itemId: item.id, transferCoins: { gp: loot.coins.gp } }),
+        call('update_encounter_aftermath_quest', { encounterId, questId: quest.id, questStatus: 'completed' }),
+      ),
+    ).toEqual(['done', 'done', 'done']);
+    expect(await turn(take({ transferCoins: { gp: 1 } }))).toEqual(['waiting']);
+    expect((await api('get', `campaigns/${campaignId}/treasury`)).body.gp).toBe(loot.coins.gp);
+    expect((await api('get', `characters/${miraId}`)).body.xp).toBe(25);
+    expect((await asPlayer(`quests/${quest.id}`)).body.status).toBe('completed');
   });
 
   it('deletes nothing', async () => {
