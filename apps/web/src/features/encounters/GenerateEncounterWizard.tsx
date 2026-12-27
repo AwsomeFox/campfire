@@ -334,9 +334,8 @@ export function GenerateEncounterWizard({
                 <RosterSlotRow
                   key={slot.slotId}
                   slot={slot}
-                  // Outside D&D 5e the points for a CR come from the D&D 5e table, which is not
-                  // the game's own. Points without a CR come from the creature itself.
-                  showXp={preview.difficultySupport === 'supported' || (slot.cr === null && slot.xp > 0)}
+                  // Outside D&D 5e, points from the D&D 5e table are not the game's own.
+                  showXp={preview.difficultySupport === 'supported' || slot.ownXp}
                   disabled={loading}
                   expanded={!!expanded[slot.slotId]}
                   onToggleExpand={() => setExpanded((e) => ({ ...e, [slot.slotId]: !e[slot.slotId] }))}

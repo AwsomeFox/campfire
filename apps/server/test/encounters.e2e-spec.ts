@@ -10428,6 +10428,32 @@ describe('encounters — issue #1928: generator/preview difficulty honesty for a
       expect(res.body.targetBand).toBe(difficulty);
     }
   });
+
+  it('preview tells a creature\'s own XP from XP out of the D&D 5e table (#2515)', async () => {
+    const server = ctx.app.getHttpServer();
+    const db = ctx.app.get<DrizzleDb>(DB);
+    const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Basic Fantasy Campaign' });
+    await db.update(campaigns).set({ ruleSystem: 'basic-fantasy' }).where(eq(campaigns.id, camp.body.id));
+    const [orc] = await db.select().from(ruleEntries).where(eq(ruleEntries.id, orcEntryId));
+    const { id: _id, ...entry } = orc;
+    const monsters = await db
+      .insert(ruleEntries)
+      .values([
+        // The goblin's own 10 XP is also what the D&D 5e table gives for its CR of 0.
+        { ...entry, slug: 'osr-goblin', name: 'Goblin', dataJson: JSON.stringify({ hitDice: '1-1', hitPoints: 3, xp: 10 }) },
+        { ...entry, slug: 'osr-rat', name: 'Rat', dataJson: JSON.stringify({ hitDice: '1-1', hitPoints: 1 }) },
+      ])
+      .returning();
+    const res = await request(server)
+      .post(`/api/v1/campaigns/${camp.body.id}/encounters/preview`)
+      .set(dm)
+      .send({ difficulty: 'medium', party: [1, 1], roster: monsters.map((m, i) => ({ slotId: `s${i}`, ruleEntryId: m.id, count: 1, seed: 1 })) });
+    expect(res.status).toBe(200);
+    expect(res.body.roster).toMatchObject([
+      { name: 'Goblin', cr: 0, xp: 10, ownXp: true },
+      { name: 'Rat', cr: 0, xp: 10, ownXp: false },
+    ]);
+  });
 });
 
 describe('encounters — issue #487: player end-turn + ready/delay (e2e)', () => {
