@@ -68,7 +68,7 @@ export class NpcsController {
   @ApiOperation({ summary: 'Get an NPC', description: 'Requires campaign membership. dmSecret is stripped for non-dm.' })
   @ApiResponse({ status: 200, description: 'NPC.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.npcs.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(id));
     const role = await this.access.requireMember(user, row.campaignId);
     const npc = await this.npcs.getOrThrow(id, role);
     const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'npc', id);
@@ -88,7 +88,7 @@ export class NpcsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.npcs.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(id));
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = NpcUpdate.parse(body);
@@ -117,7 +117,7 @@ export class NpcsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.npcs.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(id));
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const proposal = await this.proposals.create(row.campaignId, 'npc', id, 'delete', {}, user, role);
@@ -132,7 +132,7 @@ export class NpcsController {
   @ApiOperation({ summary: 'Restore a trashed NPC', description: 'dm role required. Undo a soft-delete (issue #116) — the NPC returns exactly as it was.' })
   @ApiResponse({ status: 201, description: 'Restored NPC.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.npcs.getRowOrThrow(id, true);
+    const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(id, true));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.npcs.restore(id, user, role);
   }

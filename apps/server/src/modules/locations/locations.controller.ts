@@ -70,7 +70,7 @@ export class LocationsController {
   @ApiOperation({ summary: 'Get a location', description: 'Requires campaign membership. dmSecret is stripped for non-dm.' })
   @ApiResponse({ status: 200, description: 'Location.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.locations.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(id));
     const role = await this.access.requireMember(user, row.campaignId);
     const location = await this.locations.getOrThrow(id, role);
     const linkedEncounters = await this.encounters.listBacklinks(row.campaignId, { locationId: id }, role);
@@ -91,7 +91,7 @@ export class LocationsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.locations.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(id));
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = LocationUpdate.parse(body);
@@ -120,7 +120,7 @@ export class LocationsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.locations.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(id));
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const proposal = await this.proposals.create(row.campaignId, 'location', id, 'delete', {}, user, role);
@@ -135,7 +135,7 @@ export class LocationsController {
   @ApiOperation({ summary: 'Restore a trashed location', description: 'dm role required. Undo a soft-delete (issue #116) — the location returns exactly as it was.' })
   @ApiResponse({ status: 201, description: 'Restored location.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.locations.getRowOrThrow(id, true);
+    const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(id, true));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.locations.restore(id, user, role);
   }
@@ -148,7 +148,7 @@ export class LocationsController {
     @Body() body: LocationDiscoverDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.locations.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.locations.discover(id, body.status, user, role);
   }

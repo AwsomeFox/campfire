@@ -35,6 +35,7 @@ import {
 import { nowIso } from '../../common/time';
 import { minRole, type RequestUser } from '../../common/user.types';
 import { blockedTargetsOf, suppressedRecipients } from '../../common/safety-controls';
+import { visibleAnchorNames } from '../../common/anchor-visibility';
 import { decideDelivery, isWithinQuietHours } from './notification-preferences.util';
 import {
   PushNotificationsService,
@@ -496,16 +497,7 @@ export class NotificationsService implements OnApplicationBootstrap {
     writeGuard?: (tx: SyncDb) => boolean,
     hiddenStatusContext?: HiddenStatusContext,
   ): Promise<boolean> {
-    const guardWithoutWrite = () => {
-      if (!writeGuard) return true;
-      let guardPassed = true;
-      this.db.transaction((tx) => {
-        if (!writeGuard(tx)) guardPassed = false;
-      });
-      return guardPassed;
-    };
-    if (recipients.length === 0) return guardWithoutWrite();
-    const category = notificationCategory(event.type);
+    if (recipients.length === 0) return this.guardWithoutWrite(writeGuard);
 
     // ISSUE #597 — THE ONE PLACE A BLOCK STOPS A NOTIFICATION.
     //
@@ -541,7 +533,50 @@ export class NotificationsService implements OnApplicationBootstrap {
       entityId: event.entityId ?? hiddenStatusContext?.encounterId ?? null,
     });
     const allowed = suppressed.size === 0 ? recipients : recipients.filter((id) => !suppressed.has(String(id)));
-    if (allowed.length === 0) return guardWithoutWrite();
+    if (allowed.length === 0) return this.guardWithoutWrite(writeGuard);
+
+    // A bell item says and links what it is about only to somebody who may see that thing. An event
+    // with a guard of its own has this settled already.
+    if (!writeGuard) {
+      const unlinked = await this.mayNotSeeSubject(allowed, campaignId, event);
+      if (unlinked.length > 0) {
+        const linked = allowed.filter((id) => !unlinked.includes(id));
+        if (linked.length > 0) await this.deliver(linked, campaignId, event, actorUserId);
+        return this.deliver(unlinked, campaignId, { ...event, entityType: null, entityId: null, commentId: null }, actorUserId);
+      }
+    }
+    return this.deliver(allowed, campaignId, event, actorUserId, writeGuard, hiddenStatusContext);
+  }
+
+  /** Those of these members who may not see the thing the event is about: it is hidden and they are no DM. */
+  private async mayNotSeeSubject(recipients: number[], campaignId: number, event: NotificationEvent): Promise<number[]> {
+    const { entityType, entityId } = event;
+    // The campaign itself is never hidden; a notice that it went to the trash keeps its link.
+    if (!entityType || entityType === 'campaign' || entityId == null) return [];
+    if ((await visibleAnchorNames(this.db, campaignId, entityType, [entityId], 'player')).has(entityId)) return [];
+    const roles = await this.memberRoles(campaignId);
+    return recipients.filter((id) => roles.get(id) !== 'dm');
+  }
+
+  private guardWithoutWrite(writeGuard?: (tx: SyncDb) => boolean): boolean {
+    if (!writeGuard) return true;
+    let guardPassed = true;
+    this.db.transaction((tx) => {
+      if (!writeGuard(tx)) guardPassed = false;
+    });
+    return guardPassed;
+  }
+
+  /** The part of {@link dispatch} after it is settled who may hear of the event at all. */
+  private async deliver(
+    allowed: number[],
+    campaignId: number,
+    event: NotificationEvent,
+    actorUserId: string | null,
+    writeGuard?: (tx: SyncDb) => boolean,
+    hiddenStatusContext?: HiddenStatusContext,
+  ): Promise<boolean> {
+    const category = notificationCategory(event.type);
 
     // Critical categories are always delivered immediately — no gating. Note that the
     // safety filter above applies even here: `access`/`security` bypass a recipient's
@@ -597,7 +632,7 @@ export class NotificationsService implements OnApplicationBootstrap {
       }
       return guardPassed;
     }
-    return guardWithoutWrite();
+    return this.guardWithoutWrite(writeGuard);
   }
 
   /** Stored category mode per recipient (absent => undefined => category default). */

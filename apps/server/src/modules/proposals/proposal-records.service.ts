@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { AiGenerationProvenance } from '@campfire/schema';
 import type { EntityType, Proposal, ProposalAction, Role } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
@@ -8,6 +8,7 @@ import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { notDeleted } from '../../common/soft-delete';
 import { isVisibleTo } from '../../common/redact';
+import { LINKED_THINGS, anchorNamesFor, withoutUnseenLinks } from '../../common/anchor-visibility';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { auditActor } from '../../common/user.types';
@@ -21,7 +22,7 @@ import { toDomain as locationToDomain } from '../locations/locations.service';
 import { toDomain as sessionToDomain } from '../sessions/sessions.service';
 import { toDomain as characterToDomain } from '../characters/characters.service';
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
-import { isSnapshotHiddenFromNonDm, projectProposal, projectProposals } from './proposal-projection';
+import { isSnapshotHiddenFromNonDm, projectProposals, redactProposalRecord } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
 import { turnsOfProposals } from '../ai-driver/ai-driver-transcript.service';
 
@@ -138,6 +139,7 @@ export class ProposalRecordsService {
     const baseUpdatedAt =
       snapshot !== null && typeof snapshot.updatedAt === 'string' ? snapshot.updatedAt : null;
     const baseSnapshotHash = snapshot !== null ? hashProposalSnapshot(snapshot) : null;
+    payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role);
 
     const ts = nowIso();
     const [row] = await this.db
@@ -194,7 +196,94 @@ export class ProposalRecordsService {
 
     // Egress projection (#817): non-DM proposers never see the raw DM-review snapshot
     // (or dmSecret in the echoed payload) on the create response.
-    return projectProposal(toDomain(row), role);
+    return this.projectOne(toDomain(row), role);
+  }
+
+  /**
+   * These proposals, all of one campaign, as this caller may read them. Whoever proposed something
+   * about a thing they see gets no number of a thing they do not: not in a link, and not as what an
+   * approved proposal became while that is still hidden, nor what the DM changed in it. What the DM
+   * wrote on somebody else's character sheet is not for them either. The hash is over the whole
+   * record, so it would let them check a guess.
+   */
+  private async project(list: Proposal[], role: Role): Promise<Proposal[]> {
+    const out = projectProposals(list, role);
+    if (role === 'dm' || out.length === 0) return out;
+    const { campaignId } = out[0];
+    const made = await anchorNamesFor(
+      this.db,
+      campaignId,
+      // Rules are never hidden; story arcs, beats and generated maps are for the DM alone.
+      out.filter((p) => (p.action === 'create' || p.status === 'approved') && !['rule_entry', 'story_arc', 'story_beat', 'map'].includes(p.entityType)),
+      role,
+    );
+    const sheets = out.filter((p) => p.status === 'approved' && p.entityType === 'character' && p.entityId !== null).map((p) => p.entityId!);
+    const owners = new Map(
+      (sheets.length === 0 ? [] : await this.db.select({ id: characters.id, owner: characters.ownerUserId }).from(characters).where(inArray(characters.id, sheets)))
+        .map((row) => [row.id, row.owner]),
+    );
+    const ownsSheet = (p: Proposal) => p.entityId !== null && owners.get(p.entityId) === p.proposerUserId;
+    const unseen = out.filter(
+      (p) =>
+        p.status === 'approved' &&
+        p.entityType !== 'rule_entry' &&
+        (!made.has(`${p.entityType}:${p.entityId}`) || (p.entityType === 'character' && !ownsSheet(p))),
+    );
+    const proposed = unseen.length === 0 ? [] : await this.db
+      .select({ id: proposals.id, payload: proposals.proposedPayload })
+      .from(proposals)
+      .where(and(inArray(proposals.id, unseen.map((p) => p.id)), isNotNull(proposals.proposedPayload)));
+    const proposedById = new Map(proposed.map((row) => [row.id, fromJsonText<Record<string, unknown>>(row.payload!, {})]));
+    for (const p of out) {
+      const own = proposedById.get(p.id);
+      if (own) p.payload = redactProposalRecord(own);
+      p.baseSnapshotHash = null;
+      if (p.action === 'create' && p.entityType !== 'rule_entry' && !made.has(`${p.entityType}:${p.entityId}`)) p.entityId = null;
+      // Only the owner of a character reads its sheet; everybody knows its name.
+      if (p.entityType === 'character' && p.snapshot && p.snapshot.ownerUserId !== p.proposerUserId) {
+        p.snapshot = { name: p.snapshot.name };
+      }
+    }
+    for (const type of ['quest', 'npc', 'location'] as const) {
+      const about = out.filter((p) => p.entityType === type);
+      const payloads = await withoutUnseenLinks(this.db, campaignId, about.map((p) => p.payload), LINKED_THINGS[type], role);
+      const snapshots = await withoutUnseenLinks(this.db, campaignId, about.map((p) => p.snapshot ?? {}), LINKED_THINGS[type], role);
+      about.forEach((p, i) => {
+        p.payload = payloads[i];
+        if (p.snapshot) p.snapshot = snapshots[i];
+      });
+    }
+    return out;
+  }
+
+  private async projectOne(proposal: Proposal, role: Role): Promise<Proposal> {
+    return (await this.project([proposal], role))[0];
+  }
+
+  /**
+   * A proposer who was shown "no giver" because the giver is hidden sends that back with the rest of
+   * the form. It is not a wish to remove the link: one they proposed themselves (`stored`) before it
+   * was hidden stays, and one that the thing has is left out of what the DM approves. "No giver" is
+   * left out too where there is none, or the answer would tell the two apart.
+   */
+  private async keepUnseenLinks(
+    campaignId: number,
+    entityType: string,
+    payload: Record<string, unknown>,
+    snapshot: Record<string, unknown> | null,
+    role: Role,
+    stored: Record<string, unknown> = {},
+  ): Promise<Record<string, unknown>> {
+    if (role === 'dm' || !(entityType === 'quest' || entityType === 'npc' || entityType === 'location')) return payload;
+    const links = LINKED_THINGS[entityType];
+    const [shown, shownStored] = await withoutUnseenLinks(this.db, campaignId, [snapshot ?? {}, stored], links, role);
+    const out = { ...payload };
+    for (const key of Object.keys(links)) {
+      if (out[key] !== null) continue;
+      if (stored[key] != null && shownStored[key] === null) out[key] = stored[key];
+      else if (shown[key] === null) delete out[key];
+    }
+    return out;
   }
 
   /**
@@ -221,7 +310,7 @@ export class ProposalRecordsService {
     });
 
     await this.recordCreatedSideEffects(row, campaignId, entityType, entityId, action, user, role);
-    return { proposal: projectProposal(toDomain(row), role), result };
+    return { proposal: await this.projectOne(toDomain(row), role), result };
   }
 
   private insertProposalRow(
@@ -658,7 +747,7 @@ export class ProposalRecordsService {
       );
     }
     const filtered = status ? all.filter((p) => p.status === status) : all;
-    return projectProposals(filtered, role);
+    return this.project(filtered, role);
   }
 
   /** Say which of these a DM answers together with a turn of the AI that runs the game (#2484). */
@@ -676,7 +765,7 @@ export class ProposalRecordsService {
       .where(eq(proposals.campaignId, campaignId))
       .orderBy(desc(proposals.id))
       .limit(limit);
-    return projectProposals(rows.map(toDomain), role);
+    return this.project(rows.map(toDomain), role);
   }
 
   async getRowOrThrow(id: number) {
@@ -710,7 +799,7 @@ export class ProposalRecordsService {
       }
       if (opts?.payload !== undefined) {
         tx.update(proposals)
-          .set({ payload: toJsonText(opts.payload), updatedAt: ts })
+          .set({ payload: toJsonText(opts.payload), proposedPayload: row.payload, updatedAt: ts })
           .where(and(eq(proposals.id, id), eq(proposals.status, 'approved')))
           .run();
       }
@@ -752,12 +841,14 @@ export class ProposalRecordsService {
    * `role` projects the returned proposal for non-DM proposers (#817).
    */
   async revisePayload(id: number, payload: Record<string, unknown>, role: Role): Promise<Proposal | null> {
+    const { campaignId, entityType, snapshot, payload: stored } = toDomain(await this.getRowOrThrow(id));
+    payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role, stored);
     const [row] = await this.db
       .update(proposals)
       .set({ payload: toJsonText(payload), updatedAt: nowIso() })
       .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')))
       .returning();
-    return row ? projectProposal(toDomain(row), role) : null;
+    return row ? this.projectOne(toDomain(row), role) : null;
   }
 
   /**
@@ -808,7 +899,7 @@ export class ProposalRecordsService {
         ),
       )
       .returning();
-    return row ? projectProposal(toDomain(row), role) : null;
+    return row ? this.projectOne(toDomain(row), role) : null;
   }
 
   /**

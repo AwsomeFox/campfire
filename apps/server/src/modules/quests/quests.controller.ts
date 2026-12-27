@@ -104,7 +104,7 @@ export class QuestsController {
   @ApiOperation({ summary: 'Get a quest (with objectives)', description: 'Requires campaign membership. dmSecret is stripped for non-dm.' })
   @ApiResponse({ status: 200, description: 'Quest with objectives.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     const role = await this.access.requireMember(user, row.campaignId);
     const quest = await this.quests.getWithObjectivesOrThrow(id, role);
     const linkedEncounters = await this.encounters.listBacklinks(row.campaignId, { questId: id }, role);
@@ -125,7 +125,7 @@ export class QuestsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = QuestUpdate.parse(body);
@@ -155,7 +155,7 @@ export class QuestsController {
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const proposal = await this.proposals.create(row.campaignId, 'quest', id, 'delete', {}, user, role);
@@ -170,7 +170,7 @@ export class QuestsController {
   @ApiOperation({ summary: 'Restore a trashed quest', description: 'dm role required. Undo a soft-delete (issue #116) — the quest returns exactly as it was.' })
   @ApiResponse({ status: 201, description: 'Restored quest.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.quests.getRowOrThrow(id, true);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id, true));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.quests.restore(id, user, role);
   }
@@ -183,7 +183,7 @@ export class QuestsController {
     @Body() body: QuestStatusPatchDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.quests.setStatus(id, body, user, role);
   }
@@ -196,7 +196,7 @@ export class QuestsController {
     @Body() body: ObjectiveCreateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.quests.addObjective(id, body, user, role);
   }
@@ -210,7 +210,7 @@ export class QuestsController {
     @Body() body: ObjectiveReorderDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.quests.reorderObjectives(id, body, user, role);
   }
@@ -225,7 +225,7 @@ export class QuestsController {
     @Body() body: ObjectivePatchDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'player');
     return this.quests.patchObjective(id, oid, body, user, role);
   }
@@ -238,7 +238,7 @@ export class QuestsController {
     @Param('oid', ParseIntPipe) oid: number,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.quests.getRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.quests.removeObjective(id, oid, user, role);
   }

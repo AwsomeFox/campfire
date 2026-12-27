@@ -234,7 +234,7 @@ describe('notes search (e2e)', () => {
  * Issue #5: entity-anchored notes carry the anchored entity's display name
  * (entityName) so list views can show "The Sunken Crypt" instead of "Quest #12".
  * Resolved server-side at read time, never stored; null when unanchored, when the
- * entity was deleted, and for entity ids belonging to another campaign (no leak).
+ * entity was deleted. A thing of another campaign cannot be pointed at (no leak).
  */
 describe('notes entityName resolution (e2e)', () => {
   let ctx: TestAppContext;
@@ -251,13 +251,13 @@ describe('notes entityName resolution (e2e)', () => {
     const questRes = await request(server)
       .post(`/api/v1/campaigns/${campaignId}/quests`)
       .set(dm)
-      .send({ title: 'The Sunken Crypt' });
+      .send({ title: 'The Sunken Crypt', hidden: false });
     questId = questRes.body.id;
 
     const npcRes = await request(server)
       .post(`/api/v1/campaigns/${campaignId}/npcs`)
       .set(dm)
-      .send({ name: 'Mira the Fence' });
+      .send({ name: 'Mira the Fence', hidden: false });
     npcId = npcRes.body.id;
   });
 
@@ -330,7 +330,7 @@ describe('notes entityName resolution (e2e)', () => {
     const questRes = await request(server)
       .post(`/api/v1/campaigns/${campaignId}/quests`)
       .set(dm)
-      .send({ title: 'Doomed Quest' });
+      .send({ title: 'Doomed Quest', hidden: false });
     const noteRes = await request(server)
       .post(`/api/v1/campaigns/${campaignId}/notes`)
       .set(authorPlayer)
@@ -350,14 +350,14 @@ describe('notes entityName resolution (e2e)', () => {
     const foreignQuestRes = await request(server)
       .post(`/api/v1/campaigns/${otherCampRes.body.id}/quests`)
       .set(dm)
-      .send({ title: 'Secret Foreign Quest' });
+      .send({ title: 'Secret Foreign Quest', hidden: false });
 
     const noteRes = await request(server)
       .post(`/api/v1/campaigns/${campaignId}/notes`)
       .set(authorPlayer)
       .send({ body: 'Pointing across campaigns', entityType: 'quest', entityId: foreignQuestRes.body.id });
-    expect(noteRes.status).toBe(201);
-    expect(noteRes.body.entityName).toBeNull();
+    expect(noteRes.status).toBe(404);
+    expect(noteRes.text).not.toContain('Secret Foreign Quest');
   });
 });
 
