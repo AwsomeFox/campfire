@@ -1429,6 +1429,7 @@ CREATE TABLE IF NOT EXISTS encounters (
   current_combatant_id INTEGER REFERENCES combatants(id) ON DELETE SET NULL,
   turn_phase TEXT NOT NULL DEFAULT 'combatant',
   lair_resume_combatant_id INTEGER REFERENCES combatants(id) ON DELETE SET NULL,
+  lair_round INTEGER,
   location_id INTEGER REFERENCES locations(id) ON DELETE SET NULL,
   quest_id INTEGER REFERENCES quests(id) ON DELETE SET NULL,
   session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,

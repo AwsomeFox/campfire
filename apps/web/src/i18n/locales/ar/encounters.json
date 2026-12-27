@@ -328,6 +328,7 @@
     },
     "workspace": {
       "yourTurn": "It's your turn.",
+      "nextIsLair": "التالي: فعل العرين",
       "readiedPlaceholder": "Ready action trigger…",
       "readiedAria": "Readied action trigger",
       "setReady": "Set ready",

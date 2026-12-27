@@ -59,6 +59,7 @@ import {
   type OsrMechanicsProfile,
 } from './osr-adapter';
 export type { CustomMechanicsProfile, OsrMechanicsProfile };
+import type { AcMode } from './osr-adapter';
 import type { RestModel, RestOptionDef } from './rest';
 export { type RestOptionDef, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_STARFINDER_REST_OPTIONS, restOptionsForAdapter } from './rest';
 import { CharacterAction } from './character-action';
@@ -5190,6 +5191,11 @@ export interface RuleSystemAdapter {
    * more), not as a bonus. Default false.
    */
   readonly hasTargetNumberSaves?: boolean;
+  /**
+   * OPTIONAL — which way armor class counts, for old-school games, where some count up and some
+   * count down. Absent everywhere else.
+   */
+  readonly acMode?: AcMode;
   /**
    * OPTIONAL — the ability/attribute this system's initiative derives from ('DEX', 'AGILITY'),
    * for adapters that use the neutral roll catalog.
@@ -13301,12 +13307,16 @@ export const TurnWorkspace = z.object({
   // The current actor (null when not running / empty roster) and who acts next.
   current: TurnActor.nullable(),
   next: TurnActor.nullable(),
+  // DM only: a lair action comes next, and `next` is null. Other viewers get who acts after it.
+  nextIsLair: z.boolean().default(false),
   // True when the requesting user owns the current combatant's character (drives the
   // "your turn" announcement + enabling the player End-turn control).
   isYourTurn: z.boolean(),
   // True when the requesting user is permitted to end the current turn right now
   // (DM always; a player only on their own turn when dmControlsTurns is false).
   canEndTurn: z.boolean(),
+  // True for a DM when there is an earlier turn or lair action to go back to.
+  canUndoTurn: z.boolean().default(false),
   // Campaign turn-control settings echoed for the client (issue #413).
   dmControlsTurns: z.boolean(),
   requireDmTurnConfirmation: z.boolean(),
