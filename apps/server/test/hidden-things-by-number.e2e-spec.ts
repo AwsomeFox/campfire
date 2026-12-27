@@ -60,6 +60,14 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
       [KINDS[kind].name]: name,
       ...(kind === 'location' ? { status: 'unexplored' } : { hidden: true }),
     });
+  const uploadImage = () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    return request(ctx.app.getHttpServer())
+      .post(`/api/v1${inCampaign('attachments')}`)
+      .set('Authorization', `Bearer ${tokens.dm}`)
+      .field('kind', 'image')
+      .attach('file', png, 'letter.png');
+  };
   /** An answer without what may differ between any two requests. */
   const plain = ({ status, text }: Answer, id: number): Answer => ({
     status,
@@ -247,6 +255,70 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
     });
   });
 
+  it('the campaign tells the number of its map only while players may see the map', async () => {
+    await rest('dm', 'patch', `/campaigns/${campaignId}`, { currentLocationId: null });
+    const { id } = (await uploadImage()).body;
+    await rest('dm', 'patch', `/campaigns/${campaignId}`, { mapAttachmentId: id });
+    const told = async (role: Role) => [
+      (await rest<Links>(role, 'get', `/campaigns/${campaignId}`)).mapAttachmentId,
+      (await rest<Links[]>(role, 'get', '/campaigns'))[0].mapAttachmentId,
+      (await rest<{ campaign: Links }>(role, 'get', inCampaign('summary'))).campaign.mapAttachmentId,
+      (await mcp<{ campaign: Links }>(role, 'get_campaign_summary', { campaignId })).campaign.mapAttachmentId,
+    ];
+    expect(await told('player')).toEqual([id, id, id, id]);
+    await rest('dm', 'post', `/attachments/${id}/hide`);
+    expect(await told('player')).toEqual([null, null, null, null]);
+    expect(await told('dm')).toEqual([id, id, id, id]);
+  });
+
+  it('a player who corrects their own proposal loses no link to a thing that was hidden meanwhile', async () => {
+    const before = await make('npc', 'First giver', false);
+    const giverNpcId = await make('npc', 'Better giver', false);
+    const quest = await make('quest', 'Lost cat', false, { giverNpcId: before });
+    const propose = async (method: Method, path: string, body: object) =>
+      (await rest<{ proposal: Proposal }>('player', method, `${path}?proposed=true`, body)).proposal.id;
+    const change = await propose('patch', `/quests/${quest}`, { body: 'Teh cat', giverNpcId });
+    const fresh = await propose('post', inCampaign('quests'), { title: 'Lost dog', body: 'Teh dog', giverNpcId });
+    await rest('dm', 'patch', `/npcs/${giverNpcId}`, { hidden: true });
+    for (const id of [change, fresh]) {
+      const mine = (await rest<Proposal[]>('player', 'get', inCampaign('proposals?status=pending'))).find((p) => p.id === id)!;
+      expect(mine.payload).toMatchObject({ giverNpcId: null });
+      const saved = await rest<Proposal>('player', 'patch', `/proposals/${id}`, { payload: { ...mine.payload, body: 'The pet' } });
+      expect(saved.payload).toMatchObject({ body: 'The pet', giverNpcId: null });
+      await rest('dm', 'post', `/proposals/${id}/approve`, {});
+      const { entityId } = (await rest<Proposal[]>('dm', 'get', inCampaign('proposals?status=approved'))).find((p) => p.id === id)!;
+      expect(await rest('dm', 'get', `/quests/${entityId}`)).toMatchObject({ body: 'The pet', giverNpcId });
+    }
+  });
+
+  it('a player can still take away a link that they see', async () => {
+    const giverNpcId = await make('npc', 'Open giver', false);
+    const quest = await make('quest', 'Lost bird', false, { giverNpcId });
+    const { proposal } = await rest<{ proposal: Proposal }>('player', 'patch', `/quests/${quest}?proposed=true`, { giverNpcId: null });
+    await rest('player', 'patch', `/proposals/${proposal.id}`, { payload: { body: 'Nobody asked', giverNpcId: null } });
+    await rest('dm', 'post', `/proposals/${proposal.id}/approve`, {});
+    expect(await rest('dm', 'get', `/quests/${quest}`)).toMatchObject({ body: 'Nobody asked', giverNpcId: null });
+  });
+
+  it.each([
+    ['quest', 'giverNpcId', 'npc'],
+    ['quest', 'parentId', 'quest'],
+    ['npc', 'locationId', 'location'],
+    ['npc', 'factionId', 'faction'],
+    ['location', 'parentId', 'location'],
+  ] as const)('the answer to a proposal about a %s does not show whether there is a hidden %s', async (kind, field, linked) => {
+    const answers = [];
+    for (const more of [{ [field]: secret[linked] }, {}]) {
+      const id = await make(kind, 'Same name', false, more);
+      for (const role of ['player', 'viewer'] as const) {
+        const { proposal } = await rest<{ proposal: Proposal }>(role, 'patch', `/${KINDS[kind].path}/${id}?proposed=true`, { [field]: null, body: 'x' });
+        const saved = await rest<Proposal>(role, 'patch', `/proposals/${proposal.id}`, { payload: { [field]: null, body: 'y' } });
+        answers.push([proposal.payload, saved.payload, proposal.snapshot?.[field]]);
+      }
+    }
+    for (const answer of answers) expect(answer).toEqual(answers[0]);
+  });
+
   it('an approved proposal tells its author no number of a thing that is still hidden', async () => {
     const { proposal } = await rest<{ proposal: Proposal }>('player', 'post', inCampaign('npcs?proposed=true'), { name: 'Idea' });
     await rest('dm', 'post', `/proposals/${proposal.id}/approve`, {});
@@ -317,6 +389,36 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
       ]);
     });
 
+    it.each(kinds)('a comment on a hidden %s', async (kind) => {
+      const { id } = await rest('dm', 'post', inCampaign('comments'), { body: 'What if they find out?', entityType: kind, entityId: secret[kind] });
+      const open = { entityType: 'campaign', entityId: campaignId };
+      const revisionId = 424242;
+      const asks: Parameters<typeof asPlayers>[1] = [
+        ...everyRequest('/comments'),
+        (role, n) => send(role, 'patch', `/comments/${n}`, { body: 'guess' }),
+        (role, n) => send(role, 'get', `/comments/${n}/revisions`),
+        (role, n) => send(role, 'post', `/comments/${n}/revisions/${revisionId}/restore`),
+        (role, n) => send(role, 'get', `/revisions/comment/${n}`),
+        (role, n) => call(role, 'get_comment', { commentId: n }),
+        (role, n) => call(role, 'update_comment', { commentId: n, body: 'guess' }),
+        (role, n) => call(role, 'delete_comment', { commentId: n }),
+        (role, n) => call(role, 'restore_comment', { commentId: n }),
+        (role, n) => call(role, 'list_revisions', { entityType: 'comment', entityId: n }),
+        (role, n) => call(role, 'restore_revision', { entityType: 'comment', entityId: n, revisionId }),
+        (role, n) => call(role, 'list_entity_revisions', { entityType: 'comment', entityId: n }),
+        (role, n) => call(role, 'restore_entity_revision', { entityType: 'comment', entityId: n, revisionId }),
+      ];
+      await asPlayers(id, [...asks, (role, n) => send(role, 'post', inCampaign('moderation/reports'), { targetType: 'comment', targetId: n, reason: 'other' })]);
+      await expectAsMissing(id, (parentId) => send('player', 'post', inCampaign('comments'), { ...open, body: 'guess', parentId }));
+      await rest('dm', 'patch', `/campaigns/${campaignId}`, { status: 'paused' });
+      try {
+        await asPlayers(id, asks);
+      } finally {
+        await rest('dm', 'patch', `/campaigns/${campaignId}`, { status: 'active' });
+      }
+      expect(await rest('dm', 'get', `/comments/${id}`)).toMatchObject({ body: 'What if they find out?', deletedAt: null });
+    });
+
     it('timeline event, story arc, story beat and handout', async () => {
       const event = await rest('dm', 'post', inCampaign('timeline'), { title: 'Betrayal', hidden: true });
       const arc = await rest('dm', 'post', inCampaign('arcs'), { title: 'Betrayal' });
@@ -324,12 +426,7 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
       await asPlayers(event.id, [...everyRequest('/timeline'), (role, id) => call(role, 'delete_timeline_event', { eventId: id })]);
       await asPlayers(arc.id, [...everyRequest('/arcs'), (role, id) => call(role, 'get_arc', { arcId: id })]);
       await asPlayers(beat.id, [...everyRequest('/beats'), (role, id) => call(role, 'get_beat', { beatId: id })]);
-      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-      const upload = await request(ctx.app.getHttpServer())
-        .post(`/api/v1${inCampaign('attachments')}`)
-        .set('Authorization', `Bearer ${tokens.dm}`)
-        .field('kind', 'image')
-        .attach('file', png, 'letter.png');
+      const upload = await uploadImage();
       expect(upload.body).toMatchObject({ hidden: true });
       await asPlayers(upload.body.id, [
         (role, id) => send(role, 'get', `/attachments/${id}/file`),

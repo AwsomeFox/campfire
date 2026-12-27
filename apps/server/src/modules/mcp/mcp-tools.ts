@@ -1053,7 +1053,7 @@ export class McpToolsService {
       async ({ entityType, entityId }) => {
         const type = SharedEditorRevisionType.parse(entityType);
         if (type === 'comment') {
-          const row = await this.comments.getRowOrThrow(entityId as number);
+          const row = await this.comments.visibleRow(entityId as number, (id) => this.access.effectiveRole(user, id));
           const role = await this.access.requireMember(user, row.campaignId);
           return this.comments.listRevisions(entityId as number, user, role);
         }
@@ -2424,7 +2424,7 @@ export class McpToolsService {
         '404s (not 403) for a comment on an entity the caller cannot see (issue #230).',
       { commentId: Id.describe('Comment id — from list_comments') },
       async ({ commentId }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number, true);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id), true);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.comments.getOrThrow(commentId as number, role);
       },
@@ -2509,7 +2509,7 @@ export class McpToolsService {
       async ({ entityType, entityId, revisionId }) => {
         const type = SharedEditorRevisionType.parse(entityType);
         if (type === 'comment') {
-          const row = await this.comments.getRowOrThrow(entityId as number);
+          const row = await this.comments.visibleRow(entityId as number, (id) => this.access.effectiveRole(user, id));
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
           return this.comments.restoreRevision(entityId as number, revisionId as number, user, role);
         }
@@ -6047,7 +6047,7 @@ export class McpToolsService {
       'Edit a discussion comment body. Author or DM only. Character attribution is immutable after posting; changing inCharacter is rejected.',
       { commentId: Id.describe('Comment id — from list_comments'), expectedUpdatedAt: ExpectedUpdatedAt, ...CommentUpdate.shape },
       async ({ commentId, expectedUpdatedAt, ...fields }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id));
         const validated = CommentUpdate.parse(fields);
         const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
         return this.comments.update(commentId as number, validated, user, role, { expectedUpdatedAt: expectedUpdatedAt as string | undefined });
@@ -6063,7 +6063,7 @@ export class McpToolsService {
         'must not destroy other members\' replies). Reversible via restore_comment.',
       { commentId: Id.describe('Comment id — from list_comments') },
       async ({ commentId }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number, true);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id), true);
         const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
         await this.comments.remove(commentId as number, user, role);
         return { ok: true, commentId };
@@ -6079,7 +6079,7 @@ export class McpToolsService {
         'tombstoned.',
       { commentId: Id.describe('Comment id — from list_comments') },
       async ({ commentId }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number, true);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id), true);
         const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
         return this.comments.restore(commentId as number, user, role);
       },

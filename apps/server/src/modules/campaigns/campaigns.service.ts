@@ -590,14 +590,18 @@ export class CampaignsService {
     return this.forUser(rows.filter((r) => !allowed || allowed.has(r.id)).map(toDomain), user);
   }
 
-  /** The campaign as a member may read it: where the party is stays the DM's while that place is unexplored. */
+  /** The campaign as a member may read it: an unexplored place where the party is and a hidden map stay the DM's. */
   async getForMember(id: number, role: Role): Promise<Campaign> {
     return this.forRole(await this.getOrThrow(id), role);
   }
 
   private forUser(list: Campaign[], user: RequestUser): Promise<Campaign[]> {
     return Promise.all(
-      list.map(async (c) => (c.currentLocationId == null ? c : this.forRole(c, (await this.roleResolver.effectiveRole(user, c.id)) ?? 'viewer'))),
+      list.map(async (c) =>
+        c.currentLocationId == null && c.mapAttachmentId == null
+          ? c
+          : this.forRole(c, (await this.roleResolver.effectiveRole(user, c.id)) ?? 'viewer'),
+      ),
     );
   }
 

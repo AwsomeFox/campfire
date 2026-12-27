@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import type { EntityType, Role } from '@campfire/schema';
 import type { DrizzleDb } from '../db/db.module';
-import { campaigns, characters, encounters, factions, locations, npcs, quests, sessions, timelineEvents } from '../db/schema';
+import { attachments, campaigns, characters, encounters, factions, locations, npcs, quests, sessions, timelineEvents } from '../db/schema';
 import { notDeleted } from './soft-delete';
 
 /**
@@ -36,8 +36,8 @@ export async function assertAnchorVisible(
   if (!names.has(entityId)) throw new NotFoundException(`${entityType} ${entityId} not found`);
 }
 
-/** What {@link visibleAnchorNames} can look up: all that notes and comments hang on, and timeline events. */
-export type NamedThing = EntityType | 'timeline_event';
+/** What {@link visibleAnchorNames} can look up: all that notes and comments hang on, timeline events and files. */
+export type NamedThing = EntityType | 'timeline_event' | 'attachment';
 
 /**
  * The names of those things with these numbers that the caller may see. A hidden, trashed, foreign
@@ -68,6 +68,12 @@ export async function visibleAnchorNames(
         return db.select({ id: encounters.id, name: encounters.name }).from(encounters).where(shown(encounters)).execute();
       case 'timeline_event':
         return db.select({ id: timelineEvents.id, name: timelineEvents.title }).from(timelineEvents).where(shown(timelineEvents)).execute();
+      case 'attachment':
+        return db
+          .select({ id: attachments.id, name: attachments.filename })
+          .from(attachments)
+          .where(and(eq(attachments.campaignId, campaignId), inArray(attachments.id, entityIds), role === 'dm' ? undefined : eq(attachments.hidden, false)))
+          .execute();
       case 'location':
         // Unexplored = hidden from non-DM (mirrors LocationsService.isHiddenFrom, issue #42).
         return db
@@ -120,8 +126,8 @@ export const LINKED_THINGS = {
   quest: { parentId: 'quest', giverNpcId: 'npc' },
   npc: { locationId: 'location', factionId: 'faction' },
   location: { parentId: 'location' },
-  campaign: { currentLocationId: 'location' },
-} as const satisfies Partial<Record<EntityType, Record<string, EntityType>>>;
+  campaign: { currentLocationId: 'location', mapAttachmentId: 'attachment' },
+} as const satisfies Partial<Record<EntityType, Record<string, NamedThing>>>;
 
 /**
  * The rows with every link to a thing the caller may not see set to null, as if there were none.
@@ -131,12 +137,12 @@ export async function withoutUnseenLinks<T extends object>(
   db: DrizzleDb,
   campaignId: number,
   rows: T[],
-  links: Partial<Record<keyof T, EntityType>>,
+  links: Partial<Record<keyof T, NamedThing>>,
   role: Role,
 ): Promise<T[]> {
   if (role === 'dm') return rows;
   let out = rows;
-  for (const [field, type] of Object.entries(links) as Array<[keyof T, EntityType]>) {
+  for (const [field, type] of Object.entries(links) as Array<[keyof T, NamedThing]>) {
     const ids = [...new Set(rows.map((row) => row[field]).filter((id): id is T[keyof T] & number => typeof id === 'number'))];
     if (ids.length === 0) continue;
     const seen = await visibleAnchorNames(db, campaignId, type, ids, role);

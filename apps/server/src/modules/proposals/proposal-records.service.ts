@@ -242,7 +242,9 @@ export class ProposalRecordsService {
 
   /**
    * A proposer who was shown "no giver" because the giver is hidden sends that back with the rest of
-   * the form. It is not a wish to remove the link, so it is left out of what the DM approves.
+   * the form. It is not a wish to remove the link: one they proposed themselves (`stored`) before it
+   * was hidden stays, and one that the thing has is left out of what the DM approves. "No giver" is
+   * left out too where there is none, or the answer would tell the two apart.
    */
   private async keepUnseenLinks(
     campaignId: number,
@@ -250,12 +252,18 @@ export class ProposalRecordsService {
     payload: Record<string, unknown>,
     snapshot: Record<string, unknown> | null,
     role: Role,
+    stored: Record<string, unknown> = {},
   ): Promise<Record<string, unknown>> {
-    if (role === 'dm' || !snapshot || !(entityType === 'quest' || entityType === 'npc' || entityType === 'location')) return payload;
-    const [shown] = await withoutUnseenLinks(this.db, campaignId, [snapshot], LINKED_THINGS[entityType], role);
-    return Object.fromEntries(
-      Object.entries(payload).filter(([key, value]) => !(value === null && snapshot[key] != null && shown[key] === null)),
-    );
+    if (role === 'dm' || !(entityType === 'quest' || entityType === 'npc' || entityType === 'location')) return payload;
+    const links = LINKED_THINGS[entityType];
+    const [shown, shownStored] = await withoutUnseenLinks(this.db, campaignId, [snapshot ?? {}, stored], links, role);
+    const out = { ...payload };
+    for (const key of Object.keys(links)) {
+      if (out[key] !== null) continue;
+      if (stored[key] != null && shownStored[key] === null) out[key] = stored[key];
+      else if (shown[key] === null) delete out[key];
+    }
+    return out;
   }
 
   /**
@@ -813,8 +821,8 @@ export class ProposalRecordsService {
    * `role` projects the returned proposal for non-DM proposers (#817).
    */
   async revisePayload(id: number, payload: Record<string, unknown>, role: Role): Promise<Proposal | null> {
-    const { campaignId, entityType, snapshot } = toDomain(await this.getRowOrThrow(id));
-    payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role);
+    const { campaignId, entityType, snapshot, payload: stored } = toDomain(await this.getRowOrThrow(id));
+    payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role, stored);
     const [row] = await this.db
       .update(proposals)
       .set({ payload: toJsonText(payload), updatedAt: nowIso() })

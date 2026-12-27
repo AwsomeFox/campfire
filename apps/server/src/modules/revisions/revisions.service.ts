@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
-import type { EntityRevision, RevisionAuthorSource, Role, RevisionEntityType } from '@campfire/schema';
+import type { EntityRevision, EntityType, RevisionAuthorSource, Role, RevisionEntityType } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
 import {
   auditLog,
@@ -950,6 +950,13 @@ export class RevisionsService {
       case 'faction':
       case 'timeline_event':
         return (await visibleAnchorNames(this.db, campaignId, entityType, [entityId], role)).has(entityId);
+      case 'comment': {
+        const [on] = await this.db
+          .select({ type: comments.entityType, id: comments.entityId })
+          .from(comments)
+          .where(eq(comments.id, entityId));
+        return on != null && (await visibleAnchorNames(this.db, campaignId, on.type as EntityType, [on.id], role)).has(on.id);
+      }
       default:
         return true;
     }
