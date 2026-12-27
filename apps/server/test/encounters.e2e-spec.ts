@@ -10476,6 +10476,8 @@ describe('encounter generator uses only creatures of the campaign\'s own game (e
     await addPack('swords-wizardry', []);
     await addPack('basic-fantasy', [['Skeleton', { hitDice: '1', hitPoints: 5 }]]);
     await addPack('open-legend', [['Shade', { hpMax: 20 }]]);
+    await addPack('osric', []);
+    await addPack('osric-extra', [['Kobold', { hitDice: '1', hitPoints: 3 }]], 'osric');
   });
 
   afterAll(async () => {
@@ -10525,6 +10527,15 @@ describe('encounter generator uses only creatures of the campaign\'s own game (e
     expect(await offered(await campaign({ ruleSystem: 'open-legend' }))).toEqual({ names: [], reasons: ['no_creatures_rated'] });
   });
 
+  it('says that an installed add-on of the game must be turned on', async () => {
+    const osric = await campaign({ ruleSystem: 'osric' });
+    const preview = await request(ctx.app.getHttpServer()).post(`/api/v1/campaigns/${osric}/encounters/preview`).set(dm).send({ difficulty: 'medium', party: [3, 3, 3] });
+    expect(preview.body.noCreatures.code).toBe('no_creatures_for_game');
+    expect(preview.body.noCreatures.message).not.toContain('This server has no creatures');
+    expect(preview.body.noCreatures.message).toContain('turned on in the campaign settings (Additional content packs)');
+    expect(await offered(await campaign({ ruleSystem: 'osric', enabledPackSlugs: ['osric-extra'] }))).toEqual({ names: ['Kobold'], reasons: [null] });
+  });
+
   it('does not save a fight without a creature, and uses the homebrew once there is some', async () => {
     const server = ctx.app.getHttpServer();
     const campaignId = await campaign({ ruleSystem: 'swords-wizardry' });
@@ -10535,10 +10546,11 @@ describe('encounter generator uses only creatures of the campaign\'s own game (e
     expect(refused.body).toMatchObject({ code: 'no_creatures_for_game', message: expect.stringContaining('creatures from other games are not used') });
     expect((await request(server).get(`/api/v1/campaigns/${campaignId}/encounters`).set(dm)).body).toEqual([]);
 
+    // The fields as the "Add homebrew" form saves them.
     const homebrew = await request(server)
       .post(`/api/v1/campaigns/${campaignId}/homebrew`)
       .set(dm)
-      .send({ slug: 'bog-thing', name: 'Bog Thing', type: 'monster', summary: '', body: '', data: { hitDice: '2', hitPoints: 9 }, rightsStatus: 'private_original' });
+      .send({ slug: 'bog-thing', name: 'Bog Thing', type: 'monster', summary: '', body: '', data: { ac: 12, hp: 9, cr: 2 }, rightsStatus: 'private_original' });
     expect(homebrew.status).toBe(201);
     expect(await offered(campaignId)).toEqual({ names: ['Bog Thing'], reasons: [null] });
     expect((await generate()).status).toBe(200);
