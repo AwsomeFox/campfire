@@ -582,7 +582,7 @@ test.describe('AI table controls', () => {
         const top = (part: Element) => Math.round(part.getBoundingClientRect().top);
         return {
           scene: el.querySelector('.cf-ai-table__scene')!.getBoundingClientRect().width,
-          rows: new Set([...el.querySelectorAll('button')].map(top)).size,
+          rows: new Set(Array.from(el.querySelectorAll('button'), top)).size,
         };
       });
       expect(seen.scene, `${width}px: the scene`).toBeGreaterThan(100);
