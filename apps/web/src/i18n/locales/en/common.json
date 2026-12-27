@@ -5,6 +5,8 @@
     "delete": "Delete",
     "edit": "Edit",
     "close": "Close",
+    "required": "(required)",
+    "optional": "(optional)",
     "loading": "Loading…",
     "saving": "Saving…",
     "deleting": "Deleting…",

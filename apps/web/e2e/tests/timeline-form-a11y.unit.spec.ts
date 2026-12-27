@@ -1,22 +1,19 @@
 import { expect, test } from '@playwright/test';
 import {
-  TIMELINE_BODY_HELP,
-  TIMELINE_BODY_LABEL,
-  TIMELINE_DATE_HELP,
-  TIMELINE_DM_SECRET_HELP,
-  TIMELINE_DM_SECRET_LABEL,
   TIMELINE_EDIT_FORM_PREFIX,
   TIMELINE_NEW_FORM_PREFIX,
-  TIMELINE_ORDER_HELP,
-  TIMELINE_ORDER_INTEGER_ERROR,
-  TIMELINE_ORDER_LABEL,
-  TIMELINE_TITLE_REQUIRED_ERROR,
   firstTimelineFieldErrorId,
   timelineFieldErrorId,
   timelineFieldHelpId,
   timelineFieldId,
   validateTimelineEventDraft,
 } from '../../src/features/timeline/timelineFormA11y';
+import type { TFunction } from 'i18next';
+import timelineEn from '../../src/i18n/locales/en/timeline.json';
+
+const text = timelineEn.timeline;
+/** Answers the name of a text. */
+const t = ((key: string) => key) as unknown as TFunction;
 
 /**
  * Issue #453 — Timeline create/edit field labels, help, and validation copy.
@@ -34,46 +31,46 @@ test.describe('timeline form a11y vocabulary (issue #453)', () => {
   });
 
   test('names Order / Description / DM secret and explains format, order, and secrecy', () => {
-    expect(TIMELINE_ORDER_LABEL).toBe('Order');
-    expect(TIMELINE_ORDER_HELP.toLowerCase()).toMatch(/sequence|order/);
-    expect(TIMELINE_ORDER_HELP.toLowerCase()).toMatch(/fantasy|sortable|date/);
-    expect(TIMELINE_DATE_HELP.toLowerCase()).toMatch(/free-text|calendar|format/);
-    expect(TIMELINE_BODY_LABEL).toBe('Description');
-    expect(TIMELINE_BODY_HELP.toLowerCase()).toMatch(/markdown/);
-    expect(TIMELINE_DM_SECRET_LABEL).toBe('DM secret');
-    expect(TIMELINE_DM_SECRET_HELP.toLowerCase()).toMatch(/players never|stripped|non-dm/);
-    expect(TIMELINE_DM_SECRET_HELP.toLowerCase()).toMatch(/hidden/);
+    expect(text.fields.order).toBe('Order');
+    expect(text.fields.orderHelp.toLowerCase()).toMatch(/sequence|order/);
+    expect(text.fields.orderHelp.toLowerCase()).toMatch(/fantasy|sortable|date/);
+    expect(text.fields.dateHelp.toLowerCase()).toMatch(/free-text|calendar|format/);
+    expect(text.fields.body).toBe('Description');
+    expect(text.fields.bodyHelp.toLowerCase()).toMatch(/markdown/);
+    expect(text.fields.dmSecret).toBe('DM secret');
+    expect(text.fields.secretHelp.toLowerCase()).toMatch(/players never|stripped|non-dm/);
+    expect(text.fields.secretHelp.toLowerCase()).toMatch(/hidden/);
   });
 });
 
 test.describe('timeline event draft validation (issue #453)', () => {
   test('requires a title and a whole-number order', () => {
-    expect(validateTimelineEventDraft({ title: '', sortIndex: '10' })).toEqual({
-      title: TIMELINE_TITLE_REQUIRED_ERROR,
+    expect(validateTimelineEventDraft({ title: '', sortIndex: '10' }, t)).toEqual({
+      title: 'timeline.titleRequired',
     });
-    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: '' })).toEqual({
-      order: TIMELINE_ORDER_INTEGER_ERROR,
+    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: '' }, t)).toEqual({
+      order: 'timeline.orderInteger',
     });
-    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: '1.5' })).toEqual({
-      order: TIMELINE_ORDER_INTEGER_ERROR,
+    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: '1.5' }, t)).toEqual({
+      order: 'timeline.orderInteger',
     });
-    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: 'abc' })).toEqual({
-      order: TIMELINE_ORDER_INTEGER_ERROR,
+    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: 'abc' }, t)).toEqual({
+      order: 'timeline.orderInteger',
     });
-    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: '-3' })).toEqual({});
-    expect(validateTimelineEventDraft({ title: '  Keep  ', sortIndex: '0' })).toEqual({});
+    expect(validateTimelineEventDraft({ title: 'The Sundering', sortIndex: '-3' }, t)).toEqual({});
+    expect(validateTimelineEventDraft({ title: '  Keep  ', sortIndex: '0' }, t)).toEqual({});
   });
 
   test('focuses title before order when both fields are invalid', () => {
     expect(
       firstTimelineFieldErrorId(TIMELINE_NEW_FORM_PREFIX, {
-        title: TIMELINE_TITLE_REQUIRED_ERROR,
-        order: TIMELINE_ORDER_INTEGER_ERROR,
+        title: 'timeline.titleRequired',
+        order: 'timeline.orderInteger',
       }),
     ).toBe('timeline-event-new-title');
     expect(
       firstTimelineFieldErrorId(TIMELINE_EDIT_FORM_PREFIX, {
-        order: TIMELINE_ORDER_INTEGER_ERROR,
+        order: 'timeline.orderInteger',
       }),
     ).toBe('timeline-event-edit-order');
     expect(firstTimelineFieldErrorId(TIMELINE_NEW_FORM_PREFIX, {})).toBeNull();

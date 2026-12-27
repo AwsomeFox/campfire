@@ -1,17 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  TIMELINE_BODY_HELP,
-  TIMELINE_DATE_HELP,
-  TIMELINE_DM_SECRET_HELP,
   TIMELINE_EDIT_FORM_PREFIX,
   TIMELINE_NEW_FORM_PREFIX,
-  TIMELINE_ORDER_HELP,
-  TIMELINE_ORDER_INTEGER_ERROR,
-  TIMELINE_TITLE_REQUIRED_ERROR,
   timelineFieldId,
 } from '../../src/features/timeline/timelineFormA11y';
+import timelineEn from '../../src/i18n/locales/en/timeline.json';
 import { seed, stateFor } from './seed';
+
+const text = timelineEn.timeline;
 
 async function openCreateForm(page: Page) {
   const { campaignId } = seed();
@@ -58,10 +55,10 @@ test.describe('timeline authoring form accessibility (issue #453)', () => {
     await expect(description).toHaveAttribute('id', timelineFieldId(TIMELINE_NEW_FORM_PREFIX, 'body'));
     await expect(dmSecret).toHaveAttribute('id', timelineFieldId(TIMELINE_NEW_FORM_PREFIX, 'dmSecret'));
 
-    await expect(order).toHaveAccessibleDescription(TIMELINE_ORDER_HELP);
-    await expect(inWorldDate).toHaveAccessibleDescription(TIMELINE_DATE_HELP);
-    await expect(description).toHaveAccessibleDescription(TIMELINE_BODY_HELP);
-    await expect(dmSecret).toHaveAccessibleDescription(TIMELINE_DM_SECRET_HELP);
+    await expect(order).toHaveAccessibleDescription(text.fields.orderHelp);
+    await expect(inWorldDate).toHaveAccessibleDescription(text.fields.dateHelp);
+    await expect(description).toHaveAccessibleDescription(text.fields.bodyHelp);
+    await expect(dmSecret).toHaveAccessibleDescription(text.fields.secretHelp);
 
     const createFormScan = await new AxeBuilder({ page })
       .include('[data-testid="timeline-event-create-form"]')
@@ -91,9 +88,9 @@ test.describe('timeline authoring form accessibility (issue #453)', () => {
 
     await form.getByRole('button', { name: 'Create event' }).click();
     await expect(title).toHaveAttribute('aria-invalid', 'true');
-    await expect(title).toHaveAccessibleDescription(TIMELINE_TITLE_REQUIRED_ERROR);
+    await expect(title).toHaveAccessibleDescription(text.titleRequired);
     await expect(title).toBeFocused();
-    await expect(form.getByRole('alert').filter({ hasText: TIMELINE_TITLE_REQUIRED_ERROR })).toBeVisible();
+    await expect(form.getByRole('alert').filter({ hasText: text.titleRequired })).toBeVisible();
 
     await title.fill('Labeled create event');
     // type="number" rejects non-numeric strings; clear to an empty value so
@@ -101,7 +98,7 @@ test.describe('timeline authoring form accessibility (issue #453)', () => {
     await order.fill('');
     await form.getByRole('button', { name: 'Create event' }).click();
     await expect(order).toHaveAttribute('aria-invalid', 'true');
-    await expect(order).toHaveAccessibleDescription(new RegExp(TIMELINE_ORDER_INTEGER_ERROR));
+    await expect(order).toHaveAccessibleDescription(new RegExp(text.orderInteger));
     await expect(order).toBeFocused();
 
     await order.fill('42');
@@ -136,14 +133,14 @@ test.describe('timeline authoring form accessibility (issue #453)', () => {
     await expect(order).toHaveAttribute('id', timelineFieldId(TIMELINE_EDIT_FORM_PREFIX, 'order'));
     await expect(description).toHaveAttribute('id', timelineFieldId(TIMELINE_EDIT_FORM_PREFIX, 'body'));
     await expect(dmSecret).toHaveAttribute('id', timelineFieldId(TIMELINE_EDIT_FORM_PREFIX, 'dmSecret'));
-    await expect(order).toHaveAccessibleDescription(TIMELINE_ORDER_HELP);
-    await expect(description).toHaveAccessibleDescription(TIMELINE_BODY_HELP);
-    await expect(dmSecret).toHaveAccessibleDescription(TIMELINE_DM_SECRET_HELP);
+    await expect(order).toHaveAccessibleDescription(text.fields.orderHelp);
+    await expect(description).toHaveAccessibleDescription(text.fields.bodyHelp);
+    await expect(dmSecret).toHaveAccessibleDescription(text.fields.secretHelp);
 
     await title.fill('');
     await form.getByRole('button', { name: 'Save' }).click();
     await expect(title).toHaveAttribute('aria-invalid', 'true');
-    await expect(title).toHaveAccessibleDescription(TIMELINE_TITLE_REQUIRED_ERROR);
+    await expect(title).toHaveAccessibleDescription(text.titleRequired);
     await expect(title).toBeFocused();
 
     const accessibilityScan = await new AxeBuilder({ page })

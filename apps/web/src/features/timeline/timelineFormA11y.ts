@@ -1,10 +1,8 @@
 /**
- * Timeline event authoring a11y vocabulary + draft validation (issue #453).
- *
- * Kept as plain strings/helpers so unit specs can pin accessible names, help
- * copy, and field-error messages without mounting the page. The create/edit
- * forms share the same field suffixes under distinct id prefixes.
+ * Field ids and draft validation of the timeline event form (issue #453). The create and edit
+ * forms share the same field suffixes under distinct id prefixes. The texts are in `timeline.json`.
  */
+import type { TFunction } from 'i18next';
 
 export const TIMELINE_NEW_FORM_PREFIX = 'timeline-event-new';
 export const TIMELINE_EDIT_FORM_PREFIX = 'timeline-event-edit';
@@ -30,36 +28,6 @@ export function timelineFieldErrorId(prefix: string, field: TimelineEventField):
   return `${prefix}-${field}-error`;
 }
 
-/** Visible label for the DM-controlled sort index (spinbutton / number input). */
-export const TIMELINE_ORDER_LABEL = 'Order';
-
-/**
- * Explains why Order exists: free-text fantasy dates are not sortable, so the
- * DM sequences events with this integer.
- */
-export const TIMELINE_ORDER_HELP =
-  'Whole number controlling timeline sequence (lower appears earlier). Fantasy dates are not sortable, so Order — not the date text — sets narrative order.';
-
-/** Free-text in-fiction date format guidance. */
-export const TIMELINE_DATE_HELP =
-  'Free-text in-world date (any calendar format). Leave blank for an undated beat sequenced only by Order.';
-
-export const TIMELINE_BODY_LABEL = 'Description';
-
-export const TIMELINE_BODY_HELP = 'Optional markdown shown on the public timeline entry.';
-
-export const TIMELINE_DM_SECRET_LABEL = 'DM secret';
-
-/**
- * Secrecy explanation: players never receive this field (server strips it for
- * non-DM reads). Distinct from the Hidden checkbox, which hides the whole event.
- */
-export const TIMELINE_DM_SECRET_HELP =
-  'Visible only to DMs. Players never receive this text — it is stripped from every non-DM API response. Use Hidden (below) to hide the entire event until a reveal.';
-
-export const TIMELINE_TITLE_REQUIRED_ERROR = 'An event needs a title.';
-export const TIMELINE_ORDER_INTEGER_ERROR = 'Order must be a whole number.';
-
 export type TimelineEventDraftFields = {
   title: string;
   sortIndex: string;
@@ -68,14 +36,14 @@ export type TimelineEventDraftFields = {
 export type TimelineEventFieldErrors = Partial<Record<'title' | 'order', string>>;
 
 /** Client-side field validation before create/save. */
-export function validateTimelineEventDraft(draft: TimelineEventDraftFields): TimelineEventFieldErrors {
+export function validateTimelineEventDraft(draft: TimelineEventDraftFields, t: TFunction): TimelineEventFieldErrors {
   const errors: TimelineEventFieldErrors = {};
   if (!draft.title.trim()) {
-    errors.title = TIMELINE_TITLE_REQUIRED_ERROR;
+    errors.title = t('timeline.titleRequired');
   }
   const trimmedOrder = draft.sortIndex.trim();
   if (trimmedOrder === '' || !/^-?\d+$/.test(trimmedOrder)) {
-    errors.order = TIMELINE_ORDER_INTEGER_ERROR;
+    errors.order = t('timeline.orderInteger');
   }
   return errors;
 }
