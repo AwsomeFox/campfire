@@ -1013,7 +1013,7 @@ export const CombatantRow = memo(function CombatantRow({
                       color: 'inherit',
                     }}
                   >
-                    <span aria-hidden="true">×</span>
+                    <UIIcon name="close" size="xs" />
                   </button>
                 )}
               </span>
@@ -1252,7 +1252,7 @@ export const CombatantRow = memo(function CombatantRow({
                           justifyContent: 'center',
                         }}
                       >
-                        <span aria-hidden="true">×</span>
+                        <UIIcon name="close" size="xs" />
                       </button>
                     </>
                   )}

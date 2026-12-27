@@ -63,7 +63,7 @@ export function CreatureStatCard({
       data-testid={`creature-check-roll-${check.id}`}
       onRoll={(mode) => rollCheck(check, mode)}
     >
-      {checkLabel(t, check)} <bdi dir="ltr">{check.modifier >= 0 ? `+${check.modifier}` : check.modifier}</bdi>
+      <span>{checkLabel(t, check)} <bdi dir="ltr">{check.modifier >= 0 ? `+${check.modifier}` : check.modifier}</bdi></span>
     </RollContextMenu>
   );
   return (

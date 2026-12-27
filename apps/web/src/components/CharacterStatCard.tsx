@@ -258,7 +258,7 @@ export function CharacterStatCard({
   function CheckPill({ def }: { def: RollCheckDefinition }) {
     const cls = def.favorite ? 'tag tag-accent' : 'tag tag-neutral';
     const suffix = def.proficiency === 'expertise' ? ' ◆' : '';
-    const text = <>{checkLabel(t, def)}{suffix} <bdi dir="ltr">{signed(def.modifier)}</bdi></>;
+    const text = <span>{checkLabel(t, def)}{suffix} <bdi dir="ltr">{signed(def.modifier)}</bdi></span>;
     const breakdown = formatCheckBreakdown(def);
     const incomplete = def.incomplete ? t('fight.card.incomplete') : '';
     if (!interactive) {

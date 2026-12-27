@@ -169,7 +169,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
               <span className="font-bold text-lg leading-tight text-white">{c.name}</span>
               <span className="text-xs text-muted">
                 {t('fight.vitals.initiative', { value: c.initiative ?? '—' })}
-                {c.initiativeBreakdown && <span title={JSON.stringify(c.initiativeBreakdown)} className="ms-1 cursor-help">ℹ️</span>}
+                {c.initiativeBreakdown && <span title={c.initiativeBreakdown.formula} className="ms-1 cursor-help">ℹ️</span>}
               </span>
             </div>
 
