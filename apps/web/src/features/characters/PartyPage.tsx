@@ -433,7 +433,7 @@ function CharacterCard({
         )}
         </ListDetailLink>
         {canTrash && (
-          <div className="absolute top-0 right-0">
+          <div className="absolute top-0 end-0">
             <CharacterTrashMenu
               characterName={character.name}
               busy={trashing}
@@ -479,6 +479,7 @@ function QuickHp({ character, onChange }: { character: Character; onChange: () =
           <button
             key={step}
             type="button"
+            dir="ltr"
             className="btn btn-secondary cf-density-xs"
             style={{ flex: 1, minHeight: 38, fontSize: 13, fontFamily: 'var(--font-heading)' }}
             disabled={busy}

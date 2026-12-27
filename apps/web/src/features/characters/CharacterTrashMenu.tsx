@@ -142,7 +142,7 @@ function CharacterTrashMenuItems({
       ref={menuRef}
       role="menu"
       aria-label={t('characters.trash.menu')}
-      density="compact" elev="md" className="absolute right-0 top-9 w-52 p-1.5 space-y-0.5 text-sm z-40"
+      density="compact" elev="md" className="absolute end-0 top-9 w-52 p-1.5 space-y-0.5 text-sm z-40"
     >
       <button
         type="button"
