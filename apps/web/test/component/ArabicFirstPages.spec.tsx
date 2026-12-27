@@ -36,14 +36,14 @@ afterEach(async () => {
   await speak('en');
 });
 
-/** English words a reader would meet: text, hints and names. Names of products and games stay. */
+/** English words a reader would meet: text, hints and names. Names of products, games and time zones stay. */
 function englishWords(): string[] {
   const root = document.body.cloneNode(true) as HTMLElement;
   // Still English, with texts of their own: the help beside a term, asking for a check, the discussion.
   root.querySelectorAll('[data-term-help], button[aria-label*="mean"], style, #dashboard-rail-panel-checks, #dashboard-rail-panel-talk').forEach((el) => el.remove());
   const named = [...root.querySelectorAll('*')].flatMap((el) => ['aria-label', 'placeholder', 'title', 'alt'].map((name) => el.getAttribute(name) ?? ''));
   return [root.textContent ?? '', ...named].join('\n')
-    .replace(/Campfire|campfire v[\w.+-]*|D&D 5e|Pathfinder 2e|Open Legend|MCP|JSON|Markdown|PDF|SSO|\.zip|\.json|cf_reset_|Escape|\bDC\b|\bDEX\b|\d(?:kh|dl)\d/g, '')
+    .replace(/Campfire|campfire v[\w.+-]*|D&D 5e|Pathfinder 2e|Open Legend|MCP|JSON|Markdown|PDF|SSO|\.zip|\.json|cf_reset_|Escape|\bUTC\b|\bDC\b|\bDEX\b|\d(?:kh|dl)\d/g, '')
     .match(/[A-Za-z]{2,}/g) ?? [];
 }
 
