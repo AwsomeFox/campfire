@@ -160,10 +160,6 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
       { text: 'It is over.' },
     );
     expect(outcomes(await say())).toEqual([ran('begin_encounter'), waits('remove_combatant'), ran('end_encounter')]);
-    // Ending is offered as soon as the fight runs.
-    const offered = (n: number) => h.mock.received[n].tools!.map((t) => t.name);
-    expect(offered(0)).not.toContain('end_encounter');
-    expect(offered(1)).toContain('end_encounter');
   });
 
   it('starts nothing and shows nothing when the start fails', async () => {
@@ -231,9 +227,12 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     ['adds three creatures at once, of which the AI removes the first', async (id) => {
       const { id: first } = await made<Combatant>(`encounters/${id}/combatants`, { kind: 'monster', name: 'Traitor Queen', hpMax: 9, count: 3 });
       expect(await turn(call('remove_combatant', { encounterId: id, combatantId: first }), call('roll_initiative', { encounterId: id }))).toEqual([
-        ran('remove_combatant'),
-        ran('roll_initiative'),
+        waits('remove_combatant'),
+        waits('roll_initiative'),
       ]);
+      // A DM lets it remove the first one, so the log has that as a change of the AI.
+      const { id: confirmationId } = (await waiting()).find((c) => c.tool === 'remove_combatant')!;
+      await made(`campaigns/${campaignId}/ai-dm/tool-confirmation`, { action: 'approve', confirmationId });
       expect((await fightAs(id)).combatants.filter((c) => c.name.startsWith('Traitor Queen'))).toHaveLength(2);
     }],
     ['deletes its map', async (id) => {
@@ -461,7 +460,7 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     expect(h.mock.received[0].system).toContain('until the human DM reveals them');
   });
 
-  it('keeps XP and loot waiting after a fight the AI ended alone', async () => {
+  it('gives XP and loot at once after a fight, also after one that the AI ended alone', async () => {
     const id = await aiPrepares();
     await turn(call('begin_encounter', { encounterId: id }), call('end_encounter', { encounterId: id }));
     expect((await fightAs(id)).status).toBe('ended');
@@ -469,9 +468,8 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
       call('award_xp', { campaignId, amount: 500 }),
       call('adjust_treasury', { campaignId, delta: { gp: 5 } }),
     ];
-    expect(await turn(...rewards)).toEqual([waits('award_xp'), waits('adjust_treasury')]);
+    expect(await turn(...rewards)).toEqual([ran('award_xp'), ran('adjust_treasury')]);
 
-    // After a fight that a person ended, they run at once, as before.
     const byDm = await dmPrepares('Ended by the DM', false);
     await made(`encounters/${byDm}/start`, {});
     await made(`encounters/${byDm}/end`, {});

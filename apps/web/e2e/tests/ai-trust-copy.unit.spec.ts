@@ -239,27 +239,28 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
   });
 
   test('the question before the AI plays alone says what still waits for a DM', () => {
-    // PROFILE_TOOL_OVERRIDES in driver-tool-policy.ts: XP, money and items run without a DM only
-    // for half an hour after a fight that a person ended or let end.
+    // DRIVER_ALONE_TOOLS in driver-tool-policy.ts: the AI changes the world and gives rewards itself,
+    // but not what players cannot see.
     const { aloneAtOnce, aloneWaits } = settingsEn.settings.aiDm.mode;
-    const [always, afterFight] = aloneAtOnce.split('For half an hour after');
-    for (const reward of ['XP', 'money', 'items']) {
-      expect(always).not.toContain(reward);
-      expect(afterFight).toContain(reward);
-      expect(aloneWaits).toContain(reward);
+    for (const alone of ['quests', 'NPCs', 'locations', 'characters', 'XP', 'money', 'items', 'levels']) {
+      expect(aloneAtOnce).toContain(alone);
+      expect(SETTINGS_CARD_ALONE_BLURB).toContain(alone);
     }
-    for (const waits of ['level-ups', 'removing a creature']) expect(aloneWaits).toContain(waits);
+    for (const text of [aloneWaits, SETTINGS_CARD_ALONE_BLURB]) {
+      expect(text).toContain('deletes nothing');
+      expect(text).toContain('audit log');
+      expect(text).toMatch(/hidden from the players|you hide from the players/);
+    }
+    expect(aloneWaits).toContain('removing a creature');
   });
 
-  test('both modes still route canon edits through DM-approved proposals', () => {
-    // The one thing the two modes SHARE: new canon (NPCs, quests, locations) always
-    // becomes a proposal. The trust copy must keep this honest alongside Driver's
-    // direct authority, so Driver never reads as "edits canon at will". The copy must
-    // co-locate the words "canon" and "proposal" so a reader sees the boundary.
+  test('the copy says when canon edits become proposals and when the AI makes them itself', () => {
+    // While a DM approves every change, new canon (NPCs, quests, locations) becomes a proposal.
+    // Alone, the AI makes it itself, and no text may promise proposals there.
     const transparency = ai.transparency.body;
-    for (const card of [SETTINGS_CARD_APPROVE_BLURB, SETTINGS_CARD_ALONE_BLURB]) {
-      expect(card, 'the card must disclose that canon edits still become proposals').toMatch(/proposal/i);
-    }
+    expect(SETTINGS_CARD_APPROVE_BLURB).toMatch(/proposal/i);
+    expect(SETTINGS_CARD_ALONE_BLURB).not.toMatch(/proposal/i);
+    expect(transparency).not.toMatch(/either way/i);
     expect(transparency, 'transparency note must mention both canon and proposal').toMatch(/canon/i);
     expect(transparency, 'transparency note must mention both canon and proposal').toMatch(
       /proposal/i,

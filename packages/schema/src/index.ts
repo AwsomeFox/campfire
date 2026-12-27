@@ -9085,8 +9085,9 @@ export type AiDmMode = z.infer<typeof AiDmMode>;
  *   - Driver (`ai-driver.service.ts`) holds the DM seat. The `directActions` list below is
  *     the one rendered into trust copy (login, settings, the transparency note) so the copy
  *     cannot drift from what the seat actually does; it is a description of the server's
- *     DRIVER_LIVE_PLAY_TOOLS allow-list, not a separate grant. Canon edits (new NPCs, quests,
- *     locations) are still forced onto the proposal path in both modes — that is `canonViaProposal`.
+ *     DRIVER_LIVE_PLAY_TOOLS allow-list, not a separate grant. While a DM approves every change,
+ *     canon edits (new NPCs, quests, locations) become proposals — that is `canonViaProposal`. While
+ *     the AI runs the game alone, it makes most of them itself (DRIVER_ALONE_TOOLS on the server).
  *
  * UI copy and the policy-backed content test both read from here so the words a player sees
  * stay anchored to the actual tool permissions.
@@ -9114,7 +9115,7 @@ export const AI_DM_MODE_CAPABILITIES: Readonly<
   },
   driver: {
     // Driver holds the DM seat and resolves live play directly within its budget; canon
-    // edits still become proposals. directActions mirrors DRIVER_LIVE_PLAY_TOOLS.
+    // edits become proposals unless it runs the game alone. directActions mirrors DRIVER_LIVE_PLAY_TOOLS.
     proposes: true,
     directActions: [
       { label: 'narrates the scene', copyKeyword: 'narrat' },

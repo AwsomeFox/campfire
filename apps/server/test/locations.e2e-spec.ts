@@ -64,6 +64,26 @@ describe('locations (e2e)', () => {
     expect(summary.body.currentLocation.id).toBe(locBId);
   });
 
+  it('a place that is created or edited as current is the only current one', async () => {
+    const server = ctx.app.getHttpServer();
+    const current = async () => {
+      const list = await request(server).get(`/api/v1/campaigns/${campaignId}/locations`).set(dm);
+      const campaign = await request(server).get(`/api/v1/campaigns/${campaignId}`).set(dm);
+      return {
+        places: (list.body as Array<{ id: number; status: string }>).filter((l) => l.status === 'current').map((l) => l.id),
+        campaign: campaign.body.currentLocationId,
+      };
+    };
+    const add = async (body: object) =>
+      (await request(server).post(`/api/v1/campaigns/${campaignId}/locations`).set(dm).send(body)).body.id as number;
+    const cave = await add({ name: 'Cave', status: 'current' });
+    expect(await current()).toEqual({ places: [cave], campaign: cave });
+    const ford = await add({ name: 'Ford' });
+    expect(await current()).toEqual({ places: [cave], campaign: cave });
+    expect((await request(server).patch(`/api/v1/locations/${ford}`).set(dm).send({ status: 'current' })).status).toBe(200);
+    expect(await current()).toEqual({ places: [ford], campaign: ford });
+  });
+
   // Issue #96 + #116: deleting a location is now a reversible SOFT-delete. The location
   // vanishes from GET/list, but inbound references (npcs.locationId, campaigns.currentLocationId)
   // are DELIBERATELY preserved — they point at a still-present (just hidden) row, so no FK
