@@ -563,3 +563,9 @@ test.describe('proposalPayloadForm: the draft goes stale exactly where build err
     expect(built.data.title).toBe('x'.repeat(500));
   });
 });
+
+test('a spell slot level that does not say how many are used is sent back like that', () => {
+  const schema = schemaForProposal('character', 'update')!;
+  const payload = { spellSlots: { 1: { max: 5 } } };
+  expect(computeProposalPreviewFromData({ ...payload, notes: 'Tall.' }, payload, schema).normalized).toEqual({ ...payload, notes: 'Tall.' });
+});

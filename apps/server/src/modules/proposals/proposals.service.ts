@@ -213,7 +213,7 @@ export class ProposalsService {
   /** What a person or an app reads, over REST and MCP. */
   async list(campaignId: number, status: string | undefined, role: Role, opts?: { proposerUserId?: string; aiProposer?: string }): Promise<Proposal[]> {
     const list = await this.records.listForCampaign(campaignId, status, role, opts);
-    return role === 'dm' ? this.records.withAiTurns(campaignId, list) : list;
+    return role === 'dm' ? this.records.withRemoveNotFound(this.records.withAiTurns(campaignId, list)) : list;
   }
 
   /**
@@ -380,7 +380,9 @@ export class ProposalsService {
       case 'rule_entry':
         return {
           create: (campaignId: number, payload: Record<string, unknown>, user: RequestUser) => this.rules!.createCampaignHomebrew(campaignId, payload, user),
-          update: (id: number, payload: Record<string, unknown>, user: RequestUser) => this.rules!.updateCampaignHomebrewFromProposal(id, payload, user),
+          update: (id: number, payload: Record<string, unknown>, user: RequestUser, _role: Role, opts?: { expectedUpdatedAt?: string }) =>
+            // The version that its author read counts first.
+            this.rules!.updateCampaignHomebrewFromProposal(id, { ...opts, ...payload }, user),
           remove: () => Promise.reject(new BadRequestException('Homebrew archive proposals are not supported yet')),
         };
       case 'timeline_event':
@@ -575,7 +577,11 @@ export class ProposalsService {
           })
           .catch(() => {});
       }
-      const overtaken = action === 'update' && err instanceof ConflictException && (err.getResponse() as { code?: string }).code === 'STALE_WRITE';
+      const overtaken =
+        action === 'update' &&
+        err instanceof ConflictException &&
+        // The only conflict of a homebrew save. It has no code of its own.
+        ((err.getResponse() as { code?: string }).code === 'STALE_WRITE' || existing.entityType === 'rule_entry');
       if (err instanceof StorylineRewriteContextChangedError || overtaken) {
         throw staleProposalTarget({
           base: baseSnapshot,
@@ -715,7 +721,7 @@ export class ProposalsService {
     const shown = fromJsonText<{ remove?: unknown }>(existing.proposedPayload, {}).remove;
     const same = remove !== undefined && stableStringify(remove) === stableStringify(shown);
     const validated = this.validatePayload(existing.entityType, action, same ? fields : input.payload);
-    const revised = await this.records.revisePayload(id, validated, role, singleEntries);
+    const revised = await this.records.revisePayload(id, validated, role, singleEntries, same ? fields : input.payload);
     if (!revised) {
       const current = await this.records.getRowOrThrow(id);
       throw new ConflictException(`Proposal ${id} is already ${current.status}`);

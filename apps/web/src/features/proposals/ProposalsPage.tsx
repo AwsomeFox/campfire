@@ -23,7 +23,7 @@ import {
   retainPendingSelection,
   summarizeProposalBatch,
 } from './proposalSelection';
-import { DeleteView, DiffView, EntityTitle, actionLabel, entityTypeLabel, iconFor, proposalTitle } from './ProposalParts';
+import { DeleteView, DiffView, EntityTitle, RemoveNotFound, actionLabel, entityTypeLabel, iconFor, proposalTitle } from './ProposalParts';
 import { ProposalPayloadEditor, type ProposalPayloadEditorHandle } from './ProposalPayloadEditor';
 import { timeAgo, useTimeTick } from '../../lib/format';
 import { setPendingProposalsBadge } from '../../lib/proposalsBadgeBus';
@@ -552,6 +552,7 @@ function ProposalCard({
       ) : (
         <DiffView payload={proposal.payload} snapshot={proposal.snapshot} />
       )}
+      <RemoveNotFound entries={proposal.removeNotFound} />
 
       {canResolve && expanded && (
         <div className="space-y-1">

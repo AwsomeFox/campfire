@@ -32,6 +32,7 @@ import {
   LibrarySearchQuery,
   CampaignUpdate,
   CharacterCreate,
+  CharacterEntriesUpdate,
   CharacterUpdate,
   CombatantCreate,
   CombatantRemoveRequest, CombatantRemoveUndo,
@@ -138,6 +139,7 @@ import {
   ProposalBatchResolve,
   NotificationPreferencesUpdate,
   ruleSystemAdapter,
+  type Role,
 } from '@campfire/schema';
 import { hasServerAdminPower, type RequestUser } from '../../common/user.types';
 import { buildMcpEnvelope } from '../../common/api-error.envelope';
@@ -160,7 +162,7 @@ import { SessionsService, buildRecapDraft } from '../sessions/sessions.service';
 import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { SessionSharesService } from '../sessions/session-shares.service';
 import { CharactersService, CHECK_REQUEST_LIST_MAX_LIMIT, toDomain as characterToDomain, type RestPartyResult } from '../characters/characters.service';
-import { SHEET_ENTRY_FIELDS, keepUnnamedEntries, type SheetEntry } from '../characters/sheet-entries';
+import { SHEET_ENTRY_FIELDS, keepUnnamedEntries, notOnSheet, type SheetEntry } from '../characters/sheet-entries';
 import { NotesService } from '../notes/notes.service';
 import { MembersService } from '../membership/members.service';
 import { ProposalRecordsService } from '../proposals/proposal-records.service';
@@ -3493,7 +3495,8 @@ export class McpToolsService {
         'any member may submit the create/update as a pending proposal for a dm to approve instead of writing directly. ' +
         'On an update, skills, saveRanks, saveProficiencies, weaponProficiencies, resistances, vulnerabilities, immunities, ' +
         'conditions, actions and spellSlots change entry by entry: one that you send is added, or replaces the stored one ' +
-        'with that name as a whole. One that you do not send stays, also when you send an empty list; name it in remove to take it off. ' +
+        'with that name as a whole. One that you do not send stays, also when you send an empty list; name it in remove to take it off. A spell slot ' +
+        'level that you send without used keeps the slots that are spent. ' +
         'Pass expectedUpdatedAt (the updatedAt you last read) on an update to opt into optimistic concurrency (issue #746): ' +
         'a stale value returns 409 Conflict instead of silently clobbering a fresher edit from another tab or a connected AI.',
       {
@@ -3505,8 +3508,8 @@ export class McpToolsService {
           .array(z.object({ field: z.enum(SHEET_ENTRY_FIELDS), name: z.string().min(1).max(120) }).strict())
           .max(100)
           .optional()
-          .describe('On an update, the entries to take off the sheet, such as {field: "skills", name: "Arcana"}. A spell slot is named by its level'),
-        ...CharacterUpdate.shape,
+          .describe('On an update, the entries to take off the sheet, such as {field: "skills", name: "Arcana"}. A spell slot is named by its level. All entries with that name go. If one is not on the sheet, the call fails and changes nothing; if you may not read the sheet, your suggestion is filed and only the DM is told'),
+        ...CharacterEntriesUpdate.shape,
       },
       async ({ campaignId, characterId, propose, expectedUpdatedAt, remove, ...fields }) => {
         if (characterId !== undefined) {
@@ -3514,9 +3517,17 @@ export class McpToolsService {
           if (row.campaignId !== (campaignId as number)) {
             throw new BadRequestException(`Character ${characterId} belongs to campaign ${row.campaignId}, not ${campaignId}`);
           }
-          const validated = CharacterUpdate.parse(fields);
+          const validated = CharacterEntriesUpdate.parse(fields);
+          const checkRemove = (role: Role) => {
+            // Whoever may not read the sheet must not learn from the answer what is on it.
+            if (role !== 'dm' && row.ownerUserId !== user.id) return;
+            const [missing] = notOnSheet(characterToDomain(row), remove as SheetEntry[] | undefined);
+            if (missing) throw new BadRequestException(`remove: "${missing.name}" is not on this sheet in ${missing.field}. Nothing was changed.`);
+          };
           if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
+            // The AI that runs the game files as a DM, but it may not read the sheet.
+            if (!user.proposalAttribution) checkRemove(role);
             const proposal = await this.proposalRecords.create(row.campaignId, 'character', characterId as number, 'update', validated, user, role, undefined, undefined, {
               expectedUpdatedAt: expectedUpdatedAt as string | undefined,
               sheetEntries: { remove: remove as SheetEntry[] | undefined },
@@ -3525,12 +3536,14 @@ export class McpToolsService {
             return { proposal: user.proposalAttribution ? { ...proposal, payload: { ...validated, remove } } : proposal };
           }
           const role = await this.access.requireRole(user, row.campaignId, 'player');
+          checkRemove(role);
           const whole = CharacterUpdate.parse(keepUnnamedEntries(characterToDomain(row), validated, remove as SheetEntry[] | undefined));
           return this.characters.update(characterId as number, whole, user, role, {
             // The entries that stay are those of `row`, so nobody may have changed them since.
             expectedUpdatedAt: (expectedUpdatedAt as string | undefined) ?? (SHEET_ENTRY_FIELDS.some((field) => field in whole) ? row.updatedAt : undefined),
           });
         }
+        if (remove !== undefined) throw new BadRequestException('remove needs characterId: a new character has nothing to take off.');
         const validated = CharacterCreate.parse(fields); // name required on create
         if (await this.access.requireWriteMode(user, campaignId as number, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });

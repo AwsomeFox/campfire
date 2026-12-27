@@ -27,7 +27,7 @@
 import { z } from 'zod';
 import {
   CharacterCreate,
-  CharacterUpdate,
+  CharacterEntriesUpdate,
   EncounterGenerate,
   FactionCreate,
   FactionUpdate,
@@ -54,7 +54,8 @@ const PROPOSAL_SCHEMAS: Partial<Record<ProposalEntityType, { create: z.AnyZodObj
   npc: { create: NpcCreate, update: NpcUpdate },
   faction: { create: FactionCreate, update: FactionUpdate },
   location: { create: LocationCreate, update: LocationUpdate },
-  character: { create: CharacterCreate, update: CharacterUpdate },
+  // This one adds no `used: 0` to a spell slot level that does not say it. The server knows what that means.
+  character: { create: CharacterCreate, update: CharacterEntriesUpdate },
   session: { create: SessionCreate, update: SessionUpdate },
   story_arc: { create: StoryArcCreate, update: StoryArcUpdate },
   story_beat: { create: StoryBeatProposalCreate, update: StoryBeatUpdate },

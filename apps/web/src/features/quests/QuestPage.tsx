@@ -304,14 +304,15 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     setBodyConflict(false);
     try {
       const fresh = await api.get<QuestWithObjectives>(`${API}/quests/${questId}`);
-      const typed = { title: titleDraft, body: bodyDraft, reward: rewardDraft, giver: giverNpcIdDraft, parent: parentIdDraft };
-      const form = formAfterReload(typed, formOf(quest), formOf(fresh));
+      const [opened, latest] = [formOf(quest), formOf(fresh)];
+      // Reads the field as it is now: somebody may have typed while the page was loading.
+      const field = (key: keyof typeof latest) => (now: string) => formAfterReload({ ...latest, [key]: now }, opened, latest)[key];
       setQuest(fresh);
-      setTitleDraft(form.title);
-      setBodyDraft(form.body);
-      setRewardDraft(form.reward);
-      setGiverNpcIdDraft(form.giver);
-      setParentIdDraft(form.parent);
+      setTitleDraft(field('title'));
+      setBodyDraft(field('body'));
+      setRewardDraft(field('reward'));
+      setGiverNpcIdDraft(field('giver'));
+      setParentIdDraft(field('parent'));
     } catch {
       setLoadError(t('quests.loadOneFailed'));
     }

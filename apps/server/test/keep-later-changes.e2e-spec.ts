@@ -168,6 +168,94 @@ describe('what others saved stays (e2e)', () => {
       expect((await sheet()).skills).toEqual({ Stealth: 'trained' });
     });
 
+    it('still takes it off when its owner changed the suggestion on the page before an app revises it', async () => {
+      const remove = [{ field: 'skills', name: 'Arcana' }];
+      const filed = (await upsert(ownerApp, { remove, propose: true })).body.proposal as Listed;
+      const onPage = (payload: Json) => owner.patch(`/api/v1/proposals/${filed.id}`).send({ payload });
+      const inApp = (payload: Json) => tool(ownerApp, 'revise_proposal', { proposalId: filed.id, payload });
+      const waiting = async () => (await listed(dm, filed.id)).payload;
+      expect((await onPage({ ...filed.payload, notes: 'n1' })).body.payload).toEqual({ skills: { Stealth: 'trained' }, notes: 'n1' });
+      expect((await inApp({ skills: { Stealth: 'master' }, notes: 'n2' })).isError).toBe(false);
+      expect(await waiting()).toEqual({ skills: { Stealth: 'master' }, notes: 'n2' });
+
+      // What they take off there stays off too, and what they put back is no longer taken off.
+      await onPage({ skills: { Arcana: 'expert' } });
+      await inApp({ skills: { Medicine: 'trained' } });
+      expect(await waiting()).toEqual({ skills: { Arcana: 'expert', Medicine: 'trained' } });
+      await onPage({ notes: 'Only this.' });
+      await inApp({ skills: { Medicine: 'trained' } });
+      expect(await waiting()).toEqual({ skills: { ...SHEET.skills, Medicine: 'trained' } });
+    });
+
+    it('says when there is nothing to take off, but only to those who may read the sheet', async () => {
+      const before = await sheet();
+      const nope = { field: 'skills', name: 'Nope' };
+      const wrongField = { field: 'actions', name: 'Arcana' };
+      for (const [client, args] of [[ownerApp, {}], [dmApp, {}], [ownerApp, { propose: true }], [dmApp, { propose: true }]] as Array<[Client, Json]>) {
+        for (const remove of [[nope], [{ field: 'skills', name: 'Arcana' }, wrongField]]) {
+          const res = await upsert(client, { ...args, notes: 'Not saved.', remove });
+          expect(res.isError).toBe(true);
+          expect(res.text).toContain('is not on this sheet');
+        }
+      }
+      expect(await sheet()).toEqual(before);
+      // Another player cannot use it to find out what is on the sheet.
+      const refused = await Promise.all([nope, { field: 'skills', name: 'Arcana' }].map((entry) => upsert(otherApp, { remove: [entry] })));
+      expect(refused.map(({ body }) => (body.error as Json).status)).toEqual([403, 403]);
+      expect((refused[0].body.error as Json).message).toEqual((refused[1].body.error as Json).message);
+
+      const filed = (await upsert(otherApp, { remove: [nope, { field: 'skills', name: 'Arcana' }, wrongField], propose: true })).body.proposal as Listed;
+      expect(filed).not.toHaveProperty('removeNotFound');
+      expect(await listed(other, filed.id)).not.toHaveProperty('removeNotFound');
+      expect(await listed(dm, filed.id)).toMatchObject({ payload: { skills: { Stealth: 'trained' } }, removeNotFound: [nope, wrongField] });
+      expect((await approve(filed.id)).status).toBe(201);
+      expect(await listed(dm, filed.id)).toMatchObject({ status: 'approved', removeNotFound: [nope, wrongField] });
+      expect(await listed(other, filed.id)).not.toHaveProperty('removeNotFound');
+    });
+
+    it('takes nothing off a character that is only being made, and says so', async () => {
+      const make = (args: Json) => tool(ownerApp, 'upsert_character', { campaignId, name: 'Nils', skills: { Arcana: 'trained' }, remove: [{ field: 'skills', name: 'Arcana' }], ...args });
+      for (const args of [{}, { propose: true }]) expect((await make(args)).text).toContain('needs characterId');
+    });
+
+    it('finds an entry in other spelling of the same name', async () => {
+      const actions = [{ name: '\u00c9p\u00e9e' }, { name: 'Bow' }];
+      await owner.patch(`/api/v1/characters/${characterId}`).send({ skills: { 'Sleight of Hand': 'trained' }, actions });
+      const remove = [{ field: 'skills', name: ' sleight  of HAND' }, { field: 'actions', name: 'e\u0301pe\u0301e' }];
+      expect((await upsert(ownerApp, { remove })).isError).toBe(false);
+      expect(await sheet()).toMatchObject({ skills: {}, actions: [expect.objectContaining({ name: 'Bow' })] });
+      // Without its accents it is another name.
+      expect((await upsert(ownerApp, { remove: [{ field: 'actions', name: 'B\u00f3w' }] })).text).toContain('is not on this sheet');
+    });
+
+    it.each([['directly', {}], ['as a suggestion', { propose: true }]])('gives no spent spell slot back when "used" is left out, %s', async (_how, args) => {
+      const change = async (client: Client, spellSlots: Json, more: Json = {}) => {
+        const { body, isError } = await upsert(client, { spellSlots, ...more, ...args });
+        expect(isError).toBe(false);
+        if ('propose' in args) expect((await approve((body.proposal as Listed).id)).status).toBe(201);
+        return (await sheet()).spellSlots;
+      };
+      expect(await change(ownerApp, { 1: { max: 5 }, 2: { max: 2 } })).toEqual({ 1: { max: 5, used: 3 }, 2: { max: 2, used: 0 } });
+      expect(await change(dmApp, { 1: { max: 2 } })).toEqual({ 1: { max: 2, used: 2 }, 2: { max: 2, used: 0 } });
+      expect(await change(ownerApp, { 1: { max: 4 } }, { remove: [{ field: 'spellSlots', name: '1' }] })).toMatchObject({ 1: { max: 4, used: 2 } });
+      expect(await change(ownerApp, { 1: { max: 4, used: 0 } })).toMatchObject({ 1: { max: 4, used: 0 } });
+    });
+
+    it('gives no spent spell slot back when the suggestion is revised', async () => {
+      const filed = (await upsert(otherApp, { spellSlots: { 1: { max: 5 } }, propose: true })).body.proposal as Listed;
+      expect(filed.payload).toEqual({ spellSlots: { 1: { max: 5 } } });
+      const waiting = async () => (await listed(dm, filed.id)).payload;
+      expect(await waiting()).toEqual({ spellSlots: { 1: { max: 5, used: 3 } } });
+      const seen = await other.patch(`/api/v1/proposals/${filed.id}`).send({ payload: { spellSlots: { 1: { max: 6 } } } });
+      expect(seen.body.payload).toEqual({ spellSlots: { 1: { max: 6 } } });
+      expect(await waiting()).toEqual({ spellSlots: { 1: { max: 6, used: 3 } } });
+      await tool(otherApp, 'revise_proposal', { proposalId: filed.id, payload: { spellSlots: { 1: { max: 7 } } } });
+      expect(await waiting()).toEqual({ spellSlots: { 1: { max: 7, used: 3 } } });
+      // Over REST a list is still taken as it is sent.
+      expect((await owner.patch(`/api/v1/characters/${characterId}`).send({ spellSlots: { 1: { max: 5 } } })).status).toBe(200);
+      expect((await sheet()).spellSlots).toEqual({ 1: { max: 5, used: 0 } });
+    });
+
     it('keeps the others when an app revises its suggestion', async () => {
       const filed = (await owner.patch(`/api/v1/characters/${characterId}?proposed=true`).send({ skills: { ...SHEET.skills, Stealth: 'expert' } })).body.proposal as Listed;
       expect((await tool(ownerApp, 'revise_proposal', { proposalId: filed.id, payload: { skills: { Stealth: 'master' } } })).isError).toBe(false);
@@ -227,6 +315,26 @@ describe('what others saved stays (e2e)', () => {
       expect((await dm.get(`/api/v1/${kind}/${id}`)).body).toMatchObject(meanwhile);
       expect((await listed(dm, filed.id)).status).toBe('pending');
     });
+  });
+
+  it.each([['with', true], ['without', false]])('homebrew saved while the DM approves a suggestion %s a version stays', async (_how, versioned) => {
+    const path = `/api/v1/campaigns/${campaignId}/homebrew`;
+    const made = await dm.post(path).send({ slug: `brew-${versioned}`, name: 'Brew', type: 'other', body: 'Old text' });
+    expect(made.status).toBe(201);
+    const entry = `${path}/${made.body.id}`;
+    const filed = await other.patch(`${entry}?proposed=true`).send({ body: 'Player text', ...(versioned ? { expectedUpdatedAt: made.body.updatedAt } : {}) });
+    const records = ctx.app.get(ProposalRecordsService);
+    const claim = records.markResolved.bind(records);
+    const spy = jest.spyOn(records, 'markResolved').mockImplementationOnce(async (...args) => {
+      expect((await dm.patch(entry).send({ body: 'DM text' })).status).toBe(200);
+      return claim(...args);
+    });
+    const res = await approve(filed.body.id);
+    spy.mockRestore();
+    expect({ status: res.status, code: res.body.code }).toEqual({ status: 409, code: 'STALE_PROPOSAL_TARGET' });
+    expect(res.body.diff.current).toMatchObject({ body: 'DM text' });
+    expect((await dm.get(entry)).body).toMatchObject({ body: 'DM text' });
+    expect((await listed(dm, filed.body.id)).status).toBe('pending');
   });
 
   it('a tool that finds an NPC, place or faction by its name checks the version too', async () => {
