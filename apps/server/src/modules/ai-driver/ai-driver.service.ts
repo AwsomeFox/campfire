@@ -3817,6 +3817,8 @@ export class AiDriverService {
           control: opts.lever === 'flag' ? 'dispute' : 'retry',
           ...words,
           ...(waits ? { unread: 'waiting' satisfies AiDmUnread } : {}),
+          // For the DMs who read it: the line says so.
+          ...(opts.leverForDms ? { dmOnly: true } : {}),
         },
         triggeredBy,
         opts.leverForDms ? 'dm' : 'all',
@@ -8481,9 +8483,12 @@ export class AiDriverService {
     return this.runTurn(campaignId, user, base, { ...replay, proactive, replayOf });
   }
 
-  /** Whether a DM speaks of a text that players do not have (#2452): the words would give it away. */
-  private aboutHeldText(campaignId: number, role: Role): boolean {
-    return role === 'dm' && (this.isHeld(campaignId) || this.transcript.lastReplyUnread(campaignId));
+  /**
+   * Whether a DM speaks of a turn that players could not follow (#2452), also when the AI wrote no text
+   * in it: the words would give it away.
+   */
+  aboutHeldText(campaignId: number, role: Role): boolean {
+    return role === 'dm' && (this.isHeld(campaignId) || this.transcript.lastTurnForDms(campaignId));
   }
 
   /** Whether a DM can let the AI go on now (#2381). The same checks as when they do. */

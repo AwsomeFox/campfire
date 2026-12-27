@@ -498,6 +498,22 @@ export class AiDmTranscriptService implements OnModuleInit {
   }
 
   /**
+   * Whether only DMs have what the AI did last (#2452): its text, or its tools when no text for everybody
+   * followed them. A text that players get after all is newer than the tools of its turn.
+   */
+  lastTurnForDms(campaignId: number): boolean {
+    const e = aiDmTranscriptEvents;
+    const row = this.db
+      .select({ visibility: e.visibility })
+      .from(e)
+      .where(and(eq(e.campaignId, campaignId), or(eq(e.kind, 'narration'), and(eq(e.kind, 'tool'), eq(e.visibility, 'dm')))))
+      .orderBy(desc(e.seq))
+      .limit(1)
+      .get();
+    return row?.visibility === 'dm';
+  }
+
+  /**
    * Give everybody the text of a turn that only DMs could read (#2452), and return its last part. What
    * the AI wrote up to a refused change stays with the DMs, and so do the tools of the turn.
    *

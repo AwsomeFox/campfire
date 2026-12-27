@@ -125,6 +125,8 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
 
   function openDialog(d: Dialog) {
     setError(null);
+    // A DM reads there who will get the words.
+    if (isDm) void queryClient.invalidateQueries({ queryKey: queryKeys.aiDmSession(campaignId) });
     setDialog((prev) => (prev === d ? null : d));
   }
 
@@ -299,6 +301,7 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
           placeholder={t('ladder.nudgeHintPlaceholder')}
           submitLabel={t('ladder.nudgeConfirm')}
           busy={busy === 'nudge'}
+          forDms={isDm && session.leverForDms === true}
           onCancel={() => setDialog(null)}
           onSubmit={doNudge}
           required={false}
@@ -309,6 +312,7 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
           placeholder={t('ladder.flagObjectionPlaceholder')}
           submitLabel={t('ladder.flagConfirm')}
           busy={busy === 'flag'}
+          forDms={isDm && session.leverForDms === true}
           onCancel={() => setDialog(null)}
           onSubmit={doFlag}
           required
@@ -454,6 +458,7 @@ function NoteDialog({
   placeholder,
   submitLabel,
   busy,
+  forDms,
   required,
   onCancel,
   onSubmit,
@@ -461,6 +466,8 @@ function NoteDialog({
   placeholder: string;
   submitLabel: string;
   busy: boolean;
+  /** Only DMs will read the words. */
+  forDms: boolean;
   required: boolean;
   onCancel: () => void;
   onSubmit: (text: string) => void;
@@ -480,7 +487,7 @@ function NoteDialog({
         aria-describedby={readersId}
         autoFocus
       />
-      <p id={readersId} className="text-xs text-secondary m-0">{t('ladder.everybodyReads')}</p>
+      <p id={readersId} className="text-xs text-secondary m-0">{t(forDms ? 'ladder.onlyDmsRead' : 'ladder.everybodyReads')}</p>
       <div className="flex gap-2">
         <Btn onClick={() => onSubmit(text)} disabled={!canSubmit}>
           {busy ? t('ladder.working') : submitLabel}

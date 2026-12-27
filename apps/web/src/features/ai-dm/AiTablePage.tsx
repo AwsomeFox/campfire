@@ -55,6 +55,7 @@ import {
   invalidateEncounter,
   invalidateTableSafety,
   invalidateAiDmToolConfirmations,
+  invalidateAiDmTurn,
   type AiDmSession,
 } from '../../lib/query';
 import type { DriverLastUndoableCommit } from '@campfire/schema';
@@ -535,7 +536,7 @@ export default function AiTablePage() {
       if (campaignId === undefined) return;
       dispatch({ type: 'stream', event });
       // #2381: a turn takes back the offer to let the AI go on, whoever started it.
-      if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmToolConfirmations(queryClient, campaignId);
+      if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmTurn(queryClient, campaignId);
       if (event.type === 'turn.start') setTurnRuns(true);
       else if (event.type === 'turn.end' || event.type === 'turn.error') setTurnRuns(false);
       else if (event.type === 'tool') {

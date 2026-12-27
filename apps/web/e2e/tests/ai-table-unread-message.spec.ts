@@ -97,3 +97,25 @@ test('a turn is repeated once, and the story shows who disputed what and that th
     await expect(story).not.toContainText('State:');
   }
 });
+
+test('a DM who disputes a rejected change reads first that only DMs get the words', async ({ table: { campaignId, ai, dmPage, playerPage } }) => {
+  const dm = dmPage.request;
+  await send(dm, 'put', `campaigns/${campaignId}/ai-dm`, { mode: 'driver', approveChanges: true, tokenBudget: 1_000_000 });
+  const { id: characterId } = await send<{ id: number }>(dm, 'post', `campaigns/${campaignId}/characters`, { name: 'Mira', hpCurrent: 20, hpMax: 20 });
+  await Promise.all([dmPage, playerPage].map((page) => page.reload()));
+  // The AI asks for a change and writes nothing.
+  ai.steps.push({ calls: [['update_character_hp', { characterId, delta: -20 }]] }, { say: '' });
+  await send(dm, 'post', `campaigns/${campaignId}/ai-dm/message`, { input: 'I step on the plate.' });
+  await dmPage.getByTestId('ai-tool-confirmation-reject').click();
+  await expect(dmPage.getByTestId('ai-tool-confirmation-row')).toHaveCount(0);
+
+  await dmPage.getByTestId('ai-table-more').click();
+  await dmPage.getByRole('button', { name: 'Flag a ruling', exact: true }).click();
+  await expect(dmPage.getByText('Only DMs can read this in the story.')).toBeVisible();
+  await dmPage.getByPlaceholder('Why was that ruling wrong or unfair?').fill('Mira must not die in this trap.');
+  ai.steps.push({ say: 'The trap clicks.' });
+  await dmPage.getByRole('button', { name: 'Dispute the ruling' }).click();
+  await expect(storyOn(playerPage)).toContainText('The trap clicks.');
+  await expect(storyOn(dmPage)).toContainText('disagrees with the AI: “Mira must not die in this trap.” · Only DMs can read this.');
+  await expect(playerPage.locator('body')).not.toContainText('must not die');
+});

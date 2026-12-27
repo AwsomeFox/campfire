@@ -193,27 +193,41 @@ describe('ai-dm driver — Retry, hints and disputes', () => {
       expect(told()).toEqual([]);
     });
 
-    it('of a DM about a text that players never got is only for DMs', async () => {
+    it.each([
+      ['what the AI wrote is only for DMs', 'The trap kills Mira.', true, 'She is gone.'],
+      ['the AI wrote nothing and a DM rejected its change', '', true, ''],
+      ['the AI wrote nothing and only looked something up', '', false, ''],
+    ])('of a DM is only for DMs when %s', async (_when, text, asksForChange, ending) => {
       await seat({ approveChanges: true });
       const characterId = (await request(h.server).post(url('characters')).set(dm).send({ name: 'Mira', hpCurrent: 20, hpMax: 20 })).body.id;
-      h.script(
-        { text: 'The trap kills Mira.', toolCalls: [{ id: 'c', name: 'update_character_hp', arguments: { characterId, delta: -20 } }] },
-        { text: 'She is gone.' },
-      );
+      const call = asksForChange ? { name: 'update_character_hp', arguments: { characterId, delta: -20 } } : { name: 'get_party', arguments: { campaignId } };
+      h.script({ text, toolCalls: [{ id: 'c', ...call }] }, { text: ending });
       await say('I step on the plate.');
-      const [change] = (await request(h.server).get(url('ai-dm/tool-confirmations')).set(dm)).body;
-      const answered = await request(h.server).post(url('ai-dm/tool-confirmation')).set(dm).send({ action: 'reject', confirmationId: change.id });
-      expect(answered.status).toBeLessThan(300);
+      if (asksForChange) {
+        const [change] = (await request(h.server).get(url('ai-dm/tool-confirmations')).set(dm)).body;
+        const answered = await request(h.server).post(url('ai-dm/tool-confirmation')).set(dm).send({ action: 'reject', confirmationId: change.id });
+        expect(answered.status).toBeLessThan(300);
+      }
       const notify = jest.spyOn(h.ctx.app.get(NotificationsService), 'notifyCampaign');
       const notices = () => JSON.stringify(notify.mock.calls);
+      const whatPlayersGet = async () => JSON.stringify([
+        (await request(h.server).get(url('ai-dm/transcript?limit=200')).set(player)).body,
+        (await request(h.server).get(url('ai-dm/transcript/export')).set(player)).body,
+      ]);
+      // The page tells a DM who will read the words before they are sent.
+      const session = async (who: typeof dm) => (await request(h.server).get(url('ai-dm/session')).set(who)).body;
+      expect(await session(dm)).toMatchObject({ leverForDms: true });
+      expect(await session(player)).not.toHaveProperty('leverForDms');
 
       h.script({ text: 'The trap clicks.' }, { text: 'It clicks again.' });
       expect((await h.lever(campaignId, lever, body, dm)).status).toBe(201);
       expect(await levers()).toEqual([]);
-      expect(await levers(dm)).toEqual([line]);
+      expect(await levers(dm)).toEqual([{ ...line, dmOnly: true }]);
       expect(notices()).not.toContain(words);
+      expect(await whatPlayersGet()).not.toContain(words);
 
       // Players have the AI's last reply, so what a DM says now is for everybody again.
+      expect(await session(dm)).toMatchObject({ leverForDms: false });
       expect((await h.lever(campaignId, lever, body, dm)).status).toBe(201);
       expect(await levers()).toEqual([line]);
       if (lever === 'flag') expect(notices()).toContain(words);

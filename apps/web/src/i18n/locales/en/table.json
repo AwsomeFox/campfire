@@ -276,6 +276,7 @@
     "systemRetry": "{{name}} asked the AI to try again.",
     "systemRetryHint": "{{name}} asked the AI to try again, with a hint: “{{text}}”",
     "systemDispute": "{{name}} disagrees with the AI: “{{text}}”",
+    "onlyDms": "Only DMs can read this.",
     "systemCancelled": "The AI was stopped before it had finished.",
     "systemTablePaused": "The table was paused.",
     "systemTableResumed": "The table is no longer paused.",

@@ -28,6 +28,8 @@ test.each([
   [{ control: 'retry', hint: 'The baron did it.' }, 'Runa asked the AI to try again.'],
   [{ control: 'dispute', objection: 'I dodged.' }, 'Runa disagrees with the AI: “I dodged.”'],
   [{ control: 'dispute', objection: 'I dodged.', unread: 'waiting' }, 'Runa disagrees with the AI: “I dodged.”Waiting for the AI'],
+  [{ control: 'retry', text: 'Look up.', dmOnly: true }, 'Runa asked the AI to try again, with a hint: “Look up.” · Only DMs can read this.'],
+  [{ control: 'dispute', objection: 'I dodged.', dmOnly: true }, 'Runa disagrees with the AI: “I dodged.” · Only DMs can read this.'],
   [
     { control: 'dispute', objection: 'I dodged.', unread: 'dropped' },
     'Runa disagrees with the AI: “I dodged.”The AI did not read this message. Send it again to get an answer.',

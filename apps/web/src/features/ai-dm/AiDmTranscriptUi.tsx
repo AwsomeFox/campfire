@@ -162,6 +162,7 @@ function isKnownPhase(value: string): boolean {
 
 /** Localized text for a system/divider transcript line (visible + SR mirror). */
 export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string, unknown>) => string): string {
+  const forDms = entry.data?.dmOnly ? ` · ${t('table.onlyDms')}` : '';
   switch (entry.variant) {
     case 'divider':
       return `— ${t('table.joinedDivider')} —`;
@@ -210,10 +211,10 @@ export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string,
       return t('table.systemApprovalOff');
     case 'retry': {
       const name = entry.data?.name || t('table.somebody');
-      return entry.text ? t('table.systemRetryHint', { name, text: entry.text }) : t('table.systemRetry', { name });
+      return entry.text ? t('table.systemRetryHint', { name, text: entry.text }) + forDms : t('table.systemRetry', { name });
     }
     case 'dispute':
-      return t('table.systemDispute', { name: entry.data?.name || t('table.somebody'), text: entry.text ?? '' });
+      return t('table.systemDispute', { name: entry.data?.name || t('table.somebody'), text: entry.text ?? '' }) + forDms;
     case 'cancelled':
       return t('table.systemCancelled');
     case 'tablePaused':
