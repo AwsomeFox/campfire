@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { enText } from '../lib/enText';
 import { sheetText } from '../lib/sheetText';
 import locationsEn from '../../src/i18n/locales/en/locations.json';
 import { describedByFor, fieldIds, sanitizeFieldPrefix } from '../../src/components/Field';
@@ -16,11 +17,8 @@ import {
   LOCATION_EDIT_PREFIX,
   LOCATION_FIELD,
   MAP_FILE_ACCEPT,
-  MAP_FILE_HELP,
-  MAP_FILE_LABEL,
   MAP_IMPORT_FIELD,
   MAP_IMPORT_PREFIX,
-  MAP_TITLE_LABEL,
   NOTES_COMPOSE_PREFIX,
   NOTES_EDIT_PREFIX,
   NOTES_FIELD,
@@ -101,9 +99,9 @@ test.describe('form field vocabulary (issue #886)', () => {
     expect(INVENTORY_ADD_PREFIX).toBe('inventory-add');
     expect(INVENTORY_NAME_LABEL).toBe('Item name');
     expect(fieldIds(INVENTORY_ADD_PREFIX, INVENTORY_FIELD.qty).controlId).toBe('inventory-add-qty');
-    expect(MAP_TITLE_LABEL).toBe('Map title');
-    expect(MAP_FILE_LABEL.toLowerCase()).toMatch(/file|image/);
-    expect(MAP_FILE_HELP.toLowerCase()).toMatch(/png|jpeg|webp/);
+    expect(enText('getMap.field.title.label')).toBe('Map title');
+    expect(enText('getMap.field.file.label').toLowerCase()).toMatch(/file|image/);
+    expect(enText('getMap.field.file.help').toLowerCase()).toMatch(/png|jpeg|webp/);
     expect(MAP_FILE_ACCEPT).toContain('image/png');
     expect(MAP_FILE_ACCEPT).toContain('image/webp');
   });

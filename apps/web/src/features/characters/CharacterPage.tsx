@@ -4358,8 +4358,7 @@ function RestControls({
     try {
       await api.post(`${API}/characters/${character.id}/rest`, { type });
       onChange();
-      const label = options.find((opt) => opt.type === type)?.label;
-      if (label) announce(t('characterSheet.rest.done', { rest: label }));
+      announce(t('characterSheet.rest.done', { rest: t(`fight.rest.${type}.label`) }));
     } catch (err) {
       onError(err instanceof ApiError ? err.message : t('characterSheet.rest.failed'));
     } finally {
@@ -4381,9 +4380,9 @@ function RestControls({
             className="text-xs"
             disabled={isDisabled}
             onClick={() => void takeRest(opt.type)}
-            title={opt.description ?? opt.label}
+            title={t(`fight.rest.${opt.type}.hint`)}
           >
-            {opt.label}
+            {t(`fight.rest.${opt.type}.label`)}
           </Btn>
         );
       })}

@@ -15,6 +15,8 @@
  */
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { CoDmDraftResult, CoDmDraftTarget } from '@campfire/schema';
 import { api, API, ApiError } from '../../lib/api';
 import { Btn, TextArea } from '../../components/ui';
@@ -30,58 +32,6 @@ import { UI_ICON_SIZE } from '../../lib/uiIcons';
 /** Targets that support drafting N items at once (mirrors CoDmService's MULTI_TARGETS). */
 const MULTI_TARGETS = new Set<CoDmDraftTarget>(['npc', 'location', 'beat', 'quest', 'faction', 'timeline_event']);
 
-const TARGET_NOUN: Record<CoDmDraftTarget, string> = {
-  npc: 'NPC',
-  location: 'location',
-  arc: 'story arc',
-  beat: 'story beat',
-  recap: 'session recap',
-  encounter: 'encounter',
-  map: 'map',
-  quest: 'quest',
-  faction: 'faction',
-  timeline_event: 'timeline event',
-};
-
-const TARGET_PLURAL: Record<CoDmDraftTarget, string> = {
-  npc: 'NPCs',
-  location: 'locations',
-  arc: 'story arcs',
-  beat: 'story beats',
-  recap: 'session recaps',
-  encounter: 'encounters',
-  map: 'maps',
-  quest: 'quests',
-  faction: 'factions',
-  timeline_event: 'timeline events',
-};
-
-const TARGET_TITLE: Record<CoDmDraftTarget, string> = {
-  npc: 'Draft an NPC with AI',
-  location: 'Draft a location with AI',
-  arc: 'Edit a story arc with AI',
-  beat: 'Draft a story beat with AI',
-  recap: 'Draft a session recap with AI',
-  encounter: 'Draft an encounter with AI',
-  map: 'Draft a map with AI',
-  quest: 'Draft a quest with AI',
-  faction: 'Draft a faction with AI',
-  timeline_event: 'Draft a timeline event with AI',
-};
-
-const TARGET_EXAMPLE: Record<CoDmDraftTarget, string> = {
-  npc: 'a shady fence with a soft spot for stray cats, tied to the thieves guild',
-  location: 'a half-flooded shrine the locals avoid after dark',
-  arc: 'make the central mystery more urgent and tighten the summary',
-  beat: 'the next story beat once the party learns the mayor is a doppelganger',
-  recap: 'summarize tonight: the ambush at the bridge, losing Kira, the truce offer',
-  encounter: 'a level-3 ambush on a forest road, bandits with a hidden archer',
-  map: "a small smugglers' cave with a tidal chamber",
-  quest: "retrieve the stolen relic from the bandits' hideout before the full moon",
-  faction: 'a merchant guild that secretly controls the city council through debts',
-  timeline_event: 'a major battle in 1492 DR where the ancient alliance was broken',
-};
-
 /**
  * DM-only "Draft with AI" button for a given proposal target. Renders nothing for
  * non-DMs or when the seat is off/disabled — this is a convenience gate; the server
@@ -93,7 +43,7 @@ const TARGET_EXAMPLE: Record<CoDmDraftTarget, string> = {
 export function DraftWithAiButton({
   campaignId,
   target,
-  label = 'Draft with AI',
+  label,
   className = 'text-xs',
   // Issue #1692 review (Codex): this trigger is shared across both dense per-row
   // contexts (an arc card's own "Draft beat with AI") AND header/page-level triggers
@@ -132,6 +82,7 @@ export function DraftWithAiButton({
   /** Stable id shared with an external PageHeader trigger (issue #707). */
   dialogId?: string;
 }) {
+  const { t } = useTranslation();
   const available = useDraftWithAiAvailable(campaignId);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isControlled = openProp !== undefined && onOpenChange !== undefined;
@@ -159,7 +110,7 @@ export function DraftWithAiButton({
           aria-disabled={disabled || undefined}
           title={disabled ? disabledTitle : undefined}
         >
-          <GameIcon slug="sparkles" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{label}
+          <GameIcon slug="sparkles" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{label ?? t('common.draftWithAi')}
         </Btn>
       )}
       {open && (
@@ -194,6 +145,7 @@ function DraftWithAiModal({
   currentContent?: { title: string; prose: string };
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const [prompt, setPrompt] = useState('');
   const [count, setCount] = useState(1);
   const [includeCampaignSecrets, setIncludeCampaignSecrets] = useState(false);
@@ -214,8 +166,9 @@ function DraftWithAiModal({
 
   const editing = entityId != null;
   const multi = !editing && MULTI_TARGETS.has(target);
-  const noun = TARGET_NOUN[target];
-  const plural = TARGET_PLURAL[target];
+  const noun = t(`draftWithAi.noun.${target}`);
+  const plural = t(`draftWithAi.plural.${target}`);
+  const example = t(`draftWithAi.example.${target}`);
   const dialogRef = useDialog<HTMLDivElement>({
     onClose,
     disabled: busy,
@@ -244,7 +197,7 @@ function DraftWithAiModal({
         setError(err.message);
         setErrorIsForbidden(err.status === 403);
       } else {
-        setError("Couldn't reach the AI DM.");
+        setError(t('draftWithAi.unreachable'));
       }
     } finally {
       setBusy(false);
@@ -274,19 +227,17 @@ function DraftWithAiModal({
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 id={titleId} className="flex items-center gap-2 text-base font-extrabold text-white m-0">
-              <GameIcon slug="sparkles" size={UI_ICON_SIZE.sm} /> {editing ? `Edit ${noun} with AI` : TARGET_TITLE[target]}
+              <GameIcon slug="sparkles" size={UI_ICON_SIZE.sm} /> {editing ? t('draftWithAi.editTitle', { noun }) : t(`draftWithAi.title.${target}`)}
             </h2>
             <p id={descriptionId} className="text-muted text-xs m-0 mt-1">
-              {editing
-                ? 'Add rewrite instructions. The AI DM receives the current storyline context and files an update proposal against this same entity. Nothing touches canon until you approve.'
-                : <>Describe what you want — the AI DM drafts it and files {multi ? 'pending proposals' : 'a pending proposal'} for your review. Nothing touches canon until you approve.</>}
+              {editing ? t('draftWithAi.editIntro') : multi ? t('draftWithAi.introMany') : t('draftWithAi.introOne')}
             </p>
           </div>
           <button
             type="button"
             className="text-secondary hover:text-white leading-none disabled:opacity-50"
             onClick={onClose}
-            aria-label={editing ? 'Close AI editing dialog' : 'Close AI drafting dialog'}
+            aria-label={editing ? t('draftWithAi.closeEdit') : t('draftWithAi.closeDraft')}
             disabled={busy}
           >
             <UIIcon name="close" size="sm" />
@@ -299,8 +250,8 @@ function DraftWithAiModal({
           <>
             {editing && currentContent && (
               <fieldset className="space-y-1.5" disabled={busy}>
-                <legend className="text-xs font-semibold text-slate-300">Current content</legend>
-                <label className="block text-[11px] text-slate-400" htmlFor={`${promptId}-current-title`}>Title</label>
+                <legend className="text-xs font-semibold text-slate-300">{t('draftWithAi.current.heading')}</legend>
+                <label className="block text-[11px] text-slate-400" htmlFor={`${promptId}-current-title`}>{t('draftWithAi.current.title')}</label>
                 <input
                   id={`${promptId}-current-title`}
                   className="input"
@@ -308,7 +259,7 @@ function DraftWithAiModal({
                   readOnly
                 />
                 <label className="block text-[11px] text-slate-400" htmlFor={`${promptId}-current-prose`}>
-                  {target === 'arc' ? 'Summary' : 'Body'}
+                  {target === 'arc' ? t('draftWithAi.current.summary') : t('draftWithAi.current.body')}
                 </label>
                 <TextArea
                   id={`${promptId}-current-prose`}
@@ -320,13 +271,13 @@ function DraftWithAiModal({
             )}
             <div className="space-y-1.5">
               <label htmlFor={promptId} className="block text-xs font-semibold text-slate-300">
-                {editing ? 'Rewrite instructions' : `Describe the ${noun} you want to draft`}
+                {editing ? t('draftWithAi.promptEdit') : t('draftWithAi.prompt', { noun })}
               </label>
               <TextArea
                 id={promptId}
                 ref={promptRef}
                 rows={4}
-                placeholder={`e.g. ${TARGET_EXAMPLE[target]}`}
+                placeholder={t('draftWithAi.placeholder', { example })}
                 aria-describedby={promptHelpId}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -334,7 +285,7 @@ function DraftWithAiModal({
                 disabled={busy}
               />
               <p id={promptHelpId} className="text-[11px] text-slate-400 m-0">
-                {editing ? 'Explain what to preserve and what to change.' : 'Include the details, tone, and connections the AI should use.'} Example: {TARGET_EXAMPLE[target]}
+                {editing ? t('draftWithAi.helpEdit', { example }) : t('draftWithAi.help', { example })}
               </p>
             </div>
 
@@ -348,21 +299,21 @@ function DraftWithAiModal({
                   disabled={busy}
                 />
                 <span>
-                  Include the current DM-only storyline prep in this AI request. It may be sent to the configured external provider.
+                  {t('draftWithAi.includeSecrets')}
                 </span>
               </label>
             )}
 
             {multi && (
               <div className="flex items-center gap-2.5" role="group" aria-labelledby={quantityLabelId}>
-                <span id={quantityLabelId} className="text-xs text-slate-400">Number of {plural}</span>
+                <span id={quantityLabelId} className="text-xs text-slate-400">{t('draftWithAi.number', { plural })}</span>
                 <div className="flex items-center gap-1.5">
                   <Btn density="xs"
                     ghost
                     className="!px-2.5 text-xs"
                     onClick={() => setCount((n) => Math.max(1, n - 1))}
                     disabled={busy || count <= 1}
-                    aria-label={`Decrease number of ${plural}`}
+                    aria-label={t('draftWithAi.fewer', { plural })}
                     aria-describedby={quantityValueId}
                   >
                     −
@@ -381,7 +332,7 @@ function DraftWithAiModal({
                     className="!px-2.5 text-xs"
                     onClick={() => setCount((n) => Math.min(10, n + 1))}
                     disabled={busy || count >= 10}
-                    aria-label={`Increase number of ${plural}`}
+                    aria-label={t('draftWithAi.more', { plural })}
                     aria-describedby={quantityValueId}
                   >
                     +
@@ -400,7 +351,7 @@ function DraftWithAiModal({
                 <p className="text-xs text-rose-300 m-0 whitespace-pre-wrap">{error}</p>
                 {errorIsForbidden && (
                   <Link to={`/c/${campaignId}/settings#ai-dm`} className="text-[11px] text-purple-400 hover:underline">
-                    Open AI DM settings →
+                    {t('draftWithAi.openSettings')}
                   </Link>
                 )}
               </div>
@@ -410,10 +361,13 @@ function DraftWithAiModal({
                 Draft pair is its only submission control, not a dense inline row. */}
             <div className="flex items-center justify-end gap-2">
               <Btn density="compact" ghost className="text-xs" onClick={onClose} disabled={busy}>
-                Cancel
+                {t('common.cancel')}
               </Btn>
               <Btn density="compact" className="text-xs" onClick={() => void submit()} disabled={busy || !prompt.trim() || (editing && !includeCampaignSecrets)}>
-                {busy ? (editing ? 'Rewriting…' : 'Drafting…') : editing ? 'File rewrite proposal' : `Draft ${multi && count > 1 ? `${count} ${noun}s` : noun}`}
+                {busy
+                  ? editing ? t('draftWithAi.rewriting') : t('draftWithAi.drafting')
+                  : editing ? t('draftWithAi.submitEdit')
+                    : multi && count > 1 ? t('draftWithAi.submitMany', { number: count, plural }) : t('draftWithAi.submit', { noun })}
               </Btn>
             </div>
           </>
@@ -432,42 +386,43 @@ function DraftResultCard({
   result: CoDmDraftResult;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const count = result.proposalIds.length;
   return (
     <div className="space-y-2.5">
       <div className="rounded-[var(--radius-md)] border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-1">
         <p className="text-sm text-emerald-300 m-0 font-semibold">
-          {count === 0
-            ? 'No proposals were filed.'
-            : `Filed ${count} pending ${count === 1 ? 'proposal' : 'proposals'} for review.`}
+          {count === 0 ? t('draftWithAi.filedNone') : t('draftWithAi.filed', { count })}
         </p>
         <p className="text-[11px] text-slate-400 m-0">
-          {result.tokensUsed} tokens used · {result.budgetRemaining} remaining · via {result.provider}
-          {result.model ? ` (${result.model})` : ''}
+          {t(result.model ? 'draftWithAi.usageModel' : 'draftWithAi.usage', {
+            used: result.tokensUsed, left: result.budgetRemaining, provider: result.provider, model: result.model,
+          })}
         </p>
       </div>
       {count > 0 && (
         <ul className="space-y-1 max-h-40 overflow-y-auto">
           {result.proposals.map((p) => (
             <li key={p.id} className="text-xs text-slate-300 truncate">
-              · {proposalLabel(p.entityType, p.payload)}
+              · {proposalLabel(p.entityType, p.payload, t)}
             </li>
           ))}
         </ul>
       )}
       <div className="flex items-center justify-end gap-2">
         <Btn density="xs" ghost className="text-xs" onClick={onClose}>
-          Close
+          {t('common.close')}
         </Btn>
         <Link to={`/c/${campaignId}/proposals`} className="cf-btn cf-density-compact text-xs no-underline">
-          Review in proposals →
+          {t('draftWithAi.review')}
         </Link>
       </div>
     </div>
   );
 }
 
-function proposalLabel(entityType: string, payload: Record<string, unknown>): string {
+function proposalLabel(entityType: string, payload: Record<string, unknown>, t: TFunction): string {
   const name = typeof payload.name === 'string' ? payload.name : typeof payload.title === 'string' ? payload.title : null;
-  return name ? `${entityType}: ${name}` : entityType;
+  const type = t(`draftWithAi.entity.${entityType}`, { defaultValue: entityType });
+  return name ? t('draftWithAi.entry', { type, name }) : type;
 }

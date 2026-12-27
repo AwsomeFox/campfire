@@ -29,17 +29,9 @@ import {
 } from './externalGeneratorAcquisition';
 import { Field } from './Field';
 import {
-  MAP_AUTHOR_HELP,
-  MAP_AUTHOR_LABEL,
   MAP_FILE_ACCEPT,
-  MAP_FILE_HELP,
-  MAP_FILE_LABEL,
   MAP_IMPORT_FIELD,
   MAP_IMPORT_PREFIX,
-  MAP_SOURCE_URL_HELP,
-  MAP_SOURCE_URL_LABEL,
-  MAP_TITLE_HELP,
-  MAP_TITLE_LABEL,
 } from './formFieldLabels';
 import { Btn } from './ui';
 import { DraftWithAiButton } from '../features/ai-dm/DraftWithAiButton';
@@ -85,11 +77,11 @@ export function GetAMapPanel({
   // lands them back on the same card with its return checklist, not a blank menu.
   const [acquisition, setAcquisition] = useState<AcquisitionState | null>(null);
   const { open, setOpen, buttonProps, regionProps } = useDisclosure({
-    regionLabel: 'Open, license-clean map sources',
+    regionLabel: t('getMap.regionLabel'),
     initialOpen: false,
   });
   const generatorDisclosure = useDisclosure({
-    regionLabel: 'Map generator',
+    regionLabel: t('getMap.generatorLabel'),
     focusManagement: false,
   });
   const generatorOpen = generatorDisclosure.open;
@@ -145,16 +137,16 @@ export function GetAMapPanel({
             {...buttonProps}
             style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 auto', cursor: 'pointer', background: 'none', border: 0, padding: 0 }}
           >
-            <span className="card-kicker">Get a map</span>
+            <span className="card-kicker">{t('getMap.title')}</span>
             <span className="text-muted" style={{ fontSize: 11 }}>
-              open, license-clean sources
+              {t('getMap.subtitle')}
             </span>
             <span style={{ flex: 1 }} />
             <span className="text-muted" style={{ fontSize: 12 }} aria-hidden="true">{open ? '▾' : '▸'}</span>
           </button>
         ) : (
           <>
-            <span className="card-kicker">Get a map</span>
+            <span className="card-kicker">{t('getMap.title')}</span>
             <span style={{ flex: 1 }} />
           </>
         )}
@@ -165,9 +157,9 @@ export function GetAMapPanel({
             className="cf-chip"
             {...generatorDisclosure.buttonProps}
             style={{ cursor: 'pointer' }}
-            title={builtinGenerator?.description}
+            title={builtinGenerator && t(`getMap.source.${builtinGenerator.id}.description`, { defaultValue: builtinGenerator.description })}
           >
-            {generatorOpen ? 'Close generator' : '✨ Generate a map'}
+            {generatorOpen ? t('getMap.closeGenerator') : t('getMap.openGenerator')}
           </button>
         )}
         {/* Genuine AI map generation (issue #410): capability-routed image/procedural
@@ -214,8 +206,7 @@ export function GetAMapPanel({
       {open && hasSources && (
         <div {...regionProps} style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <p className="text-muted" style={{ fontSize: 11, margin: 0 }}>
-            Generate a map on one of these sites, export it as an image, then import it right here.
-            Output is free to use; Campfire never fetches or re-serves anything on your behalf.
+            {t('getMap.intro')}
           </p>
 
           {/* External generators as a guided round trip (issue #411): open → export → return →
@@ -246,15 +237,15 @@ export function GetAMapPanel({
           {importable.map((s) => (
             <div key={s.id} style={{ borderTop: '1px solid var(--cf-border, rgba(255,255,255,0.08))', paddingTop: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 12 }}>{s.name}</strong>
-                <span className="cf-chip" style={{ fontSize: 10 }}>{s.license}</span>
+                <strong dir="auto" style={{ fontSize: 12 }}>{s.name}</strong>
+                <span className="cf-chip" style={{ fontSize: 10 }}>{t(`getMap.source.${s.id}.license`, { defaultValue: s.license })}</span>
                 {s.url && (
                   <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-muted" style={{ fontSize: 11 }}>
-                    browse entries ↗
+                    {t('getMap.browse')}
                   </a>
                 )}
               </div>
-              <p className="text-muted" style={{ fontSize: 11, margin: '4px 0 6px' }}>{s.description}</p>
+              <p className="text-muted" style={{ fontSize: 11, margin: '4px 0 6px' }}>{t(`getMap.source.${s.id}.description`, { defaultValue: s.description })}</p>
               {importSource?.id === s.id ? (
                 <ImportForm
                   campaignId={campaignId}
@@ -271,7 +262,7 @@ export function GetAMapPanel({
                 />
               ) : (
                 <Btn density="xs" ghost className="text-[11px]" onClick={() => setImportSource(s)}>
-                  Import a downloaded map…
+                  {t('getMap.importOpen')}
                 </Btn>
               )}
             </div>
@@ -302,6 +293,7 @@ function ImportForm({
   onCancel: () => void;
   onError?: (message: string) => void;
 }) {
+  const { t } = useTranslation();
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [sourceUrl, setSourceUrl] = useState(source.url ?? '');
@@ -321,7 +313,7 @@ function ImportForm({
       );
       onImported(result.attachment.id);
     } catch (err) {
-      onError?.(err instanceof ApiError ? err.message : "Couldn't import the map.");
+      onError?.(err instanceof ApiError ? err.message : t('getMap.importFailed'));
     } finally {
       setBusy(false);
     }
@@ -333,30 +325,30 @@ function ImportForm({
       <Field
         idPrefix={MAP_IMPORT_PREFIX}
         name={MAP_IMPORT_FIELD.title}
-        label={MAP_TITLE_LABEL}
+        label={t('getMap.field.title.label')}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        help={MAP_TITLE_HELP}
-        placeholder="The Sunken Abbey"
+        help={t('getMap.field.title.help')}
+        placeholder={t('getMap.field.title.placeholder')}
         required
       />
       <Field
         idPrefix={MAP_IMPORT_PREFIX}
         name={MAP_IMPORT_FIELD.author}
-        label={MAP_AUTHOR_LABEL}
+        label={t('getMap.field.author.label')}
         value={author}
         onChange={(e) => setAuthor(e.target.value)}
-        help={MAP_AUTHOR_HELP}
-        placeholder="Cartographer name"
+        help={t('getMap.field.author.help')}
+        placeholder={t('getMap.field.author.placeholder')}
         required
       />
       <Field
         idPrefix={MAP_IMPORT_PREFIX}
         name={MAP_IMPORT_FIELD.sourceUrl}
-        label={MAP_SOURCE_URL_LABEL}
+        label={t('getMap.field.sourceUrl.label')}
         value={sourceUrl}
         onChange={(e) => setSourceUrl(e.target.value)}
-        help={MAP_SOURCE_URL_HELP}
+        help={t('getMap.field.sourceUrl.help')}
         placeholder="https://"
         optional
       />
@@ -364,10 +356,10 @@ function ImportForm({
         idPrefix={MAP_IMPORT_PREFIX}
         name={MAP_IMPORT_FIELD.file}
         as="file"
-        label={MAP_FILE_LABEL}
+        label={t('getMap.field.file.label')}
         accept={MAP_FILE_ACCEPT}
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        help={`${MAP_FILE_HELP} Imports under ${source.license}.`}
+        help={t('getMap.field.file.help', { license: t(`getMap.source.${source.id}.license`, { defaultValue: source.license }) })}
         required
       />
       <div style={{ display: 'flex', gap: 6 }}>
@@ -377,10 +369,10 @@ function ImportForm({
           onClick={() => void submit()}
           title={submitDisabledReason ?? undefined}
         >
-          {busy ? 'Importing…' : 'Import map'}
+          {busy ? t('getMap.importing') : t('getMap.import')}
         </Btn>
         <Btn density="xs" ghost className="text-[11px]" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t('common.cancel')}
         </Btn>
       </div>
       {submitDisabledReason && (

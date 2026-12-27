@@ -19,6 +19,8 @@
  * the source/attribution as provenance.
  */
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { MapSource } from '@campfire/schema';
 import { ApiError } from '../lib/api';
 import { importMapWithAttribution } from './ImageUpload';
@@ -29,26 +31,6 @@ import {
   formatBytes,
 } from './externalGeneratorAcquisition';
 import { MapPurposePreview, type MapPurpose } from './mapOnboarding';
-
-/**
- * Source-specific export guidance. Keyed by MapSource.id with a sensible fallback, so the
- * card can tell the DM exactly which export button to look for on each site (the issue's
- * "instructions are source-specific"). Kept intentionally light — a hint, not a mirror of
- * the third-party UI, which would rot as those sites change.
- */
-const EXPORT_HINTS: Record<string, string> = {
-  'watabou-one-page-dungeon':
-    'On Watabou, use the menu (☰) → “Export” and pick PNG. The one-page dungeon exports as a single battle-map-ready image.',
-  'watabou-city-generator':
-    'On Watabou, open the menu (☰) → “Save/Export” and choose PNG. Great for a region or settlement map rather than a tactical grid.',
-  'watabou-village-generator':
-    'On Watabou, open the menu (☰) → “Export” and choose PNG. Best used as a location map.',
-  'donjon-fantasy-maps':
-    'On donjon, generate the map, then use the map’s own “Download”/“Save as image” control to grab a PNG.',
-};
-
-/** The generic export line every generator card shows beneath its specific hint. */
-const GENERIC_EXPORT_LINE = 'Campfire accepts PNG (best for maps), JPEG, or WebP, up to 32 MB.';
 
 /** Read an image file's pixel dimensions via an object URL, or null if it can't be decoded. */
 function readImageDimensions(file: File): Promise<{ width: number; height: number } | null> {
@@ -68,9 +50,9 @@ function readImageDimensions(file: File): Promise<{ width: number; height: numbe
 }
 
 /** A short, filename-derived default title so the DM rarely has to type one. */
-function titleFromFile(file: File): string {
+function titleFromFile(file: File, t: TFunction): string {
   const base = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
-  return base.slice(0, 120) || 'Imported map';
+  return base.slice(0, 120) || t('getMap.external.importedMap');
 }
 
 export function ExternalGeneratorCard({
@@ -101,6 +83,7 @@ export function ExternalGeneratorCard({
   onImported: (attachmentId: number) => void;
   onError?: (message: string) => void;
 }) {
+  const { t } = useTranslation();
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dims, setDims] = useState<{ width: number; height: number } | null>(null);
@@ -149,7 +132,7 @@ export function ExternalGeneratorCard({
       previewUrlRef.current = url;
       setFile(picked);
       setPreviewUrl(url);
-      setTitle((t) => t || titleFromFile(picked));
+      setTitle((typed) => typed || titleFromFile(picked, t));
       setDims(null);
       setProblem(null);
       // Decode dimensions so the validator (and the DM) can see them, then validate.
@@ -162,10 +145,10 @@ export function ExternalGeneratorCard({
           size: picked.size,
           width: decoded?.width,
           height: decoded?.height,
-        }),
+        }, t),
       );
     },
-    [],
+    [t],
   );
 
   function onPick(e: React.ChangeEvent<HTMLInputElement>) {
@@ -202,7 +185,7 @@ export function ExternalGeneratorCard({
       const result = await importMapWithAttribution(
         campaignId,
         {
-          title: title.trim() || titleFromFile(file),
+          title: title.trim() || titleFromFile(file, t),
           // The generator is the author to credit; the licence + link come from the curated
           // source (the server derives the trusted licence from sourceId, not this string).
           author: source.name,
@@ -215,13 +198,17 @@ export function ExternalGeneratorCard({
       clearStaged();
       onImported(result.attachment.id);
     } catch (err) {
-      onError?.(err instanceof ApiError ? err.message : "Couldn't import the map.");
+      onError?.(err instanceof ApiError ? err.message : t('getMap.importFailed'));
     } finally {
       setBusy(false);
     }
   }
 
-  const hint = EXPORT_HINTS[source.id];
+  const { id, name } = source;
+  // Which export button to look for on that site; only the curated sites have one.
+  const hint = t(`getMap.external.hint.${id}`, { defaultValue: '' });
+  const license = t(`getMap.source.${id}.license`, { defaultValue: source.license });
+  const description = t(`getMap.source.${id}.description`, { defaultValue: source.description });
 
   return (
     <div
@@ -229,21 +216,21 @@ export function ExternalGeneratorCard({
       style={{ borderTop: '1px solid var(--cf-border, rgba(255,255,255,0.08))', paddingTop: 8 }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <strong style={{ fontSize: 12 }}>{source.name}</strong>
-        <span className="cf-chip" style={{ fontSize: 10 }}>{source.license}</span>
+        <strong dir="auto" style={{ fontSize: 12 }}>{name}</strong>
+        <span className="cf-chip" style={{ fontSize: 10 }}>{license}</span>
       </div>
 
       {source.goodFor.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '4px 0' }}>
           {source.goodFor.map((g) => (
-            <span key={g} className="cf-chip" style={{ fontSize: 10, opacity: 0.8 }}>{g}</span>
+            <span key={g} className="cf-chip" style={{ fontSize: 10, opacity: 0.8 }}>{t(`getMap.goodFor.${g}`, { defaultValue: g })}</span>
           ))}
         </div>
       )}
 
-      <p className="text-muted" style={{ fontSize: 11, margin: '4px 0 2px' }}>{source.description}</p>
+      <p className="text-muted" style={{ fontSize: 11, margin: '4px 0 2px' }}>{description}</p>
       <p className="text-muted" style={{ fontSize: 11, margin: '0 0 6px' }}>
-        {hint ? `${hint} ` : ''}{GENERIC_EXPORT_LINE}
+        {hint ? `${hint} ` : ''}{t('getMap.external.accepts')}
       </p>
       <MapPurposePreview purpose={purpose} surfacePurpose={surfacePurpose} mode="upload" />
 
@@ -257,14 +244,12 @@ export function ExternalGeneratorCard({
               // Open the generator in a new tab; Campfire never fetches it server-side.
               if (source.url) window.open(source.url, '_blank', 'noopener,noreferrer');
             }}
-            title={`${source.description} — ${source.license}`}
+            title={`${description} — ${license}`}
           >
-            Open generator ↗
+            {t('getMap.external.open')}
           </Btn>
           <span className="text-muted" style={{ fontSize: 10, alignSelf: 'center', maxWidth: 320 }}>
-            Opens {source.name} in a new tab. Campfire can’t generate or fetch the map for
-            you, and this isn’t an official integration — export the image there, then bring
-            the file back here.
+            {t('getMap.external.openHint', { name })}
           </span>
         </div>
       ) : (
@@ -274,22 +259,22 @@ export function ExternalGeneratorCard({
           style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 8 }}
         >
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-            <span className="card-kicker">Bring your map back</span>
+            <span className="card-kicker">{t('getMap.external.bringBack')}</span>
             <span style={{ flex: 1 }} />
             {source.url && (
               <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-muted" style={{ fontSize: 11 }}>
-                reopen {source.name} ↗
+                {t('getMap.external.reopen', { name })}
               </a>
             )}
           </div>
           <ol
             className="text-muted"
-            style={{ fontSize: 11, margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2 }}
+            style={{ fontSize: 11, margin: 0, paddingInlineStart: 18, display: 'flex', flexDirection: 'column', gap: 2 }}
           >
-            <li>Generate a map you like on {source.name}.</li>
-            <li>Export it as an image ({hint ? 'see the tip above' : 'PNG, JPEG, or WebP'}).</li>
-            <li>Come back here and drop the file below (or click to choose it).</li>
-            <li>Preview it, then import — you’ll calibrate the grid after it attaches.</li>
+            <li>{t('getMap.external.step.generate', { name })}</li>
+            <li>{hint ? t('getMap.external.step.exportTip') : t('getMap.external.step.export')}</li>
+            <li>{t('getMap.external.step.drop')}</li>
+            <li>{t('getMap.external.step.import')}</li>
           </ol>
           {importDisabledReason && (
             <p className="text-amber-300/90" style={{ fontSize: 11, margin: 0 }} data-testid={`generator-route-required-${source.id}`}>
@@ -301,7 +286,7 @@ export function ExternalGeneratorCard({
           <div
             role="button"
             tabIndex={0}
-            aria-label={`Drop your ${source.name} export here, or click to choose a file`}
+            aria-label={t('getMap.external.dropLabel', { name })}
             data-testid={`generator-dropzone-${source.id}`}
             className={`cf-inset border-dashed ${dragOver ? 'border-amber-400/70' : ''}`}
             style={{ padding: 10, cursor: 'pointer', textAlign: 'center', minHeight: 64 }}
@@ -331,21 +316,21 @@ export function ExternalGeneratorCard({
             {previewUrl ? (
               <img
                 src={previewUrl}
-                alt={`Preview of the ${source.name} export`}
+                alt={t('getMap.external.previewAlt', { name })}
                 data-testid={`generator-preview-${source.id}`}
                 style={{ maxWidth: '100%', maxHeight: 200, display: 'block', margin: '0 auto' }}
               />
             ) : (
               <span className="text-muted" style={{ fontSize: 11 }}>
-                Drop your exported map here, or click to choose a file.
+                {t('getMap.external.drop')}
               </span>
             )}
           </div>
 
           {file && (
             <p className="text-muted" style={{ fontSize: 11, margin: 0 }} data-testid={`generator-meta-${source.id}`}>
-              {file.name} · {formatBytes(file.size)}
-              {dims ? ` · ${dims.width}×${dims.height}px` : ''}
+              <bdi>{file.name}</bdi> · {formatBytes(file.size, t)}
+              {dims ? ` · ${t('getMap.pixels', dims)}` : ''}
             </p>
           )}
 
@@ -357,7 +342,7 @@ export function ExternalGeneratorCard({
 
           {file && !problem && (
             <label className="flex flex-col gap-1 text-muted" style={{ fontSize: 11 }}>
-              Map title
+              {t('getMap.field.title.label')}
               <input
                 type="text"
                 value={title}
@@ -378,9 +363,7 @@ export function ExternalGeneratorCard({
           )}
 
           <p className="text-muted" style={{ fontSize: 10, margin: 0 }}>
-            Imported under “{source.license}”. The map is saved DM-only — it won’t appear on the
-            player Handouts card until you reveal it. After it attaches, open Grid &amp; fog to
-            calibrate the grid to the map.
+            {t('getMap.external.savedNote', { license })}
           </p>
 
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -391,11 +374,11 @@ export function ExternalGeneratorCard({
               onClick={() => void submit()}
               title={importDisabledReason ?? undefined}
             >
-              {busy ? 'Importing…' : 'Import map'}
+              {busy ? t('getMap.importing') : t('getMap.import')}
             </Btn>
             {file && (
               <Btn density="xs" ghost className="text-[11px]" disabled={busy} onClick={clearStaged}>
-                Choose a different file
+                {t('getMap.external.another')}
               </Btn>
             )}
             <span style={{ flex: 1 }} />
@@ -409,7 +392,7 @@ export function ExternalGeneratorCard({
                 onCancelAcquisition();
               }}
             >
-              I’ll do this later
+              {t('getMap.external.later')}
             </Btn>
           </div>
         </div>

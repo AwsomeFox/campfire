@@ -20,6 +20,8 @@
  * global, guarded for SSR/test) so a unit spec can pin the behaviour without a browser.
  */
 
+import type { TFunction } from 'i18next';
+
 /** Accepted image MIME types — matches the server sniff (png/jpeg/webp) and ImageUpload. */
 export const ACCEPTED_EXPORT_MIME = ['image/png', 'image/jpeg', 'image/webp'] as const;
 
@@ -37,11 +39,11 @@ export const MIN_EXPORT_DIMENSION = 256;
 export const MAX_EXPORT_DIMENSION = 12_288;
 
 /** A human, one-megabyte-rounded size label for messages ("42.0 MB"). */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+export function formatBytes(bytes: number, t: TFunction): string {
+  if (bytes < 1024) return t('getMap.size.b', { size: bytes });
   const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(0)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
+  if (kb < 1024) return t('getMap.size.kb', { size: kb.toFixed(0) });
+  return t('getMap.size.mb', { size: (kb / 1024).toFixed(1) });
 }
 
 export interface ExportCandidate {
@@ -59,40 +61,25 @@ export interface ExportCandidate {
  * import. The messages are actionable ("re-export as PNG", "shrink it below 32 MB") rather
  * than bare rejections, per the issue's "explain how to fix invalid/oversized files".
  */
-export function describeExportProblem(file: ExportCandidate): string | null {
+export function describeExportProblem(file: ExportCandidate, t: TFunction): string | null {
   // Only reject a NON-EMPTY type that isn't in the accepted set. Some platforms/browsers
   // report an empty `type` for a legitimate PNG/JPEG/WebP; the server accepts by magic-byte
   // sniff, so blocking an empty type here would wrongly reject a valid export. Let it through
   // and let the server be the authority on the actual bytes.
   if (file.type && !(ACCEPTED_EXPORT_MIME as readonly string[]).includes(file.type)) {
-    return (
-      `Campfire can't import “${file.type}”. Most generators can export a PNG (best for maps), ` +
-      'JPEG, or WebP — re-export in one of those and drop it here.'
-    );
+    return t('getMap.problem.type', { type: file.type });
   }
   if (file.size > MAX_EXPORT_BYTES) {
-    return (
-      `That export is ${formatBytes(file.size)}, over the ${formatBytes(MAX_EXPORT_BYTES)} limit. ` +
-      'Export at a smaller resolution, or save as JPEG/WebP instead of PNG to shrink it.'
-    );
+    return t('getMap.problem.tooBig', { size: formatBytes(file.size, t), limit: formatBytes(MAX_EXPORT_BYTES, t) });
   }
-  if (file.size === 0) {
-    return 'That file is empty — the export may not have finished. Re-export and try again.';
-  }
+  if (file.size === 0) return t('getMap.problem.empty');
   if (file.width != null && file.height != null) {
-    const min = Math.min(file.width, file.height);
-    const max = Math.max(file.width, file.height);
-    if (min < MIN_EXPORT_DIMENSION) {
-      return (
-        `That image is only ${file.width}×${file.height}px — too small to read as a map. ` +
-        `Export at a higher resolution (at least ${MIN_EXPORT_DIMENSION}px on the shorter side).`
-      );
+    const { width, height } = file;
+    if (Math.min(width, height) < MIN_EXPORT_DIMENSION) {
+      return t('getMap.problem.tooSmall', { width, height, min: MIN_EXPORT_DIMENSION });
     }
-    if (max > MAX_EXPORT_DIMENSION) {
-      return (
-        `That image is ${file.width}×${file.height}px — larger than Campfire handles well. ` +
-        `Export below ${MAX_EXPORT_DIMENSION}px on the longer side.`
-      );
+    if (Math.max(width, height) > MAX_EXPORT_DIMENSION) {
+      return t('getMap.problem.tooLarge', { width, height, max: MAX_EXPORT_DIMENSION });
     }
   }
   return null;
