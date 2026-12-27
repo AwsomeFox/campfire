@@ -3,8 +3,8 @@
  * imported lazily so a missing/broken module only breaks its own route
  * (caught by RouteErrorBoundary) rather than the whole app at build time.
  */
-import { lazy, Suspense, type ReactNode } from 'react';
-import { createBrowserRouter } from 'react-router-dom';
+import { Fragment, lazy, Suspense, type ReactNode } from 'react';
+import { createBrowserRouter, useParams } from 'react-router-dom';
 import { Layout } from './Layout';
 import { AuthedLayout } from './AuthedLayout';
 import { RouteErrorBoundary } from './RouteErrorBoundary';
@@ -19,14 +19,23 @@ import { HomePage } from '../features/home/HomePage';
 import { NotFoundPage } from '../features/home/NotFoundPage';
 import { PUBLIC_BASE } from '../lib/public-base';
 
-function lazyPage(loader: Parameters<typeof lazy>[0]) {
+/**
+ * Starts the page afresh when its address names another entry or campaign: a question, an "Undo" bar
+ * or a form left open for one of them must not act on the next.
+ */
+function PerEntry({ children }: { children: ReactNode }) {
+  return <Fragment key={Object.values(useParams()).join('/')}>{children}</Fragment>;
+}
+
+/** `staysMounted`: the page keeps its live connection for the next fight or campaign, and clears the rest itself. */
+function lazyPage(loader: Parameters<typeof lazy>[0], { staysMounted = false } = {}) {
   const LazyComponent = lazy(loader);
   return (
     <RouteErrorBoundary>
       <Suspense
         fallback={<SkeletonRoute lines={5} />}
       >
-        <LazyComponent />
+        {staysMounted ? <LazyComponent /> : <PerEntry><LazyComponent /></PerEntry>}
       </Suspense>
     </RouteErrorBoundary>
   );
@@ -158,13 +167,13 @@ export const router = createBrowserRouter(
           },
           {
             path: '/c/:campaignId/encounters/:encounterId',
-            element: lazyPage(() => import('../features/encounters/RunSessionPage')),
+            element: lazyPage(() => import('../features/encounters/RunSessionPage'), { staysMounted: true }),
           },
           {
             // Player-facing AI-DM Table (issue #339) — the shared transcript + composer
             // where a Driver-mode session with the AI DM is actually played.
             path: '/c/:campaignId/table',
-            element: lazyPage(() => import('../features/ai-dm/AiTablePage')),
+            element: lazyPage(() => import('../features/ai-dm/AiTablePage'), { staysMounted: true }),
           },
           {
             path: '/c/:campaignId/search',

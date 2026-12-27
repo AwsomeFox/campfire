@@ -982,6 +982,7 @@ export default function AiTablePage() {
     setTakeoverError(null);
     setApprovalFailures([]);
     setSceneField('');
+    setInput('');
   }, [campaignId]);
 
   // #1501 — when the seat arms a NEW reversible action (after the first session load), surface the
