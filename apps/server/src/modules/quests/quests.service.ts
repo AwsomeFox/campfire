@@ -569,6 +569,8 @@ export class QuestsService {
       entityType: 'quest_objective',
       entityId: objectiveId,
       campaignId: quest.campaignId,
+      // The history does not hold objectives, so the log keeps the text that was replaced.
+      detail: JSON.stringify({ from: { text: existing.text, done: existing.done }, to: { text: row.text, done: row.done } }),
     });
     return objectiveToDomain(row);
   }

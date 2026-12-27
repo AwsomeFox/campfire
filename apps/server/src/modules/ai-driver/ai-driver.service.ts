@@ -97,6 +97,7 @@ import {
   resolveDriverToolPolicy,
   DRIVER_ALONE_TOOLS,
   DRIVER_FIGHT_TOOLS,
+  DRIVER_XP_GRANT_MAX,
   mayChangeWorldAlone,
   type DriverToolPolicyContext,
   type WorldEntity,
@@ -1380,6 +1381,7 @@ export function buildGroundingPreamble(
         '- You run this game alone. When the story needs it, create and change quests, objectives, NPCs, locations and characters, give XP, money and items, and level characters up with the matching tool. It happens at once and nobody checks it first.',
         '- A new quest or NPC is hidden from the players, and a new location is unexplored, unless you pass hidden:false or status:"explored" when you create it. Do that when the characters meet it now. You cannot show it later: only a DM shows something hidden.',
         '- A change to something hidden, or one that shows or hides something, waits for a DM or is refused, as the result says. It has not happened then: do not tell the players about it. You can delete nothing.',
+        '- You cannot empty or replace a name, a role, a reward, or the story, attacks and skills on a character sheet either. Send them with what is there and add to it. Only the body of a quest, NPC or location may be rewritten.',
         '- When a turn in a fight passes to a monster or NPC, stop there: you are asked for that turn by itself.',
       ]),
   '- You MAY resolve live play directly: apply HP/conditions, advance turns, reveal map regions.',
@@ -2997,7 +2999,7 @@ export class AiDriverService {
   private readonly heldTurns = new Map<string, AiDmStopReason | null>();
   private voteSeq = 0;
 
-  private nothingWaits?: (campaignId: number) => void;
+  private nothingWaits?: (campaignId: number, again?: boolean) => void;
 
   constructor(
     private readonly aiDm: AiDmService,
@@ -3642,6 +3644,8 @@ export class AiDriverService {
     this.deletePersistedControlState(campaignId);
     if (journal) this.persistControlState(fresh);
     this.stream.emit({ type: 'state', campaignId, state: fresh.state });
+    // A DM may have just let the AI run the game, in the middle of a fight.
+    this.nothingWaits?.(campaignId, true);
     return fresh;
   }
 
@@ -4001,6 +4005,7 @@ export class AiDriverService {
       });
     }
     const session = this.ensureSession(campaignId);
+    const wasPaused = session.status === 'paused';
     session.status = paused ? 'paused' : 'idle';
     // A pause is a deliberate ladder state; resuming clears it (but never steals the seat back
     // from a human who holds it — handback owns that transition).
@@ -4021,6 +4026,7 @@ export class AiDriverService {
     // #572: pause/resume is a control change the whole table must see in the log, not just
     // as a transient banner that a reloading client loses.
     this.recordControl(campaignId, { control: paused ? 'paused' : 'resumed', state: session.state });
+    if (!paused && wasPaused) this.nothingWaits?.(campaignId, true);
     return session;
   }
 
@@ -4394,7 +4400,9 @@ export class AiDriverService {
     // #572: an autonomy change belongs in the durable table log. A player who joins late must be
     // able to see that the AI stopped deciding mechanics on its own, not infer it from the fact
     // that damage stopped landing. Not when the AI only starts or stops running the game with it.
-    if (tellTheTable) this.recordControl(campaignId, { control: enabled ? 'collaborative' : 'collaborative_ended', state: session.state });
+    if (!tellTheTable) return;
+    this.recordControl(campaignId, { control: enabled ? 'collaborative' : 'collaborative_ended', state: session.state });
+    if (!enabled) this.nothingWaits?.(campaignId, true);
   }
 
   private freshSession(campaignId: number): AiDmSessionState {
@@ -4563,6 +4571,7 @@ export class AiDriverService {
         // Showing or hiding a place.
         return row && (row.status === 'unexplored') !== (args.status === 'unexplored') ? { world: 'ask_dm' } : {};
       }
+      case 'level_up_character':
       case 'upsert_character': {
         if (args.characterId === undefined) return created();
         const row = db
@@ -4572,28 +4581,36 @@ export class AiDriverService {
           .get();
         return judge(row && { ...row, hidden: false });
       }
+      case 'update_inventory_item': {
+        const row = db
+          .select({ name: inventoryItems.name, notes: inventoryItems.notes })
+          .from(inventoryItems)
+          .where(and(eq(inventoryItems.id, Number(args.itemId)), eq(inventoryItems.campaignId, campaignId), isNull(inventoryItems.deletedAt)))
+          .get();
+        return judge(row && { ...row, hidden: false, dmSecret: '' });
+      }
       case 'award_xp':
         // Taking XP away is no reward.
-        return Number(args.amount) > 0 ? { world: 'alone' } : {};
+        return Number(args.amount) > 0 ? verdict(Number(args.amount) <= DRIVER_XP_GRANT_MAX) : {};
       case 'apply_encounter_aftermath_xp':
-        return (await endedFight()) ? { world: 'alone' } : {};
+        return verdict(Boolean(await endedFight()) && Number(args.amount ?? 0) <= DRIVER_XP_GRANT_MAX);
       case 'update_encounter_aftermath_quest': {
         const fight = await endedFight();
         const linked = fight && quest(args.questId ?? fight.questId);
-        return linked && !linked.hidden ? { world: 'alone' } : {};
+        return verdict(Boolean(linked && !linked.hidden));
       }
       case 'transfer_encounter_aftermath_loot': {
-        if (!(await endedFight())) return {};
+        if (!(await endedFight())) return verdict(false);
         // Only what the fight left, and the coins once: this tool has no other limit.
         const { loot } = await this.encounters.getAftermath(Number(args.encounterId), 'dm');
         const item = loot.items.find((entry) => entry.id === args.itemId);
         const coins = args.transferCoins as Partial<typeof loot.coins> | undefined;
         const coinsLeft = !loot.coinsClaimed && Object.entries(coins ?? {}).every(([kind, n]) => Number(n ?? 0) <= loot.coins[kind as keyof typeof loot.coins]);
         const itemLeft = item !== undefined && Number(args.qty ?? item.qty) <= item.qty;
-        return (args.itemId === undefined || itemLeft) && (!coins || coinsLeft) ? { world: 'alone' } : {};
+        return verdict((args.itemId === undefined || itemLeft) && (!coins || coinsLeft));
       }
       default:
-        // Money, items and levels: their limits are in guardDriverLivePlayArgs and in the tools.
+        // Money and items: their limits are in guardDriverLivePlayArgs.
         return { world: 'alone' };
     }
   }
@@ -4615,14 +4632,17 @@ export class AiDriverService {
     });
   }
 
-  /** Tell `fn` when the AI ended a turn and no message waits for the next one. */
-  onNothingWaits(fn: (campaignId: number) => void): void {
+  /**
+   * Tell `fn` when the AI ended a turn and no message waits for the next one. `again`: when a person lets
+   * the AI play on, for example after a pause, so that it may take a turn that it began before.
+   */
+  onNothingWaits(fn: (campaignId: number, again?: boolean) => void): void {
     this.nothingWaits = fn;
   }
 
   /**
    * The monster or NPC whose turn it is, in a fight that players see, while the AI runs the game alone
-   * and could take that turn now.
+   * and could take that turn now. Not one that a DM gave to a player, such as a companion or a mount.
    */
   creatureToPlay(campaignId: number): { combatantId: number } | null {
     if (!this.db || !this.seatDrives(campaignId) || this.changesNeedApproval(campaignId)) return null;
@@ -4631,12 +4651,12 @@ export class AiDriverService {
     if (session.status !== 'idle' || session.state === 'awaiting_players' || isMidTurnFrozenState(session.state) || waitsForDm(session)) return null;
     if (session.phase === 'ended' || session.phase === 'wrap_up') return null;
     const row = this.db
-      .select({ combatantId: combatants.id, kind: combatants.kind })
+      .select({ combatantId: combatants.id, kind: combatants.kind, controllerUserId: combatants.controllerUserId })
       .from(encounters)
       .innerJoin(combatants, eq(combatants.id, encounters.currentCombatantId))
       .where(and(eq(encounters.campaignId, campaignId), eq(encounters.status, 'running'), eq(encounters.hidden, false)))
       .get();
-    return row && row.kind !== 'character' ? { combatantId: row.combatantId } : null;
+    return row && row.kind !== 'character' && row.controllerUserId === null ? { combatantId: row.combatantId } : null;
   }
 
   /** Whether the AI DM is on and in Driver mode in this campaign. */
@@ -9077,6 +9097,7 @@ export class AiDriverService {
       user,
     );
     await this.notify(campaignId, user, 'The AI DM resumed', `${prior?.memberId ?? user.id} handed the seat back to the AI.`);
+    this.nothingWaits?.(campaignId, true);
     return session;
   }
 

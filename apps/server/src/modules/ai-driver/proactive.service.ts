@@ -57,7 +57,7 @@ const PROACTIVE_PROMPTS: Record<string, string> = {
 
 /** While the AI runs the game alone, each creature gets a turn of its own. */
 const ONE_CREATURE_ONLY =
-  "\nPlay only this creature's turn. When it is over, stop: you are asked again for the next creature, and players play their own characters.";
+  "\nPlay only this creature's turn. When it is over, stop: you are asked again for the next creature, and players play their own characters and the creatures given to them.";
 
 /** The turns of monsters and NPCs while the AI runs the game alone. */
 interface CreatureTurns {
@@ -93,7 +93,7 @@ export class ProactiveService implements OnModuleDestroy {
       );
       return;
     }
-    this.driver.onNothingWaits((campaignId) => void this.playCreature(campaignId));
+    this.driver.onNothingWaits((campaignId, again) => void this.playCreature(campaignId, again));
     this.aiDm.registerProactiveSettingsCallback((campaignId, settings, seatEnabled) => {
       if (seatEnabled === false) this.stopCreatureTurns(campaignId);
       else this.watchCreatureTurns(campaignId);
@@ -139,11 +139,14 @@ export class ProactiveService implements OnModuleDestroy {
     this.creatureTurns.delete(campaignId);
   }
 
-  /** Asked when a turn begins, and again when the AI is done with what it was doing then. */
-  private async playCreature(campaignId: number): Promise<void> {
+  /**
+   * Asked when a turn begins, again when the AI is done with what it was doing then, and when a person
+   * lets the AI play on (`again`), who may then get the same creature a second time.
+   */
+  private async playCreature(campaignId: number, again = false): Promise<void> {
     const asked = this.creatureTurns.get(campaignId)?.asked;
     const creature = asked && this.driver.creatureToPlay(campaignId);
-    if (!creature || asked.has(creature.combatantId)) return;
+    if (!creature || (asked.has(creature.combatantId) && !again)) return;
     asked.add(creature.combatantId);
     const began = await this.executeProactiveTurn(
       campaignId, 'npcTurn', PROACTIVE_PROMPTS.npcTurn + ONE_CREATURE_ONLY, { nowOrNever: true },

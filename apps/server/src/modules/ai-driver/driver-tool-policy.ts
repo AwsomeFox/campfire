@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AiDmToolConfirmation, type DriverSessionProfile, type DriverToolPolicyClass } from '@campfire/schema';
 import type { DriverTool } from '../mcp/mcp-tools';
+import { fromJsonText } from '../../common/json';
 import { isDriverPreview } from './driver-turn-journal';
 
 // #1495 — DriverSessionProfile / DriverToolPolicyClass are defined in @campfire/schema (not
@@ -128,6 +129,10 @@ export const DRIVER_TREASURY_GRANT_MAX_PER_DENOMINATION = 10_000;
  * DM's own writes).
  */
 export const DRIVER_INVENTORY_GRANT_MAX_QTY = 100;
+/** The most XP one gift may add to a character without a DM. A fight at the highest levels stays below it. */
+export const DRIVER_XP_GRANT_MAX = 100_000;
+/** The most maximum hit points the AI may give a character without a DM. */
+export const DRIVER_HP_MAX_LIMIT = 1_000;
 /**
  * Cumulative cap on treasury granted (summed across every denomination and every
  * `adjust_treasury` call) during one `aftermath` window (#1781 / #1495).
@@ -228,13 +233,55 @@ export interface WorldEntity {
   dmSecret: string;
   portraitUrl?: string | null;
   ownerUserId?: string | null;
+  xp?: number;
+  level?: number;
+  hpMax?: number;
+}
+
+/** Text of a quest, NPC, place, character or item that no history keeps. The history has the body. */
+const TEXT_WITHOUT_HISTORY = ['name', 'title', 'reward', 'role', 'kind', 'species', 'className', 'background', 'notes'] as const;
+/** What an update of a character sheet replaces as a whole. The row holds it as JSON. */
+const SHEET_LISTS = [
+  'actions', 'skills', 'weaponProficiencies', 'saveProficiencies', 'resistances', 'vulnerabilities', 'immunities', 'spellSlots',
+] as const;
+
+/** Whether everything that `before` holds is still there in `after`. It may have another value. */
+function stillThere(before: unknown, after: unknown): boolean {
+  if (!before) return true;
+  if (after === undefined || after === null || after === '') return false;
+  if (Array.isArray(before)) {
+    const name = (entry: unknown) => (entry as { name?: unknown } | null)?.name ?? entry;
+    return Array.isArray(after) && before.every((old) => after.some((entry) => name(entry) === name(old) && stillThere(old, entry)));
+  }
+  if (typeof before !== 'object') return true;
+  return typeof after === 'object' && Object.entries(before).every(([key, old]) => stillThere(old, (after as Record<string, unknown>)[key]));
+}
+
+/** Whether the change removes something for good: text or a part of a sheet that is kept nowhere, XP or a level. */
+function takesAway(existing: WorldEntity, args: Record<string, unknown>): boolean {
+  const row = existing as unknown as Record<string, unknown>;
+  const plain = (text: unknown) => String(text ?? '').trim().toLowerCase();
+  return (
+    TEXT_WITHOUT_HISTORY.some((field) => args[field] !== undefined && !plain(args[field]).includes(plain(row[field]))) ||
+    SHEET_LISTS.some((field) => args[field] !== undefined && !stillThere(fromJsonText(row[field] as string | undefined, null), args[field])) ||
+    (['xp', 'level', 'hpMax'] as const).some((field) => args[field] !== undefined && Number(args[field]) < (existing[field] ?? 0))
+  );
+}
+
+/** Whether the change gives a character more than one gift may hold. */
+function givesTooMuch(existing: WorldEntity, args: Record<string, unknown>): boolean {
+  return (
+    Number(args.xp ?? 0) - (existing.xp ?? 0) > DRIVER_XP_GRANT_MAX ||
+    Number(args.hpMax ?? 0) > Math.max(DRIVER_HP_MAX_LIMIT, existing.hpMax ?? 0)
+  );
 }
 
 /**
- * Whether the AI may make this change to a quest, NPC, place or character without a DM. Not when
- * players cannot see the entity, when the change shows or hides it, or when it replaces a secret that
- * the AI cannot read and the history does not keep. Pictures and owners are a person's choice as well:
- * an address can point at a hidden handout, and an owner may edit the character.
+ * Whether the AI may make this change to a quest, NPC, place, character or item without a DM. Not when
+ * players cannot see the entity, when the change shows or hides it, or when it takes something away
+ * that nothing keeps, such as a secret that the AI cannot read or the story on a character sheet: that
+ * would be deleting it. Pictures and owners are a person's choice as well: an address can point at a
+ * hidden handout, and an owner may edit the character.
  */
 export function mayChangeWorldAlone(existing: WorldEntity | null, args: Record<string, unknown>): boolean {
   const changes = (field: 'portraitUrl' | 'ownerUserId') =>
@@ -243,7 +290,7 @@ export function mayChangeWorldAlone(existing: WorldEntity | null, args: Record<s
   if (!existing) return true;
   const hides = args.hidden === true || args.status === 'unexplored';
   const replacesSecret = args.dmSecret !== undefined && existing.dmSecret !== '' && args.dmSecret !== existing.dmSecret;
-  return !existing.hidden && !hides && !replacesSecret;
+  return !existing.hidden && !hides && !replacesSecret && !takesAway(existing, args) && !givesTooMuch(existing, args);
 }
 
 /**
@@ -420,7 +467,7 @@ function resolveSoloToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDe
     if (ctx.world === 'alone') return { policy: 'auto', profile, offer: true, undoable };
     // It takes the way to a DM that the tool has: a proposal, the list of waiting changes, or none.
     const policy = tool.proposalCapable ? 'propose' : onLivePlayAllowList ? 'confirm' : 'deny';
-    return { policy, profile, offer: true, reason: HIDDEN_WORLD_REASON, undoable };
+    return { policy, profile, offer: true, reason: WORLD_ASK_DM_REASON, undoable };
   }
 
   const override = PROFILE_TOOL_OVERRIDES[profile][tool.name];
@@ -466,8 +513,9 @@ const HIDDEN_FIGHT_REASON =
   'Players cannot see this fight, and it is not yours to show, so a DM decides. It has NOT happened yet. ' +
   'You may tell the players: "The DM has to approve the next step." Do not name the fight, describe it or say who is in it.';
 
-const HIDDEN_WORLD_REASON =
-  'This is hidden from the players, so a DM decides about it. It has NOT happened. Do not tell the players about it.';
+const WORLD_ASK_DM_REASON =
+  'A DM decides about this, because it is hidden from the players, takes something away or gives too much. ' +
+  'It has NOT happened. Do not tell the players about it.';
 
 function policyReason(policy: DriverToolPolicyClass, tool: string, profile: DriverSessionProfile): string | undefined {
   if (policy === 'confirm') return `${tool} requires DM confirmation during ${profile} play.`;

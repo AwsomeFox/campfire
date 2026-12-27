@@ -6,7 +6,9 @@ import {
   DRIVER_FORBIDDEN_PREFIXES,
   DRIVER_GENERATE_MAP_BUDGET_PER_TURN,
   DRIVER_POLICY_VIOLATIONS_BEFORE_EMERGENCY_PAUSE,
+  DRIVER_HP_MAX_LIMIT,
   DRIVER_UNDOABLE_TOOLS,
+  DRIVER_XP_GRANT_MAX,
   isDriverForbiddenToolName,
   isWithinAftermathWindow,
   mayChangeWorldAlone,
@@ -170,7 +172,7 @@ describe('driver-tool-policy (#474)', () => {
     });
 
     const seen = { hidden: false, dmSecret: '', portraitUrl: null, ownerUserId: '7' };
-    it.each<[string, Parameters<typeof mayChangeWorldAlone>[0], Record<string, unknown>, boolean]>([
+    it.each<[string, (Parameters<typeof mayChangeWorldAlone>[0] & Record<string, unknown>) | null, Record<string, unknown>, boolean]>([
       ['something new', null, { name: 'Ode' }, true],
       ['something new and hidden', null, { hidden: true, dmSecret: 'A spy.' }, true],
       ['something new with a picture', null, { portraitUrl: '/api/v1/attachments/4' }, false],
@@ -186,6 +188,22 @@ describe('driver-tool-policy (#474)', () => {
       ['text beside a secret', { ...seen, dmSecret: 'A lich.' }, { body: 'He nods.' }, true],
       ['what is hidden', { ...seen, hidden: true }, { body: 'He nods.' }, false],
       ['showing it', { ...seen, hidden: true }, { hidden: false }, false],
+      ['an empty reward', { ...seen, reward: '500 gp' }, { reward: '' }, false],
+      ['another title', { ...seen, title: 'Find the bell' }, { title: 'x' }, false],
+      ['more of a title', { ...seen, title: 'Find the bell' }, { title: 'Find the bell of Ode' }, true],
+      ['a new body, which the history keeps', { ...seen, body: 'He nods.' }, { body: '' }, true],
+      ['an empty story on a sheet', { ...seen, notes: 'Born at sea.' }, { notes: '' }, false],
+      ['more story on a sheet', { ...seen, notes: 'Born at sea.' }, { notes: 'Born at sea. Lost a ring.' }, true],
+      ['no attacks', { ...seen, actions: '[{"name":"Bow","damage":"1d8"}]' }, { actions: [] }, false],
+      ['an attack without its damage', { ...seen, actions: '[{"name":"Bow","damage":"1d8"}]' }, { actions: [{ name: 'Bow' }] }, false],
+      ['a better and a new attack', { ...seen, actions: '[{"name":"Bow","damage":"1d8"}]' }, { actions: [{ name: 'Axe' }, { name: 'Bow', damage: '1d8+1' }] }, true],
+      ['a lost skill', { ...seen, skills: '{"Stealth":"trained"}' }, { skills: { Arcana: 'trained' } }, false],
+      ['a better skill', { ...seen, skills: '{"Stealth":"trained"}' }, { skills: { Stealth: 'expert' } }, true],
+      ['less XP', { ...seen, xp: 900 }, { xp: 0 }, false],
+      ['a lower level', { ...seen, level: 3 }, { level: 1 }, false],
+      ['the most XP', { ...seen, xp: 900 }, { xp: 900 + DRIVER_XP_GRANT_MAX }, true],
+      ['too much XP', { ...seen, xp: 900 }, { xp: 901 + DRIVER_XP_GRANT_MAX }, false],
+      ['too many hit points', { ...seen, hpMax: 20 }, { hpMax: DRIVER_HP_MAX_LIMIT + 1 }, false],
     ])('decides about %s', (_what, existing, args, alone) => {
       expect(mayChangeWorldAlone(existing, args)).toBe(alone);
     });

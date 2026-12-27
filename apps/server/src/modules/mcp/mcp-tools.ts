@@ -3129,7 +3129,7 @@ export class McpToolsService {
         'with the same name (case-insensitive, same campaign) is updated in place — a true upsert, so an identical ' +
         're-run is idempotent rather than duplicating. A genuinely new name creates a new location. DM; with ' +
         'propose:true any member may submit a proposal instead. Supports a dmSecret field (DM-only text, stripped ' +
-        'from non-DM reads). Use set_location_discovery to change `status` with the "current location" demotion side-effect.',
+        'from non-DM reads). A location set to status "current" becomes the campaign\'s only current location, as with set_location_discovery.',
       {
         campaignId: CampaignIdArg,
         locationId: Id.optional().describe('Existing location id (update); omit to create'),

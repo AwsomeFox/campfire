@@ -227,6 +227,17 @@ export interface RestPartyResult {
 }
 export interface PartyRecoveryApplyResult { batchId: number; kind: RestKind | 'custom'; ruleSystem: string; characterIds: number[]; }
 
+/**
+ * What an edit changed on a sheet, for the audit log: a character has no history, so this is the only
+ * place that keeps the old values. The story and the secret can be long or private and are only named.
+ */
+function sheetChanges(before: Character, after: Character): string | undefined {
+  const changed = (Object.keys(after) as Array<keyof Character>)
+    .filter((field) => field !== 'updatedAt' && field !== 'conditionInstances' && JSON.stringify(before[field]) !== JSON.stringify(after[field]))
+    .map((field) => [field, field === 'notes' || field === 'dmSecret' ? 'changed' : { from: before[field], to: after[field] }]);
+  return changed.length ? JSON.stringify(Object.fromEntries(changed)) : undefined;
+}
+
 @Injectable()
 export class CharactersService {
   // Issue #1943 review: requestChecks' post-commit per-row audit write needs a Logger to
@@ -1550,7 +1561,7 @@ export class CharactersService {
       entityType: 'character',
       entityId: id,
       campaignId: existing.campaignId,
-      ...(becameActive ? { detail: 'draft finished, now active' } : {}),
+      detail: becameActive ? 'draft finished, now active' : sheetChanges(toDomain(fresh), toDomain(row)),
     });
     this.emitCharacterUpdated(existing.campaignId, id, user.id);
     return redactSecret(toDomain(row), role);

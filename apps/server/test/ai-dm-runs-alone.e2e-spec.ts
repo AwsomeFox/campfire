@@ -189,6 +189,59 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect(await proposals()).toEqual([]);
   });
 
+  it('asks a DM before it empties a sheet or a text that nothing keeps, or takes XP away', async () => {
+    const sheet = { xp: 900, level: 3, notes: 'Born at sea.', background: 'Sailor', actions: [{ name: 'Bow', damage: '1d8' }] };
+    expect((await api('patch', `characters/${miraId}`, sheet)).status).toBe(200);
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Find the bell', reward: '500 gp and the deed', hidden: false });
+    const objective = await made(`quests/${quest.id}/objectives`, { text: 'Dive for it' });
+    for (const change of [
+      call('upsert_character', { campaignId, characterId: miraId, notes: '', actions: [], background: '' }),
+      call('upsert_character', { campaignId, characterId: miraId, xp: 0, level: 1 }),
+      call('update_quest', { questId: quest.id, title: 'x', body: '', reward: '' }),
+    ]) {
+      expect({ change, is: await turn(change) }).toEqual({ change, is: ['proposed'] });
+    }
+    expect((await api('get', `characters/${miraId}`)).body).toMatchObject({ ...sheet, actions: [expect.objectContaining(sheet.actions[0])] });
+    expect((await api('get', `quests/${quest.id}`)).body).toMatchObject({ title: 'Find the bell', reward: '500 gp and the deed' });
+
+    const item = await made(`campaigns/${campaignId}/inventory`, { name: 'Silver bell', notes: 'Rings for the dead.' });
+    expect(await turn(call('update_inventory_item', { itemId: item.id, notes: '' }))).toEqual(['waiting']);
+
+    // It may add to a sheet, and the log keeps what a change replaced.
+    expect(
+      await turn(
+        call('upsert_character', { campaignId, characterId: miraId, notes: 'Born at sea. Lost a ring.', level: 4 }),
+        call('update_objective', { questId: quest.id, objectiveId: objective.id, text: 'Dive at dawn' }),
+      ),
+    ).toEqual(['done', 'done']);
+    const detail = async (action: string) => JSON.parse(((await log(action)) as unknown as Array<{ detail: string }>)[0].detail);
+    expect(await detail('character.update')).toEqual({ notes: 'changed', level: { from: 3, to: 4 } });
+    expect(await detail('quest.objective.update')).toMatchObject({ from: { text: 'Dive for it' }, to: { text: 'Dive at dawn' } });
+  });
+
+  it('asks a DM about a gift of XP or hit points that is far too large', async () => {
+    expect(await turn(call('award_xp', { campaignId, characterId: miraId, amount: 1_000_000_000 }))).toEqual(['waiting']);
+    expect(await turn(call('award_xp', { campaignId, amount: 900_000 }))).toEqual(['waiting']);
+    expect(await turn(call('level_up_character', { characterId: miraId, hpMax: 1_000_000 }))).toEqual(['waiting']);
+    expect(await turn(call('upsert_character', { campaignId, characterId: miraId, xp: 1_000_000_000 }))).toEqual(['proposed']);
+    expect((await api('get', `characters/${miraId}`)).body).toMatchObject({ xp: 0, level: 1, hpMax: 20 });
+  });
+
+  it('keeps these limits in the half hour after a fight that a DM ended', async () => {
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'The traitor' });
+    const { id: encounterId } = await made(`campaigns/${campaignId}/encounters`, { name: 'At the ford', hidden: false });
+    for (const step of ['roll-initiative', 'start', 'end']) await made(`encounters/${encounterId}/${step}`, {});
+    expect(
+      await turn(
+        call('transfer_encounter_aftermath_loot', { encounterId, transferCoins: { gp: 5_000_000 } }),
+        call('update_encounter_aftermath_quest', { encounterId, questId: quest.id, questStatus: 'completed' }),
+        call('apply_encounter_aftermath_xp', { encounterId, amount: 1_000_000_000, characterIds: [miraId] }),
+      ),
+    ).toEqual(['waiting', 'waiting', 'waiting']);
+    expect((await api('get', `campaigns/${campaignId}/treasury`)).body.gp).toBe(0);
+    expect((await api('get', `quests/${quest.id}`)).body.status).toBe('available');
+  });
+
   it('keeps what it makes hidden from players, and cannot show it later', async () => {
     expect(
       await turn(
@@ -360,6 +413,36 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       await quiet();
       expect(h.mock.received).toHaveLength(0);
       expect(await onTurn()).toBe('Grey wolf');
+    });
+
+    it('leaves a creature that a DM gave to a player to that player', async () => {
+      const hound = (await fight()).combatants.find((c) => c.name === 'Grey wolf')!;
+      expect((await api('patch', `encounters/${fightId}/combatants/${hound.id}`, { controllerUserId: playerId })).status).toBe(200);
+      await made(`encounters/${fightId}/next-turn`, {});
+      await quiet();
+      expect(h.mock.received).toHaveLength(0);
+      expect(await onTurn()).toBe('Grey wolf');
+      // The next one is the AI's again.
+      h.script({ text: 'The white wolf waits.' });
+      await made(`encounters/${fightId}/next-turn`, {});
+      await until(() => forCreatures() === 1);
+    });
+
+    it.each([
+      ['a pause', () => api('post', `campaigns/${campaignId}/ai-dm/pause`, { paused: true }), () => api('post', `campaigns/${campaignId}/ai-dm/resume`, {})],
+      ['a takeover', () => api('post', `campaigns/${campaignId}/ai-dm/grant-takeover`, {}), () => api('post', `campaigns/${campaignId}/ai-dm/handback`, {})],
+      ['approval of every change', () => approveEverything(true), () => approveEverything(false)],
+      ['the AI was off', () => api('put', `campaigns/${campaignId}/ai-dm`, { mode: 'off' }), () => approveEverything(false)],
+    ])('plays the monster that is up after %s', async (_what, stop, goOn) => {
+      expect((await stop()).status).toBeLessThan(300);
+      await made(`encounters/${fightId}/next-turn`, {});
+      await quiet();
+      expect(h.mock.received).toHaveLength(0);
+      h.script({ text: 'The grey wolf growls.' });
+      expect((await goOn()).status).toBeLessThan(300);
+      await until(() => forCreatures() === 1);
+      await quiet();
+      expect(h.mock.received).toHaveLength(1);
     });
 
     it('starts nothing when somebody takes a turn back', async () => {

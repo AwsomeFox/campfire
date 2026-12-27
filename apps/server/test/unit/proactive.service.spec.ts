@@ -292,6 +292,10 @@ describe('ProactiveService', () => {
       nothingWaits(1);
       await settle();
       expect(driver.runTurn).toHaveBeenCalledTimes(2);
+      // A person let the AI play on.
+      nothingWaits(1, true);
+      await settle();
+      expect(driver.runTurn).toHaveBeenCalledTimes(3);
     });
 
     it('stops when the seat is switched off', async () => {
