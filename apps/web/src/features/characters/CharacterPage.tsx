@@ -85,8 +85,9 @@ import { DeathSaveTracker } from '../encounters/combat/DeathSaves';
 import { SharedDiceLog } from '../dice/SharedDiceLog';
 import { findLeveledConditionTrack, conditionLevel } from './leveledCondition';
 import { CHARACTER_STATUSES, StatusTag } from './status';
+import { isAmbiguousOutcome } from '../../lib/ambiguousMutation';
 import { api, API, ApiError } from '../../lib/api';
-import { ChangedElsewhereError, createSheetSaver, useSheetPresses, type SaveSheet, type SheetChange } from './sheetSaves';
+import { ChangedElsewhereError, sheetSaverFor, useSheetPresses, type SaveSheet, type SheetChange } from './sheetSaves';
 import { StaleWriteConflict } from '../../components/StaleWriteConflict';
 import {
   compositionSafeEscapeHandler,
@@ -242,13 +243,11 @@ export default function CharacterPage() {
    */
   const characterEpochRef = useRef(0);
 
-  const saver = useMemo(
-    () => createSheetSaver(id, (sheet) => {
-      if (id !== shownIdRef.current) return;
-      // An answer to a save leaves out some fields that only a load brings.
-      setCharacter((prev) => (prev?.id === sheet.id ? { ...prev, ...sheet } : sheet));
-    }),
-    [id],
+  const saver = useMemo(() => sheetSaverFor(id), [id]);
+  useEffect(
+    // An answer to a save leaves out some fields that only a load brings.
+    () => saver.watch((sheet) => setCharacter((prev) => (prev?.id === sheet.id ? { ...prev, ...sheet } : sheet))),
+    [saver],
   );
 
   const load = useCallback(async () => {
@@ -488,6 +487,7 @@ export default function CharacterPage() {
           <SheetEditForm
             character={character}
             adapter={adapter}
+            save={saver.save}
             onCancel={() => setEditingSheet(false)}
             onSaved={() => {
               setEditingSheet(false);
@@ -797,12 +797,14 @@ export default function CharacterPage() {
 function SheetEditForm({
   character,
   adapter,
+  save: saveSheet,
   onCancel,
   onSaved,
   onError,
 }: {
   character: Character;
   adapter: RuleSystemAdapter;
+  save: SaveSheet;
   onCancel: () => void;
   onSaved: () => void;
   onError: (msg: string | null) => void;
@@ -813,6 +815,15 @@ function SheetEditForm({
   // The sheet as it was when the form opened. Only what one changed since then is sent, so that
   // saving a new name does not bring back an old level.
   const [opened] = useState(baseline);
+  // Fields that were sent in a save whose answer got lost. The server may have them, so they are sent
+  // again, also when one has typed the old value back.
+  const unsureRef = useRef<string[]>([]);
+  // A save can end after one left the form: what is open by then is not its own.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const [name, setName] = useState(baseline.name);
   const [species, setSpecies] = useState(baseline.species);
   const [className, setClassName] = useState(baseline.className);
@@ -896,30 +907,42 @@ function SheetEditForm({
     const hpMaxNum = (hpMaxParsed as { ok: true; value: number }).value;
     setSaving(true);
     onError(null);
+    const sent: string[] = [];
+    const changed = (key: string, now: string, before: string) => {
+      const send = now !== before || unsureRef.current.includes(key);
+      if (send) sent.push(key);
+      return send;
+    };
     try {
-      const changedStats = Object.fromEntries(Object.entries(statNums).filter(([key]) => stats[key] !== opened.stats[key]));
-      await api.patch(`${API}/characters/${character.id}`, {
-        ...(name !== opened.name ? { name: name.trim() } : {}),
-        ...(species !== opened.species ? { species: species.trim() } : {}),
-        ...(className !== opened.className ? { className: className.trim() } : {}),
-        ...(background !== opened.background ? { background: background.trim() } : {}),
-        ...(level !== opened.level ? { level: levelNum } : {}),
+      const typed: Partial<Character> = {
+        ...(changed('name', name, opened.name) ? { name: name.trim() } : {}),
+        ...(changed('species', species, opened.species) ? { species: species.trim() } : {}),
+        ...(changed('className', className, opened.className) ? { className: className.trim() } : {}),
+        ...(changed('background', background, opened.background) ? { background: background.trim() } : {}),
+        ...(changed('level', level, opened.level) ? { level: levelNum } : {}),
         // `ac` stays the same number: parts of the app that know one armor class read that one.
-        // A sheet from before the form knew both has its KAC only in `ac`; see `characterSheetDraftFrom`.
-        ...(ac !== opened.ac || (twoArmorClasses && character.kac === null) ? { ac: acValue, ...(twoArmorClasses ? { kac: acValue } : {}) } : {}),
-        ...(twoArmorClasses && eac !== opened.eac ? { eac: eacValue } : {}),
-        ...(speed !== opened.speed ? { speed: speedValue } : {}),
-        ...(hpMax !== opened.hpMax ? { hpMax: hpMaxNum } : {}),
+        ...(changed('ac', ac, opened.ac) ? { ac: acValue, ...(twoArmorClasses ? { kac: acValue } : {}) } : {}),
+        ...(twoArmorClasses && changed('eac', eac, opened.eac) ? { eac: eacValue } : {}),
+        ...(changed('speed', speed, opened.speed) ? { speed: speedValue } : {}),
+        ...(changed('hpMax', hpMax, opened.hpMax) ? { hpMax: hpMaxNum } : {}),
         // Only a status the person changed: the server makes a finished draft active (issue #2323).
         ...(chosenStatus ? { status: chosenStatus } : {}),
-        // The server changes only the scores that are sent.
-        ...(Object.keys(changedStats).length > 0 ? { stats: changedStats } : {}),
+      };
+      // The server changes only the scores that are sent.
+      const typedStats = Object.fromEntries(Object.entries(statNums).filter(([key]) => changed(`stats.${key}`, stats[key], opened.stats[key])));
+      await saveSheet((sheet) => {
+        // A sheet from before the form knew both has its KAC only in `ac`; see `characterSheetDraftFrom`.
+        const kac = twoArmorClasses && sheet.kac === null && sheet.ac !== null ? { kac: sheet.ac } : {};
+        const statsLeft = Object.entries(typedStats).some(([key, score]) => abilityScore(sheet, key) !== score);
+        return { ...kac, ...typed, ...(statsLeft ? { stats: typedStats } : {}) };
       });
+      if (!mountedRef.current) return true;
       clearPersistedDraftRef.current();
       onSaved();
       announce(t('characterSheet.saved', { name: name.trim() }));
       return true;
     } catch (err) {
+      if (isAmbiguousOutcome(err)) unsureRef.current.push(...sent);
       onError(err instanceof ApiError ? err.message : t('characterSheet.saveFailed'));
       return false;
     } finally {
@@ -929,8 +952,6 @@ function SheetEditForm({
     ac,
     announce,
     background,
-    character.id,
-    character.kac,
     chosenStatus,
     className,
     classFieldVisible,
@@ -943,6 +964,7 @@ function SheetEditForm({
     onError,
     onSaved,
     opened,
+    saveSheet,
     species,
     speed,
     stats,
@@ -1473,7 +1495,7 @@ type SheetCardProps = {
   onError: (msg: string | null) => void;
 };
 
-/** A card that changes entries of a record or a list; see `createSheetSaver`. */
+/** A card that changes entries of a record or a list; see `sheetSaves.ts`. */
 type SheetEntriesProps = Omit<SheetCardProps, 'onChange'> & { save: SaveSheet };
 
 /** A small dice-roll button that posts a roll to the shared dice log. */
@@ -1896,7 +1918,7 @@ function VitalsBlock({
  * is not a character falls back to the refresh instead of being trusted.
  *
  * The sheet's other controls stay enabled while this request is in flight, so a change that lands
- * first makes this response the older one; `createSheetSaver` then leaves it out by its version.
+ * first makes this response the older one; the saver then leaves it out by its version.
  */
 function TempHpControl({
   character,

@@ -5,11 +5,15 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-dom';
 import { Character, CharacterAction, isCharacterSheetComplete, StarfinderAdapter } from '@campfire/schema';
 import '../../src/i18n';
+import { hasInFlightActions } from '../../src/lib/reloadGuard';
 import CharacterPage from '../../src/features/characters/CharacterPage';
 import { AsMember, campaign, installBrowserStubs, refusal, stubServer, type Route } from './support/fight';
 
 beforeAll(installBrowserStubs);
-afterEach(() => {
+afterEach(async () => {
+  // A save goes on after its page is gone, and the next test opens the same character.
+  await waitFor(() => expect(hasInFlightActions()).toBe(false));
+  await new Promise((resolve) => setTimeout(resolve, 0));
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -27,8 +31,11 @@ function open(sheet: Route, ruleSystem = 'dnd5e') {
   });
   // The edit form asks the router before one leaves it, which needs a data router.
   const router = createMemoryRouter([{
-    element: <AsMember role="player" characterId={7}><Link to="/c/1/characters/8">Go to Borin</Link><Outlet /></AsMember>,
-    children: [{ path: '/c/:campaignId/characters/:characterId', element: <CharacterPage /> }],
+    element: <AsMember role="player" characterId={7}>
+      <Link to="/c/1/characters/8">Go to Borin</Link><Link to="/c/1/characters/7">Go to Aria</Link><Link to="/c/1/party">Go to the party</Link>
+      <Outlet />
+    </AsMember>,
+    children: [{ path: '/c/:campaignId/characters/:characterId', element: <CharacterPage /> }, { path: '/c/1/party', element: 'The party' }],
   }], { initialEntries: ['/c/1/characters/7'] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -151,6 +158,7 @@ test('a Starfinder sheet takes both armor classes, and is complete with them', a
   const soldier = Character.parse({ ...aria, className: 'Soldier', ac: 14, hpMax: 12, status: 'draft' });
   expect(isCharacterSheetComplete(soldier, StarfinderAdapter)).toBe(false);
   const server = open(() => soldier, 'starfinder-1e');
+  server.routes['PATCH /characters/7'] = ({ body }) => ({ ...soldier, ...(body as Partial<Character>) });
   fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
   const kac = screen.getByLabelText<HTMLInputElement>(/^KAC/);
   expect(kac.value).toBe('14');
@@ -167,6 +175,7 @@ test('a Starfinder sheet takes both armor classes, and is complete with them', a
 
 test('a sheet of another game has one armor class and sends no other', async () => {
   const server = open(() => ({ ...aria, ac: 14, hpMax: 12 }));
+  server.routes['PATCH /characters/7'] = ({ body }) => ({ ...aria, ...(body as Partial<Character>) });
   fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
   expect(screen.queryByLabelText(/^EAC/)).toBeNull();
   fireEvent.change(screen.getByLabelText(/^AC/), { target: { value: '15' } });
@@ -201,7 +210,7 @@ test('the sheet says that a score can be tapped only where one can', async () =>
 function openShared(start: Partial<Character> = {}, ruleSystem = 'dnd5e') {
   let sheet: Character = { ...aria, level: 5, ...start };
   const write = (fields: Partial<Character>) => {
-    sheet = { ...sheet, ...fields, updatedAt: new Date(Date.parse(sheet.updatedAt) + 1000).toISOString() };
+    sheet = { ...sheet, ...fields, stats: { ...sheet.stats, ...fields.stats }, updatedAt: new Date(Date.parse(sheet.updatedAt) + 1000).toISOString() };
     return sheet;
   };
   const server = open(() => sheet, ruleSystem);
@@ -259,7 +268,7 @@ test('the form of the sheet saves only what one changed in it', async () => {
   fireEvent.change(screen.getByLabelText(/^Species/), { target: { value: 'Elf' } });
   fireEvent.change(within(screen.getByTestId('character-sheet-edit')).getByLabelText(/^WIS/), { target: { value: '14' } });
   saveSheet();
-  await waitFor(() => expect(savedSheets(server)).toEqual([{ species: 'Elf', stats: { WIS: 14 } }]));
+  await waitFor(() => expect(server.sheet()).toMatchObject({ species: 'Elf', level: 6, hpMax: 38, stats: { ...aria.stats, STR: 12, WIS: 14 } }));
 });
 
 test('a removed entry does not come back when the sheet cannot be loaded after it', async () => {
@@ -421,7 +430,7 @@ test('text kept from an earlier visit brings back only what one had typed', asyn
   fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }));
   expect(screen.getByLabelText<HTMLInputElement>(/^Species/).value).toBe('Elf');
   saveSheet();
-  await waitFor(() => expect(savedSheets(server)).toEqual([{ species: 'Elf' }]));
+  await waitFor(() => expect(savedSheets(server)).toEqual([{ species: 'Elf', expectedUpdatedAt: '2026-01-02T00:00:00.000Z' }]));
 });
 
 test('a save that fails after one went to another character says nothing there', async () => {
@@ -437,4 +446,186 @@ test('a save that fails after one went to another character says nothing there',
   answer();
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.queryByText('The server is busy.')).toBeNull();
+});
+
+test.each<[string, Partial<Character>, Partial<Character>, Partial<Character>]>([
+  ['both armor classes that the DM set', {}, { kac: 14, eac: 13 }, { species: 'Elf', ac: null, kac: 14, eac: 13 }],
+  ['the KAC that the DM set on an old sheet', { ac: 12 }, { kac: 18 }, { species: 'Elf', ac: 12, kac: 18 }],
+  ['the KAC of an old sheet, which gets its own field', { ac: 12 }, { ac: 13 }, { species: 'Elf', ac: 13, kac: 13 }],
+])('Starfinder: the form of the sheet keeps %s', async (_what, start, theirs, wanted) => {
+  const server = openShared(start, 'starfinder-1e');
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  server.someoneElseSaves(theirs);
+  fireEvent.change(screen.getByLabelText(/^Species/), { target: { value: 'Elf' } });
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(server.sheet()).toMatchObject(wanted);
+});
+
+/** Stores the next save, and keeps its answer back until `answer` is called. */
+function holdNextAnswer(server: ReturnType<typeof openShared>) {
+  let answer!: () => void;
+  const waiting = new Promise<void>((resolve) => { answer = resolve; });
+  server.routes['PATCH /characters/7'] = async (request) => {
+    server.routes['PATCH /characters/7'] = server.patch;
+    const saved = server.patch(request);
+    await waiting;
+    return saved;
+  };
+  server.routes['GET /characters/8'] = () => ({ ...aria, id: 8, name: 'Borin' });
+  return answer;
+}
+const goToBorin = async () => {
+  fireEvent.click(screen.getByRole('link', { name: 'Go to Borin' }));
+  await screen.findByRole('heading', { level: 1, name: /Borin/ });
+};
+const goToAria = async () => {
+  fireEvent.click(screen.getByRole('link', { name: 'Go to Aria' }));
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+};
+const goToListAndBack = async () => {
+  fireEvent.click(screen.getByRole('link', { name: 'Go to the party' }));
+  await screen.findByText('The party');
+  await goToAria();
+};
+const idle = () => waitFor(() => expect(hasInFlightActions()).toBe(false));
+
+test.each([
+  ['another character', async () => { await goToBorin(); await goToAria(); }],
+  ['the party', goToListAndBack],
+])('after going to %s and back during a slow save, newer presses win', async (_where, away) => {
+  const server = openShared({}, 'pf2e');
+  await screen.findByTestId('character-skills');
+  const answer = holdNextAnswer(server);
+  press(/^Medicine: /);
+  press(/^Arcana: /);
+  await away();
+  for (let i = 0; i < 3; i++) press(/^Arcana: /);
+  expect(screen.getByRole('button', { name: /^Arcana: master/ })).toBeTruthy();
+  answer();
+  await idle();
+  expect(server.sheet().skills).toEqual({ Medicine: 'trained', Arcana: 'master' });
+  expect(screen.getByRole('button', { name: /^Arcana: master/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Medicine: trained/ })).toBeTruthy();
+});
+
+test('a late answer from an earlier visit hides nothing that was saved since', async () => {
+  const server = openShared();
+  await screen.findByTestId('character-skills');
+  const answer = holdNextAnswer(server);
+  press(/^Medicine proficiency/);
+  await goToBorin();
+  await goToAria();
+  press(/^Arcana proficiency/);
+  press('+ Add');
+  typeName('Curse');
+  press('Add action');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  answer();
+  await waitFor(() => expect(server.sheet().actions).toHaveLength(1));
+  await idle();
+  expect(server.sheet().skills).toEqual({ Medicine: 'proficient', Arcana: 'proficient' });
+  expect(await screen.findByRole('button', { name: 'Edit Curse' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Arcana proficiency, proficient/ })).toBeTruthy();
+});
+
+test('a sheet loaded before a save does not hide it, and still brings what only a load has', async () => {
+  const server = openShared();
+  await screen.findByTestId('character-skills');
+  const answer = holdNextAnswer(server);
+  const old = { ...server.sheet(), referencedInSessions: [{ id: 3, number: 4, title: 'The old mill' }] };
+  press(/^Medicine proficiency/);
+  await goToBorin();
+  let load!: () => void;
+  const loading = new Promise<void>((resolve) => { load = resolve; });
+  server.routes['GET /characters/7'] = async () => { await loading; return old; };
+  fireEvent.click(screen.getByRole('link', { name: 'Go to Aria' }));
+  answer();
+  await screen.findByRole('button', { name: /^Medicine proficiency, proficient/ });
+  load();
+  expect(await screen.findByText(/The old mill/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Medicine proficiency, proficient/ })).toBeTruthy();
+});
+
+test('a save of the form that ends later does not close the form of another character', async () => {
+  const server = openShared();
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  const answer = holdNextAnswer(server);
+  fireEvent.change(screen.getByLabelText(/^Species/), { target: { value: 'Elf' } });
+  saveSheet();
+  fireEvent.click(screen.getByRole('link', { name: 'Go to Borin' }));
+  fireEvent.click(await screen.findByRole('button', { name: /discard/i }));
+  await screen.findByRole('heading', { level: 1, name: /Borin/ });
+  fireEvent.click(screen.getByRole('button', { name: '✎ Edit sheet' }));
+  fireEvent.change(screen.getByLabelText(/^Species/), { target: { value: 'Dwarf' } });
+  answer();
+  await idle();
+  expect(screen.getByLabelText<HTMLInputElement>(/^Species/).value).toBe('Dwarf');
+});
+
+/** The server stores the next save, but its answer never arrives. */
+function loseNextAnswer(server: ReturnType<typeof openShared>) {
+  server.routes['PATCH /characters/7'] = (request) => {
+    server.routes['PATCH /characters/7'] = server.patch;
+    server.patch(request);
+    throw new TypeError('Failed to fetch');
+  };
+}
+
+test.each<[string, string, Partial<Character>, () => void, Partial<Character>, RegExp]>([
+  ['the rank of a skill', 'pf2e', {}, () => press(/^Medicine: /), { skills: { Medicine: 'trained' } }, /^Medicine: trained/],
+  ['the rank of a save', 'pf2e', {}, () => press(/^Will: /), { saveRanks: { WIS: 'expert' } }, /^Will: expert/],
+  ['a skill taken off the sheet', 'dnd5e', { skills: { Arcana: 'expertise' } }, () => press(/^Arcana proficiency/), { skills: {} }, /^Arcana proficiency, not proficient/],
+])('%s that is saved is not called unsaved when the answer got lost', async (_what, game, start, tap, wanted, name) => {
+  const server = openShared(start, game);
+  await screen.findByTestId('character-skills');
+  loseNextAnswer(server);
+  tap();
+  await idle();
+  expect(server.sheet()).toMatchObject(wanted);
+  expect(await screen.findByRole('button', { name })).toBeTruthy();
+  expect(screen.queryByText(/^Couldn't update/)).toBeNull();
+});
+
+test('a rank that did not reach the server is called unsaved, and pressing again saves it once', async () => {
+  const server = openShared({}, 'pf2e');
+  await screen.findByTestId('character-skills');
+  server.routes['PATCH /characters/7'] = () => { throw new TypeError('Failed to fetch'); };
+  press(/^Medicine: /);
+  expect(await screen.findByText("Couldn't update skills.")).toBeTruthy();
+  server.routes['PATCH /characters/7'] = server.patch;
+  press(/^Medicine: untrained/);
+  await waitFor(() => expect(server.sheet().skills).toEqual({ Medicine: 'trained' }));
+  await waitFor(() => expect(screen.queryByText("Couldn't update skills.")).toBeNull());
+});
+
+test('the form of the sheet that is saved closes when the answer got lost', async () => {
+  const server = openShared({ species: 'Human' });
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  fireEvent.change(screen.getByLabelText(/^Species/), { target: { value: 'Elf ' } });
+  fireEvent.change(within(screen.getByTestId('character-sheet-edit')).getByLabelText(/^WIS/), { target: { value: '14' } });
+  loseNextAnswer(server);
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(server.sheet()).toMatchObject({ species: 'Elf', stats: { WIS: 14 } });
+  expect(screen.getByText('Elf')).toBeTruthy();
+  expect(screen.queryByText("Couldn't save the sheet.")).toBeNull();
+});
+
+test('a value typed back after the connection broke is saved', async () => {
+  const server = openShared({ species: 'Human' });
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  const type = (species: string) => fireEvent.change(screen.getByLabelText(/^Species/), { target: { value: species } });
+  type('Elf');
+  loseNextAnswer(server);
+  const online = server.routes['GET /characters/7'];
+  server.routes['GET /characters/7'] = () => { throw new TypeError('Failed to fetch'); };
+  saveSheet();
+  expect(await screen.findByText("Couldn't save the sheet.")).toBeTruthy();
+  expect(server.sheet().species).toBe('Elf');
+  server.routes['GET /characters/7'] = online;
+  type('Human');
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(server.sheet().species).toBe('Human');
 });

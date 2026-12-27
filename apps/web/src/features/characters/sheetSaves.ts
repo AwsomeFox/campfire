@@ -21,20 +21,50 @@ export class ChangedElsewhereError extends Error {
 
 const MAX_TRIES = 5;
 
+/** The same content. The order of the names in a record or a list does not matter. */
+function sameContent(a: unknown, b: unknown): boolean {
+  const text = (value: unknown) => JSON.stringify(value, (_key, v) =>
+    Array.isArray(v) ? [...v].sort() : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort()) : v);
+  return text(a) === text(b);
+}
+
+/** The sheet already is as the change makes it. */
+function isMade(change: SheetChange, sheet: Character): boolean {
+  return Object.entries(change(sheet) ?? {}).every(([field, value]) => sameContent(value, sheet[field as keyof Character]));
+}
+
+type SheetSaver = ReturnType<typeof createSheetSaver>;
+
+/** Savers with changes that still wait. They go on after one leaves the sheet. */
+const busySavers = new Map<number, SheetSaver>();
+
+/** Coming back to a sheet that is still being saved goes on in the same row of changes. */
+export function sheetSaverFor(characterId: number): SheetSaver {
+  return busySavers.get(characterId) ?? createSheetSaver(characterId);
+}
+
 /**
  * Saves changes to one character, one after another. Each change is made on the newest sheet. When
  * someone else saved in between, the server refuses it, and it is made again on what they left.
  */
-export function createSheetSaver(characterId: number, show: (sheet: Character) => void) {
+function createSheetSaver(characterId: number) {
   const url = `${API}/characters/${characterId}`;
   let newest: Character | null = null;
+  let show: ((sheet: Character) => void) | null = null;
   let queue: Promise<void> = Promise.resolve();
 
-  /** Takes over a sheet from the server, unless a newer one is already here. */
+  /** The page that shows the sheet. Returns how to end that. */
+  function watch(page: (sheet: Character) => void) {
+    show = page;
+    return () => {
+      if (show === page) show = null;
+    };
+  }
+
+  /** Takes over a sheet from the server. Of an older one, only what the newest leaves out. */
   function take(sheet: Character) {
-    if (newest && sheet.updatedAt < newest.updatedAt) return;
-    newest = sheet;
-    show(sheet);
+    newest = newest && sheet.updatedAt < newest.updatedAt ? { ...sheet, ...newest } : sheet;
+    show?.(newest);
   }
 
   async function send(change: SheetChange) {
@@ -46,8 +76,12 @@ export function createSheetSaver(characterId: number, show: (sheet: Character) =
         take(await api.patch<Character>(url, { ...fields, expectedUpdatedAt: newest.updatedAt }));
         return;
       } catch (err) {
-        // The server may have saved it all the same: show what it has now.
-        if (isAmbiguousOutcome(err)) void api.get<Character>(url).then(take, () => {});
+        if (isAmbiguousOutcome(err)) {
+          // The server may have saved it all the same: look at what it has now.
+          const sheet = await api.get<Character>(url).catch(() => null);
+          if (sheet) take(sheet);
+          if (sheet && isMade(change, sheet)) return;
+        }
         if (!isStaleWrite(err) || tries === MAX_TRIES) throw err;
         take(await api.get<Character>(url));
       }
@@ -62,14 +96,20 @@ export function createSheetSaver(characterId: number, show: (sheet: Character) =
   };
 
   const save: SaveSheet = (change) => {
-    if (waiting++ === 0) window.addEventListener('beforeunload', askBeforeClosing);
+    if (waiting++ === 0) {
+      busySavers.set(characterId, saver);
+      window.addEventListener('beforeunload', askBeforeClosing);
+    }
     const saved = trackInFlightPromise(queue.then(() => send(change)));
     queue = saved.catch(() => {}).then(() => {
-      if (--waiting === 0) window.removeEventListener('beforeunload', askBeforeClosing);
+      if (--waiting > 0) return;
+      busySavers.delete(characterId);
+      window.removeEventListener('beforeunload', askBeforeClosing);
     });
     return saved;
   };
-  return { take, save };
+  const saver = { watch, take, save };
+  return saver;
 }
 
 /**
