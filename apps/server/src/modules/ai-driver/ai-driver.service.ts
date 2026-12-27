@@ -6965,7 +6965,17 @@ export class AiDriverService {
       // #2232 — written down BEFORE the change is attempted: if the process dies in between, the
       // step is still known as "may have happened" and a retry will not blindly repeat it.
       const step = changes ? this.recordStep(session, recovery.journal, call.name, stepKey, args, 'unknown') : null;
-      const raw = await toolset.call(call.name, args);
+      // In a hidden fight that the AI runs, the refusal for a player would say that there is no such fight.
+      const needsApproval =
+        call.name === 'list_creature_checks' && !approvedSecret && (await this.runsHiddenEncounter(campaignId, args.encounterId));
+      const raw = needsApproval
+        ? {
+            text: JSON.stringify({
+              error: { status: 403, code: 'forbidden_secret_read', message: 'list_creature_checks requires a DM approval for this combatant.' },
+            }),
+            isError: true,
+          }
+        : await toolset.call(call.name, args);
       if (!raw.isError) raw.text = await this.fightForAi(campaignId, call.name, args, raw.text, contextToolset);
       const inTheWay = raw.isError ? await this.fightInTheWay(campaignId, raw.text) : null;
       if (inTheWay?.needsDm) this.tellDmsFightIsInTheWay(campaignId, inTheWay.encounterId);
