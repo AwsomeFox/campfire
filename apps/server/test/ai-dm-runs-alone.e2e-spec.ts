@@ -641,6 +641,14 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       expect((await fight()).status).toBe('ended');
     });
 
+    it('takes back a turn to the creature that died in it, not to the one before', async () => {
+      const wolf = (await fight()).combatants.find((c) => c.name === 'Grey wolf')!;
+      const next = () => call('next_turn', { encounterId: fightId });
+      const kill = call('update_combatant', { encounterId: fightId, combatantId: wolf.id, hpDelta: -50 });
+      expect(await turn(next(), kill, next(), call('undo_turn', { encounterId: fightId }))).toEqual(['done', 'done', 'done', 'done']);
+      expect(await onTurn()).toBe('Grey wolf');
+    });
+
     it('goes on with the monster after the turn in which the AI ended the turn of a character', async () => {
       const calls = [call('end_turn', { encounterId: fightId })];
       h.script(

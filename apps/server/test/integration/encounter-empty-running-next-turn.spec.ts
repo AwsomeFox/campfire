@@ -185,10 +185,7 @@ describe('encounter next-turn/end-turn/undo-turn on an empty RUNNING roster (iss
     const body = (caught as BadRequestException).getResponse() as { message?: string };
     expect(String(body.message)).toMatch(/no combatants/i);
 
-    // Without the #2111 guard, undo-turn "succeeds" here: retreatEncounterTurn's
-    // empty-sorted branch floors the round at 1 (Math.max(1, round)) and the function
-    // still writes a real audit log entry and a "turn advance undone" event for a turn
-    // that never moved. It must instead refuse, matching next-turn/end-turn above.
+    // It refuses with the same words as next-turn/end-turn above.
     const [after] = ctx.orm.select().from(encounters).where(eq(encounters.id, ctx.encounterId)).limit(1).all();
     expect(after.status).toBe('running');
     expect(after.round).toBe(2);
