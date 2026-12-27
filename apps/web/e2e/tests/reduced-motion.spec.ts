@@ -23,6 +23,7 @@
  * active AI-DM turn.
  */
 import { expect, test } from '@playwright/test';
+import { sheetText } from '../lib/sheetText';
 import { hpDeltaLabel } from '../../src/features/characters/characterSheetA11y';
 import { seed, stateFor } from './seed';
 
@@ -109,7 +110,7 @@ test.describe('reduced-motion global policy (issue #594)', () => {
       await expect(page.getByRole('heading', { name: CHAR_NAME })).toBeVisible();
 
       const hpGroup = page.getByRole('group', { name: `${CHAR_NAME} hit points` });
-      const damageBtn = hpGroup.getByRole('button', { name: hpDeltaLabel(CHAR_NAME, -1, 20, 20) });
+      const damageBtn = hpGroup.getByRole('button', { name: hpDeltaLabel(sheetText, CHAR_NAME, -1, 20, 20) });
       await expect(damageBtn).toBeVisible();
       const [hpResponse] = await Promise.all([
         page.waitForResponse(

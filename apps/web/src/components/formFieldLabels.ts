@@ -34,31 +34,8 @@ export const CHARACTER_ACTION_FIELD = {
   notes: 'notes',
 } as const;
 
-export const CHARACTER_NAME_LABEL = 'Name';
-export const CHARACTER_SPECIES_LABEL = 'Species';
-export const CHARACTER_CLASS_LABEL = 'Class';
-export const CHARACTER_BACKGROUND_LABEL = 'Background';
-export const CHARACTER_LEVEL_LABEL = 'Level';
-export const CHARACTER_AC_LABEL = 'Armor class';
-export const CHARACTER_SPEED_LABEL = 'Speed';
-export const CHARACTER_HP_MAX_LABEL = 'Max HP';
-export const CHARACTER_STATUS_LABEL = 'Status';
-export const CHARACTER_HP_MAX_HELP = 'Current HP is clamped to the new max automatically.';
-export const CHARACTER_STORY_LABEL = 'Story notes';
-export const CHARACTER_STORY_HELP = 'Optional markdown backstory and roleplay notes for this character.';
-export const CHARACTER_CONDITION_LABEL = 'Condition';
-export const CHARACTER_CONDITION_HELP = 'Add a condition from the rules vocabulary or type a custom name.';
 /** Character sheet damage-defenses editor (issue #2156): resistances/vulnerabilities/immunities. */
 export const CHARACTER_DEFENSE_PREFIX = 'character-defense';
-export const CHARACTER_DEFENSE_TYPE_LABEL = 'Damage type';
-
-export const CHARACTER_ACTION_NAME_LABEL = 'Action name';
-export const CHARACTER_ACTION_KIND_LABEL = 'Kind';
-export const CHARACTER_ACTION_TO_HIT_LABEL = 'To hit';
-export const CHARACTER_ACTION_DAMAGE_LABEL = 'Damage';
-export const CHARACTER_ACTION_NOTES_LABEL = 'Notes';
-export const CHARACTER_ACTION_TO_HIT_HELP = 'Modifier (+5) or dice expression (1d20+5).';
-export const CHARACTER_ACTION_DAMAGE_HELP = 'Dice and type, e.g. 1d8+3 slashing or 5 fire.';
 
 /** Location editor. */
 export const LOCATION_EDIT_PREFIX = 'location-editor';

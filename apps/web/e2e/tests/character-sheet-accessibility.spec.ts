@@ -1,9 +1,8 @@
 import { expect, request, test } from '@playwright/test';
+import { sheetText } from '../lib/sheetText';
 import { assertAxeClean, createAxeBuilder } from '../lib/axe';
 import { CREDS } from '../global-setup';
 import {
-  XP_AWARD_HELP,
-  XP_AWARD_LABEL,
   hpDeltaLabel,
   hpFullHealLabel,
   saveProficiencyLabel,
@@ -71,10 +70,10 @@ test.describe('character sheet accessibility (issue #448)', () => {
       await expect(page.getByRole('heading', { name })).toBeVisible();
 
       const saves = page.locator('section', { hasText: 'Saving throws' }).first();
-      const dexSaveProf = saves.getByRole('button', { name: saveProficiencyLabel('DEX', true) });
+      const dexSaveProf = saves.getByRole('button', { name: saveProficiencyLabel(sheetText, 'DEX', true) });
       await expect(dexSaveProf).toBeVisible();
       await expect(dexSaveProf).toHaveAttribute('aria-pressed', 'true');
-      const strSaveProf = saves.getByRole('button', { name: saveProficiencyLabel('STR', false) });
+      const strSaveProf = saves.getByRole('button', { name: saveProficiencyLabel(sheetText, 'STR', false) });
       await expect(strSaveProf).toBeVisible();
       await expect(strSaveProf).toHaveAttribute('aria-pressed', 'false');
       // Glyph-only names must not be the accessible name.
@@ -82,20 +81,20 @@ test.describe('character sheet accessibility (issue #448)', () => {
 
       const skills = page.locator('section', { hasText: 'Skills' }).first();
       await expect(
-        skills.getByRole('button', { name: skillProficiencyLabel('Stealth', 'proficient') }),
+        skills.getByRole('button', { name: skillProficiencyLabel(sheetText, 'Stealth', 'proficient') }),
       ).toHaveAttribute('aria-pressed', 'true');
       await expect(
-        skills.getByRole('button', { name: skillProficiencyLabel('Perception', 'expertise') }),
+        skills.getByRole('button', { name: skillProficiencyLabel(sheetText, 'Perception', 'expertise') }),
       ).toBeVisible();
       await expect(
-        skills.getByRole('button', { name: skillProficiencyLabel('Athletics', 'none') }),
+        skills.getByRole('button', { name: skillProficiencyLabel(sheetText, 'Athletics', 'none') }),
       ).toHaveAttribute('aria-pressed', 'false');
 
       await page.getByRole('tab', { name: /Build & profile/ }).click();
 
-      const xp = page.getByRole('textbox', { name: XP_AWARD_LABEL });
+      const xp = page.getByRole('textbox', { name: sheetText('characterSheet.xp.amount') });
       await expect(xp).toBeVisible();
-      await expect(xp).toHaveAccessibleDescription(XP_AWARD_HELP);
+      await expect(xp).toHaveAccessibleDescription(sheetText('characterSheet.xp.amountHelp'));
       await xp.fill('0');
       await page.getByRole('button', { name: '+ Award XP' }).click();
       await expect(page.getByRole('alert').filter({ hasText: /other than 0/i })).toBeVisible();
@@ -106,15 +105,15 @@ test.describe('character sheet accessibility (issue #448)', () => {
 
       const hpGroup = page.getByRole('group', { name: `${name} hit points` });
       await expect(
-        hpGroup.getByRole('button', { name: hpDeltaLabel(name, -1, 18, 24) }),
+        hpGroup.getByRole('button', { name: hpDeltaLabel(sheetText, name, -1, 18, 24) }),
       ).toBeVisible();
       await expect(
-        hpGroup.getByRole('button', { name: hpFullHealLabel(name, 24) }),
+        hpGroup.getByRole('button', { name: hpFullHealLabel(sheetText, name, 24) }),
       ).toBeVisible();
 
       // Logical focus: labeled HP controls remain focusable by name.
-      await hpGroup.getByRole('button', { name: hpDeltaLabel(name, 1, 18, 24) }).focus();
-      await expect(hpGroup.getByRole('button', { name: hpDeltaLabel(name, 1, 18, 24) })).toBeFocused();
+      await hpGroup.getByRole('button', { name: hpDeltaLabel(sheetText, name, 1, 18, 24) }).focus();
+      await expect(hpGroup.getByRole('button', { name: hpDeltaLabel(sheetText, name, 1, 18, 24) })).toBeFocused();
 
       // Scope to the controls this issue names (theme-wide slate contrast is out of scope).
       for (const testId of [
@@ -147,7 +146,7 @@ test.describe('character sheet accessibility (issue #448)', () => {
       await expect(page.getByRole('button', { name: '○', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Roll STR save/i })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Roll Athletics/i })).toHaveCount(0);
-      await expect(page.getByRole('textbox', { name: XP_AWARD_LABEL })).toHaveCount(0);
+      await expect(page.getByRole('textbox', { name: sheetText('characterSheet.xp.amount') })).toHaveCount(0);
     });
   });
 });

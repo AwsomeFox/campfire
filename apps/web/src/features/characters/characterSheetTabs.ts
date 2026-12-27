@@ -27,11 +27,6 @@ export type CharacterSheetFocus =
 
 export const CHARACTER_SHEET_TAB_ORDER: ReadonlyArray<CharacterSheetTab> = ['play', 'build'];
 
-export const CHARACTER_SHEET_TAB_LABEL: Record<CharacterSheetTab, string> = {
-  play: 'Play',
-  build: 'Build & profile',
-};
-
 const PLAY_FOCUS = new Set<CharacterSheetFocus>([
   'abilities',
   'hp',
