@@ -36,6 +36,8 @@ export function serve(routes: Routes) {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), 'http://campfire.test').pathname.replace(/^\/api\/v1/, '');
     if (path.endsWith('/events')) {
+      // A route here only holds the connection back.
+      await routes[`GET ${path}`]?.({ method: 'GET', path, body: undefined });
       let mine: ReadableStreamDefaultController<Uint8Array>;
       return new Response(new ReadableStream<Uint8Array>({
         start(controller) { streams.add(mine = controller); },

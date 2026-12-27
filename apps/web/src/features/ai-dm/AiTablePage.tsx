@@ -384,8 +384,26 @@ function AiTable({ campaignId, role, isAdmin }: { campaignId: number; role: Role
       .catch(() => answer(false));
   };
 
-  // Subscribe to the shared campaign event stream (Issue #880).
-  // Opened in Driver mode. If a transport drop heals, onReconnect fetches missed events.
+  /** Whether this page has been connected to the live events. */
+  const [heard, setHeard] = useState(false);
+  /** Read what the live events may not have told. */
+  const catchUp = () => {
+    // #572: exactly the story after our own watermark. Gap-free by construction — `seq` is a dense
+    // per-campaign sequence, so "everything after N" has one correct answer.
+    void fetchTranscript(lastSeqRef.current || undefined);
+
+    // Issue #880: whether a turn runs comes from the session, not from a reset to false.
+    invalidateAiDm(queryClient, campaignId);
+    invalidateAiDmToolConfirmations(queryClient, campaignId);
+    readWhetherTurnRuns();
+
+    refetchFight();
+    void queryClient.invalidateQueries({ queryKey: queryKeys.campaignParty(campaignId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.campaignCharacters(campaignId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.campaignMap(campaignId) });
+  };
+
+  // Subscribe to the shared campaign event stream (Issue #880). Opened in Driver mode.
   useCampaignEvents(isDriver ? campaignId : undefined, {
     onEvent: (event) => {
       if ((storyRead === 'loading' || !storyLoadedRef.current) && event.type === 'transcript') {
@@ -452,40 +470,20 @@ function AiTable({ campaignId, role, isAdmin }: { campaignId: number; role: Role
         if (event.type === 'state' && event.state !== 'running' && event.state !== 'collaborative') setTurnRuns(false);
       }
     },
-    onReconnect: () => {
-      // Transport drop healed — refetch session + live surfaces we may have missed.
-      // #572: replay exactly the transcript events that happened while we were offline,
-      // from our own watermark. Gap-free by construction — `seq` is a dense per-campaign
-      // sequence, so "everything after N" has one correct answer.
-      void fetchTranscript(lastSeqRef.current || undefined);
-      
-      // Issue #880: Reconcile local turnActive/streaming state from authoritative session state
-      // upon reconnection instead of simply resetting it to false.
-      invalidateAiDm(queryClient, campaignId);
-      invalidateAiDmToolConfirmations(queryClient, campaignId);
-      readWhetherTurnRuns();
-
-      refetchFight();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignParty(campaignId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignCharacters(campaignId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignMap(campaignId) });
+    onStatusChange: (status) => {
+      // A new campaign or role connects anew; after a break `onReconnect` does the rest.
+      if (status === 'connecting') setHeard(false);
+      else if (status === 'connected') setHeard(true);
     },
-    // Parser recovery keeps the connection; still refetch skipped stream state.
-    onStreamRecovery: () => {
-      // Discarded bytes may have eaten transcript frames — recover from the watermark (#572).
-      void fetchTranscript(lastSeqRef.current || undefined);
-
-      // Issue #880: Same reconciliation for stream recovery
-      invalidateAiDm(queryClient, campaignId);
-      invalidateAiDmToolConfirmations(queryClient, campaignId);
-      readWhetherTurnRuns();
-
-      refetchFight();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignParty(campaignId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignCharacters(campaignId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.campaignMap(campaignId) });
-    },
+    onReconnect: catchUp,
+    // Discarded bytes may have held any event.
+    onStreamRecovery: catchUp,
   });
+  // What happened after the page read the story and before it was connected reaches it in no other way.
+  useEffect(() => {
+    if (heard && storyRead === 'ready') catchUp();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when both are there
+  }, [heard, storyRead]);
 
   // Auto-scroll only while the reader is pinned to the tail (#590).
   const transcriptRef = useRef<HTMLDivElement>(null);

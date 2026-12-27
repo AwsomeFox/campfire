@@ -352,6 +352,15 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
     dispatchTranscript(action);
   }, []);
 
+  /** Whether this browser has been connected to the live events. */
+  const [heard, setHeard] = useState(false);
+  const catchUp = () => {
+    if (campaignId === undefined) return;
+    void fetchTranscript(key, lastSeqRef.current || undefined);
+    invalidateAiDm(queryClient, campaignId);
+    invalidateAiDmToolConfirmations(queryClient, campaignId);
+  };
+
   useCampaignEvents(
     enabled ? campaignId : undefined,
     {
@@ -415,23 +424,21 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
           invalidateAiDm(queryClient, campaignId);
         }
       },
-      onReconnect: () => {
-        if (campaignId !== undefined) {
-          void fetchTranscript(key, lastSeqRef.current || undefined);
-          invalidateAiDm(queryClient, campaignId);
-          invalidateAiDmToolConfirmations(queryClient, campaignId);
-        }
+      onStatusChange: (status) => {
+        // A new campaign or role connects anew; after a break `onReconnect` does the rest.
+        if (status === 'connecting') setHeard(false);
+        else if (status === 'connected') setHeard(true);
       },
-      onStreamRecovery: () => {
-        if (campaignId !== undefined) {
-          void fetchTranscript(key, lastSeqRef.current || undefined);
-          invalidateAiDm(queryClient, campaignId);
-          invalidateAiDmToolConfirmations(queryClient, campaignId);
-        }
-      },
+      onReconnect: catchUp,
+      onStreamRecovery: catchUp,
     },
     effectiveRole,
   );
+  // What happened after the story was read and before this was connected comes in no other way.
+  useEffect(() => {
+    if (heard && transcriptFetched && storyLoadedRef.current) catchUp();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when both are there
+  }, [heard, transcriptFetched]);
 
   // The owner-changing hydrate runs after render. Never hand a new role, campaign, or
   // viewer the prior owner's projection for that one render in between; the provider

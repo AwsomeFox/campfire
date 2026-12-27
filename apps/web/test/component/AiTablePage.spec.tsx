@@ -160,6 +160,25 @@ test('a viewer of an ended session gets neither a box nor a button to start', as
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
 });
 
+test.each(SURFACES)('what happens before the live connection stands is not missing on %s', async (_name, open) => {
+  const said = (seq: number, text: string) => ({
+    campaignId: 1, kind: 'narration', seq, eventId: `e${seq}`, actorUserId: null, actorName: null, clientRef: null, turnId: `t${seq}`, payload: { text }, at: AT,
+  });
+  const items = [said(1, 'The bell tolls.')];
+  let connect = (): void => undefined;
+  const connected = new Promise<void>((done) => { connect = done; });
+  const api = server({
+    'GET /campaigns/1/ai-dm/transcript': () => ({ items: [...items], nextCursor: null, hasMore: false }),
+    'GET /campaigns/1/events': () => connected,
+  });
+  await open('player');
+  await screen.findByText('The bell tolls.');
+  items.push(said(2, 'It tolls again.'));
+  expect(api.listening()).toBe(false);
+  connect();
+  await screen.findByText('It tolls again.');
+});
+
 test('the story says in words when the session changed', async () => {
   const row = (seq: number, payload: object) => ({
     campaignId: 1, kind: 'control', seq, eventId: `e${seq}`, actorUserId: null, actorName: null, clientRef: null, turnId: null, payload, at: AT,
