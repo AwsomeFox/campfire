@@ -48,7 +48,7 @@ import {
   mutationsEnabledForRoute,
   RouteBoundLoadSequencer,
 } from '../../lib/routeBoundRecord';
-import { formAfterReload } from '../../lib/formAfterReload';
+import { formAfterReload, versionOfForm } from '../../lib/formAfterReload';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 
@@ -133,6 +133,8 @@ export default function LocationPage() {
   const campaign = campaignPanel.data;
 
   const [editing, setEditing] = useState(false);
+  /** What the open form was filled from. */
+  const [opened, setOpened] = useState<Location | null>(null);
   // Propose mode (issue #240): a non-DM member editing this location submits the change
   // to the DM's proposal queue (PATCH ?proposed=true) instead of writing canon directly.
   const [proposeMode, setProposeMode] = useState(false);
@@ -275,6 +277,7 @@ export default function LocationPage() {
 
   function fillForm() {
     if (!location) return;
+    setOpened(location);
     setForm(formOf(location));
     setSaveError(null);
   }
@@ -312,9 +315,9 @@ export default function LocationPage() {
   }
 
   async function save() {
-    if (!form.name.trim()) return;
+    if (!location || !opened || !form.name.trim()) return;
     // Issue #853: never write form values loaded for A into B's route id.
-    const gate = assertMutationTarget(location?.id, id);
+    const gate = assertMutationTarget(location.id, id);
     if (!gate.ok) return;
     setSaving(true);
     setSaveError(null);
@@ -328,7 +331,7 @@ export default function LocationPage() {
           body: form.body,
           parentId: form.parentId ? Number(form.parentId) : null,
           // As below: a suggestion from an older page would ask the DM to undo what was saved since.
-          ...(location?.updatedAt ? { expectedUpdatedAt: location.updatedAt } : {}),
+          expectedUpdatedAt: versionOfForm(opened, location, formOf),
         });
         setEditing(false);
         setProposeMode(false);
@@ -340,9 +343,9 @@ export default function LocationPage() {
           body: form.body,
           dmSecret: form.dmSecret,
           parentId: form.parentId ? Number(form.parentId) : null,
-          // Echo back the updatedAt we loaded so a concurrent edit 409s (#157/#233) instead
+          // Echo back the version the form was filled from so a concurrent edit 409s (#157/#233) instead
           // of silently overwriting the other author's work.
-          ...(location?.updatedAt ? { expectedUpdatedAt: location.updatedAt } : {}),
+          expectedUpdatedAt: versionOfForm(opened, location, formOf),
         });
         setLocation(updated);
         // Fold the saved edit into the auxiliary locations panel's cache so the
@@ -371,9 +374,10 @@ export default function LocationPage() {
     setConflict(false);
     try {
       const fresh = await api.get<Location>(`${API}/locations/${id}`);
-      const [opened, latest] = [formOf(location), formOf(fresh)];
+      const [before, latest] = [formOf(opened ?? location), formOf(fresh)];
       setLocation(fresh);
-      setForm((f) => formAfterReload(f, opened, latest));
+      setOpened(fresh);
+      setForm((f) => formAfterReload(f, before, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('locations.reloadFailed'));
     }
@@ -397,7 +401,8 @@ export default function LocationPage() {
   async function undoDelete() {
     await api.post(`${API}/locations/${id}/restore`);
     setPendingUndo(false);
-    await load();
+    // Not load(): that closes an open form, with what was typed in it.
+    setLocation(await api.get<Location>(`${API}/locations/${id}`));
   }
 
   async function setStatus(status: Location['status']) {
