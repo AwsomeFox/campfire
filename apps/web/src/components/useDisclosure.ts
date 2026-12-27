@@ -87,8 +87,11 @@ export function useDisclosure({
   // elsewhere (e.g. a screen-reader virtual cursor). Mutable so the open
   // handler can record it; never spread onto the DOM.
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const moveFocusRef = useRef(true);
 
-  const setOpen = useCallback((next: boolean) => {
+  /** Pass `moveFocus: false` when nobody asked for the region just now: focus then stays where it is. */
+  const setOpen = useCallback((next: boolean, moveFocus = true) => {
+    if (next && !openRef.current) moveFocusRef.current = moveFocus;
     setOpenState((current) => {
       if (current === next) return current;
       if (next && focusManagementRef.current) {
@@ -106,7 +109,7 @@ export function useDisclosure({
   // Focus in on open, restore on close. Runs whenever `open` flips to true;
   // the cleanup restores focus when it flips back (or the region unmounts).
   useEffect(() => {
-    if (!open || !focusManagement) return;
+    if (!open || !focusManagement || !moveFocusRef.current) return;
     const region = regionRef.current;
     if (!region) return;
     // Defer one frame so caller-rendered children (lazy fetched forms, the

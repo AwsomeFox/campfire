@@ -8,12 +8,14 @@
  */
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import type {
   AiPortraitGenerationJob,
   AiPortraitPreview,
   AiPortraitReadiness,
   AiPortraitStyle,
 } from '@campfire/schema';
+import { hasLentDm, useAuth } from '../../app/auth';
 import { api, API, ApiError } from '../../lib/api';
 import { useServerAiOff } from '../../lib/query';
 import { Btn, TextArea } from '../../components/ui';
@@ -94,6 +96,9 @@ function AiPortraitModal({
 }) {
   const { t } = useTranslation();
   const aiOff = useServerAiOff(campaignId);
+  const { me, roleIn } = useAuth();
+  // The server lets nobody else choose the campaign's AI provider.
+  const permanentDm = roleIn(campaignId) === 'dm' && !hasLentDm(me, campaignId);
   const [prompt, setPrompt] = useState(initialPrompt);
   const [style, setStyle] = useState<AiPortraitStyle>('illustration');
   const [count, setCount] = useState(2);
@@ -278,11 +283,18 @@ function AiPortraitModal({
           </div>
         )}
 
-        {job && job.method === 'external-instructions' && (
+        {job && job.externalInstructions.length > 0 && (
           <div className="rounded-[var(--radius-md)] border border-white/10 bg-white/5 p-2.5 text-[11px] text-slate-300 space-y-1" data-testid="ai-portrait-external">
-            {job.externalInstructions.map((line, i) => (
-              <p key={i} className="m-0">{line}</p>
-            ))}
+            <p className="m-0">{t(job.provider ? 'characters.aiPortrait.cannotDraw' : 'characters.aiPortrait.noProvider')}</p>
+            <p className="m-0">
+              {permanentDm ? (
+                <Link to={`/c/${campaignId}/settings#ai-dm-provider`} className="underline">
+                  {t('characters.aiPortrait.chooseProvider')}
+                </Link>
+              ) : t('characters.aiPortrait.askDm')}
+            </p>
+            <p className="m-0">{t('characters.aiPortrait.upload')}</p>
+            <p className="m-0" dir="auto">{job.prompt}</p>
           </div>
         )}
 

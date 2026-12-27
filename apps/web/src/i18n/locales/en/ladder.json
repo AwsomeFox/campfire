@@ -26,9 +26,7 @@
       "nudge": "Nudge",
       "flag": "Flag a ruling",
       "vote": "Call a vote",
-      "rules_lookup": "Rules lookup",
-      "request_takeover": "Request takeover",
-      "pause": "Pause AI"
+      "rules_lookup": "Rules lookup"
     },
 
     "nudgeHintPlaceholder": "Optional hint to steer the DM (leave blank for a plain retry)…",

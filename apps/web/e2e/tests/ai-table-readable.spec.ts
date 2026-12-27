@@ -567,6 +567,102 @@ test.describe('AI table controls', () => {
     expect(mock.posts.map((p) => p.path)).toEqual(['/ai-dm/handback']);
   });
 
+  test('on the fight page the state of the AI is not cut short, and the buttons keep one row', async ({ page }) => {
+    const { campaignId, encounterId } = seed();
+    await mockAiTable(page, campaignId, 'paused');
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
+      await openCockpitTab(page, 'driver');
+      const bar = page.getByRole('group', { name: 'Table controls' });
+      const state = bar.getByText('Paused', { exact: true });
+      await expect(state).toBeVisible();
+      expect(await state.evaluate((el) => el.scrollWidth - el.clientWidth), `${width}px`).toBeLessThanOrEqual(0);
+      const seen = await bar.evaluate((el) => {
+        const top = (part: Element) => Math.round(part.getBoundingClientRect().top);
+        return {
+          scene: el.querySelector('.cf-ai-table__scene')!.getBoundingClientRect().width,
+          rows: new Set(Array.from(el.querySelectorAll('button'), top)).size,
+        };
+      });
+      expect(seen.scene, `${width}px: the scene`).toBeGreaterThan(100);
+      expect(seen.rows, `${width}px: rows of buttons`).toBe(1);
+    }
+  });
+
+  test('on the fight page asking to take over opens the folded panel where a DM grants it', async ({ page }) => {
+    const { campaignId, encounterId } = seed();
+    const mock = await mockAiTable(page, campaignId, 'long');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
+    await openCockpitTab(page, 'driver');
+    await expect(page.getByTestId('encounter-ai-driver-toggle')).toHaveAttribute('aria-expanded', 'false');
+    mock.states = ['long', 'takeover'];
+    await button(page, 'Ask to take over').click();
+    await expectOpen(page, 'takeover', 'the fight page');
+  });
+
+  test('on the fight page an answer about the rules is on screen, also when the panel was folded', async ({ page }) => {
+    const { campaignId, encounterId } = seed();
+    await mockAiTable(page, campaignId, 'long');
+    await liveStory(page, campaignId);
+    await page.route('**/ai-dm/rules-lookup', (route) => route.fulfill({ json: { query: 'prone', result: 'You can only crawl.' } }));
+    for (const size of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
+      await page.setViewportSize(size);
+      await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
+      await openCockpitTab(page, 'driver');
+      await button(page, 'More table controls').click();
+      await button(page, 'Rules lookup').click();
+      await page.getByTestId('ai-table-tools').getByPlaceholder(/./).last().fill('prone');
+      await button(page, 'Look it up').click();
+      await expect(page.getByTestId('ai-table-tools')).toHaveCount(0);
+      await expect(page.getByRole('log', { name: 'AI DM transcript' }).getByText('You can only crawl.')).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  test('on a phone the closed box says in full what to do when the character did not load', async ({ browser }) => {
+    test.slow();
+    const context = await browser.newContext({ storageState: stateFor('player'), serviceWorkers: 'block' });
+    const page = await context.newPage();
+    try {
+      const { campaignId, encounterId } = seed();
+      await mockAiTable(page, campaignId, 'long');
+      // An event stream that stays open: each new connection reads the characters again.
+      await liveStory(page, campaignId);
+      await page.route('**/api/v1/me', async (route) => {
+        const response = await route.fetch();
+        const me = await response.json();
+        for (const membership of me.memberships) membership.characterId = 1;
+        await route.fulfill({ response, json: me });
+      });
+      await page.route(`**/api/v1/campaigns/${campaignId}/characters`, (route) => route.fulfill({ status: 500, json: {} }));
+      for (const width of [375, 320]) {
+        await page.setViewportSize({ width, height: 812 });
+        for (const place of ['table', `encounters/${encounterId}`]) {
+          await page.goto(`/c/${campaignId}/${place}`);
+          if (place !== 'table') {
+            await openCockpitTab(page, 'driver');
+            await page.getByTestId('encounter-ai-driver-toggle').click();
+          }
+          const box = composer(page).getByRole('textbox');
+          await expect(box).toHaveAttribute('placeholder', 'Reload the page to get your character.', { timeout: 15_000 });
+          const cut = await box.evaluate((el: HTMLTextAreaElement) => {
+            const copy = el.cloneNode() as HTMLTextAreaElement;
+            copy.value = el.placeholder;
+            copy.style.width = `${el.offsetWidth}px`;
+            el.after(copy);
+            const missing = copy.scrollHeight - el.clientHeight;
+            copy.remove();
+            return missing;
+          });
+          expect(cut, `${width}px, ${place}`).toBeLessThanOrEqual(0);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
   test('on the fight page a dialog goes with what it was about, and never comes back unasked', async ({ page }) => {
     test.slow();
     const { campaignId, encounterId } = seed();

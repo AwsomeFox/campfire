@@ -4,6 +4,13 @@
       "oneTapReady": "One-tap ready",
       "textOnly": "Text only"
     },
+    "aiPortrait": {
+      "noProvider": "No AI provider is set up for this campaign, so no picture was made.",
+      "cannotDraw": "The AI provider of this campaign cannot draw pictures.",
+      "chooseProvider": "Choose a provider that can, such as OpenAI. Then try again.",
+      "askDm": "Ask a permanent DM to choose a provider for this campaign that can draw, such as OpenAI. If the campaign has no provider of its own, a server admin can also choose one for the whole server.",
+      "upload": "Or make a square picture in another program and upload it on this page. This description may help:"
+    },
     "conditionLevel": {
       "raise": "Raise",
       "lower": "Lower",
