@@ -200,7 +200,7 @@ describe('the timeline', () => {
   });
 });
 
-test('a message half written at one AI table does not go on to the table of the next campaign', async () => {
+describe('the AI table of one campaign and of the next', () => {
   const table = (id: number) => ({
     [`GET /campaigns/${id}/ai-dm`]: () => ({ campaignId: id, mode: 'driver', enabled: true, tokenBudget: 1000, tokensUsed: 0 }),
     [`GET /campaigns/${id}/ai-dm/session`]: () => ({
@@ -211,12 +211,56 @@ test('a message half written at one AI table does not go on to the table of the 
     [`GET /campaigns/${id}/ai-dm/transcript`]: () => ({ items: [], nextCursor: null, hasMore: false }),
     [`GET /campaigns/${id}/ai-dm/readiness`]: () => refusal(404),
   });
-  const { goTo, to } = await open('/c/:campaignId/table', '/c/1/table', { ...table(1), ...table(2) });
   const box = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: /^Your action/ }, { timeout: 10_000 });
-  fireEvent.change(await box(), { target: { value: 'I open the first door' } });
-  await goTo('/c/2/table');
-  await waitFor(() => expect(to('GET', '/campaigns/2/ai-dm/session')).not.toHaveLength(0));
-  expect((await box()).value).toBe('');
+  /** The message is written at the first table; the server answers it when the test says so. */
+  async function writeAtTheFirst() {
+    let answer!: (value: unknown) => void;
+    const answered = new Promise((resolve) => { answer = resolve; });
+    const page = await open('/c/:campaignId/table', '/c/1/table', {
+      ...table(1), ...table(2), 'POST /campaigns/1/ai-dm/message': () => answered,
+    });
+    fireEvent.change(await box(), { target: { value: 'I open the first door' } });
+    return {
+      send: async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+        await waitFor(() => expect(page.to('POST', '/campaigns/1/ai-dm/message')).toHaveLength(1));
+      },
+      answer: (value: unknown) => act(async () => { answer(value); await new Promise((done) => { setTimeout(done, 20); }); }),
+      goToSecond: async () => {
+        await page.goTo('/c/2/table');
+        await waitFor(() => expect(page.to('GET', '/campaigns/2/ai-dm/session')).not.toHaveLength(0));
+      },
+    };
+  }
+
+  test('a message half written stays behind', async () => {
+    const { goToSecond } = await writeAtTheFirst();
+    await goToSecond();
+    expect((await box()).value).toBe('');
+  });
+
+  test.each<[string, unknown]>([
+    ['taken', {}],
+    ['refused', refusal(403, { code: 'forbidden', message: 'Turn cap of the first campaign' })],
+  ])('a message still on its way neither locks the next table nor shows there when it is %s', async (_outcome, value) => {
+    const { send, answer, goToSecond } = await writeAtTheFirst();
+    await send();
+    await goToSecond();
+    expect((await box()).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    await answer(value);
+    expect(screen.queryByText(/I open the first door|Turn cap of the first campaign/)).toBeNull();
+  });
+
+  test('a refusal stays behind', async () => {
+    const { send, answer, goToSecond } = await writeAtTheFirst();
+    await send();
+    await answer(refusal(403, { code: 'forbidden', message: 'Turn cap of the first campaign' }));
+    expect(screen.getByText(/Turn cap of the first campaign/)).toBeTruthy();
+    await goToSecond();
+    await box();
+    expect(screen.queryByText(/Turn cap of the first campaign/)).toBeNull();
+  });
 });
 
 test('the question about deleting a comment is in the language of the reader', async () => {

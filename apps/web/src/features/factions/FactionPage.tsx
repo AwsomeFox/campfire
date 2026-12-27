@@ -44,6 +44,7 @@ import {
 } from './standing';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
+import { useKeptPageHeight } from '../../hooks/useKeptPageHeight';
 
 export default function FactionPage() {
   const { t } = useTranslation();
@@ -56,6 +57,7 @@ export default function FactionPage() {
 
   const [faction, setFaction] = useState<FactionWithMembers | null>(null);
   const [loading, setLoading] = useState(true);
+  const placeholderHeight = useKeptPageHeight();
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
 
@@ -244,7 +246,7 @@ export default function FactionPage() {
 
   if (loading && !faction) {
     return (
-      <div className="max-w-5xl cf-page">
+      <div className="max-w-5xl cf-page" style={{ minHeight: placeholderHeight }}>
         <Card>
           <Skeleton lines={6} />
         </Card>

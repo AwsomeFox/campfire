@@ -27,7 +27,7 @@ function PerEntry({ children }: { children: ReactNode }) {
   return <Fragment key={Object.values(useParams()).join('/')}>{children}</Fragment>;
 }
 
-/** `staysMounted`: the page keeps its live connection for the next fight or campaign, and clears the rest itself. */
+/** `staysMounted`: the page keeps its live connection for the next fight, and clears the rest itself. */
 function lazyPage(loader: Parameters<typeof lazy>[0], { staysMounted = false } = {}) {
   const LazyComponent = lazy(loader);
   return (
@@ -173,7 +173,7 @@ export const router = createBrowserRouter(
             // Player-facing AI-DM Table (issue #339) — the shared transcript + composer
             // where a Driver-mode session with the AI DM is actually played.
             path: '/c/:campaignId/table',
-            element: lazyPage(() => import('../features/ai-dm/AiTablePage'), { staysMounted: true }),
+            element: lazyPage(() => import('../features/ai-dm/AiTablePage')),
           },
           {
             path: '/c/:campaignId/search',

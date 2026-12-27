@@ -56,6 +56,16 @@ test.each(KEYBOARD_COMMANDS.map((command) => command.id))('%s runs from its shor
   else expect(run).toHaveBeenCalledTimes(1);
 });
 
+test('what a shortcut opened for one campaign closes when another one opens', () => {
+  const provider = (campaignId: number) => <KeyboardCommandProvider campaignId={campaignId}>{null}</KeyboardCommandProvider>;
+  const { rerender } = render(provider(7));
+  press(document.body, keyboardCommandMeta('quickCapture').defaultChord);
+  rerender(provider(7));
+  expect(screen.getByRole('dialog', { name: 'quickCapture' })).toBeTruthy();
+  rerender(provider(8));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 describe('while typing', () => {
   test('only the safety pause runs', () => {
     const run = setup('safetyHold');
