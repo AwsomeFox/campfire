@@ -784,6 +784,16 @@ test.describe('character sheet play surface', () => {
       });
       return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"The disk is full."}' });
     });
+    // The old sheet stays on screen until the code of the next page is there.
+    let openParty!: () => void;
+    const partyCode = new Promise<void>((resolve) => {
+      openParty = resolve;
+    });
+    await page.route('**/assets/PartyPage-*.js', async (route) => {
+      await partyCode;
+      return route.continue();
+    });
+    await page.setViewportSize({ width: 1280, height: 400 });
     await page.goto(`/c/${ownCampaignId}/characters/${characterId}`);
     await page.getByRole('button', { name: /^Medicine proficiency/ }).click();
     await expect.poll(() => fail !== null).toBe(true);
@@ -791,8 +801,25 @@ test.describe('character sheet play surface', () => {
     await expect(page).toHaveURL(new RegExp(`/c/${ownCampaignId}/party$`));
     fail!();
 
-    const note = page.getByRole('alert').filter({ hasText: "Not saved on Gone Already's sheet: " });
+    const note = page.getByRole('alert').filter({ hasText: "Check Gone Already's sheet. Something went wrong there: The disk is full." });
+    await expect(note).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Gone Already' })).toBeVisible();
+    openParty();
+    await expect(page.getByRole('heading', { level: 1, name: 'Party' })).toBeVisible();
     await expect(note).toBeInViewport();
+
+    // Home has a bar of its own, which must not cover the note once one scrolls.
+    await page.locator('aside').getByRole('link', { name: 'Switch campaign' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('link', { name: 'API tokens' })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => {
+      window.scrollTo(0, 200);
+      return window.scrollY;
+    })).toBeGreaterThan(100);
+    expect(await note.getByRole('button', { name: 'Dismiss' }).evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
     await note.getByRole('button', { name: 'Dismiss' }).click();
     await expect(note).toHaveCount(0);
   });

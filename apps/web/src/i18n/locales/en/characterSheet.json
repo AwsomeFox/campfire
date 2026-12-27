@@ -284,7 +284,7 @@
     "portraitSaved": "Portrait saved",
     "portraitFailed": "Couldn't save the portrait.",
     "trashFailed": "Couldn't move this character to the Trash.",
-    "leftPageError": "Not saved on {{name}}'s sheet: {{message}}",
+    "leftPageError": "Check {{name}}'s sheet. Something went wrong there: {{message}}",
     "restored": "Character restored",
     "madeActive": "Character marked active",
     "madeActiveFailed": "Couldn't mark this character active.",

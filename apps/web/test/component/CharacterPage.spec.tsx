@@ -6,7 +6,7 @@ import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-d
 import { Character, CharacterAction, isCharacterSheetComplete, StarfinderAdapter } from '@campfire/schema';
 import '../../src/i18n';
 import { hasInFlightActions } from '../../src/lib/reloadGuard';
-import { LeftPageError } from '../../src/components/LeftPageError';
+import { useLeftPageError } from '../../src/components/LeftPageError';
 import CharacterPage from '../../src/features/characters/CharacterPage';
 import { AsMember, campaign, installBrowserStubs, refusal, stubServer, type Route } from './support/fight';
 
@@ -23,6 +23,8 @@ const aria = Character.parse({
   id: 7, campaignId: 1, name: 'Aria', ownerUserId: '1', stats: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 });
+
+const LeftPageError = () => useLeftPageError();
 
 function open(sheet: Route, ruleSystem = 'dnd5e') {
   const server = stubServer({
@@ -525,14 +527,14 @@ test.each([
   await away();
   expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   answer();
-  expect(await screen.findByText("Not saved on Aria's sheet: The server is busy.")).toBeTruthy();
+  expect(await screen.findByText("Check Aria's sheet. Something went wrong there: The server is busy.")).toBeTruthy();
   // Not on the sheet that is open by now, as if it were about that one.
   expect(screen.queryByText('The server is busy.')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-  expect(screen.queryByText(/^Not saved on/)).toBeNull();
+  expect(screen.queryByText(/Something went wrong there/)).toBeNull();
 });
 
-test('a story that someone else changed is called unsaved also after one has left the page', async () => {
+test('a story that someone else changed is reported also after one has left the page', async () => {
   const server = openShared({ notes: 'Born by the sea.' });
   fireEvent.click((await screen.findAllByText('✎ Edit'))[0]);
   server.someoneElseSaves({ notes: 'Born in the hills.' });
@@ -540,7 +542,7 @@ test('a story that someone else changed is called unsaved also after one has lef
   fireEvent.change(form.getByRole('textbox', { hidden: true }), { target: { value: 'Born at sea.' } });
   fireEvent.click(form.getByRole('button', { name: 'Save', hidden: true }));
   fireEvent.click(screen.getByRole('link', { name: 'Go to the party' }));
-  expect(await screen.findByText("Not saved on Aria's sheet: Couldn't save the story.")).toBeTruthy();
+  expect(await screen.findByText("Check Aria's sheet. Something went wrong there: Couldn't save the story.")).toBeTruthy();
 });
 
 test.each<[string, Partial<Character>, Partial<Character>, Partial<Character>]>([

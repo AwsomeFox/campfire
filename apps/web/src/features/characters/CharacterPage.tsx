@@ -210,13 +210,16 @@ export default function CharacterPage() {
   const [packItems, setPackItems] = useState<InventoryItem[]>([]);
   // A save can end after one has left the page: what comes of it is not for the page that is open by then.
   const shownIdRef = useRef<number | null>(null);
+  const shownAddressRef = useRef('');
   useLayoutEffect(() => {
     shownIdRef.current = id;
+    shownAddressRef.current = window.location.pathname;
     return () => { shownIdRef.current = null; };
   }, [id]);
   const shownName = character?.name ?? '';
   const setActionError = useCallback((message: string | null) => {
-    if (id === shownIdRef.current) showActionError(message);
+    // This sheet stays on screen until the code of the next page is there. By then the address is already the next one.
+    if (id === shownIdRef.current && window.location.pathname === shownAddressRef.current) showActionError(message);
     else if (message) showLeftPageError(t('characterSheet.leftPageError', { name: shownName, message }));
   }, [id, shownName, t]);
   // Shared dice-log roller for click-to-roll saves/skills/attacks (issue #258).
