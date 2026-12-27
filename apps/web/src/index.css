@@ -2355,6 +2355,11 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   align-items: center;
   gap: 6px;
 }
+/* Beside a fight the bar is as narrow as on a phone, and a scrollbar can take more of it. */
+.cf-ai-table__bar--small > .cf-btn {
+  padding-inline: 7px;
+  font-size: 0.75rem;
+}
 .cf-ai-table__scene {
   flex: 1 1 0;
   min-width: 0;
