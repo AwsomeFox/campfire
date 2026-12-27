@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import '../../src/i18n';
 import { DetailPageWayfinding } from '../../src/components/DetailPageWayfinding';
 
 function openDetailPage(state?: unknown) {
