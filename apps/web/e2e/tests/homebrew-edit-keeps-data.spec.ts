@@ -118,4 +118,37 @@ test.describe('editing saved homebrew in the form', () => {
       }
     });
   }
+
+  test('ability scores typed in the form count in a fight, also after they were emptied', async ({ page }) => {
+    const campaign = await ok(await page.request.post('/api/v1/campaigns', { data: { name: 'Typed scores', ruleSystem: '' } }));
+    try {
+      await page.goto(`/c/${campaign.id}/compendium`);
+      await page.getByRole('button', { name: 'Add homebrew' }).click();
+      await page.getByPlaceholder('Name', { exact: true }).fill('Quick Cat');
+      await page.getByRole('combobox').filter({ hasText: 'Spell' }).selectOption('monster');
+      await page.getByLabel('HP', { exact: true }).fill('9');
+      await page.getByLabel('Abilities', { exact: true }).fill('{"dexterity":18}');
+      await page.getByRole('button', { name: 'Save homebrew' }).click();
+      await page.getByText('Quick Cat').first().click();
+      await expect(page.getByText('Hit Points 9')).toBeVisible();
+
+      const [cat] = await ok(await page.request.get(`/api/v1/campaigns/${campaign.id}/homebrew`));
+      const encounter = await ok(await page.request.post(`/api/v1/campaigns/${campaign.id}/encounters`, { data: { name: 'Fight' } }));
+      const initMod = async () =>
+        (await ok(await page.request.post(`/api/v1/encounters/${encounter.id}/combatants`, { data: { kind: 'monster', name: 'Quick Cat', ruleEntryId: cat.id } }))).initMod;
+      expect(await initMod()).toBe(4);
+
+      for (const [typed, expected] of [['', 0], ['{"dexterity":16}', 3]] as const) {
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        const raw = page.getByRole('checkbox', { name: 'Raw JSON data' });
+        if (await raw.isChecked()) await raw.uncheck();
+        await page.getByLabel('Edit abilities').fill(typed);
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+        expect(await initMod()).toBe(expected);
+      }
+    } finally {
+      await page.request.delete(`/api/v1/campaigns/${campaign.id}`);
+    }
+  });
 });

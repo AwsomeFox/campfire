@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { ruleSystemAdapter } from '@campfire/schema';
 import { creatureFormFor, editedHomebrewData, homebrewFormFields, importExpectedUpdatedAt, ruleEntryIconEndpoint, serializeHomebrewEditor, shouldRenderCompendiumResults } from '../../src/features/compendium/homebrewEditor';
 
 const base = { name: 'Spark', slug: 'spark', type: 'spell', summary: '', body: '', rightsStatus: 'private_original', license: '', attribution: '', sourceUrl: '', dataJson: '{}' };
@@ -66,12 +67,29 @@ test('an edit in the form keeps the rest of the data, and a field is saved under
   };
   for (const [game, type, before, shown, changes, after] of [
     // Nothing changed: also what the form could not have saved itself stays as it was.
-    ['', 'monster', { armorClass: null, hp: '3d8', actions: [{ name: 'Claw', damage: '1d6 slashing' }], senses: 'sight' }, { ac: '', hp: '3d8' }, {}, null],
+    ['', 'monster', { armorClass: null, hp: '3d8', actions: [{ name: 'Gaze', damage: 'half your hit points' }], senses: 'sight' }, { ac: '', hp: '3d8' }, {}, null],
+    // Except damage written as text: a fight needs the list, also when the DM changed something else.
+    ['', 'monster', { hp: 10, actions: [{ name: 'Claw', damage: '1d6+1 slashing' }] }, {}, { hp: '11' }, { hp: 11, actions: [{ name: 'Claw', damage: [{ expression: '1d6+1', type: 'slashing' }] }] }],
+    ['osric', 'monster', { attacks: [{ name: 'Claw', damage: '1d6' }] }, {}, {}, { attacks: [{ name: 'Claw', damage: [{ expression: '1d6', type: '' }] }] }],
     ['', 'other', { prerequisite: 'Elf' }, {}, {}, null],
     // Two names for one field: the form shows the one the game reads, and only one is left.
     ['', 'monster', { ac: 12, armorClass: 15 }, { ac: '15' }, { ac: '16' }, { armorClass: 16 }],
     ['pf2e-srd', 'monster', { ac: 12, armorClass: 15 }, { ac: '12' }, { ac: '' }, {}],
-    ['osric', 'monster', { actions: [{ name: 'Bite' }], attacks: [{ name: 'Claw' }], morale: 8 }, { actions: '[{"name":"Bite"}]' }, { actions: '' }, { morale: 8 }],
+    ['osric', 'monster', { actions: [{ name: 'Bite' }], attacks: [{ name: 'Claw' }], morale: 8 }, { actions: '[{"name":"Bite"}]' }, { actions: '' }, { attacks: [{ name: 'Claw' }], morale: 8 }],
+    // Attacks or special abilities that the form did not show are not another name for what it showed.
+    ['pf2e-srd', 'monster', { actions: [{ name: 'Grab' }], attacks: [{ name: 'Claw' }] }, { actions: '[{"name":"Grab"}]' }, { actions: '[{"name":"Trip"}]' }, { actions: [{ name: 'Trip' }], attacks: [{ name: 'Claw' }] }],
+    ['pf2e-srd', 'monster', { abilityMods: { str: 5 }, abilities: [{ name: 'Rend' }] }, { abilities: '{"str":5}' }, { abilities: '{"str":6}' }, { abilityMods: { str: 6 }, abilities: [{ name: 'Rend' }] }],
+    ['pf2e-srd', 'monster', { abilityMods: { str: 5 }, abilities: [{ name: 'Rend' }] }, {}, { abilities: '' }, { abilities: [{ name: 'Rend' }] }],
+    ['osric', 'monster', { abilities: [{ name: 'Rend' }] }, { abilities: '[{"name":"Rend"}]' }, { abilities: '[{"name":"Tear"}]' }, { abilities: [{ name: 'Tear' }] }],
+    ['osric', 'monster', { abilityScores: { str: 12 }, abilities: [{ name: 'Rend' }] }, { abilities: '{"str":12}' }, { abilities: '{"str":13}' }, { abilityScores: { str: 13 }, abilities: [{ name: 'Rend' }] }],
+    // Ability scores left under a name the game does not read.
+    ['', 'monster', { abilities: { dexterity: 8 }, abilityScores: { dexterity: 18 } }, { abilities: '{"dexterity":18}' }, { abilities: '' }, {}],
+    ['', 'monster', { abilities: { dexterity: 8 } }, { abilities: '{"dexterity":8}' }, { abilities: '{"dexterity":18}' }, { abilityScores: { dexterity: 18 } }],
+    ['pathfinder-1e', 'monster', { abilityScores: { str: 14, dex: 16, init: 7 } }, {}, { abilities: '{"str":18,"dex":16,"init":7}' }, { abilityScores: { str: 18, dex: 16, init: 7 } }],
+    // The page of a spell or item lists every name.
+    ['', 'spell', { casting_time: '1 action', range_text: '60 feet' }, { castingTime: '1 action', range: '60 feet' }, { castingTime: '1 bonus action' }, { casting_time: '1 bonus action', range_text: '60 feet' }],
+    ['pf2e-srd', 'spell', { rank: 2, cast: 'Two Actions' }, { level: '2', castingTime: 'Two Actions' }, { level: '3', castingTime: '' }, { rank: 3 }],
+    ['pf2e-srd', 'item', { category: 'weapon', itemCategory: 'Weapons' }, { category: 'Weapons' }, { category: 'Armor' }, { itemCategory: 'Armor' }],
     // Hit dice and level are the rating in some games only.
     ['', 'monster', { hitDice: '8d8', cr: 3 }, { cr: '3' }, { cr: '1/2' }, { hitDice: '8d8', cr: '1/2' }],
     ['', 'monster', { hitDice: '8d8', level: 2 }, { cr: '' }, { cr: '1' }, { hitDice: '8d8', level: 2, cr: 1 }],
@@ -87,6 +105,14 @@ test('an edit in the form keeps the rest of the data, and a field is saved under
     const result = edit(game, type, before, changes);
     expect(result.shown, JSON.stringify(before)).toMatchObject(shown);
     expect(result.data).toEqual(after ?? before);
+  }
+});
+
+test('ability scores typed in the form are read by the game', () => {
+  const typed = { strength: 18, dexterity: 18 };
+  for (const ruleSystem of ['', 'pathfinder-1e', 'starfinder-1e', 'pf2e-srd', 'archmage', 'open-legend', 'osric', 'swords-wizardry']) {
+    const result = serializeHomebrewEditor({ ...base, type: 'monster' }, { abilities: JSON.stringify(typed) }, false, { ruleSystem });
+    expect(result.ok && ruleSystemAdapter(ruleSystem).mapStatblock(result.value.data as Record<string, unknown>).abilityScores, ruleSystem).toEqual(typed);
   }
 });
 
