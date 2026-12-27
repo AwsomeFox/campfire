@@ -323,9 +323,9 @@ export function rulesetSupport(
   const parts: Record<RulesetPart, boolean | null> = {
     initiative: hasTurns ? !dicePool : null,
     checks: plainChecks,
-    // The sheet has the skills of D&D 5e and no rank for a save, so other systems need a look.
-    skills: d20Checks ? fullyChecked : null,
-    saves: d20Checks ? fullyChecked : null,
+    // Elsewhere the sheet has only the skills someone typed and a flat bonus, so they need a look.
+    skills: d20Checks ? fullyChecked || !!adapter.skills : null,
+    saves: d20Checks ? fullyChecked || !!adapter.saves : null,
     attacks: d20Checks || !!adapter.resolveAttack,
     // Without a rule of its own, a system gets the critical hits of D&D 5e.
     criticalHits: d20Checks && hasCriticalHitsForAdapter(adapter) && !adapter.criticalDamage && !fullyChecked ? false : null,

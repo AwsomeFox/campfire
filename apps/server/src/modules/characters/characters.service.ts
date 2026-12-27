@@ -184,6 +184,7 @@ export function toDomain(row: typeof characters.$inferSelect): Character {
     // materialises a bare legacy name with no instance yet into one (stacks: 1).
     conditionInstances: readConditionInstances(row.conditionInstances, row.conditions),
     saveProficiencies: fromJsonText<Character['saveProficiencies']>(row.saveProficiencies, []),
+    saveRanks: fromJsonText<Character['saveRanks']>(row.saveRanks, {}),
     skills: fromJsonText<Record<string, SkillRank>>(row.skills, {}),
     weaponProficiencies: fromJsonText<Record<string, SkillRank>>(row.weaponProficiencies, {}),
     // Issue #2156: character-level damage-type defences (see Character.resistances' own doc).
@@ -906,7 +907,12 @@ export class CharactersService {
     adapter: RuleSystemAdapter,
   ): void {
     const [from, to] = [before, after].map((row) =>
-      characterInitiativeBreakdown(adapter, normalizeStats(fromJsonText<Record<string, number>>(row.stats, {})), row.level),
+      characterInitiativeBreakdown(
+        adapter,
+        normalizeStats(fromJsonText<Record<string, number>>(row.stats, {})),
+        row.level,
+        fromJsonText<Record<string, string>>(row.skills, {}),
+      ),
     );
     if (from.modifier === to.modifier) return;
     const encounterIds = this.db.transaction((tx) => {
@@ -1208,6 +1214,7 @@ export class CharactersService {
         resources,
         ...sheetConditionWriteSetFromNames(input.conditions ?? [], null),
         saveProficiencies: toJsonText(input.saveProficiencies ?? []),
+        saveRanks: toJsonText(input.saveRanks ?? {}),
         skills: toJsonText(input.skills ?? {}),
         weaponProficiencies: toJsonText(input.weaponProficiencies ?? {}),
         resistances: toJsonText(input.resistances ?? []),
@@ -1453,6 +1460,7 @@ export class CharactersService {
       Object.assign(update, sheetConditionWriteSetFromNames(input.conditions, existing.conditionInstances));
     }
     if (input.saveProficiencies !== undefined) update.saveProficiencies = toJsonText(input.saveProficiencies);
+    if (input.saveRanks !== undefined) update.saveRanks = toJsonText(input.saveRanks);
     if (input.skills !== undefined) update.skills = toJsonText(input.skills);
     // Full-snapshot replace, like `skills` directly above: the sheet sends the whole record,
     // and a merge would make "untrain me with longswords" unexpressible.

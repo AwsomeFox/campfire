@@ -60,12 +60,12 @@ depends on the game. The app says this in one line where you choose a game: in t
 - **D&D 5e SRD** — Campfire works out: initiative, ability checks, skills, saving throws,
   attack rolls, weapon attack bonuses, actions in a turn, counting spell slots, rests,
   dying, when a level-up is due, and how hard a fight is.
-- **Pathfinder 2e** — Campfire works out: initiative, ability checks, attack rolls, weapon
-  attack bonuses, actions in a turn, and when a level-up is due. You do or check yourself:
-  skills, saving throws, counting spell slots, rests, dying, and how hard a fight is.
-- **Starfinder 2e** — Campfire works out: initiative, ability checks, attack rolls, weapon
-  attack bonuses, actions in a turn, and when a level-up is due. You do or check yourself:
-  skills, saving throws, counting spell slots, rests, dying, and how hard a fight is.
+- **Pathfinder 2e** — Campfire works out: initiative, ability checks, skills, saving throws,
+  attack rolls, weapon attack bonuses, actions in a turn, and when a level-up is due. You do
+  or check yourself: counting spell slots, rests, dying, and how hard a fight is.
+- **Starfinder 2e** — Campfire works out: initiative, ability checks, skills, saving throws,
+  attack rolls, weapon attack bonuses, actions in a turn, and when a level-up is due. You do
+  or check yourself: counting spell slots, rests, dying, and how hard a fight is.
 - **Pathfinder 1e SRD** — Campfire works out: initiative, ability checks, attack rolls,
   counting spell slots, and when a level-up is due. You do or check yourself: skills, saving
   throws, critical hits, weapon attack bonuses, actions in a turn, rests, dying, and how hard
@@ -106,9 +106,13 @@ What the words mean:
 - **Weapon attack bonuses** — Campfire fills in the bonus of an equipped weapon from the
   character's sheet. Where it does not, type the bonus into the action.
 - **Skills and saving throws** — you can roll them on the character's sheet. The old-school
-  games have only saving throws there, Open Legend and Ironsworn: Starforged have neither. The
-  skill list is the one of D&D 5e, and outside D&D 5e the bonus for training is too simple:
-  Pathfinder 2e and Starfinder 2e count every trained save as Trained, the other games add 2.
+  games have only saving throws there, Open Legend and Ironsworn: Starforged have neither.
+  Pathfinder 2e and Starfinder 2e have their own skills and the saves Fortitude, Reflex and
+  Will. Set the rank of each on the sheet: trained, expert, master or legendary. A save or
+  Perception that you do not set counts as trained. Add bonuses from items and spells yourself.
+  A skill with a D&D 5e name, such as Persuasion, stays on such a sheet until you remove it. In
+  the games other than D&D 5e and these two, the bonus for training is too simple: Campfire
+  adds 2.
 - **Counting spell slots** — you type in how many slots a character has. Campfire counts
   the used ones.
 - **Rests** — in D&D 5e and Starfinder 1e the rests on a character's sheet follow the rules of

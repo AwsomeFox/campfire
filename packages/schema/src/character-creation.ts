@@ -54,6 +54,8 @@ export interface CharacterStarterTemplate {
   kac?: number | null;
   hpMax: number;
   saveProficiencies: string[];
+  /** Only for a system whose saves have ranks; the ranks of the class at level 1. */
+  saveRanks?: Character['saveRanks'];
   skills: Record<string, SkillRank>;
   actions: CharacterAction[];
   /** Human-readable breakdown lines shown in the creation UI. */
@@ -463,13 +465,14 @@ function pf2eTemplates(level: number): CharacterStarterTemplate[] {
     {
       id: 'pf2e-champion',
       label: 'Champion (armored martial)',
-      description: 'A heavily armored defender with high AC and strong Fortitude/Reflex training.',
+      description: 'A heavily armored defender with high AC and strong Fortitude and Will saves.',
       className: 'Champion',
       stats: championStats,
       ac: 10 + prof + Math.floor((championStats.DEX - 10) / 2) + 4,
       hpMax: hpChampion,
-      saveProficiencies: ['STR', 'CON'],
-      skills: { Athletics: 'proficient', Religion: 'proficient' },
+      saveProficiencies: ['CON', 'DEX', 'WIS'],
+      saveRanks: { CON: 'expert', DEX: 'trained', WIS: 'expert' },
+      skills: { Athletics: 'trained', Religion: 'trained' },
       actions: [
         {
           name: 'Longsword',
@@ -494,8 +497,9 @@ function pf2eTemplates(level: number): CharacterStarterTemplate[] {
       stats: wizardStats,
       ac: 10 + prof + Math.floor((wizardStats.DEX - 10) / 2),
       hpMax: hpWizard,
-      saveProficiencies: ['INT', 'WIS'],
-      skills: { Arcana: 'proficient', Occultism: 'proficient' },
+      saveProficiencies: ['CON', 'DEX', 'WIS'],
+      saveRanks: { CON: 'trained', DEX: 'trained', WIS: 'expert' },
+      skills: { Arcana: 'trained', Occultism: 'trained' },
       actions: [
         {
           name: 'Telekinetic Projectile',
@@ -622,6 +626,7 @@ export function characterCreateFromTemplate(
   hpMax: number;
   hpCurrent: number;
   saveProficiencies: string[];
+  saveRanks?: Character['saveRanks'];
   skills: Record<string, SkillRank>;
   actions: CharacterAction[];
   // Issue #1932: only present when the template declares starting slots (the caster
@@ -642,6 +647,7 @@ export function characterCreateFromTemplate(
     hpMax: template.hpMax,
     hpCurrent: template.hpMax,
     saveProficiencies: [...template.saveProficiencies],
+    ...(template.saveRanks ? { saveRanks: { ...template.saveRanks } } : {}),
     skills: { ...template.skills },
     actions: template.actions.map((a) => ({ ...a })),
     ...(template.spellSlots ? { spellSlots: { ...template.spellSlots } } : {}),

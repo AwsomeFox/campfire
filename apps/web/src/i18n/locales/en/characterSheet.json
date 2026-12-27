@@ -55,7 +55,12 @@
       "proficiency": "proficiency {{bonus}}",
       "mode": "Saving throw roll mode",
       "remove": "Remove {{ability}} save proficiency",
-      "add": "Add {{ability}} save proficiency"
+      "add": "Add {{ability}} save proficiency",
+      "names": {
+        "CON": "Fortitude",
+        "DEX": "Reflex",
+        "WIS": "Will"
+      }
     },
     "skills": {
       "hint": "tap a skill to roll",
@@ -77,7 +82,8 @@
       "rollHint": "Roll {{skill}} ({{modifier}}) [{{parts}}]",
       "roll": "Roll {{skill}} ({{modifier}})",
       "none": "No skills match “{{query}}”.",
-      "changed": "{{skill}} proficiency {{rank}}"
+      "changed": "{{skill}} proficiency {{rank}}",
+      "otherGame": "From another game, not in {{game}}: {{skills}}. Kept with the same rank. To remove one, tap its letter until it shows ○."
     },
     "weapons": {
       "help": "a weapon or a category (simple, martial); an equipped weapon with no entry here attacks untrained",
@@ -327,6 +333,24 @@
     },
     "dm": "DM",
     "aiImage": "AI image",
-    "dmManaged": "DM-managed"
+    "dmManaged": "DM-managed",
+    "ranks": {
+      "untrained": "untrained",
+      "trained": "trained",
+      "expert": "expert",
+      "master": "master",
+      "legendary": "legendary",
+      "mark": {
+        "untrained": "○",
+        "trained": "T",
+        "expert": "E",
+        "master": "M",
+        "legendary": "L"
+      },
+      "current": "{{name}}: {{rank}}",
+      "change": "{{name}}: {{rank}}. Activate for {{next}}",
+      "savesHint": "Tap a save to roll a d20; tap the letter to change its rank: T trained, E expert, M master, L legendary.",
+      "skillsHint": "tap a skill to roll; tap ○ or the letter to change its rank: T trained, E expert, M master, L legendary"
+    }
   }
 }

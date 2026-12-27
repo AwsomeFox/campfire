@@ -21,6 +21,7 @@ import {
   type CheckCatalogCharacter,
   type RuleSystemAdapter,
 } from '@campfire/schema';
+import { characterInitiativeBreakdown } from '../../src/modules/encounters/encounters.logic';
 
 describe('creature roll catalog — adapter-derived statblocks (issue #1314)', () => {
   it('uses 5e score mapping for abilities but only publishes supplied save/skill modifiers', () => {
@@ -216,6 +217,62 @@ describe('roll catalog — PF2e (level + rank, degrees of success)', () => {
     const sf = checkCatalogForAdapter(Sf2eAdapter, pf2eChar);
     const acro = sf.find((c) => c.id === 'skill:Acrobatics')!;
     expect(acro.modifier).toBe(10);
+  });
+
+  // Issue #2538: the skills and saves of these games, not those of D&D 5e.
+  const skillsOf = (adapter: RuleSystemAdapter) =>
+    Object.fromEntries(checkCatalogForAdapter(adapter, { ...pf2eChar, skills: {} }).filter((c) => c.category === 'skill').map((c) => [c.label, c.ability]));
+  const PF2E = {
+    Acrobatics: 'DEX', Arcana: 'INT', Athletics: 'STR', Crafting: 'INT', Deception: 'CHA', Diplomacy: 'CHA', Intimidation: 'CHA',
+    Lore: 'INT', Medicine: 'WIS', Nature: 'WIS', Occultism: 'INT', Perception: 'WIS', Performance: 'CHA', Religion: 'WIS',
+    Society: 'INT', Stealth: 'DEX', Survival: 'WIS', Thievery: 'DEX',
+  };
+  it('lists the skills of each game with their abilities', () => {
+    expect(skillsOf(Pf2eAdapter)).toEqual(PF2E);
+    expect(skillsOf(Sf2eAdapter)).toEqual({ ...PF2E, Computers: 'INT', Piloting: 'DEX' });
+  });
+
+  it.each([Pf2eAdapter, Sf2eAdapter])('$label has three saves, each at least trained, with level and rank', (adapter) => {
+    const saves = (saveRanks?: CheckCatalogCharacter['saveRanks'], saveProficiencies: string[] = []) =>
+      Object.fromEntries(
+        checkCatalogForAdapter(adapter, { ...pf2eChar, saveProficiencies, saveRanks }).filter((c) => c.category === 'save').map((c) => [`${c.id} ${c.label}`, c.modifier]),
+      );
+    const [fort, ref, will] = ['save:CON Fortitude save', 'save:DEX Reflex save', 'save:WIS Will save'];
+    // CON +1, DEX +3, WIS +2; level 5, trained +2.
+    expect(saves()).toEqual({ [fort]: 8, [ref]: 10, [will]: 9 });
+    // What a sheet from before the ranks says changes nothing: a marked save was trained.
+    expect(saves(undefined, ['STR', 'DEX'])).toEqual({ [fort]: 8, [ref]: 10, [will]: 9 });
+    expect(saves({ CON: 'expert', DEX: 'master', WIS: 'legendary' })).toEqual({ [fort]: 10, [ref]: 14, [will]: 15 });
+    expect(saves({ DEX: 'untrained' })).toEqual({ [fort]: 8, [ref]: 3, [will]: 9 });
+  });
+
+  it.each([['untrained', 3], ['trained', 10], ['proficient', 10], ['expert', 12], ['expertise', 12], ['master', 14], ['legendary', 16]] as const)(
+    'prices a skill at rank %s as +%i at level 5',
+    (rank, modifier) => {
+      expect(findCheckInCatalog(Pf2eAdapter, { ...pf2eChar, skills: { Stealth: rank } }, 'skill:Stealth')!.modifier).toBe(modifier);
+    },
+  );
+
+  it('uses the rank of Perception for Perception, for initiative and in a fight', () => {
+    const cases: Array<[CheckCatalogCharacter['skills'], number]> = [[{}, 9], [{ Perception: 'expertise' }, 11], [{ perception: 'master' }, 13]];
+    for (const [skills, modifier] of cases) {
+      const sheet = { ...pf2eChar, skills };
+      expect(findCheckInCatalog(Pf2eAdapter, sheet, 'skill:Perception')!.modifier).toBe(modifier);
+      expect(findCheckInCatalog(Pf2eAdapter, sheet, 'initiative')!.modifier).toBe(modifier);
+      expect(characterInitiativeBreakdown(Pf2eAdapter, sheet.stats, 5, skills).modifier).toBe(modifier);
+    }
+  });
+
+  it('keeps a skill of another name with its rank, until it is removed', () => {
+    const sheet = { ...pf2eChar, skills: { Persuasion: 'proficient', 'Warfare Lore': 'expert', Juggling: 'trained', History: 'untrained', stealth: 'trained' } } as CheckCatalogCharacter;
+    const skill = (name: string) => findCheckInCatalog(Pf2eAdapter, sheet, `skill:${name}`);
+    expect(skill('Persuasion')).toMatchObject({ ability: 'CHA', modifier: 7, proficiency: 'trained' });
+    expect(skill('Warfare Lore')).toMatchObject({ ability: 'INT', modifier: 9 });
+    // Nothing says which ability belongs to it.
+    expect(skill('Juggling')).toMatchObject({ ability: null, modifier: 7, incomplete: true });
+    expect(skill('History')).toBeNull();
+    expect(skill('stealth')).toBeNull();
+    expect(skill('Stealth')!.modifier).toBe(10);
   });
 });
 

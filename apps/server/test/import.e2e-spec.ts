@@ -111,6 +111,7 @@ describe('campaign import (e2e, real cookie sessions)', () => {
       // Issue #2144: sheet mechanics that must survive the round trip. Weapon training is the
       // term an equipped weapon's derived attack bonus is built from.
       skills: { Stealth: 'expertise' },
+      saveRanks: { DEX: 'master' },
       weaponProficiencies: { martial: 'proficient', longsword: 'expert' },
     });
     characterId = charRes.body.id;
@@ -239,6 +240,7 @@ describe('campaign import (e2e, real cookie sessions)', () => {
     // either silently resets the column to `{}`, so every equipped weapon on the imported
     // sheet derives as untrained with nothing to show it happened.
     expect(chars.body[0].skills).toEqual({ Stealth: 'expertise' });
+    expect(chars.body[0].saveRanks).toEqual({ DEX: 'master' });
     expect(chars.body[0].weaponProficiencies).toEqual({ martial: 'proficient', longsword: 'expert' });
 
     // Encounters + combatants copied; the character combatant's characterId remapped.
@@ -388,6 +390,7 @@ describe('campaign import (e2e, real cookie sessions)', () => {
     const importedChar = chars.body.find((c: { name: string }) => c.name === 'Rogue');
     expect(importedChar).toBeDefined();
     expect(importedChar.weaponProficiencies).toEqual({ martial: 'proficient', longsword: 'expert' });
+    expect(importedChar.saveRanks).toEqual({ DEX: 'master' });
   });
 
   it('a second import yields another independent campaign (no id collisions across imports)', async () => {

@@ -72,6 +72,7 @@ import {
   sortCheckCatalog,
   filterCheckCatalog,
   DND5E_ABILITY_KEYS,
+  DND5E_SKILLS,
   formatCheckBreakdown,
   restOptionsForAdapter,
   inferActionSpecFromText,
@@ -1439,7 +1440,7 @@ function XpCard({
 type SheetCardProps = {
   character: Character;
   canEdit: boolean;
-  onChange: () => void;
+  onChange: () => void | Promise<void>;
   onError: (msg: string | null) => void;
 };
 
@@ -1991,6 +1992,45 @@ function DeathSavesPanel({ character }: { character: Character }) {
   );
 }
 
+/**
+ * The rank of a save or a skill in a system with the full ladder (Pathfinder 2e, Starfinder 2e).
+ * A tap goes to the next rank, and after legendary back to `lowest`.
+ */
+function RankButton({ name, rank, lowest, canEdit, busy, onPick }: {
+  name: string;
+  rank: ProficiencyRank;
+  lowest: 'untrained' | 'trained';
+  canEdit: boolean;
+  busy: boolean;
+  onPick: (next: ProficiencyRank) => void;
+}) {
+  const { t } = useTranslation();
+  const next = PROFICIENCY_RANKS[PROFICIENCY_RANKS.indexOf(rank) + 1] ?? lowest;
+  const style = { fontSize: 11, lineHeight: 1, color: rank === 'untrained' ? 'var(--color-text-disabled)' : 'var(--color-accent-300)' };
+  const mark = t(`characterSheet.ranks.mark.${rank}`);
+  const label = t('characterSheet.ranks.current', { name, rank: t(`characterSheet.ranks.${rank}`) });
+  if (!canEdit) {
+    return <span className="w-4 shrink-0 text-center" role="img" aria-label={label} title={label} style={style}>{mark}</span>;
+  }
+  const change = t('characterSheet.ranks.change', { name, rank: t(`characterSheet.ranks.${rank}`), next: t(`characterSheet.ranks.${next}`) });
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => onPick(next)}
+        disabled={busy}
+        aria-label={change}
+        title={change}
+        className="cf-target-44 shrink-0 text-center cf-print-hide"
+        style={{ ...style, background: 'transparent', border: 0, padding: 0, cursor: busy ? 'default' : 'pointer' }}
+      >
+        <span aria-hidden="true">{mark}</span>
+      </button>
+      <span className="w-4 shrink-0 text-center cf-print-only" aria-hidden style={style}>{mark}</span>
+    </>
+  );
+}
+
 function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roller }: SheetCardProps & { adapter: RuleSystemAdapter; roller: Roller }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -1998,6 +2038,11 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
   const [mode, setMode] = useState<RollMode>('normal');
   const pb = profBonus(character.level);
   const profs = new Set<string>(character.saveProficiencies);
+  // Fortitude, Reflex and Will in a system that names its saves; elsewhere the ability itself.
+  const saveName = (k: Ability): string => {
+    const named = adapter.saves?.find((save) => save.ability === k);
+    return named ? t(`characterSheet.saves.names.${k}`, { defaultValue: named.name }) : k?.toUpperCase();
+  };
 
   const catalog = useMemo(() => sortCheckCatalog(checkCatalogForAdapter(adapter, character)), [adapter, character]);
   // Canonical ability order (STR, DEX, CON, INT, WIS, CHA), not the catalog's shared
@@ -2008,11 +2053,11 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
   // fixed order and marks proficiency with a dot instead. Non-5e adapters' extra saves
   // keep their catalog order after the six.
   const saves = useMemo(() => {
-    const order = new Map<string, number>(DND5E_ABILITY_KEYS.map((k, i) => [k.toLowerCase(), i]));
+    const order = new Map<string, number>((adapter.saves?.map((save) => save.ability) ?? DND5E_ABILITY_KEYS).map((k, i) => [k.toLowerCase(), i]));
     const rank = (c: RollCheckDefinition) =>
       order.get((c.ability ?? c.id.replace('save:', '')).toLowerCase()) ?? DND5E_ABILITY_KEYS.length;
     return catalog.filter((c) => c.category === 'save').sort((a, b) => rank(a) - rank(b));
-  }, [catalog]);
+  }, [catalog, adapter]);
   // The chooser needs BOTH a system that can honour it and a viewer who can roll: PF2e's
   // saves are not roll-two-keep, and a reader (archived campaign, non-owner) gets static
   // tiles — either way an enabled chooser would only move a status label, driving nothing.
@@ -2040,11 +2085,27 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
     }
   }
 
+  async function setRank(k: Ability, rank: ProficiencyRank) {
+    if (!canEdit || busy) return;
+    setBusy(true);
+    onError(null);
+    try {
+      await api.patch(`${API}/characters/${character.id}`, { saveRanks: { ...character.saveRanks, [k]: rank } });
+      // The next tap starts from the new rank.
+      await onChange();
+      announce(t('characterSheet.ranks.current', { name: saveName(k), rank: t(`characterSheet.ranks.${rank}`) }));
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : t('characterSheet.saves.failed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Card className="space-y-2" data-testid="character-saving-throws">
       <div className="flex items-center gap-2 flex-wrap">
         <h2 id={`${characterSheetSectionId('saves')}-heading`} className="card-kicker mb-0">{t('characterSheet.saves.title')}</h2>
-        <span className="text-[11px] text-secondary">{t('characterSheet.saves.proficiency', { bonus: signed(pb) })}</span>
+        {!adapter.saves && <span className="text-[11px] text-secondary">{t('characterSheet.saves.proficiency', { bonus: signed(pb) })}</span>}
         {supportsAdvantage && (
           <span className="ml-auto cf-roll-mode-status cf-print-hide" role="status" aria-live="polite" style={{ fontSize: 11, color: 'var(--color-accent-300)' }}>
             {rollModeSummary(t, mode)}
@@ -2061,14 +2122,25 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
           />
         </div>
       )}
-      <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))' }}>
+      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${adapter.saves ? 110 : 84}px, 1fr))` }}>
         {saves.map((def) => {
           const k = (def.ability ?? def.id.replace('save:', '')) as Ability;
           const proficient = def.favorite || (def.proficiency != null && def.proficiency !== 'untrained') || profs.has(k);
           const mod = def.modifier;
           const breakdownStr = formatCheckBreakdown(def);
+          const name = saveName(k);
           return (
-            <div key={def.id} className="cf-inset text-center py-2 px-1.5 relative">
+            <div key={def.id} className={`cf-inset text-center py-2 px-1.5 relative ${adapter.saves ? 'flex items-center' : ''}`}>
+              {adapter.saves && (
+                <RankButton
+                  name={name}
+                  rank={normalizeProficiencyRank(def.proficiency)}
+                  lowest="trained"
+                  canEdit={canEdit}
+                  busy={busy}
+                  onPick={(rank) => void setRank(k, rank)}
+                />
+              )}
               {canEdit ? (
                 <RollContextMenu
                   allowAdvantage={def.supportsAdvantage}
@@ -2080,15 +2152,15 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
                   }}
                   disabled={roller.rolling}
                   style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: roller.rolling ? 'default' : 'pointer' }}
-                  title={t(k ? 'characterSheet.saves.rollHint' : 'characterSheet.saves.rollPlainHint', { ability: k?.toUpperCase(), modifier: signed(mod), parts: breakdownStr })}
-                  aria-label={t(k ? 'characterSheet.saves.roll' : 'characterSheet.saves.rollPlain', { ability: k?.toUpperCase(), modifier: signed(mod) })}
+                  title={t(k ? 'characterSheet.saves.rollHint' : 'characterSheet.saves.rollPlainHint', { ability: name, modifier: signed(mod), parts: breakdownStr })}
+                  aria-label={t(k ? 'characterSheet.saves.roll' : 'characterSheet.saves.rollPlain', { ability: name, modifier: signed(mod) })}
                 >
-                  <p className="text-[10px] tracking-wide text-secondary">{k || def.label}</p>
+                  <p className="text-[10px] tracking-wide text-secondary">{name || def.label}</p>
                   <p dir="ltr" className="text-[15px] mt-0.5 font-semibold">{signed(mod)}</p>
                 </RollContextMenu>
               ) : (
-                <div title={breakdownStr}>
-                  <p className="text-[10px] tracking-wide text-secondary">{k || def.label}</p>
+                <div className="flex-1" title={breakdownStr}>
+                  <p className="text-[10px] tracking-wide text-secondary">{name || def.label}</p>
                   <p dir="ltr" className="text-[15px] mt-0.5 font-semibold">{signed(mod)}</p>
                 </div>
               )}
@@ -2097,7 +2169,7 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
                   there — the same control mirrored between two adjacent cards, so the eye
                   had to relearn the pattern moving from saves to skills. `start-*` rather
                   than `left-*` so it follows the writing direction in the ar locale. */}
-              {canEdit ? (
+              {adapter.saves ? null : canEdit ? (
                 <>
                   <button
                     type="button"
@@ -2129,7 +2201,7 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
         })}
       </div>
       <p className="text-[11px] text-secondary cf-print-hide">
-        {t(canEdit ? 'characterSheet.saves.hintEdit' : 'characterSheet.saves.hint')}
+        {t(!canEdit ? 'characterSheet.saves.hint' : adapter.saves ? 'characterSheet.ranks.savesHint' : 'characterSheet.saves.hintEdit')}
       </p>
     </Card>
   );
@@ -2148,6 +2220,32 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
   // `check-search` testid — so a player/DM can narrow a full catalog without scrolling.
   const [skillQuery, setSkillQuery] = useState('');
   const skills = useMemo(() => filterCheckCatalog(skillChecks, skillQuery), [skillChecks, skillQuery]);
+
+  // Names from D&D 5e that this system does not have. They stay until someone removes them.
+  const otherGame = adapter.skills
+    ? skillChecks.filter((c) => !adapter.skills!.some((s) => s.name === c.label) && DND5E_SKILLS.some((s) => s.name.toLowerCase() === c.label.toLowerCase()))
+    : [];
+
+  async function setRank(name: string, rank: ProficiencyRank) {
+    if (!canEdit || busy) return;
+    setBusy(true);
+    onError(null);
+    try {
+      // A stored name that differs only in its capitals is the same skill.
+      const next: Record<string, SkillRank> = Object.fromEntries(
+        Object.entries(character.skills).filter(([stored]) => stored.trim().toLowerCase() !== name.trim().toLowerCase()),
+      );
+      if (rank !== 'untrained') next[name] = rank;
+      await api.patch(`${API}/characters/${character.id}`, { skills: next });
+      // The next tap starts from the new rank.
+      await onChange();
+      announce(t('characterSheet.ranks.current', { name, rank: t(`characterSheet.ranks.${rank}`) }));
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : t('characterSheet.skills.failed'));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function cycle(name: string) {
     if (!canEdit || busy) return;
@@ -2175,7 +2273,7 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
       <div className="flex items-center gap-2 flex-wrap">
         <h2 id={`${characterSheetSectionId('skills')}-heading`} className="card-kicker mb-0">{t('characterSheet.skills.title')}</h2>
         <span className="text-[11px] text-secondary cf-print-hide">
-          {t(canEdit ? 'characterSheet.skills.hintEdit' : 'characterSheet.skills.hint')}
+          {t(!canEdit ? 'characterSheet.skills.hint' : adapter.skills ? 'characterSheet.ranks.skillsHint' : 'characterSheet.skills.hintEdit')}
         </span>
       </div>
       <input
@@ -2199,7 +2297,16 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
           const marker = rank === 'expertise' ? '★' : isProf ? '●' : '○';
           return (
             <div key={def.id} className="flex items-center gap-1.5 text-[13px] min-h-11">
-              {canEdit ? (
+              {adapter.skills ? (
+                <RankButton
+                  name={name}
+                  rank={normalizeProficiencyRank(def.proficiency)}
+                  lowest={name === 'Perception' ? 'trained' : 'untrained'}
+                  canEdit={canEdit}
+                  busy={busy}
+                  onPick={(next) => void setRank(name, next)}
+                />
+              ) : canEdit ? (
                 <>
                   <button
                     type="button"
@@ -2264,6 +2371,11 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
           </span>
         )}
       </div>
+      {otherGame.length > 0 && (
+        <p className="text-[11px] text-secondary cf-print-hide" data-testid="skills-of-another-game">
+          {t('characterSheet.skills.otherGame', { game: adapter.label, skills: otherGame.map((c) => c.label).join(', ') })}
+        </p>
+      )}
     </Card>
   );
 }

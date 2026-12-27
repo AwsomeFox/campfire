@@ -53,6 +53,32 @@ test('typing in the search box of the skills leaves only the skills that match',
   expect(shown()).toHaveLength(18);
 });
 
+test('Pathfinder 2e: the sheet has the saves and skills of the game, and a tap raises the rank', async () => {
+  const sheet = {
+    ...aria, level: 5, stats: { ...aria.stats, DEX: 14 }, saveProficiencies: ['STR' as const], saveRanks: { WIS: 'legendary' as const },
+    skills: { Stealth: 'expertise' as const, Persuasion: 'proficient' as const },
+  };
+  const { sent, routes } = open(() => sheet, 'pf2e');
+  routes['PATCH /characters/7'] = () => sheet;
+  const saves = within(await screen.findByTestId('character-saving-throws'));
+  expect(saves.getAllByRole('button', { name: /^Roll / }).map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Roll Fortitude save (+7)', 'Roll Reflex save (+9)', 'Roll Will save (+13)',
+  ]);
+  const skills = within(screen.getByTestId('character-skills'));
+  expect(skills.getByRole('button', { name: 'Roll Stealth (+11)' })).toBeTruthy();
+  expect(skills.getByRole('button', { name: 'Roll Diplomacy (+0)' })).toBeTruthy();
+  expect(skills.queryByText('Insight')).toBeNull();
+  expect(skills.getByText(/^From another game, not in Pathfinder 2e: Persuasion\./)).toBeTruthy();
+
+  const saved = () => sent.filter((c) => c.method === 'PATCH').map((c) => c.body);
+  fireEvent.click(saves.getByRole('button', { name: 'Reflex: trained. Activate for expert' }));
+  await waitFor(() => expect(saved()).toEqual([{ saveRanks: { WIS: 'legendary', DEX: 'expert' } }]));
+  // Nobody is untrained in a save, so after legendary comes trained.
+  await waitFor(() => expect((saves.getByRole('button', { name: 'Will: legendary. Activate for trained' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(skills.getByRole('button', { name: 'Stealth: expert. Activate for master' }));
+  await waitFor(() => expect(saved()[1]).toEqual({ skills: { Persuasion: 'proficient', Stealth: 'master' } }));
+});
+
 test('a sheet that could not be loaded is not called missing, and one can try again', async () => {
   const { routes } = open(() => refusal(500, { message: 'The server is busy.' }));
   expect(await screen.findByText('The server is busy.')).toBeTruthy();
