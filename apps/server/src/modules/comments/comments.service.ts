@@ -19,16 +19,10 @@ import { DB, type DrizzleDb } from '../../db/db.module';
 import {
   attachments,
   campaignMembers,
-  campaigns,
   characters,
   commentThreadState,
   comments,
-  factions,
-  locations,
-  npcs,
-  quests,
   sessionAttendees,
-  sessions,
   users,
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
@@ -48,7 +42,7 @@ import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
 import { nextUpdatedAt, staleWrite } from '../../common/stale-write';
 import { RevisionsService } from '../revisions/revisions.service';
-import { assertAnchorVisible as assertAnchorVisibleShared } from '../../common/anchor-visibility';
+import { anchorNamesFor, assertAnchorVisible as assertAnchorVisibleShared } from '../../common/anchor-visibility';
 import { assertMayInteract } from '../../common/interactive-capability';
 import { ModerationService, QUARANTINE_BODY } from '../moderation/moderation.service';
 
@@ -1106,9 +1100,12 @@ export class CommentsService {
       .map((w) => w.userId)
       .filter((id) => authorNumeric === null || id !== authorNumeric);
     if (recipients.length === 0) return;
-
+    // Somebody who watched the thread before its subject was hidden may not read on.
+    const shownToPlayers = await this.isAnchorVisible(row.campaignId, entityType, row.entityId, 'player');
+    const roles = await this.notifications.memberRoles(row.campaignId);
 
     for (const recipient of recipients) {
+      if (!shownToPlayers && roles.get(recipient) !== 'dm') continue;
       await this.notifications.notifyUser(recipient, row.campaignId, user, {
         type: 'comment_reply',
         title: `${user.name || 'Someone'} posted on a ${row.entityType} discussion`,
@@ -1429,16 +1426,11 @@ export class CommentsService {
         ),
       );
     const items: CommentInboxItem[] = [];
-    const visibleAnchor = new Map<string, boolean>();
+    const names = await anchorNamesFor(this.db, campaignId, stateRows, role);
     for (const state of stateRows) {
       const anchorType = state.entityType as EntityTypeValue;
-      const key = `${anchorType}:${state.entityId}`;
-      let visible = visibleAnchor.get(key);
-      if (visible === undefined) {
-        visible = await this.isAnchorVisible(campaignId, anchorType, state.entityId, role);
-        visibleAnchor.set(key, visible);
-      }
-      if (!visible) continue;
+      const entityName = names.get(`${anchorType}:${state.entityId}`);
+      if (entityName === undefined) continue;
       const [agg] = await this.db
         .select({ unread: count(), lastId: max(comments.id), lastAt: max(comments.createdAt) })
         .from(comments)
@@ -1462,7 +1454,7 @@ export class CommentsService {
         campaignId,
         entityType: anchorType,
         entityId: state.entityId,
-        entityName: await this.resolveAnchorName(campaignId, anchorType, state.entityId),
+        entityName: entityName || null,
         watching: true,
         unreadCount,
         lastCommentId: agg?.lastId ?? null,
@@ -1507,54 +1499,6 @@ export class CommentsService {
         ),
       );
     return row?.value ?? 0;
-  }
-
-  /**
-   * Display name of an anchored entity (issue #829 inbox), resolved at read time so
-   * renames stay current. Null when the entity no longer exists. Covers every
-   * anchorable EntityType; types with no name column fall back to null.
-   */
-  private async resolveAnchorName(
-    campaignId: number,
-    entityType: EntityTypeValue,
-    entityId: number,
-  ): Promise<string | null> {
-    switch (entityType) {
-      case 'session': {
-        const [r] = await this.db
-          .select({ title: sessions.title })
-          .from(sessions)
-          .where(and(eq(sessions.id, entityId), eq(sessions.campaignId, campaignId)))
-          .limit(1);
-        return r?.title || null;
-      }
-      case 'quest': {
-        const [r] = await this.db.select({ title: quests.title }).from(quests).where(and(eq(quests.id, entityId), eq(quests.campaignId, campaignId))).limit(1);
-        return r?.title || null;
-      }
-      case 'npc': {
-        const [r] = await this.db.select({ name: npcs.name }).from(npcs).where(and(eq(npcs.id, entityId), eq(npcs.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'location': {
-        const [r] = await this.db.select({ name: locations.name }).from(locations).where(and(eq(locations.id, entityId), eq(locations.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'character': {
-        const [r] = await this.db.select({ name: characters.name }).from(characters).where(and(eq(characters.id, entityId), eq(characters.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'faction': {
-        const [r] = await this.db.select({ name: factions.name }).from(factions).where(and(eq(factions.id, entityId), eq(factions.campaignId, campaignId))).limit(1);
-        return r?.name || null;
-      }
-      case 'campaign': {
-        const [r] = await this.db.select({ name: campaigns.name }).from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
-        return r?.name || null;
-      }
-      default:
-        return null;
-    }
   }
 
   /**

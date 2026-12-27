@@ -87,6 +87,7 @@ import {
   sheetConditionWriteSetFromNames,
 } from '../../common/conditions';
 import { redactSecret, redactSecrets } from '../../common/redact';
+import { withoutUnseenLinks } from '../../common/anchor-visibility';
 import { AuditService } from '../audit/audit.service';
 import { auditBestEffort } from '../audit/audit-best-effort';
 import { CampaignEventsService } from '../events/campaign-events.service';
@@ -531,6 +532,11 @@ export class CharactersService {
     };
   }
 
+  /** A player who is asked to roll in a hidden fight gets the request, but not the number of the fight. */
+  private withoutHiddenFight(campaignId: number, requests: CheckRequest[], role: Role): Promise<CheckRequest[]> {
+    return withoutUnseenLinks(this.db, campaignId, requests, { encounterId: 'encounter' }, role);
+  }
+
   /**
    * DM asks one or more target characters to roll `checkId` (issue #415). Validates the check
    * exists in EACH target's adapter-owned catalog (so a request can never name a check the sheet
@@ -681,7 +687,7 @@ export class CharactersService {
       .$dynamic();
     query = applyPage(query, opts.page);
     const rows = await query;
-    return rows.map((r) => this.toCheckRequestDomain(r.req, r.characterName));
+    return this.withoutHiddenFight(campaignId, rows.map((r) => this.toCheckRequestDomain(r.req, r.characterName)), role);
   }
 
   private async getCheckRequestRowOrThrow(id: number) {
@@ -750,7 +756,8 @@ export class CharactersService {
       .where(eq(checkRequests.id, id))
       .returning();
     this.events.emit({ type: 'check.resolved', campaignId: req.campaignId, requestId: id, characterId: req.characterId, userId: user.id });
-    return { request: this.toCheckRequestDomain(updated, charRow.name), result };
+    const [request] = await this.withoutHiddenFight(req.campaignId, [this.toCheckRequestDomain(updated, charRow.name)], role);
+    return { request, result };
   }
 
   /**

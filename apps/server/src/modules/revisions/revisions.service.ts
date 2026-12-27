@@ -22,6 +22,7 @@ import {
 import { nowIso } from '../../common/time';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { notDeleted } from '../../common/soft-delete';
+import { visibleAnchorNames } from '../../common/anchor-visibility';
 import { nextUpdatedAt } from '../../common/stale-write';
 import { auditActor } from '../../common/user.types';
 import type { RequestUser } from '../../common/user.types';
@@ -918,11 +919,40 @@ export class RevisionsService {
     }
   }
 
-  /** The current campaignId for an entity (for the controller's access check), or throws 404 if it's gone. */
-  async campaignIdForEntityOrThrow(entityType: RevisionEntityType, entityId: number): Promise<number> {
+  /**
+   * The current campaignId for an entity (for the controller's access check). 404 if it is gone, and
+   * for a non-DM (`roleIn` answers for the caller) also if it is hidden: the refusal that would follow
+   * tells that the number is real.
+   */
+  async campaignIdForEntityOrThrow(
+    entityType: RevisionEntityType,
+    entityId: number,
+    roleIn: (campaignId: number) => Promise<Role | null>,
+  ): Promise<number> {
     const target = this.loadTarget(this.db, entityType, entityId);
     if (!target) throw new NotFoundException(`${entityType} ${entityId} not found`);
-    return target.campaignId;
+    const { campaignId } = target;
+    const role = await roleIn(campaignId);
+    if (role && role !== 'dm' && !(await this.mayKnowOf(entityType, entityId, campaignId, role))) {
+      throw new NotFoundException(`${entityType} ${entityId} not found`);
+    }
+    return campaignId;
+  }
+
+  private async mayKnowOf(entityType: RevisionEntityType, entityId: number, campaignId: number, role: Role): Promise<boolean> {
+    switch (entityType) {
+      case 'story_arc':
+      case 'story_beat':
+        return false; // the storyline is for the DM alone
+      case 'quest':
+      case 'npc':
+      case 'location':
+      case 'faction':
+      case 'timeline_event':
+        return (await visibleAnchorNames(this.db, campaignId, entityType, [entityId], role)).has(entityId);
+      default:
+        return true;
+    }
   }
 
   /**

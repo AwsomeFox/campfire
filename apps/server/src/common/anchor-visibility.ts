@@ -1,10 +1,9 @@
 import { NotFoundException } from '@nestjs/common';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import type { EntityType, Role } from '@campfire/schema';
 import type { DrizzleDb } from '../db/db.module';
-import { campaigns, characters, encounters, factions, locations, npcs, quests, sessions } from '../db/schema';
+import { campaigns, characters, encounters, factions, locations, npcs, quests, sessions, timelineEvents } from '../db/schema';
 import { notDeleted } from './soft-delete';
-import { isVisibleTo } from './redact';
 
 /**
  * Anchored-entity secrecy gate (issue #230). Before listing/posting on
@@ -33,84 +32,117 @@ export async function assertAnchorVisible(
   entityId: number,
   role: Role,
 ): Promise<void> {
-  const notFound = () => new NotFoundException(`${entityType} ${entityId} not found`);
-  switch (entityType) {
-    case 'quest': {
-      const [row] = await db
-        .select({ hidden: quests.hidden })
-        .from(quests)
-        .where(and(eq(quests.id, entityId), eq(quests.campaignId, campaignId), notDeleted(quests.deletedAt)))
-        .limit(1);
-      if (!row || !isVisibleTo(row, role)) throw notFound();
-      return;
+  const names = await visibleAnchorNames(db, campaignId, entityType, [entityId], role);
+  if (!names.has(entityId)) throw new NotFoundException(`${entityType} ${entityId} not found`);
+}
+
+/** What {@link visibleAnchorNames} can look up: all that notes and comments hang on, and timeline events. */
+export type NamedThing = EntityType | 'timeline_event';
+
+/**
+ * The names of those things with these numbers that the caller may see. A hidden, trashed, foreign
+ * or missing one is absent, so nothing tells which of these it is. Whatever looks up a name, or
+ * decides whether to hand out a number, asks here.
+ */
+export async function visibleAnchorNames(
+  db: DrizzleDb,
+  campaignId: number,
+  entityType: NamedThing,
+  entityIds: number[],
+  role: Role,
+): Promise<Map<number, string>> {
+  type Hideable = typeof quests | typeof npcs | typeof factions | typeof encounters | typeof timelineEvents;
+  const live = (t: Hideable | typeof locations | typeof sessions | typeof characters) =>
+    and(eq(t.campaignId, campaignId), inArray(t.id, entityIds), notDeleted(t.deletedAt));
+  const shown = (t: Hideable) =>
+    role === 'dm' ? live(t) : and(live(t), eq(t.hidden, false));
+  const read = (): Promise<Array<{ id: number; name: string }>> => {
+    switch (entityType) {
+      case 'quest':
+        return db.select({ id: quests.id, name: quests.title }).from(quests).where(shown(quests)).execute();
+      case 'npc':
+        return db.select({ id: npcs.id, name: npcs.name }).from(npcs).where(shown(npcs)).execute();
+      case 'faction':
+        return db.select({ id: factions.id, name: factions.name }).from(factions).where(shown(factions)).execute();
+      case 'encounter':
+        return db.select({ id: encounters.id, name: encounters.name }).from(encounters).where(shown(encounters)).execute();
+      case 'timeline_event':
+        return db.select({ id: timelineEvents.id, name: timelineEvents.title }).from(timelineEvents).where(shown(timelineEvents)).execute();
+      case 'location':
+        // Unexplored = hidden from non-DM (mirrors LocationsService.isHiddenFrom, issue #42).
+        return db
+          .select({ id: locations.id, name: locations.name })
+          .from(locations)
+          .where(role === 'dm' ? live(locations) : and(live(locations), ne(locations.status, 'unexplored')))
+          .execute();
+      case 'session':
+        return db
+          .select({ id: sessions.id, name: sql<string>`coalesce(nullif(${sessions.title}, ''), 'Session ' || ${sessions.number})` })
+          .from(sessions)
+          .where(live(sessions))
+          .execute();
+      case 'character':
+        return db.select({ id: characters.id, name: characters.name }).from(characters).where(live(characters)).execute();
+      case 'campaign':
+        // Only the campaign itself; a foreign campaign's number is one that does not exist.
+        return db
+          .select({ id: campaigns.id, name: campaigns.name })
+          .from(campaigns)
+          .where(and(eq(campaigns.id, campaignId), inArray(campaigns.id, entityIds), notDeleted(campaigns.deletedAt)))
+          .execute();
     }
-    case 'npc': {
-      const [row] = await db
-        .select({ hidden: npcs.hidden })
-        .from(npcs)
-        .where(and(eq(npcs.id, entityId), eq(npcs.campaignId, campaignId), notDeleted(npcs.deletedAt)))
-        .limit(1);
-      if (!row || !isVisibleTo(row, role)) throw notFound();
-      return;
-    }
-    case 'faction': {
-      const [row] = await db
-        .select({ hidden: factions.hidden })
-        .from(factions)
-        .where(and(eq(factions.id, entityId), eq(factions.campaignId, campaignId), notDeleted(factions.deletedAt)))
-        .limit(1);
-      if (!row || !isVisibleTo(row, role)) throw notFound();
-      return;
-    }
-    case 'location': {
-      const [row] = await db
-        .select({ status: locations.status })
-        .from(locations)
-        .where(and(eq(locations.id, entityId), eq(locations.campaignId, campaignId), notDeleted(locations.deletedAt)))
-        .limit(1);
-      // Unexplored → hidden from non-DM (mirrors LocationsService.isHiddenFrom, issue #42).
-      if (!row || (role !== 'dm' && row.status === 'unexplored')) throw notFound();
-      return;
-    }
-    case 'session': {
-      const [row] = await db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(and(eq(sessions.id, entityId), eq(sessions.campaignId, campaignId), notDeleted(sessions.deletedAt)))
-        .limit(1);
-      if (!row) throw notFound();
-      return;
-    }
-    case 'character': {
-      const [row] = await db
-        .select({ id: characters.id })
-        .from(characters)
-        .where(and(eq(characters.id, entityId), eq(characters.campaignId, campaignId), notDeleted(characters.deletedAt)))
-        .limit(1);
-      if (!row) throw notFound();
-      return;
-    }
-    case 'encounter': {
-      const [row] = await db
-        .select({ hidden: encounters.hidden })
-        .from(encounters)
-        .where(and(eq(encounters.id, entityId), eq(encounters.campaignId, campaignId), notDeleted(encounters.deletedAt)))
-        .limit(1);
-      if (!row || !isVisibleTo(row, role)) throw notFound();
-      return;
-    }
-    case 'campaign': {
-      // A comment can only anchor to its OWN campaign; a foreign campaign id 404s.
-      if (entityId !== campaignId) throw notFound();
-      const [row] = await db
-        .select({ id: campaigns.id })
-        .from(campaigns)
-        .where(and(eq(campaigns.id, campaignId), notDeleted(campaigns.deletedAt)))
-        .limit(1);
-      if (!row) throw notFound();
-      return;
-    }
+  };
+  return new Map((await read()).map(({ id, name }) => [id, name]));
+}
+
+/** {@link visibleAnchorNames} for rows that point at things of several types, by `type:id`. */
+export async function anchorNamesFor(
+  db: DrizzleDb,
+  campaignId: number,
+  rows: ReadonlyArray<{ entityType: string | null; entityId: number | null }>,
+  role: Role,
+): Promise<Map<string, string>> {
+  const idsByType = new Map<NamedThing, Set<number>>();
+  for (const { entityType, entityId } of rows) {
+    if (!entityType || entityId == null) continue;
+    const type = entityType as NamedThing;
+    idsByType.set(type, (idsByType.get(type) ?? new Set()).add(entityId));
   }
+  const names = new Map<string, string>();
+  for (const [type, ids] of idsByType) {
+    for (const [id, name] of await visibleAnchorNames(db, campaignId, type, [...ids], role)) names.set(`${type}:${id}`, name);
+  }
+  return names;
+}
+
+/** The fields in which one thing carries the number of another that players may not see. */
+export const LINKED_THINGS = {
+  quest: { parentId: 'quest', giverNpcId: 'npc' },
+  npc: { locationId: 'location', factionId: 'faction' },
+  location: { parentId: 'location' },
+  campaign: { currentLocationId: 'location' },
+} as const satisfies Partial<Record<EntityType, Record<string, EntityType>>>;
+
+/**
+ * The rows with every link to a thing the caller may not see set to null, as if there were none.
+ * `links` says which field points at what. A DM gets the rows as they are.
+ */
+export async function withoutUnseenLinks<T extends object>(
+  db: DrizzleDb,
+  campaignId: number,
+  rows: T[],
+  links: Partial<Record<keyof T, EntityType>>,
+  role: Role,
+): Promise<T[]> {
+  if (role === 'dm') return rows;
+  let out = rows;
+  for (const [field, type] of Object.entries(links) as Array<[keyof T, EntityType]>) {
+    const ids = [...new Set(rows.map((row) => row[field]).filter((id): id is T[keyof T] & number => typeof id === 'number'))];
+    if (ids.length === 0) continue;
+    const seen = await visibleAnchorNames(db, campaignId, type, ids, role);
+    out = out.map((row) => (typeof row[field] === 'number' && !seen.has(row[field]) ? { ...row, [field]: null } : row));
+  }
+  return out;
 }
 
 /**

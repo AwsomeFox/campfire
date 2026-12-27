@@ -99,7 +99,7 @@ export class TimelineController {
   @ApiOperation({ summary: 'Get a timeline event', description: 'Requires campaign membership. dmSecret stripped for non-DM; a hidden event 404s for non-DM.' })
   @ApiResponse({ status: 200, description: 'The timeline event.' })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.timeline.getEventRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Timeline event', await this.timeline.getEventRowOrThrow(id));
     const role = await this.access.requireMember(user, row.campaignId);
     return this.timeline.getEventOrThrow(id, role);
   }
@@ -113,7 +113,7 @@ export class TimelineController {
     @Body() body: TimelineEventUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.timeline.getEventRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Timeline event', await this.timeline.getEventRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     const { expectedUpdatedAt, ...fields } = body;
     return this.timeline.updateEvent(id, fields, user, role, { expectedUpdatedAt });
@@ -123,7 +123,7 @@ export class TimelineController {
   @ApiOperation({ summary: 'Delete (trash) a timeline event', description: 'dm role required. Soft-delete (issue #693): the event moves to the Trash and is restorable via POST /timeline/:id/restore.' })
   @ApiResponse({ status: 200, description: 'Trashed.' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.timeline.getEventRowOrThrow(id);
+    const row = await this.access.visibleRow(user, 'Timeline event', await this.timeline.getEventRowOrThrow(id));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     return this.timeline.removeEvent(id, user, role);
   }
@@ -132,7 +132,7 @@ export class TimelineController {
   @ApiOperation({ summary: 'Restore a trashed timeline event', description: 'dm role required. Undo a soft-delete (issue #693) — the event returns exactly as it was.' })
   @ApiResponse({ status: 201, description: 'The restored timeline event.' })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser, @Res({ passthrough: true }) res: Response) {
-    const row = await this.timeline.getEventRowOrThrow(id, true);
+    const row = await this.access.visibleRow(user, 'Timeline event', await this.timeline.getEventRowOrThrow(id, true));
     const role = await this.access.requireRole(user, row.campaignId, 'dm');
     res.status(201);
     return this.timeline.restoreEvent(id, user, role);

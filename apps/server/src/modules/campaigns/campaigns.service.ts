@@ -90,6 +90,7 @@ import {
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { notDeleted } from '../../common/soft-delete';
+import { LINKED_THINGS, withoutUnseenLinks } from '../../common/anchor-visibility';
 import { persistedFogConcealsPixels } from '../../common/fog';
 import { charactersWithDerivedActions } from '../inventory/derived-action-invalidation';
 import { AuditService } from '../audit/audit.service';
@@ -585,9 +586,23 @@ export class CampaignsService {
   async listForUser(user: RequestUser): Promise<Campaign[]> {
     const accessible = await this.roleResolver.accessibleCampaignIds(user);
     const rows = await this.db.select().from(campaigns).where(notDeleted(campaigns.deletedAt));
-    if (accessible === 'all') return rows.map(toDomain);
-    const allowed = new Set(accessible);
-    return rows.filter((r) => allowed.has(r.id)).map(toDomain);
+    const allowed = accessible === 'all' ? null : new Set(accessible);
+    return this.forUser(rows.filter((r) => !allowed || allowed.has(r.id)).map(toDomain), user);
+  }
+
+  /** The campaign as a member may read it: where the party is stays the DM's while that place is unexplored. */
+  async getForMember(id: number, role: Role): Promise<Campaign> {
+    return this.forRole(await this.getOrThrow(id), role);
+  }
+
+  private forUser(list: Campaign[], user: RequestUser): Promise<Campaign[]> {
+    return Promise.all(
+      list.map(async (c) => (c.currentLocationId == null ? c : this.forRole(c, (await this.roleResolver.effectiveRole(user, c.id)) ?? 'viewer'))),
+    );
+  }
+
+  private async forRole(campaign: Campaign, role: Role): Promise<Campaign> {
+    return (await withoutUnseenLinks(this.db, campaign.id, [campaign], LINKED_THINGS.campaign, role))[0];
   }
 
   /**
@@ -599,7 +614,7 @@ export class CampaignsService {
     const accessible = await this.roleResolver.accessibleCampaignIds(user);
     const rows = await this.db.select().from(campaigns).where(isNotNull(campaigns.deletedAt));
     const visible = accessible === 'all' ? rows : rows.filter((r) => new Set(accessible).has(r.id));
-    return visible.sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '')).map(toDomain);
+    return this.forUser(visible.sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '')).map(toDomain), user);
   }
 
   /**
@@ -4951,7 +4966,7 @@ export class CampaignsService {
   }
 
   async summary(id: number, user: RequestUser, role: Role): Promise<CampaignSummary> {
-    const campaign = await this.getOrThrow(id);
+    const campaign = await this.getForMember(id, role);
 
     // Issue #602: `inventoryCount` and `commentCount` are plain integers, and the
     // dashboard re-reads this projection on a timer — so they are counted in SQL rather
