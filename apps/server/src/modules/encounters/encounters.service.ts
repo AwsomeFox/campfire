@@ -616,6 +616,8 @@ function eventToDomain(row: typeof encounterEvents.$inferSelect): EncounterEvent
   // metadataJson for undo, but never returned in public combat-log responses.
   const metadata = row.metadataJson ? (JSON.parse(row.metadataJson) as Record<string, unknown>) : {};
   delete metadata.turnTickSnapshot;
+  // Internal too: it only tells a later rename of the account to leave this name.
+  delete metadata.typedName;
   return {
     id: row.id,
     encounterId: row.encounterId,
@@ -10942,6 +10944,8 @@ export class EncountersService {
           damageType,
           damageIcon: damageTypeIcon,
           total: rollRes.total,
+          // A name the DM typed stays, even if their account is called the same later.
+          ...(isDm && actorId === null && actorName !== (user.name || 'DM') ? { typedName: true } : {}),
         }),
         createdAt: now,
       })
