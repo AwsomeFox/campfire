@@ -31,10 +31,12 @@ export function useCombatantRemoval({
   // response is lost, pressing Remove again must replay the same receipt rather
   // than turn the retry into a 404 after the original delete committed.
   const combatantRemovalKeys = useRef(new Map<string, string>());
-  const [pendingCombatantUndo, setPendingCombatantUndo] = useState<{ name: string; undoToken: string; encounterId: number } | null>(null);
+  const [pendingCombatantUndo, setPendingCombatantUndo] = useState<{ name: string | undefined; undoToken: string; encounterId: number } | null>(null);
   const [confirmRemoveCombatantId, setConfirmRemoveCombatantId] = useState<number | null>(null);
+  // Both belong to the fight they were opened in: a question answered in the next one would go to that one.
   useEffect(() => {
     setPendingCombatantUndo(null);
+    setConfirmRemoveCombatantId(null);
   }, [eid]);
 
   const removeCombatant = (combatantId: number) => {
@@ -55,7 +57,7 @@ export function useCombatantRemoval({
         ) return;
         setConfirmRemoveCombatantId(null);
         dismissOtherUndos();
-        setPendingCombatantUndo({ name: snapshot?.name ?? 'Combatant', undoToken, encounterId: requestEncounterId });
+        setPendingCombatantUndo({ name: snapshot?.name, undoToken, encounterId: requestEncounterId });
         invalidateEncounter(queryClient, requestEncounterId);
       })
       .catch((error) => {

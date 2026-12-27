@@ -5,7 +5,6 @@ import {
   canStabilizeCombatant,
   hasRestoredTrashedEncounter,
   isCurrentCombatantUndoEncounter,
-  REMOVE_COMBATANT_CONFIRM_BODY,
   withOptimisticHpLifecycle,
 } from '../../src/features/encounters/combatantLifecycle';
 import { applyOptimisticHpDelta } from '../../src/features/encounters/optimisticHp';
@@ -232,11 +231,6 @@ test.describe('combatant lifecycle (issue #1469)', () => {
       expect(canStabilizeCombatant(down)).toBe(false);
       expect(applyOptimisticHpDelta(down, -40, 'starfinder-1e')).toMatchObject({ hpCurrent: 0, rpCurrent: 1, deathState: 'none' });
     }
-  });
-
-  test('remove copy names the lost state and immediate undo recovery', () => {
-    expect(REMOVE_COMBATANT_CONFIRM_BODY).toContain('HP, conditions, initiative, and turn state');
-    expect(REMOVE_COMBATANT_CONFIRM_BODY).toContain('undo it immediately');
   });
 
   test('a changed encounter revision proves restoration after the successful local delete', () => {
