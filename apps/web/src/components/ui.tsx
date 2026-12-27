@@ -125,15 +125,18 @@ export const Btn = forwardRef<HTMLButtonElement, BtnProps>(
   },
 );
 
+// The blank hint is for index.css: it finds an empty field by its hint and starts it on the page's side.
+// Number fields get none: digits alone read as left-to-right, so their cursor would jump.
 export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & DensityProps>(
-  function TextInput({ className = '', dir = 'auto', density = 'comfortable', ...props }, ref) {
-    return <input ref={ref} dir={dir} className={`cf-input ${densityClass(density)} ${className}`.trim()} {...props} />;
+  function TextInput({ className = '', dir = 'auto', density = 'comfortable', placeholder, ...props }, ref) {
+    const blankHint = (props.type ?? 'text') === 'text' && !props.inputMode ? ' ' : undefined;
+    return <input ref={ref} dir={dir} placeholder={placeholder ?? blankHint} className={`cf-input ${densityClass(density)} ${className}`.trim()} {...props} />;
   },
 );
 
 export const TextArea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & DensityProps>(
-  function TextArea({ className = '', dir = 'auto', density = 'comfortable', ...props }, ref) {
-    return <textarea ref={ref} dir={dir} className={`cf-textarea ${densityClass(density)} ${className}`.trim()} {...props} />;
+  function TextArea({ className = '', dir = 'auto', density = 'comfortable', placeholder = ' ', ...props }, ref) {
+    return <textarea ref={ref} dir={dir} placeholder={placeholder} className={`cf-textarea ${densityClass(density)} ${className}`.trim()} {...props} />;
   },
 );
 

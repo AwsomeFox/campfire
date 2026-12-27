@@ -44,6 +44,7 @@ export function DetailPageWayfinding({
     campaignId,
     defaultPath,
     defaultLabel,
+    t,
   );
   const returnState = listOriginRestoreState(to, scrollY) as DetailListOriginState | undefined;
 

@@ -1,10 +1,15 @@
 import { expect, test } from '@playwright/test';
+import i18n from 'i18next';
+import common from '../../src/i18n/locales/en/common.json';
 import {
   canonicalizeDiceExpr,
   normalizeDigits,
   parseLocalizedInteger,
   parseLocalizedNumber,
 } from '../../src/lib/i18nNumbers';
+
+// The errors come from the app's own instance, which this runner does not start.
+test.beforeAll(() => i18n.init({ lng: 'en', resources: { en: { translation: common } } }));
 
 /**
  * Locale-aware numeric parsing (issue #633).

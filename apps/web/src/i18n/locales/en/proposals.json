@@ -127,6 +127,15 @@
       "rejected": "Rejected",
       "rejectedNote": "Rejected — {{note}}",
       "withdrawn": "Withdrawn"
+    },
+    "suggest": {
+      "button": "✎ Suggest an edit",
+      "title": "Suggest a change to the DM for approval",
+      "hint": "You're suggesting an edit. Your changes go to the DM as a proposal — nothing changes until they approve it.",
+      "submit": "Suggest to the DM",
+      "busy": "Suggesting…",
+      "sent": "✅ Suggestion sent to the DM — it's waiting for approval.",
+      "viewMine": "View my proposals"
     }
   }
 }

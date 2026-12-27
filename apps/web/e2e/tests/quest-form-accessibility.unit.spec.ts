@@ -7,18 +7,10 @@ import {
   noteVisibilityOptionLabel,
 } from '../../src/components/noteVisibilityA11y';
 import {
-  QUEST_AUDIENCE_DM_HELP,
-  QUEST_AUDIENCE_GROUP_LABEL,
-  QUEST_BODY_LABEL,
-  QUEST_GIVER_LABEL,
   QUEST_NEW_FORM_PREFIX,
-  QUEST_PARENT_LABEL,
-  QUEST_REWARD_LABEL,
-  QUEST_TITLE_HELP,
-  QUEST_TITLE_LABEL,
-  QUEST_TITLE_REQUIRED_ERROR,
   questFieldId,
 } from '../../src/features/quests/questFormA11y';
+import { enText } from '../lib/enText';
 
 /**
  * Issue #452 — quest authoring labels + note visibility vocabulary.
@@ -26,19 +18,19 @@ import {
 
 test.describe('quest form a11y vocabulary (issue #452)', () => {
   test('create fields use persistent labels and stable ids', () => {
-    expect(QUEST_TITLE_LABEL).toBe('Title');
-    expect(QUEST_BODY_LABEL).toBe('Body');
-    expect(QUEST_REWARD_LABEL).toBe('Reward');
-    expect(QUEST_GIVER_LABEL).toBe('Giver');
-    expect(QUEST_PARENT_LABEL).toBe('Parent quest');
+    expect(enText('quests.fieldTitle')).toBe('Title');
+    expect(enText('quests.fieldBody')).toBe('Body');
+    expect(enText('quests.reward')).toBe('Reward');
+    expect(enText('quests.fieldGiver')).toBe('Giver');
+    expect(enText('quests.fieldParent')).toBe('Parent quest');
     expect(questFieldId(QUEST_NEW_FORM_PREFIX, 'title')).toBe('quest-new-title');
-    expect(QUEST_TITLE_HELP).toMatch(/Required/i);
-    expect(QUEST_TITLE_REQUIRED_ERROR).toMatch(/title/i);
+    expect(enText('quests.titleHelp')).toMatch(/Required/i);
+    expect(enText('quests.titleRequired')).toMatch(/title/i);
   });
 
   test('audience group explains DM-only default for prep', () => {
-    expect(QUEST_AUDIENCE_GROUP_LABEL).toBe('Audience');
-    expect(QUEST_AUDIENCE_DM_HELP).toMatch(/Hidden from players|Default for prep/i);
+    expect(enText('secrecy.audience.label')).toBe('Audience');
+    expect(enText('secrecy.audience.dmHelp')).toMatch(/Hidden from players|Default for prep/i);
   });
 });
 
