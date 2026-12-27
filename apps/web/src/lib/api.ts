@@ -145,6 +145,8 @@ export class ApiError extends Error {
     public conflictingItemId?: number,
     public conflictingItemName?: string,
     public equipSlot?: string,
+    /** With `STALE_PROPOSAL_TARGET`: what was changed since the suggestion was made, such as `title` (#2564). */
+    public changed?: string[],
   ) {
     super(message);
   }
@@ -195,6 +197,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
       let conflictingItemId: number | undefined;
       let conflictingItemName: string | undefined;
       let equipSlot: string | undefined;
+      let changed: string[] | undefined;
       try {
         const body = await res.json();
         fieldErrors = parseFieldErrors(body);
@@ -204,6 +207,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
         if (typeof rawCode === 'string' && rawCode.length > 0) code = rawCode;
         ({ currentUpdatedAt, expectedUpdatedAt } = parseStaleWriteFields(body));
         ({ conflictingItemId, conflictingItemName, equipSlot } = parseInventorySlotConflictFields(body));
+        if (Array.isArray(body.changed)) changed = body.changed.map(String);
         // Prefer the structured field-level reasons — the server's `message` for a validation
         // failure is a bare "Validation failed", the actual detail lives in `errors[]` (issue #146).
         if (fieldErrors.length > 0) {
@@ -214,7 +218,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
       } catch {
         /* non-json error body */
       }
-      throw new ApiError(res.status, message, fieldErrors, code, currentUpdatedAt, expectedUpdatedAt, conflictingItemId, conflictingItemName, equipSlot);
+      throw new ApiError(res.status, message, fieldErrors, code, currentUpdatedAt, expectedUpdatedAt, conflictingItemId, conflictingItemName, equipSlot, changed);
     }
     // Success with no body: 204/205 by spec, but many endpoints (e.g. DELETE)
     // return 200 with a 0-byte body. Guard against parsing empty/non-JSON bodies
@@ -357,7 +361,7 @@ const GENERIC_HTTP_CODES = new Set([
 
 export function translateApiError(
   err: unknown,
-  t: (key: string, opts?: { defaultValue?: string }) => string,
+  t: (key: string, opts?: { defaultValue?: string; changed?: string }) => string,
   opts?: { fallbackKey?: string },
 ): string {
   if (!(err instanceof ApiError)) {
@@ -366,6 +370,9 @@ export function translateApiError(
       : err instanceof Error
         ? err.message
         : String(err);
+  }
+  if (err.changed?.length && err.code === 'STALE_PROPOSAL_TARGET') {
+    return t('errors.STALE_PROPOSAL_FIELDS', { changed: err.changed.join(', ') });
   }
   if (err.code && !GENERIC_HTTP_CODES.has(err.code)) {
     const translated = t(`errors.${err.code}`, { defaultValue: err.message });

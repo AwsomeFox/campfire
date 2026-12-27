@@ -1,17 +1,13 @@
-import type { SpellSlotLevel } from '@campfire/schema';
+import { SHEET_ENTRY_FIELDS, plainEntryName as plain, type SpellSlotLevel } from '@campfire/schema';
 
 /**
  * The parts of a character sheet that an update replaces as a whole. Over REST that is what the
  * sheet page wants. An AI that means one skill sends one skill, and the others would be gone.
  */
-export const SHEET_ENTRY_FIELDS = [
-  'skills', 'saveRanks', 'saveProficiencies', 'weaponProficiencies', 'resistances', 'vulnerabilities', 'immunities',
-  'conditions', 'actions', 'spellSlots',
-] as const;
+export { SHEET_ENTRY_FIELDS };
 
 export type SheetEntry = { field: (typeof SHEET_ENTRY_FIELDS)[number]; name: string };
 
-const plain = (name: unknown) => String(name ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const nameOf = (entry: unknown) => plain((entry as { name?: unknown } | null)?.name ?? entry);
 
 /** The names of the entries in one of these lists, as they are written there. */

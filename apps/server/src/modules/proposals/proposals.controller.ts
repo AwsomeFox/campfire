@@ -80,7 +80,7 @@ export class ProposalsController {
   @ApiOperation({
     summary: 'Approve a proposal',
     description:
-      'dm role required. Applies the pending create/update/delete to the underlying entity. Optionally pass an amended `payload` to edit the proposed create/update body before it is applied (edit-before-approve). Pass `expectedUpdatedAt`, the `updatedAt` you read, to get a 409 (`PROPOSAL_CHANGED`) instead of applying a version its proposer revised since.',
+      'dm role required. Applies the pending create/update/delete to the underlying entity. Optionally pass an amended `payload` to edit the proposed create/update body before it is applied (edit-before-approve). Pass `expectedUpdatedAt`, the `updatedAt` you read, to get a 409 (`PROPOSAL_CHANGED`) instead of applying a version its proposer revised since. If the target was changed after an update was filed, only what differs between `snapshot` and `payload` is written, entry by entry for the lists of a character sheet, and everything else stays as it is now. If somebody changed one of those too, nothing is written: 409 (`STALE_PROPOSAL_TARGET`), with what it is in `changed`. A delete, a storyline update and a homebrew rule update are refused after any change of the target.',
   })
   @ApiResponse({ status: 201, description: 'Approved proposal (with the write applied).' })
   async approve(@Param('id', ParseIntPipe) id: number, @Body() body: ProposalApproveDto, @CurrentUser() user: RequestUser) {

@@ -83,6 +83,7 @@ export * from './rest';
 export * from './character-action';
 export * from './combatant-statblock';
 export * from './canonical-json';
+export * from './proposal-changes';
 export * from './damage-list';
 export * from './dice-bounds';
 export * from './equipped-item-action';
@@ -9039,9 +9040,11 @@ export const Proposal = z.object({
   // creates and legacy rows). Paired with baseSnapshotHash for approve-time stale
   // detection (issue #681).
   baseUpdatedAt: z.string().nullable().default(null),
-  // sha256 of the canonical base snapshot JSON at propose time. On approve, the live
-  // entity must still match this hash or the server returns 409 STALE_PROPOSAL_TARGET
-  // with a three-way diff (base / current / proposed).
+  // sha256 of the canonical base snapshot JSON at propose time. While the live entity
+  // matches it, approving writes the payload as it is. After that, only what differs
+  // between `snapshot` and `payload` is written (issue #2564, see proposal-changes.ts),
+  // or the server returns 409 STALE_PROPOSAL_TARGET with a three-way diff
+  // (base / current / proposed) when somebody changed that too.
   baseSnapshotHash: z.string().nullable().default(null),
   // Human-readable attribution: the display name of the USER who submitted, even when
   // the write came in over a PAT (resolved to the token's owning user — issue #124).

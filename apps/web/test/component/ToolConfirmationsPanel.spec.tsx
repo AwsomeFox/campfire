@@ -523,13 +523,13 @@ describe('the proposals of the turn stand on the same card (#2484)', () => {
       // The quest was changed by somebody meanwhile.
       proposals = [proposal(1, { updatedAt: '2026-01-01T00:09:00.000Z' })];
       calls = [];
-      return { results: [{ id: 1, ok: false, status: 409, error: 'server words', code: 'STALE_PROPOSAL_TARGET' }, { id: 2, ok: true }] };
+      return { results: [{ id: 1, ok: false, status: 409, error: 'server words', code: 'STALE_PROPOSAL_TARGET', changed: ['status'] }, { id: 2, ok: true }] };
     });
     open();
     await screen.findByText('3 changes from AI turn 2');
     fireEvent.click(button('Approve all'));
     // It stays open and says why; the rest is done.
-    expect((await screen.findByTestId('error-note')).textContent).toMatch(/has changed since it was made.*Update quest "Kill the baron"/);
+    expect((await screen.findByTestId('error-note')).textContent).toMatch(/was changed after the suggestion was made: status\..*Update quest "Kill the baron"/);
     expect(posted()).toEqual([
       ['campaigns/7/ai-dm/tool-confirmation', { action: 'approve', confirmationId: 'confirm-1' }],
       ['proposals/batch/approve', { ids: [1, 2], expectedUpdatedAt: { 1: at, 2: at } }],

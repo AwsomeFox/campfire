@@ -116,6 +116,34 @@ test('answering one suggestion does not replace another one that the DM reads (#
   expect(post).toHaveBeenLastCalledWith('/api/v1/proposals/1/approve', { expectedUpdatedAt: read });
 });
 
+test('shows only what approving writes, and names what somebody else changed (#2564)', async () => {
+  const snapshot = { name: 'Mira', notes: 'Tall.', skills: { Arcana: 'expert', Stealth: 'trained' }, resistances: ['fire'] };
+  const sheet = { ...version('', read), id: 3, entityType: 'character', entityId: 5, action: 'update', snapshot };
+  pending = [{ ...sheet, payload: { notes: 'Tall.', skills: { Arcana: 'expert', Stealth: 'expert' }, resistances: [] } }, { ...sheet, id: 4, payload: { notes: 'Tall.' } }];
+  await act(async () => events.handlers!.onEvent({ type: 'state' }));
+  const row = async (label: string) => (await screen.findByText(label)).parentElement!.textContent;
+  expect(await row('skills: Stealth')).toBe('skills: Stealthtrained→ expert');
+  expect(await row('resistances: fire')).toBe('resistances: firefire→ —');
+  // This may be different by now, and stays as it is.
+  expect(screen.queryByText('notes')).toBeNull();
+  expect(document.body.textContent).not.toContain('Arcana');
+  expect(screen.getByText('This suggestion changes nothing.')).toBeTruthy();
+
+  await canPress();
+  const refused = { status: 409, code: 'STALE_PROPOSAL_TARGET', changed: ['skills: Stealth'] };
+  post.mockRejectedValueOnce(new ApiError(409, 'server text', [], refused.code, undefined, undefined, undefined, undefined, undefined, refused.changed));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
+  expect((await screen.findByRole('alert')).textContent).toContain('this was changed after the suggestion was made: skills: Stealth.');
+  // The same words for several at once, and not those of the server.
+  post.mockResolvedValue({ results: [{ id: 3, ok: false, error: 'server text', ...refused }, { id: 4, ok: true }] });
+  await canPress();
+  fireEvent.click(screen.getByLabelText('Select all (2)'));
+  fireEvent.click(screen.getByRole('button', { name: 'Approve 2' }));
+  fireEvent.click(screen.getAllByRole('button', { name: /Approve/ }).at(-1)!);
+  await waitFor(() => expect(document.body.textContent).toMatch(/1 .*this was changed after the suggestion was made: skills: Stealth\./));
+  expect(document.body.textContent).not.toContain('server text');
+});
+
 test('says what a suggestion asks to take off that is not on the sheet', async () => {
   cleanup();
   pending = [{

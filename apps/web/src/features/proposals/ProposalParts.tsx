@@ -5,8 +5,9 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { Proposal } from '@campfire/schema';
+import { proposalChanges, type Proposal, type ProposalChange } from '@campfire/schema';
 import { GameIcon } from '../../components/GameIcon';
+import { ApiError, translateApiError } from '../../lib/api';
 import { ENTITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
 
 type EntityType = Proposal['entityType'];
@@ -56,16 +57,40 @@ export function proposalTitle(t: TFunction, p: Proposal): string {
   return p.entityId ? t('proposals.titleNumbered', { ...words, id: p.entityId }) : t('proposals.titlePlain', words);
 }
 
+/** How the server answered for one of several proposals. */
+export type BatchAnswer = { id: number; ok: boolean; status?: number; error?: string; code?: string; changed?: string[] };
+
+/** Why that one could not be answered, as when it is answered alone. */
+export function batchFailure(t: TFunction, { status, error, code, changed }: BatchAnswer): string {
+  return translateApiError(
+    new ApiError(status ?? 409, error ?? t('proposals.unknownError'), [], code, undefined, undefined, undefined, undefined, undefined, changed),
+    t,
+  );
+}
+
 const GIST_FIELDS = 3;
 const GIST_VALUE_CHARS = 60;
+
+type Line = ProposalChange & { label: string; known: boolean };
+
+/**
+ * What is new, or what changes from `snapshot`, the state that an update was written for. That is what
+ * approving writes. What an update leaves alone is not in it: that may be different by now (#2564).
+ */
+function linesOf(payload: Record<string, unknown>, snapshot: Record<string, unknown> | null): Line[] {
+  const changes = snapshot ? proposalChanges(snapshot, payload) : Object.entries(payload).map(([field, after]) => ({ field, before: undefined, after }) as ProposalChange);
+  return changes.map((change) => ({
+    ...change,
+    label: change.entry === undefined ? change.field : `${change.field}: ${change.entry}`,
+    known: change.entry === undefined ? snapshot !== null && change.field in snapshot : change.before !== undefined,
+  }));
+}
 
 /** What is new or what changes, short enough for a line below the title. `complete`: there is no more to read. */
 export function proposalGist({ action, payload, snapshot, removeNotFound }: Proposal): { text: string; complete: boolean } {
   if (action === 'delete') return { text: '', complete: false };
-  const fields = Object.entries(payload).filter(([key, value]) => (
-    // The title says what is created.
-    snapshot && key in snapshot ? !sameValue(snapshot[key], value) : !['name', 'title'].includes(key)
-  ));
+  // The title says what is created.
+  const fields = linesOf(payload, snapshot).filter(({ field, known }) => known || !['name', 'title'].includes(field));
   let complete = fields.length <= GIST_FIELDS && !removeNotFound;
   const short = (value: unknown) => {
     const text = formatValue(value);
@@ -74,7 +99,7 @@ export function proposalGist({ action, payload, snapshot, removeNotFound }: Prop
     return `${text.slice(0, GIST_VALUE_CHARS).trimEnd()}…`;
   };
   const text = fields.slice(0, GIST_FIELDS)
-    .map(([key, value]) => `${key}: ${snapshot && key in snapshot ? `${short(snapshot[key])} → ` : ''}${short(value)}`)
+    .map(({ label, known, before, after }) => `${label}: ${known ? `${short(before)} → ` : ''}${short(after)}`)
     .join(' · ');
   return { text, complete };
 }
@@ -105,9 +130,9 @@ export function DeleteView({ snapshot }: { snapshot: Record<string, unknown> | n
 
 export function DiffView({ payload, snapshot }: { payload: Record<string, unknown>; snapshot: Record<string, unknown> | null }) {
   const { t } = useTranslation();
-  const entries = Object.entries(payload);
-  if (entries.length === 0) {
-    return <p className="text-xs text-secondary">{t('proposals.noFields')}</p>;
+  const lines = linesOf(payload, snapshot);
+  if (lines.length === 0) {
+    return <p className="text-xs text-secondary">{t(Object.keys(payload).length === 0 ? 'proposals.noFields' : 'proposals.changesNothing')}</p>;
   }
   // `snapshot` is the entity's state captured at propose time (update proposals only —
   // null for creates and for proposals recorded before the server grew snapshots), so
@@ -115,28 +140,23 @@ export function DiffView({ payload, snapshot }: { payload: Record<string, unknow
   // the design depicts. Without a snapshot we fall back to field -> proposed value.
   return (
     <div className="border border-[var(--color-divider)] rounded-[var(--radius-md)] overflow-hidden">
-      {entries.map(([key, value], i) => {
-        const hasBefore = snapshot !== null && key in snapshot;
-        const unchanged = hasBefore && sameValue(snapshot[key], value);
-        return (
-          <div
-            key={key}
-            className="flex gap-2.5 px-3 py-2 text-[12.5px] items-baseline"
-            style={i > 0 ? { borderTop: '1px solid var(--color-divider)' } : undefined}
-          >
-            <span className="text-muted w-[86px] shrink-0 text-[11px]">{key}</span>
-            {hasBefore && !unchanged && (
-              <span className="line-through text-secondary whitespace-pre-wrap break-all shrink-0 max-w-[45%]">
-                {formatValue(snapshot[key])}
-              </span>
-            )}
-            <span style={{ color: 'var(--color-accent-300)' }} className="whitespace-pre-wrap break-all">
-              {unchanged ? formatValue(value) : `→ ${formatValue(value)}`}
+      {lines.map(({ label, known, before, after }, i) => (
+        <div
+          key={label}
+          className="flex gap-2.5 px-3 py-2 text-[12.5px] items-baseline"
+          style={i > 0 ? { borderTop: '1px solid var(--color-divider)' } : undefined}
+        >
+          <span className="text-muted w-[86px] shrink-0 text-[11px] break-words">{label}</span>
+          {known && (
+            <span className="line-through text-secondary whitespace-pre-wrap break-all shrink-0 max-w-[45%]">
+              {formatValue(before)}
             </span>
-            {unchanged && <span className="text-[10px] text-secondary shrink-0">{t('proposals.unchanged')}</span>}
-          </div>
-        );
-      })}
+          )}
+          <span style={{ color: 'var(--color-accent-300)' }} className="whitespace-pre-wrap break-all">
+            {`→ ${formatValue(after)}`}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -150,11 +170,6 @@ export function RemoveNotFound({ entries }: { entries: Proposal['removeNotFound'
       {t('proposals.removeNotFound', { names: entries.map(({ field, name }) => `${field}: ${name}`).join(', ') })}
     </p>
   );
-}
-
-/** Structural equality for diff purposes — payload/snapshot values are plain JSON. */
-function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
 function formatValue(value: unknown): string {

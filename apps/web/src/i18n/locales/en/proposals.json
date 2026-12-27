@@ -108,7 +108,7 @@
     "willDeleteEntity": "This entity will be permanently deleted.",
     "willDelete": "Will be deleted",
     "noFields": "No fields in this proposal.",
-    "unchanged": "unchanged",
+    "changesNothing": "This suggestion changes nothing.",
     "removeNotFound": "Also asked to take off what is not on the sheet, so nothing happens to it: {{names}}",
     "mine": {
       "loadFailed": "Couldn't load your proposals.",

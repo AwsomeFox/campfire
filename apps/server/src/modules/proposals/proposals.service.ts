@@ -26,6 +26,7 @@ import {
   HomebrewRuleEntryUpdate,
   TimelineEventCreate,
   TimelineEventUpdate,
+  proposalOnto,
 } from '@campfire/schema';
 import type { Proposal, ProposalAction, Role } from '@campfire/schema';
 import { fromJsonText } from '../../common/json';
@@ -48,7 +49,7 @@ import {
 } from '../storylines/storylines.service';
 import { RulesService } from '../rules/rules.service';
 import { ProposalRecordsService, isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
-import { assertProposalTargetFresh, hashProposalSnapshot, stableStringify, staleProposalTarget } from './proposal-snapshot';
+import { assertProposalTargetFresh, stableStringify, staleProposalTarget } from './proposal-snapshot';
 
 type ProposalResolveInput = z.infer<typeof ProposalResolve>;
 type ProposalApproveInput = z.infer<typeof ProposalApprove>;
@@ -85,7 +86,16 @@ function revisionUserForApprovedProposal(
 /** One entry in a batch approve/reject result — success carries the resolved proposal, failure the reason. */
 export type BatchResolveResult =
   | { id: number; ok: true; proposal: Proposal }
-  | { id: number; ok: false; status: number; error: string; /** As in the answer to a single one, e.g. `PROPOSAL_CHANGED`. */ code?: string };
+  | {
+      id: number;
+      ok: false;
+      status: number;
+      error: string;
+      /** As in the answer to a single one, e.g. `PROPOSAL_CHANGED`. */
+      code?: string;
+      /** With `STALE_PROPOSAL_TARGET`: what was changed since. */
+      changed?: string[];
+    };
 
 export { isProposableEntityType, type ProposableEntityType } from './proposal-records.service';
 
@@ -129,6 +139,13 @@ const UPDATE_SCHEMAS: Record<ProposableEntityType, z.ZodTypeAny> = {
   timeline_event: TimelineEventUpdate.strict(),
 };
 
+/**
+ * An update of these is also written onto a newer state, where it leaves alone what it does not change
+ * (issue #2564). The others stay as strict as before: a storyline rewrite is written from everything around
+ * it, and a homebrew rule for the version that its author read.
+ */
+const MERGED_ENTITY_TYPES: readonly ProposableEntityType[] = ['quest', 'npc', 'location', 'session', 'character', 'timeline_event'];
+
 /** The proposer revised it after the DM read it. Nothing is applied; the DM reads it again. */
 const proposalChanged = () =>
   new ConflictException({
@@ -166,39 +183,6 @@ export class ProposalsService {
 
   beingApproved(): readonly number[] {
     return this.inApproval;
-  }
-
-  /**
-   * Call this before a change that a DM approved is made, with the proposals of the same AI turn, and
-   * call what it returns once the change is made (#2484). That change is no edit by somebody else, so a
-   * proposal for the same character, NPC or place does not count as outdated because of it.
-   *
-   * One that was outdated before stays so. So does one that would take back what the change has just done.
-   */
-  async followChange(ids: readonly number[]): Promise<() => Promise<void>> {
-    const target = async (id: number) => {
-      const row = await this.records.getRowOrThrow(id);
-      if (row.status !== 'pending' || row.entityId === null || !isProposableEntityType(row.entityType)) return null;
-      const now = await this.records.getCurrentAuthorizedSnapshot(row.campaignId, row.entityType, row.entityId, 'dm');
-      return now && { row, now };
-    };
-    const upToDate: Array<{ id: number; before: Record<string, unknown> }> = [];
-    for (const id of ids) {
-      const found = await target(id);
-      if (found && hashProposalSnapshot(found.now) === found.row.baseSnapshotHash) upToDate.push({ id, before: found.now });
-    }
-    return async () => {
-      for (const { id, before } of upToDate) {
-        const found = await target(id);
-        if (!found) continue;
-        const { row, now } = found;
-        const payload = fromJsonText<Record<string, unknown>>(row.payload, {});
-        const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
-        if (Object.keys(payload).every((key) => same(now[key], before[key]) || same(now[key], payload[key]))) {
-          await this.records.rebase(id, now);
-        }
-      }
-    };
   }
 
   async listForCampaign(
@@ -452,7 +436,8 @@ export class ProposalsService {
     const service = this.serviceFor(existing.entityType);
     // Edit-before-approve: an amended payload replaces the stored one (create/update only).
     const amended = input.payload !== undefined && action !== 'delete';
-    const payload = amended ? input.payload! : fromJsonText<Record<string, unknown>>(existing.payload, {});
+    const filed = fromJsonText<Record<string, unknown>>(existing.payload, {});
+    const payload = amended ? input.payload! : filed;
 
     // Validate BEFORE claiming so an invalid payload doesn't consume the one-and-only
     // pending->approved transition (issue #85). Delete carries no payload to validate.
@@ -468,6 +453,12 @@ export class ProposalsService {
       existing.snapshot == null
         ? null
         : fromJsonText<Record<string, unknown> | null>(existing.snapshot, null);
+    /** What is written: as proposed, or only its changes when the target was changed since. */
+    let update = validated;
+    const merge =
+      action === 'update' && MERGED_ENTITY_TYPES.includes(existing.entityType)
+        ? { sent: payload, ...(amended ? { filed } : {}) }
+        : undefined;
     let expectedRewriteContextHash: string | null = null;
     let currentSnapshotForConflict: Record<string, unknown> | null = null;
     if (action === 'update' || action === 'delete') {
@@ -493,7 +484,7 @@ export class ProposalsService {
               existing.entityId!,
             )).contextHash
           : null;
-      assertProposalTargetFresh({
+      const merged = assertProposalTargetFresh({
         action,
         baseSnapshot,
         baseSnapshotHash: existing.baseSnapshotHash ?? null,
@@ -501,7 +492,9 @@ export class ProposalsService {
         proposed: action === 'delete' ? null : (validated ?? payload),
         baseContextHash: expectedRewriteContextHash,
         currentContextHash,
+        merge,
       });
+      if (merged) update = this.validatePayload(existing.entityType, action, merged);
     }
 
     // Atomically claim the proposal (pending -> approved). A null return means it was
@@ -554,7 +547,7 @@ export class ProposalsService {
         } else {
           // Somebody may have saved since the check above. That must not be overwritten either.
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          await (service as any).update(existing.entityId, validated, user, role, {
+          await (service as any).update(existing.entityId, update, user, role, {
             expectedUpdatedAt: currentSnapshotForConflict?.updatedAt,
           });
         }
@@ -583,12 +576,15 @@ export class ProposalsService {
         // The only conflict of a homebrew save. It has no code of its own.
         ((err.getResponse() as { code?: string }).code === 'STALE_WRITE' || existing.entityType === 'rule_entry');
       if (err instanceof StorylineRewriteContextChangedError || overtaken) {
+        const current = overtaken
+          ? await this.records.getCurrentAuthorizedSnapshot(existing.campaignId, existing.entityType, existing.entityId!, role)
+          : currentSnapshotForConflict;
         throw staleProposalTarget({
           base: baseSnapshot,
-          current: overtaken
-            ? await this.records.getCurrentAuthorizedSnapshot(existing.campaignId, existing.entityType, existing.entityId!, role)
-            : currentSnapshotForConflict,
+          current,
           proposed: action === 'delete' ? null : (validated ?? payload),
+          // None: the same proposal can be approved now.
+          changed: merge && baseSnapshot && current ? proposalOnto(baseSnapshot, merge.sent, current, merge.filed).outdated : undefined,
         });
       }
       throw err;
@@ -758,8 +754,8 @@ export class ProposalsService {
         const status = typeof (err as { getStatus?: () => number }).getStatus === 'function' ? (err as { getStatus: () => number }).getStatus() : 500;
         const error = err instanceof Error ? err.message : String(err);
         const body = err instanceof HttpException ? err.getResponse() : null;
-        const code = body !== null && typeof body === 'object' && 'code' in body && typeof body.code === 'string' ? { code: body.code } : {};
-        results.push({ id, ok: false, status, error, ...code });
+        const { code, changed } = (typeof body === 'object' && body !== null ? body : {}) as { code?: unknown; changed?: string[] };
+        results.push({ id, ok: false, status, error, ...(typeof code === 'string' ? { code } : {}), ...(changed ? { changed } : {}) });
       }
     }
     return results;

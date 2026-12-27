@@ -8440,9 +8440,6 @@ export class AiDriverService {
     // #1781 / #1495 — re-run execution guard and aftermath window check immediately before dispatch
     const { latestEndedEncounter } = await this.resolveSessionProfile(campaignId);
     const aiOn = await this.aiDm.isExperimentalEnabled();
-    const proposalsFollow = pending.turnId
-      ? await this.proposals?.followChange(this.transcript.heldTurn(campaignId, pending.turnId).proposalIds)
-      : undefined;
     // Meanwhile another DM may have answered, or the AI may have been switched off.
     find();
     if (!aiOn) await this.refuseApproval(campaignId, granter, pending, 'AI is turned off on this server. A server admin can turn it on.');
@@ -8522,12 +8519,6 @@ export class AiDriverService {
       ? ((await this.fightInTheWay(campaignId, res.text)) ??
         describeDriverActionError(res.text, { dmScoped: true, mutating: true, argNames: new Set() }))
       : null;
-    if (!failure) {
-      await proposalsFollow?.().catch((err) => {
-        // The change itself is made and stands.
-        this.logger.error(`The proposals of the turn did not follow ${pending.tool} in campaign ${campaignId}`, err);
-      });
-    }
     // The DM gets the whole answer, the AI what it may see.
     const toldToAi = failure
       ? ''
