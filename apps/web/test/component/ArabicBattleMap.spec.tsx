@@ -84,6 +84,13 @@ describe.each(['card', 'vtt'] as const)('the map of the DM, laid out as %s', (la
   });
 });
 
+test('the next steps after a map is attached stress the names of the tools', () => {
+  openMap();
+  const steps = screen.getByTestId('map-attach-guidance');
+  expect([...steps.querySelectorAll('em')].map((el) => el.textContent)).toEqual(['الشبكة والضباب', 'الضباب', 'كشف', 'غير موضوعة']);
+  expect(steps.textContent).not.toContain('[object');
+});
+
 test('a token says its name, size and what it is', () => {
   openMap();
   expect(screen.getByTestId('map-token-501').getAttribute('aria-label')).toBe('رمز \u2068\u2068Ogre\u2069 (كبير)\u2069');
