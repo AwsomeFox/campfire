@@ -30,7 +30,7 @@
     "searchNoResults": "لا توجد عناصر مطابقة لـ \"{{query}}\".",
     "filterOwner": {
       "all": "كل المالكين",
-      "party": "مخزن الفريق",
+      "party": "مخزن الحزب",
       "characters": "الشخصيات"
     },
     "filterEquipped": {
@@ -81,7 +81,7 @@
     "restore": "استعادة",
     "restoreAria": "استعادة {{name}}",
     "characterSheet": {
-      "partyStashLink": "عرض مخزون المجموعة",
+      "partyStashLink": "عرض مخزن الحزب",
       "emptyHint": "لا تحمل «{{name}}» شيئًا بعد."
     },
     "errors": {

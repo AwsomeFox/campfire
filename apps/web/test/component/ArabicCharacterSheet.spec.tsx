@@ -86,3 +86,12 @@ test('editing the sheet, an action, the spell slots and the story', async () => 
   expect(screen.getByLabelText(/نوع الضرر/)).toBeTruthy();
   expect(englishWords().filter((word) => !['longsword', 'slashing', 'fire'].includes(word))).toEqual([]);
 });
+
+test('the link to the party stash uses the name the inventory page shows', async () => {
+  open(hero());
+  await screen.findByRole('heading', { level: 1, name: /7/ });
+  fireEvent.click(screen.getByRole('tab', { name: /البناء والملف/ }));
+  const stash = i18n.t('inventory.partyStash');
+  expect((await screen.findByRole('link', { name: /^عرض مخز/ })).textContent).toContain(stash);
+  expect(i18n.t('inventory.filterOwner.party')).toBe(stash);
+});

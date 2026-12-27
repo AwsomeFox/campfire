@@ -2240,13 +2240,13 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
                   title={t('characterSheet.skills.rollHint', { skill: name, modifier: signed(mod), parts: breakdownStr })}
                   aria-label={t('characterSheet.skills.roll', { skill: name, modifier: signed(mod) })}
                 >
-                  <span className="flex-1 text-left truncate">{name}</span>
+                  <span className="flex-1 text-start truncate">{name}</span>
                   {ability && <span className="text-[10px] text-secondary">{ability}</span>}
                   <span dir="ltr" className="w-8 text-right font-semibold">{signed(mod)}</span>
                 </RollContextMenu>
               ) : (
                 <span className="flex-1 flex items-center gap-1.5 min-w-0" title={breakdownStr}>
-                  <span className="flex-1 text-left truncate">{name}</span>
+                  <span className="flex-1 text-start truncate">{name}</span>
                   {ability && <span className="text-[10px] text-secondary">{ability}</span>}
                   <span dir="ltr" className="w-8 text-right font-semibold">{signed(mod)}</span>
                 </span>
