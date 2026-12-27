@@ -94,6 +94,8 @@ What the words mean:
 - **Attack rolls** — the roll against the target's armor class, and the damage. Add what
   comes from the moment yourself, such as cover or the penalty for a second attack in
   Pathfinder 2e.
+- **Critical hits** — where you check them yourself, Campfire uses the rule of D&D 5e: a
+  natural 20 hits and doubles the damage dice.
 - **Weapon attack bonuses** — Campfire fills in the bonus of an equipped weapon from the
   character's sheet. Where it does not, type the bonus into the action.
 - **Skills and saving throws** — you can roll them in every game with a d20. But the skill
