@@ -10,6 +10,32 @@ test('serializes typed numeric and JSON fields and drops stale fields after type
   expect(monster.ok && monster.value.data).toEqual({ ac: 14, actions: [{ name: 'Bite' }] });
 });
 
+test('typed damage takes the bonus and type written beside it, and letters become type names', () => {
+  const saved = (action: object) => {
+    const result = serializeHomebrewEditor({ ...base, type: 'monster' }, { actions: JSON.stringify([action]) }, false);
+    return result.ok && (result.value.data as { actions: unknown[] }).actions[0];
+  };
+  for (const [typed, expression, type] of [
+    [{ damage: '1d6', damageBonus: 2, damageType: 'slashing' }, '1d6+2', 'slashing'],
+    [{ damage: '1d6', damage_bonus: '-1', damage_type: 'cold iron' }, '1d6-1', 'cold iron'],
+    [{ damage: '1d6 fire', damageBonus: 2 }, '1d6+2', 'fire'],
+    [{ damage: '1d6+2', damageBonus: 0, damageType: 'S' }, '1d6+2', 'slashing'],
+    [{ damage: '1d8 + 1d6', damageType: 'fire' }, '1d8+1d6', 'fire'],
+    [{ damage: '1d8+4 S' }, '1d8+4', 'slashing'],
+  ] as const) {
+    expect(saved({ name: 'Claw', ...typed })).toEqual({ name: 'Claw', damage: [{ expression, type }] });
+  }
+  // It is unclear what these mean, so they stay as typed.
+  for (const typed of [
+    { damage: '1d6+2', damageBonus: 2 },
+    { damage: '1d6 fire', damageType: 'cold' },
+    { damage: '1d6 slashing + 1d4 fire', damageBonus: 2 },
+    { damage: '1d6', damageBonus: 'STR' },
+  ]) {
+    expect(saved(typed)).toEqual(typed);
+  }
+});
+
 test('keeps hit dice as written and turns typed damage into the list a fight reads', () => {
   const creature = { ...base, type: 'monster' };
   for (const [typed, saved] of [['3', 3], ['3+1', '3+1'], ['1-1', '1-1'], ['1/2', '1/2']] as const) {

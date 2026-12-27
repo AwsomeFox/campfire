@@ -1,4 +1,4 @@
-import { damagePartAmount, parseCr, readDamageList, ruleSystemAdapter, statblockPresentation } from '@campfire/schema';
+import { DAMAGE_LETTERS, damagePartAmount, parseCr, readDamageAmount, readDamageList, ruleSystemAdapter, statblockPresentation } from '@campfire/schema';
 
 export type HomebrewEditorDraft = { name: string; slug: string; type: string; summary: string; body: string; rightsStatus: string; license: string; attribution: string; author?: string; sourceUrl: string; dataJson: string };
 const STRUCTURED_KEYS: Record<string, readonly string[]> = {
@@ -7,11 +7,26 @@ const STRUCTURED_KEYS: Record<string, readonly string[]> = {
   item: ['category', 'rarity', 'weight', 'value'],
   other: [],
 };
-/** Damage typed as text ("1d6+1 slashing"), as the list a fight reads. Text that is not a plain roll stays as typed. */
+const damageTypeName = (type: string): string => DAMAGE_LETTERS[type.trim().toLowerCase()] ?? type.trim();
+/**
+ * Damage typed as text ("1d6+1 slashing"), as the list a fight reads. A bonus or type written beside it belongs to the
+ * whole roll. Text that is not a plain roll, or that disagrees with those fields, stays as typed.
+ */
 function withDamageList(action: unknown): unknown {
-  const damage = action && typeof action === 'object' && 'damage' in action ? action.damage : null;
-  const parts = typeof damage === 'string' ? readDamageList(damage) : null;
-  return parts?.length ? { ...(action as object), damage: parts.map((part) => ({ expression: damagePartAmount(part), type: part.type })) } : action;
+  if (!action || typeof action !== 'object' || !('damage' in action) || typeof action.damage !== 'string') return action;
+  const { damage, damageBonus, damage_bonus, damageType, damage_type, ...rest } = action as Record<string, unknown> & { damage: string };
+  const bonus = damageBonus ?? damage_bonus ?? 0;
+  const type = damageType ?? damage_type ?? '';
+  const flat = typeof bonus === 'number' || typeof bonus === 'string' ? Number(bonus) : NaN;
+  let parts = readDamageList(damage)?.map((part) => ({ ...part, type: damageTypeName(part.type) }));
+  if (!parts || !Number.isInteger(flat) || typeof type !== 'string') return action;
+  const named = damageTypeName(type);
+  if (flat || named) {
+    const whole = parts.length === 1 ? parts[0] : readDamageAmount(damage);
+    if (!whole || (flat && whole.flat) || (named && whole.type && named.toLowerCase() !== whole.type.toLowerCase())) return action;
+    parts = [{ ...whole, flat: whole.flat + flat, type: whole.type || named }];
+  }
+  return { ...rest, damage: parts.map((part) => ({ expression: damagePartAmount(part), type: part.type })) };
 }
 export function serializeHomebrewEditor(draft: HomebrewEditorDraft, structured: Record<string, string>, raw: boolean): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
   if (draft.sourceUrl && !/^https?:\/\//i.test(draft.sourceUrl)) return { ok: false, error: 'Source URL must be http(s).' };

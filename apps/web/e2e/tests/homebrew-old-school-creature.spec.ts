@@ -6,13 +6,13 @@ import { stateFor } from './seed';
  * DM typed, and a creature from an installed pack keeps the numbers its importer meant.
  */
 const GAMES = [
-  { slug: 'swords-wizardry', ac: 12, hint: 'AC counts up in this game', packAc: 14 },
-  { slug: 'old-school-essentials', ac: 12, hint: 'AC counts up in this game', packAc: 14 },
-  { slug: 'ose', ac: 12, hint: 'AC counts up in this game', packAc: 14 },
-  { slug: 'osr', ac: 7, hint: 'AC counts down in this game', packAc: 5 },
-  { slug: 'basic-fantasy', ac: 7, hint: 'AC counts down in this game', packAc: 5 },
-  { slug: 'osric', ac: 7, hint: 'AC counts down in this game', packAc: 5 },
-  { slug: 'labyrinth-lord', ac: 7, hint: 'AC counts down in this game', packAc: 5 },
+  { slug: 'swords-wizardry', ac: 12, hint: 'Campfire counts AC up for this game', packAc: 14 },
+  { slug: 'old-school-essentials', ac: 12, hint: 'Campfire counts AC up for this game', packAc: 14 },
+  { slug: 'ose', ac: 12, hint: 'Campfire counts AC up for this game', packAc: 14 },
+  { slug: 'osr', ac: 7, hint: 'Campfire counts AC down for this game', packAc: 5 },
+  { slug: 'basic-fantasy', ac: 7, hint: 'Campfire counts AC down for this game', packAc: 5 },
+  { slug: 'osric', ac: 7, hint: 'Campfire counts AC down for this game', packAc: 5 },
+  { slug: 'labyrinth-lord', ac: 7, hint: 'Campfire counts AC down for this game', packAc: 5 },
 ];
 
 const attack = {
@@ -61,14 +61,14 @@ test.describe('homebrew creatures in old-school games', () => {
         await page.getByLabel('AC', { exact: true }).fill(String(ac));
         await page.getByLabel('HP', { exact: true }).fill('9');
         await page.getByLabel('Hit Dice').fill('2+1');
-        await page.getByLabel('Actions (JSON array)').fill('[{"name":"Claw","attackBonus":2,"damage":"1d6"}]');
+        await page.getByLabel('Actions (JSON array)').fill('[{"name":"Claw","attackBonus":2,"damage":"1d6","damageBonus":2,"damageType":"slashing"}]');
         await page.getByRole('button', { name: 'Save homebrew' }).click();
 
         // What the DM reads back, on the page and in the form for editing.
         await page.getByText('Marsh Ghoul').first().click();
         await expect(page.getByText(`Armor Class ${ac}`)).toBeVisible();
         await expect(page.getByText('Hit Dice 2+1')).toBeVisible();
-        await expect(page.getByText('Damage 1d6')).toBeVisible();
+        await expect(page.getByText('Damage 1d6+2 slashing')).toBeVisible();
         await page.getByRole('button', { name: 'Edit', exact: true }).click();
         await page.getByRole('checkbox', { name: 'Raw JSON data' }).uncheck();
         await expect(page.getByLabel('Edit ac', { exact: true })).toHaveValue(String(ac));
@@ -90,7 +90,7 @@ test.describe('homebrew creatures in old-school games', () => {
         expect((await resolve(hero.id, ghoul.id, { spec: attack })).vsValue).toBe(ac);
         expect((await resolve(ghoul.id, hero.id, { actionIndex: 0 })).vsValue).toBe(ac);
         const [claw] = await ok(await page.request.get(`/api/v1/encounters/${encounter.id}/combatants/${ghoul.id}/actions`));
-        expect(claw).toMatchObject({ name: 'Claw', spec: { attack: { bonus: '+2' }, outcomes: { hit: { damage: [{ formula: '1d6' }] } } } });
+        expect(claw).toMatchObject({ name: 'Claw', spec: { attack: { bonus: '+2' }, outcomes: { hit: { damage: [{ formula: '1d6', flat: 2, type: 'slashing' }] } } } });
 
         const { items } = await ok(await page.request.get(`/api/v1/rules/search?campaignId=${campaignId}&q=Pack%20Wolf`));
         const packWolf = await add('Pack Wolf', items[0].id);

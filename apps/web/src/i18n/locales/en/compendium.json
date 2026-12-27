@@ -22,8 +22,8 @@
     },
     "homebrew": "Homebrew",
     "homebrewAc": {
-      "ascending": "AC counts up in this game: a higher number is harder to hit.",
-      "descending": "AC counts down in this game: a lower number is harder to hit."
+      "ascending": "Campfire counts AC up for this game: a higher number is harder to hit.",
+      "descending": "Campfire counts AC down for this game: a lower number is harder to hit."
     },
     "facts": {
       "level": "Level",
