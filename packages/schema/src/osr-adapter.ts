@@ -392,16 +392,23 @@ function osrDexScore(abilities: Record<string, unknown> | null | undefined): num
   return typeof raw === 'number' ? raw : null;
 }
 
+/**
+ * A creature's armor class in the profile's own convention. The importers write `armorClass`
+ * (descending) and `armorClassAscending`. A bare `ac` is what a DM typed into the homebrew form,
+ * so it already counts the way the game does, like the armor class on a character sheet.
+ */
 function preferredAc(d: Record<string, unknown>, profile: OsrMechanicsProfile): number | undefined {
   const asc = d.armorClassAscending ?? d.ascendingArmorClass ?? d.aac;
-  const desc = d.armorClass ?? d.armor_class ?? d.ac;
+  const desc = d.armorClass ?? d.armor_class;
+  const typed = typeof d.ac === 'number' ? d.ac : undefined;
   if (profile.acMode === 'ascending') {
     if (typeof asc === 'number') return asc;
     if (typeof desc === 'number') return descendingToAscendingAc(desc);
-    return undefined;
+    return typed;
   }
   // Descending-native: store descending AC in the armorClass slot for display consistency.
   if (typeof desc === 'number') return desc;
+  if (typed !== undefined) return typed;
   if (typeof asc === 'number') return ascendingToDescendingAc(asc);
   return undefined;
 }
@@ -473,6 +480,7 @@ export function createOsrVariantAdapter(profile: OsrMechanicsProfile): RuleSyste
      */
     hasCriticalHits: false,
     hasTargetNumberSaves: !printsSaveBonuses(profile),
+    acMode: profile.acMode,
     /**
      * This variant's OWN attack roll (issue #1598), via {@link osrAttackHits} — the function
      * this file already provided but nothing called. `osrAttackHits` reads the ATTACKER'S

@@ -610,7 +610,7 @@ function hasContent(v: unknown): boolean {
 /** Printed as one plain roll: "1d6", "1d6+7 B", "2d8 fire damage". Anything else stays text. */
 const PLAIN_DAMAGE =
   /^(\d+d\d+(?:\s*[+-]\s*\d+)?)(?:\s+(B|P|S|bludgeoning|piercing|slashing|acid|cold|electricity|fire|force|lightning|necrotic|poison|psychic|radiant|sonic|thunder)(?:\s+damage)?)?$/i;
-const DAMAGE_LETTERS: Record<string, string> = { b: 'bludgeoning', p: 'piercing', s: 'slashing' };
+export const DAMAGE_LETTERS: Record<string, string> = { b: 'bludgeoning', p: 'piercing', s: 'slashing' };
 
 /** Action fields that carry no rules: importer bookkeeping, and the caller's own opt-out flag. */
 const ACTION_BOOKKEEPING = ['id', 'key', 'slug', 'order_in_statblock', 'crossreferences', 'noSaveInference'];
