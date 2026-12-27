@@ -479,7 +479,7 @@ function SidebarNavButton({
       <button
         type="button"
         onClick={onClick}
-        className="flex items-center gap-2 px-2.5 text-sm text-left w-full"
+        className="flex items-center gap-2 px-2.5 text-sm text-start w-full"
         style={{ ...sharedStyle, ...activeStyle }}
         aria-keyshortcuts={ariaKeyshortcuts}
         title={title}
@@ -1487,14 +1487,14 @@ function MoreSheet({
             onNavigate={onClose}
           />
           <button
-            className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-left rounded-md w-full"
+            className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-start rounded-md w-full"
             style={{ fontSize: 14.5, color: 'var(--color-text)' }}
             onClick={onChangePassword}
           >
             {t('nav.changePassword')}
           </button>
           <button
-            className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-left rounded-md w-full text-rose-400"
+            className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-start rounded-md w-full text-rose-400"
             style={{ fontSize: 14.5 }}
             onClick={onLogout}
           >
@@ -1527,7 +1527,7 @@ function MoreSheetItem({
   if (item.soon || !item.to) {
     return (
       <div
-        className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-left"
+        className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-start"
         style={{ fontSize: 14.5, color: 'var(--color-text-secondary)' }}
       >
         {item.label}
@@ -1545,7 +1545,7 @@ function MoreSheetItem({
             onClick?.(event);
             if (!event.defaultPrevented) onNavigate();
           }}
-          className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-left rounded-md min-w-0 flex-1"
+          className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-start rounded-md min-w-0 flex-1"
           style={{ fontSize: 14.5, ...activeStyle }}
           aria-current={active ? 'page' : undefined}
         >
@@ -1570,7 +1570,7 @@ function MoreSheetItem({
         onClick?.(event);
         if (!event.defaultPrevented) onNavigate();
       }}
-      className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-left rounded-md"
+      className="flex items-center gap-2.5 min-h-[46px] px-2.5 text-start rounded-md"
       style={{ fontSize: 14.5, ...activeStyle }}
       aria-current={active ? 'page' : undefined}
     >
@@ -1652,7 +1652,7 @@ function UserMenu({
       </Link>
       <button
         role="menuitem"
-        className="w-full text-left px-2 py-1.5 rounded-md"
+        className="w-full text-start px-2 py-1.5 rounded-md"
         style={{ color: 'var(--color-text)' }}
         onClick={() => {
           onClose();
@@ -1661,7 +1661,7 @@ function UserMenu({
       >
         {t('nav.changePassword')}
       </button>
-      <button role="menuitem" className="w-full text-left px-2 py-1.5 rounded-md text-rose-400" onClick={onLogout}>
+      <button role="menuitem" className="w-full text-start px-2 py-1.5 rounded-md text-rose-400" onClick={onLogout}>
         {t('nav.logout')}
       </button>
     </Card>

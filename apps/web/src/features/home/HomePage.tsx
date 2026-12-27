@@ -293,13 +293,13 @@ function CampaignTile({
       density="compact"
       elev="sm"
       flush
-      className="text-left overflow-hidden flex flex-col gap-0"
+      className="text-start overflow-hidden flex flex-col gap-0"
       style={archived ? { opacity: 0.72 } : undefined}
     >
       <Link
         to={href}
         onClick={onNavigate}
-        className="text-left overflow-hidden flex-1"
+        className="text-start overflow-hidden flex-1"
         style={{ color: 'inherit', textDecoration: 'none' }}
       >
         <CampaignCover

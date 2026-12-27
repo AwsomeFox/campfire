@@ -4,6 +4,7 @@ import { ListDetailLink } from '../../components/ListDetailLink';
 import type { PartyCharacter } from '@campfire/schema';
 import { Card } from '../../components/ui';
 import { StatusTag } from '../characters/status';
+import { adapterConditionLabel } from '../../lib/adapterVocabularyLabel';
 import { initials } from '../../lib/avatarText';
 
 export function PartyCard({
@@ -110,7 +111,7 @@ export function PartyCard({
                 <span style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                   {c.conditions.map((cond) => (
                     <span key={cond} className="tag tag-neutral">
-                      {cond}
+                      {adapterConditionLabel(t, cond)}
                     </span>
                   ))}
                 </span>

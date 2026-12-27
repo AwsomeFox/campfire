@@ -392,7 +392,7 @@ export function LoginPage() {
             data-testid="session-expired-banner"
             style={{
               width: '100%',
-              textAlign: 'left',
+              textAlign: 'start',
               padding: '10px 12px',
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--color-divider)',

@@ -84,6 +84,44 @@
     },
     "confirm": "Confirm",
     "returnToList": "Return to list",
-    "locationTrail": "Location breadcrumb"
+    "locationTrail": "Location breadcrumb",
+    "mapPurpose": {
+      "world": {
+        "label": "World map",
+        "description": "A campaign or region reference with location pins.",
+        "storage": "Stores on the campaign RegionMap slot.",
+        "visibility": "Visible on the dashboard with location status and pins; it is not fogged.",
+        "preview": "Players see the world map and discovered/current location pins as a reference view.",
+        "route": "Use the world map on the Locations page."
+      },
+      "handout": {
+        "label": "Handout",
+        "description": "A picture, map, clue, or PDF you reveal as table art.",
+        "storage": "Stores as a hidden attachment until you reveal it.",
+        "visibility": "Reveal shares the raw file. Fog, tokens, and encounter redaction do not apply.",
+        "preview": "Players only see revealed handouts; hidden uploads remain DM-only.",
+        "route": "Use the Dashboard Handouts panel."
+      },
+      "encounter": {
+        "label": "Encounter battle map",
+        "description": "A tactical map for combat with grid, tokens, pings, AoE, and fog.",
+        "storage": "Stores as a hidden map attachment linked to this encounter.",
+        "visibility": "Players load the encounter map through the role-safe fog endpoint, not the raw file.",
+        "preview": "Cast/player view uses player-safe fog: unrevealed pixels, tokens, and AoE stay hidden.",
+        "route": "Use an encounter Battle map panel."
+      },
+      "conceptsTitle": "Map concepts",
+      "conceptsHint": "choose the purpose before saving so visibility is clear",
+      "intendedUse": "Intended use",
+      "savesHere": "This panel saves here.",
+      "mode": {
+        "reveal": "visibility warning",
+        "upload": "upload preview",
+        "preview": "preview",
+        "save": "save preview"
+      },
+      "mismatch": "This panel saves as {{surface}}. To use this as {{purpose}}, choose that route explicitly: {{route}}",
+      "routeRequired": "Choose {{surface}} here, or switch to {{route}}"
+    }
   }
 }

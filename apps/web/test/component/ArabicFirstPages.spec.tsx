@@ -3,10 +3,10 @@
  * campaign's home page. They used to stay English in Arabic.
  */
 import type { ReactElement } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { Attachment, Campaign, CampaignSummary, Character, InvitePreview, Location, Npc, Quest, ScheduledSessionWithRsvps, effectivePermissionsFor } from '@campfire/schema';
+import { Attachment, Campaign, CampaignSummary, Character, InvitePreview, Location, Npc, PartyCharacter, Quest, ScheduledSessionWithRsvps, effectivePermissionsFor } from '@campfire/schema';
 import i18n from '../../src/i18n';
 import { localeController } from '../../src/i18n/locale';
 import { CampaignProvider } from '../../src/app/CampaignContext';
@@ -23,8 +23,11 @@ import { SetupPage } from '../../src/features/auth/SetupPage';
 import { SignupPage } from '../../src/features/auth/SignupPage';
 import { HomePage } from '../../src/features/home/HomePage';
 import DashboardPage from '../../src/features/dashboard/DashboardPage';
+import { HandoutsCard } from '../../src/features/dashboard/HandoutsCard';
+import { NotificationsBell, NotificationsPanel, NotificationsProvider } from '../../src/features/notifications/NotificationsBell';
 import { AT, refuse, renderAs, serve, type Routes as Answers } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
+import { AsMember } from './support/fight';
 
 beforeAll(installBrowserStubs);
 const speak = async (language: 'ar' | 'en') => { localeController.setPreference(language); await i18n.changeLanguage(language); };
@@ -43,7 +46,7 @@ function englishWords(): string[] {
   root.querySelectorAll('[data-term-help], button[aria-label*="mean"], style, #dashboard-rail-panel-checks, #dashboard-rail-panel-talk').forEach((el) => el.remove());
   const named = [...root.querySelectorAll('*')].flatMap((el) => ['aria-label', 'placeholder', 'title', 'alt'].map((name) => el.getAttribute(name) ?? ''));
   return [root.textContent ?? '', ...named].join('\n')
-    .replace(/Campfire|campfire v[\w.+-]*|D&D 5e|Pathfinder 2e|Open Legend|MCP|JSON|Markdown|PDF|SSO|\.zip|\.json|cf_reset_|Escape|\bUTC\b|\bDC\b|\bDEX\b|\d(?:kh|dl)\d/g, '')
+    .replace(/Campfire|campfire v[\w.+-]*|D&D 5e|Pathfinder 2e|Open Legend|MCP|JSON|Markdown|PDF|SSO|\.zip|\.json|cf_reset_|Escape|Ctrl|Shift|\bUTC\b|\bDC\b|\bDEX\b|\d(?:kh|dl)\d/g, '')
     .match(/[A-Za-z]{2,}/g) ?? [];
 }
 
@@ -189,14 +192,14 @@ function homePage(): Answers {
       npcs: [Npc.parse({ id: 1, name: '3', ...own })],
       locations: [Location.parse({ id: 1, name: '4', ...own })],
       characters: [Character.parse({ id: 1, name: '5', ...own })],
-      party: [], sessions: [{ id: 1, number: 3, title: '', recapExcerpt: '', ...own }], encounters: [], timeline: [],
+      party: [PartyCharacter.parse({ ...Character.parse({ id: 1, name: '5', ...own }), conditions: ['Poisoned'] })], sessions: [{ id: 1, number: 3, title: '', recapExcerpt: '', ...own }], encounters: [], timeline: [],
       treasury: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, inventoryCount: 0, commentCount: 0, inProgressSession: null,
       nextSession: ScheduledSessionWithRsvps.parse({ id: 1, scheduledAt: soon, durationMinutes: 210, rsvps: [], ...own }),
       openInboxCount: 0,
     }),
     'GET /campaigns/1/catch-up': () => ({ since: null, lastCaughtUpAt: null, totalCount: 0, truncated: false, quests: [], sessions: [], timeline: [], schedules: [] }),
     'GET /campaigns/1/attachments': () => [
-      Attachment.parse({ id: 1, campaignId: 1, uploadedBy: '1', filename: '6', mime: 'image/png', size: 1, kind: 'image', hidden: true, createdAt: AT }),
+      Attachment.parse({ id: 1, campaignId: 1, uploaderUserId: '1', filename: '6', mime: 'image/png', size: 1, kind: 'image', hidden: true, createdAt: AT, updatedAt: AT }),
     ],
     'GET /campaigns/1/notes': () => ({ items: [{ id: 1, campaignId: 1, body: '7', visibility: 'private', createdAt: AT, updatedAt: new Date().toISOString() }], nextCursor: null }),
   };
@@ -204,10 +207,52 @@ function homePage(): Answers {
 
 test.each(['dm', 'player'] as const)('the home page of a campaign for a %s', async (role) => {
   serve(homePage());
-  renderAs(role, <CampaignProvider><Routes><Route path="/c/:campaignId" element={<DashboardPage />} /></Routes></CampaignProvider>, '/c/1');
+  renderAs(role, <CampaignProvider><Routes><Route path="/c/:campaignId" element={<AsMember role={role}><DashboardPage /></AsMember>} /></Routes></CampaignProvider>, '/c/1');
   await screen.findByText('سجل الجلسات');
+  if (role === 'dm') await screen.findByText('إضافة نشرة');
   await waitFor(() => expect(screen.getByText('ملاحظاتي', { selector: '.card-kicker' })).toBeTruthy());
   expect(screen.getByText(/3 س 30 د/)).toBeTruthy();
+  expect(screen.getByText('مسموم')).toBeTruthy();
+  expect(englishWords()).toEqual([]);
+});
+
+test('adding a handout, and the warning before it is shown to the players', async () => {
+  serve(homePage());
+  renderAs('dm', <AsMember role="dm"><HandoutsCard campaignId={1} /></AsMember>, '/c/1');
+  expect(await screen.findByText('إضافة نشرة')).toBeTruthy();
+  expect(screen.getByTestId('map-purpose-preview-handout').textContent).toContain('تبقى الملفات المخفية لسيد اللعبة فقط');
+  fireEvent.click(screen.getByRole('button', { name: 'كشف' }));
+  expect(within(screen.getByRole('dialog')).getByTestId('map-purpose-preview-handout')).toBeTruthy();
+  expect(englishWords()).toEqual([]);
+});
+
+test('the bell in the menu bar and what it opens', async () => {
+  const note = (id: number) => ({ id, userId: 1, campaignId: 1, type: 'quest_updated', title: String(id), body: '', readAt: null, createdAt: new Date().toISOString(), data: null });
+  const notes = Array.from({ length: 30 }, (_, i) => note(i + 1));
+  let answer = notes;
+  serve({
+    'GET /notifications/unread-count': () => ({ count: 35, membershipChanged: false }),
+    'GET /notifications': () => ({ items: answer }),
+    'POST /notifications/mark-read': () => refuse(500),
+  });
+  renderAs('dm', <CampaignProvider><NotificationsProvider><NotificationsBell /><NotificationsPanel /></NotificationsProvider></CampaignProvider>, '/c/1');
+  const bell = await screen.findByRole('button', { name: 'الإشعارات (غير المقروءة: 35)' });
+  fireEvent.click(bell);
+  fireEvent.click(await screen.findByRole('button', { name: 'تعليم المعروضة كمقروءة (30)' }));
+  expect(await screen.findByText('تعذّر تعليم الإشعارات المعروضة كمقروءة.')).toBeTruthy();
+  for (const [button, question] of [
+    ['تعليم إشعارات الحملة كمقروءة', 'هل تريد تعليم كل إشعارات هذه الحملة كمقروءة؟'],
+    ['تعليم الكل كمقروء (35)', 'هل تريد تعليم كل الإشعارات كمقروءة (35)؟'],
+  ] as const) {
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(screen.getByText(question)).toBeTruthy();
+    expect(englishWords()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'إلغاء' }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'إغلاق الإشعارات' }));
+  answer = [];
+  fireEvent.click(bell);
+  expect(await screen.findByText('لا شيء بعد')).toBeTruthy();
   expect(englishWords()).toEqual([]);
 });
 

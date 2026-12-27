@@ -940,7 +940,7 @@ export function RegionMap({
             <span style={{ width: 8, height: 8, borderRadius: '50%', border: '1px dashed var(--color-neutral-600)' }} />
             {STATUS_GLYPH.unexplored} {t('locations.statusWord.unexplored')}
           </span>
-          <span style={{ marginLeft: 'auto' }}>{t('dashboard.map.openOrMove')}</span>
+          <span style={{ marginInlineStart: 'auto' }}>{t('dashboard.map.openOrMove')}</span>
         </div>
       )}
     </Card>

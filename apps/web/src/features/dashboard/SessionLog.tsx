@@ -128,7 +128,7 @@ function ScheduleCard({
           )}
         </span>
         {happeningNow || !rsvpCue ? (
-          <span className="text-muted" style={{ fontSize: 'var(--type-meta)', marginLeft: 'auto', flex: 'none' }}>
+          <span className="text-muted" style={{ fontSize: 'var(--type-meta)', marginInlineStart: 'auto', flex: 'none' }}>
             {happeningNow ? t('dashboard.sessions.schedule') : t('dashboard.rsvp.open')}
           </span>
         ) : (
@@ -140,9 +140,9 @@ function ScheduleCard({
               flexDirection: 'column',
               alignItems: 'flex-end',
               gap: 2,
-              marginLeft: 'auto',
+              marginInlineStart: 'auto',
               flex: 'none',
-              textAlign: 'right',
+              textAlign: 'end',
               fontSize: 'var(--type-meta)',
             }}
           >
@@ -304,14 +304,14 @@ export function SessionLog({
             color: 'var(--color-text)',
             textDecoration: 'none',
             cursor: 'pointer',
-            padding: '8px 0',
-            borderLeft: '2px solid var(--color-accent-800)',
-            paddingLeft: 12,
+            paddingBlock: 8,
+            borderInlineStart: '2px solid var(--color-accent-800)',
+            paddingInlineStart: 12,
           }}
         >
           <span style={{ fontSize: 12, color: 'var(--color-accent)', flex: 'none' }}>{t('dashboard.sessions.number', { number: s.number })}</span>
           <span style={{ fontSize: 14, minWidth: 0 }}>{s.title || firstLinePlain(s.recapExcerpt) || t('dashboard.sessions.noRecap')}</span>
-          <span className="text-muted" style={{ fontSize: 'var(--type-meta)', marginLeft: 'auto', flex: 'none' }}>
+          <span className="text-muted" style={{ fontSize: 'var(--type-meta)', marginInlineStart: 'auto', flex: 'none' }}>
             {s.playedAt ? formatDate(s.playedAt) : ''}
           </span>
         </Link>

@@ -101,7 +101,7 @@ export function QuestsCard({
           {q.reward && (
             <span
               className="tag tag-neutral"
-              style={{ fontSize: 'var(--type-label)', whiteSpace: 'normal', maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' }}
+              style={{ fontSize: 'var(--type-label)', whiteSpace: 'normal', maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'start' }}
               title={q.reward}
             >
               {q.reward}
@@ -111,7 +111,7 @@ export function QuestsCard({
         {q.objectives.map((obj) => {
           const done = localObjectives[obj.id] ?? obj.done;
           return (
-            <div key={obj.id} style={{ display: 'flex', alignItems: 'center', gap: 9, paddingLeft: 27, minHeight: 26 }}>
+            <div key={obj.id} style={{ display: 'flex', alignItems: 'center', gap: 9, paddingInlineStart: 27, minHeight: 26 }}>
               <Toggle
                 checked={done}
                 onChange={() => toggleObjective(obj)}
@@ -132,7 +132,7 @@ export function QuestsCard({
           );
         })}
         {kids.map((s) => (
-          <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 9, paddingLeft: 27, minHeight: 26 }}>
+          <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 9, paddingInlineStart: 27, minHeight: 26 }}>
             <span className="text-muted" style={{ fontSize: 12 }}>
               ↳
             </span>

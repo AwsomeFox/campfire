@@ -55,7 +55,7 @@ const PERMISSIONS: ReadonlyArray<keyof InvitePreview['permissions']> = [
 function InvitePermissions({ permissions }: { permissions: InvitePreview['permissions'] }) {
   const { t } = useTranslation();
   return (
-    <div className="w-full" style={{ textAlign: 'left' }}>
+    <div className="w-full" style={{ textAlign: 'start' }}>
       <p className="text-muted" style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 600 }}>
         {permissions.readOnly ? t('auth.join.readOnlySeat') : t('auth.join.seatAllows')}
       </p>

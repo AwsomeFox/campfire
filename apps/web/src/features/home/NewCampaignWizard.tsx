@@ -456,7 +456,7 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
       onKeyDown={onKeyDown}
-      className="flex items-start gap-2.5 text-left"
+      className="flex items-start gap-2.5 text-start"
       style={{
         padding: '11px 12px',
         border: `1px solid ${selected ? 'var(--color-accent)' : 'var(--color-divider)'}`,
@@ -655,7 +655,7 @@ function RulesetCapabilityDisclosure({
         <p style={{ margin: '0 0 4px', color: 'var(--color-text)', fontWeight: 600 }}>
           Change later in Settings
         </p>
-        <ul className="text-muted" style={{ margin: 0, paddingLeft: '1rem' }}>
+        <ul className="text-muted" style={{ margin: 0, paddingInlineStart: '1rem' }}>
           {profile.migrationPreview.map((line) => (
             <li key={line}>{line}</li>
           ))}
