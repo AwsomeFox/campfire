@@ -141,6 +141,56 @@ describe('ai-dm driver — messages that the AI does not read (#2497)', () => {
     expect(sent(1)).not.toContain('I leave.');
   });
 
+  it('says so when the campaign is archived while they wait, and Retry keeps to the message that the AI had', async () => {
+    const status = async (to: string) =>
+      expect((await request(h.server).patch(`/api/v1/campaigns/${campaignId}`).set(dm).send({ status: to })).status).toBe(200);
+    await twoWait(() => status('paused'));
+    expect(await story()).toEqual(NOT_READ);
+    expect(h.mock.received).toHaveLength(1);
+
+    await status('active');
+    expect((await h.lever(campaignId, 'nudge', {}, player)).status).toBe(201);
+    expect(sent(1)).toContain('First.');
+    expect(sent(1)).not.toMatch(/Second|Third/);
+  });
+
+  it('after a pause, Retry repeats the message that the AI was working on', async () => {
+    await twoWait(() => table('pause', { paused: true }));
+    await table('resume');
+    expect((await h.lever(campaignId, 'nudge', {}, player)).status).toBe(201);
+    expect(sent(1)).toContain('First.');
+    expect(sent(1)).not.toMatch(/Second|Third/);
+  });
+
+  describe.each([
+    ['pauses the AI', () => table('pause', { paused: true })],
+    ['takes over', () => table('grant-takeover')],
+    ['switches the AI off', () => seat({ mode: 'off' })],
+  ])('a DM %s after the turn of a message began, but before the AI was asked', (_what, act) => {
+    /** `act` happens while the server gets the provider ready for the next turn. */
+    const beforeTheAiIsAsked = (): void => {
+      const provider = h.ctx.app.get<AiProviderResolver>(AI_PROVIDER_RESOLVER);
+      const real = provider.resolve.bind(provider);
+      jest.spyOn(provider, 'resolve').mockImplementationOnce(async (...args) => {
+        await act();
+        return real(...args);
+      });
+    };
+
+    it('says so for a message that had waited', async () => {
+      await twoWait(async () => beforeTheAiIsAsked());
+      expect(await story()).toEqual(NOT_READ);
+      expect(h.mock.received).toHaveLength(1);
+    });
+
+    it('says so for a message that had not', async () => {
+      beforeTheAiIsAsked();
+      await h.sendMessage(campaignId, { input: 'First.' }, player);
+      expect(await story()).toEqual({ 'First.': 'dropped' });
+      expect(h.mock.received).toHaveLength(0);
+    });
+  });
+
   describe('while changes wait for a DM', () => {
     let characterId: number;
     beforeEach(async () => {

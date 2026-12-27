@@ -4331,7 +4331,7 @@ export class AiDriverService {
 
   /**
    * A message that waited gets no turn. Its request can be long gone (a closed page, a proxy that gave
-   * up), so the story says it as well. A message whose turn has begun keeps its line as it is.
+   * up), so the story says it as well. The line of a message that the AI was asked about stays as it is.
    */
   private dropWaiting(campaignId: number, entry: ActionQueueEntry, why: unknown): void {
     if (entry.opts.actionSeq !== undefined) this.transcript.setUnread(campaignId, entry.opts.actionSeq, 'waiting', 'dropped');
@@ -4809,6 +4809,21 @@ export class AiDriverService {
     let actionSeq: number | null = null;
     /** What a Retry repeats, as it was before this turn. */
     const before = { input: this.lastInputs.get(campaignId), journal: this.turnJournals.get(campaignId) };
+    let ownJournal: DriverTurnJournal | undefined;
+    /**
+     * The AI was never asked, for example because its provider could not be reached or a DM paused it
+     * just now. So the message is sent again as a new one, and not also by a Retry.
+     */
+    const noteNeverAsked = (): void => {
+      if (actionSeq === null) return;
+      if (!session.detached && this.turnJournals.get(campaignId) === ownJournal) {
+        if (before.input === undefined) this.lastInputs.delete(campaignId);
+        else this.lastInputs.set(campaignId, before.input);
+        if (before.journal) this.turnJournals.set(campaignId, before.journal);
+        else this.turnJournals.delete(campaignId);
+      }
+      this.transcript.setUnread(campaignId, actionSeq, opts.dequeued ? 'waiting' : null, 'dropped');
+    };
     const turnId = randomUUID();
     let wasHeld = false;
     /** #2452: players do not get the text of this turn now that it is over. */
@@ -4885,6 +4900,7 @@ export class AiDriverService {
     // stopped turn with "go on" rather than Retry. Until this turn ends normally it counts as
     // unfinished too, which is what a crash or a pause leaves behind.
     if (!opts.replayOf) this.turnJournals.set(campaignId, nextDriverTurnJournal(this.turnJournals.get(campaignId), opts.goOn));
+    ownJournal = this.turnJournals.get(campaignId);
     const recovery = startDriverTurnRecovery(this.turnJournalFor(campaignId), opts.lever === 'flag');
     recovery.journal.finished = false;
     const earlierSteps = recovery.journal.earlier;
@@ -5041,7 +5057,6 @@ export class AiDriverService {
     // scrollback from REST groups the same rows into the same DM bubble the live stream did.
     this.currentTurnIds.set(campaignId, turnId);
     if (session.collaborative) this.heldTurns.set(turnId, null);
-    if (opts.dequeued && actionSeq !== null) this.transcript.setUnread(campaignId, actionSeq, 'waiting', null);
     this.stream.emit({
       type: 'turn.start',
       campaignId,
@@ -5152,6 +5167,7 @@ export class AiDriverService {
             }
 
             const maxTokens = reservation.tokensReserved;
+            if (steps === 0 && opts.dequeued && actionSeq !== null) this.transcript.setUnread(campaignId, actionSeq, 'waiting', null);
             steps = stepNumber;
             let step: Awaited<ReturnType<AiDriverService['streamStep']>>;
             try {
@@ -5792,6 +5808,8 @@ export class AiDriverService {
       });
     } finally {
       this.endGeneration(campaignId, generationHandle);
+      // Before the seat is released, so that no newer message is in between.
+      if (steps === 0) noteNeverAsked();
       // Compare-and-set (#381): release the seat once generation completes.
       if (session.status === 'running') {
         session.status = 'idle';
@@ -5942,18 +5960,7 @@ export class AiDriverService {
       session.status = 'idle';
       slotReleased = true;
     }
-    // The AI was never asked, for example because its provider could not be reached. So the message is
-    // sent again as a new one, and not also by a Retry.
-    if (!turnStarted && actionSeq !== null) {
-      if (!session.detached) {
-        if (before.input === undefined) this.lastInputs.delete(campaignId);
-        else this.lastInputs.set(campaignId, before.input);
-        if (before.journal) this.turnJournals.set(campaignId, before.journal);
-        else this.turnJournals.delete(campaignId);
-      }
-      // One that waited is marked by `drainQueue`.
-      if (!opts.dequeued) this.transcript.setUnread(campaignId, actionSeq, null, 'dropped');
-    }
+    if (!turnStarted) noteNeverAsked();
     // Only persist if this turn actually released the slot; otherwise a human-control / pause
     // event has taken ownership and should not be overwritten by our post-loop state.
     if (slotReleased && !session.detached) {
