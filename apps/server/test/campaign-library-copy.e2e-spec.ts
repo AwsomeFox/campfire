@@ -212,11 +212,11 @@ describe('copying a compendium monster into the campaign library (e2e)', () => {
     await dm.patch(`/api/v1/encounters/${eid}/combatants/${copied}`).send({ statblockRevealed: true });
     expect((await pools(player))[copied]).toEqual({ max: 3, used: 1 });
 
-    // Going back over the round boundary refreshes both, as it always has for the original.
+    // Going back over the round boundary gives both the 2 used before it, on top of the 1 used since (#2561).
     await spend(original);
     await dm.post(`/api/v1/encounters/${eid}/undo-turn`).send({});
     const afterUndo = await pools();
-    expect(afterUndo).toMatchObject({ [copied]: { max: 3, used: 0 }, [original]: { max: 3, used: 0 } });
+    expect(afterUndo).toMatchObject({ [copied]: { max: 3, used: 3 }, [original]: { max: 3, used: 3 } });
 
     // Removing the last actor of a round wraps it too, and undoing that restores what was spent.
     await db.update(combatants).set({ turnState: '{"used":{"legendary":3}}' }).where(eq(combatants.encounterId, eid));

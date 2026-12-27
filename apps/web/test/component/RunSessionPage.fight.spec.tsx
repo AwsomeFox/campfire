@@ -626,14 +626,15 @@ describe('changing the turn order', () => {
   });
 });
 
-describe('undo of a turn at the start of round 1', () => {
+describe('undo of a turn', () => {
   test.each([
-    ['is refused when nothing came before', false],
-    ['is offered when a lair action came before', true],
-  ])('%s', async (_what, canUndoTurn) => {
+    ['is refused in round 1 when nothing came before', 1, false],
+    ['is offered in round 1 when a lair action came before', 1, true],
+    ['is refused in a later round when the server knows no way back', 2, false],
+  ])('%s', async (_what, round, canUndoTurn) => {
     const { view } = await openFight({
-      encounter: fight({ round: 1, combatants: [aria] }),
-      routes: { 'GET /encounters/1/turn': () => turnWorkspace({ round: 1, canUndoTurn, nextIsLair: true }) },
+      encounter: fight({ round, combatants: [aria] }),
+      routes: { 'GET /encounters/1/turn': () => turnWorkspace({ round, canUndoTurn, nextIsLair: true }) },
     });
     await settled(view);
     expect(workspace().getByText('Next: lair action')).toBeTruthy();
