@@ -326,6 +326,7 @@
       "copyFailed": "Copy failed. Clipboard blocked — copy the id manually."
     },
     "dm": "DM",
-    "aiImage": "AI image"
+    "aiImage": "AI image",
+    "dmManaged": "DM-managed"
   }
 }

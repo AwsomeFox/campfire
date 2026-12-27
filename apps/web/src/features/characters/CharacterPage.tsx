@@ -284,7 +284,7 @@ export default function CharacterPage() {
   }, [cid]);
 
   function ownerLabel(ownerUserId: string | null): string {
-    if (!ownerUserId) return 'DM-managed';
+    if (!ownerUserId) return t('characterSheet.dmManaged');
     const member = members.find((m) => String(m.userId) === ownerUserId);
     return member?.displayName || member?.username || t('characterSheet.unknownPlayer');
   }
@@ -3238,7 +3238,7 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
             const available = Math.max(0, slot.max - slot.used);
             return (
               <div key={lvl} className="flex items-center gap-2.5 flex-wrap">
-                <span className="text-[11px] text-secondary font-bold uppercase w-9">{t('characterSheet.slots.level', { level: lvl })}</span>
+                <span className="text-[11px] text-secondary font-bold uppercase min-w-9 whitespace-nowrap">{t('characterSheet.slots.level', { level: lvl })}</span>
                 <span className="tracking-[3px] text-[15px] leading-none" aria-label={t('characterSheet.slots.available', { left: available, max: slot.max })}>
                   {Array.from({ length: slot.max }, (_, i) => (
                     <span key={i} style={{ color: i < available ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}>
