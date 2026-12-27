@@ -504,7 +504,7 @@ export default function LocationPage() {
   const px = location.mapX ?? 50;
   const py = location.mapY ?? 50;
   const nextStatus = NEXT_STATUS[location.status];
-  const revealPreview = buildLocationRevealPreview({
+  const revealPreview = buildLocationRevealPreview(t, {
     name: location.name,
     kind: location.kind,
     body: location.body,

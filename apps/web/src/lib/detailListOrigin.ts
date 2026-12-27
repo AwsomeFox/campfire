@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import type { Location } from 'react-router-dom';
 import { safeInternalPath } from './safeInternalPath';
 
@@ -13,6 +14,7 @@ export type DetailListOriginState = {
   listOrigin?: ListOrigin;
 };
 
+/** Each needs its return link in `common.backTo`. */
 const LIST_SURFACES =
   'party|quests|npcs|factions|locations|encounters|search|sessions|timeline|inventory|notes|storylines|inbox|proposals|trash';
 
@@ -39,24 +41,9 @@ export function safeCampaignListReturnPath(
 }
 
 /** Human-readable in-app return label derived from a validated list path. */
-export function labelForListReturnPath(path: string, campaignId: number): string {
-  const pathname = path.split(/[?#]/)[0]!;
-  const prefix = `/c/${campaignId}`;
-  if (pathname === prefix || pathname === `${prefix}/`) return '← Back to dashboard';
-  if (pathname.endsWith('/party')) return '← Back to party';
-  if (pathname.endsWith('/quests')) return '← Back to quests';
-  if (pathname.endsWith('/npcs')) return '← Back to NPCs';
-  if (pathname.endsWith('/factions')) return '← Back to factions';
-  if (pathname.endsWith('/locations')) return '← Back to locations';
-  if (pathname.endsWith('/encounters')) return '← Back to encounters';
-  if (pathname.endsWith('/search')) return '← Back to search';
-  if (pathname.endsWith('/sessions')) return '← Back to sessions';
-  if (pathname.endsWith('/timeline')) return '← Back to timeline';
-  if (pathname.endsWith('/inventory')) return '← Back to inventory';
-  if (pathname.endsWith('/notes')) return '← Back to notes';
-  if (pathname.endsWith('/storylines')) return '← Back to storylines';
-  const segment = pathname.slice(prefix.length + 1).split('/')[0] ?? 'list';
-  return `← Back to ${segment}`;
+export function labelForListReturnPath(path: string, campaignId: number, t: TFunction): string {
+  const surface = path.split(/[?#]/)[0]!.slice(`/c/${campaignId}/`.length) || 'dashboard';
+  return t(`common.backTo.${surface}`);
 }
 
 export function readListOrigin(state: unknown): ListOrigin | null {
@@ -93,13 +80,14 @@ export function resolveDetailReturnTarget(
   campaignId: number,
   defaultPath: string,
   defaultLabel: string,
+  t: TFunction,
 ): { to: string; label: string; scrollY?: number } {
   const origin = readListOrigin(state);
   const preserved = origin ? safeCampaignListReturnPath(origin.path, campaignId) : null;
   if (preserved) {
     return {
       to: preserved,
-      label: labelForListReturnPath(preserved, campaignId),
+      label: labelForListReturnPath(preserved, campaignId, t),
       scrollY: origin?.scrollY,
     };
   }

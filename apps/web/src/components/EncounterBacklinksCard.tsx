@@ -19,7 +19,7 @@ export function EncounterBacklinksCard({
 
   return (
     <Card className="space-y-3">
-      <h2 className="font-bold text-white text-sm">Linked encounters</h2>
+      <h2 className="font-bold text-white text-sm">{t('common.linkedEncounters')}</h2>
       <div className="grid sm:grid-cols-2 gap-3">
         {encounters.map((enc) => (
           <Link

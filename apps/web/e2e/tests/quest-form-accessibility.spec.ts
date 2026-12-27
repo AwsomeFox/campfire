@@ -7,20 +7,10 @@ import {
   noteVisibilityOptionLabel,
 } from '../../src/components/noteVisibilityA11y';
 import {
-  QUEST_AUDIENCE_DM_HELP,
-  QUEST_AUDIENCE_DM_LABEL,
-  QUEST_AUDIENCE_GROUP_LABEL,
-  QUEST_AUDIENCE_PLAYERS_LABEL,
-  QUEST_BODY_LABEL,
-  QUEST_GIVER_LABEL,
   QUEST_NEW_FORM_PREFIX,
-  QUEST_PARENT_LABEL,
-  QUEST_REWARD_LABEL,
-  QUEST_TITLE_HELP,
-  QUEST_TITLE_LABEL,
-  QUEST_TITLE_REQUIRED_ERROR,
   questFieldId,
 } from '../../src/features/quests/questFormA11y';
+import { enText } from '../lib/enText';
 import { seed, stateFor } from './seed';
 
 /**
@@ -39,30 +29,30 @@ test.describe('quest authoring and note visibility accessibility (issue #452)', 
     const form = page.getByTestId('quest-create-form');
     await expect(form).toBeVisible();
 
-    const title = form.getByRole('textbox', { name: QUEST_TITLE_LABEL });
-    const body = form.getByRole('textbox', { name: QUEST_BODY_LABEL });
-    const reward = form.getByRole('textbox', { name: QUEST_REWARD_LABEL });
-    const giver = form.getByLabel(QUEST_GIVER_LABEL);
-    const parent = form.getByLabel(QUEST_PARENT_LABEL);
-    const audience = form.getByRole('group', { name: QUEST_AUDIENCE_GROUP_LABEL });
-    const dmOnly = audience.getByRole('radio', { name: QUEST_AUDIENCE_DM_LABEL });
-    const visibleToPlayers = audience.getByRole('radio', { name: QUEST_AUDIENCE_PLAYERS_LABEL });
+    const title = form.getByRole('textbox', { name: enText('quests.fieldTitle') });
+    const body = form.getByRole('textbox', { name: enText('quests.fieldBody') });
+    const reward = form.getByRole('textbox', { name: enText('quests.reward') });
+    const giver = form.getByLabel(enText('quests.fieldGiver'));
+    const parent = form.getByLabel(enText('quests.fieldParent'));
+    const audience = form.getByRole('group', { name: enText('secrecy.audience.label') });
+    const dmOnly = audience.getByRole('radio', { name: /DM only/ });
+    const visibleToPlayers = audience.getByRole('radio', { name: /Visible to players/ });
 
     await expect(title).toHaveAttribute('id', questFieldId(QUEST_NEW_FORM_PREFIX, 'title'));
     await expect(body).toHaveAttribute('id', questFieldId(QUEST_NEW_FORM_PREFIX, 'body'));
     await expect(reward).toHaveAttribute('id', questFieldId(QUEST_NEW_FORM_PREFIX, 'reward'));
     await expect(giver).toHaveAttribute('id', questFieldId(QUEST_NEW_FORM_PREFIX, 'giver'));
     await expect(parent).toHaveAttribute('id', questFieldId(QUEST_NEW_FORM_PREFIX, 'parent'));
-    await expect(title).toHaveAccessibleDescription(QUEST_TITLE_HELP);
+    await expect(title).toHaveAccessibleDescription(enText('quests.titleHelp'));
     await expect(dmOnly).toBeChecked();
     await expect(visibleToPlayers).not.toBeChecked();
-    await expect(audience.getByText(QUEST_AUDIENCE_DM_HELP)).toBeVisible();
+    await expect(audience.getByText(enText('secrecy.audience.dmHelp'))).toBeVisible();
 
     await form.getByRole('button', { name: 'Create quest' }).click();
     await expect(title).toHaveAttribute('aria-invalid', 'true');
     await expect(title).toBeFocused();
-    await expect(form.getByRole('alert').filter({ hasText: QUEST_TITLE_REQUIRED_ERROR })).toBeVisible();
-    await expect(title).toHaveAccessibleDescription(new RegExp(QUEST_TITLE_REQUIRED_ERROR));
+    await expect(form.getByRole('alert').filter({ hasText: enText('quests.titleRequired') })).toBeVisible();
+    await expect(title).toHaveAccessibleDescription(new RegExp(enText('quests.titleRequired')));
 
     const createScan = await new AxeBuilder({ page })
       .include('[data-testid="quest-create-form"]')
