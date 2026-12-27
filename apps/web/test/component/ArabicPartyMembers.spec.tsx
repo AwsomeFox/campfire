@@ -84,7 +84,7 @@ test('the party page: cards, XP, rest and the way to the Trash', async () => {
   expect(englishWords()).toEqual([]);
   fireEvent.click(screen.getByRole('button', { name: 'إلغاء' }));
 
-  fireEvent.click(screen.getByRole('button', { name: 'راحة الفريق' }));
+  fireEvent.click(screen.getByRole('button', { name: 'راحة المجموعة' }));
   fireEvent.click(await screen.findByRole('radio', { name: 'راحة قصيرة' }));
   expect(screen.getByLabelText('نرد حياة «1»')).toBeTruthy();
   expect(englishWords()).toEqual([]);

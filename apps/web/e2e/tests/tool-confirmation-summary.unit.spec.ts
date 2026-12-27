@@ -63,7 +63,7 @@ test.describe('summariseToolConfirmation (#1558)', () => {
         expect(headline, tool).not.toMatch(/[A-Za-z{}]/);
       }
       expect(summariseToolConfirmation('update_character_hp', { characterId: 3, delta: -7 }, PARTY).headline).toBe(
-        'إلحاق 7 ضرر بـ Thorne',
+        'إلحاق 7 ضرر بـ \u2068Thorne\u2069',
       );
     } finally {
       await i18next.changeLanguage('en');
@@ -121,7 +121,7 @@ test.describe('summariseToolConfirmation (#1558)', () => {
     ]);
     await i18next.changeLanguage('ar');
     try {
-      expect(hero().headline).toBe('ضبط نقاط حياة Thorne على 999، دون تجاوز الحد الأقصى (الآن 20)');
+      expect(hero().headline).toBe('ضبط نقاط حياة \u2068Thorne\u2069 على 999، دون تجاوز الحد الأقصى (الآن 20)');
     } finally {
       await i18next.changeLanguage('en');
     }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import i18next from 'i18next';
 import { parseAiDmStreamEvent } from './util';
 import {
   invalidateForToolEvent,
@@ -9,6 +10,7 @@ import {
 } from '../../src/features/ai-dm/toolActivity';
 import { emptyTranscript, transcriptReducer } from '../../src/features/ai-dm/transcript';
 import { queryKeys } from '../../src/lib/query';
+import aiStoryEn from '../../src/i18n/locales/en/aiStory.json';
 
 /**
  * Issue #825 — encounter resource identity on AI tool activity: parse, chip
@@ -16,6 +18,8 @@ import { queryKeys } from '../../src/lib/query';
  */
 
 const at = '2026-07-23T12:00:00.000Z';
+
+test.beforeAll(() => i18next.init({ lng: 'en', resources: { en: { translation: aiStoryEn } } }));
 
 function tool(partial: Partial<ToolStreamEvent> & Pick<ToolStreamEvent, 'name'>): ToolStreamEvent {
   return {

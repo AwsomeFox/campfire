@@ -70,7 +70,7 @@ test('the steps are in Arabic, with the numbers in them; one that this app does 
     check('writeMode', 'writeMode.brandNew'),
   ] });
   const [cap, unknown] = screen.getAllByRole('listitem').map((item) => item.textContent!);
-  expect(cap).toContain('استُهلك حد الذكاء الاصطناعي للخادم كله (1,234 من 5,000 رمزًا)');
+  expect(cap).toContain('استُهلك حد الذكاء الاصطناعي للخادم كله (الرموز: 1,234 من 5,000)');
   expect(cap).not.toContain('detail of serverCap');
   expect(unknown).toContain('detail of writeMode');
 });

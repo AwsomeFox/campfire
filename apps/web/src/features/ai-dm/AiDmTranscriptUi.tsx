@@ -3,8 +3,10 @@
  */
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { GameIcon } from '../../components/GameIcon';
 import { Markdown } from '../../components/Markdown';
+import { rulesAnswerText, serverStoryText } from './serverStoryText';
 import { resolveToolActivity, type ToolResource } from './toolActivity';
 import {
   dmEntryText,
@@ -67,22 +69,25 @@ export function TranscriptRow({
     if (!text && entry.status === 'done' && !entry.meta?.errorMessage) return null;
     return (
       <div className="flex flex-col items-start">
-        <div className="text-[11px] font-semibold text-[var(--color-accent)] mb-0.5">DM</div>
+        <div className="text-[11px] font-semibold text-[var(--color-accent)] mb-0.5">{t('aiStory.dm')}</div>
         <div className="max-w-[92%] rounded-lg px-3 py-2 cf-inset">
           {text ? <Markdown>{text}</Markdown> : <span className="cf-typing text-secondary">…</span>}
           {entry.status === 'streaming' && text && <span className="cf-typing"> ▍</span>}
           {entry.meta && (
             <div className="text-[10px] text-secondary mt-1.5 pt-1.5 border-t border-[var(--color-divider)]">
-              {entry.meta.stopReason} · {entry.meta.steps} steps ·{' '}
-              {entry.meta.tokensUsageUnknown
-                ? t('table.tokensUnknown')
-                : t('table.tokensUsedInline', {
-                    count: entry.meta.tokensUsed,
-                    formatted: formatNumber(entry.meta.tokensUsed),
-                  })}{' '}
-              · {formatNumber(entry.meta.budgetRemaining)} left
+              {t('aiStory.turnMeta', {
+                reason: t(`aiStory.stop.${entry.meta.stopReason}`, { defaultValue: entry.meta.stopReason }),
+                steps: entry.meta.steps,
+                tokens: entry.meta.tokensUsageUnknown
+                  ? t('table.tokensUnknown')
+                  : t('table.tokensUsedInline', {
+                      count: entry.meta.tokensUsed,
+                      formatted: formatNumber(entry.meta.tokensUsed),
+                    }),
+                left: formatNumber(entry.meta.budgetRemaining),
+              })}
               {entry.meta.errorMessage ? (
-                <span className="block mt-1 text-rose-400/90">{entry.meta.errorMessage}</span>
+                <span className="block mt-1 text-rose-400/90">{serverStoryText(t, entry.meta.errorMessage)}</span>
               ) : null}
             </div>
           )}
@@ -134,7 +139,7 @@ export function TranscriptRow({
             {t('ladder.rulesAnswerLabel', { query: entry.data?.query ?? '' })}
           </div>
           <div className="mt-1">
-            <Markdown>{entry.text ?? ''}</Markdown>
+            <Markdown>{rulesAnswerText(t, entry.text ?? '')}</Markdown>
           </div>
         </div>
       </div>
@@ -161,7 +166,7 @@ function isKnownPhase(value: string): boolean {
 }
 
 /** Localized text for a system/divider transcript line (visible + SR mirror). */
-export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string, unknown>) => string): string {
+export function systemText(entry: SystemEntry, t: TFunction): string {
   const forDms = entry.data?.dmOnly ? ` · ${t('table.onlyDms')}` : '';
   switch (entry.variant) {
     case 'divider':
@@ -169,13 +174,13 @@ export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string,
     case 'scene':
       return t('table.systemScene', { text: entry.text ?? '' });
     case 'stuck':
-      return entry.text ? `${t('table.systemStuck')} ${entry.text}` : t('table.systemStuck');
+      return entry.text ? `${t('table.systemStuck')} ${serverStoryText(t, entry.text)}` : t('table.systemStuck');
     case 'withheld':
       // #598 — the server supplies the neutral sentence (the same copy the stuck detail and the
       // audit trail carry); the localized prefix stands alone if it is missing. Nothing here
       // ever describes WHAT was withheld — that would hand the table the content the withhold
       // exists to keep from them.
-      return entry.text ? `${t('table.systemWithheld')} ${entry.text}` : t('table.systemWithheld');
+      return entry.text ? `${t('table.systemWithheld')} ${serverStoryText(t, entry.text)}` : t('table.systemWithheld');
     case 'recovered':
       return t('table.systemRecovered');
     case 'paused':
@@ -186,10 +191,10 @@ export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string,
       if (entry.data?.action === 'requested') return t('table.systemTakeoverRequested', { name: entry.data.name || t('table.somebody') });
       return entry.data?.action === 'handback' ? t('table.systemHandback') : t('table.systemTakeover');
     case 'vote':
-      return t('table.systemVote', { action: entry.data?.action ?? '' });
+      return t('table.systemVote', { action: t(`aiStory.vote.${entry.data?.action}`, { defaultValue: entry.data?.action ?? '' }) });
     case 'rules':
       return entry.text
-        ? t('table.systemRules', { text: entry.text })
+        ? t('table.systemRules', { text: rulesAnswerText(t, entry.text) })
         : t('table.systemRulesEmpty');
     // #1043 — the durable lifecycle rows. The phase name is interpolated through its own key
     // rather than printed raw: these rows are read by everyone at the table, in their own

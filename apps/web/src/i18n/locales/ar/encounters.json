@@ -39,10 +39,10 @@
     },
     "moreMenu": {
       "button": "المزيد",
-      "label": "المزيد لهذه المواجهة",
+      "label": "المزيد لهذا القتال",
       "refresh": "تحديث"
     },
-    "lifecycleSteps": "مراحل المواجهة",
+    "lifecycleSteps": "مراحل القتال",
     "lifecycle": {
       "initiative": "المبادرة",
       "turnOrder": "ترتيب الأدوار",
@@ -485,9 +485,9 @@
     "resourceTracker": {
       "title": "متتبع الموارد",
       "features": "القدرات",
-      "spellSlots": "خانات التعاويذ",
+      "spellSlots": "خانات التعويذات",
       "level": "المستوى {{level}}",
-      "partyRest": "راحة الفريق",
+      "partyRest": "راحة المجموعة",
       "confirmRest": "{{kind}} لـ {{name}}؟",
       "restError": "تعذر إكمال الراحة.",
       "updateResourceError": "تعذر تحديث المورد.",
@@ -524,8 +524,8 @@
     },
     "rulesLookup": {
       "heading": "البحث السريع في القواعد",
-      "placeholder": "ابحث في القواعد والابتكارات…",
-      "searchLabel": "البحث في القواعد والابتكارات المنزلية",
+      "placeholder": "ابحث في القواعد والمحتوى المنزلي…",
+      "searchLabel": "البحث في القواعد والمحتوى المنزلي",
       "noResults": "لم يتم العثور على قواعد مطابقة.",
       "noDetails": "لا تتوفر تفاصيل لهذه القائمة.",
       "recentLookups": "عمليات البحث الأخيرة",
@@ -535,7 +535,7 @@
       "show": "عرض",
       "hide": "إخفاء",
       "loading": "جارٍ البحث…",
-      "typeToSearch": "ابدأ الكتابة للبحث في القواعد والابتكارات…",
+      "typeToSearch": "ابدأ الكتابة للبحث في القواعد والمحتوى المنزلي…",
       "searchError": "تعذر البحث في القواعد."
     },
     "statblock": {

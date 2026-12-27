@@ -26,6 +26,7 @@ import { formatNumber } from '../../lib/format';
 import { queryKeys } from '../../lib/query';
 import { hasLentDm, useAuth } from '../../app/auth';
 import { classifyAiGate } from './aiGate';
+import { serverStoryText } from './serverStoryText';
 import { localizeDetailParams } from './aiReadiness';
 import { CopyControl } from '../../components/CopyControl';
 import { CostDisclosure } from './CostDisclosure';
@@ -178,9 +179,14 @@ export function AiSetupChecklist({
  * pinned to the server's English).
  */
 function checkBody(t: TFunction, check: AiDmReadinessCheck, detailKey: string): string {
+  const { source, credentialSource, reason, ...values } = localizeDetailParams(check.detailParams);
+  const from = (place?: string) => place && t(`aiOnboarding.checklist.sources.${place}`, { defaultValue: place });
   return t(`aiOnboarding.checklist.checkDetails.${detailKey}`, {
     defaultValue: check.detail,
-    ...localizeDetailParams(check.detailParams),
+    ...values,
+    source: from(source),
+    credentialSource: from(credentialSource),
+    reason: reason && serverStoryText(t, reason),
   });
 }
 

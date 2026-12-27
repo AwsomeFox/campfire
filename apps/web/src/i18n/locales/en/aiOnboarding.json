@@ -130,6 +130,14 @@
         "useOwn": "Or use a provider of your own for this campaign",
         "askDm": "Only a permanent DM can choose this campaign's AI provider, model or key. Ask one to repair this.",
         "askDmOwn": "Or ask a permanent DM to choose a provider for this campaign."
+      },
+      "sources": {
+        "campaign": "campaign",
+        "server": "server",
+        "environment": "environment",
+        "stored": "stored",
+        "not-required": "not-required",
+        "none": "none"
       }
     },
     "runCost": {

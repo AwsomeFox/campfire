@@ -1,7 +1,7 @@
 {
   "library": {
-    "title": "Campaign library",
-    "subtitle": "Search, organize, and reuse campaign material.",
+    "title": "مكتبة الحملة",
+    "subtitle": "ابحث في محتوى الحملة ورتّبه وأعد استخدامه.",
     "bulk": "تغيير عدة عناصر دفعة واحدة. المحدد: {{selected}}",
     "fields": {
       "search": "بحث",

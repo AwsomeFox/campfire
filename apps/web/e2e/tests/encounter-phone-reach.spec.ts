@@ -230,7 +230,7 @@ test.describe('a fight players cannot see', () => {
         await page.goto(url);
         await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
         await expect(page.getByTestId('encounter-running-hidden')).toHaveText('جارية، مخفية عن اللاعبين');
-        await page.getByRole('button', { name: 'المزيد لهذه المواجهة' }).click();
+        await page.getByRole('button', { name: 'المزيد لهذا القتال' }).click();
         await expect(page.getByTestId('fight-more-menu')).toBeVisible();
         await expect.poll(() => unreachableControls(page.locator('.cf-vtt'))).toEqual([]);
       }, 'ar');

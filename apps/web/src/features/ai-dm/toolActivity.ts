@@ -14,6 +14,7 @@
  * invalidation against a passed-in client.
  */
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import i18n, { type TFunction } from 'i18next';
 import { queryKeys } from '../../lib/query';
 import type { CampaignEvent as AiDmStreamEvent } from '@campfire/schema';
 
@@ -33,7 +34,7 @@ export interface ToolActivityContext {
   encounterId?: number;
 }
 
-/** A resolved chip descriptor for the transcript. Copy is defaulted here; pages may i18n it. */
+/** A resolved chip descriptor for the transcript. */
 export interface ToolChip {
   resource: ToolResource;
   variant: ToolChipVariant;
@@ -41,7 +42,7 @@ export interface ToolChip {
   waiting?: boolean;
   /** lucide-react icon name (pages resolve the component). */
   icon: string;
-  /** Default English label; pages may translate keyed on `resource`/`name`. */
+  /** What the AI did, in the language of the page. */
   label: string;
   /** In-app deep link for the chip, when one applies. */
   href?: string;
@@ -109,8 +110,9 @@ export function toolResource(name: string): ToolResource {
   return 'other';
 }
 
-/** Humanize a snake_case tool name for a default chip label: `update_character_hp` → `Update character hp`. */
-function humanizeToolName(name: string): string {
+/** The name of a tool on the page. One without a text yet is read off its id: `update_character_hp` → `Update character hp`. */
+function toolName(name: string): string {
+  if (i18n.exists(`aiStory.tool.${name}`)) return i18n.t(`aiStory.tool.${name}`);
   const words = name.split('_').filter(Boolean);
   if (words.length === 0) return name;
   return words.map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
@@ -138,19 +140,21 @@ const RESOURCE_ICON: Record<ToolResource, string> = {
  */
 export function resolveToolActivity(event: ToolStreamEvent, ctx: ToolActivityContext): ToolChip {
   const resource = toolResource(event.name);
-  const human = humanizeToolName(event.name);
+  const human = toolName(event.name);
   const encounterId = event.encounterId ?? ctx.encounterId;
   const crossEncounter =
     event.encounterId !== undefined &&
     ctx.encounterId !== undefined &&
     event.encounterId !== ctx.encounterId;
 
+  const here = (action: string) => (crossEncounter ? i18n.t('aiStory.otherEncounter', { action }) : action);
+
   if (event.proposed) {
     return {
       resource: 'proposals',
       variant: 'proposal',
       icon: RESOURCE_ICON.proposals,
-      label: 'Filed a proposal — review it',
+      label: i18n.t('aiStory.proposed'),
       href: `/c/${ctx.campaignId}/proposals`,
     };
   }
@@ -160,7 +164,7 @@ export function resolveToolActivity(event: ToolStreamEvent, ctx: ToolActivityCon
       resource,
       variant: 'error',
       icon: 'alert-triangle',
-      label: crossEncounter ? `${human} failed (other encounter)` : `${human} failed`,
+      label: here(i18n.t('aiStory.failed', { action: human })),
       href:
         resource === 'encounter' && event.encounterId !== undefined
           ? `/c/${ctx.campaignId}/encounters/${event.encounterId}`
@@ -175,20 +179,19 @@ export function resolveToolActivity(event: ToolStreamEvent, ctx: ToolActivityCon
         ? `/c/${ctx.campaignId}/party`
         : undefined;
 
-  const label = crossEncounter ? `${human} (other encounter)` : human;
   return {
     resource,
     variant: 'default',
     icon: RESOURCE_ICON[resource],
-    label,
+    label: here(human),
     href,
     ...(event.pendingConfirmation ? { waiting: true } : {}),
   };
 }
 
 /** What the AI just did, in words. A change that waits was only asked for, and may never happen (#2309). */
-export function toolActivityText(chip: ToolChip, t: (key: string, options?: Record<string, unknown>) => string): string {
-  return chip.waiting ? t('table.change.asked', { action: chip.label }) : `The AI DM ${chip.label.toLowerCase()}`;
+export function toolActivityText(chip: ToolChip, t: TFunction): string {
+  return chip.waiting ? t('table.change.asked', { action: chip.label }) : t('aiStory.did', { action: chip.label.toLowerCase() });
 }
 
 // ---- Invalidation ---------------------------------------------------------
