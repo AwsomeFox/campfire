@@ -266,6 +266,7 @@ describe('ai-dm encounter activity identity (#825)', () => {
     await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
     const liveId = await createEncounter(campaignId, 'Live Fight');
     const prepId = await createEncounter(campaignId, 'Visible Prep');
+    await request(h.server).post(`/api/v1/encounters/${prepId}/combatants`).set(dm).send({ kind: 'monster', name: 'Wolf', hpMax: 11 });
 
     const streamSvc = h.ctx.app.get(AiDmStreamService);
     const events: CampaignEvent[] = [];
@@ -277,8 +278,8 @@ describe('ai-dm encounter activity identity (#825)', () => {
         toolCalls: [
           {
             id: 'c1',
-            name: 'add_combatant',
-            arguments: { encounterId: prepId, kind: 'monster', name: 'Reinforcement', hpMax: 12 },
+            name: 'roll_initiative',
+            arguments: { encounterId: prepId },
           },
         ],
       },
@@ -289,7 +290,7 @@ describe('ai-dm encounter activity identity (#825)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.toolCalls).toEqual([
-      { name: 'add_combatant', isError: false, proposed: false, encounterId: prepId },
+      { name: 'roll_initiative', isError: false, proposed: false, encounterId: prepId },
     ]);
     // Identity is the prep fight — not the live one a client might have open.
     expect(res.body.toolCalls[0].encounterId).not.toBe(liveId);

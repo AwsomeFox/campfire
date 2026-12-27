@@ -14,7 +14,10 @@ import { openDatabase } from '../../src/db/db.module';
  * recorded, so the step would never re-run, and the drizzle schema would go on selecting a
  * column the table did not have. It needs its own entry, and this proves it has one.
  */
-describe('weapon_proficiencies migration (#2144)', () => {
+describe.each([
+  ['weapon_proficiencies', '0185_characters_weapon_proficiencies_2144'],
+  ['save_ranks', '0198_characters_save_ranks_2538'], // the same trap, for the rank of a saving throw
+])('%s migration (#2144, #2538)', (column, migration) => {
   let dir: string;
 
   beforeEach(() => {
@@ -37,7 +40,7 @@ describe('weapon_proficiencies migration (#2144)', () => {
   it('a fresh database gets the column from the bootstrap DDL', () => {
     const { sqlite, dbPath } = openDatabase(dir) as unknown as { sqlite: Database.Database; dbPath: string };
     sqlite.close();
-    expect(characterColumns(dbPath ?? join(dir, 'campfire.db'))).toContain('weapon_proficiencies');
+    expect(characterColumns(dbPath ?? join(dir, 'campfire.db'))).toContain(column);
   });
 
   it('an OLD database that predates the column gets it on the next boot', () => {
@@ -52,7 +55,7 @@ describe('weapon_proficiencies migration (#2144)', () => {
     // SQLite cannot DROP a column on older versions, so rebuild the table without it.
     const cols = (raw.prepare('PRAGMA table_info(characters)').all() as Array<{ name: string }>)
       .map((c) => c.name)
-      .filter((c) => c !== 'weapon_proficiencies');
+      .filter((c) => c !== column);
     raw.exec('PRAGMA foreign_keys=OFF');
     raw.exec(`CREATE TABLE characters_old AS SELECT ${cols.join(', ')} FROM characters`);
     raw.exec('DROP TABLE characters');
@@ -60,15 +63,15 @@ describe('weapon_proficiencies migration (#2144)', () => {
     // …and forget only THIS step, leaving `0010_characters_sheet_depth` recorded. That pairing
     // is the whole point: an upgrading installation is in exactly this state, and it is why
     // the column cannot ride along inside 0010.
-    raw.prepare('DELETE FROM __migrations WHERE name = ?').run('0185_characters_weapon_proficiencies_2144');
+    raw.prepare('DELETE FROM __migrations WHERE name = ?').run(migration);
     const applied = (raw.prepare('SELECT name FROM __migrations').all() as Array<{ name: string }>).map((r) => r.name);
     expect(applied).toContain('0010_characters_sheet_depth');
     raw.close();
-    expect(characterColumns(path)).not.toContain('weapon_proficiencies');
+    expect(characterColumns(path)).not.toContain(column);
 
     const second = openDatabase(dir);
     second.sqlite.close();
-    expect(characterColumns(path)).toContain('weapon_proficiencies');
+    expect(characterColumns(path)).toContain(column);
   });
 
   it('defaults an existing row to an empty record rather than NULL', () => {
@@ -76,7 +79,7 @@ describe('weapon_proficiencies migration (#2144)', () => {
     // an ADD COLUMN without the same default would make the two shapes disagree.
     const { sqlite } = openDatabase(dir);
     const col = (sqlite.prepare('PRAGMA table_info(characters)').all() as Array<{ name: string; dflt_value: string | null; notnull: number }>)
-      .find((c) => c.name === 'weapon_proficiencies');
+      .find((c) => c.name === column);
     sqlite.close();
     expect(col?.notnull).toBe(1);
     expect(col?.dflt_value).toContain('{}');

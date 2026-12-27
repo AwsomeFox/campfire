@@ -415,7 +415,7 @@ export default function InventoryPage() {
 
                     {/* Total Weight Carried Summary Badge */}
                     {totalWeightCarried > 0 && (
-                      <div className="ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--color-neutral-800)] text-xs text-slate-300" data-testid="inventory-total-weight">
+                      <div className="ms-auto flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--color-neutral-800)] text-xs text-slate-300" data-testid="inventory-total-weight">
                         <GameIcon slug="backpack" size={UI_ICON_SIZE.xs} />
                         <span>
                           {t('inventory.totalWeightCarried', {
@@ -428,7 +428,7 @@ export default function InventoryPage() {
                 </div>
               )}
               {noSearchResults && (
-                <Card className="text-sm text-secondary">{t('inventory.searchNoResults', { query: search.trim() || 'filters' })}</Card>
+                <Card className="text-sm text-secondary">{search.trim() ? t('inventory.searchNoResults', { query: search.trim() }) : t('inventory.filterNoResults')}</Card>
               )}
               {!(filtersActive && partyItems.length === 0) && (
                 <ItemSection
@@ -707,7 +707,7 @@ function TreasuryCard({
               <Btn density="xs"
                 ghost
                 type="button"
-                className="!px-2 text-xs ml-2"
+                className="!px-2 text-xs ms-2"
                 onClick={() => {
                   setError(null);
                   setConflict(null);
@@ -745,7 +745,7 @@ function TreasuryCard({
                     <div key={key} className="text-center">
                       <p className="text-[10px] text-secondary uppercase">{label}</p>
                       <p className="text-white font-bold">{fresh}</p>
-                      {dmEdited && intent !== fresh && <p className="text-[11px] text-amber-400">→ {intent}</p>}
+                      {dmEdited && intent !== fresh && <p className="text-[11px] text-amber-400">{t('inventory.coinChange', { value: intent })}</p>}
                     </div>
                   );
                 })}

@@ -9,6 +9,7 @@
  * one scope is selected and secret implications are announced.
  */
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CampaignMember, Note, NoteListPage } from '@campfire/schema';
 import { NOTES_LIST_MAX_LIMIT } from '@campfire/schema';
 import { api, API } from '../lib/api';
@@ -21,33 +22,28 @@ import {
 import { Markdown } from './Markdown';
 import { GameIcon } from './GameIcon';
 import { NOTE_VISIBILITY_ICON, UI_ICON_SIZE } from '../lib/uiIcons';
-import {
-  NOTE_BODY_HELP,
-  NOTE_BODY_LABEL,
-  NOTE_VISIBILITY_GROUP_LABEL,
-  NOTE_VISIBILITY_HELP,
-  NOTE_VISIBILITY_ORDER,
-  noteVisibilityOptionLabel,
-} from './noteVisibilityA11y';
+import { NOTE_VISIBILITY_ORDER, noteVisibilityOptionLabel } from './noteVisibilityA11y';
 
-const visMeta: Record<Note['visibility'], { chip: ChipVariant; slug: string; label: string }> = {
-  private: { chip: 'private', slug: NOTE_VISIBILITY_ICON.private, label: 'Private' },
-  dm_shared: { chip: 'dm', slug: NOTE_VISIBILITY_ICON.dm_shared, label: 'DM' },
-  party_shared: { chip: 'party', slug: NOTE_VISIBILITY_ICON.party_shared, label: 'Party' },
-  whisper: { chip: 'whisper', slug: NOTE_VISIBILITY_ICON.whisper, label: 'Whisper' },
+const visMeta: Record<Note['visibility'], { chip: ChipVariant; slug: string }> = {
+  private: { chip: 'private', slug: NOTE_VISIBILITY_ICON.private },
+  dm_shared: { chip: 'dm', slug: NOTE_VISIBILITY_ICON.dm_shared },
+  party_shared: { chip: 'party', slug: NOTE_VISIBILITY_ICON.party_shared },
+  whisper: { chip: 'whisper', slug: NOTE_VISIBILITY_ICON.whisper },
 };
 
 /** Inline visibility label with its icon, for chips and the compose toggle. */
 function VisLabel({ visibility }: { visibility: Note['visibility'] }) {
+  const { t } = useTranslation();
   const m = visMeta[visibility];
   return (
     <span className="inline-flex items-center gap-1">
-      <GameIcon slug={m.slug} size={UI_ICON_SIZE.xs} /> {m.label}
+      <GameIcon slug={m.slug} size={UI_ICON_SIZE.xs} /> {t(`notes.visibility.name.${visibility}`)}
     </span>
   );
 }
 
 export function NotesRail({ campaignId, entityType, entityId }: { campaignId: number; entityType: Note['entityType']; entityId: number }) {
+  const { t } = useTranslation();
   const [notes, setNotes] = useState<Note[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -88,9 +84,9 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
       setHasMore(page.hasMore);
       setNextCursor(page.nextCursor ?? null);
     } catch {
-      setError("Couldn't load notes.");
+      setError(t('notes.rail.loadFailed'));
     }
-  }, [notesUrl]);
+  }, [notesUrl, t]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
@@ -105,11 +101,11 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
       setHasMore(page.hasMore);
       setNextCursor(page.nextCursor ?? null);
     } catch {
-      setError("Couldn't load more notes.");
+      setError(t('notes.rail.loadMoreFailed'));
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor, loadingMore, notesUrl]);
+  }, [nextCursor, loadingMore, notesUrl, t]);
 
   useEffect(() => {
     void load();
@@ -147,7 +143,7 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
       setBody('');
       await load();
     } catch {
-      setError("Couldn't save the note.");
+      setError(t('notes.rail.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -176,7 +172,7 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
 
   return (
     <Card className="space-y-3" data-testid="notes-rail">
-      <h2 className="card-kicker flex items-center gap-2 font-bold"><GameIcon slug="quill-ink" size={UI_ICON_SIZE.sm} /> Notes</h2>
+      <h2 className="card-kicker flex items-center gap-2 font-bold"><GameIcon slug="quill-ink" size={UI_ICON_SIZE.sm} /> {t('notes.rail.title')}</h2>
       {error && <ErrorNote message={error} onRetry={load} />}
       {notes.map((n) => (
         <div key={n.id} className="cf-inset p-3 space-y-1">
@@ -184,7 +180,8 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
             <Chip variant={visMeta[n.visibility].chip}>
               {n.visibility === 'whisper' ? (
                 <span className="inline-flex items-center gap-1">
-                  <GameIcon slug={NOTE_VISIBILITY_ICON.whisper} size={UI_ICON_SIZE.xs} /> Whisper{n.recipientName ? ` → ${n.recipientName}` : ''}
+                  <GameIcon slug={NOTE_VISIBILITY_ICON.whisper} size={UI_ICON_SIZE.xs} />{' '}
+                  {n.recipientName ? t('notes.rail.whisperedTo', { name: n.recipientName }) : t('notes.visibility.name.whisper')}
                 </span>
               ) : (
                 <VisLabel visibility={n.visibility} />
@@ -206,7 +203,7 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
             disabled={loadingMore}
             onClick={() => void loadMore()}
           >
-            {loadingMore ? 'Loading…' : 'Show more notes'}
+            {loadingMore ? t('common.loading') : t('notes.rail.more')}
           </Btn>
         </div>
       )}
@@ -215,12 +212,12 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
           idPrefix={idPrefix}
           name={NOTES_FIELD.body}
           as="textarea"
-          label={NOTE_BODY_LABEL}
+          label={t('notes.rail.body')}
           labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          help={NOTE_BODY_HELP}
-          placeholder="Add a note… (private by default)"
+          help={t('notes.rail.bodyHelp')}
+          placeholder={t('notes.rail.placeholder')}
           minHeight={70}
         />
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -231,7 +228,7 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
             // wraps rather than clipping "Whisper" when the rail IS narrow.
             className="seg seg-wrap min-w-0"
             role="radiogroup"
-            aria-label={NOTE_VISIBILITY_GROUP_LABEL}
+            aria-label={t('notes.visibility.group')}
             aria-describedby={visHelpId}
             data-testid="note-visibility"
           >
@@ -246,7 +243,7 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
                   type="button"
                   role="radio"
                   aria-checked={checked}
-                  aria-label={noteVisibilityOptionLabel(v)}
+                  aria-label={noteVisibilityOptionLabel(t, v)}
                   tabIndex={checked ? 0 : -1}
                   onClick={() => setVisibility(v)}
                   onKeyDown={(e) => onVisibilityKeyDown(e, v)}
@@ -263,11 +260,11 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
             })}
           </div>
           <Btn onClick={save} disabled={saving || !body.trim() || whisperMissingRecipient} style={{ minHeight: 0, paddingTop: 8, paddingBottom: 8 }}>
-            Save
+            {t('common.save')}
           </Btn>
         </div>
         <p id={visHelpId} className="text-[11px] text-secondary m-0">
-          {NOTE_VISIBILITY_HELP[visibility]}
+          {t(`notes.visibility.help.${visibility}`)}
         </p>
         {visibility === 'whisper' && (
           <Field
@@ -276,7 +273,7 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
             as="select"
             label={
               <span className="inline-flex items-center gap-1">
-                <GameIcon slug={NOTE_VISIBILITY_ICON.whisper} size={UI_ICON_SIZE.xs} /> Whisper to
+                <GameIcon slug={NOTE_VISIBILITY_ICON.whisper} size={UI_ICON_SIZE.xs} /> {t('notes.rail.whisperTo')}
               </span>
             }
             labelClassName="text-[11px] text-slate-400"
@@ -284,15 +281,18 @@ export function NotesRail({ campaignId, entityType, entityId }: { campaignId: nu
             value={whisperTo}
             onChange={(e) => setWhisperTo(e.target.value)}
             disabled={saving}
-            help="Secret to exactly one player plus the DM."
+            help={t('notes.rail.whisperHelp')}
             required
           >
-            <option value="">Choose a player…</option>
-            {members.map((m) => (
-              <option key={m.userId} value={String(m.userId)}>
-                {(m.displayName || m.username || `User ${m.userId}`) + (m.role === 'dm' ? ' (DM)' : '')}
-              </option>
-            ))}
+            <option value="">{t('notes.rail.choosePlayer')}</option>
+            {members.map((m) => {
+              const name = m.displayName || m.username || t('notes.rail.user', { id: m.userId });
+              return (
+                <option key={m.userId} value={String(m.userId)}>
+                  {m.role === 'dm' ? t('notes.rail.dm', { name }) : name}
+                </option>
+              );
+            })}
           </Field>
         )}
       </div>

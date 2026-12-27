@@ -58,7 +58,7 @@ describe('AiDmService proactive-watcher rehydration on boot (#1587)', () => {
     // subscribe to, and NEVER (an rxjs Observable that emits nothing) is enough to prove a
     // subscription was created without any real event machinery.
     const events = { streamFor: jest.fn(() => NEVER) };
-    const driver = {};
+    const driver = { onNothingWaits: () => undefined };
     // The constructor call below is what registers ProactiveService's callback onto `aiDm` —
     // this MUST happen before aiDm.onApplicationBootstrap() runs, exactly like production
     // (every provider's constructor runs before any OnApplicationBootstrap hook fires).

@@ -1,13 +1,8 @@
 import { expect, test } from '@playwright/test';
 import {
-  QUEST_BODY_LABEL,
-  QUEST_GIVER_LABEL,
-  QUEST_PARENT_LABEL,
-  QUEST_REWARD_LABEL,
-  QUEST_TITLE_LABEL,
-  QUEST_TITLE_REQUIRED_ERROR,
   questFieldId,
 } from '../../src/features/quests/questFormA11y';
+import { enText } from '../lib/enText';
 
 /**
  * Issue #1483 — Quest editing fields, accessible IDs, and concurrency guard behavior.
@@ -21,12 +16,12 @@ test.describe('quest editing (issue #1483)', () => {
     expect(questFieldId(editPrefix, 'giver')).toBe('quest-edit-giver');
     expect(questFieldId(editPrefix, 'parent')).toBe('quest-edit-parent');
 
-    expect(QUEST_TITLE_LABEL).toBe('Title');
-    expect(QUEST_BODY_LABEL).toBe('Body');
-    expect(QUEST_REWARD_LABEL).toBe('Reward');
-    expect(QUEST_GIVER_LABEL).toBe('Giver');
-    expect(QUEST_PARENT_LABEL).toBe('Parent quest');
-    expect(QUEST_TITLE_REQUIRED_ERROR).toBe('A quest needs a title.');
+    expect(enText('quests.fieldTitle')).toBe('Title');
+    expect(enText('quests.fieldBody')).toBe('Body');
+    expect(enText('quests.reward')).toBe('Reward');
+    expect(enText('quests.fieldGiver')).toBe('Giver');
+    expect(enText('quests.fieldParent')).toBe('Parent quest');
+    expect(enText('quests.titleRequired')).toBe('A quest needs a title.');
   });
 
   test('builds full PATCH payload for quest edit including expectedUpdatedAt concurrency guard', () => {

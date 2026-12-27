@@ -196,6 +196,8 @@ export interface SystemEntry {
     | 'tablePaused'
     | 'tableResumed'
     | 'voteExpired'
+    /** #2512 — the AI runs the game alone and does not play on until a person takes part. */
+    | 'waitsForPlayers'
     | 'info';
   /** Optional raw text (e.g. a seeded scene label or a stuck detail) for the page to render. */
   text?: string;
@@ -764,6 +766,7 @@ const OTHER_CONTROLS: Record<string, SystemEntry['variant'] | undefined> = {
   safety_hold: 'tablePaused',
   safety_hold_released: 'tableResumed',
   vote_expired_on_restart: 'voteExpired',
+  waits_for_players: 'waitsForPlayers',
 };
 
 /**

@@ -49,18 +49,7 @@ import { StatusMenuButton } from '../../components/StatusMenuButton';
 import { useAnnounce } from '../../components/Announcer';
 import { entityTargetProps } from '../../lib/entityLinks';
 import {
-  QUEST_BODY_HELP,
-  QUEST_BODY_LABEL,
-  QUEST_GIVER_HELP,
-  QUEST_GIVER_LABEL,
   QUEST_NEW_FORM_PREFIX,
-  QUEST_PARENT_HELP,
-  QUEST_PARENT_LABEL,
-  QUEST_REWARD_HELP,
-  QUEST_REWARD_LABEL,
-  QUEST_TITLE_HELP,
-  QUEST_TITLE_LABEL,
-  QUEST_TITLE_REQUIRED_ERROR,
   questFieldErrorId,
   questFieldHelpId,
   questFieldId,
@@ -237,7 +226,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   async function save() {
     if (!quest) return;
     if (!titleDraft.trim()) {
-      setTitleError(QUEST_TITLE_REQUIRED_ERROR);
+      setTitleError(t('quests.titleRequired'));
       document.getElementById(editTitleId)?.focus();
       return;
     }
@@ -340,7 +329,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   async function submitBodyProposal() {
     if (!quest) return;
     if (!titleDraft.trim()) {
-      setTitleError(QUEST_TITLE_REQUIRED_ERROR);
+      setTitleError(t('quests.titleRequired'));
       document.getElementById(editTitleId)?.focus();
       return;
     }
@@ -548,7 +537,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
         <NotFoundState
           title={t('quests.notFound')}
           backTo={`/c/${campaignId}/quests`}
-          backLabel={t('quests.backToQuests')}
+          backLabel={t('common.backTo.quests')}
         />
       </PageShell>
     );
@@ -578,7 +567,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
   const hasSubs = subquests.length > 0;
   const showSecret = isDm && (quest.dmSecret || editingDmSecret);
-  const revealPreview = buildQuestRevealPreview({
+  const revealPreview = buildQuestRevealPreview(t, {
     title: quest.title,
     body: quest.body,
     reward: quest.reward,
@@ -615,15 +604,15 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
       <div className="cf-print-chrome"><DetailPageWayfinding
         campaignId={campaignId}
         defaultPath={`/c/${campaignId}/quests`}
-        defaultLabel={t('quests.backToQuests')}
+        defaultLabel={t('common.backTo.quests')}
       /></div>
       <PrintOnly>
         <section className="cf-print-only cf-print-paper">
           <h1>{quest.title}</h1>
-          <p><strong>Status:</strong> {questStatusWord(t, quest.status)}</p>
-          <Markdown>{quest.body || 'No description yet.'}</Markdown>
+          <p><strong>{t('quests.statusLabel')}:</strong> {questStatusWord(t, quest.status)}</p>
+          <Markdown>{quest.body || t('common.noDescription')}</Markdown>
           <h2>{t('quests.objectives')}</h2>
-          <ul>{quest.objectives.map((objective) => <li key={objective.id}>{objective.done ? 'Done — ' : 'Open — '}{objective.text}</li>)}</ul>
+          <ul>{quest.objectives.map((objective) => <li key={objective.id}>{objective.done ? t('quests.printDone', { text: objective.text }) : t('quests.printOpen', { text: objective.text })}</li>)}</ul>
           <p><strong>{t('quests.reward')}:</strong> {quest.reward || '—'} · <strong>{t('quests.givenBy')}:</strong> {giver?.name || '—'}</p>
           {isDm && quest.dmSecret && <div className="cf-print-secret"><DmPanel>{quest.dmSecret}</DmPanel></div>}
         </section>
@@ -634,7 +623,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
         <PrintControl
           resetKey={quest.id}
           allowSecrets={isDm && Boolean(quest.dmSecret)}
-          className="ml-auto"
+          className="ms-auto"
         />
         {isDm && quest.hidden && <Chip variant="failed">{t('quests.hiddenChip')}</Chip>}
         {canDmWrite && (
@@ -731,7 +720,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
                 )}
                 <div className="space-y-1">
                   <label htmlFor={editTitleId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                    {QUEST_TITLE_LABEL}
+                    {t('quests.fieldTitle')}
                   </label>
                   <TextInput
                     id={editTitleId}
@@ -752,7 +741,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
                 </div>
                 <div className="space-y-1">
                   <label htmlFor={editBodyId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                    {QUEST_BODY_LABEL}
+                    {t('quests.fieldBody')}
                   </label>
                   <TextArea
                     id={editBodyId}
@@ -764,7 +753,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
                 </div>
                 <div className="space-y-1">
                   <label htmlFor={editRewardId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                    {QUEST_REWARD_LABEL}
+                    {t('quests.reward')}
                   </label>
                   <TextInput
                     id={editRewardId}
@@ -775,7 +764,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
                 </div>
                 <div className="space-y-1">
                   <label htmlFor={editGiverId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                    {QUEST_GIVER_LABEL}
+                    {t('quests.fieldGiver')}
                   </label>
                   <select
                     id={editGiverId}
@@ -793,7 +782,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
                 </div>
                 <div className="space-y-1">
                   <label htmlFor={editParentId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                    {QUEST_PARENT_LABEL}
+                    {t('quests.fieldParent')}
                   </label>
                   <select
                     id={editParentId}
@@ -898,7 +887,11 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
                         >
                           ↓
                         </button>
-                        <button onClick={() => startEditObjective(o)} className="text-xs text-secondary hover:text-[var(--color-neutral-300)] shrink-0">
+                        <button
+                          onClick={() => startEditObjective(o)}
+                          aria-label={t('quests.editObjective', { text: o.text })}
+                          className="text-xs text-secondary hover:text-[var(--color-neutral-300)] shrink-0"
+                        >
                           ✎
                         </button>
                         <button
@@ -916,7 +909,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
             ))}
             {canDmWrite && (
               <form
-                className="flex items-center gap-2 pl-1"
+                className="flex items-center gap-2 ps-1"
                 onSubmit={compositionSafeFormSubmit(objectiveCompositionGate, () => {
                   void addObjective();
                 })}
@@ -961,7 +954,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
             {canDmWrite && (
               <Link
                 to={`/c/${campaignId}/quests/new?parent=${questId}`}
-                className="text-xs text-secondary hover:text-[var(--color-neutral-300)] pl-1 inline-block"
+                className="text-xs text-secondary hover:text-[var(--color-neutral-300)] ps-1 inline-block"
                 style={{ marginTop: hasSubs ? 0 : 6 }}
               >
                 {t('quests.addSubquest')}
@@ -1092,7 +1085,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
       )}
       {pendingUndo && quest && (
         <UndoSnackbar
-          message={t('quests.deletedUndo', { defaultValue: 'Quest moved to Trash.' })}
+          message={t('quests.deletedUndo')}
           onUndo={undoDelete}
           onExpire={() => navigate(`/c/${campaignId}/quests`)}
         />
@@ -1197,7 +1190,7 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
 
   async function create() {
     if (!title.trim()) {
-      setTitleError(QUEST_TITLE_REQUIRED_ERROR);
+      setTitleError(t('quests.titleRequired'));
       document.getElementById(titleId)?.focus();
       return;
     }
@@ -1235,7 +1228,7 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
             <div className="space-y-3">
               <div className="space-y-1">
                 <label htmlFor={titleId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                  {QUEST_TITLE_LABEL}
+                  {t('quests.fieldTitle')}
                 </label>
                 <TextInput
                   id={titleId}
@@ -1250,7 +1243,7 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
                   maxLength={200}
                 />
                 <p id={titleHelpId} className="text-[11px] text-secondary m-0">
-                  {QUEST_TITLE_HELP}
+                  {t('quests.titleHelp')}
                 </p>
                 {titleError && (
                   <p id={titleErrorId} role="alert" className="text-xs text-rose-400 m-0">
@@ -1260,7 +1253,7 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
               </div>
               <div className="space-y-1">
                 <label htmlFor={bodyId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                  {QUEST_BODY_LABEL}
+                  {t('quests.fieldBody')}
                 </label>
                 <TextArea
                   id={bodyId}
@@ -1271,12 +1264,12 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
                   placeholder={t('quests.bodyPlaceholder')}
                 />
                 <p id={bodyHelpId} className="text-[11px] text-secondary m-0">
-                  {QUEST_BODY_HELP}
+                  {t('quests.bodyHelp')}
                 </p>
               </div>
               <div className="space-y-1">
                 <label htmlFor={rewardId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                  {QUEST_REWARD_LABEL}
+                  {t('quests.reward')}
                 </label>
                 <TextInput
                   id={rewardId}
@@ -1286,12 +1279,12 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
                   placeholder={t('quests.rewardPlaceholder')}
                 />
                 <p id={rewardHelpId} className="text-[11px] text-secondary m-0">
-                  {QUEST_REWARD_HELP}
+                  {t('quests.rewardHelp')}
                 </p>
               </div>
               <div className="space-y-1">
                 <label htmlFor={giverId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                  {QUEST_GIVER_LABEL}
+                  {t('quests.fieldGiver')}
                 </label>
                 <select
                   id={giverId}
@@ -1308,12 +1301,12 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
                   ))}
                 </select>
                 <p id={giverHelpId} className="text-[11px] text-secondary m-0">
-                  {QUEST_GIVER_HELP}
+                  {t('quests.giverHelp')}
                 </p>
               </div>
               <div className="space-y-1">
                 <label htmlFor={parentFieldId} className="text-xs font-bold text-secondary uppercase tracking-wide">
-                  {QUEST_PARENT_LABEL}
+                  {t('quests.fieldParent')}
                 </label>
                 <select
                   id={parentFieldId}
@@ -1330,7 +1323,7 @@ function QuestCreatePage({ campaignId }: { campaignId: number }) {
                   ))}
                 </select>
                 <p id={parentHelpId} className="text-[11px] text-secondary m-0">
-                  {QUEST_PARENT_HELP}
+                  {t('quests.parentHelp')}
                 </p>
               </div>
               <AudienceField value={audience} onChange={setAudience} entityLabel="quest" name="quest-audience" />

@@ -62,11 +62,10 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
   it('notifies the DM — and only the DM — when a tool call starts waiting on them', async () => {
     const campaignId = await armed('Notify Pending');
     const { dmUserId, playerUserId } = await seatMembers(campaignId);
-    // begin_encounter waits for a DM unless the fight is known to be visible or the AI's own
-    // (#2311) — the exact tool #1558 names as unapprovable from the web app.
+    // remove_combatant always waits for a DM.
     h.script({
       text: 'Roll for initiative.',
-      toolCalls: [{ id: 'c1', name: 'begin_encounter', arguments: { encounterId: 1 } }],
+      toolCalls: [{ id: 'c1', name: 'remove_combatant', arguments: { encounterId: 1, combatantId: 1 } }],
       usage: { promptTokens: 6, completionTokens: 4, totalTokens: 10 },
     });
     h.script({ text: 'Waiting on the DM.', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });
@@ -127,7 +126,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
 
     h.script({
       text: 'One more.',
-      toolCalls: [{ id: 'cN', name: 'begin_encounter', arguments: { encounterId: 1 } }],
+      toolCalls: [{ id: 'cN', name: 'remove_combatant', arguments: { encounterId: 1, combatantId: 1 } }],
       usage: { promptTokens: 6, completionTokens: 4, totalTokens: 10 },
     });
     h.script({ text: 'Queued.', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });
@@ -391,7 +390,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
     const resolver = h.ctx.app.get(ActionResolverService);
     const retain = jest.spyOn(resolver, 'retainPendingChainForConfirmation');
     // Only an AI that acts alone goes on while something waits (#2452), so only its list can fill up.
-    const start = { id: 'c1', name: 'begin_encounter', arguments: { encounterId: 1 } };
+    const start = { id: 'c1', name: 'remove_combatant', arguments: { encounterId: 1, combatantId: 1 } };
     for (let i = 0; i < MAX_PENDING_TOOL_CONFIRMATIONS / 2; i += 1) {
       h.script({ text: '', toolCalls: [start, start] }, { text: 'Soon.' });
       await h.sendMessage(campaignId, { input: 'go' });
@@ -425,7 +424,7 @@ describe('ai-dm tool confirmations — reaching a DM who is not looking (#1558)'
     const campaignId = await armed('Resolve Clears');
     h.script({
       text: 'Roll for initiative.',
-      toolCalls: [{ id: 'c1', name: 'begin_encounter', arguments: { encounterId: 1 } }],
+      toolCalls: [{ id: 'c1', name: 'remove_combatant', arguments: { encounterId: 1, combatantId: 1 } }],
       usage: { promptTokens: 6, completionTokens: 4, totalTokens: 10 },
     });
     h.script({ text: 'ok', usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 } });

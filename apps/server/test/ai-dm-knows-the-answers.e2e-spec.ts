@@ -25,6 +25,7 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
   });
 
   const OUTAGE = { text: '', throwError: new AiProviderError('auth', 'mock: provider down', { provider: 'mock' }) };
+  const PICTURE = 'https://example.com/portrait.png';
   type Call = [tool: string, args: Record<string, unknown>];
 
   /** Close the whole application and start a new one on the same data. */
@@ -125,10 +126,13 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       // An AI that acts alone goes on while they wait (#2452).
       const t = await table({ coDm: false });
       const { campaignId } = t;
+      const { id: questId } = await made(`campaigns/${campaignId}/quests`, { title: 'The bell', hidden: true });
+      const { id: locationId } = await made(`campaigns/${campaignId}/locations`, { name: 'A place' });
+      // What such an AI still asks for: a picture, and changes to something hidden.
       await t.ai([
-        ['upsert_npc', { campaignId, name: 'Old Sela' }],
-        ['create_quest', { campaignId, title: 'Find the bell' }],
-        ['upsert_location', { campaignId, name: 'The marsh' }],
+        ['upsert_npc', { campaignId, name: 'Old Sela', portraitUrl: PICTURE }],
+        ['update_quest', { questId, title: 'Find the bell' }],
+        ['upsert_location', { campaignId, locationId, name: 'The marsh' }],
       ]);
       expect((await t.account()).match(/^- \w+: a proposal the DM has not answered yet\./gm)).toHaveLength(3);
 
@@ -143,7 +147,7 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       expect(parts).toHaveLength(3);
       expect(parts[0]).toMatch(/^upsert_npc: approved by the DM, and done\.[^]*Old Sela/);
       expect(parts[0]).toContain(`"created":{"npcId":${entityId}}`);
-      expect(parts[1]).toMatch(/^create_quest: rejected by the DM\. It did not happen\.[^]*Find the bell[^]*The bell comes later\./);
+      expect(parts[1]).toMatch(/^update_quest: rejected by the DM\. It did not happen\.[^]*Find the bell[^]*The bell comes later\./);
       expect(parts[2]).toMatch(/^upsert_location: a proposal the DM has not answered yet\.[^]*The marsh/);
       // Each answer is told once.
       const next = await t.account();
@@ -153,10 +157,11 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
 
     it('lists its own proposals when the AI asks, but no draft for the DM and none that says it is hidden', async () => {
       const { campaignId, ai } = await table({ coDm: false });
+      const { id: questId } = await made(`campaigns/${campaignId}/quests`, { title: 'The bell', hidden: false, dmSecret: 'It is cracked.' });
       await ai([
-        ['upsert_npc', { campaignId, name: 'Old Sela', dmSecret: 'Sela is the spy.' }],
-        ['upsert_npc', { campaignId, name: 'The Masked One', hidden: true }],
-        ['create_quest', { campaignId, title: 'Find the bell' }],
+        ['upsert_npc', { campaignId, name: 'Old Sela', dmSecret: 'Sela is the spy.', portraitUrl: PICTURE }],
+        ['upsert_npc', { campaignId, name: 'The Masked One', hidden: true, portraitUrl: PICTURE }],
+        ['update_quest', { questId, title: 'Find the bell', dmSecret: 'It is whole.' }],
       ]);
       const filed: Array<{ id: number; entityType: string }> = (await api('get', `campaigns/${campaignId}/proposals`)).body;
       expect(filed).toHaveLength(3);
@@ -172,7 +177,7 @@ describe('ai-dm driver — the AI knows the answers (#2310)', () => {
       const answer = h.mock.received[1].messages.at(-1)!.content ?? '';
       expect(answer).toContain('Old Sela');
       expect(answer).toMatch(/Find the bell[^]*The bell comes later\./);
-      expect(answer).not.toMatch(/Masked One|the spy|The duke/);
+      expect(answer).not.toMatch(/Masked One|the spy|The duke|is cracked|is whole/);
       expect((await api('get', `campaigns/${campaignId}/proposals`, undefined, player)).body).toEqual([]);
     });
 

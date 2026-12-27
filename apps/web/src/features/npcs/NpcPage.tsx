@@ -82,17 +82,17 @@ export default function NpcPage() {
   const locationsPanel = usePanelData<Location[]>(
     useCallback(() => api.get<Location[]>(`${API}/campaigns/${cid}/locations`), [cid]),
     idReady,
-    "Couldn't load locations for the editor.",
+    t('npcs.loadLocationsFailed'),
   );
   const factionsPanel = usePanelData<Faction[]>(
     useCallback(() => api.get<Faction[]>(`${API}/campaigns/${cid}/factions`), [cid]),
     idReady,
-    "Couldn't load factions for the editor.",
+    t('npcs.loadFactionsFailed'),
   );
   const questsPanel = usePanelData<Quest[]>(
     useCallback(() => api.get<Quest[]>(`${API}/campaigns/${cid}/quests`), [cid]),
     idReady,
-    "Couldn't load connected quests.",
+    t('npcs.loadQuestsFailed'),
   );
   const locations = locationsPanel.data ?? [];
   const factions = factionsPanel.data ?? [];
@@ -130,12 +130,12 @@ export default function NpcPage() {
       if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
       } else {
-        setError(err instanceof ApiError ? err.message : "Couldn't load this NPC.");
+        setError(err instanceof ApiError ? err.message : t('npcs.loadOneFailed'));
       }
     } finally {
       setLoading(false);
     }
-  }, [id, setNpc]);
+  }, [id, setNpc, t]);
 
   useEffect(() => {
     if (Number.isFinite(cid) && Number.isFinite(id)) void load();
@@ -196,7 +196,7 @@ export default function NpcPage() {
 
   async function save() {
     if (!form.name.trim()) {
-      setFieldErrors({ name: 'Name is required.' });
+      setFieldErrors({ name: t('common.nameRequired') });
       document.getElementById(labeledFieldIds(NPC_EDITOR_ID_PREFIX, NPC_FIELD_NAMES.name).controlId)?.focus();
       return;
     }
@@ -243,12 +243,12 @@ export default function NpcPage() {
         // Someone saved between our load and this save — keep the draft, block the
         // clobber, and prompt a reload of the latest before saving again.
         setConflict(true);
-        setSaveError(err.message || "This NPC changed since you opened it — reload the latest before saving so you don't erase the other edit.");
+        setSaveError(t('npcs.conflict'));
       } else if (err instanceof ApiError) {
         setFieldErrors(err.fieldMessages());
         setSaveError(err.message);
       } else {
-        setSaveError("Couldn't save changes.");
+        setSaveError(t('common.saveChangesFailed'));
       }
     } finally {
       setSaving(false);
@@ -265,7 +265,7 @@ export default function NpcPage() {
       setNpc(fresh);
       setForm((f) => ({ ...f, body: fresh.body, dmSecret: fresh.dmSecret }));
     } catch (err) {
-      setSaveError(err instanceof ApiError ? err.message : "Couldn't reload the latest NPC.");
+      setSaveError(err instanceof ApiError ? err.message : t('npcs.reloadFailed'));
     }
   }
 
@@ -277,7 +277,7 @@ export default function NpcPage() {
       setConfirmingDelete(false);
       setPendingUndo(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't delete this NPC.");
+      setError(err instanceof ApiError ? err.message : t('npcs.deleteFailed'));
     } finally {
       setDeleting(false);
     }
@@ -292,7 +292,7 @@ export default function NpcPage() {
   if (!Number.isFinite(cid) || !Number.isFinite(id)) {
     return (
       <div className="max-w-5xl cf-page">
-        <ErrorNote message="No NPC selected." />
+        <ErrorNote message={t('npcs.noneSelected')} />
       </div>
     );
   }
@@ -310,7 +310,7 @@ export default function NpcPage() {
   if (notFound && !npc) {
     return (
       <div className="max-w-5xl cf-page">
-        <NotFoundState title="NPC not found" backTo={`/c/${cid}/npcs`} backLabel="← Back to NPCs" />
+        <NotFoundState title={t('npcs.notFound')} backTo={`/c/${cid}/npcs`} backLabel={t('common.backTo.npcs')} />
       </div>
     );
   }
@@ -334,12 +334,12 @@ export default function NpcPage() {
       });
       await load();
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Couldn't save the portrait.");
+      setActionError(err instanceof ApiError ? err.message : t('npcs.portraitFailed'));
     }
   }
 
   const disposition = npcDispositionPresentation(npc.disposition);
-  const revealPreview = buildNpcRevealPreview({
+  const revealPreview = buildNpcRevealPreview(t, {
     name: npc.name,
     role: npc.role,
     body: npc.body,
@@ -353,14 +353,14 @@ export default function NpcPage() {
       <div className="cf-print-chrome"><DetailPageWayfinding
         campaignId={cid}
         defaultPath={`/c/${cid}/npcs`}
-        defaultLabel="← Back to NPCs"
+        defaultLabel={t('common.backTo.npcs')}
       /></div>
       <PrintOnly>
         <section className="cf-print-only cf-print-paper">
           <h1>{npc.name}</h1>
           {npc.role && <p>{npc.role} · {disposition.labelKey ? t(disposition.labelKey) : disposition.label}</p>}
-          <Markdown>{npc.body || 'No description yet.'}</Markdown>
-          <p><strong>Faction:</strong> {factionName || 'None'} · <strong>Last seen:</strong> {locationName || 'Unknown'}</p>
+          <Markdown>{npc.body || t('common.noDescription')}</Markdown>
+          <p><strong>{t('npcs.faction')}:</strong> {factionName || t('npcs.noFaction')} · <strong>{t('npcs.lastSeen')}:</strong> {locationName || t('npcs.unknown')}</p>
           {isDm && npc.dmSecret && <div className="cf-print-secret"><DmPanel>{npc.dmSecret}</DmPanel></div>}
         </section>
       </PrintOnly>
@@ -390,9 +390,9 @@ export default function NpcPage() {
 
       {proposeDone && !editing && (
         <Card density="compact" className="cf-print-hide flex items-center justify-between gap-3 border border-[var(--color-accent-700)] text-sm">
-          <span className="text-slate-200">✅ Suggestion sent to the DM — it's waiting for approval.</span>
+          <span className="text-slate-200">{t('proposals.suggest.sent')}</span>
           <Link to={`/c/${cid}/proposals`} className="text-purple-400 hover:underline shrink-0">
-            View my proposals
+            {t('proposals.suggest.viewMine')}
           </Link>
         </Card>
       )}
@@ -409,7 +409,7 @@ export default function NpcPage() {
                   kind="portrait"
                   shape="circle"
                   previewUrl={npc.portraitUrl ?? undefined}
-                  label="Portrait"
+                  label={t('npcs.portrait')}
                   onUploaded={savePortrait}
                   onError={setActionError}
                 />
@@ -435,12 +435,12 @@ export default function NpcPage() {
             )}
           >
             <NpcDispositionBadge disposition={npc.disposition} />
-            <div className="ml-auto flex items-center gap-2 flex-wrap">
+            <div className="ms-auto flex items-center gap-2 flex-wrap">
               <PrintControl
                 resetKey={npc.id}
                 allowSecrets={isDm && Boolean(npc.dmSecret)}
               />
-              {isDm && npc.hidden && <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> Hidden from players</span></Chip>}
+              {isDm && npc.hidden && <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> {t('common.hiddenFromPlayers')}</span></Chip>}
               {canDmWrite && (
                 <div className="cf-print-hide flex gap-2">
                   <EntitySecrecyControls
@@ -464,7 +464,7 @@ export default function NpcPage() {
                     }}
                   />
                   <Btn density="xs" ghost className="text-xs" onClick={startEdit}>
-                    ✎ Edit
+                    ✎ {t('common.edit')}
                   </Btn>
                 </div>
               )}
@@ -474,9 +474,9 @@ export default function NpcPage() {
                     ghost
                     className="text-xs"
                     onClick={startPropose}
-                    title="Suggest a change to the DM for approval"
+                    title={t('proposals.suggest.title')}
                   >
-                    ✎ Suggest an edit
+                    {t('proposals.suggest.button')}
                   </Btn>
                 </div>
               )}
@@ -486,7 +486,7 @@ export default function NpcPage() {
           <div className="cf-print-columns grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 items-start">
             <div className="space-y-4 min-w-0">
               <Card>
-                {npc.body ? <Markdown>{npc.body}</Markdown> : <p className="text-sm text-secondary italic">No description yet.</p>}
+                {npc.body ? <Markdown>{npc.body}</Markdown> : <p className="text-sm text-secondary italic">{t('common.noDescription')}</p>}
               </Card>
 
               {isDm && npc.dmSecret && <div className="cf-print-secret"><DmPanel>{npc.dmSecret}</DmPanel></div>}
@@ -508,7 +508,7 @@ export default function NpcPage() {
               </div>)}
 
               <Card className="space-y-3">
-                <h2 className="font-bold text-white text-sm">Connected</h2>
+                <h2 className="font-bold text-white text-sm">{t('npcs.connected')}</h2>
                 {/* Connected quests are auxiliary (#697): a quests outage degrades only this
                     card with an inline retry — the NPC above stays fully rendered. */}
                 {questsPanel.error && !questsPanel.data ? (
@@ -516,7 +516,7 @@ export default function NpcPage() {
                 ) : questsPanel.loading && !questsPanel.data ? (
                   <Skeleton lines={2} />
                 ) : connectedQuests.length === 0 ? (
-                  <EmptyState icon="scroll-unfurled" title="No connected quests" />
+                  <EmptyState icon="scroll-unfurled" title={t('npcs.noQuests')} />
                 ) : (
                   <div className="grid sm:grid-cols-2 gap-3">
                     {connectedQuests.map((q) => (
@@ -544,13 +544,13 @@ export default function NpcPage() {
 
             <div className="space-y-4 min-w-0">
               <Card className="space-y-2">
-                <p className="card-kicker">Facts</p>
+                <p className="card-kicker">{t('npcs.facts')}</p>
                 <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="text-muted">Disposition</span>
+                  <span className="text-muted">{t('npcs.disposition')}</span>
                   <NpcDispositionBadge disposition={npc.disposition} />
                 </div>
                 <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="text-muted">Faction</span>
+                  <span className="text-muted">{t('npcs.faction')}</span>
                   {factionName ? (
                     <a
                       href={`/c/${cid}/factions/${npc.factionId}`}
@@ -564,11 +564,11 @@ export default function NpcPage() {
                       {factionName}
                     </a>
                   ) : (
-                    <span className="text-muted">None</span>
+                    <span className="text-muted">{t('npcs.noFaction')}</span>
                   )}
                 </div>
                 <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="text-muted">Last seen</span>
+                  <span className="text-muted">{t('npcs.lastSeen')}</span>
                   {locationName ? (
                     <a
                       href={`/c/${cid}/locations/${npc.locationId}`}
@@ -582,7 +582,7 @@ export default function NpcPage() {
                       {locationName}
                     </a>
                   ) : (
-                    <span className="text-muted">Unknown</span>
+                    <span className="text-muted">{t('npcs.unknown')}</span>
                   )}
                 </div>
               </Card>
@@ -597,12 +597,12 @@ export default function NpcPage() {
         <Card
           className="cf-print-editor space-y-3"
           role="region"
-          aria-label={proposeMode ? 'Suggest NPC edit' : 'Edit NPC'}
+          aria-label={proposeMode ? t('npcs.suggestEdit') : t('npcs.edit')}
           aria-describedby={saveError ? `${NPC_EDITOR_ID_PREFIX}-form-error` : undefined}
         >
           {proposeMode && (
             <p className="text-xs text-slate-400 m-0 rounded-[var(--radius-md)] bg-[var(--color-accent)]/10 border border-[var(--color-accent-700)] px-3 py-2">
-              <GameIcon slug="light-bulb" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />You're suggesting an edit. Your changes go to the DM as a proposal — nothing changes until they approve it.
+              <GameIcon slug="light-bulb" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" />{t('proposals.suggest.hint')}
             </p>
           )}
           {saveError && (
@@ -618,7 +618,7 @@ export default function NpcPage() {
             <LabeledField
               idPrefix={NPC_EDITOR_ID_PREFIX}
               name={NPC_FIELD_NAMES.name}
-              label="Name"
+              label={t('npcs.fields.name')}
               value={form.name}
               onChange={(e) => {
                 setForm({ ...form, name: e.target.value });
@@ -636,7 +636,7 @@ export default function NpcPage() {
             <LabeledField
               idPrefix={NPC_EDITOR_ID_PREFIX}
               name={NPC_FIELD_NAMES.role}
-              label="Role"
+              label={t('npcs.fields.role')}
               value={form.role}
               onChange={(e) => setForm({ ...form, role: e.target.value })}
               error={fieldErrors.role}
@@ -645,7 +645,7 @@ export default function NpcPage() {
             <LabeledField
               idPrefix={NPC_EDITOR_ID_PREFIX}
               name={NPC_FIELD_NAMES.disposition}
-              label="Disposition"
+              label={t('npcs.disposition')}
               value={form.disposition}
               onChange={(e) => setForm({ ...form, disposition: e.target.value })}
               error={fieldErrors.disposition}
@@ -655,13 +655,13 @@ export default function NpcPage() {
               idPrefix={NPC_EDITOR_ID_PREFIX}
               name={NPC_FIELD_NAMES.locationId}
               as="select"
-              label="Location"
+              label={t('npcs.fields.location')}
               value={form.locationId}
               onChange={(e) => setForm({ ...form, locationId: e.target.value })}
               error={fieldErrors.locationId}
               disabled={saving}
             >
-              <option value="">Unknown / none</option>
+              <option value="">{t('npcs.fields.noLocation')}</option>
               {locations.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
@@ -672,13 +672,13 @@ export default function NpcPage() {
               idPrefix={NPC_EDITOR_ID_PREFIX}
               name={NPC_FIELD_NAMES.factionId}
               as="select"
-              label="Faction"
+              label={t('npcs.faction')}
               value={form.factionId}
               onChange={(e) => setForm({ ...form, factionId: e.target.value })}
               error={fieldErrors.factionId}
               disabled={saving}
             >
-              <option value="">None</option>
+              <option value="">{t('npcs.noFaction')}</option>
               {factions.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
@@ -688,7 +688,7 @@ export default function NpcPage() {
           </div>
           <div className="space-y-1" role="group" aria-labelledby={`${NPC_EDITOR_ID_PREFIX}-icon-label`}>
             <p id={`${NPC_EDITOR_ID_PREFIX}-icon-label`} className="text-[10px] text-slate-300 font-bold uppercase tracking-wide m-0">
-              Icon
+              {t('npcs.icon')}
             </p>
             <div className="flex items-center gap-3">
               <div className="h-11 w-11 rounded-full bg-[var(--color-neutral-900)] border border-[var(--color-divider)] flex items-center justify-center text-sm text-[var(--color-neutral-400)] shrink-0 overflow-hidden">
@@ -701,11 +701,11 @@ export default function NpcPage() {
                 />
               </div>
               <Btn density="xs" ghost className="text-xs" onClick={() => setPickingIcon(true)}>
-                {form.iconSlug ? 'Change icon' : 'Choose icon'}
+                {form.iconSlug ? t('npcs.changeIcon') : t('npcs.chooseIcon')}
               </Btn>
               {form.iconSlug && (
                 <Btn density="xs" ghost className="text-xs" onClick={() => setForm({ ...form, iconSlug: '' })}>
-                  Remove
+                  {t('common.remove')}
                 </Btn>
               )}
             </div>
@@ -714,7 +714,7 @@ export default function NpcPage() {
             idPrefix={NPC_EDITOR_ID_PREFIX}
             name={NPC_FIELD_NAMES.body}
             as="textarea"
-            label="Description (markdown)"
+            label={t('npcs.fields.description')}
             value={form.body}
             onChange={(e) => setForm({ ...form, body: e.target.value })}
             error={fieldErrors.body}
@@ -738,7 +738,7 @@ export default function NpcPage() {
           <div className="flex items-center justify-between gap-2">
             {!proposeMode ? (
               <Btn density="xs" danger className="text-xs" busy={deleting} onClick={() => setConfirmingDelete(true)}>
-                {deleting ? 'Deleting…' : 'Delete NPC'}
+                {deleting ? t('common.deleting') : t('npcs.delete')}
               </Btn>
             ) : (
               <span />
@@ -746,14 +746,16 @@ export default function NpcPage() {
             <div className="flex gap-2">
               {conflict && (
                 <Btn density="xs" ghost className="text-xs" disabled={saving} onClick={reloadLatest}>
-                  Reload latest
+                  {t('common.reloadLatest')}
                 </Btn>
               )}
               <Btn density="xs" ghost className="text-xs" onClick={cancelEdit}>
-                Cancel
+                {t('common.cancel')}
               </Btn>
               <Btn density="xs" className="text-xs" disabled={saving || !form.name.trim()} onClick={save}>
-                {proposeMode ? (saving ? 'Suggesting…' : 'Suggest to the DM') : saving ? 'Saving…' : 'Save'}
+                {proposeMode
+                  ? (saving ? t('proposals.suggest.busy') : t('proposals.suggest.submit'))
+                  : saving ? t('common.saving') : t('common.save')}
               </Btn>
             </div>
           </div>
@@ -771,9 +773,9 @@ export default function NpcPage() {
       )}
       {confirmingDelete && (
         <ConfirmDialog
-          title={`Delete ${npc?.name}?`}
-          body="This moves the NPC to the Trash — you can undo it, or restore it from the campaign Trash."
-          confirmLabel="Delete NPC"
+          title={t('npcs.deleteTitle', { name: npc.name })}
+          body={t('npcs.deleteBody')}
+          confirmLabel={t('npcs.delete')}
           busy={deleting}
           onConfirm={remove}
           onCancel={() => setConfirmingDelete(false)}
@@ -781,7 +783,7 @@ export default function NpcPage() {
       )}
       {pendingUndo && (
         <UndoSnackbar
-          message="NPC moved to Trash."
+          message={t('npcs.deleted')}
           onUndo={undoDelete}
           onExpire={() => navigate(`/c/${cid}/npcs`)}
         />

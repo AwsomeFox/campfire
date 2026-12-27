@@ -49,7 +49,7 @@ export function EntityRevealDialog({
                 {t('secrecy.revealPreviewHeading')}
               </p>
               <ul
-                className="m-0 pl-4 space-y-1.5 list-disc"
+                className="m-0 ps-4 space-y-1.5 list-disc"
                 data-testid="entity-reveal-preview"
               >
                 {preview.map((item, index) => (

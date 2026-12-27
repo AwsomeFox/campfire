@@ -15,6 +15,50 @@
     "entityTypeNpc": "NPC",
     "entityTypeFaction": "faction",
     "entityTypeLocation": "location",
-    "secrecyGroupLabel": "Player visibility"
+    "secrecyGroupLabel": "Player visibility",
+    "audience": {
+      "label": "Audience",
+      "dmHelp": "Hidden from players until you reveal it. Default for prep.",
+      "players": "Visible to players",
+      "playersHelp": "Appears in their lists, search, and links immediately.",
+      "warning": "Players will see this {{entity}} as soon as you create it — including in lists, search, and shared links. You can hide it again right after if that was a mistake."
+    },
+    "bar": {
+      "visible": "Visible to players",
+      "visibleHelp": "They can see this in lists, search, and links. Hide to make it DM-only again.",
+      "hidden": "Hidden from players",
+      "hiddenHelp": "This encounter is hidden; players won't see it. Reveal when you are ready.",
+      "hide": "Hide",
+      "hiding": "Hiding…",
+      "reveal": "Reveal now",
+      "hideFailed": "Couldn't hide from players.",
+      "hideDone": "Hidden from players.",
+      "visibleAgain": "Visible to players again."
+    },
+    "privacy": {
+      "title": "DM-only privacy",
+      "help": "The DM secret is private field content never shown to players. Hiding the {{entity}} conceals the whole entity from players — not just the secret.",
+      "secretHelp": "Secret-field privacy: stays on this record for DMs only.",
+      "hideWhole": "Hidden from players (whole {{entity}}, not just the secret)"
+    },
+    "preview": {
+      "quest": "Quest",
+      "npc": "NPC",
+      "faction": "Faction",
+      "location": "Location",
+      "description": "Description",
+      "reward": "Reward",
+      "objective": "Objective",
+      "questGiver": "Quest giver",
+      "subquest": "Subquest",
+      "role": "Role",
+      "lastSeen": "Last seen",
+      "connectedQuest": "Connected quest",
+      "kind": "Kind",
+      "goals": "Goals",
+      "memberNpc": "Member NPC",
+      "npcHere": "NPC here",
+      "contains": "Contains"
+    }
   }
 }
