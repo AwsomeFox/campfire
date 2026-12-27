@@ -118,7 +118,10 @@ test('13th Age offers no points on the Party page, also not through a link', asy
 });
 
 test('the link after a fight opens the form with the active characters selected, and keeps what the DM then selects', async () => {
-  const { routes, to } = await openParty('dnd5e', 3, 0, '?action=award-xp&amount=50');
+  const { routes, to } = show(<PartyPage />, '/c/:campaignId/party', '/c/1/party?action=award-xp&amount=50', 'dnd5e', 3, 0, {
+    // The page knows the campaign before it knows the characters, as in the browser.
+    'GET /campaigns/1/characters/roster': () => new Promise((resolve) => { setTimeout(() => resolve([]), 50); }),
+  });
   const aria = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /^Select Aria/ });
   expect(await screen.findByRole('button', { name: 'Award XP to 1 recipient' })).toBeTruthy();
   expect(aria().checked).toBe(true);
