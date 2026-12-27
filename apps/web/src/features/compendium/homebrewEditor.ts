@@ -1,11 +1,10 @@
-import { DAMAGE_LETTERS, damagePartAmount, parseCr, readDamageAmount, readDamageList, ruleSystemAdapter, statblockPresentation } from '@campfire/schema';
+import { DAMAGE_LETTERS, damagePartAmount, parseCr, readDamageAmount, readDamageList, ruleSystemAdapter, statblockPresentation, type MonsterStatblockData } from '@campfire/schema';
 
 export type HomebrewEditorDraft = { name: string; slug: string; type: string; summary: string; body: string; rightsStatus: string; license: string; attribution: string; author?: string; sourceUrl: string; dataJson: string };
 const STRUCTURED_KEYS: Record<string, readonly string[]> = {
   spell: ['level', 'school', 'castingTime', 'range', 'duration'],
   monster: ['ac', 'hp', 'cr', 'abilities', 'actions'],
   item: ['category', 'rarity', 'weight', 'value'],
-  other: [],
 };
 const damageTypeName = (type: string): string => DAMAGE_LETTERS[type.trim().toLowerCase()] ?? type.trim();
 /**
@@ -28,18 +27,87 @@ function withDamageList(action: unknown): unknown {
   }
   return { ...rest, damage: parts.map((part) => ({ expression: damagePartAmount(part), type: part.type })) };
 }
-export function serializeHomebrewEditor(draft: HomebrewEditorDraft, structured: Record<string, string>, raw: boolean): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+type HomebrewData = Record<string, unknown>;
+type HomebrewCampaign = { ruleSystem?: string | null; customMechanicsProfile?: unknown } | undefined;
+
+/** Saved creatures can hold these fields under other names, and which of them count depends on the game. */
+const CREATURE_FIELDS: Record<string, { slot: keyof MonsterStatblockData; names: readonly string[] }> = {
+  ac: { slot: 'armorClass', names: ['ac', 'armorClass', 'armor_class', 'armorClassAscending', 'ascendingArmorClass', 'aac', 'kac', 'kineticArmorClass', 'kinetic_armor_class', 'defenses', 'defense'] },
+  hp: { slot: 'hitPoints', names: ['hp', 'hitPoints', 'hit_points'] },
+  cr: { slot: 'challengeRating', names: ['cr', 'challengeRating', 'challenge_rating', 'level', 'hitDice', 'hit_dice', 'hd'] },
+  abilities: { slot: 'abilityScores', names: ['abilities', 'abilityScores', 'ability_scores', 'abilityMods', 'ability_mods', 'attributes'] },
+  actions: { slot: 'actions', names: ['actions', 'attacks', 'tactics'] },
+};
+const JSON_FIELDS = ['abilities', 'actions'];
+const asText = (value: unknown): string => (value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value));
+
+/** The names under which the campaign's game reads a form field from this data, the one that counts, and its value. */
+function findField(data: HomebrewData, field: string, campaign: HomebrewCampaign) {
+  const creature = CREATURE_FIELDS[field];
+  const read = (part: HomebrewData): unknown =>
+    creature && ruleSystemAdapter(campaign?.ruleSystem, campaign?.customMechanicsProfile).mapStatblock(part)[creature.slot];
+  const names = (creature?.names ?? []).filter((name) => read({ [name]: data[name] }) != null);
+  const together = asText(read(Object.fromEntries(names.map((name) => [name, data[name]]))));
+  const name = names.find((one) => asText(read({ [one]: data[one] })) === together) ?? field;
+  const value = read({ [name]: data[name] });
+  // A number is shown the way the game counts it: old-school armor class can be stored the other way round.
+  return { read, names, name, value: typeof value === 'number' ? value : data[name] };
+}
+
+function fieldText(data: HomebrewData, field: string, campaign: HomebrewCampaign): string {
+  const { value } = findField(data, field, campaign);
+  return value != null && JSON_FIELDS.includes(field) ? JSON.stringify(value) : asText(value);
+}
+
+/** Set a form field, or remove it. It goes under the name the data already uses, and no other name for it is left. */
+function withField(data: HomebrewData, field: string, value: unknown, campaign: HomebrewCampaign): HomebrewData {
+  const { read, names, name } = findField(data, field, campaign);
+  const next = { ...data };
+  for (const old of [...names, name]) {
+    delete next[old];
+    // Open Legend keeps its armor class (Guard) among the other defenses.
+    if (old === 'defenses' || old === 'defense') next[old] = { ...(data[old] as object), guard: undefined, Guard: undefined };
+  }
+  if (value !== undefined) next[asText(read({ [name]: value })) === asText(value) ? name : field] = value;
+  return next;
+}
+
+/** What the form's fields show for saved data. */
+export function homebrewFormFields(data: HomebrewData, campaign: HomebrewCampaign): Record<string, string> {
+  return Object.fromEntries(Object.values(STRUCTURED_KEYS).flat().map((field) => [field, fieldText(data, field, campaign)]));
+}
+
+/** The data as edited: the raw text, or that text with the changes made in the form's fields. */
+export function editedHomebrewData(draft: Pick<HomebrewEditorDraft, 'type' | 'dataJson'>, structured: Record<string, string>, raw: boolean, campaign: HomebrewCampaign): { ok: true; data: HomebrewData } | { ok: false; error: string } {
+  let data: HomebrewData;
+  try { const value: unknown = JSON.parse(draft.dataJson); if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error(); data = value as HomebrewData; } catch { return { ok: false, error: 'Raw data must be a JSON object.' }; }
+  if (raw) return { ok: true, data };
+  for (const field of STRUCTURED_KEYS[draft.type] ?? []) {
+    const typed = (structured[field] ?? '').trim();
+    if (typed === fieldText(data, field, campaign).trim()) continue;
+    let value: unknown = typed || undefined;
+    if (typed && ['level', 'ac', 'hp', 'cr', 'weight', 'value'].includes(field)) {
+      const n = Number(typed);
+      if (Number.isFinite(n)) value = n;
+      else if (field !== 'cr' || parseCr(typed) === null) return { ok: false, error: field === 'cr' ? 'The rating must be a number, or written like 1/4 or 3+1.' : `${field} must be a number.` };
+    }
+    if (typed && JSON_FIELDS.includes(field)) try { value = JSON.parse(typed); } catch { return { ok: false, error: `${field} must be valid JSON.` }; }
+    if (field === 'actions' && Array.isArray(value)) value = value.map(withDamageList);
+    data = withField(data, field, value, campaign);
+  }
+  return { ok: true, data };
+}
+
+export function serializeHomebrewEditor(draft: HomebrewEditorDraft, structured: Record<string, string>, raw: boolean, campaign?: HomebrewCampaign): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
   if (draft.sourceUrl && !/^https?:\/\//i.test(draft.sourceUrl)) return { ok: false, error: 'Source URL must be http(s).' };
   if (draft.rightsStatus === 'open_licensed' && (!draft.license.trim() || (!draft.attribution.trim() && !draft.author?.trim()) || !draft.sourceUrl.trim())) return { ok: false, error: 'Open-licensed work requires license, attribution, and source URL.' };
   if (draft.rightsStatus === 'permission_granted' && !draft.attribution.trim() && !draft.author?.trim()) return { ok: false, error: 'Permission-granted work requires attribution or author.' };
-  let data: Record<string, unknown>;
-  if (raw) { try { const value: unknown = JSON.parse(draft.dataJson); if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error(); data = value as Record<string, unknown>; } catch { return { ok: false, error: 'Raw data must be a JSON object.' }; } }
-  else { const allowed = new Set(STRUCTURED_KEYS[draft.type] ?? STRUCTURED_KEYS.other); data = Object.fromEntries(Object.entries(structured).filter(([key, value]) => allowed.has(key) && value.trim() !== '')); for (const key of ['level', 'ac', 'hp', 'cr', 'weight', 'value']) if (typeof data[key] === 'string') { const n = Number(data[key]); if (Number.isFinite(n)) data[key] = n; else if (key !== 'cr' || parseCr(data[key]) === null) return { ok: false, error: key === 'cr' ? 'The rating must be a number, or written like 1/4 or 3+1.' : `${key} must be a number.` }; } for (const key of ['abilities', 'actions']) if (typeof data[key] === 'string') try { data[key] = JSON.parse(data[key] as string); } catch { return { ok: false, error: `${key} must be valid JSON.` }; } if (Array.isArray(data.actions)) data.actions = data.actions.map(withDamageList); }
-  return { ok: true, value: { ...draft, data, dataJson: undefined } };
+  const edited = editedHomebrewData(draft, structured, raw, campaign);
+  return edited.ok ? { ok: true, value: { ...draft, data: edited.data, dataJson: undefined } } : edited;
 }
 
 /** What the creature form calls the rating, and which way it says armor class counts, in the campaign's game. */
-export function creatureFormFor(campaign: { ruleSystem?: string | null; customMechanicsProfile?: unknown } | undefined) {
+export function creatureFormFor(campaign: HomebrewCampaign) {
   const { acMode } = ruleSystemAdapter(campaign?.ruleSystem, campaign?.customMechanicsProfile);
   return {
     ratingLabel: acMode ? statblockPresentation(campaign?.ruleSystem).rating.full : 'CR',

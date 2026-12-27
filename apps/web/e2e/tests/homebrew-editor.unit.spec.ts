@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { creatureFormFor, importExpectedUpdatedAt, ruleEntryIconEndpoint, serializeHomebrewEditor, shouldRenderCompendiumResults } from '../../src/features/compendium/homebrewEditor';
+import { creatureFormFor, editedHomebrewData, homebrewFormFields, importExpectedUpdatedAt, ruleEntryIconEndpoint, serializeHomebrewEditor, shouldRenderCompendiumResults } from '../../src/features/compendium/homebrewEditor';
 
 const base = { name: 'Spark', slug: 'spark', type: 'spell', summary: '', body: '', rightsStatus: 'private_original', license: '', attribution: '', sourceUrl: '', dataJson: '{}' };
 
@@ -54,6 +54,47 @@ test('keeps hit dice as written and turns typed damage into the list a fight rea
   expect(result.ok && result.value.data).toEqual({
     actions: [{ name: 'Claw', attackBonus: 2, damage: [{ expression: '1d6+1', type: 'slashing' }] }, actions[1], actions[2]],
   });
+});
+
+test('an edit in the form keeps the rest of the data, and a field is saved under one name', () => {
+  const edit = (ruleSystem: string, type: string, data: object, changes: Record<string, string>) => {
+    const campaign = { ruleSystem };
+    const shown = homebrewFormFields(data as Record<string, unknown>, campaign);
+    const result = serializeHomebrewEditor({ ...base, type, dataJson: JSON.stringify(data) }, { ...shown, ...changes }, false, campaign);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    return { shown, data: result.ok ? JSON.parse(JSON.stringify(result.value.data)) : null };
+  };
+  for (const [game, type, before, shown, changes, after] of [
+    // Nothing changed: also what the form could not have saved itself stays as it was.
+    ['', 'monster', { armorClass: null, hp: '3d8', actions: [{ name: 'Claw', damage: '1d6 slashing' }], senses: 'sight' }, { ac: '', hp: '3d8' }, {}, null],
+    ['', 'other', { prerequisite: 'Elf' }, {}, {}, null],
+    // Two names for one field: the form shows the one the game reads, and only one is left.
+    ['', 'monster', { ac: 12, armorClass: 15 }, { ac: '15' }, { ac: '16' }, { armorClass: 16 }],
+    ['pf2e-srd', 'monster', { ac: 12, armorClass: 15 }, { ac: '12' }, { ac: '' }, {}],
+    ['osric', 'monster', { actions: [{ name: 'Bite' }], attacks: [{ name: 'Claw' }], morale: 8 }, { actions: '[{"name":"Bite"}]' }, { actions: '' }, { morale: 8 }],
+    // Hit dice and level are the rating in some games only.
+    ['', 'monster', { hitDice: '8d8', cr: 3 }, { cr: '3' }, { cr: '1/2' }, { hitDice: '8d8', cr: '1/2' }],
+    ['', 'monster', { hitDice: '8d8', level: 2 }, { cr: '' }, { cr: '1' }, { hitDice: '8d8', level: 2, cr: 1 }],
+    ['osric', 'monster', { hitDice: '3+1' }, { cr: '3+1' }, { cr: '4+1' }, { hitDice: '4+1' }],
+    ['pf2e-srd', 'monster', { level: 5, abilityMods: { str: 4 } }, { cr: '5', abilities: '{"str":4}' }, { cr: '6', abilities: '{"str":5}' }, { level: 6, abilityMods: { str: 5 } }],
+    // Armor class stored the other way round is shown, and saved, the way the game counts.
+    ['swords-wizardry', 'monster', { armorClass: 5, armorClassAscending: 14 }, { ac: '14' }, { ac: '15' }, { ac: 15 }],
+    ['swords-wizardry', 'monster', { armorClass: 5 }, { ac: '14' }, { ac: '15' }, { ac: 15 }],
+    ['osric', 'monster', { armorClass: 5, armorClassAscending: 14 }, { ac: '5' }, { ac: '4' }, { armorClass: 4 }],
+    ['starfinder-1e', 'monster', { eac: 11, kac: 13, stamina: 10, hp: 20 }, { ac: '13', hp: '20' }, { ac: '14', hp: '25' }, { eac: 11, kac: 14, stamina: 10, hp: 25 }],
+    ['open-legend', 'monster', { defenses: { guard: 14, toughness: 12 } }, { ac: '14' }, { ac: '15' }, { defenses: { toughness: 12 }, ac: 15 }],
+  ] as const) {
+    const result = edit(game, type, before, changes);
+    expect(result.shown, JSON.stringify(before)).toMatchObject(shown);
+    expect(result.data).toEqual(after ?? before);
+  }
+});
+
+test('switching between the raw text and the fields loses nothing typed in either', () => {
+  const typed = editedHomebrewData({ type: 'monster', dataJson: '{"ac":12,"senses":"sight"}' }, { ac: '13' }, false, undefined);
+  expect(typed.ok && typed.data).toEqual({ ac: 13, senses: 'sight' });
+  expect(homebrewFormFields({ ac: 14 }, undefined)).toMatchObject({ ac: '14', hp: '' });
+  expect(editedHomebrewData({ type: 'monster', dataJson: '{' }, {}, true, undefined).ok).toBe(false);
 });
 
 test('says which way armor class counts in old-school games only', () => {
