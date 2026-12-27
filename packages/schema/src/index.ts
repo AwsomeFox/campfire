@@ -59,6 +59,7 @@ import {
   type OsrMechanicsProfile,
 } from './osr-adapter';
 export type { CustomMechanicsProfile, OsrMechanicsProfile };
+import type { AcMode } from './osr-adapter';
 import type { RestModel, RestOptionDef } from './rest';
 export { type RestOptionDef, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_STARFINDER_REST_OPTIONS, restOptionsForAdapter } from './rest';
 import { CharacterAction } from './character-action';
@@ -5168,6 +5169,11 @@ export interface RuleSystemAdapter {
    * more), not as a bonus. Default false.
    */
   readonly hasTargetNumberSaves?: boolean;
+  /**
+   * OPTIONAL — which way armor class counts, for old-school games, where some count up and some
+   * count down. Absent everywhere else.
+   */
+  readonly acMode?: AcMode;
   /**
    * OPTIONAL — the ability/attribute this system's initiative derives from ('DEX', 'AGILITY'),
    * for adapters that use the neutral roll catalog.

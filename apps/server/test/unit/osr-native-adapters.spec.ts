@@ -2,6 +2,7 @@ import {
   BasicFantasyAdapter,
   LabyrinthLordAdapter,
   OSR_RULE_SYSTEM_SLUGS,
+  OSR_VARIANT_ADAPTERS,
   OSR_VARIANT_PROFILES,
   OldSchoolEssentialsAdapter,
   OseAdapter,
@@ -115,6 +116,26 @@ describe('OSR native adapters — AC equivalence fixture vectors', () => {
   it('S&W ascending-native prefers explicit ascending AC', () => {
     const mapped = SwordsWizardryAdapter.mapStatblock({ armorClass: 13, armorClassAscending: 7 });
     expect(mapped.armorClass).toBe(7);
+  });
+
+  it.each([
+    ['osr', 5],
+    ['basic-fantasy', 5],
+    ['osric', 5],
+    ['labyrinth-lord', 5],
+    ['swords-wizardry', 14],
+    ['old-school-essentials', 14],
+    ['ose', 14],
+  ])('%s reads a typed ac as it is and converts what an importer wrote', (slug, own) => {
+    const { mapStatblock } = OSR_VARIANT_ADAPTERS[slug];
+    expect(mapStatblock({ ac: 12 }).armorClass).toBe(12);
+    for (const imported of [
+      { armorClass: 5, armorClassAscending: null },
+      { armorClass: 5, armorClassAscending: 14 },
+      { armorClass: null, armorClassAscending: 14 },
+    ]) {
+      expect(mapStatblock(imported).armorClass).toBe(own);
+    }
   });
 });
 

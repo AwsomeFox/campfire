@@ -21,6 +21,10 @@
       "sourceUnavailable": "Source unavailable"
     },
     "homebrew": "هومبريو",
+    "homebrewAc": {
+      "ascending": "في هذه اللعبة تعني فئة الدرع (AC) الأعلى أن إصابة المخلوق أصعب.",
+      "descending": "في هذه اللعبة تعني فئة الدرع (AC) الأدنى أن إصابة المخلوق أصعب."
+    },
     "facts": {
       "level": "المستوى",
       "rank": "الرتبة",

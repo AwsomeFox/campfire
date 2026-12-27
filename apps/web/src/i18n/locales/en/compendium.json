@@ -21,6 +21,10 @@
       "sourceUnavailable": "Source unavailable"
     },
     "homebrew": "Homebrew",
+    "homebrewAc": {
+      "ascending": "AC counts up in this game: a higher number is harder to hit.",
+      "descending": "AC counts down in this game: a lower number is harder to hit."
+    },
     "facts": {
       "level": "Level",
       "rank": "Rank",
