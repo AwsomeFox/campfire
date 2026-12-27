@@ -85,7 +85,7 @@ export function AiBar({ ai, children }: Props & { children?: ReactNode }) {
 
 /** What went wrong with the last press, until it is pressed again. */
 export function AiProblems({ ai, also }: Props & { also?: string | null }) {
-  return [...ai.problems, also].map((line) => line && (
+  return [...new Set([...ai.problems, also])].map((line) => line && (
     <p key={line} role="alert" className="text-xs text-rose-400 m-0">{line}</p>
   ));
 }
@@ -141,11 +141,13 @@ export function AiWaiting({ ai, fightOnScreen }: Props & { fightOnScreen?: numbe
   return <AiTableWaiting items={waiting} small={ai.small} />;
 }
 
-const canChangePhase = ({ canAct, phase }: AiControlsState) => canAct && phase !== 'greeting' && phase !== 'wrap_up';
+/** In the other states the server refuses. The whole table being paused pauses the AI too. */
+const canChangePhase = ({ canAct, phase, paused, humanControl, waitingForDm }: AiControlsState) =>
+  canAct && phase !== 'greeting' && phase !== 'wrap_up' && !paused && !humanControl && !waitingForDm;
 
 function StartButton({ ai, ...look }: Props & { ghost?: boolean; density?: 'compact' }) {
   const { t } = useTranslation();
-  return <Btn {...look} onClick={() => ai.changePhase('start-session')} disabled={ai.busy.phase}>{t('table.startSession')}</Btn>;
+  return <Btn {...look} onClick={() => ai.changePhase('start-session')} disabled={ai.busy.phase || ai.streaming}>{t('table.startSession')}</Btn>;
 }
 
 /** The session opens, wraps up, or has ended. */
@@ -228,7 +230,7 @@ export function AiTools({ ai }: Props) {
         <div className="flex gap-2 flex-wrap">
           {phase && <StartButton ai={ai} ghost />}
           {phase && ai.isDm && ai.phase !== 'ended' && (
-            <Btn ghost onClick={() => ai.changePhase('wrap-up')} disabled={ai.busy.phase}>{t('table.wrapUp')}</Btn>
+            <Btn ghost onClick={() => ai.changePhase('wrap-up')} disabled={ai.busy.phase || ai.streaming}>{t('table.wrapUp')}</Btn>
           )}
           {canUndo && (
             <Btn ghost onClick={() => void ai.undo().catch(() => { /* the page says it */ })} disabled={ai.busy.undo}>
@@ -237,7 +239,7 @@ export function AiTools({ ai }: Props) {
           )}
         </div>
       )}
-      {ladder && <StuckLadder section="tools" onDone={() => ai.setToolsOpen(false)} {...ladder} />}
+      {ladder && <StuckLadder section="tools" kept={[ai.tool, ai.setTool]} onDone={ai.toolDone} {...ladder} />}
     </>
   );
 }

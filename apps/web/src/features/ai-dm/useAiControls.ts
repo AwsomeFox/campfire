@@ -20,6 +20,15 @@ export interface AiStory {
   dispatch: (action: TranscriptAction) => void;
 }
 
+/** Which form of `StuckLadder` is open and what was typed there, the press that runs, and why the last one failed. */
+export interface ToolState {
+  dialog: 'nudge' | 'flag' | 'vote' | 'rules' | null;
+  text: string;
+  busy: string | null;
+  error: string | null;
+}
+export const NO_TOOL: ToolState = { dialog: null, text: '', busy: null, error: null };
+
 export const turnName = (fight: EncounterWithCombatants | undefined) =>
   fight?.combatants.find((c) => c.id === fight.currentCombatantId)?.name;
 
@@ -34,7 +43,7 @@ let lastOpened: number | undefined;
  * Give the component that calls this a `key` of campaign, person and role: what one of them typed or
  * was answered must not reach the next.
  */
-export function useAiControls({ campaignId, isDm, canAct, streaming, story, fight, small = false, saveCopy }: {
+export function useAiControls({ campaignId, isDm, canAct, streaming, story, fight, small = false, showAnswer, saveCopy }: {
   campaignId: number;
   isDm: boolean;
   /** Player or DM. A viewer only reads. */
@@ -46,6 +55,8 @@ export function useAiControls({ campaignId, isDm, canAct, streaming, story, figh
   fight?: { turn?: string };
   /** There is little room: one waiting thing open at a time, and no row of quick requests. */
   small?: boolean;
+  /** Something that was asked for is there now: in the story, or among what waits. */
+  showAnswer?: (inStory: boolean) => void;
   /** Keep what is on screen on this device. */
   saveCopy: () => void;
 }) {
@@ -65,8 +76,22 @@ export function useAiControls({ campaignId, isDm, canAct, streaming, story, figh
 
   // The controls a table reaches for now and then, folded away so the story keeps the page.
   const [toolsOpen, setToolsOpen] = useState(false);
-  // Here, so that closing what shows them does not lose a failure.
+  // Here, so that closing what shows them does not lose a failure, nor what was typed.
   const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
+  const [tool, setTool] = useState(NO_TOOL);
+  // What a tool answered was about the turn that had stopped then, not about the next one.
+  const stoppedAt = session?.stuck?.since;
+  useEffect(() => setTool((old) => ({ ...old, error: null })), [stoppedAt]);
+  const toolsStillOpen = useRef(false);
+  toolsStillOpen.current = toolsOpen;
+  const answered = (inStory: boolean) => {
+    if (onScreen.current) showAnswer?.(inStory);
+  };
+  /** Whoever closed More meanwhile is looking at something else, so nothing scrolls then. */
+  const toolDone = (press?: string) => {
+    answered(toolsStillOpen.current && press !== 'vote-open');
+    setToolsOpen(false);
+  };
 
   // ---- What the AI is doing ---------------------------------------------------------------------
 
@@ -110,11 +135,12 @@ export function useAiControls({ campaignId, isDm, canAct, streaming, story, figh
     // It may have been refused because someone has just paused the whole table.
     void send('pause', action, () => t('table.pauseFailed'), body).catch(() => invalidateTableSafety(queryClient, campaignId));
   };
-  const askToTakeOver = () => void send('takeover', 'request-takeover', (err) => translateApiError(err, t), {}).catch(shown);
+  const askToTakeOver = () => void send('takeover', 'request-takeover', (err) => translateApiError(err, t), {})
+    .then(() => answered(!isDm), shown);
   /** Each runs a turn of the AI. The server refuses a second one while the first runs. */
   const changePhase = (path: 'start-session' | 'wrap-up') =>
     void send('phase', path, (err) => translateApiError(err, t, { fallbackKey: 'table.lifecycleFailed' }))
-      .then(() => setToolsOpen(false), shown);
+      .then(() => toolDone(), shown);
 
   // ---- Undoing what the AI did last (#1501) -----------------------------------------------------
 
@@ -244,9 +270,10 @@ export function useAiControls({ campaignId, isDm, canAct, streaming, story, figh
   return {
     campaignId, isDm, canAct, small, session, streaming, fight,
     myUserId: me ? String(me.user.id) : null,
-    toolsOpen, setToolsOpen, approvalFailures, setApprovalFailures,
+    toolsOpen, setToolsOpen, tool, setTool, toolDone, approvalFailures, setApprovalFailures,
     paused, humanControl, phase, waitingForDm, resumeHeld: tableHeld && paused,
-    busy, problems: Object.values(problems).filter((problem) => problem != null),
+    // More says beside the form what went wrong with a tool.
+    busy, problems: [...Object.values(problems), toolsOpen ? null : tool.error].filter((problem) => problem != null),
     togglePause, askToTakeOver, changePhase, undo, undoOffer, setUndoOffer,
     lockReason, closed, input, setInput, scene, setScene, submitting, submitError, submit, addRulesAnswer,
     viewerId, remember, toggleRemember,

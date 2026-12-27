@@ -55,11 +55,12 @@ export function EncounterAiDriverPanel(props: PanelProps) {
   return <Panel key={`${me?.user.id}:${roleIn(props.campaignId)}:${props.campaignId}`} {...props} disclosure={disclosure} />;
 }
 
-function Panel({ campaignId, encounterId, encounter, isDm, canCompose, disclosure: { open, buttonProps, regionProps } }: PanelProps & {
+function Panel({ campaignId, encounterId, encounter, isDm, canCompose, disclosure: { open, setOpen, buttonProps, regionProps } }: PanelProps & {
   disclosure: ReturnType<typeof useDisclosure>;
 }) {
   const { t } = useTranslation();
   const { me, roleIn } = useAuth();
+  const [answers, setAnswers] = useState(0);
   const { transcript, transcriptFetched, storyNews, dispatchTranscript, turnActive: streaming } = useAiDmLiveActivity();
   const story = { transcript, news: storyNews, dispatch: dispatchTranscript };
   const ai = useAiControls({
@@ -70,6 +71,11 @@ function Panel({ campaignId, encounterId, encounter, isDm, canCompose, disclosur
     story,
     fight: encounter.status === 'running' ? { turn: turnName(encounter) } : undefined,
     small: true,
+    // Folded, the panel shows neither the story nor what waits. Whoever pressed may be back in the fight.
+    showAnswer: (inStory) => {
+      setOpen(true, false);
+      if (inStory) setAnswers((n) => n + 1);
+    },
     // Under the role it was made for, as the provider keeps it from then on.
     saveCopy: () => saveTranscript(me?.user.id ?? null, campaignId, transcript, 'activity', roleIn(campaignId) ?? undefined),
   });
@@ -162,6 +168,11 @@ function Panel({ campaignId, encounterId, encounter, isDm, canCompose, disclosur
       pinTranscriptToTail(el);
     }
   }, [pinTranscriptToTail, transcript.entries.length]);
+
+  // The story can stand below the window, also right after the panel opened.
+  useEffect(() => {
+    if (answers > 0) transcriptRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [answers]);
 
   const jumpToLatest = useCallback(() => {
     followLatestRef.current = true;

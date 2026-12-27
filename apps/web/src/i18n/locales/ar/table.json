@@ -205,7 +205,7 @@
     "composerLockedHuman": "A human has taken the DM seat.",
     "composerLockedEnded": "This session has ended. Start a new one to keep playing.",
     "composerLockedApproval": "وافق على التغييرات المنتظرة أو ارفضها أولًا.",
-    "composerNoCharacter": "تعذّر تحميل شخصيتك، فلن تعرف الطاولة من يتكلم. أعد تحميل الصفحة.",
+    "composerNoCharacter": "أعد تحميل الصفحة. لم يتم تحميل شخصيتك.",
     "waitingForDm": "بانتظار سيد اللعبة",
     "composerUnlocked": "Composer unlocked. You can send an action.",
     "narrationReady": "The table is ready.",

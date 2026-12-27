@@ -51,7 +51,7 @@
     "role-duplication": "Multiple creatures share the same battlefield role.",
     "REPORT_ALREADY_SETTLED": "This report has already been settled, so your outcome wasn't saved. The list now shows the reports that are still waiting.",
     "AI_DM_ALREADY_ANSWERING": "The AI is already working on this. There is no need to ask again.",
-    "AI_DM_WAITING_FOR_DM": "Waiting for the DM. What you typed is still here.",
+    "AI_DM_WAITING_FOR_DM": "Waiting for the DM. Try again later.",
     "action-economy": "Action economy looks tight for this party level.",
     "swinginess": "This fight may swing hard — consider tuning.",
     "band-miss": "Target difficulty band wasn't reached.",

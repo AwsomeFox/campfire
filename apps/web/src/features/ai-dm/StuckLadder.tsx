@@ -19,7 +19,7 @@
  * the seat leaves `awaiting_players`/`human_control` the banner simply unmounts, and the
  * transcript reducer drops the matching divider line.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CampaignMember } from '@campfire/schema';
@@ -30,6 +30,7 @@ import { Btn, TextArea, TextInput } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { NoteAction } from './NoteAction';
+import { NO_TOOL, type ToolState } from './useAiControls';
 
 /** The levers of the server that stand here. Pausing and asking to take over are in `AiBar`. */
 type Lever = 'retry' | 'continue_without_ai' | 'nudge' | 'flag' | 'vote' | 'rules_lookup';
@@ -46,8 +47,10 @@ interface StuckLadderProps {
    * the seat), or the `tools` behind the More button.
    */
   section: 'tools' | WaitingSection;
+  /** The state of the tools, held where it outlives the dialog they stand in. */
+  kept?: [ToolState, Dispatch<SetStateAction<ToolState>>];
   /** Called after an action succeeds, so the surface that opened the tools can close them. */
-  onDone?: () => void;
+  onDone?: (press?: string) => void;
   campaignId: number;
   session: AiDmSession;
   isDm: boolean;
@@ -59,18 +62,18 @@ interface StuckLadderProps {
   onRulesAnswer: (query: string, answer: string) => void;
 }
 
-type Dialog = 'nudge' | 'flag' | 'vote' | 'rules' | null;
-
-export function StuckLadder({ section, onDone, campaignId, session, isDm, canAct, myUserId, onRulesAnswer }: StuckLadderProps) {
+export function StuckLadder({ section, kept, onDone, campaignId, session, isDm, canAct, myUserId, onRulesAnswer }: StuckLadderProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
-  const [dialog, setDialog] = useState<Dialog>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const own = useState(NO_TOOL);
+  const [{ dialog, text, busy, error }, setState] = kept ?? own;
+  const set = (change: Partial<ToolState>) => setState((old) => ({ ...old, ...change }));
+  const closeForm = () => set({ dialog: null, text: '', error: null });
   // What a lever answered was about the turn that had stopped then, not about the next one.
   const stoppedAt = session.stuck?.since;
-  useEffect(() => setError(null), [stoppedAt]);
+  const setOwn = own[1];
+  useEffect(() => setOwn((old) => ({ ...old, error: null })), [setOwn, stoppedAt]);
 
   // Roster resolves the acting-DM / requester user ids to display names for the banners.
   const membersQuery = useQuery({
@@ -92,38 +95,36 @@ export function StuckLadder({ section, onDone, campaignId, session, isDm, canAct
 
   /** Run a lever mutation: refetch the session on success, surface a 4xx verbatim. */
   async function run(key: string, fn: () => Promise<unknown>, onOk?: () => void) {
-    setBusy(key);
-    setError(null);
+    set({ busy: key, error: null });
     try {
       await fn();
       invalidateAiDm(queryClient, campaignId);
       onOk?.();
-      onDone?.();
+      onDone?.(key);
     } catch (err) {
-      setError(translateApiError(err, t));
+      set({ error: translateApiError(err, t) });
     } finally {
-      setBusy(null);
+      set({ busy: null });
     }
   }
 
   const post = (path: string, body?: unknown) => api.post(`${API}/campaigns/${campaignId}/ai-dm/${path}`, body);
 
-  function openDialog(d: Dialog) {
-    setError(null);
+  function openDialog(d: ToolState['dialog']) {
     // A DM reads there who will get the words.
     if (isDm) void queryClient.invalidateQueries({ queryKey: queryKeys.aiDmSession(campaignId) });
-    setDialog((prev) => (prev === d ? null : d));
+    set({ dialog: dialog === d ? null : d, text: '', error: null });
   }
 
   // ---- Individual lever actions -----------------------------------------
   const doRetry = () => run('retry', () => post('nudge', {}));
   const doContinueWithoutAi = () => run('continue_without_ai', () => post('continue-without-ai'));
   const doNudge = (hint: string) =>
-    run('nudge', () => post('nudge', hint.trim() ? { hint: hint.trim() } : {}), () => setDialog(null));
+    run('nudge', () => post('nudge', hint.trim() ? { hint: hint.trim() } : {}), closeForm);
   const doFlag = (objection: string) =>
-    run('flag', () => post('flag', { objection: objection.trim() }), () => setDialog(null));
+    run('flag', () => post('flag', { objection: objection.trim() }), closeForm);
   const doOpenVote = (kind: 'override' | 'pause') =>
-    run('vote-open', () => post('vote', { action: 'open', kind }), () => setDialog(null));
+    run('vote-open', () => post('vote', { action: 'open', kind }), closeForm);
   const doCastVote = (choice: boolean) => run(`cast-${choice}`, () => post('vote', { action: 'cast', choice }));
   /** Granting the seat or handing it back; its own dialog reports a failure. */
   const passSeat = (path: 'grant-takeover' | 'handback') => async (note: string) => {
@@ -138,7 +139,7 @@ export function StuckLadder({ section, onDone, campaignId, session, isDm, canAct
         { query: query.trim() },
       );
       onRulesAnswer(res.query, res.result);
-    }, () => setDialog(null));
+    }, closeForm);
 
   const offered = (levers: Lever[]) => levers.filter((lever) => session.levers?.includes(lever));
   // A hint is for a turn that stopped; there is no other to try again.
@@ -260,28 +261,38 @@ export function StuckLadder({ section, onDone, campaignId, session, isDm, canAct
       {/* ---- Dialogs shared by both bars ---- */}
       {dialog === 'nudge' && (
         <NoteDialog
+          text={text}
+          onText={(next) => set({ text: next })}
           placeholder={t('ladder.nudgeHintPlaceholder')}
           submitLabel={t('ladder.nudgeConfirm')}
           busy={busy === 'nudge'}
           forDms={isDm && session.leverForDms === true}
-          onCancel={() => setDialog(null)}
+          onCancel={closeForm}
           onSubmit={doNudge}
           required={false}
         />
       )}
       {dialog === 'flag' && (
         <NoteDialog
+          text={text}
+          onText={(next) => set({ text: next })}
           placeholder={t('ladder.flagObjectionPlaceholder')}
           submitLabel={t('ladder.flagConfirm')}
           busy={busy === 'flag'}
           forDms={isDm && session.leverForDms === true}
-          onCancel={() => setDialog(null)}
+          onCancel={closeForm}
           onSubmit={doFlag}
           required
         />
       )}
       {dialog === 'rules' && (
-        <RulesDialog busy={busy === 'rules'} onCancel={() => setDialog(null)} onSubmit={doRulesLookup} />
+        <RulesDialog
+          query={text}
+          onQuery={(query) => set({ text: query })}
+          busy={busy === 'rules'}
+          onCancel={closeForm}
+          onSubmit={doRulesLookup}
+        />
       )}
       {dialog === 'vote' && (
         <div className="cf-inset p-3 flex flex-col gap-2">
@@ -293,14 +304,14 @@ export function StuckLadder({ section, onDone, campaignId, session, isDm, canAct
             <Btn onClick={() => doOpenVote('pause')} disabled={busy !== null}>
               {t('ladder.voteOpenPause')}
             </Btn>
-            <Btn ghost onClick={() => setDialog(null)} disabled={busy !== null}>
+            <Btn ghost onClick={closeForm} disabled={busy !== null}>
               {t('common.cancel', { defaultValue: 'Cancel' })}
             </Btn>
           </div>
         </div>
       )}
 
-      {error && <p className="text-xs text-rose-400 px-1">{error}</p>}
+      {error && <p role="alert" className="text-xs text-rose-400 px-1">{error}</p>}
     </div>
   );
 
@@ -409,6 +420,8 @@ function VoteCard({
 
 /** A one-field note/objection/hint dialog. `required` gates the submit on non-empty text. */
 function NoteDialog({
+  text,
+  onText,
   placeholder,
   submitLabel,
   busy,
@@ -417,6 +430,8 @@ function NoteDialog({
   onCancel,
   onSubmit,
 }: {
+  text: string;
+  onText: (text: string) => void;
   placeholder: string;
   submitLabel: string;
   busy: boolean;
@@ -427,14 +442,13 @@ function NoteDialog({
   onSubmit: (text: string) => void;
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState('');
   const readersId = useId();
   const canSubmit = !busy && (!required || text.trim().length > 0);
   return (
     <div className="cf-inset p-3 flex flex-col gap-2">
       <TextArea
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onText(e.target.value)}
         placeholder={placeholder}
         rows={2}
         disabled={busy}
@@ -456,22 +470,25 @@ function NoteDialog({
 
 /** Rules-lookup dialog: a single question that routes to the compendium (no model budget). */
 function RulesDialog({
+  query,
+  onQuery,
   busy,
   onCancel,
   onSubmit,
 }: {
+  query: string;
+  onQuery: (query: string) => void;
   busy: boolean;
   onCancel: () => void;
   onSubmit: (query: string) => void;
 }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState('');
   return (
     <div className="cf-inset p-3 flex flex-col gap-2">
       <p className="text-xs text-[var(--color-neutral-400)]">{t('ladder.rulesHint')}</p>
       <TextInput
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => onQuery(e.target.value)}
         placeholder={t('ladder.rulesPlaceholder')}
         disabled={busy}
         autoFocus

@@ -32,6 +32,7 @@ const commit = { encounterId: 1, actorCombatantId: 11, chainId: 'old', actionNam
 const SESSIONS = {
   play: base,
   'every change waits for a DM': { ...base, state: 'collaborative' },
+  'a change waits for a DM': { ...base, waitingForDm: true },
   'the AI is paused': { ...base, state: 'paused', levers: ['resume', 'request_takeover'] },
   'the AI stopped': {
     ...base, state: 'awaiting_players', stuck: { reason: 'provider_error', detail: 'No answer.', turn: 2, since: AT },
@@ -65,7 +66,7 @@ const at = (place: Place, { role, characterId = undefined }: Viewer) => (
   </AsMember>
 );
 
-async function open(place: Place, viewer: Viewer, session: object, routes: ServerRoutes = {}) {
+async function open(place: Place, viewer: Viewer, session: object, routes: ServerRoutes = {}, folded = false) {
   const api = serve({
     'GET /campaigns': () => [campaign()],
     'GET /campaigns/1/ai-dm': () => ({ campaignId: 1, mode: 'driver', enabled: true, tokenBudget: 1000, tokensUsed: 0 }),
@@ -76,7 +77,7 @@ async function open(place: Place, viewer: Viewer, session: object, routes: Serve
     ...routes,
   });
   const view = renderInApp(at(place, viewer), '/c/1/table');
-  if (place === 'the fight page') fireEvent.click(await screen.findByTestId('encounter-ai-driver-toggle'));
+  if (place === 'the fight page' && !folded) fireEvent.click(await screen.findByTestId('encounter-ai-driver-toggle'));
   await screen.findByText('The chapel');
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
   return { api, become: (next: Viewer) => view.rerenderInApp(at(place, next)) };
@@ -129,7 +130,10 @@ describe.each(Object.entries(SESSIONS))('while: %s', (state, session) => {
     ]);
     if (!acts) expect(table.more).toEqual(['Close']);
     expect(table.more.includes("Undo the AI's last action")).toBe(dm && session.lastUndoableCommit !== null);
-    expect(table.more.includes('Wrap Up')).toBe(dm && session.phase === 'active');
+    // Not where the server refuses them.
+    const runs = !human && !['the AI is paused', 'a change waits for a DM'].includes(state);
+    expect(table.more.includes('Start Session')).toBe(acts && runs && session.phase !== 'greeting');
+    expect(table.more.includes('Wrap Up')).toBe(dm && runs && session.phase === 'active');
     expect(table.more.includes('Nudge')).toBe(acts && state === 'the AI stopped');
     if (state === 'every change waits for a DM') expect(table.state).toBe('DM approves');
     if (state === 'the AI stopped' && acts) expect(table.waiting).toEqual([['stopped', 'Retry', 'Continue without AI']]);
@@ -178,6 +182,40 @@ describe.each(PLACES)('on %s', (place) => {
     }
   });
 
+  test('a dispute that is refused after More was closed is said, and its text is still there', async () => {
+    let answer = (_answer: unknown) => {};
+    await open(place, { role: 'player' }, base, { [post('flag')]: () => new Promise((resolve) => { answer = resolve; }) });
+    const words = () => screen.getByPlaceholderText<HTMLTextAreaElement>(/^Why was that ruling/);
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    fireEvent.click(screen.getByRole('button', { name: 'Flag a ruling' }));
+    fireEvent.change(words(), { target: { value: 'The door was open.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Dispute the ruling' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await act(async () => answer(refuse(409, 'Not now.')));
+    expect((await screen.findByText('Not now.')).getAttribute('role')).toBe('alert');
+
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    expect(words().value).toBe('The door was open.');
+    expect(screen.getAllByText('Not now.')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Not now.')).toBeNull();
+  });
+
+  test('a Retry that is refused is read out', async () => {
+    await open(place, { role: 'player' }, SESSIONS['the AI stopped'], { [post('nudge')]: () => refuse(409, 'Not now.') });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await screen.findByText('Not now.')).getAttribute('role')).toBe('alert');
+  });
+
+  test('Start Session that is refused while a change waits does not speak of typed words', async () => {
+    const code = { message: 'Waiting for the DM.', code: 'AI_DM_WAITING_FOR_DM' };
+    await open(place, { role: 'player' }, base, { [post('start-session')]: () => new Response(JSON.stringify(code), { status: 409 }) });
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Session' }));
+    expect((await screen.findByText(/^Waiting for the DM\./)).textContent).not.toContain('typed');
+  });
+
   test('the scene of a DM goes with the next message, and the box says so', async () => {
     const { api } = await open(place, { role: 'dm' }, base);
     fireEvent.click(screen.getByTestId('ai-table-more'));
@@ -192,7 +230,7 @@ describe.each(PLACES)('on %s', (place) => {
 
   test('a player whose character cannot be read does not speak under another name, and reads why', async () => {
     await open(place, { role: 'player', characterId: 7 }, base, { 'GET /campaigns/1/characters': () => refuse(500) });
-    await waitFor(() => expect(box().placeholder).toContain('Your character could not be loaded'));
+    await waitFor(() => expect(box().placeholder).toBe('Reload the page to get your character.'));
     expect(box().disabled).toBe(true);
   });
 
@@ -220,5 +258,45 @@ describe.each(PLACES)('on %s', (place) => {
     fireEvent.change(box(), { target: { value: 'The baron is the thief.' } });
     become({ role: 'player' });
     await waitFor(() => expect(box().value).toBe(''));
+  });
+});
+
+describe('the folded panel on the fight page opens when what was asked for is there', () => {
+  const toggle = () => screen.getByTestId('encounter-ai-driver-toggle');
+
+  test('a DM who asks to take over sees where to grant it', async () => {
+    let session: object = base;
+    await open('the fight page', { role: 'dm' }, base, {
+      'GET /campaigns/1/ai-dm/session': () => session,
+      'POST /campaigns/1/ai-dm/request-takeover': () => { session = { ...base, takeoverRequestedBy: '1' }; return {}; },
+    }, true);
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Ask to take over' }));
+    expect(await screen.findByRole('button', { name: 'Grant human takeover' })).toBeTruthy();
+  });
+
+  test('a player reads the answer about the rules, and keeps the focus where it was', async () => {
+    let answer = (_answer: unknown) => {};
+    await open('the fight page', { role: 'player' }, base, {
+      'POST /campaigns/1/ai-dm/rules-lookup': () => new Promise((resolve) => { answer = resolve; }),
+    }, true);
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    fireEvent.click(screen.getByRole('button', { name: 'Rules lookup' }));
+    fireEvent.change(screen.getByPlaceholderText(/./), { target: { value: 'prone' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Look it up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // Back in the fight meanwhile.
+    toggle().focus();
+    await act(async () => answer({ query: 'prone', result: 'You can only crawl.' }));
+    expect((await screen.findByRole('log', { name: 'AI DM transcript' })).textContent).toContain('You can only crawl.');
+    await new Promise((resolve) => { requestAnimationFrame(resolve); });
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  test('a refusal is said beside the buttons, and the panel stays folded', async () => {
+    await open('the fight page', { role: 'player' }, base, { 'POST /campaigns/1/ai-dm/request-takeover': () => refuse(409, 'Not now.') }, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask to take over' }));
+    await screen.findByText('Not now.');
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
   });
 });
