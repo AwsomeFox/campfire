@@ -178,6 +178,97 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
     expect((await turnOf(f)).canUndoTurn).toBe(false);
   });
 
+  /** One timer that ticks at the start of each turn and one that ticks at its end. */
+  const startWithTimers = (roster: Roster): Promise<Fight> =>
+    start(roster, async (f) => {
+      const conditionInstances = ['start-of-turn', 'end-of-turn'].map((timing) => ({
+        id: timing, name: timing, timing, durationRounds: 9, roundsRemaining: 9, stacks: 1, custom: true,
+      }));
+      for (const [name] of roster) await patch(f, name, { conditionInstances });
+    });
+  /** Who has the turn, and how often the timers of each creature ticked: "1 Rat | Elf 1/1, Rat 1/0" is start/end. */
+  const ticks = async (f: Fight): Promise<string> => {
+    const e = await read(f);
+    const ticked = (c: Combatant, timing: string) => 9 - c.conditionInstances.find((i) => i.id === timing)!.roundsRemaining!;
+    return `${where(e)} | ${e.combatants.map((c) => `${c.name} ${ticked(c, 'start-of-turn')}/${ticked(c, 'end-of-turn')}`).join(', ')}`;
+  };
+  /** Goes on, and gives the state before each step, the latest first: what undo has to show again. */
+  const recordWhile = async (f: Fight, steps: Array<() => Promise<unknown>>): Promise<string[]> => {
+    const seen: string[] = [];
+    for (const step of steps) {
+      seen.unshift(await ticks(f));
+      await step();
+    }
+    return seen;
+  };
+  const undoAll = async (f: Fight, times: number): Promise<string[]> => {
+    const seen: string[] = [];
+    for (let i = 0; i < times; i++) {
+      await undo(f);
+      seen.push(await ticks(f));
+    }
+    return seen;
+  };
+
+  it.each<[string, Roster, string, number]>([
+    ['on its own turn above 20', [['Elf', 25], ['Dragon', 22], ['Rat', 5]], 'Dragon', 1],
+    ['on its own turn below 20', [['Elf', 25], ['Dragon', 15], ['Rat', 5]], 'Dragon', 2],
+    ['on the turn of another creature', [['Elf', 25], ['Dragon', 15], ['Rat', 5]], 'Rat', 3],
+  ])('undoes the turns of a fight in which the only creature with lair actions died %s', async (_what, roster, onTurn, turns) => {
+    const f = await startWithTimers(roster);
+    const before = await recordWhile(f, Array.from({ length: turns }, () => () => next(f)));
+    expect(await now(f)).toBe(`1 ${onTurn}`);
+    await kill(f, 'Dragon');
+    // Into the next round, in which another creature dies on its own turn.
+    const after = await recordWhile(f, [() => next(f), ...(onTurn === 'Rat' ? [] : [() => next(f)]), async () => { await kill(f, 'Elf'); await next(f); }]);
+    const end = await ticks(f);
+    expect(end).toContain('2 Rat');
+    const back = [...after, ...before];
+    expect(await undoAll(f, back.length)).toEqual(back);
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
+    await expect(undo(f)).rejects.toThrow('Cannot undo past the start');
+  });
+
+  it('counts each turn once when it goes on after undoing the death of the only creature with lair actions', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Dragon', 22], ['Rat', 5]]);
+    await next(f);
+    await kill(f, 'Dragon');
+    await next(f);
+    expect(await ticks(f)).toBe('1 Rat | Elf 1/1, Dragon 1/1, Rat 1/0');
+    await undoAll(f, 2);
+    expect(await advance(f, 2)).toEqual(['1 Rat', '2 Elf']);
+    expect(await ticks(f)).toBe('2 Elf | Elf 2/1, Dragon 0/0, Rat 1/1');
+  });
+
+  it.each<[string, string[], string[]]>([
+    ['one that acted right after the lair action', ['Rat'], ['1 Lair | Elf 1/1, Wolf 1/1, Dragon 0/0', '1 Wolf | Elf 1/1, Wolf 1/0, Dragon 0/0', '1 Elf | Elf 1/0, Wolf 0/0, Dragon 0/0']],
+    ['one that acted before it', ['Wolf'], ['1 Rat | Elf 1/1, Rat 1/0, Dragon 0/0', '1 Lair | Elf 1/1, Rat 0/0, Dragon 0/0', '1 Elf | Elf 1/0, Rat 0/0, Dragon 0/0']],
+    ['those on both sides of it', ['Rat', 'Wolf'], ['1 Lair | Elf 1/1, Dragon 0/0', '1 Elf | Elf 1/0, Dragon 0/0']],
+  ])('undoes past the turn of a creature that was removed since: %s', async (_what, gone, back) => {
+    const f = await startWithTimers([['Elf', 25], ['Wolf', 21], ['Rat', 19], ['Dragon', 15]]);
+    await advance(f, 4);
+    for (const name of gone) await rest('delete', `/encounters/${f.id}/combatants/${f.ids[name]}`);
+    const end = await ticks(f);
+    expect(await undoAll(f, back.length)).toEqual(back);
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
+    await advance(f, back.length);
+    expect(await ticks(f)).toBe(end);
+  });
+
+  it('undoes past a creature that was removed on its own turn', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Wolf', 21], ['Rat', 19], ['Dragon', 15]]);
+    await advance(f, 3);
+    await rest('delete', `/encounters/${f.id}/combatants/${f.ids.Rat}`);
+    expect(await now(f)).toBe('1 Dragon');
+    expect((await undoAll(f, 3)).map((t) => t.replace(/, Dragon.*/, ''))).toEqual(['1 Lair | Elf 1/1, Wolf 1/1', '1 Wolf | Elf 1/1, Wolf 1/0', '1 Elf | Elf 1/0, Wolf 0/0']);
+  });
+
+  it('goes back to the lair action during which everybody died', async () => {
+    const f = await startWithTimers([['Elf', 25], ['Dragon', 15]]);
+    const back = await recordWhile(f, [() => next(f), async () => { await kill(f, 'Elf'); await kill(f, 'Dragon'); await next(f); }]);
+    expect(await undoAll(f, 2)).toEqual(back);
+  });
+
   it('names who acts after the lair action, also when that changes during it', async () => {
     const f = await start([['Elf', 25], ['Wolf', 15], ['Dragon', 10]]);
     expect(await next(f)).toBe('1 Lair');

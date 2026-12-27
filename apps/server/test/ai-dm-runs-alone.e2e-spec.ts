@@ -753,6 +753,21 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
         expect(await waits()).toBe(0);
       });
 
+      it('plays the lair action once, and then waits when no player can act any more', async () => {
+        const mira = (await fight()).combatants.find((c) => c.kind === 'character')!;
+        expect((await api('patch', `encounters/${fightId}/combatants/${mira.id}`, { deathState: 'dead', hpSet: 0 })).status).toBe(200);
+        h.script(
+          { text: '', toolCalls: [nextTurn()] }, { text: 'Stones fall.' },
+          { text: '', toolCalls: [call('end_turn', { encounterId: fightId })] }, { text: 'The dragon roars.' },
+        );
+        await made(`encounters/${fightId}/next-turn`, {});
+        await until(async () => (await waits()) === 1);
+        await quiet();
+        expect(h.mock.received).toHaveLength(4);
+        expect([forLair(), forCreatures()]).toEqual([2, 2]);
+        expect([await phase(), (await api('get', `encounters/${fightId}`)).body.round]).toEqual(['lair', 2]);
+      });
+
       it('is asked once when it does not end the lair action, and says in the story that it waits', async () => {
         h.script({ text: 'Stones fall.' });
         expect((await playerEndsTurn()).status).toBe(201);
