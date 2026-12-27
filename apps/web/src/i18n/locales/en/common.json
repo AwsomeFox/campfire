@@ -5,6 +5,8 @@
     "delete": "Delete",
     "edit": "Edit",
     "close": "Close",
+    "required": "(required)",
+    "optional": "(optional)",
     "loading": "Loading…",
     "saving": "Saving…",
     "deleting": "Deleting…",
@@ -122,8 +124,6 @@
       },
       "mismatch": "This panel saves as {{surface}}. To use this as {{purpose}}, choose that route explicitly: {{route}}",
       "routeRequired": "Choose {{surface}} here, or switch to {{route}}"
-    },
-    "required": "(required)",
-    "optional": "(optional)"
+    }
   }
 }
