@@ -534,6 +534,37 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
       }
     });
 
+    it('plays the monster once after a message that came while it told the last turn', async () => {
+      h.script({ text: 'The grey wolf growls.' }, { text: 'You hide.' }, { text: 'The grey wolf sniffs.' }, { text: 'The grey wolf waits.' });
+      let tellOn = () => {};
+      const told = new Promise<void>((resolve) => (tellOn = resolve));
+      let asked = 0;
+      const real = h.mock.stream.bind(h.mock);
+      const spy = jest.spyOn(h.mock, 'stream').mockImplementation(async function* (req, opts) {
+        if ((asked += 1) === 1) await told;
+        yield* real(req, opts);
+      });
+      try {
+        await made(`encounters/${fightId}/next-turn`, {});
+        await until(() => asked === 1);
+        const answer = request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/message`).set('Cookie', playerCookie).send({ input: 'I hide.' }).then((res) => res.status);
+        await quiet();
+        tellOn();
+        expect(await answer).toBe(201);
+        await until(() => asked === 3);
+        await quiet();
+        // The turn of the wolf, the message, and the wolf again because a person took part.
+        expect(asked).toBe(3);
+        expect(await onTurn()).toBe('Grey wolf');
+        // The story says that the AI waits when it does, not before it plays the wolf.
+        const items = (await api('get', `campaigns/${campaignId}/ai-dm/transcript?limit=100`)).body.items as Array<{ payload: { control?: string } }>;
+        expect(items.map((e) => e.payload.control === 'waits_for_players').indexOf(true)).toBe(items.length - 1);
+      } finally {
+        tellOn();
+        spy.mockRestore();
+      }
+    });
+
     it('still ends the turn after it asked to remove three creatures, and can end the fight', async () => {
       const { combatants } = await fight();
       const remove = combatants.map((c) => call('remove_combatant', { encounterId: fightId, combatantId: c.id }));
