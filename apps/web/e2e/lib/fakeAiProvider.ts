@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-export type AiStep = { calls: Array<[name: string, args: Record<string, unknown>]> } | { say: string };
+/** `until`: the AI answers only then. */
+export type AiStep = ({ calls: Array<[name: string, args: Record<string, unknown>]> } | { say: string }) & { until?: Promise<unknown> };
 
 const read = async (req: IncomingMessage): Promise<string> => {
   const chunks: Buffer[] = [];
@@ -15,8 +16,9 @@ export async function fakeAiProvider() {
   const steps: AiStep[] = [];
   let callNo = 0;
   const provider = createServer((req, res) => {
-    void read(req).then(() => {
-      const step = steps.shift() ?? { say: 'The story goes on.' };
+    void read(req).then(async () => {
+      const step: AiStep = steps.shift() ?? { say: 'The story goes on.' };
+      await step.until;
       const frames: unknown[] = [];
       if ('say' in step) {
         frames.push({ type: 'response.output_text.delta', delta: step.say });

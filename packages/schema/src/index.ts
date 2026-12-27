@@ -9829,6 +9829,14 @@ export const AiDmChangeOutcome = z.enum(['waiting', 'applied', 'rejected', 'fail
 export type AiDmChangeOutcome = z.infer<typeof AiDmChangeOutcome>;
 
 /**
+ * A message that the AI has not read: `payload.unread` of its `player.action` event. It waits for its
+ * turn, or it was dropped, for example because the AI was paused, and never gets one. Then the AI is not
+ * told of it later either, so it can be sent again. A message that the AI took up has none.
+ */
+export const AiDmUnread = z.enum(['waiting', 'dropped']);
+export type AiDmUnread = z.infer<typeof AiDmUnread>;
+
+/**
  * Row-level role redaction for a transcript event, enforced server-side at BOTH the
  * REST read and the SSE broadcast boundary (never by client-side filtering — a player
  * must not merely fail to render a DM-only event they already received).

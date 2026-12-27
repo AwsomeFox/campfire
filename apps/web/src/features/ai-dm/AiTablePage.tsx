@@ -1395,6 +1395,7 @@ export default function AiTablePage() {
           <p key={addition.id}>
             {formatNarrationLogAddition(addition, {
               formatOutcome: (outcome) => t(`table.change.${outcome}`),
+              formatDropped: () => t('table.unread.dropped'),
               // Same localized copy as the visible transcript (not English fallback).
               // Tool additions use their own spoken text (not system/info, which ignores `text`).
               formatSystem: (a) =>
