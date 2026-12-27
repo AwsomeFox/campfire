@@ -172,8 +172,9 @@ describe('AiPortraitService routing (#1321)', () => {
     expect(job.method).toBe('external-instructions');
     expect(job.previews).toHaveLength(0);
     expect(job.externalInstructions.length).toBeGreaterThan(0);
-    // Players and guest DMs read it too, and may not choose the provider themselves.
+    // Players and guest DMs read it too, so it names everybody who can help.
     expect(job.externalInstructions[1]).toContain('a permanent DM of this campaign chooses an AI provider');
+    expect(job.externalInstructions[1]).toContain('a server admin can also choose one for the whole server');
   });
 
   it('blocks a moderated CSAM prompt without generating or persisting anything', async () => {

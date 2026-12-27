@@ -226,9 +226,9 @@ test.each([
   help.getByText(provider ? 'The AI provider of this campaign cannot draw pictures.' : /^No AI provider is set up/);
   if (role === 'dm' && !lentDm) {
     expect(help.getByRole('link', { name: /^Choose a provider/ }).getAttribute('href')).toBe('/c/1/settings#ai-dm-provider');
-    expect(help.queryByText(/Only a permanent DM/)).toBeNull();
+    expect(help.queryByText(/^Ask a permanent DM/)).toBeNull();
   } else {
-    help.getByText(/^Only a permanent DM can choose this campaign's AI provider\./);
+    help.getByText(/^Ask a permanent DM to choose a provider .* a server admin can also choose one for the whole server\.$/);
     expect(help.queryByRole('link')).toBeNull();
   }
 });

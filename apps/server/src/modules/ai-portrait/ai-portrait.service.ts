@@ -788,8 +788,8 @@ export class AiPortraitService {
       : 'No AI provider is set up for this campaign.';
     job.externalInstructions = [
       cfgNote,
-      // Players and guest DMs read this too, and only a permanent DM may choose the provider.
-      'Option A — a permanent DM of this campaign chooses an AI provider that can, such as OpenAI. Then run this again.',
+      // Players and guest DMs read this too, so it says who may choose the provider.
+      'Option A — a permanent DM of this campaign chooses an AI provider that can, such as OpenAI. If the campaign has no provider of its own, a server admin can also choose one for the whole server. Then run this again.',
       `Option B — make a square picture in another program from this description, then upload it as the portrait: "${excerpt(job.prompt, 200)}".`,
     ];
   }
