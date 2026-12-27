@@ -1,19 +1,21 @@
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { ListDetailLink } from '../../components/ListDetailLink';
 import type { Npc } from '@campfire/schema';
 import { Card } from '../../components/ui';
 import { NpcDispositionBadge } from '../../components/EntitySemanticBadges';
 
 export function NpcGrid({ campaignId, npcs }: { campaignId: number; npcs: Npc[] }) {
+  const { t } = useTranslation();
   if (npcs.length === 0) return null;
 
   return (
     <Card density="compact" elev="sm">
       <div style={{ display: 'flex', alignItems: 'center' }}>
-        <span className="card-kicker">NPCs</span>
+        <span className="card-kicker">{t('nav.npcs')}</span>
         <div style={{ flex: 1 }} />
         <Link to={`/c/${campaignId}/npcs`} className="btn btn-ghost" style={{ fontSize: 12 }}>
-          NPCs →
+          {t('dashboard.npcs.all')}
         </Link>
       </div>
       {npcs.map((npc) => (

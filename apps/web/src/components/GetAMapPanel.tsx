@@ -15,6 +15,7 @@
  * single source of truth for what's license-clean.
  */
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { GenerateMapParams, MapSource } from '@campfire/schema';
 import { api, API, ApiError } from '../lib/api';
 import { importMapWithAttribution } from './ImageUpload';
@@ -77,6 +78,7 @@ export function GetAMapPanel({
   onGenerate?: (params: GenerateMapParams) => Promise<void>;
   onError?: (message: string) => void;
 }) {
+  const { t } = useTranslation();
   const [sources, setSources] = useState<MapSource[] | null>(null);
   // A persisted, in-progress external-generator round trip (issue #411): the DM opened a
   // generator and hasn't imported yet. Restored in the effect below so a reload / navigation
@@ -130,7 +132,7 @@ export function GetAMapPanel({
 
   const generators = (sources ?? []).filter((s) => s.kind === 'generator-external');
   const importable = (sources ?? []).filter((s) => s.importable);
-  const purposeMismatch = mapPurposeMismatchMessage(intendedPurpose, surfacePurpose);
+  const purposeMismatch = mapPurposeMismatchMessage(intendedPurpose, surfacePurpose, t);
   const showPurposeControls = generatorOpen || (open && hasSources);
 
   return (
