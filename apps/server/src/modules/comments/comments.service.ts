@@ -88,11 +88,11 @@ function toDomain(row: typeof comments.$inferSelect, accounts: Map<string, strin
 
 /**
  * Who edited the comment for its author, as they are called now; `accounts` holds the names by number.
- * null when the stored text does not tell: an imported row can hold a number of another server, and an
- * older one can name a program instead of a person.
+ * null when the stored text does not tell: it can have come with an import, and then be a number of
+ * another server, and an older one can name a program instead of a person.
  */
 function editorName(row: typeof comments.$inferSelect, accounts: Map<string, string>): string | null {
-  if (!row.editedBy || row.authorImported) return null;
+  if (!row.editedBy || row.editedByImported) return null;
   if (row.editedBy.startsWith('dev:')) return row.editedBy.slice(4);
   return /^\d+$/.test(row.editedBy) ? (accounts.get(row.editedBy) ?? 'Deleted user') : null;
 }
@@ -741,6 +741,7 @@ export class CommentsService {
       patch.editedAt = ts;
       // The person, also when a program of theirs did it. The audit log names the token.
       patch.editedBy = user.id;
+      patch.editedByImported = false;
     }
 
     // Issue #601: capture the pre-edit abuse-evidence snapshot INSIDE the same

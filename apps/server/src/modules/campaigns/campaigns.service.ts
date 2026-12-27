@@ -2530,6 +2530,7 @@ export class CampaignsService {
               deletedBy: c.deletedBy,
               editedAt: c.editedAt,
               editedBy: c.editedBy,
+              editedByImported: c.editedByImported,
               createdAt: c.createdAt,
               updatedAt: c.updatedAt,
             })
@@ -3842,6 +3843,7 @@ export class CampaignsService {
             deletedBy: typeof c.deletedBy === 'string' ? c.deletedBy.slice(0, 120) : null,
             editedAt: typeof c.editedAt === 'string' ? c.editedAt : null,
             editedBy: typeof c.editedBy === 'string' ? c.editedBy.slice(0, 120) : null,
+            editedByImported: typeof c.editedBy === 'string',
             createdAt: typeof c.createdAt === 'string' ? c.createdAt : ts,
             updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : ts,
           })

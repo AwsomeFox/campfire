@@ -86,10 +86,26 @@ describe('the name of whoever edited a comment for its author', () => {
     const throughToken = await write('Old change by a program');
     store(throughToken, { editedAt: '2026-01-01T00:00:00.000Z', editedBy: 'token:Old token' });
     expect((await read(throughToken)).editedByName).toBeNull();
-    // The number in an imported comment is of an account on the server it came from.
-    const imported = await write('From another server');
-    store(imported, { authorImported: true, editedAt: '2026-01-01T00:00:00.000Z', editedBy: String(codmId) });
-    expect((await read(imported)).editedByName).toBeNull();
+  });
+
+  it('is there for an edit made after an import, but not for one that came with it', async () => {
+    const exported = await owner.get(`/api/v1/campaigns/${campaignId}/export?format=json`).expect(200);
+    const copyId = (await owner.post('/api/v1/campaigns/import').send(exported.body).expect(201)).body.id as number;
+    await owner.post(`/api/v1/campaigns/${copyId}/members`).send({ userId: codmId, role: 'dm' }).expect(201);
+    const inCampaign = async (id: number, body: string) =>
+      (await owner.get(`/api/v1/campaigns/${id}/export?format=json`).expect(200)).body.comments.find((c: { body: string }) => c.body === body);
+
+    // The number that came with the import is of an account on the server it came from.
+    const imported = await inCampaign(copyId, 'Changed by Morgan');
+    expect(imported).toMatchObject({ editedBy: String(codmId), editedByName: null });
+
+    const edited = await codm.patch(`/api/v1/comments/${imported.id}`).send({ body: 'Changed here' }).expect(200);
+    expect(edited.body).toMatchObject({ editedBy: String(codmId), editedByName: 'Morgan' });
+
+    // A copy on the same server keeps what is known about both kinds.
+    const cloneId = (await owner.post(`/api/v1/campaigns/${copyId}/clone`).send({}).expect(201)).body.id as number;
+    expect(await inCampaign(cloneId, 'Changed here')).toMatchObject({ editedByName: 'Morgan' });
+    expect(await inCampaign(cloneId, 'Changed by a program of Morgan')).toMatchObject({ editedBy: String(codmId), editedByName: null });
   });
 
   it('follows a new name, and does not outlive the account', async () => {
