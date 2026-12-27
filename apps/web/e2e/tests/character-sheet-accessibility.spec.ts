@@ -1,4 +1,4 @@
-import { expect, request, test } from '@playwright/test';
+import { expect, request, test, type Locator } from '@playwright/test';
 import { sheetText } from '../lib/sheetText';
 import { assertAxeClean, createAxeBuilder } from '../lib/axe';
 import { CREDS } from '../global-setup';
@@ -128,6 +128,62 @@ test.describe('character sheet accessibility (issue #448)', () => {
           .analyze();
         assertAxeClean(scan);
       }
+    });
+
+    test('quick key presses reach the rank one sees, keep the focus, and keep what the DM saved', async ({ page, baseURL }) => {
+      await page.goto(`/c/${seed().campaignId}/characters/${characterId}`);
+      const medicine = page.getByTestId('character-skills').getByRole('button', { name: /^Medicine proficiency/ });
+      await expect(medicine).toHaveAccessibleName(skillProficiencyLabel(sheetText, 'Medicine', 'none'));
+
+      const dm = await request.newContext({ baseURL: baseURL! });
+      try {
+        await dm.post('/api/v1/auth/login', { data: CREDS.dm });
+        // The page does not know of this one.
+        await dm.patch(`/api/v1/characters/${characterId}`, { data: { skills: { Stealth: 'proficient', Arcana: 'expertise' } } });
+        await medicine.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Enter');
+        await expect(medicine).toBeFocused();
+        await expect(medicine).toHaveAccessibleName(skillProficiencyLabel(sheetText, 'Medicine', 'expertise'));
+        await expect
+          .poll(async () => (await (await dm.get(`/api/v1/characters/${characterId}`)).json()).skills)
+          .toEqual({ Stealth: 'proficient', Arcana: 'expertise', Medicine: 'expertise' });
+        await expect(medicine).toBeFocused();
+      } finally {
+        await dm.dispose();
+      }
+    });
+
+    test('saving an action again after the answer got lost does it once', async ({ page }) => {
+      const url = `/api/v1/characters/${characterId}`;
+      const actions = async () => ((await (await page.request.get(url)).json()).actions as { name: string }[]).map((action) => action.name);
+      // Twice on the same button: the server stores the first, but its answer never arrives.
+      const pressTwice = async (button: Locator, wanted: string[]) => {
+        await page.route(`**${url}`, async (route) => {
+          if (route.request().method() !== 'PATCH') return route.abort();
+          await route.fetch();
+          return route.abort();
+        });
+        await button.click();
+        await expect(page.getByText(/^Couldn't (add|save|remove) the action\.$/)).toBeVisible();
+        expect(await actions()).toEqual(wanted);
+        await page.unroute(`**${url}`);
+        await button.click();
+        await expect(page.getByText(/^Couldn't (add|save|remove) the action\.$/)).toHaveCount(0);
+        await expect(button).toHaveCount(0);
+        expect(await actions()).toEqual(wanted);
+      };
+
+      await page.goto(`/c/${seed().campaignId}/characters/${characterId}`);
+      await page.getByRole('button', { name: '+ Add', exact: true }).click();
+      await page.getByLabel(/^Action name/).fill('Bow');
+      await page.getByLabel(/^To hit/).fill('+5');
+      await page.getByLabel(/^Damage/).fill('1d8+3 piercing');
+      await pressTwice(page.getByRole('button', { name: 'Add action', exact: true }), ['Bow']);
+      await page.getByRole('button', { name: 'Edit Bow', exact: true }).click();
+      await page.getByLabel(/^Action name/).fill('Longbow');
+      await pressTwice(page.getByTestId('character-action-edit').getByRole('button', { name: 'Save', exact: true }), ['Longbow']);
+      await pressTwice(page.getByRole('button', { name: 'Remove Longbow', exact: true }), []);
     });
   });
 

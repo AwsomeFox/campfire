@@ -103,6 +103,22 @@ export function normalizeRestoredDraft(restored: Partial<CharacterSheetDraft>): 
   };
 }
 
+/** Unsaved text, kept with the sheet that it was typed over. An older version kept no `opened`. */
+export type KeptSheetDraft = CharacterSheetDraft & { opened?: CharacterSheetDraft };
+
+/**
+ * Kept text on the sheet as it is now: only what the person had typed comes back. The rest of the
+ * kept text is the sheet as it was then.
+ */
+export function restoreOnSheet(kept: KeptSheetDraft, now: CharacterSheetDraft): CharacterSheetDraft {
+  const text = normalizeRestoredDraft(kept);
+  const { opened } = kept;
+  if (!opened) return text;
+  const typed = <T extends object>(from: T, before: T) =>
+    Object.fromEntries(Object.entries(from).filter(([key, value]) => value !== before[key as keyof T])) as Partial<T>;
+  return { ...now, ...typed(text, opened), stats: { ...now.stats, ...typed(text.stats, opened.stats) } as Record<string, string> };
+}
+
 export function snapshotCharacterSheetDraft(input: {
   name: string;
   species: string;

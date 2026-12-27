@@ -40,10 +40,10 @@ import { CharacterSheetNav } from './CharacterSheetNav';
 import { characterSheetSectionId } from './characterSheetTabs';
 import { useCharacterSheetTab } from './useCharacterSheetTab';
 import type {
+  AbilityKey,
   ActionSpec,
   Attachment,
   Character,
-  CharacterAction,
   CampaignMember,
   InventoryItem,
   CharacterStatus,
@@ -56,6 +56,7 @@ import type {
 import { formatNumber, useFormattingLocale } from '../../lib/format';
 import {
   abilityLabelForAdapter,
+  CharacterAction,
   xpProgressForCharacter,
   PF1E_ADAPTER_ID,
   ruleSystemAdapter,
@@ -85,6 +86,8 @@ import { SharedDiceLog } from '../dice/SharedDiceLog';
 import { findLeveledConditionTrack, conditionLevel } from './leveledCondition';
 import { CHARACTER_STATUSES, StatusTag } from './status';
 import { api, API, ApiError } from '../../lib/api';
+import { ChangedElsewhereError, createSheetSaver, useSheetPresses, type SaveSheet, type SheetChange } from './sheetSaves';
+import { StaleWriteConflict } from '../../components/StaleWriteConflict';
 import {
   compositionSafeEscapeHandler,
   compositionSafeFormSubmit,
@@ -98,8 +101,9 @@ import {
   characterSheetDraftsEqual,
   hasTwoArmorClasses,
   isCharacterSheetDirty,
-  normalizeRestoredDraft,
+  restoreOnSheet,
   snapshotCharacterSheetDraft,
+  type KeptSheetDraft,
 } from './characterSheetFormState';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign } from '../../app/CampaignContext';
@@ -185,7 +189,7 @@ export default function CharacterPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, showActionError] = useState<string | null>(null);
   const [editingSheet, setEditingSheet] = useState(false);
   // Move-to-Trash (issue #716): soft-delete is reversible, so the sheet offers the
   // action for owners + the DM, shows an immediate Undo snackbar, and only redirects
@@ -202,6 +206,12 @@ export default function CharacterPage() {
   // mounted for both tabs and already reads `/inventory`, so this is one campaign-inventory
   // read per sheet, and the Actions card cannot drift from the Inventory list it describes.
   const [packItems, setPackItems] = useState<InventoryItem[]>([]);
+  // A save can end after one went on to another character: what comes of it is not for this page.
+  const shownIdRef = useRef(id);
+  shownIdRef.current = id;
+  const setActionError = useCallback((message: string | null) => {
+    if (id === shownIdRef.current) showActionError(message);
+  }, [id]);
   // Shared dice-log roller for click-to-roll saves/skills/attacks (issue #258).
   const roller = useRoller(cid, setActionError);
   const { liveEncounter } = useLiveEncounterState(Number.isFinite(cid) ? cid : undefined);
@@ -232,7 +242,17 @@ export default function CharacterPage() {
    */
   const characterEpochRef = useRef(0);
 
+  const saver = useMemo(
+    () => createSheetSaver(id, (sheet) => {
+      if (id !== shownIdRef.current) return;
+      // An answer to a save leaves out some fields that only a load brings.
+      setCharacter((prev) => (prev?.id === sheet.id ? { ...prev, ...sheet } : sheet));
+    }),
+    [id],
+  );
+
   const load = useCallback(async () => {
+    if (id !== shownIdRef.current) return;
     // Bumped when the refresh STARTS, not when it lands. A Long Rest commits its clear and
     // then calls `load()` without awaiting it, so a temp-HP response arriving while that GET
     // is still in flight would otherwise pass an epoch check that had not moved yet and
@@ -243,24 +263,25 @@ export default function CharacterPage() {
     setError(null);
     setNotFound(false);
     try {
-      const data = await api.get<Character>(`${API}/characters/${id}`);
-      setCharacter(data);
+      saver.take(await api.get<Character>(`${API}/characters/${id}`));
     } catch (err) {
+      if (id !== shownIdRef.current) return;
       if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
       } else {
         setError(err instanceof ApiError ? err.message : t('characterSheet.loadFailed'));
       }
     } finally {
-      setLoading(false);
+      if (id === shownIdRef.current) setLoading(false);
     }
-  }, [id]);
+  }, [id, saver]);
 
   // Drop stale sheet data immediately when the route id changes so reload and
   // character-to-character navigation never flash the previous character.
   useEffect(() => {
     if (!Number.isFinite(id)) return;
     setCharacter(null);
+    showActionError(null);
   }, [id]);
 
   useEffect(() => {
@@ -500,10 +521,11 @@ export default function CharacterPage() {
           adapter={adapter}
           canEdit={canEdit}
           onChange={load}
+          save={saver.save}
           refreshing={loading}
-          onTempHp={(hpTemp, epoch) => {
+          onTempHp={(sheet, epoch) => {
             if (epoch !== characterEpochRef.current) return false;
-            setCharacter((prev) => (prev ? { ...prev, hpTemp } : prev));
+            saver.take(sheet);
             return true;
           }}
           readCharacterEpoch={() => characterEpochRef.current}
@@ -544,7 +566,7 @@ export default function CharacterPage() {
               <ActionsCard
                 character={character}
                 canEdit={canEdit}
-                onChange={load}
+                save={saver.save}
                 onError={setActionError}
                 roller={roller}
                 adapter={adapter}
@@ -560,7 +582,7 @@ export default function CharacterPage() {
                 aria-labelledby={`${characterSheetSectionId('saves')}-heading`}
                 className="cf-sheet-section"
               >
-                <SavingThrowsCard character={character} canEdit={canEdit} onChange={load} onError={setActionError} adapter={adapter} roller={roller} />
+                <SavingThrowsCard character={character} canEdit={canEdit} save={saver.save} onError={setActionError} adapter={adapter} roller={roller} />
               </section>
             )}
 
@@ -570,8 +592,8 @@ export default function CharacterPage() {
                 aria-labelledby={`${characterSheetSectionId('skills')}-heading`}
                 className="cf-sheet-section"
               >
-                <SkillsCard character={character} canEdit={canEdit} onChange={load} onError={setActionError} adapter={adapter} roller={roller} />
-                <WeaponTrainingCard character={character} canEdit={canEdit} onChange={load} onError={setActionError} adapter={adapter} />
+                <SkillsCard character={character} canEdit={canEdit} save={saver.save} onError={setActionError} adapter={adapter} roller={roller} />
+                <WeaponTrainingCard character={character} canEdit={canEdit} save={saver.save} onError={setActionError} adapter={adapter} />
               </section>
             )}
 
@@ -581,7 +603,7 @@ export default function CharacterPage() {
                 aria-labelledby={`${characterSheetSectionId('slots')}-heading`}
                 className="cf-sheet-section"
               >
-                <SpellSlotsCard character={character} canEdit={canEdit} onChange={load} onError={setActionError} />
+                <SpellSlotsCard character={character} canEdit={canEdit} onChange={load} save={saver.save} onError={setActionError} />
               </section>
             ) : adapter.characterSheet?.genericModeDescription ? (
               <Card className="space-y-1.5">
@@ -640,7 +662,7 @@ export default function CharacterPage() {
                       <span>{character.background || '—'}</span>
                     </div>
                   </div>
-                  <StoryBody character={character} canEdit={canEdit} onChange={load} onError={setActionError} />
+                  <StoryBody character={character} canEdit={canEdit} save={saver.save} onError={setActionError} />
                 </Card>
               </section>
 
@@ -666,7 +688,7 @@ export default function CharacterPage() {
                   aria-labelledby={`${characterSheetSectionId('dm-secret')}-heading`}
                   className="cf-sheet-section cf-print-secret"
                 >
-                  <DmSecretCard character={character} onChange={load} onError={setActionError} />
+                  <DmSecretCard character={character} save={saver.save} onError={setActionError} />
                 </section>
               )}
             </div>
@@ -788,6 +810,9 @@ function SheetEditForm({
   const { me } = useAuth();
   const { t } = useTranslation();
   const baseline = useMemo(() => characterSheetDraftFrom(character, adapter), [adapter, character]);
+  // The sheet as it was when the form opened. Only what one changed since then is sent, so that
+  // saving a new name does not bring back an old level.
+  const [opened] = useState(baseline);
   const [name, setName] = useState(baseline.name);
   const [species, setSpecies] = useState(baseline.species);
   const [className, setClassName] = useState(baseline.className);
@@ -872,20 +897,23 @@ function SheetEditForm({
     setSaving(true);
     onError(null);
     try {
+      const changedStats = Object.fromEntries(Object.entries(statNums).filter(([key]) => stats[key] !== opened.stats[key]));
       await api.patch(`${API}/characters/${character.id}`, {
-        name: name.trim(),
-        species: species.trim(),
-        className: classFieldVisible ? className.trim() : '',
-        background: background.trim(),
-        level: levelNum,
-        ac: acValue,
+        ...(name !== opened.name ? { name: name.trim() } : {}),
+        ...(species !== opened.species ? { species: species.trim() } : {}),
+        ...(className !== opened.className ? { className: className.trim() } : {}),
+        ...(background !== opened.background ? { background: background.trim() } : {}),
+        ...(level !== opened.level ? { level: levelNum } : {}),
         // `ac` stays the same number: parts of the app that know one armor class read that one.
-        ...(twoArmorClasses ? { eac: eacValue, kac: acValue } : {}),
-        speed: speedValue,
-        hpMax: hpMaxNum,
+        // A sheet from before the form knew both has its KAC only in `ac`; see `characterSheetDraftFrom`.
+        ...(ac !== opened.ac || (twoArmorClasses && character.kac === null) ? { ac: acValue, ...(twoArmorClasses ? { kac: acValue } : {}) } : {}),
+        ...(twoArmorClasses && eac !== opened.eac ? { eac: eacValue } : {}),
+        ...(speed !== opened.speed ? { speed: speedValue } : {}),
+        ...(hpMax !== opened.hpMax ? { hpMax: hpMaxNum } : {}),
         // Only a status the person changed: the server makes a finished draft active (issue #2323).
         ...(chosenStatus ? { status: chosenStatus } : {}),
-        stats: { ...character.stats, ...statNums },
+        // The server changes only the scores that are sent.
+        ...(Object.keys(changedStats).length > 0 ? { stats: changedStats } : {}),
       });
       clearPersistedDraftRef.current();
       onSaved();
@@ -902,7 +930,7 @@ function SheetEditForm({
     announce,
     background,
     character.id,
-    character.stats,
+    character.kac,
     chosenStatus,
     className,
     classFieldVisible,
@@ -914,19 +942,20 @@ function SheetEditForm({
     name,
     onError,
     onSaved,
+    opened,
     species,
     speed,
     stats,
     twoArmorClasses,
   ]);
 
-  const protectedSheet = useProtectedForm({
+  const protectedSheet = useProtectedForm<KeptSheetDraft>({
     formId: `character-sheet:${character.id}`,
     userId: me?.user.id,
     campaignId: character.campaignId,
     active: true,
     dirty,
-    draft,
+    draft: { ...draft, opened },
     baseline,
     serverUpdatedAt: character.updatedAt,
     isDraftEqual: characterSheetDraftsEqual,
@@ -942,7 +971,7 @@ function SheetEditForm({
     // has no CURRENT equivalent gap, but could gain one the next time a field
     // is added here.
     onRestoreDraft: (restored) => {
-      const safe = normalizeRestoredDraft(restored);
+      const safe = restoreOnSheet(restored, opened);
       setName(safe.name);
       setSpecies(safe.species);
       setClassName(safe.className);
@@ -1444,6 +1473,9 @@ type SheetCardProps = {
   onError: (msg: string | null) => void;
 };
 
+/** A card that changes entries of a record or a list; see `createSheetSaver`. */
+type SheetEntriesProps = Omit<SheetCardProps, 'onChange'> & { save: SaveSheet };
+
 /** A small dice-roll button that posts a roll to the shared dice log. */
 function RollChip({
   label,
@@ -1597,6 +1629,7 @@ function CharacterVitalsRail({
   adapter,
   canEdit,
   onChange,
+  save,
   onTempHp,
   readCharacterEpoch,
   refreshing,
@@ -1609,11 +1642,12 @@ function CharacterVitalsRail({
   canEdit: boolean;
   /** Reloads the sheet. Returns a promise so TempHpControl can await it — see its note. */
   onChange: () => void | Promise<void>;
+  save: SaveSheet;
   /**
-   * Applies an authoritative `hpTemp` from a write's own response — that field only, and only
-   * while `epoch` still matches. Returns whether it was applied.
+   * Applies a temp-HP write's own response, but only while `epoch` still matches. Returns
+   * whether it was applied.
    */
-  onTempHp: (hpTemp: number, epoch: number) => boolean;
+  onTempHp: (sheet: Character, epoch: number) => boolean;
   /** Reads the sheet's current refresh epoch, captured before a write. */
   readCharacterEpoch: () => number;
   /** A sheet refresh is in flight — absolute-value controls must not act on a stale display. */
@@ -1750,7 +1784,7 @@ function CharacterVitalsRail({
             excludeName={leveledConditionTrack?.name}
           />
         </Card>
-        <DamageDefensesCard character={character} canEdit={canEdit} onChange={onChange} onError={onError} adapter={adapter} />
+        <DamageDefensesCard character={character} canEdit={canEdit} save={save} onError={onError} adapter={adapter} />
       </section>
     </div>
   );
@@ -1861,10 +1895,8 @@ function VitalsBlock({
  * A `?proposed=true`-style 202 (a proposal, not a write) has no `hpTemp`, so anything that
  * is not a character falls back to the refresh instead of being trusted.
  *
- * Only `hpTemp` is taken from that response, never the whole character: the sheet's other
- * controls stay enabled while this request is in flight, so a condition or HP change that
- * lands first would be reverted by this older snapshot arriving late — and a later
- * array-based edit (actions, conditions, resources) would then build on the stale copy.
+ * The sheet's other controls stay enabled while this request is in flight, so a change that lands
+ * first makes this response the older one; `createSheetSaver` then leaves it out by its version.
  */
 function TempHpControl({
   character,
@@ -1876,10 +1908,10 @@ function TempHpControl({
 }: {
   character: Character;
   /**
-   * Applies the authoritative `hpTemp` from the PATCH response — that field only, and only if
-   * the sheet has not been refreshed since `epoch`. Returns whether it was applied.
+   * Applies the PATCH response, but only if the sheet has not been refreshed since `epoch`.
+   * Returns whether it was applied.
    */
-  onTempHp: (hpTemp: number, epoch: number) => boolean;
+  onTempHp: (sheet: Character, epoch: number) => boolean;
   /** Reads the sheet's refresh epoch. Captured BEFORE the request, compared after. */
   readCharacterEpoch: () => number;
   /** A refresh is in flight, so the displayed number this control writes from is provisional. */
@@ -1902,7 +1934,7 @@ function TempHpControl({
     try {
       const updated = await api.patch<Character>(`${API}/characters/${character.id}`, { hpTemp: next });
       let applied = true;
-      if (updated && typeof updated.hpTemp === 'number') applied = onTempHp(updated.hpTemp, epoch);
+      if (updated && typeof updated.hpTemp === 'number') applied = onTempHp(updated, epoch);
       else await onChange();
       // Superseded writes stay silent: `next` is no longer what the sheet holds, and announcing
       // it would tell a screen-reader user a number the server has already moved past.
@@ -1996,12 +2028,11 @@ function DeathSavesPanel({ character }: { character: Character }) {
  * The rank of a save or a skill in a system with the full ladder (Pathfinder 2e, Starfinder 2e).
  * A tap goes to the next rank, and after legendary back to `lowest`.
  */
-function RankButton({ name, rank, lowest, canEdit, busy, onPick }: {
+function RankButton({ name, rank, lowest, canEdit, onPick }: {
   name: string;
   rank: ProficiencyRank;
   lowest: 'untrained' | 'trained';
   canEdit: boolean;
-  busy: boolean;
   onPick: (next: ProficiencyRank) => void;
 }) {
   const { t } = useTranslation();
@@ -2018,11 +2049,10 @@ function RankButton({ name, rank, lowest, canEdit, busy, onPick }: {
       <button
         type="button"
         onClick={() => onPick(next)}
-        disabled={busy}
         aria-label={change}
         title={change}
         className="cf-target-44 shrink-0 text-center cf-print-hide"
-        style={{ ...style, background: 'transparent', border: 0, padding: 0, cursor: busy ? 'default' : 'pointer' }}
+        style={{ ...style, background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}
       >
         <span aria-hidden="true">{mark}</span>
       </button>
@@ -2031,9 +2061,9 @@ function RankButton({ name, rank, lowest, canEdit, busy, onPick }: {
   );
 }
 
-function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roller }: SheetCardProps & { adapter: RuleSystemAdapter; roller: Roller }) {
+function SavingThrowsCard({ character: stored, canEdit, save, onError, adapter, roller }: SheetEntriesProps & { adapter: RuleSystemAdapter; roller: Roller }) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
+  const { shown: character, press } = useSheetPresses(stored, save, onError);
   const announce = useAnnounce();
   const [mode, setMode] = useState<RollMode>('normal');
   const pb = profBonus(character.level);
@@ -2066,39 +2096,26 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
     [canEdit, saves],
   );
 
-  async function toggle(k: Ability) {
-    if (!canEdit || busy) return;
-    setBusy(true);
-    onError(null);
-    try {
-      const removing = profs.has(k);
-      const next = removing
-        ? character.saveProficiencies.filter((a) => a !== k)
-        : [...character.saveProficiencies, k];
-      await api.patch(`${API}/characters/${character.id}`, { saveProficiencies: next });
-      onChange();
-      announce(t(removing ? 'characterSheet.saves.cleared' : 'characterSheet.saves.gained', { ability: abilityLabelForAdapter(adapter, k) }));
-    } catch (err) {
-      onError(err instanceof ApiError ? err.message : t('characterSheet.saves.failed'));
-    } finally {
-      setBusy(false);
-    }
+  function toggle(k: Ability) {
+    const removing = profs.has(k);
+    void press(
+      k,
+      ({ saveProficiencies }) => {
+        const others = saveProficiencies.filter((a) => a !== k);
+        return { saveProficiencies: removing ? others : [...others, k as AbilityKey] };
+      },
+      t('characterSheet.saves.failed'),
+      () => announce(t(removing ? 'characterSheet.saves.cleared' : 'characterSheet.saves.gained', { ability: abilityLabelForAdapter(adapter, k) })),
+    );
   }
 
-  async function setRank(k: Ability, rank: ProficiencyRank) {
-    if (!canEdit || busy) return;
-    setBusy(true);
-    onError(null);
-    try {
-      await api.patch(`${API}/characters/${character.id}`, { saveRanks: { ...character.saveRanks, [k]: rank } });
-      // The next tap starts from the new rank.
-      await onChange();
-      announce(t('characterSheet.ranks.current', { name: saveName(k), rank: t(`characterSheet.ranks.${rank}`) }));
-    } catch (err) {
-      onError(err instanceof ApiError ? err.message : t('characterSheet.saves.failed'));
-    } finally {
-      setBusy(false);
-    }
+  function setRank(k: Ability, rank: ProficiencyRank) {
+    void press(
+      k,
+      ({ saveRanks }) => ({ saveRanks: { ...saveRanks, [k]: rank } }),
+      t('characterSheet.saves.failed'),
+      () => announce(t('characterSheet.ranks.current', { name: saveName(k), rank: t(`characterSheet.ranks.${rank}`) })),
+    );
   }
 
   return (
@@ -2137,8 +2154,7 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
                   rank={normalizeProficiencyRank(def.proficiency)}
                   lowest="trained"
                   canEdit={canEdit}
-                  busy={busy}
-                  onPick={(rank) => void setRank(k, rank)}
+                  onPick={(rank) => setRank(k, rank)}
                 />
               )}
               {canEdit ? (
@@ -2173,12 +2189,11 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
                 <>
                   <button
                     type="button"
-                    onClick={() => void toggle(k)}
-                    disabled={busy}
+                    onClick={() => toggle(k)}
                     aria-pressed={proficient}
                     aria-label={saveProficiencyLabel(t, k, proficient)}
                     className="cf-target-44 absolute top-0.5 start-0.5 cf-print-hide"
-                    style={{ background: 'transparent', border: 0, padding: 0, lineHeight: 1, fontSize: 10, cursor: busy ? 'default' : 'pointer', color: proficient ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}
+                    style={{ background: 'transparent', border: 0, padding: 0, lineHeight: 1, fontSize: 10, cursor: 'pointer', color: proficient ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}
                     title={proficient ? t('characterSheet.saves.remove', { ability: k }) : t('characterSheet.saves.add', { ability: k })}
                   >
                     <span aria-hidden="true">{proficient ? '●' : '○'}</span>
@@ -2207,22 +2222,28 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
   );
 }
 
-function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: SheetCardProps & { adapter: RuleSystemAdapter; roller: Roller }) {
+/** The skills with one of them at another rank. Without a rank, that skill is off the sheet. */
+function withSkillRank(skills: Character['skills'], name: string, rank?: SkillRank): Character['skills'] {
+  // A stored name that differs only in its capitals is the same skill.
+  const others = Object.entries(skills).filter(([stored]) => stored.trim().toLowerCase() !== name.trim().toLowerCase());
+  return Object.fromEntries(rank ? [...others, [name, rank]] : others);
+}
+
+function SkillsCard({ character: stored, canEdit, save, onError, adapter, roller }: SheetEntriesProps & { adapter: RuleSystemAdapter; roller: Roller }) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
+  const { shown: character, press } = useSheetPresses(stored, save, onError);
   const announce = useAnnounce();
 
-  const catalog = useMemo(() => sortCheckCatalog(checkCatalogForAdapter(adapter, character)), [adapter, character]);
-  // An own Lore or a skill of another game is off the sheet at "untrained". Its row stays until one
-  // leaves, so that one tap too many does not lose it.
+  const catalog = useMemo(() => checkCatalogForAdapter(adapter, character), [adapter, character]);
+  // A skill that the game does not list, such as an own Lore, is off the sheet without a rank. Its
+  // row stays until one leaves, so that one tap too many does not lose it.
   const [removed, setRemoved] = useState<RollCheckDefinition[]>([]);
   const { skillChecks, gone } = useMemo(() => {
     const listed = catalog.filter((c) => c.category === 'skill');
-    if (!adapter.skills) return { skillChecks: listed, gone: [] };
     const gone = removed.filter((c) => !listed.some((l) => l.id === c.id));
     // By name alone: with trained skills first, a row would move away under the next tap.
     return { skillChecks: [...listed, ...gone].sort((a, b) => a.label.localeCompare(b.label)), gone };
-  }, [catalog, adapter, removed]);
+  }, [catalog, removed]);
 
   // Issue #2154: a long skill list is searchable, mirroring the encounter card's
   // `CharacterStatCard` skill search — same shared `filterCheckCatalog`, same
@@ -2235,50 +2256,19 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
     ? skillChecks.filter((c) => !gone.includes(c) && !adapter.skills!.some((s) => s.name === c.label) && DND5E_SKILLS.some((s) => s.name.toLowerCase() === c.label.toLowerCase()))
     : [];
 
-  async function setRank(def: RollCheckDefinition, rank: ProficiencyRank) {
-    if (!canEdit || busy) return;
-    const name = def.label;
-    setBusy(true);
-    onError(null);
-    try {
-      // A stored name that differs only in its capitals is the same skill.
-      const next: Record<string, SkillRank> = Object.fromEntries(
-        Object.entries(character.skills).filter(([stored]) => stored.trim().toLowerCase() !== name.trim().toLowerCase()),
-      );
-      if (rank !== 'untrained') next[name] = rank;
-      await api.patch(`${API}/characters/${character.id}`, { skills: next });
-      if (rank === 'untrained' && !adapter.skills?.some((s) => s.name === name)) {
-        setRemoved((rows) => [...rows.filter((c) => c.id !== def.id), { ...def, proficiency: null }]);
-      }
-      // The next tap starts from the new rank.
-      await onChange();
-      announce(t('characterSheet.ranks.current', { name, rank: t(`characterSheet.ranks.${rank}`) }));
-    } catch (err) {
-      onError(err instanceof ApiError ? err.message : t('characterSheet.skills.failed'));
-    } finally {
-      setBusy(false);
-    }
+  function setRank(def: RollCheckDefinition, rank: SkillRank | undefined, changed: string) {
+    if (!rank) setRemoved((rows) => [...rows.filter((c) => c.id !== def.id), { ...def, proficiency: null }]);
+    void press(
+      def.id,
+      ({ skills }) => ({ skills: withSkillRank(skills, def.label, rank) }),
+      t('characterSheet.skills.failed'),
+      () => announce(changed),
+    );
   }
 
-  async function cycle(name: string) {
-    if (!canEdit || busy) return;
-    setBusy(true);
-    onError(null);
-    try {
-      const rank = character.skills[name];
-      const next: Record<string, SkillRank> = { ...character.skills };
-      if (rank === undefined) next[name] = 'proficient';
-      else if (rank === 'proficient') next[name] = 'expertise';
-      else delete next[name];
-      const nextRank = next[name];
-      await api.patch(`${API}/characters/${character.id}`, { skills: next });
-      onChange();
-      announce(t('characterSheet.skills.changed', { skill: name, rank: t(`characterSheet.skills.rank.${nextRank ?? 'removed'}`) }));
-    } catch (err) {
-      onError(err instanceof ApiError ? err.message : t('characterSheet.skills.failed'));
-    } finally {
-      setBusy(false);
-    }
+  /** In a game without the full ladder: not proficient, proficient, expertise. */
+  function cycle(def: RollCheckDefinition, rank: SkillRank | undefined) {
+    setRank(def, rank, t('characterSheet.skills.changed', { skill: def.label, rank: t(`characterSheet.skills.rank.${rank ?? 'removed'}`) }));
   }
 
   return (
@@ -2316,20 +2306,22 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
                   rank={normalizeProficiencyRank(def.proficiency)}
                   lowest={name === 'Perception' ? 'trained' : 'untrained'}
                   canEdit={canEdit}
-                  busy={busy}
-                  onPick={(next) => void setRank(def, next)}
+                  onPick={(next) => setRank(
+                    def,
+                    next === 'untrained' ? undefined : next,
+                    t('characterSheet.ranks.current', { name, rank: t(`characterSheet.ranks.${next}`) }),
+                  )}
                 />
               ) : canEdit ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => void cycle(name)}
-                    disabled={busy}
+                    onClick={() => cycle(def, !isProf ? 'proficient' : rank === 'proficient' ? 'expertise' : undefined)}
                     aria-label={skillProficiencyLabel(t, name, (character.skills[name] as SkillProficiencyRank) ?? (rank as SkillProficiencyRank) ?? 'none')}
                     aria-pressed={isProf}
                     className="cf-target-44 shrink-0 text-center cf-print-hide"
-                    style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', cursor: busy ? 'default' : 'pointer', color: isProf ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}
-                    title={rank === undefined ? t('characterSheet.skills.markProficient', { skill: name }) : rank === 'proficient' ? t('characterSheet.skills.markExpertise', { skill: name }) : t('characterSheet.skills.clear', { skill: name })}
+                    style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', cursor: 'pointer', color: isProf ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}
+                    title={!isProf ? t('characterSheet.skills.markProficient', { skill: name }) : rank === 'proficient' ? t('characterSheet.skills.markExpertise', { skill: name }) : t('characterSheet.skills.clear', { skill: name })}
                   >
                     <span aria-hidden="true">{marker}</span>
                   </button>
@@ -2414,9 +2406,9 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
  * from a per-class BAB table with nothing on the sheet to look up, so their weapons carry an
  * editable blank to-hit instead and a training control would promise something it cannot pay.
  */
-function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: SheetCardProps & { adapter: RuleSystemAdapter }) {
+function WeaponTrainingCard({ character: stored, canEdit, save, onError, adapter }: SheetEntriesProps & { adapter: RuleSystemAdapter }) {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
+  const { shown: character, press } = useSheetPresses(stored, save, onError);
   const [adding, setAdding] = useState('');
   const price = adapter.weaponProficiencyBonus;
 
@@ -2447,32 +2439,20 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
 
   if (!price) return null;
 
-  async function save(next: Record<string, ProficiencyRank>) {
-    if (!canEdit || busy) return;
-    setBusy(true);
-    onError(null);
-    try {
-      await api.patch(`${API}/characters/${character.id}`, { weaponProficiencies: next });
-      onChange();
-    } catch (err) {
-      onError(err instanceof ApiError ? err.message : t('characterSheet.weapons.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function setRank(key: string, rank: ProficiencyRank | 'remove') {
-    const next: Record<string, ProficiencyRank> = {};
-    for (const [k, v] of Object.entries(character.weaponProficiencies)) {
-      const normalized = normalizeProficiencyRank(v);
-      // Writing back drops untrained rows rather than preserving them, so the stored shape
-      // converges on the documented one instead of accumulating entries that mean "nothing"
-      // (issue #2144 review, Copilot). Selecting "remove" is the same operation.
-      if (normalized !== 'untrained') next[k] = normalized;
-    }
-    if (rank === 'remove' || rank === 'untrained') delete next[key];
-    else next[key] = rank;
-    void save(next);
+    void press(key, ({ weaponProficiencies }) => {
+      const next: Record<string, ProficiencyRank> = {};
+      for (const [k, v] of Object.entries(weaponProficiencies)) {
+        const normalized = normalizeProficiencyRank(v);
+        // Writing back drops untrained rows rather than preserving them, so the stored shape
+        // converges on the documented one instead of accumulating entries that mean "nothing"
+        // (issue #2144 review, Copilot). Selecting "remove" is the same operation.
+        if (normalized !== 'untrained') next[k] = normalized;
+      }
+      if (rank === 'remove' || rank === 'untrained') delete next[key];
+      else next[key] = rank;
+      return { weaponProficiencies: next };
+    }, t('characterSheet.weapons.failed'));
   }
 
   return (
@@ -2494,7 +2474,6 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
                 <>
                   <select
                     value={rank}
-                    disabled={busy}
                     aria-label={t('characterSheet.weapons.trainingFor', { weapon: key })}
                     onChange={(e) => setRank(key, e.target.value as ProficiencyRank | 'remove')}
                     className="cf-input text-[12px] py-0.5 cf-print-hide"
@@ -2538,7 +2517,7 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
               <option key={c} value={c} />
             ))}
           </datalist>
-          <button type="submit" className="btn btn-ghost text-[12px]" disabled={busy || adding.trim().length === 0}>
+          <button type="submit" className="btn btn-ghost text-[12px]" disabled={adding.trim().length === 0}>
             {t('characterSheet.add')}
           </button>
         </form>
@@ -2547,17 +2526,28 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
   );
 }
 
+const sameAction = (a: CharacterAction | undefined, b: CharacterAction) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Where an action is in a list that may have changed; -1 when it is no longer there as it was. */
+function findAction(actions: readonly CharacterAction[], action: CharacterAction, index: number): number {
+  return sameAction(actions[index], action) ? index : actions.findIndex((other) => sameAction(other, action));
+}
+
+function countAction(actions: readonly CharacterAction[], action: CharacterAction): number {
+  return actions.filter((other) => sameAction(other, action)).length;
+}
+
 function ActionsCard({
   character,
   canEdit,
-  onChange,
+  save,
   onError,
   roller,
   adapter,
   canRoll,
   packItems,
   onShowInventory,
-}: SheetCardProps & {
+}: SheetEntriesProps & {
   roller: Roller;
   adapter: RuleSystemAdapter;
   /**
@@ -2615,36 +2605,56 @@ function ActionsCard({
   // a shift/alt-click or the long-press menu still overrides once (rollModeForClick),
   // so the desktop shortcut keeps working and the chooser is untouched by it.
   const [mode, setMode] = useState<RollMode>('normal');
-  // In-place edit (issue #718): editingIndex is the position in character.actions
-  // being edited, or null when not editing an existing row. The row collapses into
-  // the same form Add uses, so order is preserved by writing back to the same index.
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  // In-place edit (issue #718): the action as it was when its form opened, or null when not
+  // editing an existing row. The row collapses into the same form Add uses.
+  const [editing, setEditing] = useState<{ action: CharacterAction; index: number } | null>(null);
+  const editingIndex = editing ? findAction(character.actions, editing.action, editing.index) : null;
 
-  async function saveActions(next: CharacterAction[], failMsg: string, successMsg?: string) {
+  async function saveActions(change: SheetChange, failMsg: string, successMsg: string) {
     if (busy) return;
     setBusy(true);
     onError(null);
     try {
-      await api.patch(`${API}/characters/${character.id}`, { actions: next });
-      onChange();
-      if (successMsg) announce(successMsg);
+      await save(change);
+      announce(successMsg);
       return true;
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : failMsg);
+      onError(err instanceof ChangedElsewhereError ? t('characterSheet.actions.changedElsewhere') : err instanceof ApiError ? err.message : failMsg);
       return false;
     } finally {
       setBusy(false);
     }
   }
 
+  // What the open form has sent so far, newest first, and the actions before it. The answer to a
+  // save can get lost, so the next one first looks whether the sheet already has it.
+  const sentRef = useRef<{ action: CharacterAction; index: number; before: readonly CharacterAction[] }[]>([]);
+
+  /** Puts what is in the form in the place of the edited action, or at the end of the list. */
+  function putAction(draft: CharacterAction): SheetChange {
+    // As the server keeps it, to find it there again.
+    const next = CharacterAction.safeParse(draft).data ?? draft;
+    return (sheet) => {
+      const { actions } = sheet;
+      const saved = sentRef.current.find(({ action, before }) => countAction(actions, action) > countAction(before, action));
+      if (saved && sameAction(saved.action, next)) return null;
+      const old = saved ?? editing;
+      const index = old ? findAction(actions, old.action, old.index) : actions.length;
+      if (index < 0) throw new ChangedElsewhereError(sheet);
+      sentRef.current = [{ action: next, index, before: actions }, ...sentRef.current];
+      return { actions: [...actions.slice(0, index), next, ...actions.slice(index + 1)] };
+    };
+  }
+
   function resetForm() {
+    sentRef.current = [];
     setName('');
     setKind('');
     setToHit('');
     setDamage('');
     setTargetAc('');
     setNotes('');
-    setEditingIndex(null);
+    setEditing(null);
   }
 
   async function add() {
@@ -2659,7 +2669,7 @@ function ActionsCard({
       notes: notes.trim(),
       ...(inferredSpec ? { spec: inferredSpec } : {}),
     };
-    const ok = await saveActions([...character.actions, action], t('characterSheet.actions.addFailed'), t('characterSheet.actions.added', { name: action.name }));
+    const ok = await saveActions(putAction(action), t('characterSheet.actions.addFailed'), t('characterSheet.actions.added', { name: action.name }));
     if (ok) {
       resetForm();
       setAdding(false);
@@ -2667,15 +2677,15 @@ function ActionsCard({
   }
 
   async function saveEdit() {
-    if (editingIndex == null || !name.trim()) return;
-    const existingAction = character.actions[editingIndex];
+    if (!editing || !name.trim()) return;
+    const existingAction = editing.action;
     const nextToHit = toHit.trim();
     const nextDamage = damage.trim();
     const nextKind = kind.trim();
 
-    let nextSpec: ActionSpec | undefined = existingAction?.spec;
+    let nextSpec: ActionSpec | undefined = existingAction.spec;
 
-    if (!existingAction?.spec) {
+    if (!existingAction.spec) {
       nextSpec = inferActionSpecFromText(nextToHit, nextDamage, nextKind);
     } else if (existingAction.spec.provenance?.source === 'sheet-inferred') {
       const toHitChanged = nextToHit !== (existingAction.toHit ?? '');
@@ -2698,8 +2708,7 @@ function ActionsCard({
       notes: notes.trim(),
       spec: nextSpec,
     };
-    const next = character.actions.map((a, i) => (i === editingIndex ? action : a));
-    const ok = await saveActions(next, t('characterSheet.actions.saveFailed'), t('characterSheet.actions.updated', { name: action.name }));
+    const ok = await saveActions(putAction(action), t('characterSheet.actions.saveFailed'), t('characterSheet.actions.updated', { name: action.name }));
     if (ok) resetForm();
   }
 
@@ -2712,16 +2721,25 @@ function ActionsCard({
     setDamage(a.damage);
     setTargetAc(a.targetAc ?? '');
     setNotes(a.notes);
-    setEditingIndex(index);
+    sentRef.current = [];
+    setEditing({ action: a, index });
     setAdding(false);
   }
 
-  function remove(index: number) {
-    const action = character.actions[index];
+  function remove(action: CharacterAction, index: number) {
+    const shown = character.actions;
     void saveActions(
-      character.actions.filter((_, i) => i !== index),
+      (sheet) => {
+        const { actions } = sheet;
+        // Already removed, perhaps by a save whose answer got lost. With something new in the
+        // list, someone may have changed it instead.
+        if (countAction(actions, action) < countAction(shown, action) && actions.every((other) => countAction(shown, other) > 0)) return null;
+        const at = findAction(actions, action, index);
+        if (at < 0) throw new ChangedElsewhereError(sheet);
+        return { actions: actions.filter((_, i) => i !== at) };
+      },
       t('characterSheet.actions.removeFailed'),
-      action ? t('characterSheet.actions.removed', { name: action.name }) : undefined,
+      t('characterSheet.actions.removed', { name: action.name }),
     );
   }
 
@@ -2742,6 +2760,29 @@ function ActionsCard({
     [canRollAttack, character.actions, grantedActions],
   );
 
+  const editForm = (
+    <ActionForm
+      key="edit"
+      busy={busy}
+      name={name}
+      kind={kind}
+      toHit={toHit}
+      damage={damage}
+      targetAc={targetAc}
+      notes={notes}
+      setName={setName}
+      setKind={setKind}
+      setToHit={setToHit}
+      setDamage={setDamage}
+      setTargetAc={setTargetAc}
+      setNotes={setNotes}
+      onCancel={resetForm}
+      onSave={saveEdit}
+      saveLabel={t('common.save')}
+      autoFocusName
+    />
+  );
+
   return (
     <Card className="space-y-2.5">
       <div className="flex items-center gap-2 flex-wrap">
@@ -2751,7 +2792,7 @@ function ActionsCard({
             {rollModeSummary(t, mode)}
           </span>
         )}
-        {canEdit && !adding && editingIndex == null && (
+        {canEdit && !adding && !editing && (
           <Btn density="xs" ghost className="text-xs ml-auto cf-print-hide" onClick={() => { resetForm(); setAdding(true); }}>
             {t('characterSheet.actions.addShort')}
           </Btn>
@@ -2777,28 +2818,7 @@ function ActionsCard({
       {character.actions.map((action, i) => {
         // Editing this row: render the inline form in place of the read view.
         if (editingIndex === i) {
-          return (
-            <ActionForm
-              key={`edit-${i}`}
-              busy={busy}
-              name={name}
-              kind={kind}
-              toHit={toHit}
-              damage={damage}
-              targetAc={targetAc}
-              notes={notes}
-              setName={setName}
-              setKind={setKind}
-              setToHit={setToHit}
-              setDamage={setDamage}
-              setTargetAc={setTargetAc}
-              setNotes={setNotes}
-              onCancel={resetForm}
-              onSave={saveEdit}
-              saveLabel={t('common.save')}
-              autoFocusName
-            />
-          );
+          return editForm;
         }
         const attackExpr = action.toHit ? toHitExpr(action.toHit, 'flat') : null;
         const dmgExpr = action.damage ? damageExpr(action.damage) : null;
@@ -2908,7 +2928,7 @@ function ActionsCard({
                   type="button"
                   className="cf-target-44"
                   aria-label={t('characterSheet.actions.remove', { name: action.name })}
-                  onClick={() => remove(i)}
+                  onClick={() => remove(action, i)}
                   disabled={busy}
                   style={{
                     cursor: busy ? 'default' : 'pointer',
@@ -2927,6 +2947,8 @@ function ActionsCard({
           </div>
         );
       })}
+      {/* Someone else changed or removed that action: the typed text stays, below the list. */}
+      {editingIndex === -1 && editForm}
       {adding && (
         <ActionForm
           busy={busy}
@@ -3262,12 +3284,14 @@ function ActionForm({
   );
 }
 
-function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProps) {
+function SpellSlotsCard({ character, canEdit, onChange, save, onError }: SheetCardProps & { save: SaveSheet }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
   const [editing, setEditing] = useState(false);
   const [maxima, setMaxima] = useState<Record<string, string>>({});
+  /** The maxima as they were when the form opened: only a level with another number is saved. */
+  const [openedMaxima, setOpenedMaxima] = useState(maxima);
   // Per-level parse errors (issue #633): a slot maximum that can't be parsed in
   // the viewer's locale surfaces a message here rather than silently coercing
   // to 0 (which would erase the configured maximum on save).
@@ -3295,6 +3319,7 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
     const init: Record<string, string> = {};
     for (const lvl of SPELL_LEVELS) init[lvl] = String(character.spellSlots[lvl]?.max ?? 0);
     setMaxima(init);
+    setOpenedMaxima(init);
     setFieldErrors({});
     setEditing(true);
   }
@@ -3305,16 +3330,14 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
     // failure, surface the per-field errors and keep the current values — do
     // NOT silently coerce to 0, which would erase configured slots on save.
     const errs: Record<string, string> = {};
-    const next: Record<string, { max: number; used: number }> = {};
+    const changed: Record<string, number> = {};
     for (const lvl of SPELL_LEVELS) {
       const parsed = parseLocalizedInteger(maxima[lvl] ?? '0', formatLocale, { min: 0, max: 20 });
       if (!parsed.ok) {
         errs[lvl] = parsed.error;
         continue;
       }
-      if (parsed.value > 0) {
-        next[lvl] = { max: parsed.value, used: Math.min(character.spellSlots[lvl]?.used ?? 0, parsed.value) };
-      }
+      if (maxima[lvl] !== openedMaxima[lvl]) changed[lvl] = parsed.value;
     }
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
@@ -3324,9 +3347,15 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
     setBusy(true);
     onError(null);
     try {
-      await api.patch(`${API}/characters/${character.id}`, { spellSlots: next });
+      await save(({ spellSlots }) => {
+        const next = { ...spellSlots };
+        for (const [lvl, max] of Object.entries(changed)) {
+          if (max > 0) next[lvl] = { max, used: Math.min(spellSlots[lvl]?.used ?? 0, max) };
+          else delete next[lvl];
+        }
+        return { spellSlots: next };
+      });
       setEditing(false);
-      onChange();
       announce(t('characterSheet.slots.saved'));
     } catch (err) {
       onError(err instanceof ApiError ? err.message : t('characterSheet.slots.saveFailed'));
@@ -3875,13 +3904,13 @@ const DAMAGE_DEFENSE_FIELDS = ['resistances', 'vulnerabilities', 'immunities'] a
 function DamageDefensesCard({
   character,
   canEdit,
-  onChange,
+  save,
   onError,
   adapter,
 }: {
   character: Character;
   canEdit: boolean;
-  onChange: () => void | Promise<void>;
+  save: SaveSheet;
   onError: (msg: string | null) => void;
   adapter: RuleSystemAdapter;
 }) {
@@ -3899,7 +3928,7 @@ function DamageDefensesCard({
           key={field}
           character={character}
           canEdit={canEdit}
-          onChange={onChange}
+          save={save}
           onError={onError}
           adapter={adapter}
           field={field}
@@ -3912,14 +3941,14 @@ function DamageDefensesCard({
 function DamageDefenseRow({
   character,
   canEdit,
-  onChange,
+  save,
   onError,
   adapter,
   field,
 }: {
   character: Character;
   canEdit: boolean;
-  onChange: () => void | Promise<void>;
+  save: SaveSheet;
   onError: (msg: string | null) => void;
   adapter: RuleSystemAdapter;
   field: (typeof DAMAGE_DEFENSE_FIELDS)[number];
@@ -3939,22 +3968,19 @@ function DamageDefenseRow({
   const current = character[field];
   const idPrefix = `${CHARACTER_DEFENSE_PREFIX}-${field}`;
 
-  // Full-snapshot replace via the general PATCH endpoint (same contract as
-  // saveProficiencies/weaponProficiencies — see characters.service.ts), not a dedicated
-  // add/remove endpoint like conditions has: these three fields are plain string arrays with
-  // no chained-state (no leveled track, no live-tracker mirror) to coordinate.
+  // The server keeps the whole array as sent (same contract as saveProficiencies and
+  // weaponProficiencies, see characters.service.ts), so `save` changes the newest one.
   // Returns whether the write was actually attempted AND succeeded, so a caller can gate its
   // announcement on that rather than merely on having clicked — a busy-skip (the `if (busy)
   // return` below) and a failed request (caught below, surfaced via onError) both need to
   // suppress the announcement the same way: an assistive-tech user told "removed"/"added"
   // when nothing actually changed is actively misinformed, worse than no announcement at all.
-  async function patchDefenses(next: string[]): Promise<boolean> {
+  async function patchDefenses(change: (types: string[]) => string[]): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     onError(null);
     try {
-      await api.patch(`${API}/characters/${character.id}`, { [field]: next });
-      await onChange();
+      await save((sheet) => ({ [field]: change(sheet[field]) }));
       return true;
     } catch (err) {
       onError(err instanceof ApiError ? err.message : t(`characterSheet.defenses.${field}.failed`));
@@ -3967,19 +3993,20 @@ function DamageDefenseRow({
   async function addValue(name: string) {
     const v = name.trim();
     if (!v || busy) return;
-    if (current.some((c) => c.trim().toLowerCase() === v.toLowerCase())) {
+    const has = (types: string[]) => types.some((c) => c.trim().toLowerCase() === v.toLowerCase());
+    if (has(current)) {
       setValue('');
       setAdding(false);
       return;
     }
-    const ok = await patchDefenses([...current, v]);
+    const ok = await patchDefenses((types) => (has(types) ? types : [...types, v]));
     setValue('');
     setAdding(false);
     if (ok) announce(t(`characterSheet.defenses.${field}.added`, { type: v }));
   }
 
   async function removeValue(name: string) {
-    const ok = await patchDefenses(current.filter((c) => c !== name));
+    const ok = await patchDefenses((types) => types.filter((c) => c !== name));
     if (ok) announce(t(`characterSheet.defenses.${field}.removed`, { type: name }));
   }
 
@@ -4070,42 +4097,95 @@ function DamageDefenseRow({
   );
 }
 
-function StoryBody({
-  character,
-  canEdit,
-  onChange,
-  onError,
-}: {
+/**
+ * Editing one long text of the sheet. When someone else changed it in the meantime, their text is
+ * shown beside the own one, and only the next save replaces it.
+ */
+function useSheetText({ character, field, label, save, onError, saved, failed }: {
   character: Character;
-  canEdit: boolean;
-  onChange: () => void;
+  field: 'notes' | 'dmSecret';
+  label: string;
+  save: SaveSheet;
   onError: (msg: string | null) => void;
+  saved: string;
+  failed: string;
 }) {
-  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
-  const [notes, setNotes] = useState(character.notes);
+  const [text, setText] = useState('');
+  const [base, setBase] = useState('');
+  const [conflict, setConflict] = useState<{ base: string; theirs: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const announce = useAnnounce();
 
-  async function save() {
+  function start() {
+    setText(character[field]);
+    setBase(character[field]);
+    setConflict(null);
+    setEditing(true);
+  }
+
+  async function submit() {
     setSaving(true);
     onError(null);
     try {
-      await api.patch(`${API}/characters/${character.id}`, { notes });
+      await save((sheet) => {
+        if (sheet[field] !== base && sheet[field] !== text) throw new ChangedElsewhereError(sheet);
+        return { [field]: text };
+      });
       setEditing(false);
-      onChange();
-      announce(t('characterSheet.story.saved'));
+      announce(saved);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : t('characterSheet.story.failed'));
+      if (err instanceof ChangedElsewhereError) {
+        setConflict({ base, theirs: err.sheet[field] });
+        setBase(err.sheet[field]);
+      } else {
+        onError(err instanceof ApiError ? err.message : failed);
+      }
     } finally {
       setSaving(false);
     }
   }
 
+  const conflictNote = conflict && (
+    <StaleWriteConflict
+      base={{ text: conflict.base }}
+      mine={{ text }}
+      theirs={{ text: conflict.theirs }}
+      fields={[{ key: 'text', label, merge: true }]}
+      onResolve={(_key, value) => setText(value)}
+      onReloadAll={() => { setText(conflict.theirs); setConflict(null); }}
+    />
+  );
+  return { editing, text, setText, saving, start, cancel: () => setEditing(false), submit, conflictNote };
+}
+
+function StoryBody({
+  character,
+  canEdit,
+  save,
+  onError,
+}: {
+  character: Character;
+  canEdit: boolean;
+  save: SaveSheet;
+  onError: (msg: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const { editing, text: notes, setText: setNotes, saving, start, cancel, submit, conflictNote } = useSheetText({
+    character,
+    field: 'notes',
+    label: t('characterSheet.story.title'),
+    save,
+    onError,
+    saved: t('characterSheet.story.saved'),
+    failed: t('characterSheet.story.failed'),
+  });
+
   if (editing) {
     return (
       <>
         <div className="space-y-2 cf-print-editor" data-testid="character-story-edit">
+          {conflictNote}
           <Field
             idPrefix={CHARACTER_STORY_PREFIX}
             name="notes"
@@ -4120,10 +4200,10 @@ function StoryBody({
             optional
           />
           <div className="flex gap-2 justify-end">
-            <Btn density="xs" ghost className="text-xs" onClick={() => setEditing(false)} disabled={saving}>
+            <Btn density="xs" ghost className="text-xs" onClick={cancel} disabled={saving}>
               {t('common.cancel')}
             </Btn>
-            <Btn density="xs" className="text-xs" onClick={save} disabled={saving}>
+            <Btn density="xs" className="text-xs" onClick={() => void submit()} disabled={saving}>
               {saving ? t('common.saving') : t('common.save')}
             </Btn>
           </div>
@@ -4150,10 +4230,7 @@ function StoryBody({
         <Btn density="xs"
           ghost
           className="text-xs cf-print-hide"
-          onClick={() => {
-            setNotes(character.notes);
-            setEditing(true);
-          }}
+          onClick={start}
         >
           {t('characterSheet.story.edit')}
         </Btn>
@@ -4170,41 +4247,28 @@ function StoryBody({
  */
 function DmSecretCard({
   character,
-  onChange,
+  save,
   onError,
 }: {
   character: Character;
-  onChange: () => void;
+  save: SaveSheet;
   onError: (msg: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [saving, setSaving] = useState(false);
-  const announce = useAnnounce();
-
-  async function save() {
-    setSaving(true);
-    onError(null);
-    try {
-      await api.patch(`${API}/characters/${character.id}`, { dmSecret: draft });
-      setEditing(false);
-      onChange();
-      announce(t('characterSheet.secret.saved'));
-    } catch (err) {
-      onError(err instanceof ApiError ? err.message : t('characterSheet.secret.failed'));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const { editing, text: draft, setText: setDraft, saving, start, cancel, submit, conflictNote } = useSheetText({
+    character,
+    field: 'dmSecret',
+    label: t('quests.dmOnly'),
+    save,
+    onError,
+    saved: t('characterSheet.secret.saved'),
+    failed: t('characterSheet.secret.failed'),
+  });
 
   if (!character.dmSecret && !editing) {
     return (
       <button
-        onClick={() => {
-          setDraft('');
-          setEditing(true);
-        }}
+        onClick={start}
         className="text-xs text-secondary hover:text-[var(--color-neutral-300)] text-left"
       >
         {t('characterSheet.secret.add')}
@@ -4223,12 +4287,13 @@ function DmSecretCard({
       <h3 id={`${characterSheetSectionId('dm-secret')}-heading`} className="card-kicker">{t('quests.dmOnly')}</h3>
       {editing ? (
         <div className="space-y-2">
+          {conflictNote}
           <TextArea style={{ minHeight: 100 }} value={draft} onChange={(e) => setDraft(e.target.value)} />
           <div className="flex gap-2 justify-end">
-            <Btn density="xs" ghost onClick={() => setEditing(false)} className="text-xs">
+            <Btn density="xs" ghost onClick={cancel} className="text-xs">
               {t('common.cancel')}
             </Btn>
-            <Btn density="xs" onClick={save} disabled={saving} className="text-xs">
+            <Btn density="xs" onClick={() => void submit()} disabled={saving} className="text-xs">
               {saving ? t('common.saving') : t('common.save')}
             </Btn>
           </div>
@@ -4237,10 +4302,7 @@ function DmSecretCard({
         <div className="flex items-start justify-between gap-3">
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--color-accent-200)', whiteSpace: 'pre-wrap' }}>{character.dmSecret}</p>
           <button
-            onClick={() => {
-              setDraft(character.dmSecret);
-              setEditing(true);
-            }}
+            onClick={start}
             className="text-[10px] text-secondary hover:text-[var(--color-neutral-300)] shrink-0"
           >
             {t('characterSheet.story.edit')}
