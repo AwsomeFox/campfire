@@ -41,6 +41,7 @@ import { InitiativeStrip } from './InitiativeStrip';
 import { useCombatantChanges } from './useCombatantChanges';
 import { useCombatantRemoval } from './useCombatantRemoval';
 import { useCombatantRolls } from './useCombatantRolls';
+import { useFightRead } from './useFightRead';
 import { useEncounterPatchQueue } from './useEncounterPatchQueue';
 import { useHitPointQueue } from './useHitPointQueue';
 import { useMapPings } from './useMapPings';
@@ -368,51 +369,8 @@ export default function RunSessionPage() {
   // (refetchInterval pauses in the background by default) as a backstop to the SSE
   // push below; SSE remains the fast path (invalidate-on-event), the poll only catches
   // anything a dropped stream missed. The ~5s cadence matches the pre-SSE poll.
-  // Track successful query-function completions separately from TanStack's cache
-  // timestamp. Local optimistic `setQueryData` writes advance `dataUpdatedAt`, so that
-  // timestamp cannot prove that the reconnect/load catch-up GET actually completed.
-  const encounterReadRevisionRef = useRef(0);
-  const latestEncounterReadRef = useRef<{
-    revision: number;
-    encounterId: number;
-    encounter: EncounterWithCombatants;
-  } | null>(null);
-  const [encounterReadRevision, setEncounterReadRevision] = useState(0);
-  // Capture the last actual read revision before useQuery can start this encounter's
-  // mount refetch. Reading the ref later from a passive effect can observe the completed
-  // response instead, leaving the turn-beat resync gate armed until another read.
-  const [turnBeatLoadWatermark, setTurnBeatLoadWatermark] = useState(() => ({
-    encounterId: eid,
-    readRevision: encounterReadRevisionRef.current,
-  }));
-  if (turnBeatLoadWatermark.encounterId !== eid) {
-    setTurnBeatLoadWatermark({
-      encounterId: eid,
-      readRevision: encounterReadRevisionRef.current,
-    });
-  }
-  const encounterQuery = useQuery({
-    queryKey: queryKeys.encounter(eid),
-    queryFn: async ({ signal }) => {
-      const reconciled = reconcileEncounterPatchResponse(
-        await api.get<EncounterWithCombatants>(`${API}/encounters/${eid}`, { signal }),
-        pendingEncounterPatches.current.values(),
-        '',
-        eid,
-      );
-      // An invalidation can supersede an in-flight poll just before its response
-      // publishes. Only the fetch TanStack still accepts may satisfy the one-shot
-      // reconnect/load resync gate.
-      signal.throwIfAborted();
-      const revision = encounterReadRevisionRef.current + 1;
-      encounterReadRevisionRef.current = revision;
-      latestEncounterReadRef.current = { revision, encounterId: eid, encounter: reconciled };
-      setEncounterReadRevision(revision);
-      return reconciled;
-    },
-    enabled: Number.isFinite(eid),
-    refetchInterval: 5_000,
-  });
+  const { encounterQuery, reads } = useFightRead({ eid, pendingEncounterPatches });
+  const { encounterReadRevision, encounterReadRevisionRef, latestEncounterReadRef, turnBeatLoadWatermark } = reads;
   const encounter = encounterQuery.data ?? null;
   const startQuestionOpen = askStartHiddenFor === encounter?.id && encounter?.status === 'preparing';
   const focusTitleAfterQuestion = useRef(false);
