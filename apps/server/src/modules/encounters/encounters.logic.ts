@@ -276,6 +276,8 @@ export interface GeneratorCandidate {
   entryType?: 'monster' | 'hazard';
   cr: number | null;
   xp: number;
+  /** `xp` is printed on the creature itself, not taken from the D&D 5e CR table. */
+  ownXp?: boolean;
   hpMax: number | null;
   // Issue #1927: 'homebrew' for the campaign's own rule_entries row, 'pack' for a globally
   // installed compendium entry. Optional here (pure selection math doesn't need it) — the

@@ -2060,7 +2060,8 @@ export class McpToolsService {
       'preview_encounter',
       'Preview & TUNE a generated encounter (issue #412) — NON-MUTATING. Roster candidates are the rule packs of the campaign\'s own ' +
         'game (every installed pack when the campaign has no game) PLUS the campaign\'s own homebrew monsters (issue #1927); each returned slot carries `source` ' +
-        '(\'homebrew\' or \'pack\'). Returns a multi-slot roster with ' +
+        '(\'homebrew\' or \'pack\') and `ownXp` (true when `xp` is the creature\'s own, false when it comes from the ' +
+        'D&D 5e CR table). Returns a multi-slot roster with ' +
         'per-creature inspection (AC/HP/actions/saves/traits), an XP/difficulty EXPLANATION (headline + detail, not ' +
         'just a band), a `difficultySupport` flag (\'supported\' for 5e/homebrew, \'heuristic\' for a registered ' +
         'non-5e system, where the roster was SIZED by the 5e-shaped heuristic but the reported `difficulty` is ' +

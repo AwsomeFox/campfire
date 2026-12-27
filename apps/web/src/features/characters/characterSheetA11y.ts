@@ -6,46 +6,38 @@
  * reuses the same labels.
  */
 
+import type { TFunction } from 'i18next';
 import type { SkillRank } from '@campfire/schema';
 import type { Ability } from '../../lib/characterStats';
 
 export type SkillProficiencyRank = SkillRank | 'none';
 
-export function skillRankLabel(rank: SkillProficiencyRank): string {
-  if (rank === 'expertise') return 'expertise';
-  if (rank === 'proficient') return 'proficient';
-  return 'not proficient';
-}
-
 /** Accessible name for a saving-throw proficiency toggle (pressed = proficient). */
-export function saveProficiencyLabel(ability: Ability, proficient: boolean): string {
-  return proficient
-    ? `${ability} save proficiency, selected. Activate to remove`
-    : `${ability} save proficiency, not selected. Activate to add`;
+export function saveProficiencyLabel(t: TFunction, ability: Ability, proficient: boolean): string {
+  return t(proficient ? 'characterSheet.saves.selected' : 'characterSheet.saves.notSelected', { ability });
 }
 
 /** Accessible name for a skill proficiency cycle control (none → proficient → expertise). */
-export function skillProficiencyLabel(skillName: string, rank: SkillProficiencyRank): string {
-  return `${skillName} proficiency, ${skillRankLabel(rank)}. Activate to cycle`;
+export function skillProficiencyLabel(t: TFunction, skillName: string, rank: SkillProficiencyRank): string {
+  // A rule system may rank a skill in its own words ("untrained"); those count as not proficient here.
+  const known = rank === 'expertise' || rank === 'proficient' ? rank : 'none';
+  return t('characterSheet.skills.cycle', { skill: skillName, rank: t(`characterSheet.skills.rank.${known}`) });
 }
-
-export const XP_AWARD_LABEL = 'XP award amount';
-
-export const XP_AWARD_HELP =
-  'Whole number of experience points to award (positive) or remove (negative).';
 
 /** Contextual HP delta button name, matching Party QuickHp wording. */
 export function hpDeltaLabel(
+  t: TFunction,
   characterName: string,
   step: number,
   hpCurrent: number,
   hpMax: number,
 ): string {
   const abs = Math.abs(step);
-  const verb = step < 0 ? 'Reduce' : 'Increase';
-  return `${verb} ${characterName}'s HP by ${abs} (hold Shift for ${abs * 5}; currently ${hpCurrent} of ${hpMax})`;
+  return t(step < 0 ? 'characterSheet.hp.down' : 'characterSheet.hp.up', {
+    name: characterName, step: abs, big: abs * 5, current: hpCurrent, max: hpMax,
+  });
 }
 
-export function hpFullHealLabel(characterName: string, hpMax: number): string {
-  return `Full heal ${characterName} to ${hpMax} HP`;
+export function hpFullHealLabel(t: TFunction, characterName: string, hpMax: number): string {
+  return t('characterSheet.hp.fullFor', { name: characterName, max: hpMax });
 }

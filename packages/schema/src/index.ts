@@ -9834,9 +9834,10 @@ export const AiDmChangeOutcome = z.enum(['waiting', 'applied', 'rejected', 'fail
 export type AiDmChangeOutcome = z.infer<typeof AiDmChangeOutcome>;
 
 /**
- * A message that the AI has not read: `payload.unread` of its `player.action` event. It waits for its
- * turn, or it was dropped, for example because the AI was paused, and never gets one. Then the AI is not
- * told of it later either, so it can be sent again. A message that the AI took up has none.
+ * A message that the AI has not read: `payload.unread` of its `player.action` event, or of the
+ * `control` event of a dispute or of a Retry with a hint. It waits for its turn, or it was dropped, for
+ * example because the AI was paused, and never gets one. Then the AI is not told of it later either, so
+ * it can be sent again. A message that the AI took up has none.
  */
 export const AiDmUnread = z.enum(['waiting', 'dropped']);
 export type AiDmUnread = z.infer<typeof AiDmUnread>;
@@ -12197,6 +12198,8 @@ export const EncounterRosterSlot = z.object({
   entryType: z.enum(['monster', 'hazard']).default('monster'),
   cr: z.number().nullable(),
   xp: z.number().int().nonnegative(),
+  // True when `xp` is printed on the creature itself, false when it comes from the D&D 5e CR table.
+  ownXp: z.boolean().default(false),
   hpMax: z.number().int().nullable(),
   count: z.number().int().min(1),
   pinned: z.boolean(),

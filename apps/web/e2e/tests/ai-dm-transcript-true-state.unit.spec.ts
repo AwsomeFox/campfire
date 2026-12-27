@@ -204,3 +204,20 @@ test('a screen reader hears once that the AI did not read a message', () => {
   expect(heard.additions.map((a) => formatNarrationLogAddition(a, { formatDropped: () => '<dropped>' }))).toEqual(['Runa: I search. · <dropped>']);
   expect(advanceNarrationLog(run(waiting, stored(message())).entries, cursor).additions).toHaveLength(0);
 });
+
+test('a dispute or a hint says so in the same way, and is read out in the same way', () => {
+  const dispute = (unread?: string) => ({
+    ...row(5, 'control', 't1', { control: 'dispute', objection: 'I dodged.', ...(unread ? { unread } : {}) }), actorName: 'Runa',
+  });
+  const marks = (s: TranscriptState) => s.entries.map((e) => (e.kind === 'system' ? e.unread : 'other'));
+  const waiting = reload(dispute('waiting'));
+  expect(marks(waiting)).toEqual(['waiting']);
+  expect(catchUpSeq(waiting)).toBe(4);
+  const dropped = run(waiting, stored(dispute('dropped')));
+  expect(marks(run(dropped, { type: 'serverEvents', events: [dispute('waiting')] }))).toEqual(['dropped']);
+  expect(marks(run(waiting, stored(dispute())))).toEqual([undefined]);
+
+  const cursor = silenceNarrationLogBaseline(waiting.entries);
+  const words = { formatSystem: (a: { text?: string }) => `Runa: ${a.text}`, formatDropped: () => '<dropped>' };
+  expect(advanceNarrationLog(dropped.entries, cursor).additions.map((a) => formatNarrationLogAddition(a, words))).toEqual(['Runa: I dodged. · <dropped>']);
+});

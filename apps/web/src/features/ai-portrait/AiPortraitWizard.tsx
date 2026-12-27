@@ -40,6 +40,7 @@ export function AiPortraitButton({
   initialPrompt?: string;
   onAttached?: (attachmentId: number) => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const dialogId = useId();
   return (
@@ -54,7 +55,7 @@ export function AiPortraitButton({
         aria-expanded={open}
         aria-controls={dialogId}
       >
-        <GameIcon slug="sparkles" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />AI image
+        <GameIcon slug="sparkles" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{t('characterSheet.aiImage')}
       </button>
       {open && (
         <AiPortraitModal

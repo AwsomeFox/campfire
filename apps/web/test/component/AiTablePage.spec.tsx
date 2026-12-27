@@ -392,7 +392,9 @@ describe('what a screen reader reads out of the story', () => {
     const table = await openWaiting({}, open);
     await table.sentAgain(said(5, 'We open the gate.'));
     await table.sentAgain(said(6, 'I wait.', { payload: { text: 'I wait.', unread: 'dropped' } }));
-    await table.answer(page(said(4, 'We arrive.'), said(5, 'We open the gate.')));
+    const dispute = row(7, 'control', { control: 'dispute', objection: 'The gate was shut.' });
+    await table.sentAgain(dispute);
+    await table.answer(page(said(4, 'We arrive.'), said(5, 'We open the gate.'), dispute));
     expect(await readOut()).toEqual(['Runa: I wait. · The AI did not read this message. Send it again to get an answer.']);
   });
 
