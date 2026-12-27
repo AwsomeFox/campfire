@@ -15,6 +15,7 @@
  * object URL to avoid a blob leak. See imageUploadState.ts for the pure model.
  */
 import { useCallback, useEffect, useReducer, useRef, type DragEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Attachment, AttachmentDerivativeManifest, AttachmentKind } from '@campfire/schema';
 import { buildSrcSet } from './attachmentSrcSet';
 import { API, ApiError } from '../lib/api';
@@ -265,7 +266,7 @@ export function ImageUpload({
   kind,
   previewUrl,
   shape = 'rect',
-  label = 'Drop an image, or click to choose',
+  label: labelProp,
   onUploaded,
   onError,
   metadata,
@@ -280,6 +281,8 @@ export function ImageUpload({
   onError?: (message: string) => void;
   metadata?: AttachmentUploadMetadata;
 }) {
+  const { t } = useTranslation();
+  const label = labelProp ?? t('imageUpload.choose');
   const inputRef = useRef<HTMLInputElement>(null);
   // The currently staged File, held in a ref (not state) so re-renders aren't
   // driven by it and so Retry can re-issue the exact same bytes.
@@ -339,11 +342,11 @@ export function ImageUpload({
   const doUpload = useCallback(
     async (file: File) => {
       if (!acceptedMime.includes(file.type)) {
-        onError?.(`Unsupported file type — use ${acceptedMime.join(', ')}.`);
+        onError?.(t('imageUpload.badType', { types: acceptedMime.join(', ') }));
         return;
       }
       if (file.size > MAX_BYTES) {
-        onError?.('File is too large — 32MB max.');
+        onError?.(t('imageUpload.tooLarge'));
         return;
       }
 
@@ -372,17 +375,17 @@ export function ImageUpload({
           // (refreshed from the server) becomes the single source of truth.
           dispatch({ type: 'reset' });
         } catch (err) {
-          const message = err instanceof ApiError ? err.message : "Couldn't link the uploaded image.";
+          const message = err instanceof ApiError ? err.message : t('imageUpload.linkFailed');
           onError?.(message);
           dispatch({ type: 'commit-failed', committedUrl, error: message });
         }
       } catch (err) {
-        const message = err instanceof ApiError ? err.message : "Couldn't upload the image.";
+        const message = err instanceof ApiError ? err.message : t('imageUpload.failed');
         onError?.(message);
         dispatch({ type: 'upload-failed', error: message });
       }
     },
-    [campaignId, kind, onUploaded, onError, metadata],
+    [campaignId, kind, onUploaded, onError, metadata, t],
   );
 
   function onDrop(e: DragEvent<HTMLDivElement>) {
@@ -483,7 +486,7 @@ export function ImageUpload({
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-center p-4">
-            <span className="text-[11px] text-secondary">{isUploading ? 'Uploading…' : label}</span>
+            <span className="text-[11px] text-secondary">{isUploading ? t('imageUpload.uploading') : label}</span>
           </div>
         )}
 
@@ -492,19 +495,19 @@ export function ImageUpload({
             per sub-state makes the distinction obvious. */}
         {uncommitted && shown && (
           <div
-            className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[10px] font-semibold leading-tight ${
+            className={`absolute top-1 start-1 px-1.5 py-0.5 rounded text-[10px] font-semibold leading-tight ${
               isFailed
                 ? 'bg-rose-500/90 text-white'
                 : 'bg-amber-400/90 text-black'
             }`}
           >
-            {isFailed ? 'Not saved' : state.status === 'saving' ? 'Saving…' : 'Uploading…'}
+            {isFailed ? t('imageUpload.notSaved') : state.status === 'saving' ? t('imageUpload.saving') : t('imageUpload.uploading')}
           </div>
         )}
 
         {isUploading && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-xs text-white">
-            {state.status === 'saving' ? 'Saving…' : 'Uploading…'}
+            {state.status === 'saving' ? t('imageUpload.saving') : t('imageUpload.uploading')}
           </div>
         )}
 
@@ -512,7 +515,7 @@ export function ImageUpload({
             re-upload); Discard drops it and revokes the object URL. */}
         {isFailed && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/60 p-2 text-center">
-            <span className="text-[11px] font-semibold text-rose-200">Upload failed</span>
+            <span className="text-[11px] font-semibold text-rose-200">{t('imageUpload.uploadFailed')}</span>
             {state.error && <span className="text-[10px] text-rose-100/80 line-clamp-2">{state.error}</span>}
             <div className="flex gap-1.5">
               <Btn
@@ -525,7 +528,7 @@ export function ImageUpload({
                   onRetry();
                 }}
               >
-                Retry
+                {t('imageUpload.retry')}
               </Btn>
               <Btn
                 type="button"
@@ -537,7 +540,7 @@ export function ImageUpload({
                   onDiscard();
                 }}
               >
-                Discard
+                {t('imageUpload.discard')}
               </Btn>
             </div>
           </div>
@@ -545,7 +548,7 @@ export function ImageUpload({
       </div>
       {uncommitted && shown && !isFailed && (
         <p className="text-[10px] text-amber-300/80 leading-tight">
-          {state.status === 'saving' ? 'Stored — linking to your page…' : 'Preview — not saved yet.'}
+          {state.status === 'saving' ? t('imageUpload.linking') : t('imageUpload.preview')}
         </p>
       )}
     </div>
@@ -566,6 +569,7 @@ export function MapUploadButton({
   onPick: (file: File) => void;
   onRemove: () => void;
 }) {
+  const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   void campaignId;
 
@@ -583,11 +587,11 @@ export function MapUploadButton({
         }}
       />
       <Btn density="xs" ghost className="text-[10px]" disabled={uploading} onClick={() => inputRef.current?.click()}>
-        {uploading ? 'Uploading…' : hasMap ? 'Replace map' : 'Upload map'}
+        {uploading ? t('imageUpload.uploading') : hasMap ? t('imageUpload.replaceMap') : t('imageUpload.uploadMap')}
       </Btn>
       {hasMap && (
         <Btn density="xs" ghost className="text-[10px]" disabled={uploading} onClick={onRemove}>
-          Remove map
+          {t('imageUpload.removeMap')}
         </Btn>
       )}
     </div>

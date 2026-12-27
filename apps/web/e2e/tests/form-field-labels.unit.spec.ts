@@ -6,7 +6,6 @@ import {
   AI_TABLE_PREFIX,
   CHARACTER_EDIT_PREFIX,
   CHARACTER_FIELD,
-  COMMENT_BODY_LABEL,
   COMMENTS_COMPOSE_PREFIX,
   ENCOUNTER_CREATE_PREFIX,
   ENCOUNTER_FIELD,
@@ -31,7 +30,8 @@ import {
   SESSION_ZERO_SUPPORT_LABEL,
 } from '../../src/components/formFieldLabels';
 import { ENCOUNTER_NAME_ID } from '../../src/features/encounters/postCreateGuidance';
-import { NOTE_BODY_LABEL } from '../../src/components/noteVisibilityA11y';
+import commentsEn from '../../src/i18n/locales/en/comments.json';
+import notesEn from '../../src/i18n/locales/en/notes.json';
 
 /**
  * Issue #886 — shared Field primitive id/help/error contract + vocabulary for
@@ -114,8 +114,8 @@ test.describe('form field vocabulary (issue #886)', () => {
     expect(NOTES_EDIT_PREFIX).not.toBe(NOTES_COMPOSE_PREFIX);
     expect(NOTES_FIELD.body).toBe('body');
     expect(NOTES_FIELD.whisperTo).toBe('whisperTo');
-    expect(NOTE_BODY_LABEL).toBe('Note body');
-    expect(COMMENT_BODY_LABEL).toBe('Comment');
+    expect(notesEn.notes.rail.body).toBe('Note body');
+    expect(commentsEn.comments.comment).toBe('Comment');
     expect(AI_TABLE_PREFIX).toBe('ai-table');
     expect(AI_TABLE_FIELD.action).toBe('action');
     expect(AI_TABLE_FIELD.scene).toBe('scene');

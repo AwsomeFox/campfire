@@ -11,11 +11,7 @@ import { GameIcon } from '../../components/GameIcon';
 import { StatusMenuButton } from '../../components/StatusMenuButton';
 import { useAnnounce } from '../../components/Announcer';
 import { NOTE_VISIBILITY_ICON, UI_ICON_SIZE } from '../../lib/uiIcons';
-import {
-  NOTE_VISIBILITY_GROUP_LABEL,
-  NOTE_VISIBILITY_HELP,
-  noteVisibilityOptionLabel,
-} from '../../components/noteVisibilityA11y';
+import { noteVisibilityOptionLabel } from '../../components/noteVisibilityA11y';
 import { BADGE_VISIBILITY_OPTIONS, type BadgeVisibility } from './noteVisibilityChange';
 
 const visMeta: Record<
@@ -51,14 +47,14 @@ export function NoteVisibilityMenuButton({
   const meta = visMeta[visibility];
   const options = BADGE_VISIBILITY_OPTIONS.map((value) => ({
     value,
-    accessibleName: noteVisibilityOptionLabel(value),
+    accessibleName: noteVisibilityOptionLabel(t, value),
     label: (
       <span className="flex flex-col gap-0.5 min-w-0">
         <span className="inline-flex items-center gap-1.5 font-medium">
           <GameIcon slug={visMeta[value].slug} size={UI_ICON_SIZE.xs} /> {visMeta[value].label}
         </span>
         <span className="text-[10px] text-slate-400 font-normal leading-snug">
-          {NOTE_VISIBILITY_HELP[value]}
+          {t(`notes.visibility.help.${value}`)}
         </span>
       </span>
     ),
@@ -70,8 +66,8 @@ export function NoteVisibilityMenuButton({
         id={`note-vis-${noteId}`}
         unstyled
         className="cf-chip !bg-transparent !border-0 cursor-pointer !p-0"
-        triggerLabel={`${NOTE_VISIBILITY_GROUP_LABEL}: ${meta.label}`}
-        triggerDescription={`${NOTE_VISIBILITY_HELP[visibility]} Open the menu to choose who can see this note.`}
+        triggerLabel={`${t('notes.visibility.group')}: ${meta.label}`}
+        triggerDescription={`${t(`notes.visibility.help.${visibility}`)} Open the menu to choose who can see this note.`}
         value={visibility}
         options={options.map(({ value, label, accessibleName }) => ({ value, label, accessibleName }))}
         disabled={disabled}
