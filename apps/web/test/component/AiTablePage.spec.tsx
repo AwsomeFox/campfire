@@ -11,6 +11,7 @@ import '../../src/i18n';
 import AiTablePage from '../../src/features/ai-dm/AiTablePage';
 import { EncounterAiDriverPanel } from '../../src/features/ai-dm/EncounterAiDriverPanel';
 import { AiDmLiveActivityProvider, useAiDmLiveActivityState } from '../../src/features/ai-dm/useAiDmLiveActivity';
+import { setTranscriptRemember } from '../../src/features/ai-dm/transcriptPrivacy';
 import { AT, refuse, renderAs, serve, type Routes as ServerRoutes } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 
@@ -286,6 +287,208 @@ describe('reading the story from the server (#2485)', () => {
     expect(loading(log)).toBeTruthy();
     await two.answer(page(said(2, 1, 'The ship sails.')));
     expect(log.textContent).toContain('The ship sails.');
+  });
+});
+
+describe('what a screen reader reads out of the story', () => {
+  const STORY = 'GET /campaigns/1/ai-dm/transcript';
+  const row = (seq: number, kind: string, payload: object, more: object = {}) => ({
+    campaignId: 1, kind, seq, eventId: `e${seq}`, actorUserId: null, actorName: null, clientRef: null, turnId: null, payload, at: AT, ...more,
+  });
+  const said = (seq: number, text: string, more?: object) => row(seq, 'player.action', { text }, { actorName: 'Runa', ...more });
+  /** One reply of the AI, which is read out when it is whole. */
+  const reply = (seq: number, text: string) => [
+    row(seq, 'narration', { text }, { turnId: `t${seq}` }),
+    row(seq + 1, 'turn.ended', { stopReason: 'end_turn' }, { turnId: `t${seq}` }),
+  ];
+  const tool = (seq: number, name: string, more: object = {}) => row(seq, 'tool', { name, isError: false, proposed: false, ...more });
+  const page = (...items: unknown[]) => ({ items, nextCursor: null, hasMore: false });
+  const readOut = async () => {
+    const log = await screen.findByRole('log', { name: 'Narration announcements' });
+    return [...log.children].map((line) => line.textContent);
+  };
+  const story = () => screen.getByRole('log', { name: 'Table transcript' });
+  /** The story is asked for, and is answered when the test says so. */
+  async function openWaiting(routes: ServerRoutes = {}, open: (role: Role) => unknown = openTable) {
+    const waiting: ((answer: unknown) => void)[] = [];
+    const api = server({ [STORY]: () => new Promise((resolve) => { waiting.push(resolve); }), ...routes });
+    await open('player');
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    await waitFor(() => expect(api.listening()).toBe(true));
+    return {
+      answer: (value: unknown) => act(async () => { waiting.shift()!(value); }),
+      answerNewest: (value: unknown) => act(async () => { waiting.pop()!(value); }),
+      live: async (...events: unknown[]) => { for (const event of events) await api.live({ type: 'transcript', event }); },
+      /** An older line, sent again a minute later because something about it changed. */
+      sentAgain: (event: unknown) => api.live({ type: 'transcript', event, at: '2026-01-01T00:01:00.000Z' }),
+      /** The connection breaks and comes back, and the page asks for what it missed. */
+      reconnect: async () => {
+        const asked = waiting.length;
+        await api.drop();
+        await waitFor(() => expect(waiting).toHaveLength(asked + 1), { timeout: 5000 });
+      },
+    };
+  }
+
+  test('not what was said before the page opened, and once each what comes later', async () => {
+    const table = await openWaiting();
+    await table.answer(page(
+      said(1, 'We open the gate.'),
+      ...reply(2, 'It creaks.'),
+      tool(4, 'roll_dice'),
+      tool(5, 'end_encounter', { pendingConfirmation: true, outcome: 'waiting' }),
+    ));
+    expect(story().textContent).toContain('It creaks.');
+    expect(await readOut()).toEqual([]);
+
+    await table.live(said(6, 'I look.'), ...reply(7, 'A hall.'), tool(9, 'roll_dice'));
+    // The DM answers a change that was in the old story.
+    await table.live(tool(5, 'end_encounter', { pendingConfirmation: true, outcome: 'applied' }));
+    await table.live(said(6, 'I look.'));
+    expect(await readOut()).toEqual(['Runa: I look.', 'DM: A hall.', 'Roll dice', 'End encounter · approved and made']);
+  });
+
+  test('a line that comes in while the story loads, but not the story', async () => {
+    const table = await openWaiting();
+    await table.live(...reply(3, 'Something stirs.'));
+    await table.answer(page(said(1, 'We open the gate.'), said(2, 'I wait.'), ...reply(3, 'Something stirs.')));
+    expect(story().textContent).toContain('We open the gate.');
+    expect(await readOut()).toEqual(['DM: Something stirs.']);
+  });
+
+  test('not the story that Retry brings, nor again a line that came in meanwhile', async () => {
+    const table = await openWaiting();
+    await table.answer(refuse(500));
+    await table.live(said(3, 'Something stirs.'));
+    expect(await readOut()).toEqual(['Runa: Something stirs.']);
+    fireEvent.click(within(story()).getByRole('button', { name: 'Retry' }));
+    await table.answer(page(said(1, 'We open the gate.'), said(2, 'I wait.'), said(3, 'Something stirs.')));
+    expect(story().textContent).toContain('We open the gate.');
+    expect(await readOut()).toEqual(['Runa: Something stirs.']);
+    await table.live(said(4, 'I run.'));
+    expect(await readOut()).toEqual(['Runa: Something stirs.', 'Runa: I run.']);
+  });
+
+  test.each(SURFACES)('%s: what was missed after a live line, also when the story could not be read', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.answer(refuse(500));
+    await table.live(said(12, 'I look.'));
+    await table.reconnect();
+    await table.answer(page(said(13, 'I listen.'), ...reply(14, 'A bell.')));
+    expect(await readOut()).toEqual(['Runa: I look.', 'Runa: I listen.', 'DM: A bell.']);
+  });
+
+  test.each(SURFACES)('%s: what was missed while the story is still loading', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.live(said(12, 'I look.'));
+    await table.reconnect();
+    // The catch-up answers before the story does.
+    await table.answerNewest(page(said(13, 'I listen.')));
+    await table.answer(page(said(5, 'We open the gate.'), said(12, 'I look.')));
+    expect(await readOut()).toEqual(['Runa: I look.', 'Runa: I listen.']);
+  });
+
+  test.each(SURFACES)('%s: not an old message that the AI takes up while the story loads', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.sentAgain(said(5, 'We open the gate.'));
+    await table.sentAgain(said(6, 'I wait.', { payload: { text: 'I wait.', unread: 'dropped' } }));
+    await table.answer(page(said(4, 'We arrive.'), said(5, 'We open the gate.')));
+    expect(await readOut()).toEqual(['Runa: I wait. · The AI did not read this message. Send it again to get an answer.']);
+  });
+
+  test.each(SURFACES)('%s: not an old message that the AI takes up when the story could not be read, nor what is missed after it', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.answer(refuse(500));
+    await table.sentAgain(said(5, 'We open the gate.'));
+    expect(await readOut()).toEqual([]);
+    await table.reconnect();
+    await table.answer(page(said(6, 'It creaks.')));
+    expect(await readOut()).toEqual([]);
+  });
+
+  test.each(SURFACES)('%s: a message missed on a page with the whole story, also when the AI has taken it up since', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.answer(page(said(1, 'We open the gate.')));
+    await table.reconnect();
+    await table.sentAgain(said(2, 'I wait.'));
+    await table.answer(page(said(2, 'I wait.')));
+    expect(await readOut()).toEqual(['Runa: I wait.']);
+  });
+
+  test('a rules answer, and my own message, that came before the story', async () => {
+    const table = await openWaiting({
+      [`GET ${SESSION}`]: () => ({ ...session, levers: ['rules_lookup'] }),
+      'POST /campaigns/1/ai-dm/rules-lookup': () => ({ query: 'cover', result: 'Half cover gives +2.' }),
+    });
+    fireEvent.change(await box(), { target: { value: 'I hide.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(story().textContent).toContain('I hide.'));
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rules lookup' }));
+    fireEvent.change(screen.getByPlaceholderText('Ask a rules question…'), { target: { value: 'cover' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Look it up' }));
+    await waitFor(() => expect(story().textContent).toContain('Half cover gives +2.'));
+    await table.answer(page(said(1, 'We open the gate.')));
+    expect(story().textContent).toContain('We open the gate.');
+    const heard = await readOut();
+    expect(heard).toHaveLength(2);
+    expect(heard[0]).toBe('robin: I hide.');
+    expect(heard[1]).toContain('Half cover gives +2.');
+  });
+
+  test('not the scene that stands in for a story the server does not have', async () => {
+    const table = await openWaiting({ [`GET ${SESSION}`]: () => ({ ...session, scene: 'The chapel', lastNarration: 'The bell rings.' }) });
+    await table.answer(page());
+    await waitFor(() => expect(story().textContent).toContain('The bell rings.'));
+    await table.live(said(1, 'I listen.'));
+    expect(await readOut()).toEqual(['Runa: I listen.']);
+  });
+
+  test('not the copy kept on this device', async () => {
+    setTranscriptRemember(1, true);
+    const first = await openWaiting();
+    await first.answer(page(said(1, 'We open the gate.')));
+    cleanup();
+    const again = await openWaiting();
+    await waitFor(() => expect(story().textContent).toContain('We open the gate.'));
+    expect(await readOut()).toEqual([]);
+    await again.answer(page(said(1, 'We open the gate.'), said(2, 'I wait.')));
+    expect(await readOut()).toEqual([]);
+  });
+
+  test('my own message once, also when the live line comes after the answer', async () => {
+    const api = server();
+    openTable('player');
+    await waitFor(async () => expect((await box()).disabled).toBe(false));
+    await waitFor(() => expect(api.listening()).toBe(true));
+    fireEvent.change(await box(), { target: { value: 'I hide.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(async () => expect(await readOut()).toEqual(['robin: I hide.']));
+    const { clientRef } = api.to('POST', '/campaigns/1/ai-dm/message')[0]!.body as { clientRef: string };
+    await api.live({ type: 'transcript', event: said(1, 'I hide.', { actorName: 'robin', clientRef }) });
+    expect(await readOut()).toEqual(['robin: I hide.']);
+  });
+
+  test('nothing of the table that was open before', async () => {
+    const api = server({
+      [STORY]: () => page(said(1, 'We open the gate.')),
+      'GET /campaigns/2/ai-dm': () => ({ campaignId: 2, mode: 'driver', enabled: true, tokenBudget: 1000, tokensUsed: 0 }),
+      'GET /campaigns/2/ai-dm/session': () => ({ ...session, campaignId: 2 }),
+      'GET /campaigns/2/ai-dm/transcript': () => page({ ...said(1, 'The ship sails.'), campaignId: 2, eventId: 'other' }),
+    });
+    renderAs('player', (
+      <>
+        <Link to="/c/2/table">Other table</Link>
+        <Routes><Route path="/c/:campaignId/table" element={<AiTablePage />} /></Routes>
+      </>
+    ), '/c/1/table');
+    await waitFor(() => expect(api.listening()).toBe(true));
+    await waitFor(() => expect(story().textContent).toContain('We open the gate.'));
+    await api.live({ type: 'transcript', event: said(2, 'I wait.') });
+    expect(await readOut()).toEqual(['Runa: I wait.']);
+    fireEvent.click(screen.getByRole('link', { name: 'Other table' }));
+    await waitFor(() => expect(story().textContent).toContain('The ship sails.'));
+    expect(await readOut()).toEqual([]);
   });
 });
 
