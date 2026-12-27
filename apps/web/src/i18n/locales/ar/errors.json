@@ -45,7 +45,7 @@
     "forbidden_tool": "That tool isn't allowed here.",
     "forbidden_secret_read": "That secret can't be read from here.",
     "no_creatures_installed": "لا توجد مخلوقات على هذا الخادم بعد. يمكن لمسؤول الخادم تثبيت حزمة قواعد فيها مخلوقات، أو يمكنك إضافة مخلوقاتك في الموسوعة (Add homebrew).",
-    "no_creatures_for_game": "لا توجد على هذا الخادم مخلوقات للعبة هذه الحملة، ولا تُستخدم مخلوقات الألعاب الأخرى. يمكن لمسؤول الخادم تثبيت حزمة قواعد فيها مخلوقات لهذه اللعبة، أو يمكنك إضافة مخلوقاتك في الموسوعة (Add homebrew).",
+    "no_creatures_for_game": "لا توجد في هذه الحملة مخلوقات من لعبتها، ولا تُستخدم مخلوقات الألعاب الأخرى. يمكن لمسؤول الخادم تثبيت حزمة قواعد فيها مخلوقات لهذه اللعبة. ويجب أن تكون الحزمة الإضافية امتدادًا (extension) لهذه اللعبة ومفعّلة في إعدادات الحملة (Additional content packs). ويمكنك أيضًا إضافة مخلوقاتك في الموسوعة (Add homebrew).",
     "no_creatures_match": "لا يوجد مخلوق يناسب هذه الحدود. غيّر الحدود أو امسحها، ثم حاول مرة أخرى.",
     "no_creatures_rated": "المخلوقات هنا ليس لها تصنيف يستطيع Campfire استخدامه، لذلك لا يمكنه اختيار أي منها. أنشئ قتالًا وأضفها بنفسك.",
     "empty-roster": "No creatures selected yet — add or reroll a slot to build the encounter.",

@@ -135,7 +135,7 @@ describe('the preview', () => {
     expect(screen.queryByText('A fair fight for four heroes.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create encounter' })).toBeNull();
     await i18n.changeLanguage('ar');
-    expect(await screen.findByText(/لا توجد على هذا الخادم مخلوقات للعبة هذه الحملة/)).toBeTruthy();
+    expect(await screen.findByText(/لا توجد في هذه الحملة مخلوقات من لعبتها/)).toBeTruthy();
   });
 
   test.each([

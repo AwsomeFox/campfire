@@ -4021,7 +4021,7 @@ export class EncountersService {
         ? {
             code: 'no_creatures_for_game',
             message:
-              "This server has no creatures for this campaign's game, and creatures from other games are not used. A server admin can install a rule pack with creatures for this game, or you can add your own in the compendium (Add homebrew).",
+              "This campaign has no creatures from its own game, and creatures from other games are not used. A server admin can install a rule pack with creatures for this game. An extra pack must be an extension of this game and turned on in the campaign settings (Additional content packs). You can also add your own creatures in the compendium (Add homebrew).",
           }
         : {
             code: 'no_creatures_installed',
