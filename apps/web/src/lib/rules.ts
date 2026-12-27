@@ -31,6 +31,7 @@ import {
   PF2E_PACK_SLUG,
   SF2E_PACK_SLUG,
   PF1E_PACK_SLUG,
+  PF1E_ADAPTER_ID,
   resolverImplementsSystemMath,
   STARFINDER_ADAPTER_ID,
   ruleSystemAdapter,
@@ -301,10 +302,14 @@ export interface RulesetSupport {
   byHand: RulesetPart[];
 }
 
+/** Their adapters count experience points with the table of D&D 3.5, which asks for fewer than these games do. */
+const OTHER_XP_TABLE = [PF1E_ADAPTER_ID, STARFINDER_ADAPTER_ID];
+
 /**
  * What Campfire works out for a rule system and what people do or check by hand. Every answer
- * comes from the adapter, so this changes with the code. A part is "by hand" too when Campfire
- * shows a general number that is not this game's rule, such as a flat +2 for a trained save.
+ * comes from the adapter, so this changes with the code; only {@link OTHER_XP_TABLE} is a list.
+ * A part is "by hand" too when Campfire shows a general number that is not this game's rule,
+ * such as a flat +2 for a trained save.
  */
 export function rulesetSupport(
   ruleSystem?: string | null,
@@ -314,10 +319,14 @@ export function rulesetSupport(
   const d20Checks = hasNeutralD20ChecksForAdapter(adapter);
   const fullyChecked = resolverImplementsSystemMath(adapter);
   const hasTurns = hasInitiativeRollForAdapter(adapter);
+  // Checks and initiative are d20 plus the ability. That is not the check of a game that adds the
+  // level (13th Age), rolls at or under the score (old-school) or rolls a dice pool (Open Legend).
+  const dicePool = !!adapter.attributeDicePool;
+  const plainChecks = d20Checks && !adapter.levelInitiativeBonus && !adapter.hasTargetNumberSaves;
   /** true: worked out, false: by hand, null: not a part of this game or nothing to say. */
   const parts: Record<RulesetPart, boolean | null> = {
-    initiative: hasTurns ? true : null,
-    checks: d20Checks || !!adapter.attributeDicePool,
+    initiative: hasTurns ? !dicePool : null,
+    checks: plainChecks,
     // The sheet has the skills of D&D 5e and no rank for a save, so other systems need a look.
     skills: d20Checks ? fullyChecked : null,
     saves: d20Checks ? fullyChecked : null,
@@ -329,7 +338,7 @@ export function rulesetSupport(
     spellSlots: d20Checks ? (adapter.characterSheet?.supportsSpellSlotEditor ?? true) : null,
     rests: !!adapter.restModel || !!adapter.restOptions,
     dying: hpModelForAdapter(adapter).deathSaves,
-    levelDue: d20Checks ? !!adapter.supportsXpProgression : null,
+    levelDue: d20Checks ? !!adapter.supportsXpProgression && !OTHER_XP_TABLE.includes(adapter.id) : null,
     difficulty: !!adapter.supportsEncounterDifficulty,
   };
   const names = Object.keys(parts) as RulesetPart[];

@@ -66,22 +66,22 @@ depends on the game. The app says this in one line where you choose a game: in t
 - **Starfinder 2e** — Campfire works out: initiative, ability checks, attack rolls, weapon
   attack bonuses, actions in a turn, and when a level-up is due. You do or check yourself:
   skills, saving throws, counting spell slots, rests, dying, and how hard a fight is.
-- **Pathfinder 1e SRD** — Campfire works out: initiative, ability checks, attack rolls,
-  counting spell slots, and when a level-up is due. You do or check yourself: skills, saving
-  throws, critical hits, weapon attack bonuses, actions in a turn, rests, dying, and how
-  hard a fight is.
-- **Starfinder 1e** — Campfire works out: initiative, ability checks, attack rolls, rests,
-  and when a level-up is due. You do or check yourself: skills, saving throws, critical
-  hits, weapon attack bonuses, actions in a turn, counting spell slots, dying, and how hard
+- **Pathfinder 1e SRD** — Campfire works out: initiative, ability checks, attack rolls, and
+  counting spell slots. You do or check yourself: skills, saving throws, critical hits, weapon
+  attack bonuses, actions in a turn, rests, dying, when a level-up is due, and how hard a
+  fight is.
+- **Starfinder 1e** — Campfire works out: initiative, ability checks, attack rolls, and rests.
+  You do or check yourself: skills, saving throws, critical hits, weapon attack bonuses,
+  actions in a turn, counting spell slots, dying, when a level-up is due, and how hard a fight
+  is.
+- **13th Age (Archmage SRD)** — Campfire works out: initiative and attack rolls. You do or
+  check yourself: ability checks, skills, saving throws, critical hits, weapon attack bonuses,
+  actions in a turn, counting spell slots, rests, dying, when a level-up is due, and how hard
   a fight is.
-- **13th Age (Archmage SRD)** — Campfire works out: initiative, ability checks, and attack
-  rolls. You do or check yourself: skills, saving throws, critical hits, weapon attack
-  bonuses, actions in a turn, counting spell slots, rests, dying, when a level-up is due,
-  and how hard a fight is.
-- **Open Legend** — Campfire works out: initiative, ability checks, and attack rolls. You do
-  or check yourself: actions in a turn, rests, dying, and how hard a fight is.
-- **OSR retroclones** — Campfire works out: initiative, ability checks, and attack rolls.
-  You do or check yourself: skills, saving throws, weapon attack bonuses, actions in a turn,
+- **Open Legend** — Campfire works out: attack rolls. You do or check yourself: initiative,
+  ability checks, actions in a turn, rests, dying, and how hard a fight is.
+- **OSR retroclones** — Campfire works out: initiative and attack rolls. You do or check
+  yourself: ability checks, skills, saving throws, weapon attack bonuses, actions in a turn,
   counting spell slots, rests, dying, when a level-up is due, and how hard a fight is.
 - **Ironsworn: Starforged** — You do or check yourself: ability checks, attack rolls, rests,
   dying, and how hard a fight is.
@@ -91,24 +91,41 @@ condition does and what a new level brings, you do yourself.
 
 What the words mean:
 
+- **Initiative** — in Open Legend, Campfire rolls a d20 plus Agility, not the dice of the game.
+  It puts the fight in an order, but you may want to roll and type in the result yourself.
+- **Ability checks** — Campfire rolls a d20 plus the bonus of the ability. In 13th Age, add the
+  level and the background yourself. Many old-school games want a roll at or under the score
+  instead. In Open Legend, open the dice tray and set the attribute and its score; Campfire
+  then rolls the right dice.
 - **Attack rolls** — the roll against the target's armor class, and the damage. Add what
   comes from the moment yourself, such as cover or the penalty for a second attack in
-  Pathfinder 2e.
+  Pathfinder 2e. One thing is already in the roll: in a 13th Age fight, Campfire adds the
+  escalation die to the attacks of the characters, so do not add it again.
 - **Critical hits** — where you check them yourself, Campfire uses the rule of D&D 5e: a
   natural 20 hits and doubles the damage dice.
 - **Weapon attack bonuses** — Campfire fills in the bonus of an equipped weapon from the
   character's sheet. Where it does not, type the bonus into the action.
-- **Skills and saving throws** — you can roll them in every game with a d20. But the skill
-  list is the one of D&D 5e, and outside D&D 5e the bonus for training is too simple:
+- **Skills and saving throws** — you can roll them on the character's sheet. The old-school
+  games have only saving throws there, Open Legend and Ironsworn: Starforged have neither. The
+  skill list is the one of D&D 5e, and outside D&D 5e the bonus for training is too simple:
   Pathfinder 2e and Starfinder 2e count every trained save as Trained, the other games add 2.
 - **Counting spell slots** — you type in how many slots a character has. Campfire counts
   the used ones.
 - **Rests** — in D&D 5e and Starfinder 1e the rests on a character's sheet follow the rules of
-  the game. In the others, a long rest gives back all hit points, which may be more than your
-  rules say. A rest for the whole party does the same in Starfinder 1e and leaves stamina and
-  resolve alone.
+  the game, but a short rest in D&D 5e needs your help: **Short Rest** on the sheet spends no hit
+  dice and heals nothing. To spend them, the DM uses **Rest party** on the party page. A
+  Warlock's spell slots do not come back on a short rest; press **Restore** beside them. In the
+  other games, a long rest gives back all hit points, which may be more than your rules say. A
+  rest for the whole party does the same in Starfinder 1e and leaves stamina and resolve alone.
+- **Dying** — in D&D 5e, Campfire keeps the death saves. In a Starfinder 1e fight, it marks a
+  character at 0 hit points as dying, and takes 1 Resolve Point when a dying character is hit
+  again, so do not take that one yourself. With no Resolve Points left after such a hit, or after
+  massive damage, it marks the character dead. The Resolve Points lost each turn and getting
+  stable are up to you. In the other games, a character at 0 hit points is just down.
 - **When a level-up is due** — Campfire compares the experience points with the table of the
-  game. The level-up itself adds one level and the hit points you type in, nothing more.
+  game. In Pathfinder 1e and Starfinder 1e it uses the table of an older game that asks for
+  fewer points, so check your rulebook when the sheet says **Ready to level up**. The level-up
+  itself adds one level and the hit points you type in, nothing more.
 
 ## Using it
 
