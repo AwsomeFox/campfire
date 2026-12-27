@@ -5,7 +5,7 @@ import { CheckRequest, ConditionInstance, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_
 import i18n from '../../src/i18n';
 import { localeController } from '../../src/i18n/locale';
 import { CheckRequestPrompts } from '../../src/features/encounters/CheckRequests';
-import { formatCombatLogAnnouncement, formatCombatLogEventSummary } from '../../src/features/encounters/combatLogAccessibility';
+import { formatCombatLogAnnouncement, formatCombatLogChainSummary, formatCombatLogEventSummary, groupCombatLogEvents } from '../../src/features/encounters/combatLogAccessibility';
 import { serverFightText, targetResultText, turnSlotHelp } from '../../src/features/encounters/serverFightText';
 import { attackSpec, installBrowserStubs, renderInApp, stubServer, turnWorkspace } from './support/fight';
 import { aria, fight, goblin, openFight, orc } from './support/fightPage';
@@ -184,6 +184,15 @@ describe('sentences of the server', () => {
     expect(formatCombatLogAnnouncement(i18n.t, line)).not.toMatch(/[A-Za-z]/);
     await speak('en');
     expect(formatCombatLogEventSummary(i18n.t, line)).toBe(`7: ${detail}`);
+  });
+
+  test('an action that was taken back reads so, and not as used again', async () => {
+    const chain = (phase: 'declare' | 'undo', detail: string) =>
+      groupCombatLogEvents([event(1, detail, { type: 'correction', actor: '7', actorId: 11, target: null, targetId: null, chainId: 'c', phase, metadata: { actionName: '1' } })])[0];
+    expect(formatCombatLogChainSummary(i18n.t, chain('undo', 'undid 1'))).toContain('تراجع عن');
+    await speak('en');
+    expect(formatCombatLogChainSummary(i18n.t, chain('undo', 'undid 1'))).toBe('7: undid 1');
+    expect(formatCombatLogChainSummary(i18n.t, chain('declare', 'used 1'))).toBe('7: used 1');
   });
 
   test('about the turn of the lair', async () => {
