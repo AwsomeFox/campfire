@@ -107,34 +107,12 @@ import { useTranslation } from 'react-i18next';
 import { CharacterDetailLoadingSkeleton } from './CharacterDetailLoadingSkeleton';
 import { Field } from '../../components/Field';
 import {
-  CHARACTER_AC_LABEL,
-  CHARACTER_ACTION_DAMAGE_HELP,
-  CHARACTER_ACTION_DAMAGE_LABEL,
   CHARACTER_ACTION_FIELD,
-  CHARACTER_ACTION_KIND_LABEL,
-  CHARACTER_ACTION_NAME_LABEL,
-  CHARACTER_ACTION_NOTES_LABEL,
   CHARACTER_ACTION_PREFIX,
-  CHARACTER_ACTION_TO_HIT_HELP,
-  CHARACTER_ACTION_TO_HIT_LABEL,
-  CHARACTER_BACKGROUND_LABEL,
-  CHARACTER_CLASS_LABEL,
-  CHARACTER_CONDITION_HELP,
-  CHARACTER_CONDITION_LABEL,
   CHARACTER_CONDITION_PREFIX,
   CHARACTER_DEFENSE_PREFIX,
-  CHARACTER_DEFENSE_TYPE_LABEL,
   CHARACTER_EDIT_PREFIX,
   CHARACTER_FIELD,
-  CHARACTER_HP_MAX_HELP,
-  CHARACTER_HP_MAX_LABEL,
-  CHARACTER_LEVEL_LABEL,
-  CHARACTER_NAME_LABEL,
-  CHARACTER_SPECIES_LABEL,
-  CHARACTER_SPEED_LABEL,
-  CHARACTER_STATUS_LABEL,
-  CHARACTER_STORY_HELP,
-  CHARACTER_STORY_LABEL,
   CHARACTER_STORY_PREFIX,
 } from '../../components/formFieldLabels';
 import { NotFoundState } from '../../components/NotFoundState';
@@ -171,13 +149,10 @@ import { CharacterCompletionBanner } from './CharacterCompletionBanner';
 import { CharacterInventorySection } from './CharacterInventorySection';
 import { parseLocalizedInteger } from '../../lib/i18nNumbers';
 import {
-  XP_AWARD_HELP,
-  XP_AWARD_LABEL,
   hpDeltaLabel,
   hpFullHealLabel,
   saveProficiencyLabel,
   skillProficiencyLabel,
-  skillRankLabel,
   type SkillProficiencyRank,
 } from './characterSheetA11y';
 import {
@@ -192,6 +167,7 @@ import { adapterConditionLabel, adapterResourceLabel } from '../../lib/adapterVo
 import { PageHeader } from '../../components/PageHeader';
 
 export default function CharacterPage() {
+  const { t } = useTranslation();
   const { campaignId, characterId } = useParams<{ campaignId: string; characterId: string }>();
   const cid = Number(campaignId);
   const id = Number(characterId);
@@ -272,7 +248,7 @@ export default function CharacterPage() {
       if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
       } else {
-        setError(err instanceof ApiError ? err.message : "Couldn't load this character.");
+        setError(err instanceof ApiError ? err.message : t('characterSheet.loadFailed'));
       }
     } finally {
       setLoading(false);
@@ -309,15 +285,15 @@ export default function CharacterPage() {
   }, [cid]);
 
   function ownerLabel(ownerUserId: string | null): string {
-    if (!ownerUserId) return 'DM-managed';
+    if (!ownerUserId) return t('characterSheet.dmManaged');
     const member = members.find((m) => String(m.userId) === ownerUserId);
-    return member?.displayName || member?.username || 'Unknown player';
+    return member?.displayName || member?.username || t('characterSheet.unknownPlayer');
   }
 
   if (!Number.isFinite(cid) || !Number.isFinite(id)) {
     return (
       <div className="max-w-5xl cf-page">
-        <ErrorNote message="Character not found." />
+        <ErrorNote message={t('characterSheet.notFound')} />
       </div>
     );
   }
@@ -329,7 +305,7 @@ export default function CharacterPage() {
   if (notFound && !character) {
     return (
       <div className="max-w-5xl cf-page">
-        <NotFoundState title="Character not found" backTo={`/c/${cid}/party`} backLabel="← Back to party" />
+        <NotFoundState title={t('characterSheet.notFoundTitle')} backTo={`/c/${cid}/party`} backLabel={t('characterSheet.back')} />
       </div>
     );
   }
@@ -347,12 +323,8 @@ export default function CharacterPage() {
   const myUserId = me?.user.id;
   const isOwner = character.ownerUserId != null && myUserId != null && character.ownerUserId === String(myUserId);
   const canEdit = canDmWrite || (canPlayerWrite && isOwner);
-  const classField = adapter.characterSheet?.classField ?? { label: 'Class', placeholder: 'Class', required: true, visible: true };
-  const classSummary = classField.visible && character.className.trim()
-    ? `${character.className} · `
-    : classField.visible
-      ? `${classField.label} not set · `
-      : '';
+  const classVisible = adapter.characterSheet?.classField?.visible ?? true;
+  const classSummary = classVisible ? `${character.className.trim() || t('characterSheet.noClass')} · ` : '';
   const showSavingThrowEditor = adapter.characterSheet?.supportsSavingThrowEditor ?? true;
   const showSkillEditor = adapter.characterSheet?.supportsSkillEditor ?? true;
   const showSpellSlotEditor = adapter.characterSheet?.supportsSpellSlotEditor ?? true;
@@ -373,9 +345,9 @@ export default function CharacterPage() {
         portraitUrl: attachmentFileUrl(attachment.id, { hidden: attachment.hidden, updatedAt: attachment.updatedAt }),
       });
       await load();
-      announce('Portrait saved');
+      announce(t('characterSheet.portraitSaved'));
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Couldn't save the portrait.");
+      setActionError(err instanceof ApiError ? err.message : t('characterSheet.portraitFailed'));
     }
   }
 
@@ -389,7 +361,7 @@ export default function CharacterPage() {
       await api.delete(`${API}/characters/${id}`);
       setPendingUndo(true);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Couldn't move this character to the Trash.");
+      setActionError(err instanceof ApiError ? err.message : t('characterSheet.trashFailed'));
     } finally {
       setTrashing(false);
     }
@@ -399,7 +371,7 @@ export default function CharacterPage() {
     await api.post(`${API}/characters/${id}/restore`);
     setPendingUndo(false);
     await load();
-    announce('Character restored');
+    announce(t('characterSheet.restored'));
   }
 
   async function markActive() {
@@ -408,9 +380,9 @@ export default function CharacterPage() {
     try {
       await api.patch(`${API}/characters/${id}`, { status: 'active' });
       await load();
-      announce('Character marked active');
+      announce(t('characterSheet.madeActive'));
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Couldn't mark this character active.");
+      setActionError(err instanceof ApiError ? err.message : t('characterSheet.madeActiveFailed'));
     } finally {
       setMarkingActive(false);
     }
@@ -422,7 +394,7 @@ export default function CharacterPage() {
         <DetailPageWayfinding
           campaignId={cid}
           defaultPath={`/c/${cid}/party`}
-          defaultLabel="← Back to party"
+          defaultLabel={t('characterSheet.back')}
         />
       </div>
 
@@ -443,13 +415,16 @@ export default function CharacterPage() {
         )}
         subtitle={
           <>
-            {classSummary}Level {character.level} · played by{' '}
-            {character.ownerUserId ? ownerLabel(character.ownerUserId) : 'DM'}
+            {t('characterSheet.subtitle', {
+              class: classSummary,
+              level: character.level,
+              player: character.ownerUserId ? ownerLabel(character.ownerUserId) : t('characterSheet.dm'),
+            })}
             {xpProgress?.ready && (
               <span className="cf-print-hide" aria-hidden="true">
                 {' · '}
-                <span className="tag tag-accent text-[9px]" aria-label="Ready to level up">
-                  Ready to level up
+                <span className="tag tag-accent text-[9px]" aria-label={t('characterSheet.levelUpReady')}>
+                  {t('characterSheet.levelUpReady')}
                 </span>
               </span>
             )}
@@ -457,7 +432,7 @@ export default function CharacterPage() {
         }
       >
         {character.status !== 'active' && <StatusTag status={character.status} />}
-        {isOwner && <Chip variant="dm" className="cf-print-hide">You can edit</Chip>}
+        {isOwner && <Chip variant="dm" className="cf-print-hide">{t('characterSheet.youCanEdit')}</Chip>}
         <div className="flex items-center gap-1 ml-auto">
           {!editingSheet && (
             <PrintControl
@@ -467,7 +442,7 @@ export default function CharacterPage() {
           )}
           {canEdit && !editingSheet && (
             <Btn density="xs" ghost className="cf-print-hide text-xs" onClick={() => setEditingSheet(true)}>
-              ✎ Edit sheet
+              {t('characterSheet.edit')}
             </Btn>
           )}
           {canEdit && (
@@ -609,7 +584,7 @@ export default function CharacterPage() {
               </section>
             ) : adapter.characterSheet?.genericModeDescription ? (
               <Card className="space-y-1.5">
-                <h2 id="character-rules-native-heading" className="card-kicker mb-0">Rules-native sheet mode</h2>
+                <h2 id="character-rules-native-heading" className="card-kicker mb-0">{t('characterSheet.nativeMode')}</h2>
                 <p className="text-xs text-secondary">{adapter.characterSheet.genericModeDescription}</p>
               </Card>
             ) : null}
@@ -652,15 +627,15 @@ export default function CharacterPage() {
               >
                 <Card className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 id={`${characterSheetSectionId('background')}-heading`} className="card-kicker mb-0">Background</h2>
+                    <h2 id={`${characterSheetSectionId('background')}-heading`} className="card-kicker mb-0">{t('characterSheet.background')}</h2>
                   </div>
                   <div className="space-y-1.5 text-[13px]">
                     <div className="flex justify-between gap-2">
-                      <span className="text-muted">Species</span>
+                      <span className="text-muted">{t('characterSheet.species')}</span>
                       <span>{character.species || '—'}</span>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span className="text-muted">Background</span>
+                      <span className="text-muted">{t('characterSheet.background')}</span>
                       <span>{character.background || '—'}</span>
                     </div>
                   </div>
@@ -710,7 +685,7 @@ export default function CharacterPage() {
                           kind="portrait"
                           shape="circle"
                           previewUrl={character.portraitUrl ?? undefined}
-                          label="Portrait"
+                          label={t('characterSheet.portrait')}
                           onUploaded={savePortrait}
                           onError={setActionError}
                         />
@@ -723,10 +698,10 @@ export default function CharacterPage() {
                         />
                       ) : (
                         <span className="cf-print-only h-24 w-24 rounded-full border border-dashed border-[var(--color-neutral-700)] flex items-center justify-center text-[length:var(--type-label)] text-secondary">
-                          Portrait
+                          {t('characterSheet.portrait')}
                         </span>
                       )}
-                      <span className="text-[length:var(--type-label)] text-secondary cf-print-hide">Click or drop to change</span>
+                      <span className="text-[length:var(--type-label)] text-secondary cf-print-hide">{t('characterSheet.portraitHint')}</span>
                       <div className="cf-print-hide pt-1">
                         <AiPortraitButton campaignId={cid} target={{ type: 'character', id: character.id }} onAttached={load} />
                       </div>
@@ -739,7 +714,7 @@ export default function CharacterPage() {
                     />
                   ) : (
                     <span className="h-24 w-24 rounded-full border border-dashed border-[var(--color-neutral-700)] flex items-center justify-center text-[length:var(--type-label)] text-secondary">
-                      Portrait
+                      {t('characterSheet.portrait')}
                     </span>
                   )}
                 </Card>
@@ -750,10 +725,10 @@ export default function CharacterPage() {
                 className="cf-sheet-section"
               >
                 <Card className="space-y-2">
-                  <h2 id={`${characterSheetSectionId('player')}-heading`} className="card-kicker mb-0">Player</h2>
+                  <h2 id={`${characterSheetSectionId('player')}-heading`} className="card-kicker mb-0">{t('characterSheet.player')}</h2>
                   <div className="space-y-1.5 text-[13px]">
                     <div className="flex justify-between">
-                      <span className="text-muted">Owner</span>
+                      <span className="text-muted">{t('characterSheet.owner')}</span>
                       <span>{ownerLabel(character.ownerUserId)}</span>
                     </div>
                     <DdbProvenanceRow ddbId={character.ddbId} canEdit={canEdit} />
@@ -772,7 +747,7 @@ export default function CharacterPage() {
         */}
         <aside
           className="min-w-0 cf-print-hide xl:col-span-2 2xl:col-span-1"
-          aria-label="Roll feed"
+          aria-label={t('characterSheet.rollFeed')}
           data-testid="character-roll-feed"
         >
           <SharedDiceLog campaignId={cid} />
@@ -787,7 +762,7 @@ export default function CharacterPage() {
 
       {pendingUndo && (
         <UndoSnackbar
-          message={`${character.name} moved to the Trash.`}
+          message={t('characterSheet.movedToTrash', { name: character.name })}
           onUndo={undoTrash}
           onExpire={() => navigate(`/c/${cid}/party`)}
         />
@@ -831,10 +806,10 @@ function SheetEditForm({
   const formatLocale = useFormattingLocale();
   const announce = useAnnounce();
   const clearPersistedDraftRef = useRef<() => void>(() => {});
-  const classField = adapter.characterSheet?.classField ?? { label: 'Class', placeholder: 'Class', required: true, visible: true };
-  const classFieldVisible = classField.visible;
+  const classField = adapter.characterSheet?.classField;
+  const classFieldVisible = classField?.visible ?? true;
   const twoArmorClasses = hasTwoArmorClasses(adapter);
-  const defenseLabel = adapter.presentation?.defense.short ?? adapter.presentation?.defense.full ?? CHARACTER_AC_LABEL;
+  const defenseLabel = adapter.presentation?.defense.short ?? adapter.presentation?.defense.full ?? t('characterSheet.fields.ac');
   const statFields = Object.keys(stats).map((key) => ({ key, label: abilityLabelForAdapter(adapter, key) }));
 
   const draft = snapshotCharacterSheetDraft({
@@ -913,10 +888,10 @@ function SheetEditForm({
       });
       clearPersistedDraftRef.current();
       onSaved();
-      announce(`${name.trim()} profile saved`);
+      announce(t('characterSheet.saved', { name: name.trim() }));
       return true;
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't save the sheet.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.saveFailed'));
       return false;
     } finally {
       setSaving(false);
@@ -993,34 +968,34 @@ function SheetEditForm({
       <Field
         idPrefix={CHARACTER_EDIT_PREFIX}
         name={CHARACTER_FIELD.name}
-        label={CHARACTER_NAME_LABEL}
+        label={t('characterSheet.fields.name')}
         labelClassName={cardLabel}
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="Name"
+        placeholder={t('characterSheet.fields.name')}
         required
       />
-      <div className={classField.visible ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-1 gap-2.5'}>
+      <div className={classFieldVisible ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-1 gap-2.5'}>
         <Field
           idPrefix={CHARACTER_EDIT_PREFIX}
           name={CHARACTER_FIELD.species}
-          label={CHARACTER_SPECIES_LABEL}
+          label={t('characterSheet.species')}
           labelClassName={cardLabel}
           value={species}
           onChange={(e) => setSpecies(e.target.value)}
-          placeholder="Species"
+          placeholder={t('characterSheet.species')}
           optional
         />
-        {classField.visible && (
+        {classFieldVisible && (
           <Field
             idPrefix={CHARACTER_EDIT_PREFIX}
             name={CHARACTER_FIELD.className}
-            label={classField.label || CHARACTER_CLASS_LABEL}
+            label={t('characterSheet.class')}
             labelClassName={cardLabel}
             value={className}
             onChange={(e) => setClassName(e.target.value)}
-            placeholder={classField.placeholder}
-            optional={!classField.required}
+            placeholder={t('characterSheet.class')}
+            optional={!(classField?.required ?? true)}
           />
         )}
       </div>
@@ -1028,11 +1003,11 @@ function SheetEditForm({
         <Field
           idPrefix={CHARACTER_EDIT_PREFIX}
           name={CHARACTER_FIELD.background}
-          label={CHARACTER_BACKGROUND_LABEL}
+          label={t('characterSheet.background')}
           labelClassName={cardLabel}
           value={background}
           onChange={(e) => setBackground(e.target.value)}
-          placeholder="Background"
+          placeholder={t('characterSheet.background')}
           optional
         />
         {/* type="text" + inputMode="numeric" (issue #633): a type="number" field
@@ -1041,7 +1016,7 @@ function SheetEditForm({
         <Field
           idPrefix={CHARACTER_EDIT_PREFIX}
           name={CHARACTER_FIELD.level}
-          label={CHARACTER_LEVEL_LABEL}
+          label={t('characterSheet.fields.level')}
           labelClassName={cardLabel}
           type="text"
           inputMode="numeric"
@@ -1053,7 +1028,7 @@ function SheetEditForm({
             setLevel(e.target.value);
             setFieldErrors((fe) => ({ ...fe, level: '' }));
           }}
-          placeholder="Level"
+          placeholder={t('characterSheet.fields.level')}
         />
         {twoArmorClasses && (
           <Field
@@ -1092,7 +1067,7 @@ function SheetEditForm({
         <Field
           idPrefix={CHARACTER_EDIT_PREFIX}
           name={CHARACTER_FIELD.speed}
-          label={CHARACTER_SPEED_LABEL}
+          label={t('characterSheet.fields.speed')}
           labelClassName={cardLabel}
           type="text"
           inputMode="numeric"
@@ -1103,7 +1078,7 @@ function SheetEditForm({
             setSpeed(e.target.value);
             setFieldErrors((fe) => ({ ...fe, speed: '' }));
           }}
-          placeholder={CHARACTER_SPEED_LABEL}
+          placeholder={t('characterSheet.fields.speed')}
           optional
         />
       </div>
@@ -1111,25 +1086,25 @@ function SheetEditForm({
         <Field
           idPrefix={CHARACTER_EDIT_PREFIX}
           name={CHARACTER_FIELD.hpMax}
-          label={CHARACTER_HP_MAX_LABEL}
+          label={t('characterSheet.fields.maxHp')}
           labelClassName={cardLabel}
           type="text"
           inputMode="numeric"
           min={1}
           value={hpMax}
           error={fieldErrors.hpMax || null}
-          help={CHARACTER_HP_MAX_HELP}
+          help={t('characterSheet.fields.maxHpHelp')}
           onChange={(e) => {
             setHpMax(e.target.value);
             setFieldErrors((fe) => ({ ...fe, hpMax: '' }));
           }}
-          placeholder="Max HP"
+          placeholder={t('characterSheet.fields.maxHp')}
         />
         <Field
           idPrefix={CHARACTER_EDIT_PREFIX}
           name={CHARACTER_FIELD.status}
           as="select"
-          label={CHARACTER_STATUS_LABEL}
+          label={t('characterSheet.fields.status')}
           labelClassName={cardLabel}
           className="field col-span-2"
           value={chosenStatus ?? character.status}
@@ -1180,10 +1155,10 @@ function SheetEditForm({
           }}
           disabled={saving}
         >
-          Cancel
+          {t('common.cancel')}
         </Btn>
         <Btn type="button" onClick={() => void save()} disabled={saving || !name.trim()}>
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? t('common.saving') : t('common.save')}
         </Btn>
       </div>
     </div>
@@ -1241,8 +1216,8 @@ function XpCard({
   const usesXp = adapter.usesExperiencePoints !== false;
   const capLabel =
     adapter.maxLevel === Infinity
-      ? 'No level cap'
-      : `Level ${adapter.maxLevel} — the summit. XP still accrues for bragging rights.`;
+      ? t('characterSheet.xp.noCap')
+      : t('characterSheet.xp.atCap', { level: adapter.maxLevel });
 
   async function addXp() {
     if (busy) return;
@@ -1256,7 +1231,7 @@ function XpCard({
       return;
     }
     if (parsed.value === 0) {
-      setAmountError('Enter an amount other than 0.');
+      setAmountError(t('characterSheet.xp.notZero'));
       return;
     }
     setAmountError(null);
@@ -1266,9 +1241,9 @@ function XpCard({
       await api.post(`${API}/characters/${character.id}/xp`, { delta: parsed.value });
       setAmount('');
       onChange();
-      announce(`Awarded ${parsed.value} XP to ${character.name}`);
+      announce(t('characterSheet.xp.awarded', { xp: parsed.value, name: character.name }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't award XP.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.xp.failed'));
     } finally {
       setBusy(false);
     }
@@ -1292,9 +1267,9 @@ function XpCard({
       setLevellingUp(false);
       setCelebratedLevel(character.level + 1);
       onChange();
-      announce(`${character.name} reached level ${character.level + 1}`);
+      announce(t('characterSheet.xp.reached', { name: character.name, level: character.level + 1 }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't level up.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.xp.levelFailed'));
     } finally {
       setBusy(false);
     }
@@ -1304,11 +1279,11 @@ function XpCard({
     <Card className="space-y-3" data-testid="character-xp">
       <div className="flex items-baseline gap-2.5 flex-wrap">
         <h2 id={`${characterSheetSectionId('xp')}-heading`} className="card-kicker mb-0">
-          {usesXp ? 'Experience' : t('characters.xp.levelTitle')}
+          {usesXp ? t('characterSheet.xp.title') : t('characters.xp.levelTitle')}
         </h2>
         {supported && ready && (
           <span className="tag tag-accent cf-anim-ready">
-            Ready to level up
+            {t('characterSheet.levelUpReady')}
           </span>
         )}
       </div>
@@ -1326,7 +1301,7 @@ function XpCard({
             <span className="cf-sparkle" aria-hidden="true" style={{ position: 'absolute', top: -6, right: -8, fontSize: 12 }}>✨</span>
           </span>
           <span className="font-heading" style={{ fontSize: 15, color: 'var(--cf-crit)' }}>
-            Level {celebratedLevel}! You grow stronger.
+            {t('characterSheet.xp.celebrate', { level: celebratedLevel })}
           </span>
         </div>
       )}
@@ -1335,7 +1310,8 @@ function XpCard({
           <span className="font-heading text-[34px] leading-none">
             {formatNumber(character.xp)}
             <span className="text-base text-secondary">
-              {supported && nextThreshold != null ? ` / ${formatNumber(nextThreshold)} XP` : ' XP'}
+              {' '}
+              {supported && nextThreshold != null ? t('characterSheet.xp.ofNext', { xp: formatNumber(nextThreshold) }) : t('characterSheet.xp.unit')}
             </span>
           </span>
           {supported && (
@@ -1351,10 +1327,10 @@ function XpCard({
           : atCap
           ? capLabel
           : !supported
-            ? 'XP tracked — level up when your DM says so.'
+            ? t('characterSheet.xp.dmDecides')
             : ready
-              ? `Enough XP for level ${character.level + 1}!`
-              : `${formatNumber(nextThreshold! - character.xp)} XP to level ${character.level + 1}.`}
+              ? t('characterSheet.xp.enough', { level: character.level + 1 })
+              : t('characterSheet.xp.toNext', { xp: formatNumber(nextThreshold! - character.xp), level: character.level + 1 })}
       </p>
       {adapter.id === PF1E_ADAPTER_ID && !atCap && (
         <p className="text-xs text-secondary">{t('characters.xp.mediumTable')}</p>
@@ -1368,7 +1344,7 @@ function XpCard({
                   inputMode="numeric" (issue #633) preserves locale digits. */}
               <div className="space-y-1">
                 <label htmlFor={xpFieldId} className="block text-[10px] font-bold uppercase tracking-wide text-secondary">
-                  {XP_AWARD_LABEL}
+                  {t('characterSheet.xp.amount')}
                 </label>
                 <input
                   id={xpFieldId}
@@ -1384,12 +1360,12 @@ function XpCard({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !isImeComposing(e)) void addXp();
                   }}
-                  placeholder="XP…"
+                  placeholder={t('characterSheet.xp.placeholder')}
                   className="cf-input !w-24 text-sm"
                   style={{ minHeight: 44, padding: '4px 10px' }}
                 />
                 <p id={xpHelpId} className="text-[11px] text-secondary m-0 max-w-[16rem]">
-                  {XP_AWARD_HELP}
+                  {t('characterSheet.xp.amountHelp')}
                 </p>
                 {amountError && (
                   <p id={xpErrorId} role="alert" className="text-xs text-rose-400 m-0">
@@ -1398,7 +1374,7 @@ function XpCard({
                 )}
               </div>
               <Btn className="" style={{ minHeight: 44 }} disabled={busy || !amount.trim()} onClick={addXp}>
-                + Award XP
+                {t('characterSheet.xp.award')}
               </Btn>
             </>
           )}
@@ -1413,7 +1389,7 @@ function XpCard({
                 setLevellingUp(true);
               }}
             >
-              ⬆ Level up
+              {t('characterSheet.xp.levelUp')}
             </Btn>
           )}
         </div>
@@ -1421,10 +1397,10 @@ function XpCard({
       {canEdit && levellingUp && (
         <div className="cf-inset p-3 space-y-2.5 cf-print-hide">
           <p className="text-sm font-bold text-white">
-            Level {character.level} → {character.level + 1}
+            {t('characterSheet.xp.fromTo', { from: character.level, to: character.level + 1 })}
           </p>
           <p className="text-xs text-secondary">
-            Set the new max HP (currently {character.hpMax}) — hit points gained are added to current HP too.
+            {t('characterSheet.xp.newMaxHelp', { max: character.hpMax })}
           </p>
           <div className="flex gap-2 items-center flex-wrap">
             <div className="w-32">
@@ -1438,20 +1414,20 @@ function XpCard({
                   setNewHpMax(e.target.value);
                   setHpMaxError(null);
                 }}
-                placeholder="New max HP"
+                placeholder={t('characterSheet.xp.newMax')}
               />
             </div>
             {hpMaxError && <span className="text-xs text-rose-400">{hpMaxError}</span>}
             <div className="flex-1" />
             <Btn density="xs" ghost className="text-xs" disabled={busy} onClick={() => setLevellingUp(false)}>
-              Cancel
+              {t('common.cancel')}
             </Btn>
             <Btn density="xs"
               className="text-xs"
               disabled={busy || !newHpMax.trim()}
               onClick={confirmLevelUp}
             >
-              {busy ? 'Levelling…' : `Confirm level ${character.level + 1}`}
+              {busy ? t('characterSheet.xp.levelling') : t('characterSheet.xp.confirm', { level: character.level + 1 })}
             </Btn>
           </div>
         </div>
@@ -1525,6 +1501,7 @@ function AbilityScoresCard({
    */
   canRoll: boolean;
 }) {
+  const { t } = useTranslation();
   const abilityFields = useMemo(() => abilityFieldsForCharacter(adapter, character), [adapter, character]);
   // A system with its OWN attribute roll cannot be represented by the neutral catalog's
   // `1d20 + modifier`: Open Legend rolls an exploding attribute dice pool (score 5 is
@@ -1546,8 +1523,8 @@ function AbilityScoresCard({
   return (
     <Card className="space-y-3">
       <div className="flex items-baseline gap-2 flex-wrap">
-        <h2 id={`${characterSheetSectionId('abilities')}-heading`} className="card-kicker mb-0">Ability scores</h2>
-        <span className="text-[11px] text-secondary cf-print-hide">tap a score to roll a check</span>
+        <h2 id={`${characterSheetSectionId('abilities')}-heading`} className="card-kicker mb-0">{t('characterSheet.abilities.title')}</h2>
+        <span className="text-[11px] text-secondary cf-print-hide">{t('characterSheet.abilities.hint')}</span>
       </div>
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))' }}>
         {abilityFields.map(({ key, label }) => {
@@ -1562,7 +1539,7 @@ function AbilityScoresCard({
             <>
               <p className="text-[length:var(--type-label)] tracking-wide text-secondary">{label}</p>
               <p className="text-xl font-heading my-0.5">{score ?? '—'}</p>
-              <p className="text-[length:var(--type-meta)]" style={{ color: 'var(--color-accent-300)' }}>
+              <p dir="ltr" className="text-[length:var(--type-meta)]" style={{ color: 'var(--color-accent-300)' }}>
                 {mod === null ? '—' : signed(mod)}
               </p>
             </>
@@ -1587,8 +1564,8 @@ function AbilityScoresCard({
                 }}
                 disabled={roller.rolling}
                 style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: roller.rolling ? 'default' : 'pointer' }}
-                title={`Roll ${label} check (${signed(def.modifier)}) [${breakdownStr}]`}
-                aria-label={`Roll ${label} check (${signed(def.modifier)})`}
+                title={t('characterSheet.abilities.rollHint', { ability: label, modifier: signed(def.modifier), parts: breakdownStr })}
+                aria-label={t('characterSheet.abilities.roll', { ability: label, modifier: signed(def.modifier) })}
               >
                 {body}
               </RollContextMenu>
@@ -1640,6 +1617,7 @@ function CharacterVitalsRail({
   roller: Roller;
   leveledConditionTrack: LeveledConditionTrack | null | undefined;
 }) {
+  const { t } = useTranslation();
   // See `showsInitiativeTile`: the catalog decides whether the roll may HAPPEN, this decides
   // whether the tile appears at all — an absent entry would otherwise render "Initiative —".
   const showInitiative = showsInitiativeTile(adapter);
@@ -1674,20 +1652,20 @@ function CharacterVitalsRail({
       >
         <Card className="space-y-3">
           <div className="flex items-baseline gap-2.5 flex-wrap justify-between">
-            <h2 id={`${characterSheetSectionId('hp')}-heading`} className="card-kicker mb-0">Hit points &amp; Defenses</h2>
+            <h2 id={`${characterSheetSectionId('hp')}-heading`} className="card-kicker mb-0">{t('characterSheet.hp.title')}</h2>
           </div>
           <div className="flex items-center gap-3.5 flex-wrap">
             <span className="font-heading text-[34px] leading-none">
               {character.hpMax > 0 ? (
                 <>
                   {character.hpCurrent}
-                  <span className="text-base text-secondary"> / {character.hpMax} HP</span>
+                  <span className="text-base text-secondary"> {t('characterSheet.hp.ofMax', { max: character.hpMax })}</span>
                   {character.hpTemp > 0 && (
                     <span className="text-base" style={{ color: 'var(--color-accent-300)' }}> +{character.hpTemp}</span>
                   )}
                 </>
               ) : (
-                <span className="text-base text-secondary">HP not set</span>
+                <span className="text-base text-secondary">{t('characterSheet.hp.notSet')}</span>
               )}
             </span>
             {character.hpMax > 0 && (
@@ -1701,7 +1679,7 @@ function CharacterVitalsRail({
               {character.spMax > 0 && (
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs text-slate-400 font-medium">
-                    <span>Stamina Points (SP)</span>
+                    <span>{t('characterSheet.hp.stamina')}</span>
                     <span className="text-white">{character.spCurrent} / {character.spMax}</span>
                   </div>
                   <HpBar current={character.spCurrent} max={character.spMax} />
@@ -1709,7 +1687,7 @@ function CharacterVitalsRail({
               )}
               {character.rpMax > 0 && (
                 <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-                  <span>Resolve Points (RP)</span>
+                  <span>{t('characterSheet.hp.resolve')}</span>
                   <span className="text-white font-semibold">{character.rpCurrent} / {character.rpMax}</span>
                 </div>
               )}
@@ -1748,7 +1726,7 @@ function CharacterVitalsRail({
         className="cf-sheet-section"
       >
         <Card className="space-y-2.5">
-          <h2 id={`${characterSheetSectionId('conditions')}-heading`} className="card-kicker mb-0">Conditions</h2>
+          <h2 id={`${characterSheetSectionId('conditions')}-heading`} className="card-kicker mb-0">{t('characterSheet.conditions.title')}</h2>
           {leveledConditionTrack && (
             <ConditionLevelRow
               character={character}
@@ -1800,6 +1778,7 @@ function VitalsBlock({
   /** Whether this viewer may roll at all — see AbilityScoresCard's `canRoll`. */
   canRoll: boolean;
 }) {
+  const { t } = useTranslation();
   // The strip is adapter-declared (issue #2159); values are sourced from the catalog and the
   // character's own fields. `initiative` is the catalog check (already null when the character
   // has no initiative source — see CharacterVitalsRail), passed in so this stays a pure render.
@@ -1811,7 +1790,7 @@ function VitalsBlock({
   const tileValue = 'text-[17px] font-heading mt-0.5';
   return (
     <Card className="space-y-2.5" data-testid="character-vitals">
-      <span className="card-kicker mb-0">Vitals</span>
+      <span className="card-kicker mb-0">{t('characterSheet.vitals.title')}</span>
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))' }}>
         {visible.map((cell, index) => {
           if (cell.kind === 'initiative' && cell.rollCheck && canRoll) {
@@ -1828,11 +1807,11 @@ function VitalsBlock({
                   }}
                   disabled={roller.rolling}
                   style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: roller.rolling ? 'default' : 'pointer' }}
-                  title={`Roll initiative (${signed(check.modifier)}) [${formatCheckBreakdown(check)}]`}
-                  aria-label={`Roll initiative (${signed(check.modifier)})`}
+                  title={t('characterSheet.vitals.initiativeHint', { modifier: signed(check.modifier), parts: formatCheckBreakdown(check) })}
+                  aria-label={t('characterSheet.vitals.initiative', { modifier: signed(check.modifier) })}
                 >
                   <p className={tileLabel}>{cell.label}</p>
-                  <p className={tileValue}>{cell.value}</p>
+                  <p dir="ltr" className={tileValue}>{cell.value}</p>
                 </RollContextMenu>
               </div>
             );
@@ -1845,13 +1824,13 @@ function VitalsBlock({
               {...(cell.title ? { title: cell.title } : {})}
             >
               <p className={tileLabel}>{cell.label}</p>
-              <p className={tileValue}>{cell.value}</p>
+              <p dir="ltr" className={tileValue}>{cell.value}</p>
             </div>
           );
         })}
       </div>
       <p className="text-[11px] text-secondary cf-print-hide">
-        {adapter.presentation?.defense.full ?? 'Defense'} and speed are set in Edit sheet.
+        {t('characterSheet.vitals.help', { defense: adapter.presentation?.defense.full ?? t('characterSheet.vitals.defense') })}
       </p>
     </Card>
   );
@@ -1904,6 +1883,7 @@ function TempHpControl({
   onChange: () => void | Promise<void>;
   onError: (msg: string | null) => void;
 }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
 
@@ -1921,26 +1901,26 @@ function TempHpControl({
       else await onChange();
       // Superseded writes stay silent: `next` is no longer what the sheet holds, and announcing
       // it would tell a screen-reader user a number the server has already moved past.
-      if (applied) announce(`${character.name} temporary hit points ${next}`);
+      if (applied) announce(t('characterSheet.hp.tempIs', { name: character.name, count: next }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't update temporary hit points.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.hp.tempFailed'));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="flex items-center gap-2 cf-print-hide" role="group" aria-label={`${character.name} temporary hit points`} data-testid="character-temp-hp">
+    <div className="flex items-center gap-2 cf-print-hide" role="group" aria-label={t('characterSheet.hp.tempFor', { name: character.name })} data-testid="character-temp-hp">
       {/* `mr-auto`, not `flex-1`: as a growing item the label pushed the −/value/+ triple
           apart across the whole card, so what should read as one stepper read as three
           unrelated controls. */}
-      <span className="mr-auto text-[length:var(--type-label)] text-secondary">Temp HP</span>
+      <span className="mr-auto text-[length:var(--type-label)] text-secondary">{t('characterSheet.hp.temp')}</span>
       <Btn
         density="xs"
         ghost
         style={{ minWidth: 44, minHeight: 44 }}
         disabled={busy || refreshing || character.hpTemp <= 0}
-        aria-label={`Remove 1 temporary hit point from ${character.name}`}
+        aria-label={t('characterSheet.hp.tempDown', { name: character.name })}
         onClick={() => void set(character.hpTemp - 1)}
       >
         −
@@ -1953,7 +1933,7 @@ function TempHpControl({
         ghost
         style={{ minWidth: 44, minHeight: 44 }}
         disabled={busy || refreshing}
-        aria-label={`Add 1 temporary hit point to ${character.name}`}
+        aria-label={t('characterSheet.hp.tempUp', { name: character.name })}
         onClick={() => void set(character.hpTemp + 1)}
       >
         +
@@ -1980,14 +1960,15 @@ function TempHpControl({
  * a lifecycle transition it cannot complete.
  */
 function DeathSavesPanel({ character }: { character: Character }) {
+  const { t } = useTranslation();
   return (
     <div className="cf-inset px-3 py-2 space-y-1" data-testid="character-death-saves">
       <p className="text-[length:var(--type-label)] tracking-wide" style={{ color: 'var(--color-danger, #e5484d)' }}>
         {character.deathState === 'dead'
-          ? 'Dead'
+          ? t('characterSheet.death.dead')
           : character.deathState === 'stable'
-            ? 'Stable at 0 HP'
-            : 'Death saves — you are dying'}
+            ? t('characterSheet.death.stable')
+            : t('characterSheet.death.dying')}
       </p>
       <DeathSaveTracker
         successes={character.deathSaveSuccesses}
@@ -2000,13 +1981,14 @@ function DeathSavesPanel({ character }: { character: Character }) {
         onRoll={() => undefined}
       />
       <p className="text-[11px] text-secondary">
-        Rolled and tracked in the encounter, where the server applies each save to the death lifecycle.
+        {t('characterSheet.death.help')}
       </p>
     </div>
   );
 }
 
 function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roller }: SheetCardProps & { adapter: RuleSystemAdapter; roller: Roller }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
   const [mode, setMode] = useState<RollMode>('normal');
@@ -2046,9 +2028,9 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
         : [...character.saveProficiencies, k];
       await api.patch(`${API}/characters/${character.id}`, { saveProficiencies: next });
       onChange();
-      announce(`${abilityLabelForAdapter(adapter, k)} save proficiency ${removing ? 'cleared' : 'gained'}`);
+      announce(t(removing ? 'characterSheet.saves.cleared' : 'characterSheet.saves.gained', { ability: abilityLabelForAdapter(adapter, k) }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't update saving throws.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.saves.failed'));
     } finally {
       setBusy(false);
     }
@@ -2057,11 +2039,11 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
   return (
     <Card className="space-y-2" data-testid="character-saving-throws">
       <div className="flex items-center gap-2 flex-wrap">
-        <h2 id={`${characterSheetSectionId('saves')}-heading`} className="card-kicker mb-0">Saving throws</h2>
-        <span className="text-[11px] text-secondary">proficiency {signed(pb)}</span>
+        <h2 id={`${characterSheetSectionId('saves')}-heading`} className="card-kicker mb-0">{t('characterSheet.saves.title')}</h2>
+        <span className="text-[11px] text-secondary">{t('characterSheet.saves.proficiency', { bonus: signed(pb) })}</span>
         {supportsAdvantage && (
           <span className="ml-auto cf-roll-mode-status cf-print-hide" role="status" aria-live="polite" style={{ fontSize: 11, color: 'var(--color-accent-300)' }}>
-            {rollModeSummary(mode)}
+            {rollModeSummary(t, mode)}
           </span>
         )}
       </div>
@@ -2071,7 +2053,7 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
             value={mode}
             onChange={setMode}
             disabled={roller.rolling}
-            aria-label="Saving throw roll mode"
+            aria-label={t('characterSheet.saves.mode')}
           />
         </div>
       )}
@@ -2094,16 +2076,16 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
                   }}
                   disabled={roller.rolling}
                   style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: roller.rolling ? 'default' : 'pointer' }}
-                  title={`Roll ${k ? `${k.toUpperCase()} ` : ''}save (${signed(mod)}) [${breakdownStr}]`}
-                  aria-label={`Roll ${k ? `${k.toUpperCase()} ` : ''}save (${signed(mod)})`}
+                  title={t(k ? 'characterSheet.saves.rollHint' : 'characterSheet.saves.rollPlainHint', { ability: k?.toUpperCase(), modifier: signed(mod), parts: breakdownStr })}
+                  aria-label={t(k ? 'characterSheet.saves.roll' : 'characterSheet.saves.rollPlain', { ability: k?.toUpperCase(), modifier: signed(mod) })}
                 >
                   <p className="text-[10px] tracking-wide text-secondary">{k || def.label}</p>
-                  <p className="text-[15px] mt-0.5 font-semibold">{signed(mod)}</p>
+                  <p dir="ltr" className="text-[15px] mt-0.5 font-semibold">{signed(mod)}</p>
                 </RollContextMenu>
               ) : (
                 <div title={breakdownStr}>
                   <p className="text-[10px] tracking-wide text-secondary">{k || def.label}</p>
-                  <p className="text-[15px] mt-0.5 font-semibold">{signed(mod)}</p>
+                  <p dir="ltr" className="text-[15px] mt-0.5 font-semibold">{signed(mod)}</p>
                 </div>
               )}
               {/* Proficiency toggle LEADS its item, matching the skills list below, where the
@@ -2118,10 +2100,10 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
                     onClick={() => void toggle(k)}
                     disabled={busy}
                     aria-pressed={proficient}
-                    aria-label={saveProficiencyLabel(k, proficient)}
+                    aria-label={saveProficiencyLabel(t, k, proficient)}
                     className="cf-target-44 absolute top-0.5 start-0.5 cf-print-hide"
                     style={{ background: 'transparent', border: 0, padding: 0, lineHeight: 1, fontSize: 10, cursor: busy ? 'default' : 'pointer', color: proficient ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}
-                    title={proficient ? `Remove ${k} save proficiency` : `Add ${k} save proficiency`}
+                    title={proficient ? t('characterSheet.saves.remove', { ability: k }) : t('characterSheet.saves.add', { ability: k })}
                   >
                     <span aria-hidden="true">{proficient ? '●' : '○'}</span>
                   </button>
@@ -2143,13 +2125,14 @@ function SavingThrowsCard({ character, canEdit, onChange, onError, adapter, roll
         })}
       </div>
       <p className="text-[11px] text-secondary cf-print-hide">
-        Tap a save to roll a d20{canEdit ? '; tap the ● to toggle proficiency' : ''}.
+        {t(canEdit ? 'characterSheet.saves.hintEdit' : 'characterSheet.saves.hint')}
       </p>
     </Card>
   );
 }
 
 function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: SheetCardProps & { adapter: RuleSystemAdapter; roller: Roller }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
 
@@ -2175,9 +2158,9 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
       const nextRank = next[name];
       await api.patch(`${API}/characters/${character.id}`, { skills: next });
       onChange();
-      announce(`${name} proficiency ${nextRank === undefined ? 'removed' : skillRankLabel(nextRank)}`);
+      announce(t('characterSheet.skills.changed', { skill: name, rank: t(`characterSheet.skills.rank.${nextRank ?? 'removed'}`) }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't update skills.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.skills.failed'));
     } finally {
       setBusy(false);
     }
@@ -2186,17 +2169,17 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
   return (
     <Card className="space-y-2" data-testid="character-skills">
       <div className="flex items-center gap-2 flex-wrap">
-        <h2 id={`${characterSheetSectionId('skills')}-heading`} className="card-kicker mb-0">Skills</h2>
+        <h2 id={`${characterSheetSectionId('skills')}-heading`} className="card-kicker mb-0">{t('characterSheet.skills.title')}</h2>
         <span className="text-[11px] text-secondary cf-print-hide">
-          tap a skill to roll{canEdit ? '; tap the ○/●/★ to cycle proficiency' : ''}
+          {t(canEdit ? 'characterSheet.skills.hintEdit' : 'characterSheet.skills.hint')}
         </span>
       </div>
       <input
         type="search"
         value={skillQuery}
         onChange={(e) => setSkillQuery(e.target.value)}
-        placeholder="Search skills…"
-        aria-label={`Search ${character.name}'s skills`}
+        placeholder={t('characterSheet.skills.search')}
+        aria-label={t('characterSheet.skills.searchFor', { name: character.name })}
         data-testid="check-search"
         className="input cf-print-hide"
         style={{ fontSize: 12, minHeight: 32, maxWidth: 220 }}
@@ -2218,11 +2201,11 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
                     type="button"
                     onClick={() => void cycle(name)}
                     disabled={busy}
-                    aria-label={skillProficiencyLabel(name, (character.skills[name] as SkillProficiencyRank) ?? (rank as SkillProficiencyRank) ?? 'none')}
+                    aria-label={skillProficiencyLabel(t, name, (character.skills[name] as SkillProficiencyRank) ?? (rank as SkillProficiencyRank) ?? 'none')}
                     aria-pressed={isProf}
                     className="cf-target-44 shrink-0 text-center cf-print-hide"
                     style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', cursor: busy ? 'default' : 'pointer', color: isProf ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}
-                    title={rank === undefined ? `Mark ${name} proficient` : rank === 'proficient' ? `Mark ${name} expertise` : `Clear ${name} proficiency`}
+                    title={rank === undefined ? t('characterSheet.skills.markProficient', { skill: name }) : rank === 'proficient' ? t('characterSheet.skills.markExpertise', { skill: name }) : t('characterSheet.skills.clear', { skill: name })}
                   >
                     <span aria-hidden="true">{marker}</span>
                   </button>
@@ -2254,18 +2237,18 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
                   }}
                   disabled={roller.rolling}
                   style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: roller.rolling ? 'default' : 'pointer' }}
-                  title={`Roll ${name} (${signed(mod)}) [${breakdownStr}]`}
-                  aria-label={`Roll ${name} (${signed(mod)})`}
+                  title={t('characterSheet.skills.rollHint', { skill: name, modifier: signed(mod), parts: breakdownStr })}
+                  aria-label={t('characterSheet.skills.roll', { skill: name, modifier: signed(mod) })}
                 >
-                  <span className="flex-1 text-left truncate">{name}</span>
+                  <span className="flex-1 text-start truncate">{name}</span>
                   {ability && <span className="text-[10px] text-secondary">{ability}</span>}
-                  <span className="w-8 text-right font-semibold">{signed(mod)}</span>
+                  <span dir="ltr" className="w-8 text-right font-semibold">{signed(mod)}</span>
                 </RollContextMenu>
               ) : (
                 <span className="flex-1 flex items-center gap-1.5 min-w-0" title={breakdownStr}>
-                  <span className="flex-1 text-left truncate">{name}</span>
+                  <span className="flex-1 text-start truncate">{name}</span>
                   {ability && <span className="text-[10px] text-secondary">{ability}</span>}
-                  <span className="w-8 text-right font-semibold">{signed(mod)}</span>
+                  <span dir="ltr" className="w-8 text-right font-semibold">{signed(mod)}</span>
                 </span>
               )}
             </div>
@@ -2273,7 +2256,7 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
         })}
         {skills.length === 0 && skillQuery.trim() !== '' && (
           <span className="text-[12px] text-secondary">
-            No skills match “{skillQuery}”.
+            {t('characterSheet.skills.none', { query: skillQuery })}
           </span>
         )}
       </div>
@@ -2296,6 +2279,7 @@ function SkillsCard({ character, canEdit, onChange, onError, adapter, roller }: 
  * editable blank to-hit instead and a training control would promise something it cannot pay.
  */
 function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: SheetCardProps & { adapter: RuleSystemAdapter }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState('');
   const price = adapter.weaponProficiencyBonus;
@@ -2335,7 +2319,7 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
       await api.patch(`${API}/characters/${character.id}`, { weaponProficiencies: next });
       onChange();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't update weapon training.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.weapons.failed'));
     } finally {
       setBusy(false);
     }
@@ -2358,12 +2342,12 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
   return (
     <Card className={`space-y-2${entries.length === 0 ? ' cf-print-hide' : ''}`} data-testid="character-weapon-training">
       <div className="flex items-center gap-2 flex-wrap">
-        <h2 className="card-kicker mb-0">Weapon training</h2>
+        <h2 className="card-kicker mb-0">{t('characterSheet.weapons.title')}</h2>
         <span className="text-[11px] text-secondary">
-          a weapon or a category (simple, martial{ranks.length > 1 ? ', advanced' : ''}); an equipped weapon with no entry here attacks untrained
+          {t(ranks.length > 1 ? 'characterSheet.weapons.helpAdvanced' : 'characterSheet.weapons.help')}
         </span>
       </div>
-      {entries.length === 0 && <p className="text-[12px] text-secondary">Nothing recorded — equipped weapons add no proficiency to their attack.</p>}
+      {entries.length === 0 && <p className="text-[12px] text-secondary">{t('characterSheet.weapons.empty')}</p>}
       <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
         {entries.map(([key, raw]) => {
           const rank = normalizeProficiencyRank(raw);
@@ -2375,14 +2359,14 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
                   <select
                     value={rank}
                     disabled={busy}
-                    aria-label={`${key} training`}
+                    aria-label={t('characterSheet.weapons.trainingFor', { weapon: key })}
                     onChange={(e) => setRank(key, e.target.value as ProficiencyRank | 'remove')}
                     className="cf-input text-[12px] py-0.5 cf-print-hide"
                   >
                     {ranks.map((r) => (
                       <option key={r} value={r}>{r}</option>
                     ))}
-                    <option value="remove">remove</option>
+                    <option value="remove">{t('characterSheet.weapons.remove')}</option>
                   </select>
                   <span className="tag tag-neutral cf-print-only">{rank}</span>
                 </>
@@ -2407,8 +2391,8 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
           <input
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
-            placeholder="longsword, martial, …"
-            aria-label="Weapon or category to add"
+            placeholder={t('characterSheet.weapons.placeholder')}
+            aria-label={t('characterSheet.weapons.addLabel')}
             maxLength={60}
             list="cf-weapon-training-suggestions"
             className="cf-input flex-1 text-[13px]"
@@ -2419,7 +2403,7 @@ function WeaponTrainingCard({ character, canEdit, onChange, onError, adapter }: 
             ))}
           </datalist>
           <button type="submit" className="btn btn-ghost text-[12px]" disabled={busy || adding.trim().length === 0}>
-            Add
+            {t('characterSheet.add')}
           </button>
         </form>
       )}
@@ -2539,7 +2523,7 @@ function ActionsCard({
       notes: notes.trim(),
       ...(inferredSpec ? { spec: inferredSpec } : {}),
     };
-    const ok = await saveActions([...character.actions, action], "Couldn't add the action.", `Added action ${action.name}`);
+    const ok = await saveActions([...character.actions, action], t('characterSheet.actions.addFailed'), t('characterSheet.actions.added', { name: action.name }));
     if (ok) {
       resetForm();
       setAdding(false);
@@ -2579,7 +2563,7 @@ function ActionsCard({
       spec: nextSpec,
     };
     const next = character.actions.map((a, i) => (i === editingIndex ? action : a));
-    const ok = await saveActions(next, "Couldn't save the action.", `Updated action ${action.name}`);
+    const ok = await saveActions(next, t('characterSheet.actions.saveFailed'), t('characterSheet.actions.updated', { name: action.name }));
     if (ok) resetForm();
   }
 
@@ -2600,8 +2584,8 @@ function ActionsCard({
     const action = character.actions[index];
     void saveActions(
       character.actions.filter((_, i) => i !== index),
-      "Couldn't remove the action.",
-      action ? `Removed action ${action.name}` : undefined,
+      t('characterSheet.actions.removeFailed'),
+      action ? t('characterSheet.actions.removed', { name: action.name }) : undefined,
     );
   }
 
@@ -2625,15 +2609,15 @@ function ActionsCard({
   return (
     <Card className="space-y-2.5">
       <div className="flex items-center gap-2 flex-wrap">
-        <h2 id={`${characterSheetSectionId('actions')}-heading`} className="card-kicker mb-0">Actions</h2>
+        <h2 id={`${characterSheetSectionId('actions')}-heading`} className="card-kicker mb-0">{t('characterSheet.actions.title')}</h2>
         {hasAttackRoll && (
           <span className="cf-roll-mode-status cf-print-hide" role="status" aria-live="polite" style={{ fontSize: 11, color: 'var(--color-accent-300)' }}>
-            {rollModeSummary(mode)}
+            {rollModeSummary(t, mode)}
           </span>
         )}
         {canEdit && !adding && editingIndex == null && (
           <Btn density="xs" ghost className="text-xs ml-auto cf-print-hide" onClick={() => { resetForm(); setAdding(true); }}>
-            + Add
+            {t('characterSheet.actions.addShort')}
           </Btn>
         )}
       </div>
@@ -2643,7 +2627,7 @@ function ActionsCard({
             value={mode}
             onChange={setMode}
             disabled={roller.rolling}
-            aria-label="Attack roll mode"
+            aria-label={t('characterSheet.actions.mode')}
           />
         </div>
       )}
@@ -2651,7 +2635,7 @@ function ActionsCard({
           group below is still a list of actions, authored on the items instead of here. */}
       {character.actions.length === 0 && !adding && grantedActions.length === 0 && (
         <p className="text-xs text-secondary">
-          No actions yet{canEdit ? <span className="cf-print-hide"> — add attacks, spells, and features to roll them straight from the sheet</span> : ''}.
+          {t('characterSheet.actions.none')}{canEdit ? <span className="cf-print-hide"> {t('characterSheet.actions.noneHelp')}</span> : ''}.
         </p>
       )}
       {character.actions.map((action, i) => {
@@ -2675,7 +2659,7 @@ function ActionsCard({
               setNotes={setNotes}
               onCancel={resetForm}
               onSave={saveEdit}
-              saveLabel="Save"
+              saveLabel={t('common.save')}
               autoFocusName
             />
           );
@@ -2695,8 +2679,8 @@ function ActionsCard({
                   </span>
                 )}
                 {action.targetAc && (
-                  <span className="tag tag-neutral text-[10px]" title="Target Armor Class">
-                    vs {action.targetAc}
+                  <span className="tag tag-neutral text-[10px]" title={t('characterSheet.actions.targetAc')}>
+                    {t('characterSheet.actions.versus', { ac: action.targetAc })}
                   </span>
                 )}
                 {isResolvable ? (
@@ -2714,8 +2698,8 @@ function ActionsCard({
                   {action.toHit &&
                     (attackExpr && canRollAttack ? (
                       <RollChip
-                        label={`to hit ${action.toHit}`}
-                        title={`Roll ${action.name} attack (${attackExpr}) · ${rollModeSummary(mode)}`}
+                        label={t('characterSheet.actions.toHit', { bonus: action.toHit })}
+                        title={t('characterSheet.actions.attackHint', { name: action.name, dice: attackExpr, mode: rollModeSummary(t, mode) })}
                         disabled={roller.rolling}
                         allowCrit={false}
                         onClick={(m, e) => {
@@ -2728,28 +2712,28 @@ function ActionsCard({
                         className="text-xs text-slate-400"
                         title={
                           adapterOwnsAttack
-                            ? "This system rolls its own attack — use the action in an encounter so the rules engine resolves it"
+                            ? t('characterSheet.actions.useInFight')
                             : !canRoll
-                              ? 'Read-only campaign'
-                              : 'Not a rollable to-hit value — edit the action and use +5, -1, or 1d20+5'
+                              ? t('characterSheet.actions.readOnly')
+                              : t('characterSheet.actions.notRollable')
                         }
                       >
-                        to hit {action.toHit}
+                        {t('characterSheet.actions.toHit', { bonus: action.toHit })}
                       </span>
                     ))}
                   {action.damage &&
                     (dmgExpr && canRollDamage ? (
                       <RollChip
                         label={action.damage}
-                        title={`Roll ${action.name} damage (${dmgExpr})`}
+                        title={t('characterSheet.actions.damageHint', { name: action.name, dice: dmgExpr })}
                         disabled={roller.rolling}
                         allowAdvantage={false}
                         allowCrit={allowCritDamage}
                         onClick={(m) => void roller.roll(m === 'crit' ? critDamageExpr(dmgExpr) || dmgExpr : dmgExpr, `${character.name} · ${action.name} damage${m !== 'normal' ? ` (${m})` : ''}`)}
                       />
                     ) : (
-                      <span className="text-xs text-slate-400" title="Flat or unparseable damage — no dice to roll">
-                        {action.damage} (flat)
+                      <span className="text-xs text-slate-400" title={t('characterSheet.actions.flatDamage')}>
+                        {t('characterSheet.actions.flat', { damage: action.damage })}
                       </span>
                     ))}
                 </div>
@@ -2769,7 +2753,7 @@ function ActionsCard({
                 <button
                   type="button"
                   className="cf-target-44"
-                  aria-label={`Edit ${action.name}`}
+                  aria-label={t('characterSheet.actions.edit', { name: action.name })}
                   onClick={() => startEdit(i)}
                   disabled={busy}
                   style={{
@@ -2787,7 +2771,7 @@ function ActionsCard({
                 <button
                   type="button"
                   className="cf-target-44"
-                  aria-label={`Remove ${action.name}`}
+                  aria-label={t('characterSheet.actions.remove', { name: action.name })}
                   onClick={() => remove(i)}
                   disabled={busy}
                   style={{
@@ -2824,14 +2808,14 @@ function ActionsCard({
           setNotes={setNotes}
           onCancel={() => { resetForm(); setAdding(false); }}
           onSave={add}
-          saveLabel="Add action"
+          saveLabel={t('characterSheet.actions.add')}
           autoFocusName
         />
       )}
 
       {grantedActions.length > 0 && (
         <div className="space-y-2.5 pt-1" data-testid="character-granted-actions">
-          <p className="card-kicker mb-0">From your gear</p>
+          <p className="card-kicker mb-0">{t('characterSheet.actions.fromGear')}</p>
           {grantedActions.map((item) => {
             const granted = item.equippedAction!;
             const detailsKey = `item-${item.id}`;
@@ -2849,7 +2833,7 @@ function ActionsCard({
                     className="tag tag-accent text-[10px] mt-1 cf-print-hide"
                     onClick={onShowInventory}
                     style={{ cursor: 'pointer', border: 0, font: 'inherit', minHeight: 32 }}
-                    title={`Show ${item.name} in this character's inventory`}
+                    title={t('characterSheet.actions.showItem', { name: item.name })}
                   >
                     <GameIcon slug="backpack" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />
                     {item.name} →
@@ -2862,8 +2846,8 @@ function ActionsCard({
                         {granted.toHit &&
                           (attackExpr && canRollAttack ? (
                             <RollChip
-                              label={`to hit ${granted.toHit}`}
-                              title={`Roll ${granted.name} attack (${attackExpr})`}
+                              label={t('characterSheet.actions.toHit', { bonus: granted.toHit })}
+                              title={t('characterSheet.actions.itemAttackHint', { name: granted.name, dice: attackExpr })}
                               disabled={roller.rolling}
                               allowCrit={false}
                               onClick={(m, e) => {
@@ -2879,28 +2863,28 @@ function ActionsCard({
                               className="text-xs text-slate-400"
                               title={
                                 adapterOwnsAttack
-                                  ? "This system rolls its own attack — use the item in an encounter so the rules engine resolves it"
+                                  ? t('characterSheet.actions.useItemInFight')
                                   : !canRoll
-                                    ? 'Read-only campaign'
-                                    : "Not a rollable to-hit value — edit the item's action and use +5, -1, or 1d20+5"
+                                    ? t('characterSheet.actions.readOnly')
+                                    : t('characterSheet.actions.itemNotRollable')
                               }
                             >
-                              to hit {granted.toHit}
+                              {t('characterSheet.actions.toHit', { bonus: granted.toHit })}
                             </span>
                           ))}
                         {granted.damage &&
                           (dmgExpr && canRollDamage ? (
                             <RollChip
                               label={granted.damage}
-                              title={`Roll ${granted.name} damage (${dmgExpr})`}
+                              title={t('characterSheet.actions.damageHint', { name: granted.name, dice: dmgExpr })}
                               disabled={roller.rolling}
                               allowAdvantage={false}
                               allowCrit={allowCritDamage}
                               onClick={(m) => void roller.roll(m === 'crit' ? critDamageExpr(dmgExpr) || dmgExpr : dmgExpr, `${character.name} · ${granted.name} damage${m !== 'normal' ? ` (${m})` : ''}`)}
                             />
                           ) : (
-                            <span className="text-xs text-slate-400" title="Flat or unparseable damage — no dice to roll">
-                              {granted.damage} (flat)
+                            <span className="text-xs text-slate-400" title={t('characterSheet.actions.flatDamage')}>
+                              {t('characterSheet.actions.flat', { damage: granted.damage })}
                             </span>
                           ))}
                       </div>
@@ -2952,6 +2936,7 @@ function ActionDetails({
   /** True for a system that reports degrees of success — see `actionSpecEffects`. */
   hasDegreesOfSuccess: boolean;
 }) {
+  const { t } = useTranslation();
   const facts = useMemo(() => actionSpecFacts(action.spec), [action.spec]);
   const effects = useMemo(
     () => actionSpecEffects(action.spec, criticalDamage, hasCriticalHits, hasDegreesOfSuccess),
@@ -2968,11 +2953,11 @@ function ActionDetails({
         type="button"
         className="btn btn-ghost btn-xs text-[11px] cf-print-hide"
         aria-expanded={open}
-        aria-label={open ? `Hide details for ${action.name}` : `Show details for ${action.name}`}
+        aria-label={open ? t('characterSheet.actions.hideDetailsOf', { name: action.name }) : t('characterSheet.actions.showDetailsOf', { name: action.name })}
         onClick={onToggle}
         style={{ minHeight: 32 }}
       >
-        {open ? 'Hide details' : 'Details'}
+        {open ? t('characterSheet.actions.hideDetails') : t('characterSheet.actions.details')}
       </button>
       {/* Always mounted, so paper carries the facts/effects/source of every structured
           action. On screen a collapsed panel is hidden; `cf-print-only` reveals it when
@@ -3053,11 +3038,12 @@ function ActionForm({
   saveLabel: string;
   autoFocusName?: boolean;
 }) {
+  const { t } = useTranslation();
   const preview = rollPreview(toHit, damage);
   const cardLabel = 'text-[10px] text-slate-300 font-bold uppercase tracking-wide';
   const toHitError =
     toHit.trim() !== '' && preview.hit == null
-      ? 'No rollable dice recognized in this expression.'
+      ? t('characterSheet.actions.noDiceHere')
       : null;
   return (
     <div className="cf-inset px-3 py-2.5 space-y-2" data-testid="character-action-edit">
@@ -3065,22 +3051,22 @@ function ActionForm({
         <Field
           idPrefix={CHARACTER_ACTION_PREFIX}
           name={CHARACTER_ACTION_FIELD.name}
-          label={CHARACTER_ACTION_NAME_LABEL}
+          label={t('characterSheet.actions.fields.name')}
           labelClassName={cardLabel}
           autoFocus={autoFocusName}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Longsword, Fire Bolt…"
+          placeholder={t('characterSheet.actions.namePlaceholder')}
           required
         />
         <Field
           idPrefix={CHARACTER_ACTION_PREFIX}
           name={CHARACTER_ACTION_FIELD.kind}
-          label={CHARACTER_ACTION_KIND_LABEL}
+          label={t('characterSheet.actions.fields.kind')}
           labelClassName={cardLabel}
           value={kind}
           onChange={(e) => setKind(e.target.value)}
-          placeholder="melee, ranged, spell…"
+          placeholder={t('characterSheet.actions.kindPlaceholder')}
           optional
         />
       </div>
@@ -3088,55 +3074,52 @@ function ActionForm({
         <Field
           idPrefix={CHARACTER_ACTION_PREFIX}
           name={CHARACTER_ACTION_FIELD.toHit}
-          label={CHARACTER_ACTION_TO_HIT_LABEL}
+          label={t('characterSheet.actions.fields.toHit')}
           labelClassName={cardLabel}
           value={toHit}
           onChange={(e) => setToHit(e.target.value)}
-          placeholder="+5 or 1d20+5"
-          help={CHARACTER_ACTION_TO_HIT_HELP}
+          placeholder={t('characterSheet.actions.toHitPlaceholder')}
+          help={t('characterSheet.actions.fields.toHitHelp')}
           error={toHitError}
           optional
         />
         <Field
           idPrefix={CHARACTER_ACTION_PREFIX}
           name={CHARACTER_ACTION_FIELD.damage}
-          label={CHARACTER_ACTION_DAMAGE_LABEL}
+          label={t('characterSheet.actions.fields.damage')}
           labelClassName={cardLabel}
           value={damage}
           onChange={(e) => setDamage(e.target.value)}
-          placeholder="1d8+3 slashing, 5 fire"
-          help={CHARACTER_ACTION_DAMAGE_HELP}
+          placeholder={t('characterSheet.actions.damagePlaceholder')}
+          help={t('characterSheet.actions.fields.damageHelp')}
           optional
         />
       </div>
       <Field
         idPrefix={CHARACTER_ACTION_PREFIX}
         name={CHARACTER_ACTION_FIELD.notes}
-        label={CHARACTER_ACTION_NOTES_LABEL}
+        label={t('characterSheet.actions.fields.notes')}
         labelClassName={cardLabel}
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
-        placeholder="versatile, 60 ft range…"
+        placeholder={t('characterSheet.actions.notesPlaceholder')}
         optional
       />
       {(toHit.trim() || damage.trim()) && (
         <p className="text-[11px] text-slate-400">
           {preview.hit == null && preview.dmg == null ? (
-            <>No rollable dice recognized — this action will display as text only.</>
+            <>{t('characterSheet.actions.textOnly')}</>
           ) : (
-            <>
-              Campfire will roll{' '}
-              {[preview.hit, preview.dmg].filter(Boolean).join(', ') || 'nothing'}.
-            </>
+            <>{t('characterSheet.actions.willRoll', { dice: [preview.hit, preview.dmg].filter(Boolean).join(', ') })}</>
           )}
         </p>
       )}
       <div className="flex gap-2 justify-end">
         <Btn density="xs" ghost className="text-xs" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t('common.cancel')}
         </Btn>
         <Btn density="xs" className="text-xs" onClick={onSave} disabled={busy || !name.trim()}>
-          {busy ? 'Saving…' : saveLabel}
+          {busy ? t('common.saving') : saveLabel}
         </Btn>
       </div>
     </div>
@@ -3144,6 +3127,7 @@ function ActionForm({
 }
 
 function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProps) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
   const [editing, setEditing] = useState(false);
@@ -3163,9 +3147,9 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
     try {
       await api.post(`${API}/characters/${character.id}/spell-slots`, { level: Number(level), delta });
       onChange();
-      announce(`Level ${level} spell slot ${delta > 0 ? 'used' : 'restored'}`);
+      announce(t('characterSheet.slots.changed', { level, change: t(delta > 0 ? 'characterSheet.slots.used' : 'characterSheet.slots.restored') }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't update spell slots.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.slots.failed'));
     } finally {
       setBusy(false);
     }
@@ -3207,9 +3191,9 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
       await api.patch(`${API}/characters/${character.id}`, { spellSlots: next });
       setEditing(false);
       onChange();
-      announce('Spell slots updated');
+      announce(t('characterSheet.slots.saved'));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't save spell slots.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.slots.saveFailed'));
     } finally {
       setBusy(false);
     }
@@ -3218,10 +3202,10 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
   return (
     <Card className="space-y-2.5">
       <div className="flex items-center gap-2">
-        <h2 id={`${characterSheetSectionId('slots')}-heading`} className="card-kicker mb-0">Spell slots</h2>
+        <h2 id={`${characterSheetSectionId('slots')}-heading`} className="card-kicker mb-0">{t('characterSheet.slots.title')}</h2>
         {canEdit && !editing && (
           <Btn density="xs" ghost className="text-xs ml-auto cf-print-hide" onClick={startEdit}>
-            ✎ Edit slots
+            {t('characterSheet.slots.edit')}
           </Btn>
         )}
       </div>
@@ -3230,7 +3214,7 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
           <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(64px, 1fr))' }}>
             {SPELL_LEVELS.map((lvl) => (
               <div key={lvl} className="space-y-1">
-                <label className="text-[10px] text-secondary font-bold uppercase">Lv {lvl}</label>
+                <label className="text-[10px] text-secondary font-bold uppercase">{t('characterSheet.slots.level', { level: lvl })}</label>
                 {/* type="text" + inputMode="numeric" (issue #633): preserves
                     locale grouping for the localized parser. */}
                 <TextInput
@@ -3251,16 +3235,16 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
           </div>
           <div className="flex gap-2 justify-end">
             <Btn density="xs" ghost className="text-xs" onClick={() => setEditing(false)} disabled={busy}>
-              Cancel
+              {t('common.cancel')}
             </Btn>
             <Btn density="xs" className="text-xs" onClick={saveMaxima} disabled={busy}>
-              {busy ? 'Saving…' : 'Save'}
+              {busy ? t('common.saving') : t('common.save')}
             </Btn>
           </div>
         </div>
       ) : levels.length === 0 ? (
         <p className="text-xs text-secondary">
-          No spell slots configured{canEdit ? <span className="cf-print-hide"> — set per-level maxima with “Edit slots”</span> : ''}.
+          {t('characterSheet.slots.none')}{canEdit ? <span className="cf-print-hide"> {t('characterSheet.slots.noneHelp')}</span> : ''}.
         </p>
       ) : (
         <div className="space-y-1.5">
@@ -3269,8 +3253,8 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
             const available = Math.max(0, slot.max - slot.used);
             return (
               <div key={lvl} className="flex items-center gap-2.5 flex-wrap">
-                <span className="text-[11px] text-secondary font-bold uppercase w-9">Lv {lvl}</span>
-                <span className="tracking-[3px] text-[15px] leading-none" aria-label={`${available} of ${slot.max} slots available`}>
+                <span className="text-[11px] text-secondary font-bold uppercase min-w-9 whitespace-nowrap">{t('characterSheet.slots.level', { level: lvl })}</span>
+                <span className="tracking-[3px] text-[15px] leading-none" aria-label={t('characterSheet.slots.available', { left: available, max: slot.max })}>
                   {Array.from({ length: slot.max }, (_, i) => (
                     <span key={i} style={{ color: i < available ? 'var(--color-accent-300)' : 'var(--color-text-disabled)' }}>
                       {i < available ? '●' : '○'}
@@ -3283,10 +3267,10 @@ function SpellSlotsCard({ character, canEdit, onChange, onError }: SheetCardProp
                 {canEdit && (
                   <span className="inline-flex gap-1 ml-auto cf-print-hide">
                     <Btn density="xs" ghost className="text-xs" disabled={busy || available === 0} onClick={() => adjust(lvl, 1)}>
-                      Use
+                      {t('characterSheet.slots.use')}
                     </Btn>
                     <Btn density="xs" ghost className="text-xs" disabled={busy || slot.used === 0} onClick={() => adjust(lvl, -1)}>
-                      Restore
+                      {t('characterSheet.slots.restore')}
                     </Btn>
                   </span>
                 )}
@@ -3388,6 +3372,7 @@ function HpEditor({
   onChange: () => void;
   onError: (msg: string | null) => void;
 }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
 
@@ -3398,9 +3383,9 @@ function HpEditor({
     try {
       await api.post(`${API}/characters/${character.id}/hp`, { delta });
       onChange();
-      announce(hpDeltaLabel(character.name, delta, character.hpCurrent, character.hpMax));
+      announce(hpDeltaLabel(t, character.name, delta, character.hpCurrent, character.hpMax));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't update HP.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.hp.failed'));
     } finally {
       setBusy(false);
     }
@@ -3413,9 +3398,9 @@ function HpEditor({
     try {
       await api.post(`${API}/characters/${character.id}/hp`, { set: character.hpMax });
       onChange();
-      announce(hpFullHealLabel(character.name, character.hpMax));
+      announce(hpFullHealLabel(t, character.name, character.hpMax));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't heal to full.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.hp.fullFailed'));
     } finally {
       setBusy(false);
     }
@@ -3435,7 +3420,7 @@ function HpEditor({
     <div
       className="flex flex-col gap-2 cf-print-hide"
       role="group"
-      aria-label={`${name} hit points`}
+      aria-label={t('characterSheet.hp.for', { name })}
       data-testid="character-hp-editor"
     >
       <div className="grid grid-cols-4 gap-1.5">
@@ -3447,9 +3432,10 @@ function HpEditor({
           <Btn
             key={step}
             className=""
+            dir="ltr"
             style={{ minWidth: 0, minHeight: 44, paddingInline: 0 }}
             disabled={busy}
-            aria-label={hpDeltaLabel(name, step, hpCurrent, hpMax)}
+            aria-label={hpDeltaLabel(t, name, step, hpCurrent, hpMax)}
             onClick={(e) => click(step, e)}
           >
             {step > 0 ? `+${step}` : `−${Math.abs(step)}`}
@@ -3459,10 +3445,10 @@ function HpEditor({
       <Btn
         style={{ minHeight: 44 }}
         disabled={busy}
-        aria-label={hpFullHealLabel(name, hpMax)}
+        aria-label={hpFullHealLabel(t, name, hpMax)}
         onClick={fullHeal}
       >
-        Full heal
+        {t('characterSheet.hp.full')}
       </Btn>
     </div>
   );
@@ -3558,6 +3544,7 @@ function ConditionsRow({
    */
   excludeName?: string;
 }) {
+  const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -3579,9 +3566,9 @@ function ConditionsRow({
       setValue('');
       setAdding(false);
       onChange();
-      announce(`Added condition ${v}`);
+      announce(t('characterSheet.conditions.added', { name: adapterConditionLabel(t, v) }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't add condition.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.conditions.addFailed'));
     } finally {
       setBusy(false);
     }
@@ -3596,9 +3583,9 @@ function ConditionsRow({
     try {
       await api.post(`${API}/characters/${character.id}/conditions`, { remove: [cond] });
       onChange();
-      announce(`Removed condition ${cond}`);
+      announce(t('characterSheet.conditions.removed', { name: adapterConditionLabel(t, cond) }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't remove condition.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.conditions.removeFailed'));
     } finally {
       setBusy(false);
     }
@@ -3625,12 +3612,12 @@ function ConditionsRow({
     <div className="flex items-center gap-1.5 flex-wrap">
       {visibleConditions.map((cond) => (
         <span key={cond} className="tag tag-outline" style={{ gap: 6 }}>
-          {cond}
+          {adapterConditionLabel(t, cond)}
           {canEdit && (
             <button
               type="button"
               className="cf-target-44 cf-print-hide"
-              aria-label={`Remove ${cond}`}
+              aria-label={t('characterSheet.conditions.remove', { name: adapterConditionLabel(t, cond) })}
               onClick={() => removeCondition(cond)}
               disabled={busy}
               style={{
@@ -3649,7 +3636,7 @@ function ConditionsRow({
         </span>
       ))}
       {visibleConditions.length === 0 && !excludedTrackActive && (
-        <span className="text-muted text-xs">None — feeling fine.</span>
+        <span className="text-muted text-xs">{t('characterSheet.conditions.none')}</span>
       )}
       {canEdit &&
         (adding ? (
@@ -3662,7 +3649,7 @@ function ConditionsRow({
             <Field
               idPrefix={CHARACTER_CONDITION_PREFIX}
               name="name"
-              label={CHARACTER_CONDITION_LABEL}
+              label={t('characterSheet.conditions.field')}
               labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
               className="field !mb-0"
               autoFocus
@@ -3675,8 +3662,8 @@ function ConditionsRow({
               })}
               {...compositionGate.inputProps}
               density="xs"
-              help={CHARACTER_CONDITION_HELP}
-              placeholder="Condition…"
+              help={t('characterSheet.conditions.fieldHelp')}
+              placeholder={t('characterSheet.conditions.placeholder')}
               style={{ width: '7rem' }}
             />
             <datalist id="cf-condition-vocab">
@@ -3685,7 +3672,7 @@ function ConditionsRow({
               ))}
             </datalist>
             <button type="submit" disabled={busy || !value.trim()} className="cf-chip cf-chip-available">
-              Add
+              {t('characterSheet.add')}
             </button>
           </form>
         ) : (
@@ -3700,10 +3687,10 @@ function ConditionsRow({
                 onClick={() => void applyCondition(cond)}
                 disabled={busy}
                 className="btn btn-ghost cf-density-xs cf-print-hide"
-                aria-label={`Add condition ${cond}`}
+                aria-label={t('characterSheet.conditions.add', { name: adapterConditionLabel(t, cond) })}
                 style={{ border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
               >
-                + {cond}
+                + {adapterConditionLabel(t, cond)}
               </button>
             ))}
             <button
@@ -3712,7 +3699,7 @@ function ConditionsRow({
               className="btn btn-ghost cf-density-xs cf-print-hide"
               style={{ border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
             >
-              + add
+              {t('characterSheet.addShort')}
             </button>
           </>
         ))}
@@ -3727,16 +3714,7 @@ function ConditionsRow({
  * adapter-datalist shape and only differ in field name / copy, so a small config array reads
  * more directly than nine near-duplicate exports in formFieldLabels.ts.
  */
-const DAMAGE_DEFENSE_CATEGORIES: ReadonlyArray<{
-  field: 'resistances' | 'vulnerabilities' | 'immunities';
-  label: string;
-  help: string;
-  empty: string;
-}> = [
-  { field: 'resistances', label: 'Resistant to', help: 'Takes half damage from this type (rounded down).', empty: 'No resistances.' },
-  { field: 'vulnerabilities', label: 'Vulnerable to', help: 'Takes double damage from this type.', empty: 'No vulnerabilities.' },
-  { field: 'immunities', label: 'Immune to', help: 'Takes no damage from this type.', empty: 'No immunities.' },
-];
+const DAMAGE_DEFENSE_FIELDS = ['resistances', 'vulnerabilities', 'immunities'] as const;
 
 /**
  * Damage resistances/vulnerabilities/immunities editor (issue #2156), beside the CONDITIONS
@@ -3771,6 +3749,7 @@ function DamageDefensesCard({
   onError: (msg: string | null) => void;
   adapter: RuleSystemAdapter;
 }) {
+  const { t } = useTranslation();
   // Same "hide the whole card in print when empty" rule WeaponTrainingCard already applies
   // (#2151) — an on-screen "No resistances." placeholder is useful while editing, but a
   // printed sheet with nothing authored in any of the three categories should not grow a
@@ -3778,16 +3757,16 @@ function DamageDefensesCard({
   const hasAny = character.resistances.length > 0 || character.vulnerabilities.length > 0 || character.immunities.length > 0;
   return (
     <Card className={`space-y-2.5${hasAny ? '' : ' cf-print-hide'}`} data-testid="character-damage-defenses">
-      <h2 className="card-kicker mb-0">Damage defenses</h2>
-      {DAMAGE_DEFENSE_CATEGORIES.map((category) => (
+      <h2 className="card-kicker mb-0">{t('characterSheet.defenses.title')}</h2>
+      {DAMAGE_DEFENSE_FIELDS.map((field) => (
         <DamageDefenseRow
-          key={category.field}
+          key={field}
           character={character}
           canEdit={canEdit}
           onChange={onChange}
           onError={onError}
           adapter={adapter}
-          category={category}
+          field={field}
         />
       ))}
     </Card>
@@ -3800,15 +3779,16 @@ function DamageDefenseRow({
   onChange,
   onError,
   adapter,
-  category,
+  field,
 }: {
   character: Character;
   canEdit: boolean;
   onChange: () => void | Promise<void>;
   onError: (msg: string | null) => void;
   adapter: RuleSystemAdapter;
-  category: (typeof DAMAGE_DEFENSE_CATEGORIES)[number];
+  field: (typeof DAMAGE_DEFENSE_FIELDS)[number];
 }) {
+  const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -3820,8 +3800,8 @@ function DamageDefenseRow({
   }
   const compositionGate = compositionGateRef.current;
 
-  const current = character[category.field];
-  const idPrefix = `${CHARACTER_DEFENSE_PREFIX}-${category.field}`;
+  const current = character[field];
+  const idPrefix = `${CHARACTER_DEFENSE_PREFIX}-${field}`;
 
   // Full-snapshot replace via the general PATCH endpoint (same contract as
   // saveProficiencies/weaponProficiencies — see characters.service.ts), not a dedicated
@@ -3837,11 +3817,11 @@ function DamageDefenseRow({
     setBusy(true);
     onError(null);
     try {
-      await api.patch(`${API}/characters/${character.id}`, { [category.field]: next });
+      await api.patch(`${API}/characters/${character.id}`, { [field]: next });
       await onChange();
       return true;
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : `Couldn't update ${category.label.toLowerCase()}.`);
+      onError(err instanceof ApiError ? err.message : t(`characterSheet.defenses.${field}.failed`));
       return false;
     } finally {
       setBusy(false);
@@ -3859,20 +3839,20 @@ function DamageDefenseRow({
     const ok = await patchDefenses([...current, v]);
     setValue('');
     setAdding(false);
-    if (ok) announce(`Added ${category.label.toLowerCase()} ${v}`);
+    if (ok) announce(t(`characterSheet.defenses.${field}.added`, { type: v }));
   }
 
   async function removeValue(name: string) {
     const ok = await patchDefenses(current.filter((c) => c !== name));
-    if (ok) announce(`Removed ${category.label.toLowerCase()} ${name}`);
+    if (ok) announce(t(`characterSheet.defenses.${field}.removed`, { type: name }));
   }
 
   return (
     <div
       className={`flex items-center gap-1.5 flex-wrap${current.length === 0 ? ' cf-print-hide' : ''}`}
-      data-testid={`character-damage-defense-${category.field}`}
+      data-testid={`character-damage-defense-${field}`}
     >
-      <span className="text-muted text-xs" style={{ minWidth: 92 }}>{category.label}</span>
+      <span className="text-muted text-xs" style={{ minWidth: 92 }}>{t(`characterSheet.defenses.${field}.label`)}</span>
       {current.map((v) => (
         <span key={v} className="tag tag-outline" style={{ gap: 6 }}>
           {v}
@@ -3880,7 +3860,7 @@ function DamageDefenseRow({
             <button
               type="button"
               className="cf-target-44 cf-print-hide"
-              aria-label={`Remove ${category.label.toLowerCase()} ${v}`}
+              aria-label={t(`characterSheet.defenses.${field}.remove`, { type: v })}
               onClick={() => void removeValue(v)}
               disabled={busy}
               style={{
@@ -3898,7 +3878,7 @@ function DamageDefenseRow({
           )}
         </span>
       ))}
-      {current.length === 0 && <span className="text-muted text-xs">{category.empty}</span>}
+      {current.length === 0 && <span className="text-muted text-xs">{t(`characterSheet.defenses.${field}.empty`)}</span>}
       {canEdit &&
         (adding ? (
           <form
@@ -3910,7 +3890,7 @@ function DamageDefenseRow({
             <Field
               idPrefix={idPrefix}
               name="name"
-              label={CHARACTER_DEFENSE_TYPE_LABEL}
+              label={t('characterSheet.defenses.type')}
               labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
               className="field !mb-0"
               autoFocus
@@ -3923,20 +3903,20 @@ function DamageDefenseRow({
               })}
               {...compositionGate.inputProps}
               density="xs"
-              help={category.help}
-              placeholder="Damage type…"
+              help={t(`characterSheet.defenses.${field}.help`)}
+              placeholder={t('characterSheet.defenses.placeholder')}
               maxLength={24}
               style={{ width: '7rem' }}
             />
             {adapter.damageTypes && adapter.damageTypes.length > 0 && (
               <datalist id={`${idPrefix}-vocab`}>
-                {adapter.damageTypes.map((t) => (
-                  <option key={t} value={t} />
+                {adapter.damageTypes.map((type) => (
+                  <option key={type} value={type} />
                 ))}
               </datalist>
             )}
             <button type="submit" disabled={busy || !value.trim()} className="cf-chip cf-chip-available">
-              Add
+              {t('characterSheet.add')}
             </button>
           </form>
         ) : (
@@ -3944,10 +3924,10 @@ function DamageDefenseRow({
             type="button"
             onClick={() => setAdding(true)}
             className="btn btn-ghost cf-density-xs cf-print-hide"
-            aria-label={`Add ${category.label.toLowerCase()}`}
+            aria-label={t(`characterSheet.defenses.${field}.add`)}
             style={{ border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
           >
-            + add
+            {t('characterSheet.addShort')}
           </button>
         ))}
     </div>
@@ -3965,6 +3945,7 @@ function StoryBody({
   onChange: () => void;
   onError: (msg: string | null) => void;
 }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [notes, setNotes] = useState(character.notes);
   const [saving, setSaving] = useState(false);
@@ -3977,9 +3958,9 @@ function StoryBody({
       await api.patch(`${API}/characters/${character.id}`, { notes });
       setEditing(false);
       onChange();
-      announce('Story notes saved');
+      announce(t('characterSheet.story.saved'));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't save the story.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.story.failed'));
     } finally {
       setSaving(false);
     }
@@ -3993,21 +3974,21 @@ function StoryBody({
             idPrefix={CHARACTER_STORY_PREFIX}
             name="notes"
             as="textarea"
-            label={CHARACTER_STORY_LABEL}
+            label={t('characterSheet.story.title')}
             labelClassName="text-[10px] text-slate-300 font-bold uppercase tracking-wide"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Markdown supported…"
-            help={CHARACTER_STORY_HELP}
+            placeholder={t('characterSheet.story.placeholder')}
+            help={t('characterSheet.story.help')}
             minHeight={140}
             optional
           />
           <div className="flex gap-2 justify-end">
             <Btn density="xs" ghost className="text-xs" onClick={() => setEditing(false)} disabled={saving}>
-              Cancel
+              {t('common.cancel')}
             </Btn>
             <Btn density="xs" className="text-xs" onClick={save} disabled={saving}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? t('common.saving') : t('common.save')}
             </Btn>
           </div>
         </div>
@@ -4015,7 +3996,7 @@ function StoryBody({
           {notes.trim() ? (
             <Markdown>{notes}</Markdown>
           ) : (
-            <p className="text-sm text-secondary italic">No story written yet.</p>
+            <p className="text-sm text-secondary italic">{t('characterSheet.story.empty')}</p>
           )}
         </div>
       </>
@@ -4027,7 +4008,7 @@ function StoryBody({
       {character.notes ? (
         <Markdown>{character.notes}</Markdown>
       ) : (
-        <p className="text-sm text-secondary italic">No story written yet.</p>
+        <p className="text-sm text-secondary italic">{t('characterSheet.story.empty')}</p>
       )}
       {canEdit && (
         <Btn density="xs"
@@ -4038,7 +4019,7 @@ function StoryBody({
             setEditing(true);
           }}
         >
-          ✎ Edit
+          {t('characterSheet.story.edit')}
         </Btn>
       )}
     </div>
@@ -4073,9 +4054,9 @@ function DmSecretCard({
       await api.patch(`${API}/characters/${character.id}`, { dmSecret: draft });
       setEditing(false);
       onChange();
-      announce('DM secret notes saved');
+      announce(t('characterSheet.secret.saved'));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't save the DM notes.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.secret.failed'));
     } finally {
       setSaving(false);
     }
@@ -4090,7 +4071,7 @@ function DmSecretCard({
         }}
         className="text-xs text-secondary hover:text-[var(--color-neutral-300)] text-left"
       >
-        + DM notes
+        {t('characterSheet.secret.add')}
       </button>
     );
   }
@@ -4109,10 +4090,10 @@ function DmSecretCard({
           <TextArea style={{ minHeight: 100 }} value={draft} onChange={(e) => setDraft(e.target.value)} />
           <div className="flex gap-2 justify-end">
             <Btn density="xs" ghost onClick={() => setEditing(false)} className="text-xs">
-              Cancel
+              {t('common.cancel')}
             </Btn>
             <Btn density="xs" onClick={save} disabled={saving} className="text-xs">
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? t('common.saving') : t('common.save')}
             </Btn>
           </div>
         </div>
@@ -4126,7 +4107,7 @@ function DmSecretCard({
             }}
             className="text-[10px] text-secondary hover:text-[var(--color-neutral-300)] shrink-0"
           >
-            ✎ edit
+            {t('characterSheet.story.edit')}
           </button>
         </div>
       )}
@@ -4145,6 +4126,7 @@ function RestControls({
   onError: (msg: string | null) => void;
   adapter: RuleSystemAdapter;
 }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
   const options = restOptionsForAdapter(adapter);
@@ -4156,10 +4138,10 @@ function RestControls({
     try {
       await api.post(`${API}/characters/${character.id}/rest`, { type });
       onChange();
-      const label = options.find((opt) => opt.type === type)?.label ?? 'Rest';
-      announce(`${label} completed`);
+      const label = options.find((opt) => opt.type === type)?.label;
+      if (label) announce(t('characterSheet.rest.done', { rest: label }));
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Couldn't complete rest.");
+      onError(err instanceof ApiError ? err.message : t('characterSheet.rest.failed'));
     } finally {
       setBusy(false);
     }
@@ -4214,6 +4196,7 @@ const DDB_CHARACTER_URL = (id: string) => `https://www.dndbeyond.com/characters/
  * label so they know where the sheet came from, but not the copy affordance.
  */
 function DdbProvenanceRow({ ddbId, canEdit }: { ddbId: string | null; canEdit: boolean }) {
+  const { t } = useTranslation();
   // Stable DOM id for failure-recovery selection (must be above early return).
   const sourceIdEl = useId();
 
@@ -4226,10 +4209,10 @@ function DdbProvenanceRow({ ddbId, canEdit }: { ddbId: string | null; canEdit: b
       <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
         <span className="text-muted shrink-0 whitespace-nowrap">D&amp;D Beyond</span>
         <span className="text-right text-secondary">
-          Created manually
+          {t('characterSheet.ddb.manual')}
           {canEdit && (
             <span className="block text-[11px] text-secondary cf-print-hide">
-              Import from a public sheet on the party page.
+              {t('characterSheet.ddb.manualHelp')}
             </span>
           )}
         </span>
@@ -4246,14 +4229,14 @@ function DdbProvenanceRow({ ddbId, canEdit }: { ddbId: string | null; canEdit: b
     <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
       <span className="text-muted shrink-0 whitespace-nowrap">D&amp;D Beyond</span>
       <span className="text-right min-w-0">
-        <span className="block">Imported from D&amp;D Beyond</span>
+        <span className="block">{t('characterSheet.ddb.imported')}</span>
         <span className="block text-[11px] text-secondary">
-          One-time import — not synced.{' '}
+          {t('characterSheet.ddb.once')}{' '}
           {/* Selectable target must contain exactly `text` (raw id) — not a
               prefixed label — so manual recovery after a clipboard failure
               copies the same payload as writeText. */}
-          <span title="D&D Beyond character id">
-            id <span id={sourceIdEl}>{sourceId}</span>
+          <span title={t('characterSheet.ddb.idTitle')}>
+            {t('characterSheet.ddb.id')}{' '} <span id={sourceIdEl}>{sourceId}</span>
           </span>
           {isBareId && (
             <>
@@ -4264,7 +4247,7 @@ function DdbProvenanceRow({ ddbId, canEdit }: { ddbId: string | null; canEdit: b
                 rel="noopener noreferrer nofollow"
                 className="underline hover:text-[var(--color-neutral-300)]"
               >
-                Source sheet ↗
+                {t('characterSheet.ddb.source')}
               </a>
             </>
           )}
@@ -4272,14 +4255,14 @@ function DdbProvenanceRow({ ddbId, canEdit }: { ddbId: string | null; canEdit: b
             <CopyControl
               text={sourceId}
               selectTargetId={sourceIdEl}
-              label="Copy id"
-              title="Copy D&D Beyond character id"
+              label={t('characterSheet.ddb.copy')}
+              title={t('characterSheet.ddb.copyTitle')}
               showFailureMessage={false}
               unstyled
               className="underline hover:text-[var(--color-neutral-300)] ml-1 cf-print-hide"
               style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', cursor: 'pointer' }}
-              successAnnouncement="D&D Beyond character id copied to clipboard."
-              failureAnnouncement="Copy failed. Clipboard blocked — copy the id manually."
+              successAnnouncement={t('characterSheet.ddb.copied')}
+              failureAnnouncement={t('characterSheet.ddb.copyFailed')}
             />
           )}
         </span>

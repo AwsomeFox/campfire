@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { sheetText } from '../lib/sheetText';
 import {
   CHARACTER_SHEET_BUILD_SECTIONS,
   CHARACTER_SHEET_PLAY_SECTIONS,
-  CHARACTER_SHEET_TAB_LABEL,
   characterSheetSectionId,
   characterSheetTabStorageKey,
   parseCharacterSheetFocusParam,
@@ -89,8 +89,8 @@ test.describe('character sheet tabs (issue #646)', () => {
   });
 
   test('tab labels are human-readable for the compact nav', () => {
-    expect(CHARACTER_SHEET_TAB_LABEL.play).toMatch(/play/i);
-    expect(CHARACTER_SHEET_TAB_LABEL.build).toMatch(/build/i);
-    expect(CHARACTER_SHEET_TAB_LABEL.build).toMatch(/profile/i);
+    expect(sheetText('characterSheet.nav.play')).toMatch(/play/i);
+    expect(sheetText('characterSheet.nav.build')).toMatch(/build/i);
+    expect(sheetText('characterSheet.nav.build')).toMatch(/profile/i);
   });
 });

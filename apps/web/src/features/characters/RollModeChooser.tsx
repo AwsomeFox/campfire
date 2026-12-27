@@ -21,6 +21,7 @@
  *  - Compact by default: sized to sit inline next to a roll chip on mobile.
  */
 import { useCallback, useRef, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ROLL_MODES, rollModeOptions, type RollMode } from './rollMode';
 
 export interface RollModeChooserProps {
@@ -42,7 +43,8 @@ export interface RollModeChooserProps {
 const OPTION_ORDER: ReadonlyArray<RollMode> = ROLL_MODES;
 
 export function RollModeChooser({ value, onChange, disabled = false, ...rest }: RollModeChooserProps) {
-  const options = rollModeOptions();
+  const { t } = useTranslation();
+  const options = rollModeOptions(t);
   const ariaLabel = rest['aria-label'];
   // Roving tabindex: only the focused/selected option is in the tab order; the
   // rest are reached via arrow keys (standard radiogroup interaction).

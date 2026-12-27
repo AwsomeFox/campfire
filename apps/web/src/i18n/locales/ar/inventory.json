@@ -2,7 +2,7 @@
   "inventory": {
     "title": "المخزون",
     "noCampaign": "لم يتم اختيار حملة.",
-    "addItem": "+ Add item",
+    "addItem": "+ إضافة عنصر",
     "noLootTitle": "No loot yet",
     "noLootHintDm": "Add the party's first item with \"+ Add item\".",
     "noLootHintPlayer": "Nothing has been logged by the party yet.",
@@ -11,7 +11,7 @@
     "unassigned": "Unassigned",
     "empty": "Empty.",
     "addItemTitle": "Add item",
-    "fromCompendium": "From compendium…",
+    "fromCompendium": "من الموسوعة…",
     "fromCompendiumTitle": "Add from compendium",
     "searchCompendiumPlaceholder": "Search compendium items…",
     "noCompendiumItems": "No compendium items found.",
@@ -30,7 +30,7 @@
     "searchNoResults": "لا توجد عناصر مطابقة لـ \"{{query}}\".",
     "filterOwner": {
       "all": "كل المالكين",
-      "party": "مخزن الفريق",
+      "party": "مخزن الحزب",
       "characters": "الشخصيات"
     },
     "filterEquipped": {
@@ -81,8 +81,8 @@
     "restore": "استعادة",
     "restoreAria": "استعادة {{name}}",
     "characterSheet": {
-      "partyStashLink": "View party stash",
-      "emptyHint": "Nothing on {{name}}'s person yet."
+      "partyStashLink": "عرض مخزن الحزب",
+      "emptyHint": "لا تحمل «{{name}}» شيئًا بعد."
     },
     "errors": {
       "load": "تعذّر تحميل the inventory.",
