@@ -3,6 +3,7 @@ import { useEffect, type ReactElement } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import '../../src/i18n';
 import { RouteErrorBoundary } from '../../src/app/RouteErrorBoundary';
 
 const crash = 'Something went wrong on this screen';
