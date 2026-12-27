@@ -2698,6 +2698,7 @@ export default function RunSessionPage() {
               {isDm && <PlayerDisplayControls {...playerDisplay} currentEncounterId={encounter.id} />}
             {canEditEncounter && (
               <VisibleToPlayersBar
+                key={eid}
                 visible={!encounter.hidden}
                 onHide={async () => {
                   await queueEncounterPatch({ hidden: true });
@@ -2750,7 +2751,7 @@ export default function RunSessionPage() {
               onError={surfaceActionError}
             />
             {canDmWrite && encounter.status === 'ended' && (
-              <EncounterAftermathPanel campaignId={cid} encounterId={eid} />
+              <EncounterAftermathPanel key={`aftermath-${eid}`} campaignId={cid} encounterId={eid} />
             )}
             {/* Issue #415: DM control to request a check/save from a character. DM-only; players see
                 the resulting prompt above via CheckRequestPrompts. */}
@@ -2769,7 +2770,7 @@ export default function RunSessionPage() {
               </>
             )}
             {canDmWrite && <GroupCheckBoard campaignId={cid} />}
-            <EntityDiscussion campaignId={cid} entityType="encounter" entityId={encounter.id} />
+            <EntityDiscussion key={`discussion-${eid}`} campaignId={cid} entityType="encounter" entityId={encounter.id} />
           </VttPanelSection>
         </>
       }

@@ -17,6 +17,8 @@ import {
   Campaign,
   Character,
   Combatant,
+  Comment,
+  EncounterAftermath,
   EncounterWithCombatants,
   TurnWorkspace,
   defaultCombatantStatblock,
@@ -116,7 +118,10 @@ const server: {
   reads: string[];
   /** Set to hold back reads of the encounter, as a slow server would. */
   holdEncounterReads: boolean;
-} = { encounters: new Map(), characters: [], turn: null, reads: [], holdEncounterReads: false };
+  /** By fight, for the "Table" tab. Fights without an entry have none. */
+  aftermaths: Map<number, EncounterAftermath>;
+  comments: Map<number, Comment>;
+} = { encounters: new Map(), characters: [], turn: null, reads: [], holdEncounterReads: false, aftermaths: new Map(), comments: new Map() };
 
 function combatant(id: number, name: string, extra: Partial<Combatant> = {}): Combatant {
   return Combatant.parse({ id, encounterId: 1, kind: 'monster', name, initiative: 20 - id, hpCurrent: 20, hpMax: 20, sortOrder: id, ...extra });
@@ -134,6 +139,31 @@ function encounter(id: number, combatants: Combatant[]): EncounterWithCombatants
     combatants,
     createdAt: NOW,
     updatedAt: NOW,
+  });
+}
+
+function aftermath(encounterId: number, extra: Partial<EncounterAftermath> = {}): EncounterAftermath {
+  return EncounterAftermath.parse({
+    encounterId,
+    campaignId: CAMPAIGN_ID,
+    outcome: { rounds: 1, dead: [], downed: [], survivors: [] },
+    recapDraft: '',
+    combatLogHighlights: [],
+    xp: { supported: false, suggestedPartyTotal: null, suggestedPerCharacter: null, undistributedXp: null, difficultyLabel: '', warnings: [] },
+    xpAwardedAt: null,
+    xpAwarded: false,
+    milestoneMode: false,
+    loot: { items: [], coins: {} },
+    difficulty: {
+      status: 'unsupported', label: 'None', band: null, thresholds: { easy: 0, medium: 0, hard: 0, deadly: 0 },
+      partySize: 0, partyLevels: [], monsterCount: 0, totalMonsterXp: 0, multiplier: 1, adjustedXp: 0, monstersMissingRating: 0, warnings: [], assumptions: [],
+    },
+    handoffs: { recapPath: '/', awardXpPath: '/', inventoryPath: '/', questPath: null, sessionPath: null, encounterLogPath: '/' },
+    questId: null,
+    sessionId: null,
+    locationId: null,
+    dismissedAt: null,
+    ...extra,
   });
 }
 
@@ -160,6 +190,13 @@ fake.get = async (path: string) => {
   if (path.endsWith('/turn') && server.turn) return structuredClone(server.turn);
   if (path.endsWith('/safety')) return { campaignId: CAMPAIGN_ID, active: false } satisfies Partial<TableSafetyHold>;
   if (path.includes('/rolls?')) return [];
+  const aftermathRead = server.aftermaths.get(Number(/\/encounters\/(\d+)\/aftermath$/.exec(path)?.[1]));
+  if (aftermathRead) return structuredClone(aftermathRead);
+  if (path.includes('/comments?')) {
+    const comment = server.comments.get(Number(new URLSearchParams(path.split('?')[1]).get('entityId')));
+    const items = comment ? [{ root: comment, replies: [], replyCount: 0, replyHasMore: false, replyNextCursor: null }] : [];
+    return { items, total: items.length, totalComments: items.length, hasMore: false, nextCursor: null, limit: 20 };
+  }
   if (/\/(events|members|packs|check-requests|locations|quests|sessions)$/.test(path)) return [];
   throw new ApiError(404, `not part of this test: ${path}`);
 };
@@ -274,6 +311,8 @@ beforeEach(() => {
   server.reads = [];
   server.holdEncounterReads = false;
   server.turn = null;
+  server.aftermaths.clear();
+  server.comments.clear();
   server.characters = [
     Character.parse({ id: 11, campaignId: CAMPAIGN_ID, name: 'Aria', ownerUserId: 'me', createdAt: NOW, updatedAt: NOW }),
   ];
@@ -1228,6 +1267,63 @@ describe('going to another fight', () => {
     await screen.findByTestId('action-use-panel');
     await leave();
     expect(screen.queryByTestId('action-use-panel')).toBeNull();
+  });
+
+  // "Undo" there would change the other fight.
+  test.each(['before', 'after'] as const)('takes away the offer to show a hidden fight again (left %s the server answered)', async (left) => {
+    await openBoth();
+    fireEvent.click(within(screen.getByTestId('visible-to-players-bar')).getByRole('button', { name: 'Hide', hidden: true }));
+    const hide = () => writes('patch', '/encounters/1').find((write) => write.body.hidden === true);
+    await waitFor(() => expect(hide()).toBeTruthy());
+    const hidden = { ...server.encounters.get(1)!, hidden: true, updatedAt: '2026-01-01T00:00:01.000Z' };
+    server.encounters.set(1, hidden);
+    if (left === 'before') await leave();
+    await answer(hide()!, { ok: hidden });
+    if (left === 'after') {
+      await waitFor(() => expect(undoBars()).toBe(1));
+      await leave();
+    }
+    expect(undoBars()).toBe(0);
+    expect(screen.getByTestId('visible-to-players-bar')).toBeTruthy();
+  });
+
+  test('closes the question about deleting a comment, and empties the box for a new one', async () => {
+    server.comments.set(1, Comment.parse({
+      id: 70, campaignId: CAMPAIGN_ID, entityType: 'encounter', entityId: 1, authorUserId: 'me', body: 'About the first fight', createdAt: NOW, updatedAt: NOW,
+    }));
+    await openBoth();
+    await screen.findByText('About the first fight');
+    const box = () => screen.getByPlaceholderText<HTMLTextAreaElement>('Add to the discussion…');
+    fireEvent.change(box(), { target: { value: 'Only for the first fight' } });
+    fireEvent.click(within(document.getElementById('discussion-encounter-1')!).getByRole('button', { name: 'Delete', hidden: true }));
+    await waitFor(() => expect(dialogs()).toBe(1));
+    await leave();
+    expect(dialogs()).toBe(0);
+    expect(box().value).toBe('');
+  });
+
+  test.each(['before', 'after'] as const)('keeps the XP of an ended fight out of the next one (left %s the server answered)', async (left) => {
+    server.aftermaths.set(1, aftermath(1));
+    server.aftermaths.set(2, aftermath(2, { outcome: { rounds: 2, dead: [], downed: [], survivors: [] } }));
+    await openBoth({ status: 'ended' }, () => screen.queryByRole('button', { name: 'Reopen', hidden: true }));
+    const award = () => screen.findByRole('button', { name: 'Award XP to Party', hidden: true });
+    const amount = () => screen.getByPlaceholderText<HTMLInputElement>('Custom XP');
+    const outcome = () => document.getElementById('encounter-aftermath-outcome-heading')!.parentElement!.textContent;
+    await award();
+    await waitFor(() => expect(outcome()).toContain('Rounds: 1'));
+    fireEvent.change(amount(), { target: { value: '500' } });
+    fireEvent.click(await award());
+    const sent = writes('post', '/encounters/1/aftermath/apply-xp')[0]!;
+    if (left === 'before') await leave();
+    await answer(sent, { ok: aftermath(1, { xpAwarded: true }) });
+    if (left === 'after') {
+      await screen.findByText(/XP awarded to party!/);
+      await leave();
+    }
+    await award();
+    expect(outcome()).toContain('Rounds: 2');
+    expect(amount().value).toBe('');
+    expect(screen.queryByText(/XP awarded to party!/)).toBeNull();
   });
 });
 
