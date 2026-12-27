@@ -13,7 +13,18 @@
  * Pure helpers only — no React — so unit specs can pin the boundary/cursor
  * behaviour without a browser (mirrors `combatLogAccessibility.ts`).
  */
-import { dmEntryText, type DmEntry, type SystemEntry, type ToolEntry, type TranscriptEntry } from './transcript';
+import type { AiDmTranscriptEvent, CampaignEvent } from '@campfire/schema';
+import {
+  dmEntryText,
+  emptyTranscript,
+  SEED_SEQ,
+  transcriptEntryId,
+  transcriptReducer,
+  type DmEntry,
+  type SystemEntry,
+  type ToolEntry,
+  type TranscriptEntry,
+} from './transcript';
 
 /** Live-region props for the narration log mirror (acceptance criteria). */
 export const NARRATION_LOG_LIVE_REGION = {
@@ -82,6 +93,8 @@ export interface NarrationLogAdvance {
 
 /** Entries that are finished and safe to announce (never an open streaming bubble). */
 export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
+  // The scene and last words that stand in for a missing story are what was said before.
+  if (entry.seq === SEED_SEQ) return false;
   if (entry.kind === 'dm') return entry.status === 'done' && dmEntryText(entry).trim().length > 0;
   if (entry.kind === 'player') return entry.text.trim().length > 0;
   if (entry.kind === 'system') return true;
@@ -91,17 +104,13 @@ export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
 
 /** A change that waited is read out again once it is decided (#2309), and a message, hint or dispute once it is dropped; anything else only once. */
 function announceId(entry: TranscriptEntry): string {
-  if ((entry.kind === 'player' || entry.kind === 'system') && entry.unread === 'dropped') return `${entry.id}:dropped`;
-  return entry.kind === 'tool' && entry.outcome ? `${entry.id}:${entry.outcome}` : entry.id;
-}
-
-/** Ids of finished entries currently safe to announce. */
-export function announceableEntryIds(entries: readonly TranscriptEntry[]): Set<string> {
-  const ids = new Set<string>();
-  for (const entry of entries) {
-    if (isAnnounceableEntry(entry)) ids.add(announceId(entry));
+  if (entry.kind === 'player') {
+    // One's own message gets the server's id only when the live line replaces it.
+    const id = entry.clientRef ?? entry.id;
+    return entry.unread === 'dropped' ? `${id}:dropped` : id;
   }
-  return ids;
+  if (entry.kind === 'system' && entry.unread === 'dropped') return `${entry.id}:dropped`;
+  return entry.kind === 'tool' && entry.outcome ? `${entry.id}:${entry.outcome}` : entry.id;
 }
 
 function humanizeToolName(name: string): string {
@@ -163,13 +172,13 @@ function toAddition(entry: TranscriptEntry): NarrationLogAddition | null {
 
 /**
  * Pins the cursor past every currently announceable entry without producing
- * live-region additions. Use once mount/seed/hydration has settled so join
- * context is never re-read aloud; afterward {@link advanceNarrationLog} treats
- * further ids as live.
+ * live-region additions. Use once the story has loaded, or could not be, so that
+ * what was said before is never read aloud; afterward {@link advanceNarrationLog}
+ * treats further ids as live.
  *
  * `exceptIds` leaves finished lines unseen so a later
- * {@link advanceNarrationLog} / {@link beginNarrationLogLive} can still announce
- * them (e.g. a turn.end that arrived while the log was held for seeding).
+ * {@link advanceNarrationLog} can still announce them (e.g. a turn.end that
+ * arrived while the story was still loading).
  */
 export function silenceNarrationLogBaseline(
   entries: readonly TranscriptEntry[],
@@ -185,32 +194,57 @@ export function silenceNarrationLogBaseline(
   return { seenEntryIds };
 }
 
-/**
- * First live pass after seed/hydration settles: silence join context, but still
- * announce finished lines that arrived while `narrationLogLive` was false
- * (streamed turn.end before seeding finished).
- */
-export function beginNarrationLogLive(
-  entries: readonly TranscriptEntry[],
-  preLiveAnnounceIds: ReadonlySet<string>,
-): NarrationLogAdvance {
-  const cursor = silenceNarrationLogBaseline(entries, preLiveAnnounceIds);
-  return advanceNarrationLog(entries, cursor);
+/** What a page knows of its lines before the whole story has been read. After that, every other line is new. */
+export interface StoryNews {
+  /** Lines that came in live, or that this page wrote itself, or that are newer than a line that came in live. */
+  newIds: Set<string>;
+  /** Where the first line that came in live stands: whatever is after it is newer. */
+  newAfter: number;
+  /** What was said before. */
+  oldIds: Set<string>;
+}
+
+export function noStoryNews(): StoryNews {
+  return { newIds: new Set(), newAfter: Infinity, oldIds: new Set() };
 }
 
 /**
- * Finished entry ids that appeared after mount while the live log was still
- * held — keep these pending so the go-live silence pass does not drop them.
+ * A story that is read brings what was said before, except the lines that are known to be new. That
+ * holds as well for one that is read only after the log went live (Retry, a restored connection).
  */
-export function collectPreLiveAnnounceableIds(
-  entries: readonly TranscriptEntry[],
-  mountBaselineIds: ReadonlySet<string>,
-): Set<string> {
-  const pending = new Set<string>();
-  for (const id of announceableEntryIds(entries)) {
-    if (!mountBaselineIds.has(id)) pending.add(id);
+export function noteStoryRead(news: StoryNews, events: AiDmTranscriptEvent[]): void {
+  for (const event of events) if (event.seq > news.newAfter) news.newIds.add(transcriptEntryId(event));
+  const { entries } = transcriptReducer(emptyTranscript, { type: 'serverEvents', events });
+  for (const id of silenceNarrationLogBaseline(entries, news.newIds).seenEntryIds) news.oldIds.add(id);
+}
+
+/**
+ * A line came in live. The server sends an old one again when something about it changes: a decision
+ * and a dropped message are news, but not that the AI took up a message that had waited.
+ */
+export function noteLiveLine(news: StoryNews, { event, at }: Extract<CampaignEvent, { type: 'transcript' }>): void {
+  // Both times are the server's own; a new line is sent the moment it is written.
+  const sentAgain = Date.parse(at) - Date.parse(event.at) > 1000;
+  if (!sentAgain) {
+    news.newAfter = Math.min(news.newAfter, event.seq);
+  } else if (event.kind === 'player.action' && event.payload.unread !== 'dropped') {
+    noteStoryRead(news, [event]);
   }
-  return pending;
+  news.newIds.add(transcriptEntryId(event));
+}
+
+/**
+ * What to read out now. The first time (no cursor yet), once the story has loaded or could not be:
+ * nothing of what is there, except the finished lines that are known to be new.
+ */
+export function hearStory(
+  entries: readonly TranscriptEntry[],
+  cursor: NarrationLogCursor | null,
+  news: Pick<StoryNews, 'newIds' | 'oldIds'>,
+): NarrationLogAdvance {
+  const { seenEntryIds } = cursor ?? silenceNarrationLogBaseline(entries, news.newIds);
+  for (const id of news.oldIds) seenEntryIds.add(id);
+  return advanceNarrationLog(entries, { seenEntryIds });
 }
 
 /**

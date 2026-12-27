@@ -5,10 +5,9 @@ import { seed, stateFor } from './seed';
  * Issue #572 — switching tables must not carry one campaign's transcript into another's,
  * and must not swallow the new table's join context.
  *
- * `/c/:campaignId/table` is a single unkeyed route element, so a param change REUSES the
- * component instance: the reducer's lazy initializer does not re-run and every effect keyed
- * on `campaignId` fires in one commit while `transcript` still holds the previous table's
- * entries. That transition is reachable in the product — the always-mounted notifications
+ * The route gives each campaign a page of its own (`PerEntry` in router.tsx). Without that, a
+ * param change would reuse the page while `transcript` still holds the previous table's
+ * entries. The switch is reachable in the product — the always-mounted notifications
  * bell links straight to `/c/<other>/table` for an ai_dm_alert.
  *
  * Driven through the real router (pushState + popstate is exactly what a client-side

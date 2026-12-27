@@ -13,8 +13,9 @@ import {
 } from '../../src/features/ai-dm/transcript';
 import {
   advanceNarrationLog,
-  beginNarrationLogLive,
   formatNarrationLogAddition,
+  hearStory,
+  silenceNarrationLogBaseline,
 } from '../../src/features/ai-dm/narrationAccessibility';
 
 /** Issue #2309: the story says what really happened, live and after a reload. */
@@ -160,13 +161,13 @@ test('catching up goes back to the oldest change still shown as waiting', () => 
 
 test('a screen reader hears the decision once, in the same words as on screen', () => {
   const waiting = reload(change('waiting'));
-  const { cursor } = beginNarrationLogLive(waiting.entries, new Set());
+  const cursor = silenceNarrationLogBaseline(waiting.entries);
   const settled = run(waiting, stored(change('rejected')));
   const heard = advanceNarrationLog(settled.entries, cursor);
   expect(heard.additions).toHaveLength(1);
   expect(formatNarrationLogAddition(heard.additions[0], { formatOutcome: (o) => `<${o}>` })).toContain('· <rejected>');
   // A line that came in while the page was still loading is read out too.
-  expect(beginNarrationLogLive(waiting.entries, new Set(['e5'])).additions).toHaveLength(1);
+  expect(hearStory(waiting.entries, null, { newIds: new Set(['e5']), oldIds: new Set() }).additions).toHaveLength(1);
   expect(advanceNarrationLog(run(settled, stored(change('rejected'))).entries, heard.cursor).additions).toHaveLength(0);
 });
 
@@ -198,7 +199,7 @@ test('the typed text is kept when the AI did not read the message', () => {
 
 test('a screen reader hears once that the AI did not read a message', () => {
   const waiting = reload(message('waiting'));
-  const { cursor } = beginNarrationLogLive(waiting.entries, new Set());
+  const cursor = silenceNarrationLogBaseline(waiting.entries);
   const heard = advanceNarrationLog(run(waiting, stored(message('dropped'))).entries, cursor);
   expect(heard.additions.map((a) => formatNarrationLogAddition(a, { formatDropped: () => '<dropped>' }))).toEqual(['Runa: I search. · <dropped>']);
   expect(advanceNarrationLog(run(waiting, stored(message())).entries, cursor).additions).toHaveLength(0);
@@ -216,7 +217,7 @@ test('a dispute or a hint says so in the same way, and is read out in the same w
   expect(marks(run(dropped, { type: 'serverEvents', events: [dispute('waiting')] }))).toEqual(['dropped']);
   expect(marks(run(waiting, stored(dispute())))).toEqual([undefined]);
 
-  const { cursor } = beginNarrationLogLive(waiting.entries, new Set());
+  const cursor = silenceNarrationLogBaseline(waiting.entries);
   const words = { formatSystem: (a: { text?: string }) => `Runa: ${a.text}`, formatDropped: () => '<dropped>' };
   expect(advanceNarrationLog(dropped.entries, cursor).additions.map((a) => formatNarrationLogAddition(a, words))).toEqual(['Runa: I dodged. · <dropped>']);
 });
