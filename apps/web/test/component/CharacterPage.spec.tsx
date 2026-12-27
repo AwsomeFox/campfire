@@ -271,6 +271,33 @@ test('the form of the sheet saves only what one changed in it', async () => {
   await waitFor(() => expect(server.sheet()).toMatchObject({ species: 'Elf', level: 6, hpMax: 38, stats: { ...aria.stats, STR: 12, WIS: 14 } }));
 });
 
+const openForm = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  return within(screen.getByTestId('character-sheet-edit'));
+};
+
+test.each(['dnd5e', 'pf2e', 'open-legend', 'starforged', 'osr'])('%s: a character made with only a name can be filled in bit by bit', async (game) => {
+  const server = openShared({ status: 'draft', level: 1, hpMax: 0, hpCurrent: 0, stats: {} }, game);
+  fireEvent.change((await openForm()).getByLabelText(/^Species/), { target: { value: 'Elf' } });
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(savedSheets(server)).toEqual([{ species: 'Elf', expectedUpdatedAt: aria.updatedAt }]);
+});
+
+test('one score can be saved while the others are empty, but a score cannot be emptied', async () => {
+  const server = openShared({ stats: { STR: 12 } });
+  let form = await openForm();
+  fireEvent.change(form.getByLabelText(/^WIS/), { target: { value: '14' } });
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(server.sheet().stats).toEqual({ STR: 12, WIS: 14 });
+  form = await openForm();
+  fireEvent.change(form.getByLabelText(/^STR/), { target: { value: '' } });
+  saveSheet();
+  expect(await form.findByText('Enter a number.')).toBeTruthy();
+  expect(savedSheets(server)).toHaveLength(1);
+});
+
 test('a removed entry does not come back when the sheet cannot be loaded after it', async () => {
   const server = openShared({ skills: { Arcana: 'expertise', Stealth: 'proficient' } });
   await screen.findByTestId('character-skills');

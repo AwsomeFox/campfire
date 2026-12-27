@@ -866,10 +866,18 @@ function SheetEditForm({
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!name.trim()) return false;
+    const sent: string[] = [];
+    const changed = (key: string, now: string, before: string) => {
+      const send = now !== before || unsureRef.current.includes(key);
+      if (send) sent.push(key);
+      return send;
+    };
+    // What one left alone is not sent, so it is not checked either: a sheet made with only a name has
+    // no hit points and no scores yet.
     const errs: Record<string, string> = {};
     const levelMax = Number.isFinite(adapter.maxLevel) ? adapter.maxLevel : undefined;
     const levelParsed = parseLocalizedInteger(level, formatLocale, levelMax ? { min: 1, max: levelMax } : { min: 1 });
-    if (!levelParsed.ok) errs.level = levelParsed.error;
+    if (!levelParsed.ok && changed('level', level, opened.level)) errs.level = levelParsed.error;
     let acValue: number | null = null;
     if (ac.trim() !== '') {
       const acParsed = parseLocalizedInteger(ac, formatLocale);
@@ -891,12 +899,13 @@ function SheetEditForm({
       else speedValue = speedParsed.value;
     }
     const hpMaxParsed = parseLocalizedInteger(hpMax, formatLocale, { min: 1 });
-    if (!hpMaxParsed.ok) errs.hpMax = hpMaxParsed.error;
-    const statNums: Record<string, number> = {};
+    if (!hpMaxParsed.ok && changed('hpMax', hpMax, opened.hpMax)) errs.hpMax = hpMaxParsed.error;
+    const typedStats: Record<string, number> = {};
     for (const [k, value] of Object.entries(stats)) {
+      if (!changed(`stats.${k}`, value, opened.stats[k])) continue;
       const parsed = parseLocalizedInteger(value, formatLocale);
       if (!parsed.ok) errs[k] = parsed.error;
-      else statNums[k] = parsed.value;
+      else typedStats[k] = parsed.value;
     }
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
@@ -907,12 +916,6 @@ function SheetEditForm({
     const hpMaxNum = (hpMaxParsed as { ok: true; value: number }).value;
     setSaving(true);
     onError(null);
-    const sent: string[] = [];
-    const changed = (key: string, now: string, before: string) => {
-      const send = now !== before || unsureRef.current.includes(key);
-      if (send) sent.push(key);
-      return send;
-    };
     try {
       const typed: Partial<Character> = {
         ...(changed('name', name, opened.name) ? { name: name.trim() } : {}),
@@ -928,11 +931,10 @@ function SheetEditForm({
         // Only a status the person changed: the server makes a finished draft active (issue #2323).
         ...(chosenStatus ? { status: chosenStatus } : {}),
       };
-      // The server changes only the scores that are sent.
-      const typedStats = Object.fromEntries(Object.entries(statNums).filter(([key]) => changed(`stats.${key}`, stats[key], opened.stats[key])));
       await saveSheet((sheet) => {
         // A sheet from before the form knew both has its KAC only in `ac`; see `characterSheetDraftFrom`.
         const kac = twoArmorClasses && sheet.kac === null && sheet.ac !== null ? { kac: sheet.ac } : {};
+        // The server changes only the scores that are sent.
         const statsLeft = Object.entries(typedStats).some(([key, score]) => abilityScore(sheet, key) !== score);
         return { ...kac, ...typed, ...(statsLeft ? { stats: typedStats } : {}) };
       });
