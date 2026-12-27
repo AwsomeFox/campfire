@@ -105,6 +105,8 @@ export function KeyboardCommandProvider({
   const { canMemberWrite } = useCampaignAccess();
   const [bindings, setBindings] = useState(loadInitialBindings);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  // A note or a search begun in one campaign must not go on in the next.
+  useEffect(() => setOverlay(null), [campaignId]);
   const actionsRef = useRef(new Map<KeyboardCommandId, GuardedKeyboardAction>());
 
   const persistBindings = useCallback((next: Record<KeyboardCommandId, KeyChord>) => {

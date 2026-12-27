@@ -55,7 +55,7 @@ export class MembersController {
   @ApiOperation({
     summary: 'Grant temporary guest/co-DM authority',
     description:
-      'A dm with their own seat only; a guest DM grant is not enough. Default scope grants time-bounded DM play authority but excludes membership administration and destructive campaign lifecycle actions. No scope covers making someone a dm, lending DM authority on, creating or re-enabling invites, or copying or exporting the campaign. Needs a signed-in person; a token or connected app is refused.',
+      'A dm with their own seat only; a guest DM grant is not enough. Default scope grants time-bounded DM play authority but excludes membership administration and destructive campaign lifecycle actions. No scope covers making someone a dm, lending DM authority on, creating or re-enabling invites, copying or exporting the campaign, or changing or testing its AI provider. Needs a signed-in person; a token or connected app is refused.',
   })
   @ApiResponse({ status: 201, description: 'Created grant.' })
   @ApiResponse({ status: 403, description: 'Not a dm with their own seat, or a token was used.' })

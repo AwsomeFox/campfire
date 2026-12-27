@@ -24,6 +24,7 @@ import { AI_COST_BASIS_UNKNOWN, aiDmReadinessProgress, aiDmSetupComplete, type A
 import { api, API } from '../../lib/api';
 import { formatNumber } from '../../lib/format';
 import { queryKeys } from '../../lib/query';
+import { hasLentDm, useAuth } from '../../app/auth';
 import { classifyAiGate } from './aiGate';
 import { localizeDetailParams } from './aiReadiness';
 import { CopyControl } from '../../components/CopyControl';
@@ -39,8 +40,8 @@ interface Step {
   /** Who has to act. `table` = the players (e.g. support-note consent), not the DM. */
   actor: 'admin' | 'dm' | 'table';
   fix?: { label: string; to: string };
-  /** A second way to repair it, after the fix or the request. */
-  otherFix?: { label: string; to: string };
+  /** A second way to repair it, after the fix or the request; without `to` it is somebody else's to do. */
+  otherFix?: { label: string; to?: string };
   /** Extra node rendered under an unmet step (e.g. the copyable admin request). */
   extra?: React.ReactNode;
 }
@@ -59,6 +60,7 @@ export function AiSetupChecklist({
   isAdmin: boolean;
 }) {
   const { t } = useTranslation();
+  const lentDm = hasLentDm(useAuth().me, campaignId);
 
   const readinessQuery = useQuery({
     queryKey: queryKeys.aiDmReadiness(campaignId),
@@ -75,7 +77,7 @@ export function AiSetupChecklist({
   }
 
   const mode = readiness.mode;
-  const readinessSteps = readiness.checks.map((check) => checkStep(t, check, readiness, isAdmin));
+  const readinessSteps = readiness.checks.map((check) => checkStep(t, check, readiness, isAdmin, lentDm));
   const steps: Step[] = readinessSteps.concat([
     {
       key: 'table',
@@ -183,13 +185,16 @@ function checkBody(t: TFunction, check: AiDmReadinessCheck, detailKey: string): 
 }
 
 /** One readiness check as a step: localized text, and the link or request that repairs it. */
-function checkStep(t: TFunction, check: AiDmReadinessCheck, readiness: AiDmReadiness, isAdmin: boolean): Step {
+function checkStep(t: TFunction, check: AiDmReadinessCheck, readiness: AiDmReadiness, isAdmin: boolean, lentDm: boolean): Step {
   // Only a server admin can repair the server's provider: one that is missing or has no key, or,
   // once it has a key, one whose model is refused.
   const serverProviderFails = !check.ok && readiness.provider.source !== 'campaign' &&
     (check.key === 'provider' || (check.key === 'model' && readiness.provider.ready));
   // Without a provider there is no model or tool use to repair yet; the provider step comes first.
   const needsProvider = !check.ok && !readiness.provider.configured && (check.key === 'model' || check.key === 'driverTools');
+  const canRepair = !!check.fixHref && !check.ok && !needsProvider;
+  // The server refuses a temporary DM who wants to choose the provider.
+  const asksDm = canRepair && lentDm && (check.key === 'provider' || check.key === 'model' || check.key === 'driverTools');
   const detailKey = serverProviderFails && check.detailKey === 'provider.noCredential'
     ? 'provider.noServerCredential'
     : check.detailKey;
@@ -200,7 +205,7 @@ function checkStep(t: TFunction, check: AiDmReadinessCheck, readiness: AiDmReadi
     body: checkBody(t, check, detailKey),
     done: check.status === 'unknown' ? null : check.ok,
     actor: serverProviderFails || needsProvider ? 'admin' : check.actor,
-    fix: check.fixHref && !check.ok && !needsProvider
+    fix: check.fixHref && canRepair && !asksDm
       ? {
           label: t(`aiOnboarding.checklist.fixLabels.${check.key}`, {
             defaultValue: t('aiOnboarding.checklist.fixLabels.fallback'),
@@ -208,15 +213,18 @@ function checkStep(t: TFunction, check: AiDmReadinessCheck, readiness: AiDmReadi
           to: check.fixHref,
         }
       : undefined,
+    otherFix: asksDm ? { label: t('aiOnboarding.checklist.providerRepair.askDm') } : undefined,
     extra: check.key === 'serverFlag' && !isAdmin && !check.ok
       ? <CopyRequest text={t('aiOnboarding.checklist.steps.flag.copyRequest')} />
       : undefined,
-    ...(serverProviderFails ? providerRepair(t, readiness, isAdmin) : {}),
+    ...(serverProviderFails ? providerRepair(t, readiness, isAdmin, lentDm) : {}),
   };
 }
 
 /** Who repairs a provider that does not work: this campaign's DM if it is its own, else the server admin. */
-function providerRepair(t: TFunction, readiness: AiDmReadiness, isAdmin: boolean): Pick<Step, 'fix' | 'otherFix' | 'extra'> {
+function providerRepair(
+  t: TFunction, readiness: AiDmReadiness, isAdmin: boolean, lentDm: boolean,
+): Pick<Step, 'fix' | 'otherFix' | 'extra'> {
   const ownProvider = `/c/${readiness.campaignId}/settings#ai-dm-provider`;
   if (readiness.provider.source === 'campaign') {
     return { fix: { label: t('aiOnboarding.checklist.providerRepair.changeOwn'), to: ownProvider } };
@@ -229,14 +237,16 @@ function providerRepair(t: TFunction, readiness: AiDmReadiness, isAdmin: boolean
         <CopyRequest text={t('aiOnboarding.checklist.providerRepair.request')} />
       </>
     ),
-    otherFix: { label: t('aiOnboarding.checklist.providerRepair.useOwn'), to: ownProvider },
+    otherFix: lentDm
+      ? { label: t('aiOnboarding.checklist.providerRepair.askDmOwn') }
+      : { label: t('aiOnboarding.checklist.providerRepair.useOwn'), to: ownProvider },
   };
 }
 
-/** The way to repair the provider in use, after it failed a test. */
+/** The way to repair the provider in use, after it failed a test, which a temporary DM cannot run. */
 export function ProviderRepair({ readiness, isAdmin }: { readiness: AiDmReadiness; isAdmin: boolean }) {
   const { t } = useTranslation();
-  return <div><StepActions step={providerRepair(t, readiness, isAdmin)} /></div>;
+  return <div><StepActions step={providerRepair(t, readiness, isAdmin, false)} /></div>;
 }
 
 /** One failed advisory check as a single line with its link. */
@@ -259,9 +269,10 @@ export function AiCheckWarning({ check, readiness, isAdmin }: {
   isAdmin: boolean;
 }) {
   const { t } = useTranslation();
+  const lentDm = hasLentDm(useAuth().me, readiness.campaignId);
   return (
     <div className="cf-inset p-3" data-testid={`ai-check-${check.key}`}>
-      <StepBody step={checkStep(t, check, readiness, isAdmin)} />
+      <StepBody step={checkStep(t, check, readiness, isAdmin, lentDm)} />
     </div>
   );
 }
@@ -286,7 +297,9 @@ function StepActions({ step }: { step: Pick<Step, 'fix' | 'otherFix' | 'extra'> 
       )}
       {step.otherFix && (
         <p className="text-xs" style={{ margin: '8px 0 0' }}>
-          <Link to={step.otherFix.to} className="underline">{step.otherFix.label}</Link>
+          {step.otherFix.to
+            ? <Link to={step.otherFix.to} className="underline">{step.otherFix.label}</Link>
+            : step.otherFix.label}
         </p>
       )}
     </>
@@ -409,11 +422,17 @@ export function AiGateExplainer({
   const { t } = useTranslation();
   const info = classifyAiGate(err);
   const to = info.to && campaignId !== undefined ? info.to(campaignId) : null;
+  const { me } = useAuth();
+  // The server refuses a temporary DM who wants to choose the provider.
+  const asksDm = !!to?.endsWith('#ai-dm-provider') && hasLentDm(me, campaignId!);
   return (
     <div className={`space-y-1.5 ${className}`}>
       <p className="font-semibold text-[var(--color-text)]">{t(info.titleKey)}</p>
       <p className="text-sm text-[var(--color-neutral-400)]">{t(info.bodyKey)}</p>
-      {canFix && to && (
+      {canFix && asksDm && (
+        <p className="text-sm text-[var(--color-neutral-400)]">{t('aiOnboarding.checklist.providerRepair.askDm')}</p>
+      )}
+      {canFix && to && !asksDm && (
         <Link to={to} className="cf-btn cf-btn-ghost cf-density-compact text-xs inline-flex no-underline">
           {t('aiOnboarding.gate.openFix')} →
         </Link>

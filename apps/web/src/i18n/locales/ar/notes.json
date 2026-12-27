@@ -131,6 +131,22 @@
     "sweepOutcomeProposed": "Proposed",
     "sweepOutcomeSkipped": "Skipped",
     "sweepOutcomeErrored": "Error",
-    "sweepItemFallbackLabel": "Note #{{noteId}}"
+    "sweepItemFallbackLabel": "Note #{{noteId}}",
+    "picker": {
+      "type": "نوع ما تُرفق به الملاحظة",
+      "entity": "ما تُرفق به الملاحظة",
+      "none": "دون إرفاق",
+      "loading": "جارٍ التحميل…",
+      "empty": "لا شيء للإرفاق به",
+      "choose": "اختر…",
+      "sessionName": "الجلسة {{number}}",
+      "quest": "مهمة",
+      "npc": "شخصية غير لاعبة",
+      "faction": "فصيل",
+      "location": "مكان",
+      "session": "جلسة",
+      "character": "شخصية",
+      "encounter": "مواجهة"
+    }
   }
 }

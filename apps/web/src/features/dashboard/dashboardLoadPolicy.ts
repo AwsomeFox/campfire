@@ -9,16 +9,18 @@
  * skeletons.
  */
 
+import type { TFunction } from 'i18next';
+
 /** Options for SSE/schedule catch-up — never abort an in-flight first load. */
 export function dashboardCatchUpOptions(): { background: true } {
   return { background: true };
 }
 
 /** Failure shown when the user cancels before any projection arrives. */
-export function failureAfterCancel(campaignId: number): { campaignId: number; message: string } {
+export function failureAfterCancel(campaignId: number, t: TFunction): { campaignId: number; message: string } {
   return {
     campaignId,
-    message: 'Dashboard load cancelled.',
+    message: t('dashboard.loadCancelled'),
   };
 }
 

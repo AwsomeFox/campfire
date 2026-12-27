@@ -1,8 +1,5 @@
-import {
-  AUTH_PASSWORD_LENGTH_ERROR,
-  AUTH_PASSWORD_MISMATCH_ERROR,
-  type AuthErrorState,
-} from './authFormA11y';
+import type { TFunction } from 'i18next';
+import type { AuthErrorState } from './authFormA11y';
 
 export type ResetStep = 'request' | 'redeem';
 
@@ -12,25 +9,24 @@ export function resetStepForCode(code: string | null | undefined): ResetStep {
 }
 
 /** Client-side checks keep reset credentials out of a failing network request. */
-export function validateResetPassword(input: {
-  code: string;
-  newPassword: string;
-  confirmNewPassword: string;
-}): AuthErrorState | null {
+export function validateResetPassword(
+  input: { code: string; newPassword: string; confirmNewPassword: string },
+  t: TFunction,
+): AuthErrorState | null {
   if (!input.code.trim()) {
-    return { kind: 'fields', fields: { code: 'Enter the reset code.' }, focus: 'code' };
+    return { kind: 'fields', fields: { code: t('auth.errors.resetCodeMissing') }, focus: 'code' };
   }
   if (input.newPassword.length < 8) {
     return {
       kind: 'fields',
-      fields: { newPassword: AUTH_PASSWORD_LENGTH_ERROR },
+      fields: { newPassword: t('auth.errors.passwordLength') },
       focus: 'newPassword',
     };
   }
   if (input.newPassword !== input.confirmNewPassword) {
     return {
       kind: 'fields',
-      fields: { confirmNewPassword: AUTH_PASSWORD_MISMATCH_ERROR },
+      fields: { confirmNewPassword: t('auth.errors.passwordMismatch') },
       focus: 'confirmNewPassword',
     };
   }

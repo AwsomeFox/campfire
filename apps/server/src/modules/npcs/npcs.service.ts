@@ -8,6 +8,7 @@ import { npcs, locations, factions } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { notDeleted } from '../../common/soft-delete';
 import { redactSecret, redactSecrets, filterHidden, isVisibleTo, resolveCreateHidden } from '../../common/redact';
+import { LINKED_THINGS, withoutUnseenLinks } from '../../common/anchor-visibility';
 import { AuditService } from '../audit/audit.service';
 import { RevisionsService } from '../revisions/revisions.service';
 import { auditActor } from '../../common/user.types';
@@ -46,7 +47,7 @@ export class NpcsService {
   async listForCampaign(campaignId: number, role: Role): Promise<Npc[]> {
     const rows = await this.db.select().from(npcs).where(and(eq(npcs.campaignId, campaignId), notDeleted(npcs.deletedAt)));
     // Drop hidden NPCs wholesale for non-DM BEFORE redacting dmSecret (issue #42).
-    return redactSecrets(filterHidden(rows.map(toDomain), role), role);
+    return withoutUnseenLinks(this.db, campaignId, redactSecrets(filterHidden(rows.map(toDomain), role), role), LINKED_THINGS.npc, role);
   }
 
   async getRowOrThrow(id: number, includeDeleted = false) {
@@ -62,8 +63,10 @@ export class NpcsService {
    * faction itself is visible.
    */
   async listForFaction(factionId: number, role: Role): Promise<Npc[]> {
-    const rows = await this.db.select().from(npcs).where(eq(npcs.factionId, factionId));
-    return redactSecrets(filterHidden(rows.map(toDomain), role), role);
+    const rows = await this.db.select().from(npcs).where(and(eq(npcs.factionId, factionId), notDeleted(npcs.deletedAt)));
+    if (rows.length === 0) return [];
+    const members = redactSecrets(filterHidden(rows.map(toDomain), role), role);
+    return withoutUnseenLinks(this.db, rows[0].campaignId, members, LINKED_THINGS.npc, role);
   }
 
   /**
@@ -74,11 +77,17 @@ export class NpcsService {
    * campaign, so same-named NPCs in different campaigns never collide. Returns the
    * oldest match (lowest id) for a stable target if legacy duplicates already exist.
    */
-  async findRowByName(campaignId: number, name: string) {
+  async findRowByName(campaignId: number, name: string, role: Role) {
     const [row] = await this.db
       .select()
       .from(npcs)
-      .where(and(eq(npcs.campaignId, campaignId), sql`lower(${npcs.name}) = lower(${name})`, notDeleted(npcs.deletedAt)))
+      .where(and(
+        eq(npcs.campaignId, campaignId),
+        sql`lower(${npcs.name}) = lower(${name})`,
+        notDeleted(npcs.deletedAt),
+        // A name match on something the caller may not see would tell them that it exists.
+        role === 'dm' ? undefined : eq(npcs.hidden, false),
+      ))
       .orderBy(npcs.id)
       .limit(1);
     return row;
@@ -89,7 +98,8 @@ export class NpcsService {
     const npc = toDomain(row);
     // Hidden NPC → 404 for non-DM, so its existence isn't leaked (issue #42).
     if (!isVisibleTo(npc, role)) throw new NotFoundException(`NPC ${id} not found`);
-    return redactSecret(npc, role);
+    const [readable] = await withoutUnseenLinks(this.db, npc.campaignId, [redactSecret(npc, role)], LINKED_THINGS.npc, role);
+    return readable;
   }
 
   /**

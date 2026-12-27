@@ -2,7 +2,7 @@
  * Unit tests for consolidated timeAgo and locale formatters (issue #1531).
  */
 import { expect, test } from '@playwright/test';
-import { timeAgo, formatNumber, formatDateTime } from '../../src/lib/format';
+import { createLocaleFormatters, timeAgo, formatNumber, formatDateTime } from '../../src/lib/format';
 
 test.describe('timeAgo formatting (#1531)', () => {
   test('clamps future timestamps / negative time skew to "just now"', () => {
@@ -13,6 +13,11 @@ test.describe('timeAgo formatting (#1531)', () => {
   test('formats timestamps under 60 seconds as "just now"', () => {
     const justNow = Date.now() - 10_000;
     expect(timeAgo(justNow)).toBe('just now');
+  });
+
+  test('another language says its own word for now', () => {
+    const now = Date.now();
+    expect(createLocaleFormatters(() => 'ar').timeAgo(now - 10_000, now)).toBe('الآن');
   });
 
   test('formats minutes relative time', () => {

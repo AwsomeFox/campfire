@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useKeyboardCommandHint, useKeyboardGuardedAction } from '../../components/KeyboardCommandProvider';
-import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, EncounterDifficulty, EncounterEvent, EncounterPresenceEntry, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
+import type { ActionSpec, ActionUndoToken, CampaignMember, Character, Combatant, EncounterDifficulty, EncounterEvent, EncounterWithCombatants, TurnWorkspace as TurnWorkspaceData, HpResyncDirection, HpSyncConflict, RulePack, UsableAction } from '@campfire/schema';
 import { actionEconomyForAdapter, ARCHMAGE_ADAPTER_ID, STARFINDER_ADAPTER_ID, hasCriticalHitsForAdapter, hasInitiativeRollForAdapter, ruleSystemAdapter } from '@campfire/schema';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { rulesetCapabilitiesForSelection } from '../../lib/rules';
@@ -20,11 +20,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API, ApiError, isReadTimeout, isTransientError, translateApiError } from '../../lib/api';
 import { formatDateTime, formatTime, useFormattingLocale, useTimeFormat } from '../../lib/format';
 import { PauseTableButton } from '../../components/SafetyHoldBar';
-import { queryKeys, invalidateCampaignCharacters, invalidateCampaignCheckRequests, invalidateEncounter, invalidateEncounterActions, invalidateTableSafety, useTableSafety } from '../../lib/query';
+import { queryKeys, invalidateEncounter, useTableSafety } from '../../lib/query';
 import { useKeyedMutation } from '../../lib/keyedMutation';
 import { beginReconcile, blocksFurtherActions, clearReconcile, completeReconcile, IDLE_RECONCILE, isAmbiguousOutcome, type ReconcileState } from '../../lib/ambiguousMutation';
-import { useCampaignEvents, type CampaignEventsStatus } from '../../lib/useCampaignEvents';
-import { inlineCharacterSheetsInteractive, inlineCharacterSheetsStatusLabel, shouldInvalidateInlineCharacters } from './inlineCharacterCards';
+import type { CampaignEventsStatus } from '../../lib/useCampaignEvents';
+import { inlineCharacterSheetsInteractive, inlineCharacterSheetsStatusLabel } from './inlineCharacterCards';
 import { applyOptimisticSpellSlotDelta } from './optimisticSpellSlots';
 import { hasRestoredTrashedEncounter, isCurrentCombatantUndoEncounter } from './combatantLifecycle';
 import { preferNewerEncounterSnapshot, reconcileEncounterPatchResponse, type QueuedEncounterPatch } from './encounterPatchQueue';
@@ -41,6 +41,9 @@ import { InitiativeStrip } from './InitiativeStrip';
 import { useCombatantChanges } from './useCombatantChanges';
 import { useCombatantRemoval } from './useCombatantRemoval';
 import { useCombatantRolls } from './useCombatantRolls';
+import { useCurrentTurn } from './useCurrentTurn';
+import { useFightEvents } from './useFightEvents';
+import { useFightRead } from './useFightRead';
 import { useEncounterPatchQueue } from './useEncounterPatchQueue';
 import { useHitPointQueue } from './useHitPointQueue';
 import { useMapPings } from './useMapPings';
@@ -50,11 +53,10 @@ import { PlayerDisplayControls, usePlayerDisplayWindow } from './PlayerDisplayWi
 import { hpLogActorId } from './hpLogActor';
 import { TurnWorkspace } from './TurnWorkspace';
 import { PlayerVitalsHeader } from './PlayerVitalsHeader';
-import { TurnChangeBeat, type TurnChangeBeatEvent } from './TurnChangeBeat';
-import { detectSseTurnBeat, isStaleTurnBeatFrame, previousTurnBeatForFrame, shouldReconcileTurnBeatRead, type PendingPolledTurnBeat, type TurnBeatSnapshot } from './turnBeat';
+import { TurnChangeBeat } from './TurnChangeBeat';
 import { useAuth } from '../../app/auth';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
-import { useCampaign, useCampaigns } from '../../app/CampaignContext';
+import { useCampaign } from '../../app/CampaignContext';
 import { RulesLookupPanel } from './RulesLookupPanel';
 import { EntityDiscussion } from '../comments/EntityDiscussion';
 import { ResourceTrackerPanel } from "./ResourceTrackerPanel";
@@ -68,8 +70,7 @@ import { ActionUsePanel, legalTargets, maxTargets } from './ActionUseFlow';
 import { StartHiddenQuestion, type StartHiddenAnswer } from './StartHiddenQuestion';
 import { LeftOutCharacters } from './LeftOutCharacters';
 import { addCharactersToFight, charactersLeftOut } from './charactersInFight';
-import { revealCockpitPanel } from './vtt/revealCockpitPanel';
-import { fightPageScrolls, focusFightTitle, scrollPanelBodyTo } from './vtt/cockpitScroll';
+import { focusFightTitle } from './vtt/cockpitScroll';
 import { waitingPromptsKey } from './vtt/attentionKey';
 import { EncounterVttShell, VttPanelSection } from './vtt/EncounterVttShell';
 import { GroupActionRunner } from './GroupActionRunner.tsx';
@@ -86,7 +87,7 @@ import { useAiRunsGame } from '../ai-dm/aiRunsGame';
 import { EncounterAiDriverPanel } from '../ai-dm/EncounterAiDriverPanel';
 import { AiDmPresenceTag, AiDmToolActivityRow } from '../ai-dm/AiDmActivityChip';
 import { resolveToolActivity, toolActivityText, toolResource } from '../ai-dm/toolActivity';
-import { useEncounterPresence } from './useEncounterPresence';
+import { useEncounterPresence, type EncounterPresenceApi } from './useEncounterPresence';
 import { EncounterPresenceIndicator } from './EncounterPresenceIndicator';
 import { useWakeLock } from '../screen/useWakeLock';
 import { advanceCombatLogAnnouncements, formatCombatLogAnnouncementBatch, type CombatLogAnnouncementCursor } from './combatLogAccessibility';
@@ -94,10 +95,9 @@ import { makeActionError, type ActionErrorState } from './encounterActionError';
 import { type AoeHitLayout } from './aoeHitTest';
 import { type DirectDamageMetadata, type TargetDamageApplication } from './directDamage';
 import { resolveGridCalibration } from './mapRenderedBounds';
-import { prefersReducedMotion, scrollBehavior } from '../../lib/prefersReducedMotion';
+import { prefersReducedMotion } from '../../lib/prefersReducedMotion';
 import { deleteConfirmCopy, dmLifecycleActions, isLifecycleConfirmValid } from './encounterLifecycleActions';
 import { CONNECTING_GRACE_MS, deriveEncounterSyncState, ENCOUNTER_OVERRIDE_INACTIVE, encounterActionsBlocked, encounterOverrideAuthorized, encounterOverrideOfferable, encounterSyncBannerMessage, encounterSyncChipClass, encounterSyncChipLabel, encounterSyncOverrideBannerKey, encounterSyncRevisionFromUpdatedAt, ENCOUNTER_SYNC_CHIP_TESTID, gateForWrite, isConnectingGraceElapsed, revokeEncounterOverrideIfUnauthorized, settleEncounterOverride, type EncounterOverrideAuthority, type EncounterOverrideState, type EncounterSyncRevision } from './encounterSyncState';
-import { tokenIdentityBackground } from './tokenIdentity';
 
 export { BattleMap } from './map/BattleMap';
 
@@ -128,7 +128,6 @@ export default function RunSessionPage() {
   const timeFormat = useTimeFormat();
   const { isDm, isViewer, canDmWrite, canPlayerWrite } = useCampaignAccess();
   const campaign = useCampaign(Number.isFinite(cid) ? cid : undefined);
-  const { refresh: refreshCampaigns } = useCampaigns();
   const announce = useAnnounce();
   // #599/#1933: mirrors the server's assertNoSafetyHold rejection on start/nextTurn/
   // undoTurn/endTurn as a GatedControl reason — no server or authorization change, just
@@ -368,51 +367,7 @@ export default function RunSessionPage() {
   // (refetchInterval pauses in the background by default) as a backstop to the SSE
   // push below; SSE remains the fast path (invalidate-on-event), the poll only catches
   // anything a dropped stream missed. The ~5s cadence matches the pre-SSE poll.
-  // Track successful query-function completions separately from TanStack's cache
-  // timestamp. Local optimistic `setQueryData` writes advance `dataUpdatedAt`, so that
-  // timestamp cannot prove that the reconnect/load catch-up GET actually completed.
-  const encounterReadRevisionRef = useRef(0);
-  const latestEncounterReadRef = useRef<{
-    revision: number;
-    encounterId: number;
-    encounter: EncounterWithCombatants;
-  } | null>(null);
-  const [encounterReadRevision, setEncounterReadRevision] = useState(0);
-  // Capture the last actual read revision before useQuery can start this encounter's
-  // mount refetch. Reading the ref later from a passive effect can observe the completed
-  // response instead, leaving the turn-beat resync gate armed until another read.
-  const [turnBeatLoadWatermark, setTurnBeatLoadWatermark] = useState(() => ({
-    encounterId: eid,
-    readRevision: encounterReadRevisionRef.current,
-  }));
-  if (turnBeatLoadWatermark.encounterId !== eid) {
-    setTurnBeatLoadWatermark({
-      encounterId: eid,
-      readRevision: encounterReadRevisionRef.current,
-    });
-  }
-  const encounterQuery = useQuery({
-    queryKey: queryKeys.encounter(eid),
-    queryFn: async ({ signal }) => {
-      const reconciled = reconcileEncounterPatchResponse(
-        await api.get<EncounterWithCombatants>(`${API}/encounters/${eid}`, { signal }),
-        pendingEncounterPatches.current.values(),
-        '',
-        eid,
-      );
-      // An invalidation can supersede an in-flight poll just before its response
-      // publishes. Only the fetch TanStack still accepts may satisfy the one-shot
-      // reconnect/load resync gate.
-      signal.throwIfAborted();
-      const revision = encounterReadRevisionRef.current + 1;
-      encounterReadRevisionRef.current = revision;
-      latestEncounterReadRef.current = { revision, encounterId: eid, encounter: reconciled };
-      setEncounterReadRevision(revision);
-      return reconciled;
-    },
-    enabled: Number.isFinite(eid),
-    refetchInterval: 5_000,
-  });
+  const { encounterQuery, reads } = useFightRead({ eid, pendingEncounterPatches });
   const encounter = encounterQuery.data ?? null;
   const startQuestionOpen = askStartHiddenFor === encounter?.id && encounter?.status === 'preparing';
   const focusTitleAfterQuestion = useRef(false);
@@ -534,162 +489,11 @@ export default function RunSessionPage() {
     refetchInterval: 10_000,
   });
   const characters = useMemo(() => charactersQuery.data ?? [], [charactersQuery.data]);
-  const [turnBeat, setTurnBeat] = useState<TurnChangeBeatEvent | null>(null);
-  const [turnPulse, setTurnPulse] = useState(false);
-  const [turnOwnerFromEvent, setTurnOwnerFromEvent] = useState<{
-    combatantId: number | null;
-    isYourTurn: boolean;
-  } | null>(null);
-  const [turnOwnerPendingCombatantId, setTurnOwnerPendingCombatantId] = useState<number | null>(null);
-  const [characterOwnershipRefreshPending, setCharacterOwnershipRefreshPending] = useState(false);
-  const turnBeatSequence = useRef(0);
-  const previousTurnBeatRef = useRef<TurnBeatSnapshot | null>(null);
-  const pendingPolledTurnBeatRef = useRef<PendingPolledTurnBeat | null>(null);
-  // Freshness revision for (re)deriving `previousTurnBeatRef` from the REST-fetched
-  // `encounter` row (issue #2092). Starts at zero so the first successful load
-  // establishes a silent baseline; the reconnect/stream-recovery handlers below
-  // capture the last successful query-function revision before requesting a catch-up
-  // read. The baseline only consumes a completed read newer than that revision,
-  // including when TanStack Query structurally shares the same encounter object. Ordinary
-  // polls may also repair an isolated missed frame, but only when their server-owned
-  // `turnVersion` is strictly newer than this baseline. A paired refetch that races its
-  // delivered SSE frame therefore cannot silently consume that frame or overwrite it later.
-  const awaitingTurnBeatResyncRef = useRef<number | null>(0);
-  const turnPulseTimerRef = useRef<number | null>(null);
-  const ownedTurnFeedbackRef = useRef<number | null>(null);
-  // A character.updated frame invalidates the ownership map, but React Query
-  // deliberately retains its last successful data during the background fetch.
-  // Keep a precise freshness watermark so an immediately following turn edge
-  // cannot promote the previous owner from that stale map.
-  const characterOwnershipPendingDataUpdatedAtRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const pendingDataUpdatedAt = characterOwnershipPendingDataUpdatedAtRef.current;
-    if (
-      pendingDataUpdatedAt == null
-      || charactersQuery.isFetching
-      || charactersQuery.dataUpdatedAt <= pendingDataUpdatedAt
-    ) return;
-    characterOwnershipPendingDataUpdatedAtRef.current = null;
-    setCharacterOwnershipRefreshPending(false);
-  }, [charactersQuery.dataUpdatedAt, charactersQuery.isFetching]);
-
-  // Every campaign-character invalidation retains the previous successful
-  // roster while its replacement loads. Mark that roster stale first so any
-  // turn frame arriving in the gap cannot use a former owner's identity.
-  const invalidateCampaignCharactersForOwnership = useCallback(() => {
-    characterOwnershipPendingDataUpdatedAtRef.current = charactersQuery.dataUpdatedAt;
-    // Neither the event-derived owner nor the retained /turn response is
-    // authoritative while the roster that grants ownership is being replaced.
-    // Gate their cues immediately; the completed roster read reauthorizes them.
-    setCharacterOwnershipRefreshPending(true);
-    setTurnOwnerFromEvent(null);
-    setTurnOwnerPendingCombatantId(null);
-    setTurnPulse(false);
-    if (turnPulseTimerRef.current != null) window.clearTimeout(turnPulseTimerRef.current);
-    invalidateCampaignCharacters(queryClient, cid);
-  }, [charactersQuery.dataUpdatedAt, cid, queryClient]);
-
-  // An owned turn can initially be a private pending beat, then promote once
-  // the authorized roster and /turn workspace arrive. Keep the visual cues
-  // tied to that one beat even if those reads cause several rerenders.
-  const triggerOwnedTurnFeedback = useCallback((beatKey: number) => {
-    if (ownedTurnFeedbackRef.current === beatKey) return;
-    ownedTurnFeedbackRef.current = beatKey;
-    if (!prefersReducedMotion()) {
-      setTurnPulse(true);
-      if (turnPulseTimerRef.current != null) window.clearTimeout(turnPulseTimerRef.current);
-      turnPulseTimerRef.current = window.setTimeout(() => setTurnPulse(false), 700);
-    }
-    // A turn change must not pull a player away from an active form or dialog.
-    const active = document.activeElement as HTMLElement | null;
-    if (!active?.closest('form, [role="dialog"], input, textarea, select')) {
-      if (fightPageScrolls()) {
-        // Phone: bring it up inside the panel, but leave the page where it is. The player may
-        // be on the map, dragging a token. The "you're up" notice shows wherever they are.
-        revealCockpitPanel('turn-workspace', () => scrollPanelBodyTo('turn-workspace'));
-        return;
-      }
-      // Reveal first. In the cockpit the workspace stays MOUNTED under whichever tab is
-      // not showing, and the whole panel can be collapsed, so a bare `scrollIntoView()`
-      // scrolled something invisible and left the player on an unrelated surface at the
-      // exact moment their turn began.
-      revealCockpitPanel('turn-workspace', () => {
-        document.getElementById('turn-workspace')?.scrollIntoView({
-          behavior: scrollBehavior(),
-          block: 'nearest',
-        });
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    previousTurnBeatRef.current = null;
-    pendingPolledTurnBeatRef.current = null;
-    awaitingTurnBeatResyncRef.current = turnBeatLoadWatermark.readRevision;
-    ownedTurnFeedbackRef.current = null;
-    setTurnOwnerFromEvent(null);
-    setTurnOwnerPendingCombatantId(null);
-    setTurnBeat(null);
-    setTurnPulse(false);
-    if (turnPulseTimerRef.current != null) window.clearTimeout(turnPulseTimerRef.current);
-  }, [eid, turnBeatLoadWatermark.readRevision]);
-
-  // A loaded encounter is a silent baseline. This prevents opening an already
-  // running encounter from replaying a turn-start beat, and (via
-  // `awaitingTurnBeatResyncRef`, set by the reconnect/stream-recovery handlers
-  // below) keeps the baseline current if the stream missed an intervening edge.
-  // Ordinary polls can also update this silent baseline after a missed frame, but only
-  // through the monotonic `turnVersion` check below (issue #2092).
-  useEffect(() => {
-    const completedRead = latestEncounterReadRef.current;
-    if (!completedRead || completedRead.encounterId !== eid) return;
-    const previous = previousTurnBeatRef.current?.encounterId === eid
-      ? previousTurnBeatRef.current
-      : null;
-    const armedAfterReadRevision = awaitingTurnBeatResyncRef.current;
-    if (!shouldReconcileTurnBeatRead(
-      armedAfterReadRevision,
-      completedRead.revision,
-      previous?.turnVersion ?? null,
-      completedRead.encounter.turnVersion,
-    )) return;
-    awaitingTurnBeatResyncRef.current = null;
-    const readEncounter = completedRead.encounter;
-    // Preserve the pre-poll comparison point for the one matching SSE revision. The
-    // transaction commits before its post-commit event emission, so an ordinary poll can
-    // legitimately observe the new turn first. Explicit load/reconnect resyncs remain
-    // silent baselines and therefore do not create a pending visible edge.
-    pendingPolledTurnBeatRef.current = armedAfterReadRevision == null && previous != null
-      ? { turnVersion: readEncounter.turnVersion, previous }
-      : null;
-    const current = readEncounter.currentCombatantId == null
-      ? undefined
-      : readEncounter.combatants.find((combatant) => combatant.id === readEncounter.currentCombatantId);
-    const isYourTurn = current?.characterId != null
-      && characters.some((character) => character.id === current.characterId && character.ownerUserId === String(me?.user.id ?? ''));
-    previousTurnBeatRef.current = {
-      encounterId: eid,
-      combatantId: readEncounter.currentCombatantId,
-      round: readEncounter.status === 'running' ? readEncounter.round : null,
-      turnVersion: readEncounter.turnVersion,
-      isYourTurn,
-    };
-  }, [eid, encounterReadRevision, characters, me?.user.id]);
-  useEffect(() => () => {
-    if (turnPulseTimerRef.current != null) window.clearTimeout(turnPulseTimerRef.current);
-  }, []);
-  // Ending an encounter emits an encounter.updated frame rather than a turn edge.
-  // Clear every transient turn signal here so a disabled /turn query cannot keep
-  // a prior owned turn (including the hidden-tab title) alive after combat stops.
-  useEffect(() => {
-    if (encounter?.status === 'running') return;
-    ownedTurnFeedbackRef.current = null;
-    setTurnOwnerFromEvent(null);
-    setTurnOwnerPendingCombatantId(null);
-    setTurnBeat(null);
-    setTurnPulse(false);
-  }, [encounter?.status]);
+  // Kept in the page, because another fight that still loads must not take it down.
+  const {
+    currentCombatantId, currentCombatant, turnWorkspace, turnPulse, turnNotice,
+    onTurnChanged, expectCatchUpRead, invalidateCampaignCharactersForOwnership,
+  } = useCurrentTurn({ cid, eid, encounter, charactersQuery, reads });
   const sheetsInteractive = inlineCharacterSheetsInteractive(eventStatus);
   const sheetsStatusLabel = inlineCharacterSheetsStatusLabel(
     eventStatus,
@@ -877,7 +681,7 @@ export default function RunSessionPage() {
   //       answered in the next fight, it would be carried out on that one.
   //
   //   STREAM/SESSION-scoped (deliberately left untouched here):
-  //     - eventStatus: tracks `useCampaignEvents(cid, …)` below, keyed on `cid` — the
+  //     - eventStatus: tracks the stream that `useFightEvents` listens to, keyed on `cid` — the
   //       SAME connection survives an encounter switch, and the reconnect loop only calls
   //       onStatusChange when the status actually CHANGES, so a still-`connected` stream
   //       never re-announces itself. Nulling this here used to strand the derived sync
@@ -919,239 +723,12 @@ export default function RunSessionPage() {
 
   // Issue #2212 (#816 slice 2): Co-DM presence. The roster lives in `useEncounterPresence`
   // (called below, once `headerBusy` is in scope for the activity hint), but the SSE
-  // handlers wired in `useCampaignEvents` below need to reach it. A ref bridge closes the
+  // handlers in `useFightEvents` below need to reach it. A ref bridge closes the
   // order gap the same way `useCampaignEvents` itself mirrors its own `handlersRef`: the
   // ref is assigned during render (before any SSE frame can arrive), so the handlers read
   // the live functions without entering the `useCallback` deps.
-  const presenceApplyRef = useRef<((members: EncounterPresenceEntry[]) => void) | null>(null);
-  const presenceRedeclareRef = useRef<(() => void) | null>(null);
-  // Live updates over SSE (issue #4) — players waiting for the DM to hit "Start" (or
-  // take a turn, adjust HP, …) see it pushed instantly. Rather than a manual reload, an
-  // event just invalidates the encounter's reads and Query refetches. On a remote delete,
-  // bounce back to the encounters list rather than surfacing a 404.
-  // Issue #421: character.updated (and membership.revoked) have no encounterId — handle
-  // them BEFORE the encounterId filter so inline sheet cards refresh on sheet edits.
-  useCampaignEvents(Number.isFinite(cid) ? cid : undefined, {
-    onEvent: useCallback(
-      (event) => {
-        // Campaign-owned condition definitions are part of the context snapshot,
-        // not the encounter read. A REST or MCP campaign update therefore needs
-        // its own thin signal so an open picker receives the new vocabulary.
-        if (event.type === 'campaign.updated') {
-          void refreshCampaigns();
-          return;
-        }
-        if (event.type === 'party.rest.updated') {
-          // This one event represents the whole atomic recovery batch. Linked
-          // encounter rows emit their own post-commit encounter.updated frame.
-          invalidateCampaignCharactersForOwnership();
-          return;
-        }
-        // Issue #1933 review finding: this event has no encounterId (it is campaign-wide,
-        // like character/membership frames above) and was falling into the encounterId
-        // filter below, which drops it — so another participant's hold activate/release
-        // only reached this page via useTableSafety's own 20s poll. safetyHoldActive
-        // gates real writes (start/nextTurn/undoTurn/endTurn), so a stale mirror meant the
-        // exact failure this feature exists to prevent: the server rejects and the UI
-        // cannot say why, for up to a poll interval. Refetch the safety row immediately
-        // instead — the anonymity rules stay enforced there, this frame carries only
-        // `active` (see useCampaignEvents' own doc comment on 'safety.hold').
-        if (event.type === 'safety.hold') {
-          invalidateTableSafety(queryClient, cid);
-          return;
-        }
-        // Sheet / membership frames have no encounterId — must not fall into the
-        // encounterId filter below (that was the #421 bug: character events ignored).
-        if (shouldInvalidateInlineCharacters(event)) {
-          invalidateCampaignCharactersForOwnership();
-          // Issue #1901 & #1900 review: an inventory equip/unequip or slot/spell edit emits
-          // character.updated — invalidate derived encounter actions AND the turn workspace query.
-          invalidateEncounterActions(queryClient, eid);
-          if (event.type === 'character.updated' && Number.isFinite(eid)) {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.encounterTurn(eid) });
-          }
-          return;
-        }
-        // Issue #415: a DM check request landed (or was answered) — refetch the campaign
-        // check-request feed so the targeted player's prompt appears / the DM's panel updates.
-        if (event.type === 'check.requested' || event.type === 'check.resolved') {
-          invalidateCampaignCheckRequests(queryClient, cid);
-          return;
-        }
-        // Issue #2212 (#816 slice 2): a Co-DM joined/left/heartbeat-expired on this
-        // encounter. The frame is a FULL snapshot (see EncounterPresenceSnapshot), so the
-        // roster is replaced rather than patched — a late or reconnecting client reconciles
-        // by swapping its local set. Handle it before the encounter-type filter below (which
-        // only admits the encounter.* change signals), and ignore frames for other encounters.
-        if (event.type === 'encounter.presence') {
-          if (event.encounterId === eid) presenceApplyRef.current?.(event.members);
-          return;
-        }
-        if (event.type !== 'encounter.updated' && event.type !== 'encounter.deleted' && event.type !== 'encounter.ping' && event.type !== 'encounter.turn_changed') return;
-        if (event.encounterId !== eid) return;
-        if (event.type === 'encounter.deleted') {
-          navigate(`/c/${cid}/encounters`);
-          return;
-        }
-        // A ping is a one-shot transient marker — render it, don't refetch the encounter.
-        if (event.type === 'encounter.ping') {
-          if (event.ping) addPing(event.ping);
-          return;
-        }
-        if (event.type === 'encounter.turn_changed') {
-          const currentBaseline = previousTurnBeatRef.current?.encounterId === eid
-            ? previousTurnBeatRef.current
-            : null;
-          // A backstop poll or a later stream frame may already have established a newer
-          // server-owned revision. Ignore a delayed older frame before it can regress turn
-          // ownership, title state, ticker feedback, or the comparison baseline.
-          if (isStaleTurnBeatFrame(currentBaseline?.turnVersion ?? null, event.turnVersion)) return;
-          const previous = previousTurnBeatForFrame(
-            currentBaseline,
-            pendingPolledTurnBeatRef.current,
-            event.turnVersion,
-          );
-          // The SSE frame itself is the edge. It carries only viewer-safe ids;
-          // the displayed name and identity colour come from this viewer's
-          // already-authorized roster, never a new server payload.
-          const combatant = event.currentCombatantId == null
-            ? undefined
-            : encounter?.combatants.find((candidate) => candidate.id === event.currentCombatantId);
-          const ownerDataReady = charactersQuery.data !== undefined
-            && !charactersQuery.isFetching
-            && characterOwnershipPendingDataUpdatedAtRef.current == null;
-          const rosterCombatantKnown = event.currentCombatantId == null || combatant != null;
-          const isYourTurn = ownerDataReady && combatant?.characterId != null
-            && characters.some((character) => character.id === combatant.characterId && character.ownerUserId === String(me?.user.id ?? ''));
-          // Clear the hidden-tab prefix on the frame that ends an owned turn;
-          // do not wait for the follow-up /turn refetch to settle. A character
-          // frame received before its owner list or encounter roster is available
-          // stays unknown so it cannot pin an incorrect negative result for the
-          // rest of the turn.
-          const ownerKnown = rosterCombatantKnown && (ownerDataReady || combatant?.characterId == null);
-          setTurnOwnerFromEvent(ownerKnown ? {
-            combatantId: event.currentCombatantId ?? null,
-            isYourTurn,
-          } : null);
-          setTurnOwnerPendingCombatantId(ownerKnown ? null : event.currentCombatantId ?? null);
-          const next: TurnBeatSnapshot = {
-            encounterId: eid,
-            combatantId: event.currentCombatantId ?? null,
-            round: event.round ?? null,
-            turnVersion: event.turnVersion ?? Math.max(previous?.turnVersion ?? 0, encounter?.turnVersion ?? 0),
-            isYourTurn,
-          };
-          const kind = detectSseTurnBeat(previous, next);
-          previousTurnBeatRef.current = next;
-          pendingPolledTurnBeatRef.current = null;
-          // Issue #2092: disarm any pending REST catch-up resync. A read revision records
-          // when a response LANDED, not when the server captured it, so a catch-up GET
-          // issued before this frame can still land after it and overwrite this newer
-          // baseline with pre-turn state — after which the next edge is compared against a
-          // stale baseline and is misread as a round wrap or dropped as a no-op. A live turn
-          // frame is by construction at least as fresh as any GET already in flight, so once
-          // one arrives there is nothing left for the catch-up read to establish.
-          awaitingTurnBeatResyncRef.current = null;
-          const tickerKind = previous?.round != null && next.round != null && next.round > previous.round
-            ? 'round-wrap'
-            : 'turn';
-          // A lair action has no roster combatant, but a round-wrap still has
-          // useful, non-secret feedback for every viewer.
-          if (kind && (combatant || event.currentCombatantId != null || tickerKind === 'round-wrap')) {
-            const beatKey = ++turnBeatSequence.current;
-            setTurnBeat({
-              key: beatKey,
-              combatantId: event.currentCombatantId ?? null,
-              pending: combatant == null && event.currentCombatantId != null,
-              kind,
-              tickerKind,
-              name: combatant?.name ?? '',
-              round: next.round,
-              identityBackground: combatant ? tokenIdentityBackground(combatant) : 'var(--color-neutral-900)',
-            });
-            if (kind === 'your-turn' && combatant) {
-              triggerOwnedTurnFeedback(beatKey);
-            }
-          } else if (kind) {
-            // A same-round lair action has no viewer-safe name to announce.
-            // Still replace the previous beat so an owned takeover cannot
-            // outlive the turn that just ended.
-            setTurnBeat(null);
-          }
-          // The paired encounter.updated frame has already invalidated the
-          // encounter read; only the viewer-specific workspace needs refresh.
-          void queryClient.invalidateQueries({ queryKey: queryKeys.encounterTurn(eid) });
-          return;
-        }
-        invalidateEncounter(queryClient, eid);
-        // Issue #1902 rework (round 12, devin; narrowed round 19, codex P2): several
-        // in-combat writes mirror HP/conditions or a spell-slot/resource spend onto the
-        // linked character SHEET (action-resolver's apply path, `adjustCombatantResource`)
-        // while emitting only `encounter.updated` — no `character.updated` frame, so
-        // `shouldInvalidateInlineCharacters` above never fires for them. With
-        // `campaignCharacters` left stale, `ResourceTrackerPanel`'s cached `char.updatedAt`
-        // (the `expectedUpdatedAt` CAS token it sends on a spell-slot spend) goes stale
-        // too — a player just healed or damaged mid-combat could get a spurious 409 on
-        // their VERY NEXT, otherwise-valid slot spend, for up to the 10s poll interval.
-        // Round 12 invalidated on EVERY `encounter.updated` frame to close this, but most
-        // frames (an ordinary roll, a token move) mirror no sheet at all — refetching the
-        // whole campaign character list on each one is wasted work during a busy fight.
-        // The server now tags exactly the frames that mirrored a sheet with
-        // `sheetMirrored`, so this only piggybacks the invalidation when it's actually
-        // needed.
-        if (event.sheetMirrored) invalidateCampaignCharactersForOwnership();
-        // Issue #1919 — a death-save roll (like any other combatant write) emits only
-        // `encounter.updated`; the persisted combat-log/dice-log event it also wrote would
-        // otherwise wait for the events feed's own 5s backstop poll before another viewer's
-        // spectator toast (and CombatLog highlight) could appear. Piggybacking this cheap
-        // refetch on the SAME frame that already invalidates the encounter itself is enough
-        // to satisfy "after the encounter.updated-driven refetch (or within one poll cycle)".
-        void queryClient.invalidateQueries({ queryKey: queryKeys.encounterEvents(eid) });
-      },
-      [eid, cid, navigate, queryClient, addPing, encounter?.combatants, encounter?.turnVersion, characters, charactersQuery.data, charactersQuery.isFetching, me?.user.id, triggerOwnedTurnFeedback, invalidateCampaignCharactersForOwnership, refreshCampaigns],
-    ),
-    // The stream was down for a while — refetch encounter + character sheets.
-    onReconnect: useCallback(() => {
-      setResyncPending(true);
-      awaitingTurnBeatResyncRef.current = encounterReadRevisionRef.current;
-      invalidateEncounter(queryClient, eid);
-      invalidateCampaignCharactersForOwnership();
-      invalidateCampaignCheckRequests(queryClient, cid);
-      // Same staleness the character.updated SSE branch above fixes (issue #1900
-      // review): a dropped-then-recovered stream must not leave the Spellbook's
-      // /turn-sourced slots/spells stale either.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.encounterTurn(eid) });
-      // Issue #1933 review: handling the delivered `safety.hold` frame is not enough on
-      // its own — a hold activated or released WHILE the stream was down produces no
-      // frame to deliver on reconnect. safetyHoldActive now gates Start/Next/Undo/End
-      // turn, so without this the controls stay wrongly enabled (or wrongly gated) until
-      // useTableSafety's 20s poll happens to land.
-      invalidateTableSafety(queryClient, cid);
-      void refreshCampaigns();
-      // Issue #2092: a dropped connection may have swallowed an `encounter.turn_changed`
-      // frame outright — re-arm the REST turn-beat baseline resync (see
-      // `awaitingTurnBeatResyncRef`'s own comment) so the catch-up encounter read above
-      // re-derives it.
-      // Issue #2212: an outage that crossed the 45s presence TTL let the server reap this
-      // DM's entry — re-declare so reconnect restores presence rather than waiting up to a
-      // heartbeat. No-op when presence is not enabled.
-      presenceRedeclareRef.current?.();
-    }, [queryClient, eid, cid, invalidateCampaignCharactersForOwnership, refreshCampaigns]),
-    // Parser recovery (connection stayed up) — same catch-up refetch.
-    onStreamRecovery: useCallback(() => {
-      setResyncPending(true);
-      awaitingTurnBeatResyncRef.current = encounterReadRevisionRef.current;
-      invalidateEncounter(queryClient, eid);
-      invalidateCampaignCharactersForOwnership();
-      invalidateCampaignCheckRequests(queryClient, cid);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.encounterTurn(eid) });
-      invalidateTableSafety(queryClient, cid);
-      void refreshCampaigns();
-      // Issue #2212: same presence-restore rationale as `onReconnect` above.
-      presenceRedeclareRef.current?.();
-    }, [queryClient, eid, cid, invalidateCampaignCharactersForOwnership, refreshCampaigns]),
-    onStatusChange: useCallback((status: CampaignEventsStatus) => setEventStatus(status), []),
-  });
+  const presenceRef = useRef<EncounterPresenceApi | null>(null);
+  useFightEvents({ cid, eid, onTurnChanged, expectCatchUpRead, invalidateCampaignCharactersForOwnership, addPing, presenceRef, setResyncPending, setEventStatus });
 
   // Issue #1919 — `recentDeathSaveSelfRollRef` marks this client as the one that just rolled
   // for a combatant, briefly, so the spectator-toast diff below (which reads the same
@@ -1820,8 +1397,7 @@ export default function RunSessionPage() {
     enabled: isDm && encounter?.status === 'running' && Number.isFinite(eid),
     activity: headerBusy ? 'editing' : 'viewing',
   });
-  presenceApplyRef.current = presence.applySnapshot;
-  presenceRedeclareRef.current = presence.redeclare;
+  presenceRef.current = presence;
   const nextTurnShortcut = useKeyboardCommandHint('encounterNextTurn');
 
   useKeyboardGuardedAction(
@@ -1843,112 +1419,10 @@ export default function RunSessionPage() {
   );
 
   // Issue #636: scroll the active combatant row into view when the turn advances.
-  const currentCombatantId = useMemo(
-    () => (encounter?.status === 'running' ? (encounter.currentCombatantId ?? undefined) : undefined),
-    [encounter],
-  );
-  const currentCombatant = useMemo(
-    () => (currentCombatantId != null ? encounter?.combatants.find((c) => c.id === currentCombatantId) : undefined),
-    [encounter?.combatants, currentCombatantId],
-  );
-
-  const { data: turnWorkspace } = useQuery({
-    queryKey: queryKeys.encounterTurn(eid),
-    queryFn: () => api.get<TurnWorkspaceData>(`${API}/encounters/${eid}/turn`),
-    enabled: encounter?.status === 'running',
-    staleTime: 2_000,
-  });
-
-  // Refresh /turn when the encounter poll observes a change that an SSE frame
-  // might have missed. This supplies an authoritative owner result for the
-  // hidden-tab title after reconnects as well as ordinary stream delivery.
-  useEffect(() => {
-    if (currentCombatantId === undefined) {
-      // A missed SSE edge can leave a stale owned /turn result behind while a
-      // same-round lair action clears the current combatant in the poll.
-      // Clear the optimistic owner immediately, then refetch the workspace.
-      setTurnOwnerFromEvent(null);
-      setTurnOwnerPendingCombatantId(null);
-    }
-    void queryClient.invalidateQueries({ queryKey: queryKeys.encounterTurn(eid) });
-  }, [currentCombatantId, eid, queryClient]);
-
-  // The event path wins immediately (especially when it clears an owned
-  // hidden-tab title), while a matching, later authoritative /turn result
-  // repairs an optimistic positive after a missed SSE frame or reconnect.
-  useEffect(() => {
-    if (!turnWorkspace) return;
-    if (characterOwnershipPendingDataUpdatedAtRef.current != null) return;
-    if (turnOwnerPendingCombatantId != null) {
-      if (turnWorkspace.current?.combatantId !== turnOwnerPendingCombatantId) {
-        if (turnWorkspace.current?.combatantId === currentCombatantId) {
-          setTurnOwnerPendingCombatantId(null);
-        }
-        return;
-      }
-      setTurnOwnerFromEvent({
-        combatantId: turnOwnerPendingCombatantId,
-        isYourTurn: turnWorkspace.isYourTurn,
-      });
-      setTurnOwnerPendingCombatantId(null);
-      return;
-    }
-    if (turnWorkspace.current?.combatantId !== currentCombatantId) return;
-    setTurnOwnerFromEvent({
-      combatantId: currentCombatantId ?? null,
-      isYourTurn: turnWorkspace.isYourTurn,
-    });
-  }, [charactersQuery.dataUpdatedAt, currentCombatantId, turnOwnerPendingCombatantId, turnWorkspace?.current?.combatantId, turnWorkspace?.isYourTurn]);
-
-  // If the character list was still loading when an owned frame arrived, the
-  // authoritative workspace can safely promote its already-visible ticker to
-  // the one owned takeover once both reads identify the same combatant.
-  useEffect(() => {
-    if (
-      !turnBeat?.pending
-      || turnBeat.combatantId !== currentCombatantId
-      || !currentCombatant
-    ) return;
-    const nextBeatKey = ++turnBeatSequence.current;
-    setTurnBeat((previous) => previous?.pending && previous.combatantId === currentCombatant.id
-      ? {
-          ...previous,
-          key: nextBeatKey,
-          pending: false,
-          name: currentCombatant.name,
-          identityBackground: tokenIdentityBackground(currentCombatant),
-        }
-      : previous);
-  }, [currentCombatant, currentCombatantId, turnBeat?.combatantId, turnBeat?.pending]);
-
-  useEffect(() => {
-    if (
-      !turnWorkspace
-      || !turnBeat
-      || characterOwnershipPendingDataUpdatedAtRef.current != null
-      || turnWorkspace.isYourTurn !== true
-      || turnWorkspace.current?.combatantId !== currentCombatantId
-      || turnBeat.combatantId !== currentCombatantId
-      || turnBeat.kind === 'your-turn'
-    ) return;
-    const nextBeatKey = ++turnBeatSequence.current;
-    triggerOwnedTurnFeedback(nextBeatKey);
-    setTurnBeat((previous) => previous && previous.combatantId === currentCombatantId
-      ? {
-          ...previous,
-          key: nextBeatKey,
-          kind: 'your-turn',
-          pending: false,
-          name: currentCombatant?.name ?? previous.name,
-          identityBackground: currentCombatant ? tokenIdentityBackground(currentCombatant) : previous.identityBackground,
-        }
-      : previous);
-  }, [charactersQuery.dataUpdatedAt, currentCombatant, currentCombatantId, triggerOwnedTurnFeedback, turnBeat?.combatantId, turnBeat?.key, turnBeat?.kind, turnWorkspace?.current?.combatantId, turnWorkspace?.isYourTurn]);
-
   const { combatantRowRefs, getCombatantRowRef } = useTurnRowInView({ eid, encounter, currentCombatantId, panelTab, panelOpen });
 
   const { handleReorderDrop, buildReorderControls, isAwaitingReorderResyncNow } =
-    useInitiativeReorder({ eid, encounter, canDmWrite, riskyBlocked, reconcileBlocks, pendingCombatantIds, markCombatantPending, combatantRowRefs, activeEncounterIdRef, encounterReadRevisionRef, setActionError, reportError });
+    useInitiativeReorder({ eid, encounter, canDmWrite, riskyBlocked, reconcileBlocks, pendingCombatantIds, markCombatantPending, combatantRowRefs, activeEncounterIdRef, encounterReadRevisionRef: reads.encounterReadRevisionRef, setActionError, reportError });
 
   // Issue #1917: `ApplyDamageBar` is now React.memo-wrapped, so its `targets`/`aoeHitContext`
   // array/object props and its `onApply`/`onApplyToAll`/`onDismiss` handlers are hoisted out
@@ -2776,16 +2250,7 @@ export default function RunSessionPage() {
       }
     >
       {isDm && <EncounterPrintSheet encounter={encounter} />}
-      <TurnChangeBeat
-        beat={turnBeat}
-        isYourTurn={encounter?.status === 'running'
-          && !characterOwnershipRefreshPending
-          && turnOwnerPendingCombatantId == null
-          && (turnOwnerFromEvent != null && turnOwnerFromEvent.combatantId === turnBeat?.combatantId
-            ? turnOwnerFromEvent.isYourTurn
-            : turnWorkspace?.current?.combatantId === currentCombatantId
-              && turnWorkspace?.isYourTurn === true)}
-      />
+      <TurnChangeBeat {...turnNotice} />
       {/* Issue #1919 "table side": visible-only, same convention as TurnChangeBeat above —
           the combat-log Announcer already covers this exact roll for every viewer via SR. */}
       {deathSaveSpectatorToast && (

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useAnnounce } from '../../components/Announcer';
 import { scrollBehavior } from '../../lib/prefersReducedMotion';
 import {
-  CHARACTER_SHEET_TAB_LABEL,
   CHARACTER_SHEET_TAB_ORDER,
   characterSheetSectionId,
   characterSheetTabStorageKey,
@@ -31,6 +31,7 @@ export function useCharacterSheetTab({
 }: UseCharacterSheetTabOptions) {
   const [searchParams, setSearchParams] = useSearchParams();
   const announce = useAnnounce();
+  const { t } = useTranslation();
   const storageKey = characterSheetTabStorageKey(campaignId, characterId);
 
   const urlTab = parseCharacterSheetTabParam(searchParams.get('tab'));
@@ -64,9 +65,9 @@ export function useCharacterSheetTab({
         },
         { replace: options?.replace ?? next === 'play' },
       );
-      announce(`${CHARACTER_SHEET_TAB_LABEL[next]} tab selected.`);
+      announce(t('characterSheet.nav.selected', { tab: t(`characterSheet.nav.${next}`) }));
     },
-    [announce, setSearchParams, storageKey],
+    [announce, setSearchParams, storageKey, t],
   );
 
   // When a focus deep link targets the other tab, align the URL tab param once.

@@ -22,20 +22,13 @@ import { DB, type DrizzleDb } from '../../db/db.module';
 import {
   auditLog,
   campaignMembers,
-  campaigns,
-  characters,
-  encounters,
-  factions,
-  locations,
   notes,
   notifications,
-  npcs,
-  quests,
-  sessions,
   users,
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { notDeleted } from '../../common/soft-delete';
+import { anchorNamesFor, anchorVisibilitySql, assertAnchorVisible, visibleAnchorNames } from '../../common/anchor-visibility';
 import { canSee } from '../../common/note-visibility';
 import { assertMayInteract, noteVisibilityIsOutbound } from '../../common/interactive-capability';
 import { blockedTargetsOf, suppressedRecipients } from '../../common/safety-controls';
@@ -157,6 +150,9 @@ export class NotesService {
         ),
       );
     const roles = await this.notifications.memberRoles(row.campaignId);
+    const shown = (
+      await visibleAnchorNames(this.db, row.campaignId, row.entityType as EntityTypeValue, [row.entityId], 'player')
+    ).has(row.entityId);
     const recipients = new Set<number>();
     for (const sibling of siblings) {
       if (sibling.visibility === 'private') continue; // they weren't part of the shared thread
@@ -165,6 +161,7 @@ export class NotesService {
       const memberRole = roles.get(authorId);
       if (!memberRole) continue; // no longer a member
       if (row.visibility === 'dm_shared' && memberRole !== 'dm') continue; // can't see the new note
+      if (!shown && memberRole !== 'dm') continue; // may not know that it is about this thing
       recipients.add(authorId);
     }
     for (const recipient of recipients) {
@@ -315,7 +312,7 @@ export class NotesService {
    * Resolve display names for the whisper recipients of the given rows, so reads can
    * show "Whispered to Rogue" instead of a bare id. Batched over the numeric ids;
    * dev:<name> ids derive their label from the header name. Same read-time,
-   * never-stored shape as resolveEntityNames.
+   * never-stored shape as the names of the things notes are about.
    */
   private async resolveRecipientNames(
     rows: Array<{ visibility: string; recipientUserId: string | null }>,
@@ -407,6 +404,15 @@ export class NotesService {
     ];
     if (filters.entityType) conds.push(eq(notes.entityType, filters.entityType));
     if (filters.entityId !== undefined) conds.push(eq(notes.entityId, filters.entityId));
+    // Someone else's note about a hidden thing may not answer a filter that names the thing.
+    if (role !== 'dm' && (filters.entityType || filters.entityId !== undefined)) {
+      conds.push(
+        or(
+          eq(notes.authorUserId, user.id),
+          anchorVisibilitySql(sql`${notes.entityType}`, sql`${notes.entityId}`, sql`${campaignId}`, role),
+        )!,
+      );
+    }
     if (filters.mine) conds.push(eq(notes.authorUserId, user.id));
     if (filters.visibility) conds.push(eq(notes.visibility, filters.visibility));
 
@@ -449,7 +455,7 @@ export class NotesService {
           .orderBy(desc(notes.id))
           .limit(SEARCH_SCAN_BATCH);
         if (batch.length === 0) break;
-        const batchNames = await this.resolveEntityNames(campaignId, batch);
+        const batchNames = await anchorNamesFor(this.db, campaignId, batch, role);
         for (const r of batch) {
           const name = entityNameFor(r, batchNames);
           if (foldedIncludes(r.body, search) || (name ? foldedIncludes(name, search) : false)) {
@@ -479,9 +485,7 @@ export class NotesService {
 
     const hasMore = visible.length > limit;
     const pageRows = hasMore ? visible.slice(0, limit) : visible;
-    const names = await this.resolveEntityNames(campaignId, pageRows);
-    const recipientNames = await this.resolveRecipientNames(pageRows);
-    const items = pageRows.map((r) => toDomain(r, entityNameFor(r, names), this.recipientNameFor(r, recipientNames)));
+    const items = await this.forReader(campaignId, pageRows, user, role);
     const last = pageRows[pageRows.length - 1];
     // Always present, `null` when exhausted — a stable REST/MCP contract (issue #608),
     // rather than omitting the key (which JSON does for `undefined`).
@@ -523,95 +527,31 @@ export class NotesService {
   }
 
   /**
-   * Resolve display names for the entities the given note rows are anchored to, so
-   * list views can show "The Sunken Crypt" instead of "Quest #12". Batched per entity
-   * type; lookups are scoped to `campaignId` so a note pointing at another campaign's
-   * entity never leaks that entity's name. Deleted/foreign entities are simply absent
-   * from the map (the note then carries entityName: null).
+   * The notes as this reader may know them. The name of the thing a note is about is looked up at
+   * read time, by what the reader may see, so a note on a hidden thing reads like one on a thing
+   * that is gone (entityName: null). Its type and number go only to a DM, to whoever may see the
+   * thing, and to the author of the note, who chose them. What an inbox item became is the DM's choice.
    */
-  private async resolveEntityNames(
+  async forReader(
     campaignId: number,
-    rows: Array<{ entityType: string | null; entityId: number | null }>,
-  ): Promise<Map<string, string>> {
-    const idsByType = new Map<EntityTypeValue, Set<number>>();
-    for (const r of rows) {
-      if (!r.entityType || r.entityId == null) continue;
-      const type = r.entityType as EntityTypeValue;
-      const set = idsByType.get(type) ?? new Set<number>();
-      set.add(r.entityId);
-      idsByType.set(type, set);
-    }
-
-    const names = new Map<string, string>();
-    for (const [type, idSet] of idsByType) {
-      for (const { id, name } of await this.lookupEntityNames(campaignId, type, [...idSet])) {
-        names.set(`${type}:${id}`, name);
-      }
-    }
-    return names;
+    rows: Array<typeof notes.$inferSelect>,
+    user: RequestUser,
+    role: Role,
+  ): Promise<Note[]> {
+    const names = await anchorNamesFor(this.db, campaignId, rows, role);
+    const recipientNames = await this.resolveRecipientNames(rows);
+    return rows.map((row) => {
+      const entityName = entityNameFor(row, names);
+      const note = toDomain(row, entityName, this.recipientNameFor(row, recipientNames));
+      const ownAnchor = row.kind === 'note' && row.authorUserId === user.id;
+      if (role === 'dm' || ownAnchor || row.entityId == null || entityName !== null) return note;
+      return { ...note, entityType: null, entityId: null };
+    });
   }
 
-  private async lookupEntityNames(
-    campaignId: number,
-    type: EntityTypeValue,
-    ids: number[],
-  ): Promise<Array<{ id: number; name: string }>> {
-    // A trashed (soft-deleted, #116) target resolves to no name — same as a hard-deleted
-    // one did — so an anchored note shows entityName: null while its target is in the trash.
-    switch (type) {
-      case 'quest':
-        return this.db
-          .select({ id: quests.id, name: quests.title })
-          .from(quests)
-          .where(and(eq(quests.campaignId, campaignId), inArray(quests.id, ids), notDeleted(quests.deletedAt)));
-      case 'npc':
-        return this.db
-          .select({ id: npcs.id, name: npcs.name })
-          .from(npcs)
-          .where(and(eq(npcs.campaignId, campaignId), inArray(npcs.id, ids), notDeleted(npcs.deletedAt)));
-      case 'location':
-        return this.db
-          .select({ id: locations.id, name: locations.name })
-          .from(locations)
-          .where(and(eq(locations.campaignId, campaignId), inArray(locations.id, ids), notDeleted(locations.deletedAt)));
-      case 'character':
-        return this.db
-          .select({ id: characters.id, name: characters.name })
-          .from(characters)
-          .where(and(eq(characters.campaignId, campaignId), inArray(characters.id, ids), notDeleted(characters.deletedAt)));
-      case 'session': {
-        const rows = await this.db
-          .select({ id: sessions.id, title: sessions.title, number: sessions.number })
-          .from(sessions)
-          .where(and(eq(sessions.campaignId, campaignId), inArray(sessions.id, ids), notDeleted(sessions.deletedAt)));
-        return rows.map((r) => ({ id: r.id, name: r.title || `Session ${r.number}` }));
-      }
-      case 'campaign':
-        // A note can only anchor to its own campaign; ignore foreign campaign ids.
-        return this.db
-          .select({ id: campaigns.id, name: campaigns.name })
-          .from(campaigns)
-          .where(and(eq(campaigns.id, campaignId), inArray(campaigns.id, ids)));
-      case 'encounter':
-        // Encounters can be pinned by a note (issue #126) — resolve their display names.
-        return this.db
-          .select({ id: encounters.id, name: encounters.name })
-          .from(encounters)
-          .where(and(eq(encounters.campaignId, campaignId), inArray(encounters.id, ids), notDeleted(encounters.deletedAt)));
-      case 'faction':
-        // Factions can be pinned by a note (issue #221) — resolve their display names.
-        return this.db
-          .select({ id: factions.id, name: factions.name })
-          .from(factions)
-          .where(and(eq(factions.campaignId, campaignId), inArray(factions.id, ids), notDeleted(factions.deletedAt)));
-    }
-  }
-
-  /** toDomain + entityName/recipientName resolution for a single row (get/create/update responses). */
-  private async toDomainWithEntityName(row: typeof notes.$inferSelect): Promise<Note> {
-    const names = await this.resolveEntityNames(row.campaignId, [row]);
-    const recipientNames = await this.resolveRecipientNames([row]);
-    return toDomain(row, entityNameFor(row, names), this.recipientNameFor(row, recipientNames));
+  private async oneForReader(row: typeof notes.$inferSelect, user: RequestUser, role: Role): Promise<Note> {
+    const [note] = await this.forReader(row.campaignId, [row], user, role);
+    return note;
   }
 
   async getRowOrThrow(id: number, includeDeleted = false) {
@@ -639,7 +579,7 @@ export class NotesService {
     if (row.authorUserId !== user.id && (await blockedTargetsOf(this.db, user.id, row.campaignId)).has(row.authorUserId)) {
       throw new NotFoundException(`Note ${id} not found`);
     }
-    return this.toDomainWithEntityName(row);
+    return this.oneForReader(row, user, role);
   }
 
   async create(campaignId: number, input: NoteCreateInput, user: RequestUser, role: Role): Promise<Note> {
@@ -659,6 +599,9 @@ export class NotesService {
       await assertMayInteract(this.db, user, campaignId, role, 'share, whisper, or send notes to other members');
     }
     const recipientUserId = await this.resolveWhisperTarget(campaignId, visibility, input.recipientUserId);
+    if (input.entityType && input.entityId != null) {
+      await assertAnchorVisible(this.db, campaignId, input.entityType, input.entityId, role);
+    }
     const row = this.db.transaction((tx) => {
       const accountId = Number(user.id);
       const current = Number.isInteger(accountId) && accountId > 0
@@ -715,7 +658,7 @@ export class NotesService {
     await this.notifyDmsOfSharedNote(row, notificationActor);
     await this.notifyPartyOfSharedNote(row, notificationActor);
     await this.notifyWhisperRecipient(row, notificationActor);
-    return this.toDomainWithEntityName(row);
+    return this.oneForReader(row, user, role);
   }
 
   /** author only; dm may NOT edit others' notes */
@@ -755,6 +698,14 @@ export class NotesService {
     }
     const finalRecipientRaw = 'recipientUserId' in input ? input.recipientUserId : existing.recipientUserId;
     const recipientUserId = await this.resolveWhisperTarget(existing.campaignId, finalVisibility, finalRecipientRaw);
+    // A note keeps the thing it was written about, also when that is hidden or gone by now. To point
+    // it at another thing, the author must see that one.
+    const { entityType = existing.entityType, entityId = existing.entityId } = input;
+    const sameAnchor = existing.kind === 'note' && entityType === existing.entityType && entityId === existing.entityId;
+    const anchorGiven = input.entityType !== undefined || input.entityId !== undefined;
+    if (anchorGiven && !sameAnchor && entityType && entityId != null) {
+      await assertAnchorVisible(this.db, existing.campaignId, entityType as EntityTypeValue, entityId, role);
+    }
 
     // Issue #601: capture the pre-edit abuse-evidence snapshot INSIDE the write
     // transaction, from the row as it exists there — not from `existing`, read
@@ -833,7 +784,7 @@ export class NotesService {
     ) {
       await this.notifyWhisperRecipient(row, user);
     }
-    return this.toDomainWithEntityName(row);
+    return this.oneForReader(row, user, role);
   }
 
   /**
@@ -879,6 +830,7 @@ export class NotesService {
    */
   async restore(id: number, user: RequestUser, role: Role): Promise<Note> {
     const existing = await this.getRowOrThrow(id, true);
+    if (!canSee(existing, user, role)) throw new NotFoundException(`Note ${id} not found`);
     if (existing.deletedAt == null) throw new NotFoundException(`Note ${id} is not in the trash`);
     if (existing.authorUserId !== user.id) {
       throw new ForbiddenException('Only the author may restore this note');
@@ -907,7 +859,7 @@ export class NotesService {
       entityId: id,
       campaignId: existing.campaignId,
     });
-    return this.toDomainWithEntityName(row);
+    return this.oneForReader(row, user, role);
   }
 
   /**

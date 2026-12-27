@@ -28,7 +28,8 @@
     },
     "temporaryDm": {
       "invites": "You are a temporary DM here. You can suspend or revoke invite links, but only a permanent DM can create them or switch them back on.",
-      "copy": "You are a temporary DM here. Only a permanent DM can export or copy this campaign."
+      "copy": "You are a temporary DM here. Only a permanent DM can export or copy this campaign.",
+      "aiProvider": "You are a temporary DM here. You can use the AI that is set up, but only a permanent DM can choose this campaign's AI provider, model or key, or test the connection."
     },
     "advanced": {
       "title": "Advanced",

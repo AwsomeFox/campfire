@@ -144,7 +144,7 @@ import { buildMcpEnvelope } from '../../common/api-error.envelope';
 import { getRequestContext, getRequestId, patchRequestContext, runWithRequestContext } from '../../common/request-context';
 import { logRequest } from '../../common/request-log';
 import { assertDirectWriteAllowed } from '../../common/proposed.util';
-import { playersRead } from '../../common/note-visibility';
+import { canSee, playersRead } from '../../common/note-visibility';
 import { AI_THROTTLE_LIMIT, AI_THROTTLE_TTL_MS, THROTTLE_AI, isThrottleDisabled } from '../../common/throttle.constants';
 import { fromJsonText } from '../../common/json';
 import { mcpToolLabels } from './mcp-tool-labels';
@@ -186,7 +186,7 @@ import { CommentsService } from '../comments/comments.service';
 import { SchedulingService } from '../sessions/scheduling.service';
 import { OrganizedPlayService } from '../sessions/organized-play.service';
 import { ScribeService } from '../scribe/scribe.service';
-import { filterHidden, isVisibleTo } from '../../common/redact';
+import { filterHidden } from '../../common/redact';
 import { UsersService } from '../users/users.service';
 import { RevisionsService } from '../revisions/revisions.service';
 // Dice-roll retention is applied inside ScribeService.assembleSourceWithConsent, which
@@ -1006,6 +1006,15 @@ export class McpToolsService {
     if (record.isBlocked) throw new ThrottlerException();
   }
 
+  /** Who may see this note, for a caller who may see it themselves; to anybody else it does not exist. */
+  private async readableNote(id: number, user: RequestUser) {
+    const note = await this.revisions.loadNoteAccess(id);
+    if (!note || !canSee(note, user, await this.access.requireMember(user, note.campaignId))) {
+      throw new NotFoundException(`note ${id} not found`);
+    }
+    return note;
+  }
+
   // ---------- READ ----------
 
   private registerReadTools(server: McpServer, user: RequestUser): void {
@@ -1044,11 +1053,11 @@ export class McpToolsService {
       async ({ entityType, entityId }) => {
         const type = SharedEditorRevisionType.parse(entityType);
         if (type === 'comment') {
-          const row = await this.comments.getRowOrThrow(entityId as number);
+          const row = await this.comments.visibleRow(entityId as number, (id) => this.access.effectiveRole(user, id));
           const role = await this.access.requireMember(user, row.campaignId);
           return this.comments.listRevisions(entityId as number, user, role);
         }
-        const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number);
+        const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number, (id) => this.access.effectiveRole(user, id));
         await this.access.requireRole(user, campaignId, 'dm', { allowArchived: true });
         return this.revisions.listForEntity(type, entityId as number);
       },
@@ -1090,7 +1099,7 @@ export class McpToolsService {
       'Get a quest (with objectives) by id. Ids come from list_quests or get_campaign_summary.',
       { questId: Id.describe('Quest id') },
       async ({ questId }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         const role = await this.access.requireMember(user, row.campaignId);
         const quest = await this.quests.getWithObjectivesOrThrow(questId as number, role);
         const referencedInSessions = await this.sessionMentions.findReferencingSessions(
@@ -1133,7 +1142,7 @@ export class McpToolsService {
       'DM only: get one story arc (with its beats and branches) by id. Ids come from list_arcs.',
       { arcId: Id.describe('Story arc id') },
       async ({ arcId }) => {
-        const row = await this.storylines.getArcRowOrThrow(arcId as number);
+        const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(arcId as number));
         await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
         return this.storylines.getArcWithBeatsOrThrow(arcId as number);
       },
@@ -1145,14 +1154,14 @@ export class McpToolsService {
       'DM only: get one story beat (with its branches) by id. Ids come from list_arcs or get_arc.',
       { beatId: Id.describe('Story beat id') },
       async ({ beatId }) => {
-        const row = await this.storylines.getBeatRowOrThrow(beatId as number);
+        const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(beatId as number));
         await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
         return this.storylines.getBeatWithBranchesOrThrow(beatId as number);
       },
     );
 
     this.tool(server, 'get_npc', 'Get an NPC by id. Ids come from list_npcs or get_campaign_summary.', { npcId: Id.describe('NPC id') }, async ({ npcId }) => {
-      const row = await this.npcs.getRowOrThrow(npcId as number);
+      const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(npcId as number));
       const role = await this.access.requireMember(user, row.campaignId);
       const npc = await this.npcs.getOrThrow(npcId as number, role);
       const referencedInSessions = await this.sessionMentions.findReferencingSessions(row.campaignId, role, 'npc', npcId as number);
@@ -1170,7 +1179,7 @@ export class McpToolsService {
       'Get a faction/organization by id, WITH its member NPCs embedded. Ids come from list_factions.',
       { factionId: Id.describe('Faction id') },
       async ({ factionId }) => {
-        const row = await this.factions.getRowOrThrow(factionId as number);
+        const row = await this.access.visibleRow(user, 'Faction', await this.factions.getRowOrThrow(factionId as number));
         const role = await this.access.requireMember(user, row.campaignId);
         const faction = await this.factions.getWithMembersOrThrow(factionId as number, role);
         const referencedInSessions = await this.sessionMentions.findReferencingSessions(
@@ -1194,7 +1203,7 @@ export class McpToolsService {
       'Get a location by id. Ids come from list_locations or get_campaign_summary.',
       { locationId: Id.describe('Location id') },
       async ({ locationId }) => {
-        const row = await this.locations.getRowOrThrow(locationId as number);
+        const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(locationId as number));
         const role = await this.access.requireMember(user, row.campaignId);
         const location = await this.locations.getOrThrow(locationId as number, role);
         const referencedInSessions = await this.sessionMentions.findReferencingSessions(
@@ -1561,7 +1570,7 @@ export class McpToolsService {
         'hpMax 0 means that nobody has filled in the hit points yet, not that the combatant is defeated.',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         // Pass the caller's campaign role so a non-DM viewer gets the same
         // redaction the REST route applies (issue #256): monster HP as a coarse
         // band (#43) and fog-hidden token positions nulled (#40). Omitting the
@@ -1579,7 +1588,7 @@ export class McpToolsService {
         'the band plus the party XP thresholds and the adjusted monster XP. No state change.',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         // Pass the caller's role so a hidden encounter's difficulty (prep) is denied to a
         // non-DM the same way get_encounter's roster is (issue #262).
         const role = await this.access.requireMember(user, row.campaignId);
@@ -1595,7 +1604,7 @@ export class McpToolsService {
         'quest objectives, and session recap surfaces. Read-only.',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.getAftermath(encounterId as number, role);
       },
@@ -1612,7 +1621,7 @@ export class McpToolsService {
       AoeTemplateMcpShape,
       async (args) => {
         const { operation, encounterId, templateId, ...template } = AoeTemplateMcpInput.parse(args);
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         // Keep the hidden encounter's 404 behavior inside EncountersService before
         // archive enforcement, just like REST.
         const role = await this.access.requireMember(user, row.campaignId);
@@ -1639,7 +1648,7 @@ export class McpToolsService {
         templateId: AoeTemplateDeclare.shape.id.describe('AoE template id supplied when it was declared'),
       },
       async ({ encounterId, templateId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.encounters.removeAoeTemplate(encounterId as number, templateId as string, user, role);
       },
@@ -1658,7 +1667,7 @@ export class McpToolsService {
         ...MapObjectCreate.shape,
       },
       async ({ encounterId, ...object }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.encounters.placeMapObject(encounterId as number, object, user, role);
       },
@@ -1675,7 +1684,7 @@ export class McpToolsService {
         ...MapObjectUpdate.shape,
       },
       async ({ encounterId, objectId, ...patch }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.encounters.updateMapObject(encounterId as number, objectId as string, patch, user, role);
       },
@@ -1691,7 +1700,7 @@ export class McpToolsService {
         objectId: MapObjectCreate.shape.id.describe('Map object id supplied when it was placed'),
       },
       async ({ encounterId, objectId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.encounters.removeMapObject(encounterId as number, objectId as string, user, role);
       },
@@ -1716,7 +1725,7 @@ export class McpToolsService {
         color: MapPing.shape.color.describe('Optional marker color (max 24 chars)'),
       },
       async ({ encounterId, x, y, label, color }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         // Same order as REST (encounters.controller.ts `POST /encounters/:id/ping`):
         // requireMemberOnWritableCampaign resolves membership + campaign-writable BEFORE
         // pingMap's own hidden-visibility check and player-role floor run inside the
@@ -1748,7 +1757,7 @@ export class McpToolsService {
       'DM only: defer/skip the post-encounter aftermath panel (issue #473). Idempotent — safe to retry. Cleared when the encounter is reopened.',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.dismissAftermath(encounterId as number, user, role);
       },
@@ -1767,7 +1776,7 @@ export class McpToolsService {
         milestoneNote: z.string().optional().describe('Optional note for milestone progression'),
       },
       async ({ encounterId, amount, characterIds, isMilestone, milestoneNote }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.applyAftermathXp(
           encounterId as number,
@@ -1806,7 +1815,7 @@ export class McpToolsService {
           .describe('Coins to transfer to party treasury'),
       },
       async ({ encounterId, itemId, ownerType, characterId, qty, transferCoins }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.transferAftermathLoot(
           encounterId as number,
@@ -1837,7 +1846,7 @@ export class McpToolsService {
         note: z.string().optional().describe('Optional note'),
       },
       async ({ encounterId, questId, objectiveIndex, objectiveCompleted, questStatus, note }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.updateAftermathQuest(
           encounterId as number,
@@ -1868,7 +1877,7 @@ export class McpToolsService {
         status: z.enum(['planned', 'active', 'done', 'skipped']).optional().describe('Beat status'),
       },
       async ({ encounterId, beatId, arcId, title, body, status }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.updateAftermathBeat(
           encounterId as number,
@@ -1899,7 +1908,7 @@ export class McpToolsService {
         sortIndex: z.number().int().optional().describe('Sort order index'),
       },
       async ({ encounterId, title, description, inGameDate, era, sortIndex }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.addAftermathTimelineEvent(
           encounterId as number,
@@ -1928,7 +1937,7 @@ export class McpToolsService {
         'lines; stable actorId/targetId are always returned.',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         // Same role-scoped redaction the REST GET :id/events route applies (issue #869):
         // a non-DM PAT must not read raw names/detail on a hidden encounter or hidden NPCs.
         const role = await this.access.requireMember(user, row.campaignId);
@@ -1948,7 +1957,7 @@ export class McpToolsService {
         'is withheld from other viewers (a monster\'s abilities/effects never leak to players).',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.encounters.getTurnWorkspace(encounterId as number, user, role);
       },
@@ -1968,7 +1977,7 @@ export class McpToolsService {
         'actions; the DM may list any combatant\'s. Feed the chosen action name/index into resolve_action.',
       { encounterId: Id.describe('Encounter id — from list_encounters'), combatantId: Id.describe('Combatant id — from get_encounter') },
       async ({ encounterId, combatantId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.actionResolver.listUsableActions(encounterId as number, combatantId as number, user, role);
       },
@@ -2292,7 +2301,7 @@ export class McpToolsService {
         'GET /attachments/:id/file.',
       { attachmentId: Id.describe('Attachment id — from list_attachments') },
       async ({ attachmentId }) => {
-        const row = await this.attachments.getRowOrThrow(attachmentId as number);
+        const row = await this.access.visibleRow(user, 'Attachment', await this.attachments.getRowOrThrow(attachmentId as number));
         const role = await this.access.requireMember(user, row.campaignId);
         const [visible] = filterHidden([await this.attachments.getOrThrow(attachmentId as number)], role);
         if (!visible) throw new NotFoundException(`Attachment ${attachmentId} not found`);
@@ -2364,7 +2373,7 @@ export class McpToolsService {
         'event 404s for non-DM (indistinguishable from a nonexistent one).',
       { eventId: Id.describe('Timeline event id — from list_timeline') },
       async ({ eventId }) => {
-        const row = await this.timeline.getEventRowOrThrow(eventId as number);
+        const row = await this.access.visibleRow(user, 'Timeline event', await this.timeline.getEventRowOrThrow(eventId as number));
         const role = await this.access.requireMember(user, row.campaignId);
         return this.timeline.getEventOrThrow(eventId as number, role);
       },
@@ -2416,7 +2425,7 @@ export class McpToolsService {
         '404s (not 403) for a comment on an entity the caller cannot see (issue #230).',
       { commentId: Id.describe('Comment id — from list_comments') },
       async ({ commentId }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number, true);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id), true);
         const role = await this.access.requireMember(user, row.campaignId);
         return this.comments.getOrThrow(commentId as number, role);
       },
@@ -2474,10 +2483,9 @@ export class McpToolsService {
         const type = RevisionEntityType.parse(entityType);
         if (type === 'note') {
           // Note access mirrors the web path: any member who can read the note sees its history.
-          const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number);
-          await this.access.requireMember(user, campaignId);
+          await this.readableNote(entityId as number, user);
         } else {
-          const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number);
+          const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number, (id) => this.access.effectiveRole(user, id));
           await this.access.requireRole(user, campaignId, 'dm');
         }
         return this.revisions.listForEntity(type, entityId as number);
@@ -2502,11 +2510,11 @@ export class McpToolsService {
       async ({ entityType, entityId, revisionId }) => {
         const type = SharedEditorRevisionType.parse(entityType);
         if (type === 'comment') {
-          const row = await this.comments.getRowOrThrow(entityId as number);
+          const row = await this.comments.visibleRow(entityId as number, (id) => this.access.effectiveRole(user, id));
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
           return this.comments.restoreRevision(entityId as number, revisionId as number, user, role);
         }
-        const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number);
+        const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number, (id) => this.access.effectiveRole(user, id));
         const role = await this.access.requireRole(user, campaignId, 'dm');
         return this.revisions.restore(type, entityId as number, revisionId as number, user, role);
       },
@@ -2620,7 +2628,7 @@ export class McpToolsService {
         '(set hidden=false to reveal a previously-hidden quest to players).',
       { questId: Id.describe('Quest id'), propose: ProposeArg, expectedUpdatedAt: ExpectedUpdatedAt, ...QuestUpdate.shape },
       async ({ questId, propose, expectedUpdatedAt, ...fields }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         const validated = QuestUpdate.parse(fields);
         if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
@@ -2640,7 +2648,7 @@ export class McpToolsService {
         'deleted. With propose:true any member may submit the deletion as a pending proposal instead.',
       { questId: Id.describe('Quest id'), propose: ProposeArg },
       async ({ questId, propose }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'quest', questId as number, 'delete', {}, user, role);
@@ -2659,7 +2667,7 @@ export class McpToolsService {
       'DM only: restore a trashed quest (issue #116) — clears deletedAt. 404 if not in the trash.',
       { questId: Id.describe('Quest id — from list_campaign_trash') },
       async ({ questId }) => {
-        const row = await this.quests.getRowOrThrow(questId as number, true);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number, true));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.quests.restore(questId as number, user, role);
       },
@@ -2672,7 +2680,7 @@ export class McpToolsService {
       'Set a quest status: available | active | completed | failed (DM). With propose:true submits a quest-update proposal.',
       { questId: Id.describe('Quest id'), status: QuestStatus, propose: ProposeArg },
       async ({ questId, status, propose }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const validated = QuestUpdate.parse({ status });
@@ -2691,7 +2699,7 @@ export class McpToolsService {
       'Add an objective to a quest (DM).',
       { questId: Id.describe('Quest id'), text: z.string().min(1).max(500).describe('Objective text') },
       async ({ questId, text }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.quests.addObjective(questId as number, { text: text as string }, user, role);
       },
@@ -2710,7 +2718,7 @@ export class McpToolsService {
         done: z.boolean().optional().describe('Done state'),
       },
       async ({ questId, objectiveId, text, done }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'player');
         return this.quests.patchObjective(
           questId as number,
@@ -2729,7 +2737,7 @@ export class McpToolsService {
       'Mark a quest objective done/undone (player or DM).',
       { questId: Id.describe('Quest id'), objectiveId: Id.describe('Objective id'), done: z.boolean().describe('Done state') },
       async ({ questId, objectiveId, done }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'player');
         return this.quests.patchObjective(questId as number, objectiveId as number, { done: done as boolean }, user, role);
       },
@@ -2742,7 +2750,7 @@ export class McpToolsService {
       'DM only: delete a quest objective.',
       { questId: Id.describe('Quest id'), objectiveId: Id.describe('Objective id') },
       async ({ questId, objectiveId }) => {
-        const row = await this.quests.getRowOrThrow(questId as number);
+        const row = await this.access.visibleRow(user, 'Quest', await this.quests.getRowOrThrow(questId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         await this.quests.removeObjective(questId as number, objectiveId as number, user, role);
         return { ok: true, questId, objectiveId };
@@ -2771,7 +2779,7 @@ export class McpToolsService {
       'DM only: update a story arc\'s title, summary, status, or sortOrder.',
       { arcId: Id.describe('Story arc id'), ...StoryArcUpdate.shape },
       async ({ arcId, ...fields }) => {
-        const row = await this.storylines.getArcRowOrThrow(arcId as number);
+        const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(arcId as number));
         const validated = StoryArcUpdate.parse(fields);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.storylines.updateArc(arcId as number, validated, user, role);
@@ -2785,7 +2793,7 @@ export class McpToolsService {
       'DM only: set a story arc status: planned | active | resolved | abandoned.',
       { arcId: Id.describe('Story arc id'), status: ArcStatus },
       async ({ arcId, status }) => {
-        const row = await this.storylines.getArcRowOrThrow(arcId as number);
+        const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(arcId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.storylines.setArcStatus(arcId as number, { status: status as z.infer<typeof ArcStatus> }, user, role);
       },
@@ -2798,7 +2806,7 @@ export class McpToolsService {
       'DM only: delete a story arc and ALL of its beats, plus any branch pointing at or out of those beats. Irreversible.',
       { arcId: Id.describe('Story arc id') },
       async ({ arcId }) => {
-        const row = await this.storylines.getArcRowOrThrow(arcId as number);
+        const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(arcId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         await this.storylines.removeArc(arcId as number, user, role);
         return { ok: true, arcId };
@@ -2813,7 +2821,7 @@ export class McpToolsService {
         'arc and status "planned" (planned | active | done | skipped). Wire beats together with add_branch.',
       { arcId: Id.describe('Story arc id — from list_arcs/get_arc'), ...StoryBeatCreate.shape },
       async ({ arcId, ...fields }) => {
-        const row = await this.storylines.getArcRowOrThrow(arcId as number);
+        const row = await this.access.visibleRow(user, 'Story arc', await this.storylines.getArcRowOrThrow(arcId as number));
         const validated = StoryBeatCreate.parse(fields);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.storylines.addBeat(arcId as number, validated, user, role);
@@ -2827,7 +2835,7 @@ export class McpToolsService {
       'DM only: update a beat\'s title, body, status, or sortOrder.',
       { beatId: Id.describe('Story beat id'), expectedUpdatedAt: ExpectedUpdatedAt, ...StoryBeatUpdate.shape },
       async ({ beatId, expectedUpdatedAt, ...fields }) => {
-        const row = await this.storylines.getBeatRowOrThrow(beatId as number);
+        const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(beatId as number));
         const validated = StoryBeatUpdate.parse(fields);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.storylines.updateBeat(beatId as number, validated, user, role, { expectedUpdatedAt: expectedUpdatedAt as string | undefined });
@@ -2841,7 +2849,7 @@ export class McpToolsService {
       'DM only: set a beat status: planned | active | done | skipped.',
       { beatId: Id.describe('Story beat id'), status: BeatStatus },
       async ({ beatId, status }) => {
-        const row = await this.storylines.getBeatRowOrThrow(beatId as number);
+        const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(beatId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.storylines.setBeatStatus(beatId as number, { status: status as z.infer<typeof BeatStatus> }, user, role);
       },
@@ -2854,7 +2862,7 @@ export class McpToolsService {
       'DM only: delete a beat, plus any branch pointing at or out of it.',
       { beatId: Id.describe('Story beat id') },
       async ({ beatId }) => {
-        const row = await this.storylines.getBeatRowOrThrow(beatId as number);
+        const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(beatId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         await this.storylines.removeBeat(beatId as number, user, role);
         return { ok: true, beatId };
@@ -2875,7 +2883,7 @@ export class McpToolsService {
         sortOrder: z.number().int().optional().describe('Explicit order; defaults to end'),
       },
       async ({ beatId, label, toBeatId, sortOrder }) => {
-        const row = await this.storylines.getBeatRowOrThrow(beatId as number);
+        const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(beatId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.storylines.addBranch(
           beatId as number,
@@ -2902,7 +2910,7 @@ export class McpToolsService {
         ...StoryBranchUpdate.shape,
       },
       async ({ beatId, branchId, ...fields }) => {
-        const row = await this.storylines.getBeatRowOrThrow(beatId as number);
+        const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(beatId as number));
         const validated = StoryBranchUpdate.parse(fields);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.storylines.updateBranch(beatId as number, branchId as number, validated, user, role);
@@ -2916,7 +2924,7 @@ export class McpToolsService {
       'DM only: delete a branch from a beat.',
       { beatId: Id.describe('Source beat id'), branchId: Id.describe('Branch id') },
       async ({ beatId, branchId }) => {
-        const row = await this.storylines.getBeatRowOrThrow(beatId as number);
+        const row = await this.access.visibleRow(user, 'Story beat', await this.storylines.getBeatRowOrThrow(beatId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         await this.storylines.removeBranch(beatId as number, branchId as number, user, role);
         return { ok: true, beatId, branchId };
@@ -2944,7 +2952,7 @@ export class McpToolsService {
       },
       async ({ campaignId, npcId, propose, expectedUpdatedAt, ...fields }) => {
         if (npcId !== undefined) {
-          const row = await this.npcs.getRowOrThrow(npcId as number);
+          const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(npcId as number));
           if (row.campaignId !== (campaignId as number)) {
             throw new BadRequestException(`NPC ${npcId} belongs to campaign ${row.campaignId}, not ${campaignId}`);
           }
@@ -2962,7 +2970,11 @@ export class McpToolsService {
         // case-insensitively and UPDATE it instead of creating a duplicate — so an AI
         // scribe's identical re-run (timeout-after-commit, or a re-issued prompt) is
         // idempotent. A genuinely different name still creates a new NPC.
-        const existingByName = await this.npcs.findRowByName(campaignId as number, validated.name);
+        const existingByName = await this.npcs.findRowByName(
+          campaignId as number,
+          validated.name,
+          (await this.access.effectiveRole(user, campaignId as number)) ?? 'viewer',
+        );
         if (existingByName) {
           if (await this.access.requireWriteMode(user, existingByName.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId, { notAGameChange: true });
@@ -2989,7 +3001,7 @@ export class McpToolsService {
       'Delete an NPC (DM). With propose:true any member may submit the deletion as a pending proposal instead.',
       { npcId: Id.describe('NPC id'), propose: ProposeArg },
       async ({ npcId, propose }) => {
-        const row = await this.npcs.getRowOrThrow(npcId as number);
+        const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(npcId as number));
         if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'npc', npcId as number, 'delete', {}, user, role);
@@ -3008,7 +3020,7 @@ export class McpToolsService {
       'DM only: restore a trashed NPC (issue #116). 404 if not in the trash.',
       { npcId: Id.describe('NPC id — from list_campaign_trash') },
       async ({ npcId }) => {
-        const row = await this.npcs.getRowOrThrow(npcId as number, true);
+        const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(npcId as number, true));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.npcs.restore(npcId as number, user, role);
       },
@@ -3026,7 +3038,7 @@ export class McpToolsService {
         disposition: z.string().max(40).describe('New disposition label (e.g. "hostile", "friendly", "suspicious")'),
       },
       async ({ npcId, disposition }) => {
-        const row = await this.npcs.getRowOrThrow(npcId as number);
+        const row = await this.access.visibleRow(user, 'NPC', await this.npcs.getRowOrThrow(npcId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.npcs.update(npcId as number, { disposition: disposition as string }, user, role);
       },
@@ -3051,7 +3063,7 @@ export class McpToolsService {
       },
       async ({ campaignId, factionId, expectedUpdatedAt, ...fields }) => {
         if (factionId !== undefined) {
-          const row = await this.factions.getRowOrThrow(factionId as number);
+          const row = await this.access.visibleRow(user, 'Faction', await this.factions.getRowOrThrow(factionId as number));
           if (row.campaignId !== (campaignId as number)) {
             throw new BadRequestException(`Faction ${factionId} belongs to campaign ${row.campaignId}, not ${campaignId}`);
           }
@@ -3062,7 +3074,11 @@ export class McpToolsService {
         const validated = FactionCreate.parse(fields); // name required on create
         // Real upsert (#159 semantics): with no factionId, match an existing faction by
         // (campaignId, name) case-insensitively and UPDATE it instead of duplicating.
-        const existingByName = await this.factions.findRowByName(campaignId as number, validated.name);
+        const existingByName = await this.factions.findRowByName(
+          campaignId as number,
+          validated.name,
+          (await this.access.effectiveRole(user, campaignId as number)) ?? 'viewer',
+        );
         if (existingByName) {
           const role = await this.access.requireRole(user, existingByName.campaignId, 'dm');
           return this.factions.update(existingByName.id, validated, user, role);
@@ -3087,7 +3103,7 @@ export class McpToolsService {
         standing: FactionStanding.optional().describe('Standing label to set'),
       },
       async ({ factionId, delta, reputation, standing }) => {
-        const row = await this.factions.getRowOrThrow(factionId as number);
+        const row = await this.access.visibleRow(user, 'Faction', await this.factions.getRowOrThrow(factionId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.factions.adjustReputation(
           factionId as number,
@@ -3105,7 +3121,7 @@ export class McpToolsService {
       'Delete a faction/organization (DM). NPCs pinned to it are unlinked (their factionId is nulled), not deleted.',
       { factionId: Id.describe('Faction id') },
       async ({ factionId }) => {
-        const row = await this.factions.getRowOrThrow(factionId as number);
+        const row = await this.access.visibleRow(user, 'Faction', await this.factions.getRowOrThrow(factionId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         await this.factions.remove(factionId as number, user, role);
         return { ok: true, factionId };
@@ -3130,7 +3146,7 @@ export class McpToolsService {
       },
       async ({ campaignId, locationId, propose, expectedUpdatedAt, ...fields }) => {
         if (locationId !== undefined) {
-          const row = await this.locations.getRowOrThrow(locationId as number);
+          const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(locationId as number));
           if (row.campaignId !== (campaignId as number)) {
             throw new BadRequestException(`Location ${locationId} belongs to campaign ${row.campaignId}, not ${campaignId}`);
           }
@@ -3148,7 +3164,11 @@ export class McpToolsService {
         // (campaignId, name) case-insensitively and UPDATE it instead of creating a
         // duplicate — so an AI scribe's identical re-run is idempotent. A genuinely
         // different name still creates a new location.
-        const existingByName = await this.locations.findRowByName(campaignId as number, validated.name);
+        const existingByName = await this.locations.findRowByName(
+          campaignId as number,
+          validated.name,
+          (await this.access.effectiveRole(user, campaignId as number)) ?? 'viewer',
+        );
         if (existingByName) {
           if (await this.access.requireWriteMode(user, existingByName.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId, { notAGameChange: true });
@@ -3175,7 +3195,7 @@ export class McpToolsService {
       'Delete a location (DM). With propose:true any member may submit the deletion as a pending proposal instead.',
       { locationId: Id.describe('Location id'), propose: ProposeArg },
       async ({ locationId, propose }) => {
-        const row = await this.locations.getRowOrThrow(locationId as number);
+        const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(locationId as number));
         if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
           const proposal = await this.proposalRecords.create(row.campaignId, 'location', locationId as number, 'delete', {}, user, role);
@@ -3194,7 +3214,7 @@ export class McpToolsService {
       'DM only: restore a trashed location (issue #116). 404 if not in the trash.',
       { locationId: Id.describe('Location id — from list_campaign_trash') },
       async ({ locationId }) => {
-        const row = await this.locations.getRowOrThrow(locationId as number, true);
+        const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(locationId as number, true));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.locations.restore(locationId as number, user, role);
       },
@@ -3208,7 +3228,7 @@ export class McpToolsService {
         '"current" location in the campaign to "explored" and updates the campaign\'s currentLocationId.',
       { locationId: Id.describe('Location id'), status: LocationStatus },
       async ({ locationId, status }) => {
-        const row = await this.locations.getRowOrThrow(locationId as number);
+        const row = await this.access.visibleRow(user, 'Location', await this.locations.getRowOrThrow(locationId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.locations.discover(locationId as number, status as z.infer<typeof LocationStatus>, user, role);
       },
@@ -4699,7 +4719,7 @@ export class McpToolsService {
         combatantId: Id.describe('Monster or NPC combatant id — from get_encounter'),
       },
       async ({ encounterId, combatantId }) => {
-        const encounter = await this.encounters.getRowOrThrow(encounterId as number);
+        const encounter = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, encounter.campaignId, 'dm', { allowArchived: true });
         return this.encounters.listCreatureChecks(encounterId as number, combatantId as number, user, role);
       },
@@ -4718,7 +4738,7 @@ export class McpToolsService {
         dc: CreatureCheckRollRequest.shape.dc,
       },
       async ({ encounterId, combatantId, checkId, mode, dc }) => {
-        const encounter = await this.encounters.getRowOrThrow(encounterId as number);
+        const encounter = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, encounter.campaignId, 'dm');
         return this.encounters.rollCreatureCheck(
           encounterId as number,
@@ -4865,7 +4885,7 @@ export class McpToolsService {
         'clobbering a co-DM\'s fresher edit.',
       { encounterId: Id.describe('Encounter id — from list_encounters'), expectedUpdatedAt: ExpectedUpdatedAt, ...EncounterUpdate.shape },
       async ({ encounterId, expectedUpdatedAt, ...fields }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         const validated = EncounterUpdate.parse(fields);
         return this.encounters.updateEncounter(encounterId as number, validated, user, role, {
@@ -4894,7 +4914,7 @@ export class McpToolsService {
         h: z.number().min(0).max(100).describe('Height of the revealed rectangle, 0–100 percent of map height'),
       },
       async ({ encounterId, x, y, w, h }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.revealFogRegion(
           encounterId as number,
@@ -4926,7 +4946,7 @@ export class McpToolsService {
         const params = GenerateMapParams.parse(fields);
         const role = await this.access.requireRole(user, campaignId as number, 'dm');
         if (encounterId !== undefined) {
-          const row = await this.encounters.getRowOrThrow(encounterId as number);
+          const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
           if (row.campaignId !== (campaignId as number)) {
             throw new BadRequestException(`Encounter ${encounterId} is not in campaign ${campaignId}`);
           }
@@ -5186,7 +5206,7 @@ export class McpToolsService {
         count: z.number().int().min(1).max(50).optional().describe('Add this many copies at once (monsters), names auto-suffixed 1..N so duplicates are distinguishable'),
       },
       async ({ encounterId, ...fields }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         const validated = CombatantCreate.parse(fields);
         return this.encounters.addCombatant(encounterId as number, validated, user, role);
@@ -5251,7 +5271,7 @@ export class McpToolsService {
             ],
           });
         }
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'player');
         const validated = CombatantUpdate.parse(fields);
         return this.encounters.updateCombatant(
@@ -5309,28 +5329,7 @@ export class McpToolsService {
       async ({ encounterId, combatantId, ...fields }) => {
         // Same-key retries replay a stored response without writing, even after the
         // encounter is trashed; the service still rejects a fresh key transactionally.
-        const row = await this.encounters.getRowOrThrow(encounterId as number, true);
-        // Issue #1909 review (Devin): mirror roll_combatant_initiative's own viewer-role
-        // visibility pre-check just below — `requireRole(..., 'player')` alone throws 403
-        // for a viewer BEFORE the service's own `isVisibleTo` gate is ever reached, so a
-        // viewer hitting a HIDDEN encounter's real id would get 403, distinguishable from
-        // the 404 a nonexistent id gets (an enumeration oracle). Pre-check at the VIEWER
-        // floor first so a hidden encounter is 404 for every non-DM.
-        //
-        // Issue #1909 review round 2 (Codex): `allowArchived: true` on both this check and
-        // the role gate below — without it, `requireRole(..., 'viewer')` 403'd EVERY member
-        // on a paused/completed campaign before `isVisibleTo` ever ran, reopening the same
-        // oracle keyed on campaign archival instead of role. The service's own
-        // `assertCampaignWritableInTx` still rejects a fresh write against an archived
-        // campaign; see the REST controller's identical fix for the full rationale.
-        if (
-          !isVisibleTo(
-            { hidden: row.hidden },
-            await this.access.requireRole(user, row.campaignId, 'viewer', { allowArchived: true }),
-          )
-        ) {
-          throw new NotFoundException(`Encounter ${encounterId} not found`);
-        }
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user, true);
         const role = await this.access.requireRole(user, row.campaignId, 'player', { allowArchived: true });
         const validated = CombatantResourceAdjust.parse(fields);
         return this.encounters.adjustCombatantResource(encounterId as number, combatantId as number, validated, user, role);
@@ -5350,7 +5349,7 @@ export class McpToolsService {
       async ({ encounterId, combatantId, idempotencyKey }) => {
         // Same-key retries replay a stored response without writing, even after the
         // encounter is trashed; the service still rejects a fresh key transactionally.
-        const row = await this.encounters.getRowOrThrow(encounterId as number, true);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user, true);
         const role = await this.access.requireRole(user, row.campaignId, 'player', { allowArchived: true });
         return this.encounters.rollDeathSave(encounterId as number, combatantId as number, idempotencyKey as string, user, role);
       },
@@ -5370,22 +5369,7 @@ export class McpToolsService {
       async ({ encounterId, combatantId, idempotencyKey, overwrite }) => {
         // Same-key retries replay a stored response without writing, even after the
         // encounter is trashed; the service still rejects a fresh key transactionally.
-        const row = await this.encounters.getRowOrThrow(encounterId as number, true);
-        // Issue #1904 review finding: mirror the REST handler's viewer-role visibility
-        // pre-check (POST .../roll-initiative in encounters.controller.ts) so a viewer
-        // hitting a HIDDEN encounter's id gets the same 404 a nonexistent id gets. Without
-        // this, a viewer-role caller falls straight into the stricter 'player' role gate
-        // below and gets 403 instead — distinguishable from a real 404, which leaks that
-        // the hidden encounter exists (hidden entities must be indistinguishable from
-        // nonexistent for a non-DM).
-        if (
-          !isVisibleTo(
-            { hidden: row.hidden },
-            await this.access.requireRole(user, row.campaignId, 'viewer', { allowArchived: true }),
-          )
-        ) {
-          throw new NotFoundException(`Encounter ${encounterId} not found`);
-        }
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user, true);
         const role = await this.access.requireRole(user, row.campaignId, 'player', { allowArchived: true });
         return this.encounters.rollCombatantInitiative(
           encounterId as number,
@@ -5405,7 +5389,7 @@ export class McpToolsService {
       'DM only: remove a combatant from an encounter. Returns a server-issued { undoToken, encounterId, combatantId }; the one-use token is valid for 30 seconds. Supply an idempotencyKey and reuse it after a lost response to replay that receipt.',
       { encounterId: Id.describe('Encounter id'), combatantId: Id.describe('Combatant id — from get_encounter'), ...CombatantRemoveRequest.shape },
       async ({ encounterId, combatantId, idempotencyKey }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number, true);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user, true);
         const role = await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
         return this.encounters.removeCombatant(encounterId as number, combatantId as number, user, role, idempotencyKey as string | undefined);
       },
@@ -5418,7 +5402,7 @@ export class McpToolsService {
       'DM only: restore a combatant using its short-lived one-use undoToken. A same-token retry after a lost success response replays the restored combatant.',
       { encounterId: Id.describe('Encounter id'), ...CombatantRemoveUndo.shape },
       async ({ encounterId, undoToken }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number, true);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user, true);
         const role = await this.access.requireRole(user, row.campaignId, 'dm', { allowArchived: true });
         return this.encounters.undoRemoveCombatant(encounterId as number, undoToken as string, user, role);
       },
@@ -5439,7 +5423,7 @@ export class McpToolsService {
         'Refused (403) if the moved combatant currently holds the turn.',
       { encounterId: Id.describe('Encounter id'), combatantId: Id.describe('Combatant id — from get_encounter'), ...CombatantReorderRequest.shape },
       async ({ encounterId, combatantId, ...fields }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         const validated = CombatantReorderRequest.parse(fields);
         return this.encounters.reorderCombatant(encounterId as number, combatantId as number, validated, user, role);
@@ -5455,7 +5439,7 @@ export class McpToolsService {
         'there is the roster order; use reorder_combatant, and begin_encounter needs no roll at all.',
       { encounterId: Id.describe('Encounter id') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.rollInitiative(encounterId as number, user, role);
       },
@@ -5471,7 +5455,7 @@ export class McpToolsService {
         'reorder_combatant is how you arrange it.',
       { encounterId: Id.describe('Encounter id') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.start(encounterId as number, user, role);
       },
@@ -5488,7 +5472,7 @@ export class McpToolsService {
         'skipping that combatant’s turn.',
       { encounterId: Id.describe('Encounter id'), ...EncounterNextTurn.shape },
       async ({ encounterId, ...body }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.nextTurn(encounterId as number, body as EncounterNextTurn, user, role);
       },
@@ -5506,7 +5490,7 @@ export class McpToolsService {
         override: z.number().int().min(0).max(6).nullable().optional().describe('Set a DM override value, or null to clear it'),
       },
       async ({ encounterId, held, override }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.updateEscalationDie(
           encounterId as number,
@@ -5531,7 +5515,7 @@ export class McpToolsService {
         'player end-turn is staged (409); the DM then advances it directly (a DM end-turn / next-turn is the confirmation).',
       { encounterId: Id.describe('Encounter id'), ...EncounterEndTurn.shape },
       async ({ encounterId, ...body }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'player');
         return this.encounters.endTurn(encounterId as number, body as EncounterEndTurn, user, role);
       },
@@ -5545,7 +5529,7 @@ export class McpToolsService {
         'unwrapping past the top. Timed conditions and active effects ticked while advancing are restored automatically.',
       { encounterId: Id.describe('Encounter id') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.undoTurn(encounterId as number, user, role);
       },
@@ -5563,7 +5547,7 @@ export class McpToolsService {
         'linked to a character they own.',
       { encounterId: Id.describe('Encounter id'), combatantId: Id.describe('Combatant id — from get_encounter'), ...CombatantTurnStatePatch.shape },
       async ({ encounterId, combatantId, ...fields }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'player');
         const validated = CombatantTurnStatePatch.parse(fields);
         return this.encounters.updateCombatantTurnState(encounterId as number, combatantId as number, validated, user, role);
@@ -5601,7 +5585,7 @@ export class McpToolsService {
         'the flag, to learn what actually executed.',
       { encounterId: Id.describe('Encounter id'), ...ActionResolveRequest.shape },
       async ({ encounterId, ...fields }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         // Issue #1450: write:true only asserts the campaign is writable, not caller
         // authority — MCP reaches the same resolve() path as the REST route, so it needs
         // the same requireRole('player') gate (a viewer must not resolve combat actions).
@@ -5624,7 +5608,7 @@ export class McpToolsService {
         'resolution, never from anything this call passes.',
       { encounterId: Id.describe('Encounter id'), ...ActionApplyRequest.shape },
       async ({ encounterId, ...fields }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         // Issue #1450: see resolve_action — write:true does not assert caller authority.
         const role = await this.access.requireRole(user, row.campaignId, 'player');
         const validated = ActionApplyRequest.parse(fields);
@@ -5643,7 +5627,7 @@ export class McpToolsService {
       { ...ActionUndoToken.shape },
       async ({ ...fields }) => {
         const validated = ActionUndoToken.parse(fields);
-        const row = await this.encounters.getRowOrThrow(validated.encounterId);
+        const row = await this.encounters.getRowForCallerOrThrow(validated.encounterId, user);
         // Issue #1450: see resolve_action — write:true does not assert caller authority.
         const role = await this.access.requireRole(user, row.campaignId, 'player');
         return this.actionResolver.undo(validated.encounterId, validated, user, role);
@@ -5657,7 +5641,7 @@ export class McpToolsService {
       'DM only: end an encounter and write every character combatant’s current hp back onto their character record.',
       { encounterId: Id.describe('Encounter id') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.encounters.end(encounterId as number, user, role);
       },
@@ -5671,7 +5655,7 @@ export class McpToolsService {
         'after End, pass hpResync decisions for each conflict from GET (issue #466).',
       { encounterId: Id.describe('Encounter id'), ...EncounterReopen.shape },
       async ({ encounterId, hpResync }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         const body = EncounterReopen.parse(hpResync !== undefined ? { hpResync } : {});
         return this.encounters.reopen(encounterId as number, user, role, body);
@@ -5686,7 +5670,7 @@ export class McpToolsService {
         'write combatant hp back to characters — use end_encounter first if you want the fight\'s damage to persist.',
       { encounterId: Id.describe('Encounter id — from list_encounters') },
       async ({ encounterId }) => {
-        const row = await this.encounters.getRowOrThrow(encounterId as number);
+        const row = await this.encounters.getRowForCallerOrThrow(encounterId as number, user);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         await this.encounters.remove(encounterId as number, user, role);
         return { ok: true, encounterId };
@@ -6004,7 +5988,7 @@ export class McpToolsService {
         '(set hidden=false to reveal a previously-hidden event to players).',
       { eventId: Id.describe('Timeline event id — from list_timeline'), expectedUpdatedAt: ExpectedUpdatedAt, ...TimelineEventUpdate.shape },
       async ({ eventId, expectedUpdatedAt, ...fields }) => {
-        const row = await this.timeline.getEventRowOrThrow(eventId as number);
+        const row = await this.access.visibleRow(user, 'Timeline event', await this.timeline.getEventRowOrThrow(eventId as number));
         const validated = TimelineEventUpdate.parse(fields);
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.timeline.updateEvent(eventId as number, validated, user, role, { expectedUpdatedAt: expectedUpdatedAt as string | undefined });
@@ -6018,7 +6002,7 @@ export class McpToolsService {
       'DM only: delete an in-world timeline event.',
       { eventId: Id.describe('Timeline event id — from list_timeline') },
       async ({ eventId }) => {
-        const row = await this.timeline.getEventRowOrThrow(eventId as number);
+        const row = await this.access.visibleRow(user, 'Timeline event', await this.timeline.getEventRowOrThrow(eventId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         await this.timeline.removeEvent(eventId as number, user, role);
         return { ok: true, eventId };
@@ -6064,7 +6048,7 @@ export class McpToolsService {
       'Edit a discussion comment body. Author or DM only. Character attribution is immutable after posting; changing inCharacter is rejected.',
       { commentId: Id.describe('Comment id — from list_comments'), expectedUpdatedAt: ExpectedUpdatedAt, ...CommentUpdate.shape },
       async ({ commentId, expectedUpdatedAt, ...fields }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id));
         const validated = CommentUpdate.parse(fields);
         const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
         return this.comments.update(commentId as number, validated, user, role, { expectedUpdatedAt: expectedUpdatedAt as string | undefined });
@@ -6080,7 +6064,7 @@ export class McpToolsService {
         'must not destroy other members\' replies). Reversible via restore_comment.',
       { commentId: Id.describe('Comment id — from list_comments') },
       async ({ commentId }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number, true);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id), true);
         const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
         await this.comments.remove(commentId as number, user, role);
         return { ok: true, commentId };
@@ -6096,7 +6080,7 @@ export class McpToolsService {
         'tombstoned.',
       { commentId: Id.describe('Comment id — from list_comments') },
       async ({ commentId }) => {
-        const row = await this.comments.getRowOrThrow(commentId as number, true);
+        const row = await this.comments.visibleRow(commentId as number, (id) => this.access.effectiveRole(user, id), true);
         const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
         return this.comments.restore(commentId as number, user, role);
       },
@@ -6269,16 +6253,15 @@ export class McpToolsService {
       async ({ entityType, entityId, revisionId }) => {
         const type = RevisionEntityType.parse(entityType);
         if (type === 'note') {
-          const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number);
-          const noteAccess = await this.revisions.loadNoteAccess(entityId as number);
+          const { campaignId, ...noteAccess } = await this.readableNote(entityId as number, user);
           const role = await this.access.requireMember(user, campaignId, {
-            notAGameChange: noteAccess !== null && !playersRead(noteAccess.visibility),
+            notAGameChange: !playersRead(noteAccess.visibility),
           });
           // Note restore is author-only (mirrors the web path).
-          if (noteAccess?.authorUserId !== user.id) throw new ForbiddenException('Only the author may restore this note');
+          if (noteAccess.authorUserId !== user.id) throw new ForbiddenException('Only the author may restore this note');
           return this.revisions.restore(type, entityId as number, revisionId as number, user, role);
         }
-        const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number);
+        const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId as number, (id) => this.access.effectiveRole(user, id));
         const role = await this.access.requireRole(user, campaignId, 'dm');
         return this.revisions.restore(type, entityId as number, revisionId as number, user, role);
       },
@@ -6292,7 +6275,7 @@ export class McpToolsService {
         'fetch/list it. Binary bytes remain REST-only (GET /attachments/:id/file).',
       { attachmentId: Id.describe('Attachment id — from list_attachments') },
       async ({ attachmentId }) => {
-        const row = await this.attachments.getRowOrThrow(attachmentId as number);
+        const row = await this.access.visibleRow(user, 'Attachment', await this.attachments.getRowOrThrow(attachmentId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.attachments.setHidden(attachmentId as number, false, user, role);
       },
@@ -6305,7 +6288,7 @@ export class McpToolsService {
       'DM only: re-hide an attachment from players — sets hidden=true (issue #97).',
       { attachmentId: Id.describe('Attachment id') },
       async ({ attachmentId }) => {
-        const row = await this.attachments.getRowOrThrow(attachmentId as number);
+        const row = await this.access.visibleRow(user, 'Attachment', await this.attachments.getRowOrThrow(attachmentId as number));
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
         return this.attachments.setHidden(attachmentId as number, true, user, role);
       },
@@ -6319,7 +6302,7 @@ export class McpToolsService {
         'REST-only multipart POST /campaigns/:campaignId/attachments.',
       { attachmentId: Id.describe('Attachment id') },
       async ({ attachmentId }) => {
-        const row = await this.attachments.getRowOrThrow(attachmentId as number);
+        const row = await this.access.visibleRow(user, 'Attachment', await this.attachments.getRowOrThrow(attachmentId as number));
         // Issue #1636: see attachments.controller.ts's remove() — write:true does not
         // assert caller authority, and this reaches the identical service.remove() path.
         const role = await this.access.requireRole(user, row.campaignId, 'player');

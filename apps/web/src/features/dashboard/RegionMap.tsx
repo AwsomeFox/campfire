@@ -207,9 +207,9 @@ export function RegionMap({
     setKbMovingId(loc.id);
     setKbPos({ x, y });
     announceKb(
-      `Moving ${loc.name} pin. Use arrow keys to position. Current: ${x}% horizontal, ${y}% vertical.`,
+      t('dashboard.map.moving', { name: loc.name, x, y }),
     );
-  }, [announceKb]);
+  }, [announceKb, t]);
 
   function handleKbArrow(e: ReactKeyboardEvent) {
     if (kbMovingId == null || kbPos == null) return;
@@ -252,7 +252,7 @@ export function RegionMap({
     e.preventDefault();
     e.stopPropagation();
     setKbPos({ x, y });
-    announceKb(`${x}% horizontal, ${y}% vertical`);
+    announceKb(t('dashboard.map.position', { x, y }));
   }
 
   function cancelKbMove() {
@@ -263,7 +263,7 @@ export function RegionMap({
     setKbMovingId(null);
     setKbPos(null);
     setKbSaving(false);
-    announceKb('Pin move cancelled.');
+    announceKb(t('dashboard.map.moveCancelled'));
   }
 
   async function saveKbMove() {
@@ -284,11 +284,11 @@ export function RegionMap({
       });
       if (gen !== kbSaveGen.current || controller.signal.aborted) return;
       if (!ok) {
-        announceKb('Failed to save pin position.');
+        announceKb(t('dashboard.map.pinSaveFailed'));
         return;
       }
       onChange();
-      announceKb(`Pin saved at ${x}% horizontal, ${y}% vertical.`);
+      announceKb(t('dashboard.map.pinSaved', { x, y }));
       setKbMovingId(null);
       setKbPos(null);
     } finally {
@@ -345,7 +345,7 @@ export function RegionMap({
       onChange();
     } catch (err) {
       setMapError(
-        err instanceof ApiError ? err.message : "Couldn't save the map.",
+        err instanceof ApiError ? err.message : t('dashboard.map.saveFailed'),
         () => commitMapAttachment(mapAttachmentId, alignment),
       );
     } finally {
@@ -410,7 +410,7 @@ export function RegionMap({
       await commitMapAttachment(attachment.id, alignment);
     } catch (err) {
       setMapError(
-        err instanceof ApiError ? err.message : "Couldn't upload the map.",
+        err instanceof ApiError ? err.message : t('dashboard.map.uploadFailed'),
         () => commitMapReplace(alignment),
       );
     } finally {
@@ -453,7 +453,7 @@ export function RegionMap({
         (err instanceof Error && err.name === 'AbortError');
       if (aborted) return false;
       setMapError(
-        err instanceof ApiError ? err.message : "Couldn't move the pin.",
+        err instanceof ApiError ? err.message : t('dashboard.map.pinMoveFailed'),
         () => savePinPercent(locationId, xPct, yPct),
       );
       return false;
@@ -547,7 +547,7 @@ export function RegionMap({
   return (
     <Card density="compact" elev="sm" className="reading-exempt" data-testid="dashboard-map" style={{ padding: 0, overflow: 'hidden' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 14px 0', flexWrap: 'wrap' }}>
-        <span className="card-kicker">World map</span>
+        <span className="card-kicker">{t('dashboard.map.title')}</span>
         <div style={{ flex: 1 }} />
         {canDmWrite && mapImageUrl && (
           <MapUploadButton
@@ -570,11 +570,11 @@ export function RegionMap({
             href={attachmentFileUrl(campaign.mapAttachmentId, undefined, { download: '1' })}
             download
           >
-            Download original
+            {t('dashboard.map.downloadOriginal')}
           </a>
         )}
         <Link to={`/c/${campaignId}/locations`} className="btn btn-ghost" style={{ fontSize: 12 }}>
-          All locations →
+          {t('dashboard.map.allLocations')}
         </Link>
       </div>
 
@@ -618,7 +618,7 @@ export function RegionMap({
       {mapImageUrl && derivatives.error && (
         <div style={{ padding: '8px 14px 0' }}>
           <ErrorNote
-            message={`Couldn't prepare optimised sizes for this map — it is still shown at full size. ${derivatives.error}`}
+            message={t('dashboard.map.sizesFailed', { error: derivatives.error })}
             pending={derivatives.retrying}
             onRetry={canDmWrite ? () => void derivatives.retry() : undefined}
           />
@@ -632,8 +632,8 @@ export function RegionMap({
           style={{ padding: '8px 14px 0', fontSize: 'var(--type-meta)' }}
         >
           {derivatives.processing
-            ? 'Preparing faster map sizes — showing the full-size original for now.'
-            : 'Showing an optimised copy made before this map last changed.'}
+            ? t('dashboard.map.preparingSizes')
+            : t('dashboard.map.staleSizes')}
           {derivatives.stale && canDmWrite && (
             <button
               className="btn btn-ghost cf-density-xs"
@@ -641,7 +641,7 @@ export function RegionMap({
               disabled={derivatives.retrying}
               onClick={() => void derivatives.retry()}
             >
-              {derivatives.retrying ? 'Refreshing…' : 'Refresh sizes'}
+              {derivatives.retrying ? t('dashboard.map.refreshingSizes') : t('dashboard.map.refreshSizes')}
             </button>
           )}
         </div>
@@ -684,7 +684,7 @@ export function RegionMap({
               src={mapImageUrl}
               srcSet={mapSrcSet}
               sizes={mapSrcSet ? mapSizes : undefined}
-              alt="Campaign map"
+              alt={t('dashboard.map.alt')}
               className="absolute inset-0 w-full h-full object-cover"
             />
           ) : (
@@ -818,11 +818,11 @@ export function RegionMap({
       {locations.length === 0 && (
         <div className="flex items-center justify-between flex-wrap gap-2" style={{ padding: '0 14px 10px' }}>
           <span className="text-xs text-[var(--color-neutral-400)]">
-            {canDmWrite ? 'No locations added to this map yet.' : 'Discovered locations will appear here as the party explores.'}
+            {canDmWrite ? t('dashboard.map.noneDm') : t('dashboard.map.nonePlayer')}
           </span>
           {canDmWrite && (
             <Link to={`/c/${campaignId}/locations?action=new`} className="btn btn-primary" style={{ fontSize: 12, gap: 6 }}>
-              + Add location
+              {t('dashboard.map.addLocation')}
             </Link>
           )}
         </div>
@@ -838,10 +838,10 @@ export function RegionMap({
           onKeyDown={handleKbArrow}
         >
           <span id="kb-pin-heading" className="text-xs font-bold text-slate-300">
-            Move {kbMovingLoc.name} pin
+            {t('dashboard.map.movePin', { name: kbMovingLoc.name })}
           </span>
           <div className="flex items-center gap-2">
-            <label htmlFor="kb-pin-x" className="text-[10px] text-slate-400">Horizontal position (%)</label>
+            <label htmlFor="kb-pin-x" className="text-[10px] text-slate-400">{t('dashboard.map.horizontal')}</label>
             <input
               ref={kbXInputRef}
               id="kb-pin-x"
@@ -854,13 +854,13 @@ export function RegionMap({
               onChange={(e) => {
                 const v = clampPercentInt(Number(e.target.value) || 0);
                 setKbPos({ ...kbPos, x: v });
-                announceKb(`${v}% horizontal, ${kbPos.y}% vertical`);
+                announceKb(t('dashboard.map.position', { x: v, y: kbPos.y }));
               }}
               aria-describedby="kb-pin-help"
             />
           </div>
           <div className="flex items-center gap-2">
-            <label htmlFor="kb-pin-y" className="text-[10px] text-slate-400">Vertical position (%)</label>
+            <label htmlFor="kb-pin-y" className="text-[10px] text-slate-400">{t('dashboard.map.vertical')}</label>
             <input
               id="kb-pin-y"
               type="number"
@@ -872,7 +872,7 @@ export function RegionMap({
               onChange={(e) => {
                 const v = clampPercentInt(Number(e.target.value) || 0);
                 setKbPos({ ...kbPos, y: v });
-                announceKb(`${kbPos.x}% horizontal, ${v}% vertical`);
+                announceKb(t('dashboard.map.position', { x: kbPos.x, y: v }));
               }}
               aria-describedby="kb-pin-help"
             />
@@ -881,17 +881,17 @@ export function RegionMap({
             className="btn btn-ghost cf-density-xs"
             onClick={cancelKbMove}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             className="btn cf-density-xs"
             disabled={kbSaving}
             onClick={() => void saveKbMove()}
           >
-            {kbSaving ? 'Saving…' : 'Save'}
+            {kbSaving ? t('common.saving') : t('common.save')}
           </button>
           <span id="kb-pin-help" className="text-[10px] text-secondary basis-full">
-            Arrow keys move 1%, Shift+arrow moves 5%. 0% = left/top edge, 100% = right/bottom edge.
+            {t('dashboard.map.keysHelp')}
           </span>
         </div>
       )}
@@ -903,7 +903,7 @@ export function RegionMap({
             <button
               key={loc.id}
               className="btn btn-ghost cf-density-xs"
-              aria-label={`Move ${loc.name} pin`}
+              aria-label={t('dashboard.map.movePin', { name: loc.name })}
               onClick={() => startKbMove(loc)}
             >
               ↕ {loc.name}
@@ -940,7 +940,7 @@ export function RegionMap({
             <span style={{ width: 8, height: 8, borderRadius: '50%', border: '1px dashed var(--color-neutral-600)' }} />
             {STATUS_GLYPH.unexplored} {t('locations.statusWord.unexplored')}
           </span>
-          <span style={{ marginLeft: 'auto' }}>Open or move a pin</span>
+          <span style={{ marginInlineStart: 'auto' }}>{t('dashboard.map.openOrMove')}</span>
         </div>
       )}
     </Card>
@@ -957,12 +957,13 @@ function DmMapUploader({
   onUploaded: (a: Attachment) => void;
   onError: (msg: string) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <ImageUpload
       campaignId={campaignId}
       kind="map"
       shape="rect"
-      label="Drop a map image, or click to choose"
+      label={t('dashboard.map.drop')}
       onUploaded={onUploaded}
       onError={onError}
     />

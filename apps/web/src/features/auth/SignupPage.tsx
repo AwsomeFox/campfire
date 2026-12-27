@@ -6,6 +6,7 @@
  */
 import { useLayoutEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { Me } from '@campfire/schema';
 import { api, ApiError, API } from '../../lib/api';
 import { useAuth } from '../../app/auth';
@@ -17,10 +18,6 @@ import { loginBootstrapSurface, retryAuthBootstrap } from '../../app/authBootstr
 import {
   AUTH_ERROR_IDS,
   AUTH_FIELD_IDS,
-  AUTH_GENERIC_ERROR,
-  AUTH_RATE_LIMIT_ERROR,
-  AUTH_SIGNUP_DISABLED_ERROR,
-  AUTH_USERNAME_TAKEN_ERROR,
   type AuthErrorState,
   describedBy,
   focusAuthError,
@@ -28,6 +25,7 @@ import {
 } from './authFormA11y';
 
 export function SignupPage() {
+  const { t } = useTranslation();
   const { status, phase: statusPhase, refresh: refreshStatus } = useAuthStatus();
   const { refresh } = useAuth();
   const navigate = useNavigate();
@@ -60,7 +58,7 @@ export function SignupPage() {
   if (bootstrap === 'loading') {
     return (
       <div className="min-h-screen grid place-items-center p-6" aria-live="polite">
-        <p className="text-muted">Checking signup options…</p>
+        <p className="text-muted">{t('auth.signup.checking')}</p>
       </div>
     );
   }
@@ -75,7 +73,7 @@ export function SignupPage() {
     e.preventDefault();
     setError(null);
 
-    const clientError = validateNewAccountFields({ username, password, confirm });
+    const clientError = validateNewAccountFields({ username, password, confirm }, t);
     if (clientError) {
       setError(clientError);
       return;
@@ -94,17 +92,17 @@ export function SignupPage() {
       if (err instanceof ApiError && err.status === 409) {
         setError({
           kind: 'fields',
-          fields: { username: AUTH_USERNAME_TAKEN_ERROR },
+          fields: { username: t('auth.errors.usernameTaken') },
           focus: 'username',
         });
       } else if (err instanceof ApiError && err.status === 403) {
-        setError({ kind: 'form', message: AUTH_SIGNUP_DISABLED_ERROR });
+        setError({ kind: 'form', message: t('auth.errors.signupDisabled') });
       } else if (err instanceof ApiError && err.status === 429) {
-        setError({ kind: 'form', message: AUTH_RATE_LIMIT_ERROR });
+        setError({ kind: 'form', message: t('auth.errors.rateLimit') });
       } else {
         setError({
           kind: 'form',
-          message: err instanceof ApiError ? err.message : AUTH_GENERIC_ERROR,
+          message: err instanceof ApiError ? err.message : t('auth.errors.generic'),
         });
       }
     } finally {
@@ -129,13 +127,13 @@ export function SignupPage() {
           <div>
             <h3 style={{ margin: 0 }}>Campfire</h3>
             <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              Pull up a seat — create your account.
+              {t('auth.signup.lead')}
             </p>
           </div>
 
           <form onSubmit={onSubmit} className="w-full flex flex-col gap-3" noValidate>
             <div className="field">
-              <label htmlFor={AUTH_FIELD_IDS.username}>Username</label>
+              <label htmlFor={AUTH_FIELD_IDS.username}>{t('auth.username')}</label>
               <input
                 id={AUTH_FIELD_IDS.username}
                 className="input"
@@ -158,7 +156,7 @@ export function SignupPage() {
             </div>
             <div className="field">
               <label htmlFor={AUTH_FIELD_IDS.displayName}>
-                Display name <span className="text-muted" style={{ textTransform: 'none', letterSpacing: 0 }}>· optional</span>
+                {t('auth.displayName')} <span className="text-muted" style={{ textTransform: 'none', letterSpacing: 0 }}>{t('auth.optional')}</span>
               </label>
               <input
                 id={AUTH_FIELD_IDS.displayName}
@@ -169,7 +167,7 @@ export function SignupPage() {
               />
             </div>
             <div className="field">
-              <label htmlFor={AUTH_FIELD_IDS.password}>Password</label>
+              <label htmlFor={AUTH_FIELD_IDS.password}>{t('auth.password')}</label>
               <PasswordInput
                 id={AUTH_FIELD_IDS.password}
                 className="input"
@@ -190,7 +188,7 @@ export function SignupPage() {
               )}
             </div>
             <div className="field">
-              <label htmlFor={AUTH_FIELD_IDS.confirm}>Confirm password</label>
+              <label htmlFor={AUTH_FIELD_IDS.confirm}>{t('auth.confirmPassword')}</label>
               <PasswordInput
                 id={AUTH_FIELD_IDS.confirm}
                 className="input"
@@ -200,7 +198,7 @@ export function SignupPage() {
                   if (fieldErrors.confirm) setError(null);
                 }}
                 autoComplete="new-password"
-                revealNoun="confirm password"
+                revealNoun={t('auth.revealNoun.confirm')}
                 required
                 aria-invalid={fieldErrors.confirm ? true : undefined}
                 aria-describedby={describedBy(fieldErrors.confirm && AUTH_ERROR_IDS.confirm)}
@@ -225,17 +223,17 @@ export function SignupPage() {
             )}
 
             <button type="submit" className="btn btn-primary btn-block" style={{ minHeight: 44 }} disabled={submitting}>
-              {submitting ? 'Creating account…' : 'Create account'}
+              {submitting ? t('auth.signup.creating') : t('auth.signup.create')}
             </button>
           </form>
 
           <Link to="/login" className="btn btn-ghost" style={{ fontSize: 12.5, marginTop: 2 }}>
-            Already have an account? Sign in
+            {t('auth.signup.haveAccount')}
           </Link>
         </div>
 
         <p className="text-center text-muted" style={{ fontSize: 11 }}>
-          Self-hosted with ❤️ · campfire v{__APP_VERSION__}
+          {t('auth.footer', { version: __APP_VERSION__ })}
         </p>
       </div>
     </div>

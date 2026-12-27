@@ -10,14 +10,12 @@
  * fields; only logged session recaps do.
  */
 
+import type { TFunction } from 'i18next';
+
 export type CampaignSessionPosition = {
   sessionCount?: number | null;
   latestSessionNumber?: number | null;
 };
-
-function recapLabel(count: number): string {
-  return count === 1 ? '1 recap' : `${count} recaps`;
-}
 
 /**
  * Human-readable campaign session position for cards / status chrome.
@@ -37,23 +35,23 @@ function nonNegativeInt(value: number | null | undefined): number {
   return Math.max(0, Math.trunc(n));
 }
 
-export function formatCampaignSessionPosition(campaign: CampaignSessionPosition): string {
+export function formatCampaignSessionPosition(campaign: CampaignSessionPosition, t: TFunction): string {
   const count = nonNegativeInt(campaign.sessionCount);
   const latest = nonNegativeInt(campaign.latestSessionNumber);
 
-  if (count === 0 && latest === 0) return 'No sessions yet';
+  if (count === 0 && latest === 0) return t('home.position.none');
 
   if (latest > 0) {
     // Recap volume is useful when it disagrees with the session number (gaps,
     // deleted highs, imported sparse numbering). Otherwise "Session N" alone
     // already conveys both position and that N recaps exist.
     if (count > 0 && count !== latest) {
-      return `Session ${latest} · ${recapLabel(count)}`;
+      return `${t('home.position.session', { number: latest })} · ${t('home.position.recaps', { count })}`;
     }
-    return `Session ${latest}`;
+    return t('home.position.session', { number: latest });
   }
 
   // Defensive: count without a latest number shouldn't happen when stats are
   // recomputed together, but still label the count correctly as recaps.
-  return count > 0 ? recapLabel(count) : 'No sessions yet';
+  return count > 0 ? t('home.position.recaps', { count }) : t('home.position.none');
 }

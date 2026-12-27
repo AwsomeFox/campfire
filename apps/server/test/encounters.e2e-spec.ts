@@ -10652,7 +10652,7 @@ describe('encounters — issue #487: player end-turn + ready/delay (e2e)', () =>
     it('returns 403 when called by a player', async () => {
       const server = ctx.app.getHttpServer();
       const camp = await request(server).post('/api/v1/campaigns').set(dm).send({ name: '5e Escalation Gate' });
-      const enc = await request(server).post(`/api/v1/campaigns/${camp.body.id}/encounters`).set(dm).send({ name: '5e Fight' });
+      const enc = await request(server).post(`/api/v1/campaigns/${camp.body.id}/encounters`).set(dm).send({ name: '5e Fight', hidden: false });
       const res = await request(server)
         .post(`/api/v1/encounters/${enc.body.id}/escalation`)
         .set(player)

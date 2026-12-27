@@ -65,11 +65,17 @@ export class FactionsService {
    * upsert semantics in `upsert_faction`. Returns the oldest match (lowest id) for a
    * stable target if legacy duplicates already exist.
    */
-  async findRowByName(campaignId: number, name: string) {
+  async findRowByName(campaignId: number, name: string, role: Role) {
     const [row] = await this.db
       .select()
       .from(factions)
-      .where(and(eq(factions.campaignId, campaignId), sql`lower(${factions.name}) = lower(${name})`, notDeleted(factions.deletedAt)))
+      .where(and(
+        eq(factions.campaignId, campaignId),
+        sql`lower(${factions.name}) = lower(${name})`,
+        notDeleted(factions.deletedAt),
+        // A name match on something the caller may not see would tell them that it exists.
+        role === 'dm' ? undefined : eq(factions.hidden, false),
+      ))
       .orderBy(factions.id)
       .limit(1);
     return row;

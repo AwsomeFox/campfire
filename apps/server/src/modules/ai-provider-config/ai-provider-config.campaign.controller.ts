@@ -14,7 +14,8 @@ import {
 } from './ai-provider-config.dto';
 
 /**
- * Per-campaign AI provider override (issue #310) — DM only.
+ * Per-campaign AI provider override (issue #310) — DM only. Setting, removing or testing it takes a DM
+ * with their own seat: a provider outlasts lent DM rights, and everything the AI is told goes to it.
  *
  * A campaign override falls back to the server default (see
  * AiProviderConfigService.resolveEffectiveConfig). The stored API key is write-only:
@@ -60,14 +61,15 @@ export class AiProviderCampaignConfigController {
   @ApiOperation({
     summary: 'Set the per-campaign AI provider override',
     description:
-      'DM only. `apiKey` is write-only (omit to keep, value to set/rotate, "" to clear). A stored key cannot be ' +
+      'DM only. Needs a DM with their own seat; a guest DM grant is not enough. ' +
+      '`apiKey` is write-only (omit to keep, value to set/rotate, "" to clear). A stored key cannot be ' +
       'kept when `providerType` or `baseUrl` changes: send it again (else 400). If the server admin has ' +
       'restricted `allowedModels`, the chosen `model` must be one of them (else 400).',
   })
   @ApiResponse({ status: 200, description: 'The updated (redacted) override.' })
   @ApiResponse({ status: 400, description: 'Model not in the server admin allowlist, or the stored key must be sent again.' })
   async put(@Param('id', ParseIntPipe) id: number, @Body() body: AiProviderConfigUpdateDto, @CurrentUser() user: RequestUser) {
-    await this.access.requireRole(user, id, 'dm');
+    await this.access.requirePermanentDm(user, id);
     return this.configs.putCampaign(id, body, user);
   }
 
@@ -90,7 +92,7 @@ export class AiProviderCampaignConfigController {
   @ApiOperation({
     summary: 'Set the per-campaign FALLBACK AI provider override',
     description:
-      'DM only (#1052). Used ONLY after the primary exhausts its bounded retries on a TRANSIENT failure (429 / 5xx / ' +
+      'DM only (#1052). Needs a DM with their own seat; a guest DM grant is not enough. Used ONLY after the primary exhausts its bounded retries on a TRANSIENT failure (429 / 5xx / ' +
       'transport / timeout). It is never used for a deterministic one — a bad key, a malformed request, a context ' +
       'overflow, or a CONTENT REFUSAL is not retried and is never failed over, because asking a second vendor the ' +
       'same question a first one declined is a safety bypass, not resilience. It is also never used once narration ' +
@@ -105,7 +107,7 @@ export class AiProviderCampaignConfigController {
     @Body() body: AiProviderConfigUpdateDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireRole(user, id, 'dm');
+    await this.access.requirePermanentDm(user, id);
     return this.configs.putCampaignFallback(id, body, user);
   }
 
@@ -113,11 +115,11 @@ export class AiProviderCampaignConfigController {
   @HttpCode(204)
   @ApiOperation({
     summary: 'Delete the per-campaign FALLBACK AI provider override',
-    description: 'DM only (#1052). Leaves the primary override untouched; turns stop failing over to it.',
+    description: 'DM only (#1052). Needs a DM with their own seat; a guest DM grant is not enough. Leaves the primary override untouched; turns stop failing over to it.',
   })
   @ApiResponse({ status: 204, description: 'Deleted (or already absent).' })
   async removeFallback(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    await this.access.requireRole(user, id, 'dm');
+    await this.access.requirePermanentDm(user, id);
     await this.configs.deleteCampaignFallback(id, user);
   }
 
@@ -125,22 +127,22 @@ export class AiProviderCampaignConfigController {
   @ApiOperation({
     summary: 'Clear the stored campaign API key',
     description:
-      'DM only. Clears only this override\'s encrypted key and masked last-four indicator. Provider, model, base URL, ' +
+      'DM only. Needs a DM with their own seat; a guest DM grant is not enough. Clears only this override\'s encrypted key and masked last-four indicator. Provider, model, base URL, ' +
       'and parameters are retained; the override may fall back to the server credential. Audited without key material.',
   })
   @ApiResponse({ status: 200, description: 'The retained override with updated non-secret credential source/readiness.' })
   @ApiResponse({ status: 404, description: 'No campaign provider override exists.' })
   async clearKey(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    await this.access.requireRole(user, id, 'dm');
+    await this.access.requirePermanentDm(user, id);
     return this.configs.clearCampaignKey(id, user);
   }
 
   @Delete()
   @HttpCode(204)
-  @ApiOperation({ summary: 'Delete the per-campaign AI provider override', description: 'DM only. Reverts to the server default.' })
+  @ApiOperation({ summary: 'Delete the per-campaign AI provider override', description: 'DM only. Needs a DM with their own seat; a guest DM grant is not enough. Reverts to the server default.' })
   @ApiResponse({ status: 204, description: 'Deleted (or already absent).' })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    await this.access.requireRole(user, id, 'dm');
+    await this.access.requirePermanentDm(user, id);
     await this.configs.deleteCampaign(id, user);
   }
 
@@ -149,7 +151,7 @@ export class AiProviderCampaignConfigController {
   @ApiOperation({
     summary: 'Test a campaign AI provider draft',
     description:
-      'DM only. Tests the submitted provider/model/base URL and optional write-only key without saving them. A blank ' +
+      'DM only. Needs a DM with their own seat; a guest DM grant is not enough. Tests the submitted provider/model/base URL and optional write-only key without saving them. A blank ' +
       'or omitted key reuses this campaign override\'s stored key when present. Otherwise it may inherit the server ' +
       'credential together with the server-owned provider/base URL (never a campaign-controlled destination). Returns ' +
       'only non-secret target/scope/credential-source metadata and the redacted result.',
@@ -161,7 +163,7 @@ export class AiProviderCampaignConfigController {
     @Body() body: AiProviderTestRequestDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireRole(user, id, 'dm', { allowArchived: true });
+    await this.access.requirePermanentDm(user, id, { allowArchived: true });
     return this.configs.testConnection(id, body);
   }
 
@@ -170,7 +172,7 @@ export class AiProviderCampaignConfigController {
   @ApiOperation({
     summary: 'Fetch available models from the effective or draft AI provider',
     description:
-      'DM only. Queries the provider\'s model list. Accepts an optional draft body so models can be discovered before saving.',
+      'DM only. Needs a DM with their own seat; a guest DM grant is not enough. Queries the provider\'s model list. Accepts an optional draft body so models can be discovered before saving.',
   })
   @ApiBody({ schema: AI_PROVIDER_TEST_REQUEST_OPENAPI_SCHEMA })
   @ApiResponse({ status: 201, description: 'Available model IDs.', type: Object })
@@ -179,7 +181,7 @@ export class AiProviderCampaignConfigController {
     @Body() body: AiProviderTestRequestDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireRole(user, id, 'dm', { allowArchived: true });
+    await this.access.requirePermanentDm(user, id, { allowArchived: true });
     const models = await this.configs.fetchAvailableModels(id, body);
     return { models };
   }
