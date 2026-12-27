@@ -402,7 +402,9 @@ export default function LocationPage() {
     await api.post(`${API}/locations/${id}/restore`);
     setPendingUndo(false);
     // Not load(): that closes an open form, with what was typed in it.
-    setLocation(await api.get<Location>(`${API}/locations/${id}`));
+    const restored = await api.get<Location>(`${API}/locations/${id}`);
+    // Another place may be open by now.
+    setLocationState((page) => (page?.id === restored.id ? restored : page));
   }
 
   async function setStatus(status: Location['status']) {
@@ -543,7 +545,8 @@ export default function LocationPage() {
         </section>
       </PrintOnly>
 
-      {error && <div className="cf-print-hide"><ErrorNote message={error} onRetry={load} /></div>}
+      {/* A failed button, never a failed load: that leaves no place to show. load() would close an open form. */}
+      {error && <div className="cf-print-hide"><ErrorNote message={error} onDismiss={() => setError(null)} /></div>}
       {actionError && <div className="cf-print-hide"><ErrorNote message={actionError} onRetry={() => setActionError(null)} /></div>}
 
       {proposeDone && !editing && (

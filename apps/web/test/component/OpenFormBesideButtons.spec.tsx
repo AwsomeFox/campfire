@@ -155,6 +155,37 @@ test.each<Kind>(['quests', 'npcs', 'locations', 'factions'])('%s: another entry 
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });
 
+test('locations: another place stays on the screen when the answer to "Undo" comes late', async () => {
+  let answer = () => {};
+  const late = new Promise<void>((resolve) => { answer = resolve; });
+  let undone = false;
+  const old = PAGES.locations[2];
+  const form = await openForm('locations', {
+    'GET /locations/5': async () => (undone ? late.then(() => old) : old),
+    'POST /locations/5/restore': () => { undone = true; return form.save({}); },
+  });
+  await deleteAndUndo(form);
+  fireEvent.click(screen.getByText('Number six'));
+  await screen.findByText('Text of number six');
+  answer();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.getByText('Text of number six')).toBeTruthy();
+});
+
+test.each<Kind>(['quests', 'npcs', 'locations', 'factions'])('%s: the button on the note about a failed deletion leaves what was typed', async (kind) => {
+  const form = await openForm(kind, { [`DELETE /${kind}/5`]: () => refuse(500) });
+  form.type('Old text', 'My text');
+  form.press(/^Delete( NPC| location| faction)?$/);
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Delete/ }));
+  const note = await screen.findByTestId('error-note');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(within(note).getByRole('button'));
+  await waitFor(() => expect(screen.queryByTestId('error-note')).toBeNull());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.getByDisplayValue('My text')).toBeTruthy();
+});
+
 test('factions: "Reload latest" keeps what was typed, and takes over what was not', async () => {
   const form = await openForm('factions');
   fireEvent.change(screen.getByLabelText(/^Goals/), { target: { value: 'My goals' } });
