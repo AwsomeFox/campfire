@@ -289,6 +289,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
   async function reloadBody() {
     setError(null);
+    setProposalError(null);
     setLoadError(null);
     setBodyConflict(false);
     try {
@@ -313,6 +314,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     setGiverNpcIdDraft(quest.giverNpcId ? String(quest.giverNpcId) : '');
     setParentIdDraft(quest.parentId ? String(quest.parentId) : '');
     setTitleError(null);
+    setBodyConflict(false);
     setProposalError(null);
     setProposalDone(false);
     setProposeMode(true);
@@ -343,12 +345,16 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
         reward: rewardDraft,
         giverNpcId: giverNpcIdDraft ? Number(giverNpcIdDraft) : null,
         parentId: parentIdDraft ? Number(parentIdDraft) : null,
+        // As in save(): a suggestion from an older page would ask the DM to undo what was saved since.
+        ...(quest.updatedAt ? { expectedUpdatedAt: quest.updatedAt } : {}),
       });
       setEditingBody(false);
       setProposeMode(false);
       setProposalDone(true);
-    } catch {
-      setProposalError(t('quests.suggestFailed'));
+    } catch (e) {
+      const changed = e instanceof ApiError && e.status === 409;
+      setBodyConflict(changed);
+      setProposalError(t(changed ? 'quests.bodyConflict' : 'quests.suggestFailed'));
     } finally {
       setSubmittingProposal(false);
     }

@@ -550,8 +550,11 @@ export class ProposalsService {
             revisionUser: revisionUserForApprovedProposal(existing, user, amended),
           });
         } else {
+          // Somebody may have saved since the check above. That must not be overwritten either.
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          await (service as any).update(existing.entityId, validated, user, role);
+          await (service as any).update(existing.entityId, validated, user, role, {
+            expectedUpdatedAt: currentSnapshotForConflict?.updatedAt,
+          });
         }
       }
     } catch (err) {
@@ -572,10 +575,13 @@ export class ProposalsService {
           })
           .catch(() => {});
       }
-      if (err instanceof StorylineRewriteContextChangedError) {
+      const overtaken = action === 'update' && err instanceof ConflictException && (err.getResponse() as { code?: string }).code === 'STALE_WRITE';
+      if (err instanceof StorylineRewriteContextChangedError || overtaken) {
         throw staleProposalTarget({
           base: baseSnapshot,
-          current: currentSnapshotForConflict,
+          current: overtaken
+            ? await this.records.getCurrentAuthorizedSnapshot(existing.campaignId, existing.entityType, existing.entityId!, role)
+            : currentSnapshotForConflict,
           proposed: action === 'delete' ? null : (validated ?? payload),
         });
       }
@@ -683,7 +689,13 @@ export class ProposalsService {
    * edit-before-approve), so a bad revision 400s rather than being stored. Delete
    * proposals carry no payload and cannot be revised.
    */
-  async revise(id: number, input: { payload: Record<string, unknown> }, user: RequestUser, role: Role): Promise<Proposal> {
+  async revise(
+    id: number,
+    input: { payload: Record<string, unknown> },
+    user: RequestUser,
+    role: Role,
+    singleEntries = false,
+  ): Promise<Proposal> {
     const existing = await this.records.getRowOrThrow(id);
     if ((existing.proposerUserId ?? '') !== user.id) {
       throw new ForbiddenException('You can only revise your own proposals');
@@ -699,7 +711,7 @@ export class ProposalsService {
       throw new BadRequestException('Delete proposals have no payload to revise');
     }
     const validated = this.validatePayload(existing.entityType, action, input.payload);
-    const revised = await this.records.revisePayload(id, validated, role);
+    const revised = await this.records.revisePayload(id, validated, role, singleEntries);
     if (!revised) {
       const current = await this.records.getRowOrThrow(id);
       throw new ConflictException(`Proposal ${id} is already ${current.status}`);

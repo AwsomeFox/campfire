@@ -159,7 +159,8 @@ import { LocationsService } from '../locations/locations.service';
 import { SessionsService, buildRecapDraft } from '../sessions/sessions.service';
 import { SessionMentionsService } from '../sessions/session-mentions.service';
 import { SessionSharesService } from '../sessions/session-shares.service';
-import { CharactersService, CHECK_REQUEST_LIST_MAX_LIMIT, type RestPartyResult } from '../characters/characters.service';
+import { CharactersService, CHECK_REQUEST_LIST_MAX_LIMIT, toDomain as characterToDomain, type RestPartyResult } from '../characters/characters.service';
+import { SHEET_ENTRY_FIELDS, keepUnnamedEntries, type SheetEntry } from '../characters/sheet-entries';
 import { NotesService } from '../notes/notes.service';
 import { MembersService } from '../membership/members.service';
 import { ProposalRecordsService } from '../proposals/proposal-records.service';
@@ -2642,7 +2643,9 @@ export class McpToolsService {
         const validated = QuestUpdate.parse(fields);
         if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
-          const proposal = await this.proposalRecords.create(row.campaignId, 'quest', questId as number, 'update', validated, user, role);
+          const proposal = await this.proposalRecords.create(row.campaignId, 'quest', questId as number, 'update', validated, user, role, undefined, undefined, {
+            expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+          });
           return { proposal };
         }
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
@@ -2969,7 +2972,9 @@ export class McpToolsService {
           const validated = NpcUpdate.parse(fields);
           if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
-            const proposal = await this.proposalRecords.create(row.campaignId, 'npc', npcId as number, 'update', validated, user, role);
+            const proposal = await this.proposalRecords.create(row.campaignId, 'npc', npcId as number, 'update', validated, user, role, undefined, undefined, {
+              expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+            });
             return { proposal };
           }
           const role = await this.access.requireRole(user, row.campaignId, 'dm');
@@ -2988,11 +2993,13 @@ export class McpToolsService {
         if (existingByName) {
           if (await this.access.requireWriteMode(user, existingByName.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId, { notAGameChange: true });
-            const proposal = await this.proposalRecords.create(existingByName.campaignId, 'npc', existingByName.id, 'update', validated, user, role);
+            const proposal = await this.proposalRecords.create(existingByName.campaignId, 'npc', existingByName.id, 'update', validated, user, role, undefined, undefined, {
+              expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+            });
             return { proposal };
           }
           const role = await this.access.requireRole(user, existingByName.campaignId, 'dm');
-          return this.npcs.update(existingByName.id, validated, user, role);
+          return this.npcs.update(existingByName.id, validated, user, role, { expectedUpdatedAt: expectedUpdatedAt as string | undefined });
         }
         if (await this.access.requireWriteMode(user, campaignId as number, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
@@ -3091,7 +3098,7 @@ export class McpToolsService {
         );
         if (existingByName) {
           const role = await this.access.requireRole(user, existingByName.campaignId, 'dm');
-          return this.factions.update(existingByName.id, validated, user, role);
+          return this.factions.update(existingByName.id, validated, user, role, { expectedUpdatedAt: expectedUpdatedAt as string | undefined });
         }
         const role = await this.access.requireRole(user, campaignId as number, 'dm');
         return this.factions.create(campaignId as number, validated, user, role);
@@ -3163,7 +3170,9 @@ export class McpToolsService {
           const validated = LocationUpdate.parse(fields);
           if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
-            const proposal = await this.proposalRecords.create(row.campaignId, 'location', locationId as number, 'update', validated, user, role);
+            const proposal = await this.proposalRecords.create(row.campaignId, 'location', locationId as number, 'update', validated, user, role, undefined, undefined, {
+              expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+            });
             return { proposal };
           }
           const role = await this.access.requireRole(user, row.campaignId, 'dm');
@@ -3182,11 +3191,13 @@ export class McpToolsService {
         if (existingByName) {
           if (await this.access.requireWriteMode(user, existingByName.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, existingByName.campaignId, { notAGameChange: true });
-            const proposal = await this.proposalRecords.create(existingByName.campaignId, 'location', existingByName.id, 'update', validated, user, role);
+            const proposal = await this.proposalRecords.create(existingByName.campaignId, 'location', existingByName.id, 'update', validated, user, role, undefined, undefined, {
+              expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+            });
             return { proposal };
           }
           const role = await this.access.requireRole(user, existingByName.campaignId, 'dm');
-          return this.locations.update(existingByName.id, validated, user, role);
+          return this.locations.update(existingByName.id, validated, user, role, { expectedUpdatedAt: expectedUpdatedAt as string | undefined });
         }
         if (await this.access.requireWriteMode(user, campaignId as number, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, campaignId as number, { notAGameChange: true });
@@ -3311,7 +3322,9 @@ export class McpToolsService {
         });
         if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
           const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
-          const proposal = await this.proposalRecords.create(row.campaignId, 'session', sessionId as number, 'update', validated, user, role);
+          const proposal = await this.proposalRecords.create(row.campaignId, 'session', sessionId as number, 'update', validated, user, role, undefined, undefined, {
+            expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+          });
           return { proposal };
         }
         const role = await this.access.requireRole(user, row.campaignId, 'dm');
@@ -3478,8 +3491,8 @@ export class McpToolsService {
         'A draft becomes active by itself once the sheet has what a fight needs; leave status out to allow that. With propose:true ' +
         'any member may submit the create/update as a pending proposal for a dm to approve instead of writing directly. ' +
         'On an update, skills, saveRanks, saveProficiencies, weaponProficiencies, resistances, vulnerabilities, immunities, ' +
-        'conditions, actions and spellSlots replace what is stored: read the character first and send the whole value, not ' +
-        'only the entry that changes. ' +
+        'conditions, actions and spellSlots change entry by entry: one that you send is added, or replaces the stored one ' +
+        'with that name as a whole. One that you do not send stays, also when you send an empty list; name it in remove to take it off. ' +
         'Pass expectedUpdatedAt (the updatedAt you last read) on an update to opt into optimistic concurrency (issue #746): ' +
         'a stale value returns 409 Conflict instead of silently clobbering a fresher edit from another tab or a connected AI.',
       {
@@ -3487,9 +3500,14 @@ export class McpToolsService {
         characterId: Id.optional().describe('Existing character id (update); omit to create'),
         propose: ProposeArg,
         expectedUpdatedAt: ExpectedUpdatedAt,
+        remove: z
+          .array(z.object({ field: z.enum(SHEET_ENTRY_FIELDS), name: z.string().min(1).max(120) }).strict())
+          .max(100)
+          .optional()
+          .describe('On an update, the entries to take off the sheet, such as {field: "skills", name: "Arcana"}. A spell slot is named by its level'),
         ...CharacterUpdate.shape,
       },
-      async ({ campaignId, characterId, propose, expectedUpdatedAt, ...fields }) => {
+      async ({ campaignId, characterId, propose, expectedUpdatedAt, remove, ...fields }) => {
         if (characterId !== undefined) {
           const row = await this.characters.getRowOrThrow(characterId as number);
           if (row.campaignId !== (campaignId as number)) {
@@ -3498,12 +3516,18 @@ export class McpToolsService {
           const validated = CharacterUpdate.parse(fields);
           if (await this.access.requireWriteMode(user, row.campaignId, propose)) {
             const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
-            const proposal = await this.proposalRecords.create(row.campaignId, 'character', characterId as number, 'update', validated, user, role);
-            return { proposal };
+            const proposal = await this.proposalRecords.create(row.campaignId, 'character', characterId as number, 'update', validated, user, role, undefined, undefined, {
+              expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+              sheetEntries: { remove: remove as SheetEntry[] | undefined },
+            });
+            // The AI that runs the game may not read a sheet, so it gets back only what it sent.
+            return { proposal: user.proposalAttribution ? { ...proposal, payload: validated } : proposal };
           }
           const role = await this.access.requireRole(user, row.campaignId, 'player');
-          return this.characters.update(characterId as number, validated, user, role, {
-            expectedUpdatedAt: expectedUpdatedAt as string | undefined,
+          const whole = CharacterUpdate.parse(keepUnnamedEntries(characterToDomain(row), validated, remove as SheetEntry[] | undefined));
+          return this.characters.update(characterId as number, whole, user, role, {
+            // The entries that stay are those of `row`, so nobody may have changed them since.
+            expectedUpdatedAt: (expectedUpdatedAt as string | undefined) ?? (SHEET_ENTRY_FIELDS.some((field) => field in whole) ? row.updatedAt : undefined),
           });
         }
         const validated = CharacterCreate.parse(fields); // name required on create
@@ -4221,13 +4245,14 @@ export class McpToolsService {
       user,
       'revise_proposal',
       'Revise YOUR OWN still-pending proposal\'s create/update payload before the DM acts (issue #124). Only the ' +
-        'original proposer may revise; 403 otherwise, 409 if already resolved. Delete proposals cannot be revised.',
+        'original proposer may revise; 403 otherwise, 409 if already resolved. Delete proposals cannot be revised. For a ' +
+        'character update, skills, actions and the other lists of upsert_character keep the stored entries that you do not send.',
       { proposalId: Id.describe('Proposal id'), ...ProposalRevise.shape },
       async ({ proposalId, payload }) => {
         const row = await this.proposals.getRowOrThrow(proposalId as number);
         // Member-level write: the archive read-only gate applies (issue #1480).
         const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
-        return this.proposals.revise(proposalId as number, { payload: payload as Record<string, unknown> }, user, role);
+        return this.proposals.revise(proposalId as number, { payload: payload as Record<string, unknown> }, user, role, true);
       },
     );
 

@@ -181,14 +181,15 @@ export class CharactersController {
   ) {
     const row = await this.characters.getRowOrThrow(id);
     // Split off the optimistic-concurrency guard (#746) from the entity fields, mirroring
-    // npcs.controller.ts / quests.controller.ts / encounters.controller.ts. The proposal
-    // path intentionally never forwards the guard: a queued/proposed edit is applied later
-    // by the DM, so the caller's `expectedUpdatedAt` would be stale-by-design.
+    // npcs.controller.ts / quests.controller.ts / encounters.controller.ts. A proposal checks
+    // it when it is filed; approving it later has its own check (#681).
     const { expectedUpdatedAt, ...fields } = body;
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = CharacterUpdate.parse(fields);
-      const proposal = await this.proposals.create(row.campaignId, 'character', id, 'update', validated, user, role);
+      const proposal = await this.proposals.create(row.campaignId, 'character', id, 'update', validated, user, role, undefined, undefined, {
+        expectedUpdatedAt,
+      });
       res.status(202);
       return { proposal };
     }

@@ -119,7 +119,9 @@ export class SessionsController {
     if (await this.access.requireWriteMode(user, row.campaignId, proposed)) {
       const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId, { notAGameChange: true });
       const validated = SessionUpdate.parse(body);
-      const proposal = await this.proposals.create(row.campaignId, 'session', id, 'update', validated, user, role);
+      const proposal = await this.proposals.create(row.campaignId, 'session', id, 'update', validated, user, role, undefined, undefined, {
+        expectedUpdatedAt: body.expectedUpdatedAt,
+      });
       res.status(202);
       return { proposal };
     }

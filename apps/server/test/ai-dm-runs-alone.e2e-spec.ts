@@ -235,6 +235,36 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect(await detail('quest.objective.update')).toMatchObject({ from: { text: 'Dive for it' }, to: { text: 'Dive at dawn' } });
   });
 
+  it('adds one entry to a sheet it cannot read, and asks a DM before it takes one off', async () => {
+    const skills = { Arcana: 'expert' };
+    const actions = [{ name: 'Bow', damage: '1d8' }];
+    expect((await api('patch', `characters/${miraId}`, { skills, actions })).status).toBe(200);
+    const add = (change: object) => call('upsert_character', { campaignId, characterId: miraId, ...change });
+    const sheet = async () => (await api('get', `characters/${miraId}`)).body;
+
+    expect(await turn(add({ skills: { Stealth: 'trained' }, actions: [{ name: 'Net' }] }))).toEqual(['done']);
+    expect(await sheet()).toMatchObject({ skills: { ...skills, Stealth: 'trained' }, actions: [{ name: 'Bow', damage: '1d8' }, { name: 'Net' }] });
+    expect(await turn(add({ skills: { Arcana: 'untrained' } }))).toEqual(['proposed']);
+    expect(await turn(add({ remove: [{ field: 'actions', name: 'Bow' }] }))).toEqual(['proposed']);
+    expect((await sheet()).actions).toHaveLength(2);
+  });
+
+  it('suggests one entry of a sheet without losing the others, and is not told them', async () => {
+    const skills = { Arcana: 'expert', Stealth: 'trained' };
+    expect((await api('patch', `characters/${miraId}`, { skills })).status).toBe(200);
+    await approveEverything(true);
+    expect(await turn(call('upsert_character', { campaignId, characterId: miraId, skills: { Medicine: 'trained' } }))).toEqual(['proposed']);
+    expect(told()).toContain('Medicine');
+    expect(told()).not.toContain('Arcana');
+    const [filed] = (await proposals()) as Array<{ id: number; payload: object }>;
+    expect(filed.payload).toEqual({ skills: { ...skills, Medicine: 'trained' } });
+    expect((await api('post', `proposals/${filed.id}/approve`, {})).status).toBe(201);
+    expect((await api('get', `characters/${miraId}`)).body.skills).toEqual({ ...skills, Medicine: 'trained' });
+    expect(await turn(call('list_proposals', { campaignId }))).toEqual(['done']);
+    expect(told()).toContain('approved');
+    expect(told()).not.toContain('Arcana');
+  });
+
   it('asks a DM about a gift of XP or hit points that is far too large', async () => {
     expect(await turn(call('award_xp', { campaignId, characterId: miraId, amount: 1_000_000_000 }))).toEqual(['waiting']);
     expect(await turn(call('award_xp', { campaignId, amount: 900_000 }))).toEqual(['waiting']);

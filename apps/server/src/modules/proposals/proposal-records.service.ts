@@ -5,6 +5,7 @@ import type { EntityType, Proposal, ProposalAction, Role } from '@campfire/schem
 import { DB, type DrizzleDb } from '../../db/db.module';
 import { proposals, quests, npcs, locations, sessions, characters, factions, storyArcs, storyBeats, auditLog, ruleEntries, timelineEvents } from '../../db/schema';
 import { nowIso } from '../../common/time';
+import { staleWrite } from '../../common/stale-write';
 import { fromJsonText, toJsonText } from '../../common/json';
 import { notDeleted } from '../../common/soft-delete';
 import { isVisibleTo } from '../../common/redact';
@@ -21,6 +22,7 @@ import { toDomain as npcToDomain } from '../npcs/npcs.service';
 import { toDomain as locationToDomain } from '../locations/locations.service';
 import { toDomain as sessionToDomain } from '../sessions/sessions.service';
 import { toDomain as characterToDomain } from '../characters/characters.service';
+import { keepUnnamedEntries, type SheetEntry } from '../characters/sheet-entries';
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
 import { isSnapshotHiddenFromNonDm, projectProposals, redactProposalRecord } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
@@ -116,6 +118,12 @@ export class ProposalRecordsService {
     // during generation would become the proposal's base even though the model never
     // saw it, allowing approval to overwrite that edit without a stale conflict (#1311).
     baseSnapshot?: Record<string, unknown>,
+    opts?: {
+      /** The version that its author read. If the target is newer, nothing is filed. */
+      expectedUpdatedAt?: string;
+      /** An AI sent single entries of a character sheet: the DM gets them together with the stored ones. */
+      sheetEntries?: { remove?: readonly SheetEntry[] };
+    },
   ): Promise<Proposal> {
     // AI provenance (issue #383): the driver seat carries its AI attribution on the principal
     // (`user.proposalAttribution`) rather than passing it explicitly at every mcp tool call site.
@@ -139,6 +147,11 @@ export class ProposalRecordsService {
     const baseUpdatedAt =
       snapshot !== null && typeof snapshot.updatedAt === 'string' ? snapshot.updatedAt : null;
     const baseSnapshotHash = snapshot !== null ? hashProposalSnapshot(snapshot) : null;
+    if (opts?.expectedUpdatedAt && baseUpdatedAt !== null && opts.expectedUpdatedAt !== baseUpdatedAt) {
+      throw staleWrite(opts.expectedUpdatedAt, baseUpdatedAt);
+    }
+    const asked = opts?.sheetEntries && snapshot !== null ? payload : null;
+    if (asked) payload = keepUnnamedEntries(snapshot!, asked, opts!.sheetEntries!.remove);
     payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role);
 
     const ts = nowIso();
@@ -150,6 +163,7 @@ export class ProposalRecordsService {
         entityId,
         action,
         payload: toJsonText(payload),
+        proposedPayload: asked && toJsonText(asked),
         snapshot: snapshot === null ? null : toJsonText(snapshot),
         baseUpdatedAt,
         baseSnapshotHash,
@@ -203,8 +217,8 @@ export class ProposalRecordsService {
    * These proposals, all of one campaign, as this caller may read them. Whoever proposed something
    * about a thing they see gets no number of a thing they do not: not in a link, and not as what an
    * approved proposal became while that is still hidden, nor what the DM changed in it. What the DM
-   * wrote on somebody else's character sheet is not for them either. The hash is over the whole
-   * record, so it would let them check a guess.
+   * wrote on somebody else's character sheet is not for them either, nor the entries of it that stay
+   * beside the ones they sent. The hash is over the whole record, so it would let them check a guess.
    */
   private async project(list: Proposal[], role: Role): Promise<Proposal[]> {
     const out = projectProposals(list, role);
@@ -217,7 +231,7 @@ export class ProposalRecordsService {
       out.filter((p) => (p.action === 'create' || p.status === 'approved') && !['rule_entry', 'story_arc', 'story_beat', 'map'].includes(p.entityType)),
       role,
     );
-    const sheets = out.filter((p) => p.status === 'approved' && p.entityType === 'character' && p.entityId !== null).map((p) => p.entityId!);
+    const sheets = out.filter((p) => p.entityType === 'character' && p.entityId !== null).map((p) => p.entityId!);
     const owners = new Map(
       (sheets.length === 0 ? [] : await this.db.select({ id: characters.id, owner: characters.ownerUserId }).from(characters).where(inArray(characters.id, sheets)))
         .map((row) => [row.id, row.owner]),
@@ -225,9 +239,8 @@ export class ProposalRecordsService {
     const ownsSheet = (p: Proposal) => p.entityId !== null && owners.get(p.entityId) === p.proposerUserId;
     const unseen = out.filter(
       (p) =>
-        p.status === 'approved' &&
-        p.entityType !== 'rule_entry' &&
-        (!made.has(`${p.entityType}:${p.entityId}`) || (p.entityType === 'character' && !ownsSheet(p))),
+        (p.status === 'approved' && p.entityType !== 'rule_entry' && !made.has(`${p.entityType}:${p.entityId}`)) ||
+        (p.entityType === 'character' && !ownsSheet(p)),
     );
     const proposed = unseen.length === 0 ? [] : await this.db
       .select({ id: proposals.id, payload: proposals.proposedPayload })
@@ -799,7 +812,7 @@ export class ProposalRecordsService {
       }
       if (opts?.payload !== undefined) {
         tx.update(proposals)
-          .set({ payload: toJsonText(opts.payload), proposedPayload: row.payload, updatedAt: ts })
+          .set({ payload: toJsonText(opts.payload), proposedPayload: row.proposedPayload ?? row.payload, updatedAt: ts })
           .where(and(eq(proposals.id, id), eq(proposals.status, 'approved')))
           .run();
       }
@@ -839,13 +852,22 @@ export class ProposalRecordsService {
    * rewritten. Returns the updated domain row, or null if it was no longer
    * pending (lost a race to a resolver). Ownership is checked by the caller.
    * `role` projects the returned proposal for non-DM proposers (#817).
+   * `singleEntries`: over MCP, a part of a character sheet keeps its other entries. The same goes for
+   * whoever filed one that way and was not shown the others.
    */
-  async revisePayload(id: number, payload: Record<string, unknown>, role: Role): Promise<Proposal | null> {
-    const { campaignId, entityType, snapshot, payload: stored } = toDomain(await this.getRowOrThrow(id));
+  async revisePayload(id: number, payload: Record<string, unknown>, role: Role, singleEntries = false): Promise<Proposal | null> {
+    const row0 = await this.getRowOrThrow(id);
+    const { campaignId, entityType, action, snapshot, payload: stored } = toDomain(row0);
+    const sawWhole = role === 'dm' || snapshot?.ownerUserId === row0.proposerUserId;
+    const asked =
+      entityType === 'character' && action === 'update' && snapshot && (singleEntries || (row0.proposedPayload !== null && !sawWhole))
+        ? payload
+        : null;
+    if (asked) payload = keepUnnamedEntries(snapshot!, asked);
     payload = await this.keepUnseenLinks(campaignId, entityType, payload, snapshot, role, stored);
     const [row] = await this.db
       .update(proposals)
-      .set({ payload: toJsonText(payload), updatedAt: nowIso() })
+      .set({ payload: toJsonText(payload), proposedPayload: asked && toJsonText(asked), updatedAt: nowIso() })
       .where(and(eq(proposals.id, id), eq(proposals.status, 'pending')))
       .returning();
     return row ? this.projectOne(toDomain(row), role) : null;
