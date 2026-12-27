@@ -784,12 +784,13 @@ export class AiPortraitService {
     job.previews = [];
     job.cost = { imageCount: 0, tokensUsed: 0, estimatedUsd: 0 };
     const cfgNote = config
-      ? `The configured provider (${config.providerType}) cannot generate images.`
-      : 'No AI provider is configured for this campaign.';
+      ? `The AI provider of this campaign (${config.providerType}) cannot draw pictures.`
+      : 'No AI provider is set up for this campaign.';
     job.externalInstructions = [
-      `${cfgNote} Portraits cannot be produced by the first-party renderer (there is none for portraits).`,
-      'Option A — configure an OpenAI-compatible image provider (Settings → AI provider), then re-run this generation.',
-      `Option B — use an external generator with this brief, export a square image, then upload it as a portrait: "${excerpt(job.prompt, 200)}".`,
+      cfgNote,
+      // Players and guest DMs read this too, and only a permanent DM may choose the provider.
+      'Option A — a permanent DM of this campaign chooses an AI provider that can, such as OpenAI. Then run this again.',
+      `Option B — make a square picture in another program from this description, then upload it as the portrait: "${excerpt(job.prompt, 200)}".`,
     ];
   }
 

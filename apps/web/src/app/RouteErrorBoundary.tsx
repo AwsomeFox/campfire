@@ -4,9 +4,12 @@
  * friendly placeholder instead of white-screening the whole app.
  */
 import { Component, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 
 interface Props {
+  /** The address of the page. The router keeps one boundary for all routes, so it must start afresh. */
+  address: string;
   children: ReactNode;
 }
 
@@ -14,7 +17,12 @@ interface State {
   error: Error | null;
 }
 
-export class RouteErrorBoundary extends Component<Props, State> {
+export function RouteErrorBoundary({ children }: { children: ReactNode }) {
+  const { pathname, search } = useLocation();
+  return <AddressErrorBoundary address={pathname + search}>{children}</AddressErrorBoundary>;
+}
+
+class AddressErrorBoundary extends Component<Props, State> {
   state: State = { error: null };
 
   static getDerivedStateFromError(error: Error): State {
@@ -23,6 +31,11 @@ export class RouteErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: { componentStack: string }) {
     console.error('Route failed to render', error, info.componentStack);
+  }
+
+  componentDidUpdate(prevProps: Props, prevState: State) {
+    // Not for an error of the new page itself, which this same update brought.
+    if (prevState.error && prevProps.address !== this.props.address) this.setState({ error: null });
   }
 
   render() {

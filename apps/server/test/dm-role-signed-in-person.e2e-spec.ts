@@ -150,7 +150,7 @@ describe('making someone a DM (e2e)', () => {
     // The protected owner cannot leave, over MCP as over REST.
     const owner = (await seats()).find((m) => m.primaryOwner)!;
     const refused = await tool('signed-in person', 'remove_member', { campaignId, memberId: owner.id });
-    expect(refused.body.error).toMatchObject({ status: 409, message: expect.stringContaining('before leaving') });
+    expect(refused.body.error).toMatchObject({ status: 409, message: expect.stringContaining('Before you can leave, a server admin must') });
   });
 
   it('a token cannot steer the AI DM through an account it invited', async () => {

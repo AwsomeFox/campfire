@@ -632,8 +632,8 @@ export class AiMapService {
     job.previews = [];
     job.cost = { imageCount: 0, tokensUsed: 0, estimatedUsd: 0 };
     job.externalInstructions = [
-      'No image-capable AI provider is configured for this campaign, and concept art cannot be produced by the first-party procedural renderer.',
-      'Option A — configure an OpenAI-compatible image provider (Settings → AI provider), then re-run this generation.',
+      'No AI provider that can draw pictures is set up for this campaign, and the built-in map generator cannot make concept art.',
+      'Option A — a permanent DM of this campaign chooses an AI provider that can, such as OpenAI. Then run this again.',
       'Option B — generate a battle map with the built-in procedural generator (POST .../maps/generate) which is offline and license-clean.',
       `Option C — use an external generator (e.g. Watabou / donjon) with this brief, export the image, then import it: "${excerpt(job.prompt, 200)}".`,
     ];
