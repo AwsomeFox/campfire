@@ -1993,6 +1993,11 @@ export class EncountersService {
       .select()
       .from(encounters)
       .where(conditions.length > 1 ? and(...conditions) : conditions[0]);
+    for (const row of rows) {
+      if (row.status !== 'running' || row.turnPhase !== 'lair') continue;
+      const roster = (await this.listCombatantRows(row.id)).map(combatantToDomain);
+      row.lairResumeCombatantId = firstAfterLair(this.sortCombatantsWithAdapter(roster, 'running', await this.adapterForCampaign(campaignId)));
+    }
     let list = rows.map(encounterToDomain);
     // Drop hidden encounters wholesale for a non-DM viewer (issue #262). undefined role
     // (DM-facing callers) is never filtered.
@@ -2108,6 +2113,8 @@ export class EncountersService {
     if (status === 'running') {
       const adapter = await this.adapterForCampaign(row.campaignId);
       list = this.sortCombatantsWithAdapter(combatantRows.map(combatantToDomain), status, adapter);
+      // Creatures may have died, moved or joined since the lair action began (#2544).
+      if (row.turnPhase === 'lair') row.lairResumeCombatantId = firstAfterLair(list);
     } else {
       list = sortCombatants(combatantRows.map(combatantToDomain), status);
     }
@@ -9245,8 +9252,9 @@ export class EncountersService {
   /**
    * Where undoing the last advance leads, or null at the start of the fight. With lair actions the
    * order alone does not tell: a creature may have changed its place since. So this goes back to
-   * where that advance came from, and by the order only when the pointer has moved another way or
-   * that creature can no longer act.
+   * where that advance came from, even to a creature that has died since: the ticks given back are
+   * those of its turn. By the order only when the pointer has moved another way or that creature
+   * has left the fight.
    */
   private previousTurn(
     sorted: Combatant[],
@@ -9264,7 +9272,7 @@ export class EncountersService {
     const undoesSnapshot =
       snapshot?.toRound === now.round && snapshot.toCurrentCombatantId === now.currentCombatantId && snapshot.toPhase === now.phase;
     const back = sorted.find((c) => c.id === from?.currentCombatantId);
-    if (undoesSnapshot && from && (from.phase === 'lair' || (back && !shouldSkipTurnOnAdvance(back)))) {
+    if (undoesSnapshot && from && (from.phase === 'lair' || back)) {
       return {
         ...from,
         lairResumeCombatantId: from.phase === 'lair' ? firstAfterLair(sorted) : null,

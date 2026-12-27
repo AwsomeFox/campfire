@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import type { Combatant, EncounterEvent, EncounterWithCombatants, TurnWorkspace } from '@campfire/schema';
+import type { Combatant, Encounter, EncounterEvent, EncounterWithCombatants, TurnWorkspace } from '@campfire/schema';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { DB, type DrizzleDb } from '../src/db/db.module';
@@ -156,6 +156,43 @@ describe('lair actions in every round (e2e, REST + MCP)', () => {
     expect([await undo(f), await undo(f), await undo(f), await undo(f)]).toEqual(['3 Dragon', '2 Elf', '2 Rat', '2 Wolf']);
     expect([await undo(f), await undo(f), await undo(f)]).toEqual(['2 Dragon', '2 Lair', '2 Elf']);
     expect(await next(f)).toBe('2 Lair');
+  });
+
+  it('goes back to a creature that died on its own turn, with nothing counted twice', async () => {
+    const f = await start([['Elf', 25], ['Wolf', 21], ['Dragon', 15], ['Rat', 5]]);
+    const hexed = { id: 'c1', name: 'Hexed', timing: 'end-of-turn', durationRounds: 9, roundsRemaining: 9, stacks: 1, custom: true };
+    for (const name of ['Elf', 'Wolf']) await patch(f, name, { conditionInstances: [hexed] });
+    const rounds = async () => (await read(f)).combatants.slice(0, 2).map((c) => c.conditionInstances[0].roundsRemaining);
+    expect(await next(f)).toBe('1 Wolf');
+    await kill(f, 'Wolf');
+    expect(await next(f)).toBe('1 Lair');
+    expect(await rounds()).toEqual([8, 8]);
+    expect(await undo(f)).toBe('1 Wolf');
+    expect(await rounds()).toEqual([8, 9]);
+    expect(await next(f)).toBe('1 Lair');
+    expect(await rounds()).toEqual([8, 8]);
+    // The first creature of the fight is dead too: there is still a way back to its turn.
+    await kill(f, 'Elf');
+    expect([await undo(f), await undo(f)]).toEqual(['1 Wolf', '1 Elf']);
+    expect(await rounds()).toEqual([9, 9]);
+    expect((await turnOf(f)).canUndoTurn).toBe(false);
+  });
+
+  it('names who acts after the lair action, also when that changes during it', async () => {
+    const f = await start([['Elf', 25], ['Wolf', 15], ['Dragon', 10]]);
+    expect(await next(f)).toBe('1 Lair');
+    const named = async () => {
+      const [listed] = await rest<Encounter[]>('get', `/campaigns/${campaignId}/encounters?status=running`);
+      const ids = [listed, await read(f), await tool<EncounterWithCombatants>('get_encounter', { encounterId: f.id })].map((e) => e.lairResumeCombatantId);
+      return [...new Set(ids)];
+    };
+    expect(await named()).toEqual([f.ids.Wolf]);
+    await kill(f, 'Wolf');
+    expect(await named()).toEqual([f.ids.Dragon]);
+    await join(f, 'Bat', 18);
+    expect(await named()).toEqual([f.ids.Bat]);
+    expect(await next(f)).toBe('1 Bat');
+    expect(await named()).toEqual([null]);
   });
 
   it('comes once when creatures join or leave during the round', async () => {
