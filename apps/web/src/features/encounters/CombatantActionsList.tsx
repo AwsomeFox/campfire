@@ -137,7 +137,7 @@ export function CombatantActionsList({
               />
               {a.notes && <span className="text-xs text-muted">({a.notes})</span>}
             </div>
-            <div className="flex items-center gap-1 shrink-0 ml-auto">
+            <div className="flex items-center gap-1 shrink-0 ms-auto">
               {onUseGroupAction && (
                 <Btn
                   type="button"

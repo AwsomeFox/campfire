@@ -27,7 +27,7 @@ export function LifecycleGuidance({
   // Issue #431: preparing banner tailored to auto-added party / enemies / map / packs.
   const preparingSetupGuidance = useMemo(() => {
     if (encounter.status !== 'preparing') return null;
-    return preparingGuidance({
+    return preparingGuidance(t, {
       partyCombatantCount: encounter.combatants.filter((c) => c.kind === 'character').length,
       enemyCombatantCount: encounter.combatants.filter((c) => c.kind === 'monster' || c.kind === 'npc').length,
       hasMap: encounter.mapAttachmentId != null,
@@ -35,7 +35,7 @@ export function LifecycleGuidance({
       campaignHasCompendium,
       initiativeRollSupported,
     });
-  }, [encounter, characters, campaignHasCompendium, initiativeRollSupported]);
+  }, [encounter, characters, campaignHasCompendium, initiativeRollSupported, t]);
 
   const visibleGuidanceCombatants = isDm
     ? encounter.combatants
@@ -89,7 +89,7 @@ export function LifecycleGuidance({
       {canDmWrite && encounter.status === 'preparing' && preparingSetupGuidance ? (
         <>
           <p style={{ margin: 0 }}>{preparingSetupGuidance.lead}</p>
-          <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <ol style={{ margin: 0, paddingInlineStart: 18, display: 'flex', flexDirection: 'column', gap: 2 }}>
             {preparingSetupGuidance.nextSteps.map((step) => (
               <li key={step}>{step}</li>
             ))}
@@ -97,7 +97,7 @@ export function LifecycleGuidance({
         </>
       ) : (
         <p style={{ margin: 0 }} data-testid="encounter-status-guidance-lead">
-          {playerGuidance({
+          {playerGuidance(t, {
             status: encounter.status,
             currentCombatantName,
           })}
@@ -153,16 +153,15 @@ export function ReopenFightDialog({ conflicts, choices, onChoose, busy, onConfir
                 >
                   <legend style={{ fontWeight: 600, padding: '0 4px' }}>{c.name}</legend>
                   <p className="text-muted" style={{ margin: '0 0 8px', fontSize: 12.5 }}>
-                    Combat snapshot {c.combatant.hpCurrent} HP
-                    {c.combatant.hpTemp > 0 ? ` (+${c.combatant.hpTemp} temp)` : ''} · sheet{' '}
-                    {c.sheet.hpCurrent} HP
-                    {c.sheet.hpTemp > 0 ? ` (+${c.sheet.hpTemp} temp)` : ''}
+                    {t(c.combatant.hpTemp > 0 ? 'fight.reopen.combatTemp' : 'fight.reopen.combat', { hp: c.combatant.hpCurrent, temp: c.combatant.hpTemp })}
+                    {' · '}
+                    {t(c.sheet.hpTemp > 0 ? 'fight.reopen.sheetTemp' : 'fight.reopen.sheet', { hp: c.sheet.hpCurrent, temp: c.sheet.hpTemp })}
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {(
                       [
-                        ['pull_sheet', 'Keep sheet HP (pull into combat)'],
-                        ['keep_combatant', 'Keep combat snapshot (overwrite sheet on next End)'],
+                        ['pull_sheet', t('fight.reopen.pullSheet')],
+                        ['keep_combatant', t('fight.reopen.keepCombatant')],
                       ] as const
                     ).map(([value, label]) => (
                       <label

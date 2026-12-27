@@ -64,7 +64,7 @@ export const CombatLog = React.memo(function CombatLog({ events }: { events: Enc
       >
         {events.length === 0 ? (
           <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>
-            Nothing yet — damage, healing, conditions, deaths, rolls, turns, notes, overrides and corrections will show here as the fight unfolds.
+            {t('fight.log.empty')}
           </p>
         ) : (
           <ol style={{ display: 'flex', flexDirection: 'column', gap: 4, listStyle: 'none', margin: 0, padding: 0 }}>
@@ -73,8 +73,8 @@ export const CombatLog = React.memo(function CombatLog({ events }: { events: Enc
               const chainKey = chain.chainId ?? `solo-${head.id}`;
               const expandable = chain.events.length > 1;
               const expanded = expandedChains.has(chainKey);
-              const details = expandable ? formatCombatLogChainDetails(chain) : [];
-              const summary = chain.chainId ? formatCombatLogChainSummary(chain) : formatCombatLogEventSummary(head);
+              const details = expandable ? formatCombatLogChainDetails(t, chain) : [];
+              const summary = chain.chainId ? formatCombatLogChainSummary(t, chain) : formatCombatLogEventSummary(t, head);
               const iconType = head.type;
               // Issue #1919 — a death-save roll is the tensest line in the log; give it a
               // distinct highlighted style rather than reading identically to any other roll.
@@ -91,7 +91,7 @@ export const CombatLog = React.memo(function CombatLog({ events }: { events: Enc
                     </span>
                     {head.round > 0 && (
                       <span className="tag tag-neutral" style={{ fontSize: 9, flex: 'none' }}>
-                        R{head.round}
+                        {t('fight.log.round', { round: head.round })}
                       </span>
                     )}
                     {expandable ? (
@@ -100,7 +100,7 @@ export const CombatLog = React.memo(function CombatLog({ events }: { events: Enc
                         className="link-button"
                         onClick={() => toggleChain(chainKey)}
                         aria-expanded={expanded}
-                        style={{ minWidth: 0, textAlign: 'left', fontSize: 'inherit', padding: 0 }}
+                        style={{ minWidth: 0, textAlign: 'start', fontSize: 'inherit', padding: 0 }}
                       >
                         {summary}
                       </button>
@@ -109,7 +109,7 @@ export const CombatLog = React.memo(function CombatLog({ events }: { events: Enc
                     )}
                   </div>
                   {expandable && expanded && details.length > 0 && (
-                    <ul style={{ margin: '0 0 0 28px', padding: 0, listStyle: 'disc', color: 'var(--color-text-secondary)' }}>
+                    <ul style={{ margin: 0, marginInlineStart: 28, padding: 0, listStyle: 'disc', color: 'var(--color-text-secondary)' }}>
                       {details.map((line, detailIndex) => (
                         <li key={`${chainKey}-${detailIndex}`}>{line}</li>
                       ))}

@@ -9,10 +9,11 @@ import {
   playerGuidance,
   preparingGuidance,
 } from '../../src/features/encounters/postCreateGuidance';
+import { enText as t } from '../lib/enText';
 
 test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
   test('auto-added party lead never asks to add the party again', () => {
-    const g = preparingGuidance({
+    const g = preparingGuidance(t, {
       partyCombatantCount: 3,
       enemyCombatantCount: 0,
       hasMap: false,
@@ -28,7 +29,7 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
   });
 
   test('tailors empty/next-step copy to party/compendium/map state', () => {
-    const noParty = preparingGuidance({
+    const noParty = preparingGuidance(t, {
       partyCombatantCount: 0,
       enemyCombatantCount: 0,
       hasMap: true,
@@ -39,7 +40,7 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
     expect(noParty.nextSteps.some((s) => /Manual or NPC/i.test(s))).toBe(true);
     expect(noParty.nextSteps.some((s) => /Place tokens/i.test(s))).toBe(true);
 
-    const withEnemies = preparingGuidance({
+    const withEnemies = preparingGuidance(t, {
       partyCombatantCount: 2,
       enemyCombatantCount: 1,
       hasMap: true,
@@ -59,10 +60,10 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
   });
 
   test('playerGuidance provides status-specific copy for non-DM viewers (issue #1470)', () => {
-    expect(playerGuidance({ status: 'preparing' })).toMatch(/waiting for the dm/i);
-    expect(playerGuidance({ status: 'running', currentCombatantName: 'Ember' })).toBe("It's Ember's turn.");
-    expect(playerGuidance({ status: 'running' })).toMatch(/combat in progress/i);
-    expect(playerGuidance({ status: 'ended' })).toBe('Combat has ended.');
+    expect(playerGuidance(t, { status: 'preparing' })).toMatch(/waiting for the dm/i);
+    expect(playerGuidance(t, { status: 'running', currentCombatantName: 'Ember' })).toBe("It's Ember's turn.");
+    expect(playerGuidance(t, { status: 'running' })).toMatch(/combat in progress/i);
+    expect(playerGuidance(t, { status: 'ended' })).toBe('Combat has ended.');
   });
 
   test('activeLifecycleStepId maps encounter status and roster state to step ids (issue #1470)', () => {
@@ -79,7 +80,7 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
    * establishes turn order on such a table.
    */
   test('guidance for a system with no initiative roll names the roster, not a roll', () => {
-    const g = preparingGuidance({
+    const g = preparingGuidance(t, {
       partyCombatantCount: 2,
       enemyCombatantCount: 1,
       hasMap: true,
@@ -91,7 +92,7 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
     expect(g.nextSteps.some((s) => /turn order is the roster order/i.test(s))).toBe(true);
     expect(g.nextSteps.some((s) => /Preparing → Turn order → Running → Ended/i.test(s))).toBe(true);
 
-    const noParty = preparingGuidance({
+    const noParty = preparingGuidance(t, {
       partyCombatantCount: 0,
       enemyCombatantCount: 0,
       hasMap: false,

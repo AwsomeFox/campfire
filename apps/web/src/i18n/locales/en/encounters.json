@@ -334,8 +334,6 @@
       "clearReady": "Clear ready",
       "readiedLabel": "Readied",
       "activeEffects": "Active effects",
-      "rd": "rd",
-      "save": "save",
       "remove": "remove",
       "startOfTurn": "Start of turn",
       "beforeYouEnd": "Before you end",
@@ -458,8 +456,6 @@
       "pickCharacterFirst": "Pick a target first",
       "dc": "DC",
       "consequenceOptional": "Consequence (optional)",
-      "rolled": "Rolled ",
-      "consequence": "Consequence: ",
       "board": {
         "title": "Group checks",
         "tallyPassed": "{{pass}} of {{total}} passed",

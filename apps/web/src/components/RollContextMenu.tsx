@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 
 export type RollMode = 'normal' | 'advantage' | 'disadvantage' | 'crit';
 
@@ -37,6 +38,7 @@ interface RollContextMenuProps extends React.ButtonHTMLAttributes<HTMLButtonElem
 }
 
 export function RollContextMenu({ children, onRoll, allowCrit = true, allowAdvantage = true, className, disabled, onClick, onContextMenu, onPointerDown, onPointerUp, onPointerCancel, ...rest }: RollContextMenuProps) {
+  const { t } = useTranslation();
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   const pressTimer = useRef<NodeJS.Timeout | null>(null);
 
@@ -142,21 +144,21 @@ export function RollContextMenu({ children, onRoll, allowCrit = true, allowAdvan
           onPointerDown={(e) => e.stopPropagation()} // prevent closing immediately
         >
           <button type="button" role="menuitem" className="cf-menu-item" onClick={() => { onRoll('normal'); closeMenu(); }}>
-            🎲 Normal
+            🎲 {t('fight.card.menu.normal')}
           </button>
           {allowAdvantage && (
             <>
               <button type="button" role="menuitem" className="cf-menu-item" style={{ color: 'var(--color-success, #10b981)' }} onClick={() => { onRoll('advantage'); closeMenu(); }}>
-                ✅ Advantage
+                ✅ {t('fight.card.menu.advantage')}
               </button>
               <button type="button" role="menuitem" className="cf-menu-item" style={{ color: 'var(--color-danger, #ef4444)' }} onClick={() => { onRoll('disadvantage'); closeMenu(); }}>
-                ❌ Disadvantage
+                ❌ {t('fight.card.menu.disadvantage')}
               </button>
             </>
           )}
           {allowCrit && (
             <button type="button" role="menuitem" className="cf-menu-item" style={{ color: 'var(--cf-crit, #fbbf24)' }} onClick={() => { onRoll('crit'); closeMenu(); }}>
-              💥 Critical Hit
+              💥 {t('fight.card.menu.crit')}
             </button>
           )}
         </div>,

@@ -15,6 +15,7 @@
  * Without a `campaignId` the card is read-only, so it stays reusable elsewhere.
  */
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { ActionSpec, Character, RollCheckDefinition, UsableAction } from '@campfire/schema';
@@ -28,6 +29,7 @@ import {
   STARFINDER_ADAPTER_ID,
   type CustomMechanicsProfile,
 } from '@campfire/schema';
+import { checkLabel } from '../lib/adapterVocabularyLabel';
 import {
   SPELL_LEVELS,
   abilityScore,
@@ -66,7 +68,6 @@ const NOOP = () => {};
 
 /** Shared style for a roll-me pill (button) vs. a static pill (span). */
 const PILL: CSSProperties = { fontSize: 12, minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 10px' };
-const ROLL_HINT = ' · shift-click for advantage · alt/ctrl/⌘-click for disadvantage';
 
 function StatChip({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
@@ -160,10 +161,11 @@ export function CharacterStatCard({
    */
   onUseAction?: (actionIndex: number, actionName: string, spec: ActionSpec) => void;
 }) {
+  const { t } = useTranslation();
   const { open, setOpen, buttonProps, regionProps } = useDisclosure({
     initialOpen: defaultOpen,
     focusManagement: false,
-    regionLabel: `${character.name} character sheet`,
+    regionLabel: t('fight.card.region', { name: character.name }),
   });
   const adapter = ruleSystemAdapter(ruleSystem, customMechanicsProfile);
   const isStarfinder = adapter.id === STARFINDER_ADAPTER_ID || ruleSystem?.startsWith('starfinder') || false;
@@ -256,9 +258,9 @@ export function CharacterStatCard({
   function CheckPill({ def }: { def: RollCheckDefinition }) {
     const cls = def.favorite ? 'tag tag-accent' : 'tag tag-neutral';
     const suffix = def.proficiency === 'expertise' ? ' ◆' : '';
-    const text = `${def.label}${suffix} ${signed(def.modifier)}`;
+    const text = <>{checkLabel(t, def)}{suffix} <bdi dir="ltr">{signed(def.modifier)}</bdi></>;
     const breakdown = formatCheckBreakdown(def);
-    const incomplete = def.incomplete ? ' — sheet data incomplete' : '';
+    const incomplete = def.incomplete ? t('fight.card.incomplete') : '';
     if (!interactive) {
       return (
         <span className={cls} style={PILL} title={breakdown}>
@@ -266,7 +268,7 @@ export function CharacterStatCard({
         </span>
       );
     }
-    const advHint = def.supportsAdvantage ? ROLL_HINT : '';
+    const advHint = def.supportsAdvantage ? t('fight.card.rollHint') : '';
     return (
       <RollContextMenu
         allowAdvantage={def.supportsAdvantage}
@@ -275,8 +277,8 @@ export function CharacterStatCard({
         style={{ ...PILL, cursor: 'pointer', border: 0 }}
         disabled={roller.rolling}
         data-testid={`check-roll-${def.id}`}
-        title={`Roll ${def.label} — ${breakdown}${incomplete}${advHint}`}
-        aria-label={`Roll ${def.label}: ${breakdown}${incomplete}`}
+        title={t('fight.card.rollTitle', { check: checkLabel(t, def), parts: breakdown }) + incomplete + advHint}
+        aria-label={t('fight.card.rollLabel', { check: checkLabel(t, def), parts: breakdown }) + incomplete}
         onRoll={(mode) => rollCheck(def, mode)}
       >
         {text}
@@ -291,10 +293,10 @@ export function CharacterStatCard({
           type="button"
           className="btn btn-ghost"
           {...buttonProps}
-          aria-label={`${open ? 'Collapse' : 'Expand'} ${character.name}'s character sheet`}
+          aria-label={t(open ? 'fight.card.close' : 'fight.card.open', { name: character.name })}
           style={{ fontSize: 10.5, minHeight: 24, padding: '2px 8px', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
         >
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span> Character sheet
+          <span aria-hidden="true" className="inline-block rtl:-scale-x-100">{open ? '▾' : '▸'}</span> {t('fight.card.sheet')}
         </button>
         {/*
          * Issue #1513 gap 7: the only route out of an encounter was locations, quests, and
@@ -326,10 +328,10 @@ export function CharacterStatCard({
             to={`/c/${routeCampaignId}/characters/${character.id}`}
             className="btn btn-ghost"
             data-testid={`open-full-sheet-${character.id}`}
-            aria-label={`Open ${character.name}'s full character sheet`}
+            aria-label={t('fight.card.fullSheetOf', { name: character.name })}
             style={{ fontSize: 10.5, minHeight: 24, padding: '2px 8px', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
           >
-            Full sheet
+            {t('fight.card.fullSheet')}
           </Link>
         )}
       </div>
@@ -356,13 +358,13 @@ export function CharacterStatCard({
               </span>
             )}
             {isStarfinder || character.eac != null || character.kac != null ? (
-              <span className="tag tag-neutral" style={{ fontSize: 10, marginLeft: 'auto' }} title="Energy AC (EAC) / Kinetic AC (KAC)">
+              <span className="tag tag-neutral" style={{ fontSize: 10, marginInlineStart: 'auto' }} dir="ltr" title={t('fight.row.starfinderAcHint')}>
                 EAC {character.eac ?? '—'} · KAC {character.kac ?? character.ac ?? '—'}
               </span>
             ) : (
               character.ac != null && (
-                <span className="tag tag-neutral" style={{ fontSize: 10, marginLeft: 'auto' }} title="Armor Class">
-                  AC {character.ac}
+                <span className="tag tag-neutral" style={{ fontSize: 10, marginInlineStart: 'auto' }} title={t('fight.card.armorClass')}>
+                  {t('fight.card.ac', { value: character.ac })}
                 </span>
               )
             )}
@@ -383,7 +385,7 @@ export function CharacterStatCard({
                   key={k}
                   disabled={roller.rolling}
                   data-testid={`check-roll-ability:${k}`}
-                  title={`Roll ${k} check (${mod === null ? '—' : signed(mod)})${def.supportsAdvantage ? ROLL_HINT : ''}`}
+                  title={t('fight.card.rollAbility', { ability: k, modifier: mod === null ? '—' : signed(mod) }) + (def.supportsAdvantage ? t('fight.card.rollHint') : '')}
                   onRoll={(mode) => rollCheck(def, mode)}
                   style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}
                 >
@@ -395,7 +397,7 @@ export function CharacterStatCard({
 
           {/* Saving throws — every ability, proficient (accent) or not */}
           {saves.length > 0 && (
-            <Section title="Saving throws">
+            <Section title={t('fight.card.saves')}>
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                 {saves.map((def) => (
                   <CheckPill key={def.id} def={def} />
@@ -407,14 +409,14 @@ export function CharacterStatCard({
           {/* Skills — EVERY skill (issue #415), proficient and not, searchable, favorites first.
               An unproficient check now rolls inline at its correct modifier instead of hiding. */}
           {allSkills.length > 0 && (
-            <Section title="Skills">
+            <Section title={t('fight.card.skills')}>
               {interactive && (
                 <input
                   type="search"
                   value={skillQuery}
                   onChange={(e) => setSkillQuery(e.target.value)}
-                  placeholder="Search skills…"
-                  aria-label={`Search ${character.name}'s skills`}
+                  placeholder={t('fight.card.search')}
+                  aria-label={t('fight.card.searchFor', { name: character.name })}
                   data-testid="check-search"
                   className="input"
                   style={{ fontSize: 12, minHeight: 32, marginBottom: 4, maxWidth: 220 }}
@@ -426,7 +428,7 @@ export function CharacterStatCard({
                 ))}
                 {skills.length === 0 && (
                   <span className="text-muted" style={{ fontSize: 12 }}>
-                    No skills match “{skillQuery}”.
+                    {t('fight.card.noSkills', { query: skillQuery })}
                   </span>
                 )}
               </div>
@@ -439,7 +441,7 @@ export function CharacterStatCard({
               `displayActions.length` so it still shows even when the sheet fallback is empty. */}
           {actionsFetchEnabled && actionsFetchFailed && (
             <p className="text-rose-400" style={{ fontSize: 11.5 }} data-testid="character-stat-actions-error">
-              Couldn't load this character's full action list — equipped-gear actions may be missing below.
+              {t('fight.card.actionsFailed')}
             </p>
           )}
 
@@ -448,7 +450,7 @@ export function CharacterStatCard({
               actions) when encounterId/combatantId are supplied, so an equipped weapon's
               attack appears here with the SAME index the server's resolve/apply expects. */}
           {displayActions.length > 0 && (
-            <Section title="Actions">
+            <Section title={t('fight.card.actions')}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="character-stat-actions">
                 {displayActions.map((a) => {
                   const canRollHit = interactive && !!a.toHit && toHitExpr(a.toHit, 'flat') != null;
@@ -508,7 +510,7 @@ export function CharacterStatCard({
                           data-testid="action-use-control"
                           onClick={() => a.spec && onUseAction(a.index, a.name, a.spec)}
                         >
-                          Use
+                          {t('fight.card.use')}
                         </button>
                       )}
                       </div>
@@ -529,14 +531,14 @@ export function CharacterStatCard({
 
           {/* Spell slots */}
           {spellLevels.length > 0 && (
-            <Section title="Spell slots">
+            <Section title={t('fight.card.slots')}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {spellLevels.map((lvl) => {
                   const slot = character.spellSlots[lvl]!;
                   const remaining = Math.max(0, slot.max - slot.used);
                   return (
-                    <span key={lvl} className="text-muted" style={{ fontSize: 11.5 }} title={`Level ${lvl}: ${remaining} of ${slot.max} left`}>
-                      L{lvl} {'●'.repeat(remaining)}
+                    <span key={lvl} className="text-muted" style={{ fontSize: 11.5 }} title={t('fight.card.slotsLeft', { level: lvl, left: remaining, max: slot.max })}>
+                      {t('fight.card.level', { level: lvl })} {'●'.repeat(remaining)}
                       {'○'.repeat(Math.max(0, slot.max - remaining))}
                     </span>
                   );

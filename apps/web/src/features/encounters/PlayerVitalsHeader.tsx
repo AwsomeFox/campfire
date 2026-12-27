@@ -6,7 +6,7 @@ import { HpBar, Card, Btn, TextInput } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { useAnnounce } from '../../components/Announcer';
 import { api, API, translateApiError } from '../../lib/api';
-import { adapterResourceLabel } from '../../lib/adapterVocabularyLabel';
+import { adapterConditionLabel, adapterResourceLabel } from '../../lib/adapterVocabularyLabel';
 import { TurnElapsedChip } from './TurnElapsedChip';
 import type { DeathSaveOutcome } from './combat/deathSaveOutcome';
 import { RulesHintPopover } from '../../components/RulesHintPopover';
@@ -168,8 +168,8 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
             <div className="flex flex-col flex-1 min-w-[120px]">
               <span className="font-bold text-lg leading-tight text-white">{c.name}</span>
               <span className="text-xs text-muted">
-                Initiative {c.initiative ?? '—'}
-                {c.initiativeBreakdown && <span title={JSON.stringify(c.initiativeBreakdown)} className="ml-1 cursor-help">ℹ️</span>}
+                {t('fight.vitals.initiative', { value: c.initiative ?? '—' })}
+                {c.initiativeBreakdown && <span title={JSON.stringify(c.initiativeBreakdown)} className="ms-1 cursor-help">ℹ️</span>}
               </span>
             </div>
 
@@ -181,10 +181,10 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
                   setEditingMaxFor(null);
                   setAdjustHpFor(adjustHpFor === c.id ? null : c.id);
                 }}
-                title="Quick HP adjust"
+                title={t('fight.vitals.adjustHp')}
               >
-                <span className="text-xs text-muted">HP</span>
-                <span className="font-bold text-lg leading-none">{c.hpCurrent} / {c.hpMax}</span>
+                <span className="text-xs text-muted">{t('fight.vitals.hp')}</span>
+                <span dir="ltr" className="font-bold text-lg leading-none">{c.hpCurrent} / {c.hpMax}</span>
               </button>
 
               {onSetHpMax && (
@@ -212,7 +212,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
               </div>
               
               {c.hpTemp != null && c.hpTemp > 0 && (
-                <span className="tag tag-accent text-xs">+{c.hpTemp} Temp</span>
+                <span className="tag tag-accent text-xs">{t('fight.vitals.temp', { value: c.hpTemp })}</span>
               )}
             </div>
 
@@ -220,7 +220,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
               <div className="flex items-center gap-2 bg-neutral-800 p-2 rounded-md shadow-inner">
                 <TextInput
                   autoFocus
-                  placeholder="-5 or +5"
+                  placeholder={t('fight.vitals.hpPlaceholder')}
                   className="w-24 text-sm cf-target-44"
                   value={hpDraft}
                   onChange={(e) => setHpDraft(e.target.value)}
@@ -229,7 +229,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
                     if (e.key === 'Escape') setAdjustHpFor(null);
                   }}
                 />
-                <Btn className="cf-target-44" density="xs" onClick={() => commitHp(c.id)}>Apply</Btn>
+                <Btn className="cf-target-44" density="xs" onClick={() => commitHp(c.id)}>{t('fight.vitals.apply')}</Btn>
               </div>
             )}
 
@@ -257,7 +257,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
               </div>
               {speed != null && (
                 <div className="flex flex-col items-center cf-target-44 justify-center">
-                  <span className="text-xs text-muted leading-none">Speed</span>
+                  <span className="text-xs text-muted leading-none">{t('fight.vitals.speed')}</span>
                   <span className="font-bold">{speed}</span>
                 </div>
               )}
@@ -283,7 +283,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
               const outcome = deathSaveOutcome?.combatantId === c.id ? deathSaveOutcome.outcome : null;
               return (
                 <div
-                  className={`flex items-center gap-2 ml-auto flex-wrap border px-3 py-1.5 rounded-lg ${dying ? 'border-red-500 bg-red-950/50' : 'border-red-500/50 bg-red-950/30'}`}
+                  className={`flex items-center gap-2 ms-auto flex-wrap border px-3 py-1.5 rounded-lg ${dying ? 'border-red-500 bg-red-950/50' : 'border-red-500/50 bg-red-950/30'}`}
                   data-testid={dying ? 'player-vitals-dying-strip' : 'player-vitals-death-saves'}
                 >
                   <span className="text-xs text-red-200 font-semibold uppercase tracking-wider">
@@ -328,11 +328,11 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
                 const hintKey = conditionHintKey(adapter.id, cond);
                 return (
                   <span key={cond} className="inline-flex items-center gap-1">
-                    <span className="tag tag-neutral text-xs px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-200 border border-neutral-700">{cond}</span>
+                    <span className="tag tag-neutral text-xs px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-200 border border-neutral-700">{adapterConditionLabel(t, cond)}</span>
                     {hintKey && (
                       <RulesHintPopover
                         termId={cond}
-                        termLabel={cond}
+                        termLabel={adapterConditionLabel(t, cond)}
                         hintKey={hintKey}
                         align="end"
                         compendiumHref={
@@ -347,7 +347,7 @@ export function PlayerVitalsHeader({ combatants, charactersById, onHpDelta, onSe
               })}
               {c.turnState?.concentration && (
                 <span className="tag tag-accent text-xs px-2 py-0.5 rounded-full border border-accent/50">
-                  <GameIcon slug="brain" size={14} className="inline mr-1" />
+                  <GameIcon slug="brain" size={14} className="inline me-1" />
                   {c.turnState.concentration}
                 </span>
               )}

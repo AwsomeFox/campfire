@@ -156,6 +156,8 @@
       "trash": "← Back to trash"
     },
     "sessionNumber": "Session {{number}}",
+    "required": "(required)",
+    "optional": "(optional)",
     "number": {
       "enter": "Enter a number.",
       "whole": "Not a whole number.",

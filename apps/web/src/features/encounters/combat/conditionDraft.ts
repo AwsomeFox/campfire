@@ -1,18 +1,19 @@
 import type { CampaignConditionDefinition, ConditionInstance } from '@campfire/schema';
+import type { TFunction } from 'i18next';
 
 export type ConditionSourceOption = { id: number; name: string };
 export type ConditionTiming = ConditionInstance['timing'];
 
-export const CONDITION_TIMING_OPTIONS: Array<{ value: ConditionTiming; label: string }> = [
-  { value: 'none', label: 'Manual / until removed' },
-  { value: 'start-of-turn', label: 'Start of affected turn' },
-  { value: 'end-of-turn', label: 'End of affected turn' },
+export const CONDITION_TIMING_OPTIONS: Array<{ value: ConditionTiming; labelKey: string }> = [
+  { value: 'none', labelKey: 'fight.condition.timing.none' },
+  { value: 'start-of-turn', labelKey: 'fight.condition.timing.start-of-turn' },
+  { value: 'end-of-turn', labelKey: 'fight.condition.timing.end-of-turn' },
 ];
 
-export const SAVE_TIMING_OPTIONS: Array<{ value: ConditionTiming; label: string }> = [
-  { value: 'none', label: 'No repeat save' },
-  { value: 'start-of-turn', label: 'Start of affected turn' },
-  { value: 'end-of-turn', label: 'End of affected turn' },
+export const SAVE_TIMING_OPTIONS: Array<{ value: ConditionTiming; labelKey: string }> = [
+  { value: 'none', labelKey: 'fight.condition.noRepeatSave' },
+  { value: 'start-of-turn', labelKey: 'fight.condition.timing.start-of-turn' },
+  { value: 'end-of-turn', labelKey: 'fight.condition.timing.end-of-turn' },
 ];
 
 export type ConditionDraft = {
@@ -136,7 +137,7 @@ export function buildConditionInstance(
   };
 }
 
-export function conditionSourceLabel(sourceCombatantId: number | null, options: readonly ConditionSourceOption[]): string | null {
+export function conditionSourceLabel(t: TFunction, sourceCombatantId: number | null, options: readonly ConditionSourceOption[]): string | null {
   if (sourceCombatantId == null) return null;
-  return options.find((o) => o.id === sourceCombatantId)?.name ?? `Combatant #${sourceCombatantId}`;
+  return options.find((o) => o.id === sourceCombatantId)?.name ?? t('fight.condition.unknownSource', { id: sourceCombatantId });
 }

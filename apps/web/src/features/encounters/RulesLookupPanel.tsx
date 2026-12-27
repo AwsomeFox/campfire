@@ -324,7 +324,7 @@ export function RulesLookupPanel({ campaignId, ruleSystem, enabledPackSlugs = []
                         {(entry.source || entry.author || entry.license || entry.attribution || packName) && (
                           <div className="text-muted border-t border-subtle pt-1.5" style={{ fontSize: 10 }}>
                             {entry.source || packName || ''}
-                            {entry.author ? ` · by ${entry.author}` : ''}
+                            {entry.author ? ` · ${t('fight.page.ruleAuthor', { name: entry.author })}` : ''}
                             {entry.license ? ` · ${entry.license}` : ''}
                             {entry.attribution ? `. ${entry.attribution}` : ''}
                           </div>

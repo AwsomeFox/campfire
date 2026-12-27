@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { ActionSpec, CampaignConditionDefinition, Character, Combatant, TokenSize, CustomMechanicsProfile, UsableAction } from '@campfire/schema';
 import { defaultCombatantStatblock, hasDeathSavesForAdapter, hasInitiativeRollForAdapter, isCombatantDown, ruleSystemAdapter, STARFINDER_ADAPTER_ID } from '@campfire/schema';
@@ -19,17 +20,17 @@ import { canStabilizeCombatant } from '../combatantLifecycle';
 import { TOKEN_SIZE_OPTIONS } from '../map/BattleMap';
 import { FloatingNumbers } from '../FloatingNumbers';
 import type { HpFeedbackEvent } from '../hpFeedback';
-import { DEATH_STATE_LABEL, DeathSaveTracker } from './DeathSaves';
+import { DEATH_STATE_LABEL_KEY, DeathSaveTracker } from './DeathSaves';
 import type { DeathSaveOutcome } from './deathSaveOutcome';
 import { CONDITION_TIMING_OPTIONS, SAVE_TIMING_OPTIONS, buildConditionInstance, conditionDraftFromDefinition, conditionDraftFromInstance, conditionSourceLabel, emptyConditionDraft, type ConditionDraft, type ConditionSourceOption, type ConditionTiming } from './conditionDraft';
 import { initialStatblockDraftState, statblockDraftReducer, statblockPatchForCommit } from './combatantStatblockDraft';
 import { RulesHintPopover } from '../../../components/RulesHintPopover';
 import { conditionHintKey, rulesHintCompendiumHref } from '../../../lib/rulesHints';
 import { canAdjustSpecialResource, findSpecialResource, specialResourceAdjustBody } from '../../characters/specialCharacterResource';
-import { adapterResourceLabel } from '../../../lib/adapterVocabularyLabel';
+import { adapterConditionLabel, adapterResourceLabel } from '../../../lib/adapterVocabularyLabel';
 import { ReorderMenu } from './ReorderMenu';
 
-const HP_BAND_LABEL: Record<string, string> = { healthy: 'Healthy', bloodied: 'Bloodied', critical: 'Critical', down: 'Down' };
+const HP_BAND_LABEL_KEY: Record<string, string> = { healthy: 'fight.band.healthy', bloodied: 'fight.band.bloodied', critical: 'fight.band.critical', down: 'fight.band.down' };
 const HP_BAND_PCT: Record<string, number> = { healthy: 100, bloodied: 50, critical: 20, down: 0 };
 const HP_BAND_TONE: Record<string, string> = { healthy: '', bloodied: 'low', critical: 'crit', down: 'crit' };
 
@@ -39,9 +40,10 @@ function HpBandBar({ band }: { band: string | null }) {
   return <div className={`cf-hp ${tone}`}><div style={{ width: `${pct}%` }} /></div>;
 }
 
-export function hpDisplay(combatant: Pick<Combatant, 'hpCurrent' | 'hpMax' | 'hpBand'>): string {
+export function hpDisplay(t: TFunction, combatant: Pick<Combatant, 'hpCurrent' | 'hpMax' | 'hpBand'>): string {
   if (combatant.hpCurrent != null && combatant.hpMax != null) return `${combatant.hpCurrent} / ${combatant.hpMax}`;
-  return combatant.hpBand ? (HP_BAND_LABEL[combatant.hpBand] ?? '—') : '—';
+  const band = combatant.hpBand && HP_BAND_LABEL_KEY[combatant.hpBand];
+  return band ? t(band) : '—';
 }
 
 type StatblockPatch = Record<string, unknown>;
@@ -312,7 +314,7 @@ export const CombatantRow = memo(function CombatantRow({
   );
   const controllerLabel = useMemo(() => {
     if (combatant.controllerUserId == null) return null;
-    const name = controllerMember?.displayName || controllerMember?.username || `User #${combatant.controllerUserId}`;
+    const name = controllerMember?.displayName || controllerMember?.username || t('fight.row.user', { id: combatant.controllerUserId });
     return t("encounters.controller.controlledBy", { name });
   }, [combatant.controllerUserId, controllerMember, t]);
   // Issue #1746: one shared reason string for every write control this row disables while
@@ -616,13 +618,11 @@ export const CombatantRow = memo(function CombatantRow({
   // the order — the cleared combatant sinks below every rolled actor — so the title
   // warns the DM. The current-turn pointer is identity-based and stays stable; the
   // server reconciles the positional turnIndex after the write.
-  const runningReorderNote =
-    'Clear initiative back to unrolled' +
-    (running ? ' — re-sorts the turn order while combat is running' : '');
+  const runningReorderNote = t(running ? 'fight.row.clearInitiativeRunning' : 'fight.row.clearInitiative');
 
   const edgeColor = isCurrentTurn ? 'var(--color-accent)' : 'transparent';
   const kindTagClass = combatant.kind === 'character' ? 'tag tag-accent' : combatant.kind === 'npc' ? 'tag tag-outline' : 'tag tag-neutral';
-  const kindLabel = combatant.kind === 'npc' ? 'NPC' : combatant.kind;
+  const kindLabel = t(`fight.kind.${combatant.kind}`);
   // Issue #107: a combatant at 0 HP got no visual treatment mid-fight — the row
   // looked identical bar an empty HP bar, so a "dead" creature was invisible in the
   // order (the end-of-combat summary counts dead/downed separately — issue #492). Dim + desaturate
@@ -651,7 +651,7 @@ export const CombatantRow = memo(function CombatantRow({
       // reveal) wrapped independently into a ragged block with a dead left gutter.
       className={`cf-combatant-row cf-hp-feedback-anchor${feedbackClass}`}
       style={{
-        borderLeft: `2px solid ${edgeColor}`,
+        borderInlineStart: `2px solid ${edgeColor}`,
         background: isCurrentTurn ? 'color-mix(in srgb, var(--color-accent) 8%, transparent)' : 'transparent',
         boxShadow: targeting?.selected ? '0 0 0 2px var(--color-accent)' : targeting?.legal && !targeting?.declared && !targetSelectionUnavailable ? '0 0 0 1px white' : isCurrentTurn ? '0 0 0 1px color-mix(in srgb, var(--color-accent) 35%, transparent)' : 'none',
         opacity: down ? 0.55 : targetSelectionUnavailable ? 0.65 : 1,
@@ -670,14 +670,14 @@ export const CombatantRow = memo(function CombatantRow({
           type="button"
           className="btn btn-ghost cf-target-44"
           data-testid={`combatant-target-toggle-${combatant.id}`}
-          aria-label={targetSelectionUnavailable ? `Target limit reached; ${combatant.name} cannot be selected` : `${targeting.selected ? 'Remove' : 'Select'} ${combatant.name} as an action target`}
+          aria-label={t(targetSelectionUnavailable ? 'fight.row.targetLimitFor' : targeting.selected ? 'fight.row.targetRemove' : 'fight.row.targetSelect', { name: combatant.name })}
           aria-pressed={targeting.selected}
           disabled={targeting.declared || targetSelectionUnavailable}
-          title={targetSelectionUnavailable ? 'Target limit reached' : undefined}
+          title={targetSelectionUnavailable ? t('fight.row.targetLimit') : undefined}
           onClick={targeting.onToggle}
           style={{ flex: 'none', padding: '0 8px', fontSize: 12 }}
         >
-          {targeting.selected ? 'Targeted' : 'Target'}
+          {targeting.selected ? t('fight.row.targeted') : t('fight.row.target')}
         </button>
       )}
       {/* Issue #1746: single accessible reason shared by every write control this row
@@ -692,8 +692,8 @@ export const CombatantRow = memo(function CombatantRow({
           <input
             type="number"
             className="input cf-target-44"
-            aria-label={`Initiative for ${combatant.name}`}
-            title={combatant.initiativeBreakdown?.formula || "Set initiative"}
+            aria-label={t('fight.row.initiativeFor', { name: combatant.name })}
+            title={combatant.initiativeBreakdown?.formula || t('fight.row.setInitiative')}
             value={initDraft}
             disabled={busy}
             placeholder="–"
@@ -730,7 +730,7 @@ export const CombatantRow = memo(function CombatantRow({
             <button
               type="button"
               className="btn btn-ghost cf-target-44"
-              aria-label={`Clear ${combatant.name} roll order`}
+              aria-label={t('fight.row.clearRollOrder', { name: combatant.name })}
               title={runningReorderNote}
               disabled={busy}
               onClick={() => {
@@ -748,16 +748,16 @@ export const CombatantRow = memo(function CombatantRow({
           {adapter.initiativeModel?.mode === 'group' && (
             <select
               className="input cf-target-44"
-              aria-label={`Initiative group for ${combatant.name}`}
+              aria-label={t('fight.row.groupFor', { name: combatant.name })}
               aria-describedby={effectiveTurnTopologyBlocked ? syncBlockedReasonId : undefined}
               value={combatant.initiativeGroup ?? (combatant.kind === 'character' ? 'party' : 'monsters')}
               onChange={(e) => onPatchCombatant?.({ initiativeGroup: e.target.value }, encounterId)}
               disabled={busy || effectiveTurnTopologyBlocked || !canSetInitiative}
-              title="Initiative group"
-              style={{ width: 'auto', marginLeft: 4 }}
+              title={t('fight.row.group')}
+              style={{ width: 'auto', marginInlineStart: 4 }}
             >
-              <option value="party">Party</option>
-              <option value="monsters">Monsters</option>
+              <option value="party">{t('fight.row.groupParty')}</option>
+              <option value="monsters">{t('fight.row.groupMonsters')}</option>
             </select>
           )}
         </div>
@@ -776,14 +776,14 @@ export const CombatantRow = memo(function CombatantRow({
               type="button"
               className="btn btn-primary cf-target-44"
               data-testid={`roll-initiative-${combatant.id}`}
-              aria-label={`Roll initiative for ${combatant.name}`}
+              aria-label={t('fight.row.rollInitiativeFor', { name: combatant.name })}
               aria-describedby={syncBlocked ? syncBlockedReasonId : undefined}
               style={{ padding: '0 8px', height: 30, fontSize: 12, flex: 'none' }}
               disabled={busy || effectiveTurnTopologyBlocked}
-              title="Roll initiative"
+              title={t('fight.row.rollInitiative')}
               onClick={onRollInitiative}
             >
-              Roll initiative
+              {t('fight.row.rollInitiative')}
             </button>
           ) : (
             <span
@@ -810,11 +810,11 @@ export const CombatantRow = memo(function CombatantRow({
               value={combatant.initiativeGroup ?? (combatant.kind === 'character' ? 'party' : 'monsters')}
               onChange={(e) => onPatchCombatant?.({ initiativeGroup: e.target.value }, encounterId)}
               disabled={busy || syncBlocked}
-              title="Initiative group"
-              style={{ width: 'auto', marginLeft: 4 }}
+              title={t('fight.row.group')}
+              style={{ width: 'auto', marginInlineStart: 4 }}
             >
-              <option value="party">Party</option>
-              <option value="monsters">Monsters</option>
+              <option value="party">{t('fight.row.groupParty')}</option>
+              <option value="monsters">{t('fight.row.groupMonsters')}</option>
             </select>
           )}
         </div>
@@ -827,7 +827,7 @@ export const CombatantRow = memo(function CombatantRow({
         {editingIdentity ? (
           <div className="flex gap-2 items-end flex-wrap" style={{ marginBottom: 4 }}>
             <div className="field" style={{ flex: 1, minWidth: 120 }}>
-              <label htmlFor={`rename-${combatant.id}`}>Name</label>
+              <label htmlFor={`rename-${combatant.id}`}>{t('fight.row.name')}</label>
               <TextInput
                 id={`rename-${combatant.id}`}
                 value={nameDraft}
@@ -841,10 +841,10 @@ export const CombatantRow = memo(function CombatantRow({
               />
             </div>
             <div className="field" style={{ width: 72 }}>
-              <label htmlFor={`hpmax-${combatant.id}`}>Max HP</label>
+              <label htmlFor={`hpmax-${combatant.id}`}>{t('fight.row.maxHp')}</label>
               <TextInput
                 id={`hpmax-${combatant.id}`}
-                aria-label={`Max HP for ${combatant.name}`}
+                aria-label={t('fight.row.maxHpFor', { name: combatant.name })}
                 value={hpMaxDraft}
                 disabled={busy}
                 onChange={(e) => setHpMaxDraft(e.target.value)}
@@ -855,17 +855,17 @@ export const CombatantRow = memo(function CombatantRow({
               />
             </div>
             <div className="field" style={{ width: 108 }}>
-              <label htmlFor={`tokensize-${combatant.id}`}>Token size</label>
+              <label htmlFor={`tokensize-${combatant.id}`}>{t('fight.row.size')}</label>
               <select
                 id={`tokensize-${combatant.id}`}
-                aria-label={`Token size for ${combatant.name}`}
+                aria-label={t('fight.row.sizeFor', { name: combatant.name })}
                 value={combatant.tokenSize}
                 disabled={busy}
                 onChange={(e) => onSetTokenSize(e.target.value as TokenSize)}
                 style={{ height: 32, borderRadius: 'var(--radius-md)', border: '1px solid var(--color-divider)', background: 'transparent', color: 'var(--color-text)', fontSize: 12, padding: '0 6px' }}
               >
                 {TOKEN_SIZE_OPTIONS.map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>{t(`fight.tokenSize.${s}`)}</option>
                 ))}
               </select>
             </div>
@@ -875,7 +875,7 @@ export const CombatantRow = memo(function CombatantRow({
                 <select
                   id={`controller-${combatant.id}`}
                   data-testid={`controller-select-${combatant.id}`}
-                  aria-label={`Controller for ${combatant.name}`}
+                  aria-label={t('fight.row.controllerFor', { name: combatant.name })}
                   value={combatant.controllerUserId ?? ''}
                   disabled={busy}
                   onChange={(e) => {
@@ -887,19 +887,20 @@ export const CombatantRow = memo(function CombatantRow({
                   <option value="">{t('encounters.controller.clearControl')}</option>
                   {members.map((m) => (
                     <option key={m.userId} value={m.userId}>
-                      {m.displayName || m.username || `User #${m.userId}`}
+                      {m.displayName || m.username || t('fight.row.user', { id: m.userId })}
                     </option>
                   ))}
                 </select>
               </div>
             )}
-            <Btn onClick={commitIdentity} disabled={busy}>Save</Btn>
-            <button className="btn btn-ghost" style={{ fontSize: 'var(--type-label)' }} onClick={() => { setEditingIdentity(false); setNameDraft(combatant.name); setHpMaxDraft(combatant.hpMax?.toString() ?? ''); }}>Cancel</button>
+            <Btn onClick={commitIdentity} disabled={busy}>{t('fight.row.save')}</Btn>
+            <button className="btn btn-ghost" style={{ fontSize: 'var(--type-label)' }} onClick={() => { setEditingIdentity(false); setNameDraft(combatant.name); setHpMaxDraft(combatant.hpMax?.toString() ?? ''); }}>{t('fight.row.cancel')}</button>
           </div>
         ) : (
           <div style={{ fontSize: 14, display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
             {colorVisionAssist && isCurrentTurn && (
               <span
+                className="inline-block rtl:-scale-x-100"
                 data-testid={`combatant-row-turn-chevron-${combatant.id}`}
                 aria-hidden="true"
                 style={{ color: 'var(--color-accent)', fontSize: 12 }}
@@ -917,7 +918,7 @@ export const CombatantRow = memo(function CombatantRow({
               </span>
             )}
             <span style={down ? { textDecoration: 'line-through' } : undefined}>
-              {down && <GameIcon slug="death-skull" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1.5" />}
+              {down && <GameIcon slug="death-skull" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1.5" />}
               {combatant.name}
             </span>
             <span className={kindTagClass}>
@@ -927,9 +928,9 @@ export const CombatantRow = memo(function CombatantRow({
               <span
                 className="tag tag-neutral"
                 data-testid={`legendary-actions-${combatant.id}`}
-                title="Legendary actions used this round"
+                title={t('fight.row.legendaryHint')}
               >
-                Legendary {legendaryActions.max - legendaryActions.used}/{legendaryActions.max}
+                {t('fight.row.legendary', { left: legendaryActions.max - legendaryActions.used, max: legendaryActions.max })}
               </span>
             )}
             {legendaryActions && (onUseLegendary || onReleaseLegendary) && (
@@ -941,7 +942,7 @@ export const CombatantRow = memo(function CombatantRow({
                     disabled={busy || legendaryActions.used >= legendaryActions.max}
                     onClick={onUseLegendary}
                   >
-                    −1 leg
+                    {t('fight.row.legendaryUse')}
                   </button>
                 )}
                 {onReleaseLegendary && (
@@ -951,53 +952,53 @@ export const CombatantRow = memo(function CombatantRow({
                     disabled={busy}
                     onClick={onReleaseLegendary}
                   >
-                    +1 leg
+                    {t('fight.row.legendaryRelease')}
                   </button>
                 )}
               </span>
             )}
             {(isStarfinder || combatant.eac != null || combatant.kac != null) && (
-              <span className="tag tag-neutral" style={{ fontSize: 10 }} title="Energy AC (EAC) / Kinetic AC (KAC)" data-testid="starfinder-ac-tag">
+              <span className="tag tag-neutral" style={{ fontSize: 10 }} dir="ltr" title={t('fight.row.starfinderAcHint')} data-testid="starfinder-ac-tag">
                 EAC {combatant.eac ?? '—'} · KAC {combatant.kac ?? '—'}
               </span>
             )}
             {combatant.deathState !== 'none' && combatant.deathState !== undefined ? (
               <span className="tag tag-outline">
-                {DEATH_STATE_LABEL[combatant.deathState] ?? 'Down'}
+                {t(DEATH_STATE_LABEL_KEY[combatant.deathState] ?? 'fight.death.down')}
               </span>
             ) : (
               down && (
                 <span className="tag tag-outline">
-                  Down
+                  {t('fight.death.down')}
                 </span>
               )
             )}
             {combatant.turnState?.delaying && (
-              <span className="tag tag-neutral" data-testid={`delaying-${combatant.id}`} title="Delaying their turn">
-                Delaying
+              <span className="tag tag-neutral" data-testid={`delaying-${combatant.id}`} title={t('fight.row.delayingHint')}>
+                {t('fight.row.delaying')}
               </span>
             )}
             {combatant.turnState?.readied && (
               <span
                 className="tag tag-neutral"
                 data-testid={`readied-${combatant.id}`}
-                title={`Readied: ${combatant.turnState.readied}`}
+                title={t('fight.row.readiedHint', { action: combatant.turnState.readied })}
               >
-                Readied
+                {t('fight.row.readied')}
               </span>
             )}
             {combatant.turnState?.concentration && (
               <span
                 className="tag tag-outline"
                 data-testid={`concentration-${combatant.id}`}
-                title={`Concentrating on ${combatant.turnState.concentration}`}
+                title={t('fight.row.concentratingOn', { name: combatant.turnState.concentration })}
                 style={{ gap: 6 }}
               >
-                Conc: {combatant.turnState.concentration}
+                {t('fight.row.concentration', { name: combatant.turnState.concentration })}
                 {canEditPermission && onPatchSourceTurnState && (
                   <button
                     type="button"
-                    aria-label={`Clear ${combatant.name} concentration`}
+                    aria-label={t('fight.row.clearConcentration', { name: combatant.name })}
                     aria-describedby={syncBlockedDescribedBy}
                     onClick={() => onPatchSourceTurnState(combatant.id, { concentration: null })}
                     disabled={busy || syncBlocked}
@@ -1012,7 +1013,7 @@ export const CombatantRow = memo(function CombatantRow({
                       color: 'inherit',
                     }}
                   >
-                    <span aria-hidden="true">x</span>
+                    <span aria-hidden="true">×</span>
                   </button>
                 )}
               </span>
@@ -1021,8 +1022,8 @@ export const CombatantRow = memo(function CombatantRow({
               <button
                 type="button"
                 className="btn btn-ghost cf-target-44"
-                aria-label={`Rename ${combatant.name} or edit its max HP`}
-                title="Rename / edit max HP"
+                aria-label={t('fight.row.renameFor', { name: combatant.name })}
+                title={t('fight.row.rename')}
                 disabled={busy}
                 onClick={() => setEditingIdentity(true)}
                 style={{ fontSize: 'var(--type-label)' }}
@@ -1142,41 +1143,42 @@ export const CombatantRow = memo(function CombatantRow({
         {(combatant.conditionInstances?.length ?? 0) > 0 ? (
           <div id={`combatant-${combatant.id}-conditions`} tabIndex={-1} style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
             {combatant.conditionInstances!.map((inst) => {
-              const sourceCombatantName = conditionSourceLabel(inst.sourceCombatantId, conditionSourceOptions);
+              const sourceCombatantName = conditionSourceLabel(t, inst.sourceCombatantId, conditionSourceOptions);
               const details = [
-                inst.source ? `Source: ${inst.source}` : '',
-                sourceCombatantName ? `Source combatant: ${sourceCombatantName}` : '',
-                inst.ruleEntryId != null ? `Rule entry #${inst.ruleEntryId}` : '',
-                inst.roundsRemaining != null ? `${inst.roundsRemaining} round${inst.roundsRemaining === 1 ? '' : 's'} remaining` : '',
-                inst.timing !== 'none' ? `Expires: ${inst.timing}` : '',
-                inst.saveTiming !== 'none' ? `Save timing: ${inst.saveTiming}` : '',
-                inst.isConcentration ? 'Concentration-linked' : '',
-                inst.custom ? 'Custom condition' : '',
-                inst.notes ? `Notes: ${inst.notes}` : '',
-                inst.saveAbility ? `Save: DC ${inst.saveDc ?? '?'} ${inst.saveAbility}` : '',
+                inst.source ? t('fight.condition.detailSource', { source: inst.source }) : '',
+                sourceCombatantName ? t('fight.condition.detailCombatant', { name: sourceCombatantName }) : '',
+                inst.ruleEntryId != null ? t('fight.condition.detailRule', { id: inst.ruleEntryId }) : '',
+                inst.roundsRemaining != null ? t('fight.condition.detailRounds', { count: inst.roundsRemaining }) : '',
+                inst.timing !== 'none' ? t('fight.condition.detailExpires', { timing: t(`fight.condition.timing.${inst.timing}`) }) : '',
+                inst.saveTiming !== 'none' ? t('fight.condition.detailSaveTiming', { timing: t(`fight.condition.timing.${inst.saveTiming}`) }) : '',
+                inst.isConcentration ? t('fight.condition.detailLinked') : '',
+                inst.custom ? t('fight.condition.detailCustom') : '',
+                inst.notes ? t('fight.condition.detailNotes', { notes: inst.notes }) : '',
+                inst.saveAbility ? t('fight.condition.detailSave', { dc: inst.saveDc ?? '?', ability: inst.saveAbility }) : '',
               ].filter(Boolean).join(' · ');
+              const conditionLabel = adapterConditionLabel(t, inst.name);
               return (
                 <span
                   key={inst.id || inst.name}
                   className="tag tag-outline"
-                  title={details || inst.name}
+                  title={details || conditionLabel}
                   style={{ gap: 6, display: 'inline-flex', alignItems: 'center' }}
                 >
                   <span>
-                    {inst.name}
-                    {inst.stacks > 1 && <strong style={{ marginLeft: 3 }}>×{inst.stacks}</strong>}
+                    {conditionLabel}
+                    {inst.stacks > 1 && <strong style={{ marginInlineStart: 3 }}>×{inst.stacks}</strong>}
                     {inst.isConcentration && (
-                      <span role="img" aria-label="Concentration linked" title="Concentration linked" style={{ marginLeft: 4 }}>
+                      <span role="img" aria-label={t('fight.condition.linked')} title={t('fight.condition.linked')} style={{ marginInlineStart: 4 }}>
                         🔮
                       </span>
                     )}
                     {inst.roundsRemaining != null && (
-                      <span className="tag tag-neutral text-[10px]" style={{ marginLeft: 4, padding: '0 4px' }}>
-                        {inst.roundsRemaining}r
+                      <span className="tag tag-neutral text-[10px]" style={{ marginInlineStart: 4, padding: '0 4px' }}>
+                        {t('fight.condition.roundsShort', { count: inst.roundsRemaining })}
                       </span>
                     )}
                     {inst.saveAbility && (
-                      <span className="text-[10px] text-muted" style={{ marginLeft: 4 }}>
+                      <span className="text-[10px] text-muted" style={{ marginInlineStart: 4 }}>
                         [{inst.saveAbility}{inst.saveDc != null ? ` ${inst.saveDc}` : ''}]
                       </span>
                     )}
@@ -1189,7 +1191,7 @@ export const CombatantRow = memo(function CombatantRow({
                     return (
                       <RulesHintPopover
                         termId={inst.id || inst.name}
-                        termLabel={inst.name}
+                        termLabel={conditionLabel}
                         hintKey={hintKey}
                         compendiumHref={
                           rulesHintCompendiumAvailable && rulesHintCampaignId != null
@@ -1204,7 +1206,7 @@ export const CombatantRow = memo(function CombatantRow({
                       <button
                         type="button"
                         className="cf-target-44"
-                        aria-label={`Edit ${inst.name}`}
+                        aria-label={t('fight.condition.edit', { name: conditionLabel })}
                         aria-describedby={syncBlockedDescribedBy}
                         onClick={() => {
                           setEditingConditionId(inst.id);
@@ -1227,12 +1229,12 @@ export const CombatantRow = memo(function CombatantRow({
                           justifyContent: 'center',
                         }}
                       >
-                        <span aria-hidden="true">edit</span>
+                        <span aria-hidden="true">{t('fight.condition.editShort')}</span>
                       </button>
                       <button
                         type="button"
                         className="cf-target-44"
-                        aria-label={`Remove ${inst.name}`}
+                        aria-label={t('fight.condition.remove', { name: conditionLabel })}
                         aria-describedby={syncBlockedDescribedBy}
                         onClick={() => onPatchCombatant ? onPatchCombatant({ removeConditionInstanceId: inst.id }, encounterId) : onRemoveCondition(inst.name)}
                         disabled={busy || syncBlocked}
@@ -1250,7 +1252,7 @@ export const CombatantRow = memo(function CombatantRow({
                           justifyContent: 'center',
                         }}
                       >
-                        <span aria-hidden="true">x</span>
+                        <span aria-hidden="true">×</span>
                       </button>
                     </>
                   )}
@@ -1266,11 +1268,11 @@ export const CombatantRow = memo(function CombatantRow({
               const hintKey = conditionHintKey(adapter.id, cond);
               return (
               <span key={cond} className="tag tag-outline" style={{ gap: 6 }}>
-                {cond}
+                {adapterConditionLabel(t, cond)}
                 {hintKey && (
                   <RulesHintPopover
                     termId={cond}
-                    termLabel={cond}
+                    termLabel={adapterConditionLabel(t, cond)}
                     hintKey={hintKey}
                     compendiumHref={
                       rulesHintCompendiumAvailable && rulesHintCampaignId != null
@@ -1283,7 +1285,7 @@ export const CombatantRow = memo(function CombatantRow({
                   <button
                     type="button"
                     className="cf-target-44"
-                    aria-label={`Remove ${cond}`}
+                    aria-label={t('fight.condition.remove', { name: adapterConditionLabel(t, cond) })}
                     aria-describedby={syncBlockedDescribedBy}
                     onClick={() => onRemoveCondition(cond)}
                     disabled={busy || syncBlocked}
@@ -1326,7 +1328,7 @@ export const CombatantRow = memo(function CombatantRow({
                   }}
                 >
                   <p className="text-muted text-xs" style={{ flexBasis: '100%', margin: 0 }}>
-                    Quick condition:
+                    {t('fight.condition.quick')}
                   </p>
                   {conditionSuggestions.slice(0, 12).map((s) => (
                     <button
@@ -1346,11 +1348,11 @@ export const CombatantRow = memo(function CombatantRow({
                         setAddingCondition(false);
                       }}
                     >
-                      {s}
+                      {adapterConditionLabel(t, s)}
                     </button>
                   ))}
-                  <button type="button" className="btn btn-ghost" style={{ fontSize: 'var(--type-label)' }} onClick={() => setShowFullCondition(true)}>More options…</button>
-                  <button type="button" className="btn btn-ghost" style={{ fontSize: 'var(--type-label)' }} onClick={() => setAddingCondition(false)}>Cancel</button>
+                  <button type="button" className="btn btn-ghost" style={{ fontSize: 'var(--type-label)' }} onClick={() => setShowFullCondition(true)}>{t('fight.condition.more')}</button>
+                  <button type="button" className="btn btn-ghost" style={{ fontSize: 'var(--type-label)' }} onClick={() => setAddingCondition(false)}>{t('fight.condition.cancel')}</button>
                 </div>
               ) : (
               <form
@@ -1366,10 +1368,10 @@ export const CombatantRow = memo(function CombatantRow({
                 }}
               >
                 <p className="text-muted text-xs" style={{ flexBasis: '100%', margin: 0 }}>
-                  {editingConditionId ? 'Edit structured condition instance.' : 'Add a structured condition instance.'}
+                  {editingConditionId ? t('fight.condition.editTitle') : t('fight.condition.addTitle')}
                 </p>
                 <div className="field" style={{ minWidth: 150, flex: '1 1 180px' }}>
-                  <label htmlFor={`condition-name-${combatant.id}`}>Condition</label>
+                  <label htmlFor={`condition-name-${combatant.id}`}>{t('fight.condition.name')}</label>
                   <input
                     id={`condition-name-${combatant.id}`}
                     className="input cf-target-44"
@@ -1378,7 +1380,7 @@ export const CombatantRow = memo(function CombatantRow({
                     maxLength={40}
                     disabled={busy}
                     autoFocus
-                    placeholder="Known or custom condition"
+                    placeholder={t('fight.condition.namePlaceholder')}
                     onChange={(e) => {
                       const definition = conditionDefinitions.find(
                         (candidate) => candidate.name.toLowerCase() === e.target.value.trim().toLowerCase(),
@@ -1392,24 +1394,24 @@ export const CombatantRow = memo(function CombatantRow({
                   />
                   <datalist id={`condition-vocab-${combatant.id}`}>
                     {conditionSuggestions.map((s) => (
-                      <option key={s} value={s} />
+                      <option key={s} value={s}>{adapterConditionLabel(t, s)}</option>
                     ))}
                   </datalist>
                 </div>
                 <div className="field" style={{ minWidth: 130, flex: '1 1 150px' }}>
-                  <label htmlFor={`condition-source-${combatant.id}`}>Source</label>
+                  <label htmlFor={`condition-source-${combatant.id}`}>{t('fight.condition.source')}</label>
                   <input
                     id={`condition-source-${combatant.id}`}
                     className="input cf-target-44"
                     value={conditionDraft.source}
                     maxLength={160}
                     disabled={busy}
-                    placeholder="Spell, trap, aura..."
+                    placeholder={t('fight.condition.sourcePlaceholder')}
                     onChange={(e) => setConditionDraft((prev) => ({ ...prev, source: e.target.value }))}
                   />
                 </div>
                 <div className="field" style={{ minWidth: 130, flex: '1 1 150px' }}>
-                  <label htmlFor={`condition-source-combatant-${combatant.id}`}>Source combatant</label>
+                  <label htmlFor={`condition-source-combatant-${combatant.id}`}>{t('fight.condition.sourceCombatant')}</label>
                   <select
                     id={`condition-source-combatant-${combatant.id}`}
                     value={conditionDraft.sourceCombatantId}
@@ -1418,7 +1420,7 @@ export const CombatantRow = memo(function CombatantRow({
                     className="input cf-target-44"
                     style={{ borderRadius: 'var(--radius-md)', border: '1px solid var(--color-divider)', background: 'transparent', color: 'var(--color-text)', fontSize: 12, padding: '0 6px' }}
                   >
-                    <option value="">None</option>
+                    <option value="">{t('fight.condition.none')}</option>
                     {conditionSourceOptions.map((source) => (
                       <option key={source.id} value={source.id}>
                         {source.name}
@@ -1427,7 +1429,7 @@ export const CombatantRow = memo(function CombatantRow({
                   </select>
                 </div>
                 <div className="field" style={{ minWidth: 64, flex: '1 1 80px' }}>
-                  <label htmlFor={`condition-rule-${combatant.id}`}>Rule ID</label>
+                  <label htmlFor={`condition-rule-${combatant.id}`}>{t('fight.condition.ruleId')}</label>
                   <input
                     id={`condition-rule-${combatant.id}`}
                     className="input cf-target-44"
@@ -1440,7 +1442,7 @@ export const CombatantRow = memo(function CombatantRow({
                   />
                 </div>
                 <div className="field" style={{ minWidth: 64, flex: '1 1 80px' }}>
-                  <label htmlFor={`condition-duration-${combatant.id}`}>Rounds</label>
+                  <label htmlFor={`condition-duration-${combatant.id}`}>{t('fight.condition.rounds')}</label>
                   <input
                     id={`condition-duration-${combatant.id}`}
                     className="input cf-target-44"
@@ -1449,12 +1451,12 @@ export const CombatantRow = memo(function CombatantRow({
                     max={999}
                     value={conditionDraft.durationRounds}
                     disabled={busy}
-                    placeholder="Until clear"
+                    placeholder={t('fight.condition.roundsPlaceholder')}
                     onChange={(e) => setConditionDraft((prev) => ({ ...prev, durationRounds: e.target.value }))}
                   />
                 </div>
                 <div className="field" style={{ minWidth: 142 }}>
-                  <label htmlFor={`condition-expiry-${combatant.id}`}>Tick / expire</label>
+                  <label htmlFor={`condition-expiry-${combatant.id}`}>{t('fight.condition.tick')}</label>
                   <select
                     id={`condition-expiry-${combatant.id}`}
                     value={conditionDraft.timing}
@@ -1464,12 +1466,12 @@ export const CombatantRow = memo(function CombatantRow({
                     style={{ borderRadius: 'var(--radius-md)', border: '1px solid var(--color-divider)', background: 'transparent', color: 'var(--color-text)', fontSize: 12, padding: '0 6px' }}
                   >
                     {CONDITION_TIMING_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      <option key={opt.value} value={opt.value}>{t(opt.labelKey)}</option>
                     ))}
                   </select>
                 </div>
                 <div className="field" style={{ minWidth: 142 }}>
-                  <label htmlFor={`condition-save-timing-${combatant.id}`}>Repeat save</label>
+                  <label htmlFor={`condition-save-timing-${combatant.id}`}>{t('fight.condition.repeatSave')}</label>
                   <select
                     id={`condition-save-timing-${combatant.id}`}
                     value={conditionDraft.saveTiming}
@@ -1479,12 +1481,12 @@ export const CombatantRow = memo(function CombatantRow({
                     style={{ borderRadius: 'var(--radius-md)', border: '1px solid var(--color-divider)', background: 'transparent', color: 'var(--color-text)', fontSize: 12, padding: '0 6px' }}
                   >
                     {SAVE_TIMING_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      <option key={opt.value} value={opt.value}>{t(opt.labelKey)}</option>
                     ))}
                   </select>
                 </div>
                 <div className="field" style={{ minWidth: 56, flex: '1 1 64px' }}>
-                  <label htmlFor={`condition-save-ability-${combatant.id}`}>Save</label>
+                  <label htmlFor={`condition-save-ability-${combatant.id}`}>{t('fight.condition.save')}</label>
                   <input
                     id={`condition-save-ability-${combatant.id}`}
                     className="input cf-target-44"
@@ -1496,7 +1498,7 @@ export const CombatantRow = memo(function CombatantRow({
                   />
                 </div>
                 <div className="field" style={{ minWidth: 56, flex: '1 1 64px' }}>
-                  <label htmlFor={`condition-save-dc-${combatant.id}`}>DC</label>
+                  <label htmlFor={`condition-save-dc-${combatant.id}`}>{t('fight.condition.dc')}</label>
                   <input
                     id={`condition-save-dc-${combatant.id}`}
                     className="input cf-target-44"
@@ -1508,7 +1510,7 @@ export const CombatantRow = memo(function CombatantRow({
                   />
                 </div>
                 <div className="field" style={{ minWidth: 56, flex: '1 1 64px' }}>
-                  <label htmlFor={`condition-stacks-${combatant.id}`}>Stacks</label>
+                  <label htmlFor={`condition-stacks-${combatant.id}`}>{t('fight.condition.stacks')}</label>
                   <input
                     id={`condition-stacks-${combatant.id}`}
                     className="input cf-target-44"
@@ -1527,7 +1529,7 @@ export const CombatantRow = memo(function CombatantRow({
                     disabled={busy || conditionDraft.sourceCombatantId === ''}
                     onChange={(e) => setConditionDraft((prev) => ({ ...prev, isConcentration: e.target.checked }))}
                   />
-                  Concentration link
+                  {t('fight.condition.link')}
                 </label>
                 {conditionDraft.isConcentration && (
                   <label className="flex items-center gap-1 text-xs" style={{ minHeight: 32 }}>
@@ -1537,18 +1539,18 @@ export const CombatantRow = memo(function CombatantRow({
                       disabled={busy || !onPatchSourceTurnState}
                       onChange={(e) => setConditionDraft((prev) => ({ ...prev, syncConcentration: e.target.checked }))}
                     />
-                    Mark source concentrating
+                    {t('fight.condition.markSource')}
                   </label>
                 )}
                 <div className="field" style={{ minWidth: 180, flex: '2 1 240px' }}>
-                  <label htmlFor={`condition-notes-${combatant.id}`}>Notes</label>
+                  <label htmlFor={`condition-notes-${combatant.id}`}>{t('fight.condition.notes')}</label>
                   <input
                     id={`condition-notes-${combatant.id}`}
                     className="input cf-target-44"
                     value={conditionDraft.notes}
                     maxLength={300}
                     disabled={busy}
-                    placeholder="Save ends, while in aura, stage 2..."
+                    placeholder={t('fight.condition.notesPlaceholder')}
                     onChange={(e) => setConditionDraft((prev) => ({ ...prev, notes: e.target.value }))}
                   />
                 </div>
@@ -1562,12 +1564,12 @@ export const CombatantRow = memo(function CombatantRow({
                       style={{ fontSize: 'var(--type-label)' }}
                       onClick={() => setConditionDraft((prev) => ({ ...draftForConditionName(s, prev.sourceCombatantId ? Number(prev.sourceCombatantId) : null), source: prev.source, ruleEntryId: prev.ruleEntryId }))}
                     >
-                      {s}
+                      {adapterConditionLabel(t, s)}
                     </button>
                   ))}
                   {conditionSuggestions.length > 12 && (
                     <span className="text-muted text-xs" style={{ alignSelf: 'center' }}>
-                      Type to pick from all {conditionSuggestions.length} known conditions, or enter a custom one.
+                      {t('fight.condition.typeToPick', { count: conditionSuggestions.length })}
                     </span>
                   )}
                 </div>
@@ -1577,7 +1579,7 @@ export const CombatantRow = memo(function CombatantRow({
                   title={syncBlockedReason}
                   aria-describedby={syncBlockedDescribedBy}
                 >
-                  {editingConditionId ? 'Update condition' : 'Add condition'}
+                  {editingConditionId ? t('fight.condition.update') : t('fight.condition.add')}
                 </Btn>
                 <button
                   type="button"
@@ -1590,7 +1592,7 @@ export const CombatantRow = memo(function CombatantRow({
                     setAddingCondition(false);
                   }}
                 >
-                  Cancel
+                  {t('fight.condition.cancel')}
                 </button>
               </form>
               )
@@ -1608,7 +1610,7 @@ export const CombatantRow = memo(function CombatantRow({
                     setAddingCondition(true);
                   }}
                 >
-                  + condition
+                  {t('fight.condition.addShort')}
                 </button>
               </GatedControl>
             )}
@@ -1619,13 +1621,13 @@ export const CombatantRow = memo(function CombatantRow({
                 type="button"
                 className="btn btn-ghost"
                 disabled={busy || syncBlocked || (combatant.rpCurrent ?? 0) < 1 || (combatant.spCurrent ?? 0) >= combatant.spMax}
-                title={syncBlockedReason ?? ((combatant.rpCurrent ?? 0) < 1 ? 'Requires at least 1 Resolve Point' : '10-minute Stamina Rest: spends 1 RP to restore full SP')}
+                title={syncBlockedReason ?? ((combatant.rpCurrent ?? 0) < 1 ? t('fight.row.staminaNeeds') : t('fight.row.staminaHint'))}
                 aria-describedby={syncBlockedDescribedBy}
                 onClick={() => onPatchCombatant({ spSet: combatant.spMax, rpDelta: -1 }, encounterId)}
                 style={{ fontSize: 'var(--type-label)', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
                 data-testid="stamina-rest-btn"
               >
-                ⛺ Stamina Rest (1 RP → Full SP)
+                {t('fight.row.stamina')}
               </button>
             )}
 
@@ -1636,12 +1638,12 @@ export const CombatantRow = memo(function CombatantRow({
                   type="button"
                   className="btn btn-ghost"
                   disabled={busy || syncBlocked}
-                  title={syncBlockedReason ?? 'Stabilize combatant at 0 HP'}
+                  title={syncBlockedReason ?? t('fight.row.stabilizeHint')}
                   aria-describedby={syncBlockedDescribedBy}
                   onClick={() => onPatchCombatant({ deathState: 'stable' }, encounterId)}
                   style={{ fontSize: 'var(--type-label)', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
                 >
-                  Stabilize
+                  {t('fight.row.stabilize')}
                 </button>
                 {combatant.rpMax != null && combatant.rpMax > 0 && (
                   <>
@@ -1649,23 +1651,23 @@ export const CombatantRow = memo(function CombatantRow({
                       type="button"
                       className="btn btn-ghost"
                       disabled={busy || syncBlocked || (combatant.rpCurrent ?? 0) < 1}
-                      title={syncBlockedReason ?? 'Spend 1 RP to stabilize'}
+                      title={syncBlockedReason ?? t('fight.row.stabilizeRpHint')}
                       aria-describedby={syncBlockedDescribedBy}
                       onClick={() => onPatchCombatant({ deathState: 'stable', rpDelta: -1 }, encounterId)}
                       style={{ fontSize: 'var(--type-label)', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
                     >
-                      Stabilize (1 RP)
+                      {t('fight.row.stabilizeRp')}
                     </button>
                     <button
                       type="button"
                       className="btn btn-ghost"
                       disabled={busy || syncBlocked || (combatant.rpCurrent ?? 0) < 1}
-                      title={syncBlockedReason ?? 'Spend 1 RP to revive at 1 HP'}
+                      title={syncBlockedReason ?? t('fight.row.reviveRpHint')}
                       aria-describedby={syncBlockedDescribedBy}
                       onClick={() => onPatchCombatant({ hpSet: 1, deathState: 'none', rpDelta: -1 }, encounterId)}
                       style={{ fontSize: 'var(--type-label)', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
                     >
-                      Revive 1 HP (1 RP)
+                      {t('fight.row.reviveRp')}
                     </button>
                   </>
                 )}
@@ -1720,7 +1722,7 @@ export const CombatantRow = memo(function CombatantRow({
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitStatblock('explicit');
             }}
           >
-            <summary className="text-xs text-muted cursor-pointer">Edit statblock</summary>
+            <summary className="text-xs text-muted cursor-pointer">{t('fight.row.editStatblock')}</summary>
             <CombatantStatblockEditor
               value={statblockDraftState.draft}
               onChange={(next) => dispatchStatblockDraft({ type: 'edit', statblock: next })}
@@ -1825,18 +1827,18 @@ export const CombatantRow = memo(function CombatantRow({
         {combatant.hpCurrent != null && combatant.hpMax != null ? (
           <>
             {combatant.hpTemp != null && combatant.hpTemp > 0 && (
-              <div style={{ textAlign: 'right', marginBottom: 2 }}>
-                <span className="tag tag-accent" title="Temporary HP — absorbs damage first">
-                  <GameIcon slug="shield" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{combatant.hpTemp}
+              <div style={{ textAlign: 'end', marginBottom: 2 }}>
+                <span className="tag tag-accent" title={t('fight.row.tempHint')}>
+                  <GameIcon slug="shield" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" />{combatant.hpTemp}
                 </span>
               </div>
             )}
             {/* SP Bar & Status (if Starfinder / SP pool present) */}
             {combatant.spMax != null && combatant.spMax > 0 && (
               <div style={{ marginBottom: 4 }} data-testid="starfinder-sp-indicator">
-                <div style={{ fontSize: 11.5, textAlign: 'right', marginBottom: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <span className="text-muted font-semibold" style={{ fontSize: 10, letterSpacing: '0.04em' }}>SP</span>
-                  <span>{combatant.spCurrent ?? 0} / {combatant.spMax}</span>
+                <div style={{ fontSize: 11.5, textAlign: 'end', marginBottom: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <span className="text-muted font-semibold" style={{ fontSize: 10, letterSpacing: '0.04em' }}>{t('fight.row.sp')}</span>
+                  <span dir="ltr">{combatant.spCurrent ?? 0} / {combatant.spMax}</span>
                 </div>
                 <div className="cf-hp" style={{ background: 'var(--color-neutral-800)', height: 6, borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
                   <div
@@ -1853,28 +1855,28 @@ export const CombatantRow = memo(function CombatantRow({
             )}
             {/* HP Bar & Status */}
             <div>
-              <div style={{ fontSize: 12.5, textAlign: 'right', marginBottom: 3, display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'baseline' }}>
+              <div style={{ fontSize: 12.5, textAlign: 'end', marginBottom: 3, display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'baseline' }}>
                 {combatant.spMax != null && combatant.spMax > 0 && (
-                  <span className="text-muted font-semibold" style={{ fontSize: 10, letterSpacing: '0.04em', marginRight: 'auto' }}>HP</span>
+                  <span className="text-muted font-semibold" style={{ fontSize: 10, letterSpacing: '0.04em', marginInlineEnd: 'auto' }}>{t('fight.row.hp')}</span>
                 )}
-                <span>
-                  {hpDisplay(combatant)}
+                <span dir="ltr">
+                  {hpDisplay(t, combatant)}
                 </span>
               </div>
               <HpBar current={combatant.hpCurrent} max={combatant.hpMax} colorVisionAssist={colorVisionAssist} />
             </div>
             {/* RP (Resolve Points) indicator for Starfinder */}
             {combatant.rpMax != null && combatant.rpMax > 0 && (
-              <div style={{ fontSize: 11, textAlign: 'right', marginTop: 4, display: 'flex', gap: 4, justifyContent: 'flex-end', alignItems: 'center' }} title="Resolve Points" data-testid="starfinder-rp-indicator">
-                <span className="text-muted font-semibold" style={{ fontSize: 10, letterSpacing: '0.04em' }}>RP</span>
-                <span style={{ fontSize: 11, fontWeight: 700 }}>{combatant.rpCurrent ?? 0} / {combatant.rpMax}</span>
+              <div style={{ fontSize: 11, textAlign: 'end', marginTop: 4, display: 'flex', gap: 4, justifyContent: 'flex-end', alignItems: 'center' }} title={t('fight.row.rpHint')} data-testid="starfinder-rp-indicator">
+                <span className="text-muted font-semibold" style={{ fontSize: 10, letterSpacing: '0.04em' }}>{t('fight.row.rp')}</span>
+                <span dir="ltr" style={{ fontSize: 11, fontWeight: 700 }}>{combatant.rpCurrent ?? 0} / {combatant.rpMax}</span>
                 {canEditPermission && onPatchCombatant && (
-                  <span style={{ display: 'inline-flex', gap: 2, marginLeft: 2 }}>
+                  <span style={{ display: 'inline-flex', gap: 2, marginInlineStart: 2 }}>
                     <button
                       type="button"
                       className="btn btn-ghost !px-1 text-[10px] cf-density-xs"
                       disabled={busy || syncBlocked || (combatant.rpCurrent ?? 0) <= 0}
-                      title={syncBlockedReason ?? 'Decrease Resolve Points'}
+                      title={syncBlockedReason ?? t('fight.row.rpDown')}
                       aria-describedby={syncBlockedDescribedBy}
                       onClick={() => onPatchCombatant({ rpDelta: -1 }, encounterId)}
                     >
@@ -1884,7 +1886,7 @@ export const CombatantRow = memo(function CombatantRow({
                       type="button"
                       className="btn btn-ghost !px-1 text-[10px] cf-density-xs"
                       disabled={busy || syncBlocked || (combatant.rpCurrent ?? 0) >= combatant.rpMax}
-                      title={syncBlockedReason ?? 'Increase Resolve Points'}
+                      title={syncBlockedReason ?? t('fight.row.rpUp')}
                       aria-describedby={syncBlockedDescribedBy}
                       onClick={() => onPatchCombatant({ rpDelta: 1 }, encounterId)}
                     >
@@ -1897,8 +1899,8 @@ export const CombatantRow = memo(function CombatantRow({
           </>
         ) : (
           <>
-            <div style={{ fontSize: 12.5, textAlign: 'right', marginBottom: 3 }} title="Exact HP is hidden for monsters">
-              {hpDisplay(combatant)}
+            <div style={{ fontSize: 12.5, textAlign: 'end', marginBottom: 3 }} title={t('fight.row.hpHidden')}>
+              {hpDisplay(t, combatant)}
             </div>
             <HpBandBar band={combatant.hpBand} />
           </>
@@ -1910,9 +1912,9 @@ export const CombatantRow = memo(function CombatantRow({
             <input
               type="number"
               min={0}
-              aria-label={`Set temporary HP for ${combatant.name}`}
+              aria-label={t('fight.row.setTemp', { name: combatant.name })}
               aria-describedby={syncBlockedDescribedBy}
-              placeholder="temp"
+              placeholder={t('fight.row.temp')}
               value={tempDraft}
               disabled={busy || syncBlocked}
               title={syncBlockedReason}
@@ -1952,25 +1954,25 @@ export const CombatantRow = memo(function CombatantRow({
                    `busy` intentionally does NOT disable this button; only the sync gate
                    (issue #1746) does, since a blocked write really cannot be trusted. */
                 disabled={syncBlocked}
-                aria-label={`${step < 0 ? 'Reduce' : 'Increase'} ${combatant.name}'s HP by ${Math.abs(step)} (hold Shift for ${Math.abs(step) * 5}; currently ${combatant.hpCurrent} of ${combatant.hpMax})`}
+                aria-label={t(step < 0 ? 'fight.row.hpDown' : 'fight.row.hpUp', { name: combatant.name, step: Math.abs(step), more: Math.abs(step) * 5, current: combatant.hpCurrent, max: combatant.hpMax })}
                 onClick={(e) => onHpDelta(e.shiftKey ? step * 5 : step)}
               >
-                {step > 0 ? `+${step}` : `−${Math.abs(step)}`}
+                <bdi dir="ltr">{step > 0 ? `+${step}` : `−${Math.abs(step)}`}</bdi>
               </button>
             </GatedControl>
           ))}
-          <div style={{ display: 'flex', gap: 4, marginLeft: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 4, marginInlineStart: 4, alignItems: 'center', flexWrap: 'wrap' }}>
             <input
               type="number"
               min="0"
-              placeholder="Amt"
+              placeholder={t('fight.row.amount')}
               value={exactHp}
               onChange={(e) => setExactHp(e.target.value)}
               className="input cf-target-44"
               // 72: at 60 the padding left ~31px of text box, so even the three-character
               // "Amt" placeholder was clipped to "Am".
               style={{ width: 72, textAlign: 'center' }}
-              aria-label="Exact HP amount"
+              aria-label={t('fight.row.amountLabel')}
               disabled={syncBlocked}
             />
             <button
@@ -1978,7 +1980,7 @@ export const CombatantRow = memo(function CombatantRow({
               className="btn btn-secondary cf-target-44"
               style={{ padding: '0 8px', fontSize: 13 }}
               disabled={!exactHp || isNaN(parseInt(exactHp, 10)) || syncBlocked}
-              aria-label="Apply exact damage"
+              aria-label={t('fight.row.damageLabel')}
               onClick={() => {
                 const val = parseInt(exactHp, 10);
                 if (!isNaN(val)) {
@@ -1987,14 +1989,14 @@ export const CombatantRow = memo(function CombatantRow({
                 }
               }}
             >
-              Dmg
+              {t('fight.row.damage')}
             </button>
             <button
               type="button"
               className="btn btn-secondary cf-target-44"
               style={{ padding: '0 8px', fontSize: 13 }}
               disabled={!exactHp || isNaN(parseInt(exactHp, 10)) || syncBlocked}
-              aria-label="Apply exact healing"
+              aria-label={t('fight.row.healLabel')}
               onClick={() => {
                 const val = parseInt(exactHp, 10);
                 if (!isNaN(val)) {
@@ -2003,7 +2005,7 @@ export const CombatantRow = memo(function CombatantRow({
                 }
               }}
             >
-              Heal
+              {t('fight.row.heal')}
             </button>
           </div>
         </div>
@@ -2054,7 +2056,7 @@ export const CombatantRow = memo(function CombatantRow({
           style={{ width: 44, height: 44, flex: 'none' }}
           disabled={busy}
           onClick={onRemove}
-          aria-label={`Remove ${combatant.name}`}
+          aria-label={t('fight.row.remove', { name: combatant.name })}
         >
           <UIIcon name="close" size="xs" />
         </button>

@@ -439,6 +439,7 @@ export default function RunSessionPage() {
   } = useCurrentTurn({ cid, eid, encounter, charactersQuery, reads });
   const sheetsInteractive = inlineCharacterSheetsInteractive(eventStatus);
   const sheetsStatusLabel = inlineCharacterSheetsStatusLabel(
+    t,
     eventStatus,
     charactersQuery.isFetching && !charactersQuery.isLoading,
   );
@@ -542,7 +543,7 @@ export default function RunSessionPage() {
     const advanced = advanceCombatLogAnnouncements(eventsQuery.data, cursor);
     combatLogAnnouncementRef.current = { encounterId: eid, cursor: advanced.cursor };
 
-    const message = formatCombatLogAnnouncementBatch(advanced.appendedEvents);
+    const message = formatCombatLogAnnouncementBatch(t, advanced.appendedEvents);
     if (message) {
       // ID-based cursor already skips known events; dedupeKey is a belt-and-braces
       // guard if the same append batch is announced twice after a reconnect race.
@@ -603,7 +604,7 @@ export default function RunSessionPage() {
     if (!encounter) return;
     const previous = previousEncounterStatusRef.current;
     if (previous?.encounterId === eid && previous.status !== encounter.status && encounter.status === 'ended') {
-      announce('Encounter ended');
+      announce(t('fight.page.ended'));
     }
 
     if (previous?.encounterId === eid && previous.status !== 'preparing' && encounter.status === 'preparing') {
@@ -624,12 +625,12 @@ export default function RunSessionPage() {
       if (encounter.status === 'running') {
         revealedEncounterIdsRef.current.add(eid);
       }
-      setRevealTick((t) => t + 1);
+      setRevealTick((tick) => tick + 1);
     }
     pendingRollInitiativeCountRef.current = 0;
 
     previousEncounterStatusRef.current = { encounterId: eid, status: encounter.status };
-  }, [eid, encounter, announce]);
+  }, [eid, encounter, announce, t]);
 
   const myUserId = me?.user.id;
   const membersQuery = useQuery({
@@ -1380,7 +1381,7 @@ export default function RunSessionPage() {
 
   const removedName = pendingCombatantUndo?.name ?? t('encounters.run.removeDialog.unnamed');
   const lifecycle = dmLifecycleActions(encounter.status);
-  const deleteCopy = deleteConfirmCopy(encounter.status);
+  const deleteCopy = deleteConfirmCopy(t, encounter.status);
   // Only a DM can load a hidden encounter at all; the server answers everyone else with a 404.
   const runningHidden = encounterRunning && encounter.hidden;
   const leftOutCharacters = canDmWrite ? charactersLeftOut(characters, encounter) : [];
@@ -1393,7 +1394,7 @@ export default function RunSessionPage() {
           message={actionError?.message ?? loadError ?? ''}
           context={
             actionError
-              ? `at ${formatTime(actionError.at)}`
+              ? t('fight.page.errorAt', { time: formatTime(actionError.at) })
               : undefined
           }
           onRetry={() => {
@@ -1435,7 +1436,7 @@ export default function RunSessionPage() {
       {/* Transient "the AI just acted" row(s) (#344 point 2) — sourced from live tool
           events touching encounter or party state (including loot/treasury grants). */}
       {aiToasts.length > 0 && (
-        <div className="flex flex-col gap-1" style={{ paddingLeft: 2 }}>
+        <div className="flex flex-col gap-1" style={{ paddingInlineStart: 2 }}>
           {aiToasts.map((toast) => (
             <AiDmToolActivityRow key={toast.key} chip={toast.chip} at={toast.at} />
           ))}
@@ -1476,7 +1477,7 @@ export default function RunSessionPage() {
               data-testid={ENCOUNTER_SYNC_CHIP_TESTID}
               title={encounterSyncLastSyncTitle}
             >
-              {encounterSyncChipLabel(encounterSync)}
+              {encounterSyncChipLabel(t, encounterSync)}
             </span>
           )}
           {/* AI-DM presence chip (#344) — the Driver's live session chat is available
@@ -1531,8 +1532,8 @@ export default function RunSessionPage() {
               && encounter.currentCombatantId === orderedCombatants[0].id
             }
             nextTurnAriaKeyshortcuts={nextTurnShortcut.ariaKeyshortcuts}
-            nextTurnTitle={`Next turn${nextTurnShortcut.titleSuffix}`}
-            deleteLabel={encounter.status === 'preparing' ? 'Cancel' : 'Delete'}
+            nextTurnTitle={t('fight.page.nextTurn', { shortcut: nextTurnShortcut.titleSuffix })}
+            deleteLabel={encounter.status === 'preparing' ? t('fight.page.cancel') : t('fight.page.delete')}
             onRollInitiative={rollInitiative}
             onStart={startEncounter}
             onUndoTurn={undoTurn}
@@ -2037,8 +2038,8 @@ export default function RunSessionPage() {
       )}
       {actionUndo && (
         <UndoSnackbar
-          message={`${actionUndo.label} applied.`}
-          successMessage="Action undone."
+          message={t('fight.page.applied', { action: actionUndo.label })}
+          successMessage={t('fight.page.actionUndone')}
           onUndo={async () => {
             await undoAction.mutateAsync(actionUndo.token);
           }}
@@ -2083,10 +2084,10 @@ export default function RunSessionPage() {
           title={deleteCopy.title}
           body={deleteCopy.body}
           confirmLabel={
-            encounter.status === 'preparing' ? 'Cancel preparation' : 'Delete encounter'
+            encounter.status === 'preparing' ? t('fight.page.cancelConfirm') : t('fight.page.deleteConfirm')
           }
           pendingLabel={
-            encounter.status === 'preparing' ? 'Cancelling preparation…' : 'Deleting encounter…'
+            encounter.status === 'preparing' ? t('fight.page.cancelPending') : t('fight.page.deletePending')
           }
           busy={deleteEncounterMut.isPending}
           onConfirm={deleteEncounter}
@@ -2095,7 +2096,7 @@ export default function RunSessionPage() {
       )}
       {pendingTrashUndo && (
         <UndoSnackbar
-          message="Encounter moved to Trash."
+          message={t('fight.page.trashed')}
           onUndo={undoTrashEncounter}
           onExpire={() => navigate(`/c/${cid}/encounters`)}
         />

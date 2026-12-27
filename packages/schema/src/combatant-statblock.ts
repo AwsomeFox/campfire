@@ -12,28 +12,6 @@ import { CharacterAction } from './character-action';
 import { damagePartAmount, readDamageAmount, readDamageList } from './damage-list';
 
 // ---------------------------------------------------------------------------
-// Inline help (issue #425) — surfaced in the statblock editor + Use flow.
-// ---------------------------------------------------------------------------
-
-/** Field-level help for the quick statblock editor and action controls. */
-export const COMBATANT_STATBLOCK_HELP = {
-  ac: 'Armor Class — the target number an attack roll must meet or exceed. Leave blank if unknown.',
-  hp: 'Max HP for this statblock — the template value. Saving to the campaign library carries it along, and adding from the library seeds the new combatant’s Max HP from it. Leave blank if unknown.',
-  abilityScores: 'Ability scores or modifiers used for attack/save math when an action does not carry an explicit bonus.',
-  actions: 'Named attacks, spells, and features. Actions with enough structure show a Use button; others keep their full prose.',
-  traits: 'Passive special abilities (keen senses, magic resistance, etc.).',
-  notes: 'Freeform DM notes — never used for resolver math.',
-  actionName: 'Short label shown on the combat card and in the turn workspace.',
-  actionKind: 'Category hint: melee, ranged, spell, reaction, legendary, or feature.',
-  toHit: 'Printed attack bonus (e.g. +5). When set, it overrides ability-based math.',
-  damage: 'Damage expression shown in prose (e.g. 2d6+3 slashing).',
-  targetAc: 'Which defence the attack compares against (usually AC).',
-  actionNotes: 'Full rules text — always preserved even when the action is resolver-ready.',
-  resolvable: 'When true, Campfire can roll attack/save math and apply damage atomically.',
-  library: 'Campaign library entries can be cloned, edited, and re-added to future encounters.',
-} as const;
-
-// ---------------------------------------------------------------------------
 // Statblock data model
 // ---------------------------------------------------------------------------
 

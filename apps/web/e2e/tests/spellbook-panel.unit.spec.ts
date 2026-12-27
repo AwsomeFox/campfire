@@ -11,6 +11,7 @@ import {
 } from '../../src/features/encounters/SpellbookPanel';
 import { deriveTurnSpells, TurnWorkspace as TurnWorkspaceSchema, type TurnSuggestedAction, type ActionSpec } from '@campfire/schema';
 import { applyOptimisticSpellSlotDelta } from '../../src/features/encounters/optimisticSpellSlots';
+import { enText as t } from '../lib/enText';
 
 /** Minimal-but-valid ActionSpec builder for spell-derivation fixtures. */
 function spec(overrides: { spellLevel?: number; concentration?: boolean; slot?: string } = {}): ActionSpec {
@@ -62,11 +63,11 @@ test.describe('In-combat Spellbook — real data, no fabrication (issue #1900)',
   });
 
   test('formatLevelName formats levels accurately', () => {
-    expect(formatLevelName(0)).toBe('Cantrips');
-    expect(formatLevelName(1)).toBe('1st Level');
-    expect(formatLevelName(2)).toBe('2nd Level');
-    expect(formatLevelName(3)).toBe('3rd Level');
-    expect(formatLevelName(4)).toBe('4th Level');
+    expect(formatLevelName(t, 0)).toBe('Cantrips');
+    expect(formatLevelName(t, 1)).toBe('1st Level');
+    expect(formatLevelName(t, 2)).toBe('2nd Level');
+    expect(formatLevelName(t, 3)).toBe('3rd Level');
+    expect(formatLevelName(t, 4)).toBe('4th Level');
   });
 
   test('filterSpells filters by name, school, or casting time', () => {

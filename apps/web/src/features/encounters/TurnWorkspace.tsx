@@ -32,6 +32,7 @@ import { GatedControl } from '../../components/GatedControl';
 import { SpellbookPanel, hasSpellbookContent, type SpellItem, type SpellSlotMap, type SpellCastContext } from './SpellbookPanel';
 import { GameIcon } from '../../components/GameIcon';
 import { QuickRollButtons } from './QuickRollButtons';
+import { serverFightText, turnSlotHelp, turnSlotLabel } from './serverFightText';
 import { turnEndGateReason, turnEndStandingReason } from './turnEndGate';
 import { RulesHintPopover } from '../../components/RulesHintPopover';
 import { standardActionHintKey, rulesHintCompendiumHref } from '../../lib/rulesHints';
@@ -44,6 +45,7 @@ const TURN_END_STANDING_ID = 'turn-end-standing-reason';
 // invisible on touch and to keyboard/screen-reader users, and this array's copy was 5e text
 // hardcoded regardless of the active rule system.
 const STANDARD_ACTIONS = [
+  // The label is the name of the rule in the compendium. What a reader sees is `fight.standardAction`.
   { id: 'attack', label: 'Attack', icon: 'crossed-swords' },
   { id: 'dash', label: 'Dash', icon: 'running-shoe' },
   { id: 'dodge', label: 'Dodge', icon: 'shield' },
@@ -129,7 +131,10 @@ function SlotChip({
   unit?: string;
   step?: number;
 }) {
+  const { t } = useTranslation();
   const isMovement = slot.kind === 'movement';
+  const unitLabel = t(`fight.turn.unit.${unit}`, { defaultValue: unit });
+  const help = turnSlotHelp(t, slot.help);
   const remaining = Math.max(0, slot.max - slot.used);
   const spent = slot.used >= slot.max && slot.max > 0;
   return (
@@ -138,20 +143,20 @@ function SlotChip({
       style={{ background: spent ? 'var(--color-neutral-800)' : 'transparent' }}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-white" title={slot.help}>
-          {slot.label}
+        <span className="text-sm font-semibold text-white" title={help}>
+          {turnSlotLabel(t, slot.label)}
         </span>
         <span className="text-xs text-muted">
-          {isMovement ? `${slot.used}/${slot.max} ${unit}` : `${remaining}/${slot.max}`}
+          {isMovement ? t('fight.turn.moved', { used: slot.used, max: slot.max, unit: unitLabel }) : `${remaining}/${slot.max}`}
         </span>
       </div>
-      <p className="text-[11px] text-muted m-0 leading-tight">{slot.help}</p>
+      <p className="text-[11px] text-muted m-0 leading-tight">{help}</p>
       <div className="flex gap-1">
         <button type="button" className="btn btn-ghost text-[11px] cf-target-44" disabled={disabled} onClick={onUse}>
-          {isMovement ? `+${step} ${unit}` : 'Use'}
+          {isMovement ? t('fight.turn.moveMore', { step, unit: unitLabel }) : t('fight.turn.use')}
         </button>
         <button type="button" className="btn btn-ghost text-[11px] cf-target-44" disabled={disabled || slot.used <= 0} onClick={onRelease}>
-          {isMovement ? `-${step} ${unit}` : 'Undo'}
+          {isMovement ? t('fight.turn.moveLess', { step, unit: unitLabel }) : t('fight.turn.undo')}
         </button>
       </div>
     </div>
@@ -205,7 +210,7 @@ export function TurnWorkspace({
   const turnState = useMutation({
     mutationFn: (patch: Record<string, unknown>) => {
       const cid = turn?.current?.combatantId;
-      if (cid == null) throw new Error('No current combatant to update — refresh and try again.');
+      if (cid == null) throw new Error(t('fight.turn.noCurrent'));
       return api.post(`${API}/encounters/${encounterId}/combatants/${cid}/turn-state`, patch);
     },
     onMutate: () => setError(null),
@@ -223,12 +228,12 @@ export function TurnWorkspace({
   const turnRound = turn?.round ?? 0;
   useEffect(() => {
     if (isYourTurn && currentId != null) {
-      announce(`Your turn — round ${turnRound}, ${currentName}.`, {
+      announce(t('fight.turn.yourTurnAnnounce', { round: turnRound, name: currentName }), {
         assertive: true,
         dedupeKey: `your-turn:${encounterId}:${currentId}:${turnRound}`,
       });
     }
-  }, [announce, encounterId, isYourTurn, currentId, currentName, turnRound]);
+  }, [announce, encounterId, isYourTurn, currentId, currentName, turnRound, t]);
 
   // Issue #1920 — table audio chime + haptic on the same your-turn edge as the
   // announce above, deduped the same way (a key per encounter+actor+round) so a
@@ -282,11 +287,11 @@ export function TurnWorkspace({
   }, [turn?.suggestedActions, actionFilter]);
 
   const tabs = useMemo(() => [
-    { id: 'action', label: 'Actions' },
-    { id: 'bonus', label: 'Bonus Actions' },
-    { id: 'reaction', label: 'Reactions' },
-    { id: 'other', label: 'Other / Limited Use' },
-  ] as const, []);
+    { id: 'action', label: t('fight.turn.tabs.action') },
+    { id: 'bonus', label: t('fight.turn.tabs.bonus') },
+    { id: 'reaction', label: t('fight.turn.tabs.reaction') },
+    { id: 'other', label: t('fight.turn.tabs.other') },
+  ] as const, [t]);
 
   useEffect(() => {
     if (actionItems[activeTab].length === 0) {
@@ -336,10 +341,10 @@ export function TurnWorkspace({
       {/* Prominent actor / round / next actor + Spellbook toggle. */}
       <div className="flex items-center justify-between gap-2.5 flex-wrap">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <span className="text-xs uppercase tracking-wide text-muted">Round {turn.round}</span>
+          <span className="text-xs uppercase tracking-wide text-muted">{t('fight.turn.round', { round: turn.round })}</span>
           <h2 className="text-lg font-extrabold text-white m-0">{turn.current.name}</h2>
-          <span className="tag tag-neutral">now</span>
-          {turn.next && <span className="text-sm text-muted">Next: {turn.next.name}</span>}
+          <span className="tag tag-neutral">{t('fight.turn.now')}</span>
+          {turn.next && <span className="text-sm text-muted">{t('fight.turn.next', { name: turn.next.name })}</span>}
         </div>
         {hasSpellbookData && (
           <button
@@ -347,10 +352,10 @@ export function TurnWorkspace({
             className="btn btn-secondary text-xs cf-target-44 flex items-center gap-1.5 min-h-[44px]"
             data-testid="toggle-spellbook-btn"
             aria-expanded={showSpellbook}
-            aria-label="Toggle spellbook panel"
+            aria-label={t('fight.turn.spellbookToggle')}
             onClick={() => setShowSpellbook((prev) => !prev)}
           >
-            <span>🔮 Spellbook</span>
+            <span>{t('fight.turn.spellbook')}</span>
           </button>
         )}
       </div>
@@ -383,39 +388,39 @@ export function TurnWorkspace({
         <div className="rounded-lg border border-red-500/40 bg-red-950/30 p-3 space-y-2" data-testid="turn-death-save-card">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
-              <span className="tag tag-danger font-semibold">Unconscious & Dying (0 HP)</span>
-              <p className="text-xs text-muted m-0 mt-1">Roll a d20 death saving throw to stabilize or revive.</p>
+              <span className="tag tag-danger font-semibold">{t('fight.turn.dyingTag')}</span>
+              <p className="text-xs text-muted m-0 mt-1">{t('fight.turn.dyingHint')}</p>
             </div>
             <button
               type="button"
               className="btn btn-primary min-h-[44px] min-w-[44px] px-4 py-2 font-bold text-sm flex items-center gap-1.5"
               data-testid="turn-roll-death-save"
-              aria-label={`Roll a death save for ${turn.current.name}`}
+              aria-label={t('fight.turn.rollDeathSaveFor', { name: turn.current.name })}
               disabled={controlsDisabled || deathSavePending || isCombatantPending?.(turn.current.combatantId) || !onRollDeathSave}
               onClick={() => {
                 if (onRollDeathSave && turn.current) onRollDeathSave({ id: turn.current.combatantId, name: turn.current.name });
               }}
             >
-              🎲 Roll Death Save
+              {t('fight.turn.rollDeathSave')}
             </button>
           </div>
           <div className="flex items-center gap-4 text-xs text-muted pt-1 flex-wrap">
-            <span>Successes: <strong className="text-white">{turn.current.deathSaveSuccesses ?? 0}/3</strong></span>
-            <span>Failures: <strong className="text-red-400">{turn.current.deathSaveFailures ?? 0}/3</strong></span>
+            <span>{t('fight.turn.successes')} <strong className="text-white">{turn.current.deathSaveSuccesses ?? 0}/3</strong></span>
+            <span>{t('fight.turn.failures')} <strong className="text-red-400">{turn.current.deathSaveFailures ?? 0}/3</strong></span>
           </div>
         </div>
       )}
 
       {isDying && (
         <p className="text-xs text-amber-400 m-0 italic">
-          Character is unconscious — normal actions and movement are suppressed while dying.
+          {t('fight.turn.dyingNoActions')}
         </p>
       )}
 
       {/* Action economy — adapter-defined slots with plain-language help + usage. */}
       {turn.actionEconomy.length > 0 && (
         <section>
-          <h3 className="text-sm font-semibold text-white mb-1.5">Action economy</h3>
+          <h3 className="text-sm font-semibold text-white mb-1.5">{t('fight.turn.economy')}</h3>
           <div className="flex gap-2 flex-wrap">
             {(() => {
               const isFeet = !gridUnit || gridUnit === 'ft' || gridUnit === 'feet';
@@ -449,42 +454,41 @@ export function TurnWorkspace({
               // Issue #1939: undefined on any adapter without an authored hint (every
               // non-5e system today) — no affordance renders, never 5e text on another system.
               const hintKey = standardActionHintKey(adapter.id, act.id);
+              const actionLabel = t(`fight.standardAction.${act.id}`);
               return (
                 <div key={act.id} className="flex flex-col items-center gap-0.5">
                   <button
                     type="button"
-                    aria-label={act.label}
+                    aria-label={actionLabel}
                     disabled={actionDisabled}
                     className="btn btn-ghost flex flex-col items-center justify-center gap-1 min-h-[44px] min-w-[44px] sm:min-w-[56px] p-2"
                     onClick={() => {
-                      const currentName = turn.current?.name ?? 'Combatant';
+                      const currentName = turn.current?.name ?? t('fight.turn.combatant');
+                      announce(t('fight.turn.actionAnnounce', { name: currentName, action: actionLabel }));
                       if (act.id === 'attack') {
-                        announce(`${currentName} action: Attack`);
                         const el = document.getElementById('turn-suggested-actions-search');
                         if (el) {
                           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                           el.focus();
                         }
                       } else if (act.id === 'ready') {
-                        announce(`${currentName} action: Ready`);
                         const el = document.getElementById('turn-readied-input');
                         if (el) {
                           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                           el.focus();
                         }
                       } else {
-                        announce(`${currentName} action: ${act.label}`);
                         turnState.mutate({ useSlot: 'action' });
                       }
                     }}
                   >
                     <GameIcon slug={act.icon} size={20} />
-                    <span className="text-[10px] hidden sm:block">{act.label}</span>
+                    <span className="text-[10px] hidden sm:block">{actionLabel}</span>
                   </button>
                   {hintKey && (
                     <RulesHintPopover
                       termId={act.id}
-                      termLabel={act.label}
+                      termLabel={actionLabel}
                       hintKey={hintKey}
                       compendiumHref={
                         rulesHintCompendiumAvailable && campaignId != null
@@ -505,14 +509,14 @@ export function TurnWorkspace({
           +/− controls, so the second copy read as two different numbers to reconcile. */}
       <div className="flex gap-4 flex-wrap text-sm">
         <span className="text-muted">
-          Reaction: <span className="text-white">{turn.reactionAvailable ? 'available' : 'used'}</span>
+          {t('fight.turn.reaction')} <span className="text-white">{turn.reactionAvailable ? t('fight.turn.available') : t('fight.turn.used')}</span>
         </span>
         <span className="text-muted">
-          Concentration:{' '}
-          <span className="text-white">{turn.concentration ?? 'none'}</span>
+          {t('fight.turn.concentration')}{' '}
+          <span className="text-white">{turn.concentration ?? t('fight.turn.noConcentration')}</span>
           {turn.concentration && (
-            <button type="button" className="btn btn-ghost text-[11px] ml-1 cf-target-44" disabled={controlsDisabled} onClick={() => turnState.mutate({ concentration: null })}>
-              clear
+            <button type="button" className="btn btn-ghost text-[11px] ms-1 cf-target-44" disabled={controlsDisabled} onClick={() => turnState.mutate({ concentration: null })}>
+              {t('fight.turn.clearConcentration')}
             </button>
           )}
         </span>
@@ -521,7 +525,7 @@ export function TurnWorkspace({
       {/* Delay / ready (issue #487) — MVP flags on the current turn. */}
       {(turn.isYourTurn || isDm) && (
         <section data-testid="turn-delay-ready">
-          <h3 className="text-sm font-semibold text-white mb-1.5">Delay &amp; ready</h3>
+          <h3 className="text-sm font-semibold text-white mb-1.5">{t('fight.turn.delayAndReady')}</h3>
           <div className="flex gap-2 flex-wrap items-center">
             <button
               type="button"
@@ -530,7 +534,7 @@ export function TurnWorkspace({
               data-testid="workspace-delay-toggle"
               onClick={() => turnState.mutate({ delaying: !currentTurnState?.delaying })}
             >
-              {currentTurnState?.delaying ? 'Resume turn' : 'Delay turn'}
+              {currentTurnState?.delaying ? t('fight.turn.resume') : t('fight.turn.delay')}
             </button>
             <input
               id="turn-readied-input"
@@ -592,8 +596,8 @@ export function TurnWorkspace({
             {turn.activeEffects.map((e) => (
               <li key={e.id} className="text-sm text-muted flex items-center gap-2">
                 <span className="text-white">{e.name}</span>
-                {e.roundsRemaining != null && <span className="tag tag-neutral text-[11px]">{e.roundsRemaining} {t('encounters.workspace.rd')}</span>}
-                {e.saveAbility && <span className="text-[11px]">{t('encounters.workspace.save')}: {e.saveAbility}{e.saveDc != null ? ` DC ${e.saveDc}` : ''}</span>}
+                {e.roundsRemaining != null && <span className="tag tag-neutral text-[11px]">{t('fight.turn.roundsLeft', { count: e.roundsRemaining })}</span>}
+                {e.saveAbility && <span className="text-[11px]">{t(e.saveDc != null ? 'fight.turn.saveDc' : 'fight.turn.save', { ability: e.saveAbility, dc: e.saveDc })}</span>}
                 <button type="button" className="btn btn-ghost text-[11px] cf-target-44" disabled={controlsDisabled} onClick={() => turnState.mutate({ removeEffectId: e.id })}>
                   {t('encounters.workspace.remove')}
                 </button>
@@ -611,7 +615,7 @@ export function TurnWorkspace({
               <h3 className="text-sm font-semibold text-white mb-1">{t('encounters.workspace.startOfTurn')}</h3>
               <ul className="list-none p-0 m-0 space-y-1">
                 {turn.startPrompts.map((p) => (
-                  <li key={p.id} className="text-sm text-muted">• {p.message}</li>
+                  <li key={p.id} className="text-sm text-muted">• {serverFightText(t, p.message)}</li>
                 ))}
               </ul>
             </div>
@@ -621,7 +625,7 @@ export function TurnWorkspace({
               <h3 className="text-sm font-semibold text-white mb-1">{t('encounters.workspace.beforeYouEnd')}</h3>
               <ul className="list-none p-0 m-0 space-y-1">
                 {turn.endPrompts.map((p) => (
-                  <li key={p.id} className="text-sm text-muted">• {p.message}</li>
+                  <li key={p.id} className="text-sm text-muted">• {serverFightText(t, p.message)}</li>
                 ))}
               </ul>
             </div>
@@ -698,12 +702,12 @@ export function TurnWorkspace({
                       />
                     </div>
                     <div className="flex items-center gap-2 text-xs text-muted flex-wrap mt-0.5">
-                      <span className="tag tag-neutral">{a.source}</span>
+                      <span className="tag tag-neutral">{t(`fight.source.${a.source.toLowerCase()}`, { defaultValue: a.source })}</span>
                       {/* Issue #1901 review (devin-ai-integration): the equipping item's name
                           used to overwrite `source` itself, breaking tab bucketing and the
                           spell-list heuristic above. It's carried in its own field now — still
                           shown here, just no longer masquerading as the action-economy hint. */}
-                      {a.equippedItemName && <span className="tag tag-neutral">{`equipped: ${a.equippedItemName}`}</span>}
+                      {a.equippedItemName && <span className="tag tag-neutral">{t('fight.turn.equipped', { name: a.equippedItemName })}</span>}
                       {rangeText && <span>{rangeText}</span>}
                       {targetText && <span>{targetText}</span>}
                     </div>

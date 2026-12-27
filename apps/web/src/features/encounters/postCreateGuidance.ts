@@ -6,6 +6,7 @@
  * and the create-form name field live here so unit specs can pin the wording
  * without mounting the pages.
  */
+import type { TFunction } from 'i18next';
 
 /** Stable control id — matches Field `fieldIds('encounter', 'name')` (issue #886). */
 export const ENCOUNTER_NAME_ID = 'encounter-name';
@@ -74,7 +75,7 @@ export type PreparingGuidance = {
  * Preparing-banner copy after create. When the active party was auto-added,
  * say so explicitly and point at enemies/reinforcements — never "add the party".
  */
-export function preparingGuidance(input: PreparingGuidanceInput): PreparingGuidance {
+export function preparingGuidance(t: TFunction, input: PreparingGuidanceInput): PreparingGuidance {
   const {
     partyCombatantCount,
     enemyCombatantCount,
@@ -86,41 +87,27 @@ export function preparingGuidance(input: PreparingGuidanceInput): PreparingGuida
 
   let lead: string;
   if (partyCombatantCount > 0) {
-    lead = 'Your active party was added automatically; add enemies or reinforcements.';
+    lead = t('fight.guide.partyIn');
   } else if (campaignHasActiveParty) {
-    lead = 'No party members are in this fight yet — add them below, then enemies.';
+    lead = t('fight.guide.partyMissing');
   } else {
-    lead = initiativeRollSupported
-      ? 'No active party to auto-add. Add combatants below, then roll initiative and Start.'
-      : 'No active party to auto-add. Add combatants below, put them in turn order, then Start.';
+    lead = t(initiativeRollSupported ? 'fight.guide.noParty' : 'fight.guide.noPartyOrder');
   }
 
   const nextSteps: string[] = [];
   if (enemyCombatantCount === 0) {
-    nextSteps.push(
-      campaignHasCompendium
-        ? 'Add enemies from the Compendium (or Manual / NPC tabs).'
-        : 'Add enemies with the Manual or NPC tabs (no compendium monsters loaded yet).',
-    );
+    nextSteps.push(t(campaignHasCompendium ? 'fight.guide.addEnemies' : 'fight.guide.addEnemiesManual'));
   } else {
-    nextSteps.push(
-      initiativeRollSupported
-        ? 'Adjust the roster, then roll initiative.'
-        : 'Adjust the roster — this system has no initiative roll, so turn order is the roster order. Drag a combatant to move it.',
-    );
+    nextSteps.push(t(initiativeRollSupported ? 'fight.guide.adjust' : 'fight.guide.adjustOrder'));
   }
 
   if (!hasMap) {
-    nextSteps.push('Optional: attach a battle map before you Start.');
+    nextSteps.push(t('fight.guide.attachMap'));
   } else {
-    nextSteps.push('Place tokens on the map, then Start when ready.');
+    nextSteps.push(t('fight.guide.placeTokens'));
   }
 
-  nextSteps.push(
-    initiativeRollSupported
-      ? 'Lifecycle: Preparing → Initiative → Running → Ended.'
-      : 'Lifecycle: Preparing → Turn order → Running → Ended.',
-  );
+  nextSteps.push(t(initiativeRollSupported ? 'fight.guide.lifecycle' : 'fight.guide.lifecycleOrder'));
 
   return { lead, nextSteps };
 }
@@ -133,18 +120,18 @@ export type PlayerGuidanceInput = {
 /**
  * Player-facing guidance copy for non-DM viewers or lifecycle states (issue #1470).
  */
-export function playerGuidance(input: PlayerGuidanceInput): string {
+export function playerGuidance(t: TFunction, input: PlayerGuidanceInput): string {
   const { status, currentCombatantName } = input;
   if (status === 'preparing') {
-    return 'Waiting for the DM to start.';
+    return t('fight.guide.waiting');
   }
   if (status === 'running') {
     return currentCombatantName
-      ? `It's ${currentCombatantName}'s turn.`
-      : 'Combat in progress.';
+      ? t('fight.guide.turnOf', { name: currentCombatantName })
+      : t('fight.guide.running');
   }
   if (status === 'ended') {
-    return 'Combat has ended.';
+    return t('fight.guide.ended');
   }
   return '';
 }

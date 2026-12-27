@@ -169,7 +169,7 @@ export function TurnElapsedChip({ turnStartedAt, turnTimerSeconds, audience, cla
       title={label}
       aria-label={label}
     >
-      <GameIcon slug={LEVEL_ICON[level]} size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />
+      <GameIcon slug={LEVEL_ICON[level]} size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" />
       {formatTurnElapsed(elapsed)}
     </span>
   );

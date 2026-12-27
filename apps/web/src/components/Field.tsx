@@ -24,6 +24,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { TextArea, TextInput, type UiDensity } from './ui';
 import { densityClass } from './density';
 
@@ -58,20 +59,22 @@ export function useFieldPrefix(idPrefix?: string): string {
 
 /** Visible + AT required marker for labels. */
 export function RequiredMarker() {
+  const { t } = useTranslation();
   return (
     <>
       {' '}
       <span aria-hidden="true" style={{ color: 'var(--color-danger, #f87171)' }}>
         *
       </span>
-      <span className="sr-only">(required)</span>
+      <span className="sr-only">{t('common.required')}</span>
     </>
   );
 }
 
 /** Visible optional hint when the control is clearly non-required. */
 export function OptionalMarker() {
-  return <span className="text-muted font-normal normal-case tracking-normal"> (optional)</span>;
+  const { t } = useTranslation();
+  return <span className="text-muted font-normal normal-case tracking-normal"> {t('common.optional')}</span>;
 }
 
 /** Same predicate as the help-block render — keep aria-describedby in lockstep. */

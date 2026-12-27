@@ -1,4 +1,6 @@
 import type { EncounterEvent } from '@campfire/schema';
+import type { TFunction } from 'i18next';
+import { serverFightText, targetResultText } from './serverFightText';
 
 export interface CombatLogAnnouncementCursor {
   seenEventIds: Set<number>;
@@ -25,25 +27,30 @@ export function groupCombatLogEvents(events: readonly EncounterEvent[]): CombatL
   return chains;
 }
 
+/** What happened, in the reader's language. A note is what a person typed, so it stays as it is. */
+function eventDetail(t: TFunction, event: EncounterEvent): string {
+  return event.type === 'note' ? event.detail.trim() : serverFightText(t, event.detail);
+}
+
 /** Concise summary for a correlated action chain; falls back to the first event. */
-export function formatCombatLogChainSummary(chain: CombatLogChain): string {
-  if (chain.events.length === 0) return 'Combat log updated';
+export function formatCombatLogChainSummary(t: TFunction, chain: CombatLogChain): string {
+  if (chain.events.length === 0) return t('fight.log.updated');
   const declare = chain.events.find((e) => e.phase === 'declare') ?? chain.events[0];
   const actor = declare.actor?.trim();
   const actionName = declare.metadata?.actionName?.trim();
-  if (actor && actionName) return `${actor}: used ${actionName}`;
-  return formatCombatLogEventSummary(declare);
+  if (actor && actionName) return t('fight.log.used', { name: actor, action: actionName });
+  return formatCombatLogEventSummary(t, declare);
 }
 
 /** Expandable detail lines for a chain (player-safe text preferred). */
-export function formatCombatLogChainDetails(chain: CombatLogChain): string[] {
+export function formatCombatLogChainDetails(t: TFunction, chain: CombatLogChain): string[] {
   const lines: string[] = [];
   for (const event of chain.events) {
     if (event.phase === 'declare') continue;
-    const text = event.metadata?.playerText?.trim() || event.detail.trim();
+    const playerText = event.metadata?.playerText?.trim();
+    const text = playerText ? targetResultText(t, playerText) : eventDetail(t, event);
     if (!text) continue;
-    const prefix = event.target?.trim() ? `${event.target}: ` : '';
-    lines.push(`${prefix}${text}`);
+    lines.push(event.target?.trim() ? t('fight.log.named', { name: event.target, text }) : text);
   }
   return lines;
 }
@@ -55,7 +62,7 @@ function punctuate(value: string): string {
 }
 
 /** Concise text shared by the visible history and its screen-reader announcement. */
-export function formatCombatLogEventSummary(event: EncounterEvent): string {
+export function formatCombatLogEventSummary(t: TFunction, event: EncounterEvent): string {
   const detail = event.detail.trim();
 
   // Turn events keep names on actor/target (issue #869) so redaction cannot be bypassed
@@ -63,26 +70,27 @@ export function formatCombatLogEventSummary(event: EncounterEvent): string {
   // "Combat started" detail as an opening-turn prefix.
   if (event.type === 'turn') {
     if (event.actor) {
-      if (/^combat started$/i.test(detail)) return `Combat started — ${event.actor}'s turn`;
+      if (/^combat started$/i.test(detail)) return t('fight.log.startedTurnOf', { name: event.actor });
       // Legacy rows may still embed the name in detail — prefer that verbatim only when
       // it already mentions the (possibly redacted) actor, otherwise build from actor.
-      if (detail && detail.includes(event.actor)) return detail;
-      return `${event.actor}'s turn`;
+      if (detail && detail.includes(event.actor) && detail !== `${event.actor}'s turn`) return detail;
+      return t('fight.log.turnOf', { name: event.actor });
     }
-    return detail || 'Turn changed';
+    return eventDetail(t, event) || t('fight.log.turnChanged');
   }
 
   const actor = event.actor?.trim() || null;
   const target = event.target?.trim() || null;
-  const participants = actor && target && actor !== target ? `${actor} to ${target}` : target ?? actor;
+  const participants = actor && target && actor !== target ? t('fight.log.actorToTarget', { actor, target }) : target ?? actor;
+  const text = eventDetail(t, event);
 
-  if (!participants) return detail || 'Combat log updated';
+  if (!participants) return text || t('fight.log.updated');
   // The persisted damage/heal/condition/death details are verb phrases ("took
   // 7 damage", "gained Prone", …). A target-only event therefore reads most
   // naturally without an inserted colon and preserves the established visible-log
   // wording used by players and existing browser journeys.
-  if (target && !actor) return detail ? `${target} ${detail}` : target;
-  return detail ? `${participants}: ${detail}` : participants;
+  if (target && !actor) return text ? t('fight.log.outcome', { name: target, text }) : target;
+  return text ? t('fight.log.named', { name: participants, text }) : participants;
 }
 
 /**
@@ -90,25 +98,26 @@ export function formatCombatLogEventSummary(event: EncounterEvent): string {
  * outside the visual log. It only uses the member-visible event payload, which never
  * contains a redacted monster's exact HP total.
  */
-export function formatCombatLogAnnouncement(event: EncounterEvent): string {
+export function formatCombatLogAnnouncement(t: TFunction, event: EncounterEvent): string {
   const parts: string[] = [];
-  if (event.round > 0) parts.push(`Round ${event.round}`);
+  if (event.round > 0) parts.push(t('fight.log.announceRound', { round: event.round }));
 
   const actor = event.actor?.trim() || null;
   const target = event.target?.trim() || null;
-  if (actor) parts.push(`Actor: ${actor}`);
-  if (target && target !== actor) parts.push(`Target: ${target}`);
+  if (actor) parts.push(t('fight.log.announceActor', { name: actor }));
+  if (target && target !== actor) parts.push(t('fight.log.announceTarget', { name: target }));
 
-  const outcome = event.detail.trim() || formatCombatLogEventSummary(event);
-  parts.push(`Outcome: ${outcome}`);
+  const isTurnLine = actor != null && event.detail.trim() === `${actor}'s turn`;
+  const outcome = (!isTurnLine && eventDetail(t, event)) || formatCombatLogEventSummary(t, event);
+  parts.push(t('fight.log.announceOutcome', { text: outcome }));
   return punctuate(parts.join('. '));
 }
 
 /** One atomic message prevents a reconnect burst from overwriting earlier entries. */
-export function formatCombatLogAnnouncementBatch(events: readonly EncounterEvent[]): string {
+export function formatCombatLogAnnouncementBatch(t: TFunction, events: readonly EncounterEvent[]): string {
   if (events.length === 0) return '';
-  const messages = events.map(formatCombatLogAnnouncement).join(' ');
-  return events.length === 1 ? messages : `${events.length} new combat log events. ${messages}`;
+  const messages = events.map((event) => formatCombatLogAnnouncement(t, event)).join(' ');
+  return events.length === 1 ? messages : t('fight.log.newEvents', { count: events.length, messages });
 }
 
 /**
