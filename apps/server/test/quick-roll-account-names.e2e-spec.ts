@@ -84,6 +84,13 @@ describe('quick rolls follow the name of the account (e2e)', () => {
     expect(logs()).toEqual(expected('Dana the Great', 'سالم'));
   });
 
+  it('but not a name the DM typed, also when the account takes that name for a while', async () => {
+    for (const displayName of ['Fire trap', 'Dana', 'Fire trap']) {
+      await dana.patch('/api/v1/me/preferences').send({ displayName }).expect(200);
+      expect(logs()).toEqual(expected(displayName, 'سالم'));
+    }
+  });
+
   it('when it is deleted', async () => {
     await owner.delete(`/api/v1/users/${patId}`).expect(204);
     await owner.delete(`/api/v1/users/${danaId}`).expect(204);
@@ -125,6 +132,8 @@ it('an upgrade repairs the quick rolls of accounts that were renamed or deleted 
     expect(upgraded.prepare('SELECT actor FROM encounter_events ORDER BY id').pluck().all()).toEqual(names);
     expect(upgraded.prepare('SELECT actor FROM dice_rolls ORDER BY id').pluck().all()).toEqual(names);
     expect(upgraded.prepare('SELECT label FROM dice_rolls ORDER BY id').pluck().all()).toEqual(names.map((name) => `${name} · Shove (to-hit)`));
+    // The name that may be a creature's stays also when the account takes it later.
+    expect(upgraded.prepare("SELECT actor FROM encounter_events WHERE json_extract(metadata_json, '$.typedName')").pluck().all()).toEqual(['Goblin']);
     upgraded.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });

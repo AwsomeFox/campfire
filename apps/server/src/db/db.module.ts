@@ -532,7 +532,7 @@ function migrateProposalsTableForProposedPayload(sqlite: Database.Database): voi
 /**
  * A quick roll for no creature is logged under the name of whoever made it. Until now that name
  * stayed when the account was renamed or deleted. A DM could also type another name; without proof
- * that it was their own, it stays, because it may be a creature's.
+ * that it was their own, it stays for good, because it may be a creature's.
  */
 function migrateQuickRollNamesOfAccounts(sqlite: Database.Database): void {
   const has = (table: string, ...names: string[]) => {
@@ -569,13 +569,17 @@ function migrateQuickRollNamesOfAccounts(sqlite: Database.Database): void {
       AND actor = @actor AND label = @actor || @rolled AND total = @total
   `);
   const relabelEvent = sqlite.prepare('UPDATE encounter_events SET actor = @name WHERE id = @id');
+  const keepName = sqlite.prepare("UPDATE encounter_events SET metadata_json = json_set(metadata_json, '$.typedName', json('true')) WHERE id = ?");
   for (const roll of rolls) {
     const account = accounts.get(roll.userId);
     // Without a number it is not an account of this server, so nobody deleted it.
     if (!account && !/^\d+$/.test(roll.userId)) continue;
     const name = account ? account.displayName || account.username : 'Deleted user';
     if (roll.actor === name) continue;
-    if (roll.actor !== account?.username && !ownNames.has(`${roll.userId} ${roll.actor}`)) continue;
+    if (roll.actor !== account?.username && !ownNames.has(`${roll.userId} ${roll.actor}`)) {
+      keepName.run(roll.id);
+      continue;
+    }
     const { id, encounterId, actor, userId, total, rolled } = roll;
     relabelDice.run({ name, encounterId, actor, userId, total, rolled });
     relabelEvent.run({ name, id });

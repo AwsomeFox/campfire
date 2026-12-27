@@ -239,6 +239,7 @@ export class UsersService {
       isNull(encounterEvents.actorId),
       eq(encounterEvents.actor, previousLabel),
       sql`json_extract(${encounterEvents.performedByJson}, '$.userId') = ${stableUserId}`,
+      sql`json_extract(${encounterEvents.metadataJson}, '$.typedName') IS NULL`,
     );
     tx.update(diceRolls)
       .set({ actor: nextLabel, label: sql`${nextLabel} || substr(${diceRolls.label}, length(${diceRolls.actor}) + 1)` })
