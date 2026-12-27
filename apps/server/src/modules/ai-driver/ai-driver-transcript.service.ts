@@ -498,18 +498,25 @@ export class AiDmTranscriptService implements OnModuleInit {
   }
 
   /**
-   * Whether only DMs have what the AI did last (#2452): its text, or its tools when no text for everybody
-   * followed them. A text that players get after all is newer than the tools of its turn.
+   * Whether only DMs have what the AI did in its last turn (#2452): its text, or its tools when no text for
+   * everybody followed them. A text that players get after all is newer than the tools of its turn.
+   *
+   * The last turn is the newest one that left something to read. A reply that broke off is in the event
+   * that ends the turn.
    */
   lastTurnForDms(campaignId: number): boolean {
     const e = aiDmTranscriptEvents;
-    const row = this.db
-      .select({ visibility: e.visibility })
+    const unfinished = and(eq(e.kind, 'turn.ended'), sql`json_extract(${e.payload}, '$.narration') <> ''`);
+    const newest = (...which: Array<SQL | undefined>) => this.db
+      .select({ turnId: e.turnId, visibility: e.visibility })
       .from(e)
-      .where(and(eq(e.campaignId, campaignId), or(eq(e.kind, 'narration'), and(eq(e.kind, 'tool'), eq(e.visibility, 'dm')))))
+      .where(and(eq(e.campaignId, campaignId), ...which))
       .orderBy(desc(e.seq))
       .limit(1)
       .get();
+    const turnId = newest(or(inArray(e.kind, ['narration', 'tool']), unfinished))?.turnId;
+    if (!turnId) return false;
+    const row = newest(eq(e.turnId, turnId), or(eq(e.kind, 'narration'), and(eq(e.kind, 'tool'), eq(e.visibility, 'dm'))));
     return row?.visibility === 'dm';
   }
 

@@ -6,6 +6,7 @@ import type { AiDmTranscriptEvent } from '@campfire/schema';
 import { createAiEvalHarness, dm, player, type AiEvalHarness } from './ai-eval-harness';
 import { AiProviderError } from '../src/modules/ai-dm/providers/errors';
 import { AI_PROVIDER_RESOLVER, type AiProviderResolver } from '../src/modules/ai-driver/ai-provider-resolver';
+import { AiDmTranscriptService } from '../src/modules/ai-driver/ai-driver-transcript.service';
 import { AiDriverService } from '../src/modules/ai-driver/ai-driver.service';
 import { NotificationsService } from '../src/modules/notifications/notifications.service';
 import type { MockAiProvider } from '../src/modules/ai-dm/providers/mock-provider';
@@ -232,6 +233,43 @@ describe('ai-dm driver — Retry, hints and disputes', () => {
       expect(await levers()).toEqual([line]);
       if (lever === 'flag') expect(notices()).toContain(words);
     });
+
+    it.each([
+      ['changed something and wrote nothing', '"name":"update_character_hp"'],
+      ['broke off in the middle of its reply', '"narration":"The gate'],
+    ])('of a DM is for everybody when players could follow the last turn, in which the AI %s', async (what, playersSee) => {
+      const characterId = (await request(h.server).post(url('characters')).set(dm).send({ name: 'Mira', hpCurrent: 20, hpMax: 20 })).body.id;
+      const hurt = (id: string) => [{ id, name: 'update_character_hp', arguments: { characterId, delta: -1 } }];
+      // A turn before it that only DMs could follow.
+      await seat({ approveChanges: true });
+      h.script({ text: '', toolCalls: hurt('a') }, { text: '' });
+      await say('I step on the plate.');
+      const [change] = (await request(h.server).get(url('ai-dm/tool-confirmations')).set(dm)).body;
+      await request(h.server).post(url('ai-dm/tool-confirmation')).set(dm).send({ action: 'reject', confirmationId: change.id });
+      await seat({ approveChanges: false });
+      h.resetMock();
+      if (what.startsWith('changed')) h.script({ text: '', toolCalls: hurt('b') }, { text: '' });
+      else h.script({ text: 'The gate creaks and opens.', throwAfterChunks: 2, throwError: new AiProviderError('auth', 'mock: provider down', { provider: 'mock' }) });
+      await say('I look at the gate.');
+      h.resetMock();
+      expect((await request(h.server).get(url('ai-dm/transcript/export')).set(player)).text).toContain(playersSee);
+
+      h.script({ text: 'The gate stays shut.' });
+      const told = disputeNotices();
+      expect((await request(h.server).get(url('ai-dm/session')).set(dm)).body).toMatchObject({ leverForDms: false });
+      expect((await h.lever(campaignId, lever, body, dm)).status).toBe(201);
+      expect(await levers()).toEqual([line]);
+      expect(told()).toEqual(lever === 'flag' ? [expect.stringContaining(words)] : []);
+    });
+  });
+
+  it('a turn that asked a DM for something stays with the DMs when it only looked something up after that', () => {
+    const transcript = h.ctx.app.get(AiDmTranscriptService);
+    const tool = (visibility: 'all' | 'dm') => transcript.record({ campaignId, kind: 'tool', turnId: 'one', visibility, payload: {} });
+    tool('dm');
+    // Approval was switched on in the middle of the turn, so this line stays for everybody.
+    tool('all');
+    expect(transcript.lastTurnForDms(campaignId)).toBe(true);
   });
 
   it("a dispute that the AI never read leaves the server's own prompt what it was", async () => {
