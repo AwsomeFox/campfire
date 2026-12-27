@@ -31,6 +31,8 @@
     "nudgeConfirm": "Nudge the DM",
     "flagObjectionPlaceholder": "Why was that ruling wrong or unfair? The DM will re-decide with this in view…",
     "flagConfirm": "Dispute the ruling",
+    "everybodyReads": "يمكن لكل من على الطاولة قراءة هذا في القصة.",
+    "onlyDmsRead": "لا يقرأ هذا في القصة إلا سادة اللعبة.",
     "rulesHint": "Answered from the installed rule packs — no model budget spent.",
     "rulesPlaceholder": "Ask a rules question…",
     "rulesConfirm": "Look it up",
