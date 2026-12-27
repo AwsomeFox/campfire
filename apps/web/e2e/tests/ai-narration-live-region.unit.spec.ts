@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import {
   advanceNarrationLog,
-  beginNarrationLogLive,
   formatNarrationLogAddition,
+  hearStory,
   nextComposerStatusAnnouncement,
   NARRATION_LOG_LIVE_REGION,
   NARRATION_STATUS_LIVE_REGION,
@@ -303,7 +303,7 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
       },
     );
 
-    const started = beginNarrationLogLive(earlyTurn, new Set(earlyTurn.map((entry) => entry.id)));
+    const started = hearStory(earlyTurn, null, { newIds: new Set(earlyTurn.map((entry) => entry.id)), oldIds: new Set() });
     expect(started.cursor).not.toBeNull();
     expect(started.additions).toMatchObject([{ kind: 'dm', text: 'Torches flare along the wall.' }]);
 
@@ -332,7 +332,7 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
     // completed addition when hydration releases the live region.
     const pending = new Set([transcriptEntryId(narration), transcriptEntryId(ended)]);
     expect(pending).toEqual(new Set(['dm:turn-1']));
-    expect(beginNarrationLogLive(transcript.entries, pending).additions).toMatchObject([
+    expect(hearStory(transcript.entries, null, { newIds: pending, oldIds: new Set() }).additions).toMatchObject([
       { id: 'dm:turn-1', kind: 'dm', text: 'The gate opens.' },
     ]);
   });
@@ -395,7 +395,7 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
         at,
       },
     );
-    const started = beginNarrationLogLive(hydrated, new Set());
+    const started = hearStory(hydrated, null, { newIds: new Set(), oldIds: new Set() });
     expect(started.additions).toEqual([]);
 
     const seeded = transcriptReducer(emptyTranscript, {
@@ -404,7 +404,7 @@ test.describe('AI narration announce-on-boundary behaviour (#1077)', () => {
       lastNarration: 'Rats skitter in the dark.',
       at,
     });
-    const seedStarted = beginNarrationLogLive(seeded.entries, new Set());
+    const seedStarted = hearStory(seeded.entries, null, { newIds: new Set(), oldIds: new Set() });
     expect(seedStarted.additions).toEqual([]);
   });
 

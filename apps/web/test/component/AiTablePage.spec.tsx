@@ -309,15 +309,24 @@ describe('what a screen reader reads out of the story', () => {
   };
   const story = () => screen.getByRole('log', { name: 'Table transcript' });
   /** The story is asked for, and is answered when the test says so. */
-  async function openWaiting(routes: ServerRoutes = {}) {
+  async function openWaiting(routes: ServerRoutes = {}, open: (role: Role) => unknown = openTable) {
     const waiting: ((answer: unknown) => void)[] = [];
     const api = server({ [STORY]: () => new Promise((resolve) => { waiting.push(resolve); }), ...routes });
-    openTable('player');
+    await open('player');
     await waitFor(() => expect(waiting).toHaveLength(1));
     await waitFor(() => expect(api.listening()).toBe(true));
     return {
       answer: (value: unknown) => act(async () => { waiting.shift()!(value); }),
+      answerNewest: (value: unknown) => act(async () => { waiting.pop()!(value); }),
       live: async (...events: unknown[]) => { for (const event of events) await api.live({ type: 'transcript', event }); },
+      /** An older line, sent again a minute later because something about it changed. */
+      sentAgain: (event: unknown) => api.live({ type: 'transcript', event, at: '2026-01-01T00:01:00.000Z' }),
+      /** The connection breaks and comes back, and the page asks for what it missed. */
+      reconnect: async () => {
+        const asked = waiting.length;
+        await api.drop();
+        await waitFor(() => expect(waiting).toHaveLength(asked + 1), { timeout: 5000 });
+      },
     };
   }
 
@@ -358,6 +367,73 @@ describe('what a screen reader reads out of the story', () => {
     expect(await readOut()).toEqual(['Runa: Something stirs.']);
     await table.live(said(4, 'I run.'));
     expect(await readOut()).toEqual(['Runa: Something stirs.', 'Runa: I run.']);
+  });
+
+  test.each(SURFACES)('%s: what was missed after a live line, also when the story could not be read', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.answer(refuse(500));
+    await table.live(said(12, 'I look.'));
+    await table.reconnect();
+    await table.answer(page(said(13, 'I listen.'), ...reply(14, 'A bell.')));
+    expect(await readOut()).toEqual(['Runa: I look.', 'Runa: I listen.', 'DM: A bell.']);
+  });
+
+  test.each(SURFACES)('%s: what was missed while the story is still loading', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.live(said(12, 'I look.'));
+    await table.reconnect();
+    // The catch-up answers before the story does.
+    await table.answerNewest(page(said(13, 'I listen.')));
+    await table.answer(page(said(5, 'We open the gate.'), said(12, 'I look.')));
+    expect(await readOut()).toEqual(['Runa: I look.', 'Runa: I listen.']);
+  });
+
+  test.each(SURFACES)('%s: not an old message that the AI takes up while the story loads', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.sentAgain(said(5, 'We open the gate.'));
+    await table.sentAgain(said(6, 'I wait.', { payload: { text: 'I wait.', unread: 'dropped' } }));
+    await table.answer(page(said(4, 'We arrive.'), said(5, 'We open the gate.')));
+    expect(await readOut()).toEqual(['Runa: I wait. · The AI did not read this message. Send it again to get an answer.']);
+  });
+
+  test.each(SURFACES)('%s: not an old message that the AI takes up when the story could not be read, nor what is missed after it', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.answer(refuse(500));
+    await table.sentAgain(said(5, 'We open the gate.'));
+    expect(await readOut()).toEqual([]);
+    await table.reconnect();
+    await table.answer(page(said(6, 'It creaks.')));
+    expect(await readOut()).toEqual([]);
+  });
+
+  test.each(SURFACES)('%s: a message missed on a page with the whole story, also when the AI has taken it up since', async (_name, open) => {
+    const table = await openWaiting({}, open);
+    await table.answer(page(said(1, 'We open the gate.')));
+    await table.reconnect();
+    await table.sentAgain(said(2, 'I wait.'));
+    await table.answer(page(said(2, 'I wait.')));
+    expect(await readOut()).toEqual(['Runa: I wait.']);
+  });
+
+  test('a rules answer, and my own message, that came before the story', async () => {
+    const table = await openWaiting({
+      [`GET ${SESSION}`]: () => ({ ...session, levers: ['rules_lookup'] }),
+      'POST /campaigns/1/ai-dm/rules-lookup': () => ({ query: 'cover', result: 'Half cover gives +2.' }),
+    });
+    fireEvent.change(await box(), { target: { value: 'I hide.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(story().textContent).toContain('I hide.'));
+    fireEvent.click(screen.getByTestId('ai-table-more'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rules lookup' }));
+    fireEvent.change(screen.getByPlaceholderText('Ask a rules question…'), { target: { value: 'cover' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Look it up' }));
+    await waitFor(() => expect(story().textContent).toContain('Half cover gives +2.'));
+    await table.answer(page(said(1, 'We open the gate.')));
+    expect(story().textContent).toContain('We open the gate.');
+    const heard = await readOut();
+    expect(heard).toHaveLength(2);
+    expect(heard[0]).toBe('robin: I hide.');
+    expect(heard[1]).toContain('Half cover gives +2.');
   });
 
   test('not the scene that stands in for a story the server does not have', async () => {

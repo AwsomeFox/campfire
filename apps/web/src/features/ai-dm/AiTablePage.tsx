@@ -75,21 +75,21 @@ import {
   saveTranscript,
   speakerPrefix,
   emptyTranscript,
-  transcriptEntryId,
 } from './transcript';
 import { invalidateForToolEvent } from './toolActivity';
 import { isTranscriptRememberEnabled, setTranscriptRemember } from './transcriptPrivacy';
 import { usePendingHydrate } from './usePendingHydrate';
 import {
-  advanceNarrationLog,
-  beginNarrationLogLive,
   formatNarrationLogAddition,
+  hearStory,
   nextComposerStatusAnnouncement,
   NARRATION_LOG_LIVE_REGION,
   NARRATION_STATUS_LIVE_REGION,
   NARRATION_VISUAL_TRANSCRIPT,
+  noStoryNews,
+  noteLiveLine,
+  noteStoryRead,
   resolveComposerA11ySnapshot,
-  silenceStoryRead,
   type ComposerA11ySnapshot,
   type NarrationLogAddition,
   type NarrationLogCursor,
@@ -336,9 +336,9 @@ export default function AiTablePage() {
    * scrollback it had. Until then the page says so (#2485).
    */
   const [storyRead, setStoryRead] = useState<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
-  // What a story brings is old to a screen reader, except the lines that came in live.
+  // What a story brings is old to a screen reader, except the lines known to be new.
   const storyLoadedRef = useRef(false);
-  const liveEntryIdsRef = useRef(new Set<string>());
+  const storyNewsRef = useRef(noStoryNews());
   /** Null until the story has loaded, or could not be. */
   const narrationLogCursorRef = useRef<NarrationLogCursor | null>(null);
   const [narrationLogMirror, setNarrationLogMirror] = useState<NarrationLogAddition[]>([]);
@@ -358,9 +358,7 @@ export default function AiTablePage() {
           );
           // Another table was opened while this answer was on its way.
           if (transcriptOwnerRef.current !== transcriptOwnerKey) return;
-          if (!storyLoadedRef.current && narrationLogCursorRef.current) {
-            silenceStoryRead(narrationLogCursorRef.current.seenEntryIds, res.items, liveEntryIdsRef.current);
-          }
+          if (!storyLoadedRef.current) noteStoryRead(storyNewsRef.current, res.items);
           if (res.items.length > 0) dispatch({ type: 'serverEvents', events: res.items });
           if (watermark === undefined) {
             storyLoadedRef.current = true;
@@ -389,6 +387,7 @@ export default function AiTablePage() {
             dispatch({ type: 'reset' });
             dispatch({ type: 'authoritative' });
             storyLoadedRef.current = false;
+            storyNewsRef.current = noStoryNews();
             setNarrationLogMirror([]);
           }
           return;
@@ -427,7 +426,7 @@ export default function AiTablePage() {
     // thing that ever loads the cache, and it cannot run before `/me` has answered.
     lastSeqRef.current = 0;
     storyLoadedRef.current = false;
-    liveEntryIdsRef.current = new Set();
+    storyNewsRef.current = noStoryNews();
     setNarrationLogMirror([]);
     dispatch({ type: 'hydrate', state: loadTranscript(viewerId, campaignId) });
     seededRef.current = false;
@@ -513,7 +512,9 @@ export default function AiTablePage() {
   useCampaignEvents(isDriver ? campaignId : undefined, {
     onEvent: (event) => {
       if (campaignId === undefined) return;
-      if (event.type === 'transcript') liveEntryIdsRef.current.add(transcriptEntryId(event.event));
+      if ((storyRead === 'loading' || !storyLoadedRef.current) && event.type === 'transcript') {
+        noteLiveLine(storyNewsRef.current, event);
+      }
       dispatch({ type: 'stream', event });
       // #2381: a turn takes back the offer to let the AI go on, whoever started it.
       if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmToolConfirmations(queryClient, campaignId);
@@ -531,6 +532,7 @@ export default function AiTablePage() {
         // the (now empty) server transcript has nothing to correct.
         clearTranscript(viewerId, campaignId);
         lastSeqRef.current = 0;
+        storyNewsRef.current = noStoryNews();
         setNarrationLogMirror([]);
         void fetchTranscript();
       } else if (event.type === 'grounding') {
@@ -823,9 +825,7 @@ export default function AiTablePage() {
       narrationLogCursorRef.current = null;
       return;
     }
-    const heard = narrationLogCursorRef.current === null
-      ? beginNarrationLogLive(transcript.entries, liveEntryIdsRef.current)
-      : advanceNarrationLog(transcript.entries, narrationLogCursorRef.current);
+    const heard = hearStory(transcript.entries, narrationLogCursorRef.current, storyNewsRef.current);
     narrationLogCursorRef.current = heard.cursor;
     if (heard.additions.length === 0) return;
     setNarrationLogMirror((prev) => [...prev, ...heard.additions]);
@@ -860,6 +860,7 @@ export default function AiTablePage() {
     // entry instead of rendering the action twice. Deliberately a token, not a content
     // match — two players typing the same words in the same round are two real lines.
     const clientRef = newClientRef();
+    storyNewsRef.current.newIds.add(clientRef);
     const body: {
       input: string;
       scene?: string;
@@ -1102,8 +1103,11 @@ export default function AiTablePage() {
     );
   }
 
-  const addRulesAnswer = (query: string, answer: string) =>
-    dispatch({ type: 'localSystem', variant: 'rules', text: answer, data: { query } });
+  const addRulesAnswer = (query: string, answer: string) => {
+    const id = newClientRef();
+    storyNewsRef.current.newIds.add(id);
+    dispatch({ type: 'localSystem', variant: 'rules', text: answer, data: { query }, id });
+  };
 
   const statusKey: 'idle' | 'narrating' | 'paused' | 'human' | 'collaborative' = streaming
     ? 'narrating'
