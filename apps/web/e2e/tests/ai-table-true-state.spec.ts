@@ -127,6 +127,8 @@ test('waiting changes, broken-off replies and the turn show as the server has th
       for (const reply of ['The gate creaks and', 'It swings open at last.']) expect(text.split(reply)).toHaveLength(2);
       expect(text.indexOf('The gate creaks and')).toBeLessThan(text.indexOf('It swings open at last.'));
     });
+    // Alone, the AI also plays Alder when it is done with the messages (#2512).
+    await both((page) => expect(log(page)).toContainText('Nothing was scripted.'));
     await reload();
 
     await approveChanges(true);
@@ -191,7 +193,7 @@ test('on a phone a DM answers a whole AI turn with one tap, and can say why not 
     const [dm, player] = await Promise.all(contexts.map((c) => c.newPage()));
     const { campaignId, encounterId } = await table(dm.request, player.request);
     const { id: characterId } = await ok(await dm.request.post(`/api/v1/campaigns/${campaignId}/characters`, {
-      data: { name: 'Mira', hpCurrent: 90, hpMax: 90 },
+      data: { name: 'Mira', hpCurrent: 90, hpMax: 90, xp: 20 },
     }));
     const hit = (delta: number) => ({ tool: { name: 'update_character_hp', args: { characterId, delta } } });
     const nextTurn = { tool: { name: 'next_turn', args: { encounterId } } };
@@ -228,12 +230,14 @@ test('on a phone a DM answers a whole AI turn with one tap, and can say why not 
     await expect(log(dm).getByText(/· rejected/i)).toHaveCount(2);
 
     // Changes of two turns can wait only while the AI acts alone (#2452). A second tap on the same place
-    // does not approve the second one.
+    // does not approve the second one. The fight goes first: alone, the AI would play its monsters (#2512).
+    await ok(await dm.request.delete(`/api/v1/encounters/${encounterId}`));
     await ok(await dm.request.post(`/api/v1/campaigns/${campaignId}/ai-dm/collaborative`, { data: { enabled: false } }));
-    const coins = (gp: number) => ({ tool: { name: 'adjust_treasury', args: { campaignId, delta: { gp } } } });
-    const gold = async () => (await ok(await dm.request.get(`/api/v1/campaigns/${campaignId}/treasury`))).gp;
-    await say(coins(1), coins(1), { text: 'A coin rolls.' });
-    await say(coins(9), coins(9), { text: 'More coins roll.' });
+    // It gives XP by itself, but still asks before it takes some away.
+    const lose = (amount: number) => ({ tool: { name: 'award_xp', args: { campaignId, characterId, amount: -amount } } });
+    const xp = async () => (await ok(await dm.request.get(`/api/v1/characters/${characterId}`))).xp;
+    await say(lose(1), lose(1), { text: 'A memory fades.' });
+    await say(lose(9), lose(9), { text: 'More memories fade.' });
     await expect(turn).toHaveCount(2);
     const all = turn.first().getByRole('button', { name: 'Approve all' });
     await all.scrollIntoViewIfNeeded();
@@ -243,13 +247,13 @@ test('on a phone a DM answers a whole AI turn with one tap, and can say why not 
     await dm.waitForTimeout(200);
     await dm.touchscreen.tap(spot.x + spot.width / 2, spot.y + spot.height / 2);
     await expect(turn).toHaveCount(1);
-    await expect(turn.getByTestId('ai-tool-confirmation-row')).toHaveText([/9 gp/, /9 gp/]);
+    await expect(turn.getByTestId('ai-tool-confirmation-row')).toHaveText([/9 XP/, /9 XP/]);
     // Once the buttons are back nothing more is on its way.
     await expect(turn.getByRole('button', { name: 'Approve all' })).toBeEnabled();
-    expect(await gold()).toBe(2);
+    expect(await xp()).toBe(18);
     await turn.getByRole('button', { name: 'Reject all' }).tap();
     await expect(dm.getByTestId('ai-tool-confirmations')).toHaveCount(0);
-    expect(await gold()).toBe(2);
+    expect(await xp()).toBe(18);
     // The players saw these texts at once, so they also read what became of the changes.
     await expect(log(player).getByText(/approved and made/i)).toHaveCount(2);
     await expect(log(player).getByText(/· rejected/i)).toHaveCount(2);
