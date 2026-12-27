@@ -28,6 +28,7 @@
     "unknownDate": "Unknown date",
     "replacedByAt": "Replaced by {{name}} at {{when}}",
     "unknownReplacedBy": "unknown author (replaced by {{name}})",
+    "byAt": "{{author}} · {{when}}",
     "byAi": "{{author}} (AI)",
     "byTool": "{{author}} (tool)",
     "byToolNamed": "{{author}} (via {{tool}})",

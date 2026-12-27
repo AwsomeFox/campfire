@@ -78,7 +78,7 @@ function revisionAttribution(t: TFunction, revision: EntityRevision): { primary:
           : t('revisions.byTool', { author: name })
         : name;
   const timestamp = revision.createdAt ? formatDate(revision.createdAt) : t('revisions.unknownDate');
-  return { primary: `${author} · ${timestamp}`, authorForAria: author };
+  return { primary: t('revisions.byAt', { author, when: timestamp }), authorForAria: author };
 }
 
 function snapshotFields(selected: Snapshot, current: Snapshot): string[] {
@@ -495,7 +495,7 @@ export function RevisionHistoryPanel({
                             {timeValue ? (
                               <>
                                 {' · '}
-                                <time dateTime={timeValue}>{formatDate(timeValue)}</time>
+                                <time dateTime={timeValue} dir="auto">{formatDate(timeValue)}</time>
                               </>
                             ) : null}
                           </>

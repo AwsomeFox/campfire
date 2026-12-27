@@ -351,7 +351,7 @@ export default function LocationPage() {
         // Someone saved between our load and this save — keep the draft, block the
         // clobber, and prompt a reload of the latest before saving again.
         setConflict(true);
-        setSaveError(err.message || t('locations.conflict'));
+        setSaveError(t('locations.conflict'));
       } else {
         setSaveError(err instanceof ApiError ? err.message : t('locations.saveFailed'));
       }

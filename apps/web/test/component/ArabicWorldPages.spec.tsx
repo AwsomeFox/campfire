@@ -15,7 +15,7 @@ import LocationPage from '../../src/features/locations/LocationPage';
 import { NotificationsProvider } from '../../src/features/notifications/NotificationsBell';
 import NotificationsPage from '../../src/features/notifications/NotificationsPage';
 import TimelinePage from '../../src/features/timeline/TimelinePage';
-import { AT, renderAs, serve } from './support/appServer';
+import { AT, refuse, renderAs, serve } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 
 // Parts shared with other pages; they are translated on their own.
@@ -76,6 +76,18 @@ test('one place: status, pin, editing and deleting', async () => {
   expect(screen.getByLabelText(/^المكان الذي يحتويه/)).toBeTruthy();
   await press('حذف المكان');
   expect(await screen.findByRole('dialog', { name: 'هل تريد حذف «2»؟' })).toBeTruthy();
+  expect(englishWords()).toEqual([]);
+});
+
+test('two people saved the same place: the way out is in Arabic', async () => {
+  open(<LocationPage />, '/c/1/locations/2', '/c/:campaignId/locations/:locationId', {
+    'GET /campaigns/1/locations': () => [place(2)],
+    'GET /locations/2': () => place(2),
+    'PATCH /locations/2': () => refuse(409, 'This was changed by someone else'),
+  });
+  await press('✎ تعديل');
+  await press('حفظ');
+  expect(await screen.findByText(/^تغيّر هذا المكان بعد أن فتحته/)).toBeTruthy();
   expect(englishWords()).toEqual([]);
 });
 

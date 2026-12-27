@@ -28,6 +28,7 @@
     "unknownDate": "تاريخ غير معروف",
     "replacedByAt": "استبدلها {{name}} في {{when}}",
     "unknownReplacedBy": "كاتب غير معروف (استبدلها {{name}})",
+    "byAt": "{{author}} · \u2068{{when}}\u2069",
     "byAi": "{{author}} (ذكاء اصطناعي)",
     "byTool": "{{author}} (أداة)",
     "byToolNamed": "{{author}} (عبر {{tool}})",
@@ -37,7 +38,7 @@
     "confirmTitle": "هل تريد استعادة هذه النسخة؟",
     "inspectTitle": "عرض نسخة سابقة",
     "versionBy": "نسخة كتبها {{author}}.",
-    "versionByAt": "نسخة كتبها {{author}}، {{when}}.",
+    "versionByAt": "نسخة كتبها {{author}}، \u2068{{when}}\u2069.",
     "nothingToPreview": "لا تحتوي هذه النسخة القديمة على حقول يمكن قراءتها. تبقى في السجل، لكن لا يوجد ما يُعرض.",
     "comparison": "مقارنة النسخة الحالية بالنسخة المختارة",
     "state": {
