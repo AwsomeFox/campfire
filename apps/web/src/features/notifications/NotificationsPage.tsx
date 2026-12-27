@@ -10,6 +10,7 @@
  * - Synchronized counts and rows across tabs
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Notification, NotificationType, TimeFormat } from '@campfire/schema';
 import { parseScheduleNotificationData } from '@campfire/schema';
@@ -92,26 +93,27 @@ function notificationCopy(
   return { title: notification.title, body: notification.body };
 }
 
-const NOTIFICATION_TYPES: { type: NotificationType; label: string }[] = [
-  { type: 'recap_posted', label: 'Recap Posted' },
-  { type: 'note_reply', label: 'Note Reply' },
-  { type: 'note_shared', label: 'Note Shared' },
-  { type: 'added_to_campaign', label: 'Added to Campaign' },
-  { type: 'removed_from_campaign', label: 'Removed from Campaign' },
-  { type: 'campaign_trashed', label: 'Campaign Deleted' },
-  { type: 'session_scheduled', label: 'Session Scheduled' },
-  { type: 'session_rsvp', label: 'Session RSVP' },
-  { type: 'quest_updated', label: 'Quest Updated' },
-  { type: 'proposal_submitted', label: 'Proposal Submitted' },
-  { type: 'proposal_resolved', label: 'Proposal Resolved' },
-  { type: 'inbox_submitted', label: 'Inbox Submitted' },
-  { type: 'ai_dm_alert', label: 'AI DM Alert' },
-  { type: 'safety_hold', label: 'Table Safety Hold' },
-  { type: 'report_escalated', label: 'Report Waiting' },
+const NOTIFICATION_TYPES: NotificationType[] = [
+  'recap_posted',
+  'note_reply',
+  'note_shared',
+  'added_to_campaign',
+  'removed_from_campaign',
+  'campaign_trashed',
+  'session_scheduled',
+  'session_rsvp',
+  'quest_updated',
+  'proposal_submitted',
+  'proposal_resolved',
+  'inbox_submitted',
+  'ai_dm_alert',
+  'safety_hold',
+  'report_escalated',
 ];
 
 export default function NotificationsPage() {
   useTimeTick();
+  const { t } = useTranslation();
   const params = useParams<{ campaignId?: string }>();
   const campaignIdFromParams = parseCampaignIdParam(params.campaignId);
   const navigate = useNavigate();
@@ -269,7 +271,7 @@ export default function NotificationsPage() {
     const res = await markReadBulk(opts);
     if (res.updated > 0) {
       setPendingUndo({
-        message: `Marked ${res.updated} notification${res.updated === 1 ? '' : 's'} as read.`,
+        message: t('nav.bell.marked', { count: res.updated }),
         ids: res.updatedIds,
       });
       // Refresh current list state
@@ -288,7 +290,7 @@ export default function NotificationsPage() {
   const handleMarkCampaignRead = () => {
     const cid = selectedCampaignId ? Number(selectedCampaignId) : campaignIdFromParams;
     if (!cid) return;
-    const campaignName = campaignMap.get(cid) || `Campaign ${cid}`;
+    const campaignName = campaignMap.get(cid) || t('notifications.campaignName', { id: cid });
     const campaignUnreadInView = items.filter((n) => n.campaignId === cid && !n.readAt).length;
 
     // Confirm if action affects undisplayed rows or entire campaign
@@ -301,9 +303,9 @@ export default function NotificationsPage() {
     if (requiresConfirm) {
       setConfirmDialog({
         open: true,
-        title: `Mark all notifications in "${campaignName}" as read?`,
-        body: `This will mark all unread notifications in ${campaignName} as read, including rows not currently displayed on screen.`,
-        confirmLabel: 'Mark campaign read',
+        title: t('notifications.confirmCampaignTitle', { campaign: campaignName }),
+        body: t('notifications.confirmCampaignBody', { campaign: campaignName }),
+        confirmLabel: t('nav.bell.markCampaign'),
         action: run,
       });
     } else {
@@ -326,9 +328,9 @@ export default function NotificationsPage() {
     if (affectsUndisplayed || isMultiCampaign) {
       setConfirmDialog({
         open: true,
-        title: `Mark all ${totalUnreadToMark} notifications as read?`,
-        body: `This will mark ${totalUnreadToMark} unread notification${totalUnreadToMark === 1 ? '' : 's'} across all campaigns as read, including rows not currently displayed.`,
-        confirmLabel: `Mark all ${totalUnreadToMark} read`,
+        title: t('nav.bell.confirmAllTitle', { count: totalUnreadToMark }),
+        body: t('nav.bell.confirmAllBody', { count: totalUnreadToMark }),
+        confirmLabel: t('nav.bell.confirmAll', { count: totalUnreadToMark }),
         action: run,
       });
     } else {
@@ -355,7 +357,7 @@ export default function NotificationsPage() {
     // { updated: 0, updatedIds: [] } on failure (issue #1534). Rejecting keeps
     // the message open with a retry instead of a claim that it worked.
     const res = await markUnreadBulk({ ids: pendingUndo.ids });
-    if (res.updated === 0) throw new Error('Could not restore unread status.');
+    if (res.updated === 0) throw new Error(t('notifications.restoreFailed'));
     setPendingUndo((shown) => (shown === pendingUndo ? null : shown));
     await fetchNotifications();
   };
@@ -391,12 +393,12 @@ export default function NotificationsPage() {
   return (
     <div className="max-w-4xl cf-page space-y-6">
       <PageHeader
-        title="Notification Center"
-        subtitle="Manage, filter, and paginate notifications across all your campaigns."
+        title={t('notifications.title')}
+        subtitle={t('notifications.subtitle')}
       >
         {globalUnreadCount > 0 && (
           <span className="tag tag-accent text-xs font-semibold px-2.5 py-1">
-            {globalUnreadCount} unread total
+            {t('notifications.unreadTotal', { count: globalUnreadCount })}
           </span>
         )}
       </PageHeader>
@@ -404,13 +406,13 @@ export default function NotificationsPage() {
       {/* Filter Toolbar */}
       <Card className="p-4 space-y-3">
         <div className="text-xs font-semibold text-[var(--color-neutral-300)] uppercase tracking-wider">
-          Filter Notifications
+          {t('notifications.filters.title')}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Campaign Filter */}
           <div>
             <label htmlFor="filter-campaign" className="block text-xs text-[var(--color-neutral-400)] mb-1">
-              Campaign
+              {t('notifications.filters.campaign')}
             </label>
             <select
               id="filter-campaign"
@@ -418,7 +420,7 @@ export default function NotificationsPage() {
               onChange={(e) => setSelectedCampaignId(e.target.value)}
               className="w-full text-xs input px-2 py-1.5"
             >
-              <option value="">All Campaigns</option>
+              <option value="">{t('notifications.filters.allCampaigns')}</option>
               {campaigns.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -430,7 +432,7 @@ export default function NotificationsPage() {
           {/* Type Filter */}
           <div>
             <label htmlFor="filter-type" className="block text-xs text-[var(--color-neutral-400)] mb-1">
-              Type
+              {t('notifications.filters.type')}
             </label>
             <select
               id="filter-type"
@@ -438,10 +440,10 @@ export default function NotificationsPage() {
               onChange={(e) => setSelectedType(e.target.value)}
               className="w-full text-xs input px-2 py-1.5"
             >
-              <option value="">All Types</option>
-              {NOTIFICATION_TYPES.map((t) => (
-                <option key={t.type} value={t.type}>
-                  {t.label}
+              <option value="">{t('notifications.filters.allTypes')}</option>
+              {NOTIFICATION_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(`notifications.types.${type}`)}
                 </option>
               ))}
             </select>
@@ -450,7 +452,7 @@ export default function NotificationsPage() {
           {/* Date Range Start */}
           <div>
             <label htmlFor="filter-start-date" className="block text-xs text-[var(--color-neutral-400)] mb-1">
-              From Date
+              {t('notifications.filters.from')}
             </label>
             <input
               id="filter-start-date"
@@ -464,7 +466,7 @@ export default function NotificationsPage() {
           {/* Date Range End */}
           <div>
             <label htmlFor="filter-end-date" className="block text-xs text-[var(--color-neutral-400)] mb-1">
-              To Date
+              {t('notifications.filters.to')}
             </label>
             <input
               id="filter-end-date"
@@ -484,11 +486,11 @@ export default function NotificationsPage() {
               onChange={(e) => setUnreadOnly(e.target.checked)}
               className="rounded accent-[var(--color-accent)]"
             />
-            Show unread only
+            {t('notifications.filters.unreadOnly')}
           </label>
           {hasActiveFilters && (
             <Btn ghost style={{ fontSize: 11, minHeight: 28 }} onClick={clearFilters}>
-              Clear filters
+              {t('notifications.filters.clear')}
             </Btn>
           )}
         </div>
@@ -497,23 +499,24 @@ export default function NotificationsPage() {
       {/* Bulk Action Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <div className="text-xs text-[var(--color-neutral-400)]">
-          Showing {items.length} {items.length === 1 ? 'notification' : 'notifications'}
-          {total > items.length ? ` of ${total}` : ''}
+          {total > items.length
+            ? t('notifications.showingOf', { count: items.length, total })
+            : t('notifications.showing', { count: items.length })}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {displayedUnreadItems.length > 0 && (
             <Btn ghost style={{ fontSize: 12, minHeight: 32 }} onClick={() => void handleMarkDisplayedRead()}>
-              Mark displayed ({displayedUnreadItems.length}) read
+              {t('nav.bell.markDisplayed', { count: displayedUnreadItems.length })}
             </Btn>
           )}
           {(selectedCampaignId || campaignIdFromParams) && (
             <Btn ghost style={{ fontSize: 12, minHeight: 32 }} onClick={handleMarkCampaignRead}>
-              Mark this campaign read
+              {t('notifications.markCampaign')}
             </Btn>
           )}
           {globalUnreadCount > 0 && (
             <Btn ghost style={{ fontSize: 12, minHeight: 32 }} onClick={handleMarkAllRead}>
-              Mark all ({globalUnreadCount}) read
+              {t('nav.bell.markAll', { count: globalUnreadCount })}
             </Btn>
           )}
         </div>
@@ -529,7 +532,7 @@ export default function NotificationsPage() {
 
         {loadError && (
           <Card className="p-4">
-            <ErrorNote message="Couldn't load notifications." onRetry={() => void fetchNotifications()} />
+            <ErrorNote message={t('nav.bell.loadFailed')} onRetry={() => void fetchNotifications()} />
           </Card>
         )}
 
@@ -539,17 +542,17 @@ export default function NotificationsPage() {
               <GameIcon slug="ringing-bell" size={32} reserveSpace />
             </p>
             <p className="text-base font-semibold text-[var(--color-neutral-300)]">
-              {hasActiveFilters ? 'No notifications match your filters' : 'No notifications yet'}
+              {hasActiveFilters ? t('notifications.emptyFiltered') : t('notifications.empty')}
             </p>
             <p className="text-xs text-[var(--color-neutral-400)] max-w-sm mx-auto">
               {hasActiveFilters
-                ? 'Try adjusting or clearing your campaign, type, date, or unread filters.'
-                : 'Session recaps, note replies, quest updates, and session invites will appear here.'}
+                ? t('notifications.emptyFilteredHint')
+                : t('notifications.emptyHint')}
             </p>
             {hasActiveFilters && (
               <div className="pt-2">
                 <Btn ghost style={{ fontSize: 12 }} onClick={clearFilters}>
-                  Clear all filters
+                  {t('notifications.filters.clearAll')}
                 </Btn>
               </div>
             )}
@@ -567,7 +570,7 @@ export default function NotificationsPage() {
               className={`p-3 transition-colors flex items-start gap-3 min-h-[52px] ${
                 isRead
                   ? 'opacity-85'
-                  : 'border-l-4'
+                  : 'border-s-4'
               }`}
               style={{
                 borderColor: isRead ? 'var(--color-divider)' : 'var(--color-accent)',
@@ -602,7 +605,7 @@ export default function NotificationsPage() {
                   )}
                   {notification.type === 'ai_dm_alert' && (
                     <span className="tag tag-accent" style={{ fontSize: 9 }}>
-                      AI DM
+                      {t('nav.bell.aiDm')}
                     </span>
                   )}
                   <span
@@ -623,7 +626,7 @@ export default function NotificationsPage() {
                 <div className="flex items-center gap-3 text-[11px] mt-1.5" style={{ color: 'var(--color-neutral-400)' }}>
                   <span>{timeAgo(notification.createdAt)}</span>
                   {notification.actorName && (
-                    <span>By {notification.actorName}</span>
+                    <span>{t('notifications.by', { name: notification.actorName })}</span>
                   )}
                 </div>
               </div>
@@ -641,10 +644,10 @@ export default function NotificationsPage() {
                   color: isRead ? 'var(--color-neutral-400)' : 'var(--color-accent)',
                   background: 'transparent',
                 }}
-                aria-label={isRead ? 'Mark as unread' : 'Mark as read'}
-                title={isRead ? 'Mark as unread' : 'Mark as read'}
+                aria-label={isRead ? t('notifications.markUnreadLabel') : t('notifications.markReadLabel')}
+                title={isRead ? t('notifications.markUnreadLabel') : t('notifications.markReadLabel')}
               >
-                {isRead ? 'Mark unread' : 'Mark read'}
+                {isRead ? t('notifications.markUnread') : t('notifications.markRead')}
               </button>
             </Card>
           );
@@ -659,7 +662,7 @@ export default function NotificationsPage() {
             disabled={loadingMore}
             style={{ fontSize: 13, minHeight: 38 }}
           >
-            {loadingMore ? 'Loading more…' : 'Load more notifications'}
+            {loadingMore ? t('notifications.loadingMore') : t('notifications.loadMore')}
           </Btn>
         </div>
       )}
@@ -682,7 +685,7 @@ export default function NotificationsPage() {
           message={pendingUndo.message}
           onUndo={handleUndo}
           onExpire={() => setPendingUndo(null)}
-          successMessage="Restored notifications as unread."
+          successMessage={t('nav.bell.restored')}
         />
       )}
     </div>

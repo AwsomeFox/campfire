@@ -106,7 +106,7 @@ export default function LocationListPage() {
       setLocations(locs);
       setCampaign(camp);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't load locations.");
+      setError(err instanceof ApiError ? err.message : t('locations.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -143,7 +143,7 @@ export default function LocationListPage() {
       await load();
       navigate(`/c/${id}/locations/${loc.id}`);
     } catch (err) {
-      setCreateError(err instanceof ApiError ? err.message : "Couldn't create the location.");
+      setCreateError(err instanceof ApiError ? err.message : t('locations.createFailed'));
     } finally {
       setSaving(false);
     }
@@ -152,7 +152,7 @@ export default function LocationListPage() {
   if (!Number.isFinite(id)) {
     return (
       <div className="max-w-7xl cf-page">
-        <ErrorNote message="No campaign selected." />
+        <ErrorNote message={t('locations.noCampaign')} />
       </div>
     );
   }
@@ -184,7 +184,7 @@ export default function LocationListPage() {
         primaryAction={
           canDmWrite && !creating ? (
             <Btn ghost type="button" className="cf-page-header__action" onClick={() => setCreating(true)}>
-              + New location
+              {t('locations.newLocation')}
             </Btn>
           ) : undefined
         }
@@ -194,18 +194,18 @@ export default function LocationListPage() {
       {canDmWrite && creating && (
         <div className="cf-inset p-3.5 space-y-2">
           {createError && <ErrorNote message={createError} />}
-          <TextInput aria-label="Location name" placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} autoFocus />
-          <TextInput aria-label="Location kind" placeholder="Kind (e.g. town, dungeon, region)" value={newKind} onChange={(e) => setNewKind(e.target.value)} />
+          <TextInput aria-label={t('locations.nameAria')} placeholder={t('locations.namePlaceholder')} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} autoFocus />
+          <TextInput aria-label={t('locations.kindAria')} placeholder={t('locations.kindPlaceholder')} value={newKind} onChange={(e) => setNewKind(e.target.value)} />
           <select
-            aria-label="Parent location"
+            aria-label={t('locations.parentAria')}
             className="cf-input text-sm"
             value={newParentId}
             onChange={(e) => setNewParentId(e.target.value)}
           >
-            <option value="">No parent (top level)</option>
+            <option value="">{t('locations.noParent')}</option>
             {locations.map((loc) => (
               <option key={loc.id} value={loc.id}>
-                Inside: {loc.name}
+                {t('locations.insideOption', { name: loc.name })}
               </option>
             ))}
           </select>
@@ -221,10 +221,10 @@ export default function LocationListPage() {
                 setCreateError(null);
               }}
             >
-              Cancel
+              {t('locations.cancel')}
             </Btn>
             <Btn density="xs" className="text-xs" disabled={saving || !newName.trim()} onClick={createLocation}>
-              {saving ? 'Creating…' : 'Create'}
+              {saving ? t('locations.creating') : t('locations.create')}
             </Btn>
           </div>
         </div>
@@ -241,7 +241,7 @@ export default function LocationListPage() {
 
       <Card className="space-y-4">
         {locations.length === 0 ? (
-          <EmptyState icon="treasure-map" title="No locations yet" hint={isDm ? 'Add the first one above.' : 'The DM has not added any locations yet.'} />
+          <EmptyState icon="treasure-map" title={t('locations.emptyTitle')} hint={isDm ? t('locations.emptyHintDm') : t('locations.emptyHintPlayer')} />
         ) : (
           <div className="flex flex-col gap-2.5" style={{ maxWidth: 720 }}>
             {toTree(locations).map(({ loc, depth }) => (
@@ -249,9 +249,9 @@ export default function LocationListPage() {
                 key={loc.id}
                 to={`/c/${id}/locations/${loc.id}`}
                 className="cf-card cf-card-hover cf-density-compact flex items-center gap-3"
-                style={depth > 0 ? { marginLeft: depth * 20 } : undefined}
+                style={depth > 0 ? { marginInlineStart: depth * 20 } : undefined}
               >
-                {depth > 0 && <span className="text-secondary shrink-0" aria-hidden>↳</span>}
+                {depth > 0 && <span className="text-secondary shrink-0 rtl:-scale-x-100" aria-hidden>↳</span>}
                 {loc.portraitUrl ? (
                   <img
                     src={loc.portraitUrl}
@@ -265,12 +265,12 @@ export default function LocationListPage() {
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="font-bold text-slate-200 text-sm truncate cf-name-reveal" title={loc.name} aria-label={`Location: ${loc.name}`}>{loc.name}</p>
+                    <p className="font-bold text-slate-200 text-sm truncate cf-name-reveal" title={loc.name} aria-label={t('locations.cardLabel', { name: loc.name })}>{loc.name}</p>
                     <Chip variant={statusVariant(loc.status)}><LocationStatusLabel status={loc.status} /></Chip>
                     {isDm && loc.status === 'unexplored' && (
-                      <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> Hidden from players</span></Chip>
+                      <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> {t('locations.hiddenFromPlayers')}</span></Chip>
                     )}
-                    {isDm && loc.dmSecret && <Chip variant="proposal">DM secret</Chip>}
+                    {isDm && loc.dmSecret && <Chip variant="proposal">{t('locations.dmSecret')}</Chip>}
                   </div>
                   {loc.kind || !cardExcerpt(loc.body) ? (
                     <p className="text-xs text-slate-400 truncate cf-name-reveal mt-0.5" title={loc.kind || undefined} aria-label={loc.kind || undefined}>{loc.kind || ' '}</p>
@@ -281,7 +281,7 @@ export default function LocationListPage() {
                 </div>
                 {loc.mapX != null && loc.mapY != null && (
                   <span className="text-[11px] text-secondary shrink-0">
-                    <GameIcon slug="position-marker" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{Math.round(loc.mapX)},{Math.round(loc.mapY)}
+                    <GameIcon slug="position-marker" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" /><span dir="ltr">{Math.round(loc.mapX)},{Math.round(loc.mapY)}</span>
                   </span>
                 )}
               </ListDetailLink>

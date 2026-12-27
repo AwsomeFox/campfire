@@ -47,15 +47,6 @@ export const LOCATION_FIELD = {
   dmSecret: 'dmSecret',
 } as const;
 
-export const LOCATION_NAME_LABEL = 'Name';
-export const LOCATION_KIND_LABEL = 'Kind';
-export const LOCATION_PARENT_LABEL = 'Parent location';
-export const LOCATION_BODY_LABEL = 'Description';
-export const LOCATION_BODY_HELP = 'Optional markdown describing this place for the table.';
-export const LOCATION_DM_SECRET_LABEL = 'DM secret';
-export const LOCATION_DM_SECRET_HELP =
-  'Visible only to DMs. Players never receive this text — it is stripped from every non-DM API response.';
-
 /** Session Zero charter + support preference. */
 export const SESSION_ZERO_PREFIX = 'session-zero';
 export const SESSION_ZERO_FIELD = {

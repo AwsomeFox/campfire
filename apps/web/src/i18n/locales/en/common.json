@@ -122,6 +122,8 @@
       },
       "mismatch": "This panel saves as {{surface}}. To use this as {{purpose}}, choose that route explicitly: {{route}}",
       "routeRequired": "Choose {{surface}} here, or switch to {{route}}"
-    }
+    },
+    "required": "(required)",
+    "optional": "(optional)"
   }
 }
