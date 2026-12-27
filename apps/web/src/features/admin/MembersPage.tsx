@@ -897,9 +897,9 @@ function ReadOnlyMemberTable({ members }: { members: CampaignMember[] }) {
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-[10px] uppercase text-secondary text-left">
-            <th className="py-2 pr-4 font-bold">{t('members.user')}</th>
-            <th className="pr-4 font-bold">{t('members.role')}</th>
+          <tr className="text-[10px] uppercase text-secondary">
+            <th className="py-2 pr-4 font-bold text-start">{t('members.user')}</th>
+            <th className="pr-4 font-bold text-start">{t('members.role')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-800">
@@ -1636,7 +1636,7 @@ function AddMemberForm({
                 <li key={u.id} role="option">
                   <button
                     type="button"
-                    className="w-full text-left px-3 py-2 text-sm text-slate-200 hover:bg-slate-800/60"
+                    className="w-full text-start px-3 py-2 text-sm text-slate-200 hover:bg-slate-800/60"
                     onClick={() => setSelected(u)}
                   >
                     {u.displayName || u.username} <span className="text-secondary">{u.username}</span>

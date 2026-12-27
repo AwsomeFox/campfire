@@ -51,6 +51,13 @@ function open(ui: ReactElement, path: string, role: 'dm' | 'player', heroes: Cha
     ],
     'GET /campaigns/1/members/grants': () => [GuestDmGrant.parse({ id: 1, granteeUserId: 3, grantedByUserId: 2, username: '3', displayName: '', scopes: ['dm'], startsAt: AT, expiresAt: soon(2), revokedAt: null, handedBackAt: null, ...own })],
     'GET /campaigns/1/export/me/preview': () => ({ manifest: { counts: { characters: 1, notes: 1, comments: 1, proposals: 1, rsvps: 1, diceRolls: 1, revisions: 1, auditActions: 1 }, excludedReason: '' } }),
+    'POST /campaigns/1/characters/rest/preview': () => ({
+      previewToken: '1', runningCombatantCharacterIds: [], failures: [],
+      characters: [{
+        characterId: 1, name: '1', hp: { before: 0, after: 20, tempBefore: 0, tempAfter: 0 }, deathState: { before: 'dying', after: 'none' },
+        hitDiceSpent: 0, hitDiceRolls: [], conditionsCleared: ['Poisoned'], conditionsKept: [], resources: {}, spellSlots: {},
+      }],
+    }),
   });
   renderAs(role, (
     <CampaignProvider><CampaignAccessProvider campaignId={1}>
@@ -60,9 +67,12 @@ function open(ui: ReactElement, path: string, role: 'dm' | 'player', heroes: Cha
 }
 
 test('the party page: cards, XP, rest and the way to the Trash', async () => {
-  open(<PartyPage />, '/c/1/party', 'dm', [hero(1, { xp: 900 }), hero(2, { className: '', status: 'dead', hpMax: 0, hpCurrent: 0 })]);
+  open(<PartyPage />, '/c/1/party', 'dm', [hero(1, { xp: 900, conditions: ['Poisoned'] }), hero(2, { className: '', status: 'dead', hpMax: 0, hpCurrent: 0 })]);
   expect(await screen.findByText(/الفئة غير محددة · المستوى 1/)).toBeTruthy();
   expect(screen.getByText('⬆ رفع المستوى')).toBeTruthy();
+  expect(screen.getByText('مسموم')).toBeTruthy();
+  // Current first, as on the home page of the campaign.
+  expect(screen.getByText('10 / 20').getAttribute('dir')).toBe('ltr');
   fireEvent.click(screen.getAllByRole('button', { name: /إجراءات «1»/ })[0]);
   fireEvent.click(screen.getByRole('menuitem', { name: 'نقل إلى المحذوفات…' }));
   expect(within(await screen.findByRole('dialog')).getByText(/تحتفظ المواجهات/)).toBeTruthy();
@@ -77,6 +87,11 @@ test('the party page: cards, XP, rest and the way to the Trash', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'راحة الفريق' }));
   fireEvent.click(await screen.findByRole('radio', { name: 'راحة قصيرة' }));
   expect(screen.getByLabelText('نرد حياة «1»')).toBeTruthy();
+  expect(englishWords()).toEqual([]);
+
+  fireEvent.click(screen.getByRole('radio', { name: 'راحة طويلة' }));
+  fireEvent.click(screen.getByRole('button', { name: 'معاينة الراحة' }));
+  expect(await screen.findByText(/رميات الموت تحتضر ← لا شيء؛ الحالات المزالة: مسموم؛/)).toBeTruthy();
   expect(englishWords()).toEqual([]);
 });
 

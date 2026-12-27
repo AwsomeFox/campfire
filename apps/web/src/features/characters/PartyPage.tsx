@@ -19,6 +19,7 @@ import { useAuth } from '../../app/auth';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { useCampaign } from '../../app/CampaignContext';
 import { Card, Btn, TextInput, Skeleton, ErrorNote, EmptyState, HpBar } from '../../components/ui';
+import { adapterConditionLabel } from '../../lib/adapterVocabularyLabel';
 import { formatNumber } from '../../lib/format';
 import { PageHeader, type PageHeaderSecondaryAction } from '../../components/PageHeader';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
@@ -313,12 +314,12 @@ function RosterCharacterCard({
       </div>
       <div className="flex justify-between text-[11.5px] text-secondary">
         <span>{t('characters.party.hp')}</span>
-        <span>{character.hpMax > 0 ? `${character.hpCurrent} / ${character.hpMax}` : t('characters.party.hpNotSet')}</span>
+        <span dir="ltr">{character.hpMax > 0 ? `${character.hpCurrent} / ${character.hpMax}` : t('characters.party.hpNotSet')}</span>
       </div>
       {character.hpMax > 0 ? <HpBar current={character.hpCurrent} max={character.hpMax} /> : <p className="text-[10px] text-secondary">{t('characters.party.hpMissing')}</p>}
       {character.conditions.length > 0 && (
         <div className="flex gap-1.5 flex-wrap">
-          <span className="tag tag-outline" style={{ fontSize: 10 }}>{character.conditions.join(', ')}</span>
+          <span className="tag tag-outline" style={{ fontSize: 10 }}>{character.conditions.map((name) => adapterConditionLabel(t, name)).join(', ')}</span>
         </div>
       )}
     </Card>
@@ -416,7 +417,7 @@ function CharacterCard({
           </div>
         <div className="flex justify-between text-[11.5px] text-secondary">
           <span>{t('characters.party.hp')}</span>
-          <span>
+          <span dir="ltr">
             {character.hpMax > 0 ? `${character.hpCurrent} / ${character.hpMax}` : t('characters.party.hpNotSet')}
           </span>
         </div>
@@ -428,7 +429,7 @@ function CharacterCard({
         {character.conditions.length > 0 && (
           <div className="flex gap-1.5 flex-wrap">
             <span className="tag tag-outline" style={{ fontSize: 10 }}>
-              {character.conditions.join(', ')}
+              {character.conditions.map((name) => adapterConditionLabel(t, name)).join(', ')}
             </span>
           </div>
         )}
@@ -624,10 +625,10 @@ function AwardXpForm({
 
           <div className="overflow-x-auto rounded-md border border-slate-700/60">
             <table className="w-full text-sm">
-              <thead className="bg-slate-900/40 text-left text-xs uppercase tracking-wide text-slate-400">
+              <thead className="bg-slate-900/40 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
-                  <th scope="col" className="px-3 py-2">{t('characters.party.recipient')}</th>
-                  <th scope="col" className="px-3 py-2">{t('characters.party.status')}</th>
+                  <th scope="col" className="px-3 py-2 text-start">{t('characters.party.recipient')}</th>
+                  <th scope="col" className="px-3 py-2 text-start">{t('characters.party.status')}</th>
                   <th scope="col" className="px-3 py-2 text-right">{t('characters.party.currentXp')}</th>
                   <th scope="col" className="px-3 py-2 text-right">{t('characters.party.result')}</th>
                 </tr>

@@ -152,7 +152,13 @@
       "apply": "Apply recovery",
       "undoFailed": "Could not undo recovery.",
       "undo": "Undo recovery",
-      "change": "{{before}} → {{after}}"
+      "change": "{{before}} → {{after}}",
+      "death": {
+        "none": "none",
+        "dying": "dying",
+        "stable": "stable",
+        "dead": "dead"
+      }
     },
     "trash": {
       "body": "Removes <0>{{name}}</0> from this campaign. Encounters referencing {{name}} keep their combatant records; ownership of any linked resource stays with the campaign. You can undo this right away, or restore {{name}} later from the campaign Trash.",

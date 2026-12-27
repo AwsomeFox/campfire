@@ -147,7 +147,7 @@ function CharacterTrashMenuItems({
       <button
         type="button"
         role="menuitem"
-        className="w-full text-left px-2 py-1.5 rounded-md text-rose-400 disabled:opacity-50 disabled:cursor-default"
+        className="w-full text-start px-2 py-1.5 rounded-md text-rose-400 disabled:opacity-50 disabled:cursor-default"
         onClick={onTrash}
         disabled={busy}
       >
