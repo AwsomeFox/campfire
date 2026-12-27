@@ -44,13 +44,43 @@ export function emptyScribeConsent(policy: AiExternalContentPolicy = 'member_con
 }
 
 /**
- * Dice rolls carry `rollerUserId` purely so the consent gate has a join key; it must never
- * reach a prompt or an MCP client. Both exits below strip it.
+ * Dice rolls carry `rollerUserId` and `combatantId` purely so the consent gate has something to go
+ * by; they must never reach a prompt or an MCP client. Both exits below strip them.
  */
-function withoutRollerUserId(
+function withoutRollIds(
   rolls: NonNullable<RecapDraftSource['diceRolls']>,
 ): NonNullable<RecapDraftSource['diceRolls']> {
-  return rolls.map(({ rollerUserId: _rollerUserId, ...rest }) => rest);
+  return rolls.map(({ rollerUserId: _rollerUserId, combatantId: _combatantId, ...rest }) => rest);
+}
+
+const nameKey = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * Dice rolls without the names of the members who have not consented.
+ *
+ * `rollerName` is not the only place: a quick roll made for no creature is stored with the name of
+ * whoever made it as `actor` and in front of `label`, and a physical roll is logged for whom the
+ * person says. That name can be an earlier one, because a rename changes `rollerName` alone. So
+ * every quick roll for no creature loses its actor, whoever it names. What a creature or character
+ * is called is campaign canon and stays, also where a member has the same name.
+ */
+function withoutMemberNames(
+  rolls: NonNullable<RecapDraftSource['diceRolls']>,
+  consents: (userId: string) => boolean,
+  memberNames: readonly string[],
+): NonNullable<RecapDraftSource['diceRolls']> {
+  const rollerNames = rolls.filter((roll) => !consents(roll.rollerUserId ?? '')).map((roll) => roll.rollerName);
+  const withheld = new Set([...memberNames, ...rollerNames].map(nameKey));
+  return rolls.map((roll) => {
+    const mayName = consents(roll.rollerUserId ?? '');
+    const kept = mayName ? roll : { ...roll, rollerName: '' };
+    if (!roll.actor || roll.combatantId != null) return kept;
+    const prefix = `${roll.actor} · `;
+    const label = roll.label?.startsWith(prefix) ? roll.label.slice(prefix.length) : roll.label;
+    const isQuickRoll = label !== roll.label && /\((to-hit|damage)\)$/.test(label ?? '');
+    if (!withheld.has(nameKey(roll.actor)) && (mayName || !isQuickRoll)) return kept;
+    return { ...kept, actor: undefined, label };
+  });
 }
 
 /**
@@ -69,7 +99,7 @@ function withoutRollerUserId(
  * counterexample: `applyTokenBatch`/`undoTokenBatch` persist them with
  * `actor: user.name, actorId: null` — the acting member's DISPLAY NAME, not a combatant.
  * So `actor` is campaign canon exactly when the event names a combatant, and is a user
- * attribution otherwise. See {@link USER_ATTRIBUTED_EVENT_TYPES}.
+ * attribution otherwise. See {@link actorIsUser}.
  *
  * The ONE genuinely member-identifying value an event carries is `performedBy.userId` — the
  * real account id (or PAT `token:<name>`) of whoever committed the action that produced the
@@ -97,21 +127,22 @@ function withoutPerformedByUserId(
 }
 
 /**
- * Encounter-event types whose `actor` is a USER's display name rather than a combatant's.
+ * Whether the `actor` of an event is a USER's display name rather than a combatant's.
  *
- * Exactly one today (`token_batch`, written by `applyTokenBatch`/`undoTokenBatch` as
- * `actor: user.name, actorId: null`), but the set — not the single string — is the contract,
- * because the failure mode here is a future producer quietly adding a second one.
- * `scribe-fight-names.e2e-spec.ts` runs a fight and looks for the member's name in the
- * recap source; add a step there when a new kind of event is written.
+ * `token_batch` events always are (`applyTokenBatch`/`undoTokenBatch` write `actor: user.name`), and
+ * a `roll` is when it names no combatant: `quickRoll` then writes the name of whoever rolled, or
+ * what a DM typed instead. `scribe-fight-names.e2e-spec.ts` runs a fight and looks for the members'
+ * names in the recap source; add a step there when a new kind of event is written.
  *
  * Stripping (rather than redacting per consent) matches `performedBy.userId`'s treatment and
- * for the same reason: a recap never renders a token-placement actor — `buildRecapDraft`
+ * for the same reason: a recap never renders such an actor — `buildRecapDraft`
  * only reads `encounterLine`, which does not touch events — so there is no narrative
  * fallback to preserve and nothing to gate. The event itself, its round, type and `detail`
  * ("N token placements") all survive; only the member's name goes.
  */
-export const USER_ATTRIBUTED_EVENT_TYPES: ReadonlySet<string> = new Set(['token_batch']);
+export function actorIsUser(event: { type: string; actorId: number | null }): boolean {
+  return event.type === 'token_batch' || (event.type === 'roll' && event.actorId === null);
+}
 
 /**
  * Clear `actor` on events whose actor is a user attribution rather than campaign canon.
@@ -127,7 +158,7 @@ function withoutUserAttributedActors(
       ? {
           ...encounter,
           events: encounter.events.map((event) =>
-            USER_ATTRIBUTED_EVENT_TYPES.has(event.type) ? { ...event, actor: null } : event,
+            actorIsUser(event) ? { ...event, actor: null } : event,
           ),
         }
       : encounter,
@@ -145,11 +176,13 @@ function sanitizeEncounterEvents(
  * Apply the EXTERNAL-use gate: visibility allow-list, then per-member consent.
  *
  * Only ever call this on material bound for an endpoint that leaves the server.
+ * `withheldNames` is what the members who have not consented are called.
  */
 export function filterSourceForExternalAiConsent(
   source: RecapDraftSource,
   policy: AiExternalContentPolicy,
   consentingMemberIds: ReadonlySet<string>,
+  withheldNames: readonly string[] = [],
 ): { source: RecapDraftSource; consent: ScribeConsentSummary } {
   const includedAuthorUserIds = new Set<string>();
   /**
@@ -197,16 +230,10 @@ export function filterSourceForExternalAiConsent(
   });
 
   // Dice rolls are mechanical play events, not authored prose, so the roll itself is not
-  // gated — but `rollerName` is the member's own display name, which IS member-identifying.
-  // Redact it for a non-consenting roller; `buildRecapDraft` then falls back to the
-  // in-fiction `actor` (a character name the DM owns as campaign canon) or "Unknown".
-  const diceRolls = source.diceRolls
-    ? withoutRollerUserId(
-        source.diceRolls.map((roll) =>
-          consents(roll.rollerUserId ?? '') ? roll : { ...roll, rollerName: '' },
-        ),
-      )
-    : source.diceRolls;
+  // gated — but the display name of a non-consenting roller IS member-identifying and goes.
+  // `buildRecapDraft` then falls back to the in-fiction `actor` (a character name the DM owns
+  // as campaign canon) or "Unknown".
+  const diceRolls = source.diceRolls ? withoutRollIds(withoutMemberNames(source.diceRolls, consents, withheldNames)) : source.diceRolls;
 
   return {
     source: {
@@ -259,7 +286,7 @@ export function retainSourceForLocalGeneration(
       ...source,
       resolvedInbox,
       encounters: sanitizeEncounterEvents(source.encounters),
-      ...(source.diceRolls ? { diceRolls: withoutRollerUserId(source.diceRolls) } : {}),
+      ...(source.diceRolls ? { diceRolls: withoutRollIds(source.diceRolls) } : {}),
     },
     consent: {
       campaignPolicy: policy,
@@ -306,8 +333,9 @@ export function applyScribeConsent(
   policy: AiExternalContentPolicy,
   consentingMemberIds: ReadonlySet<string>,
   egress: ScribeEgress,
+  withheldNames: readonly string[] = [],
 ): { source: RecapDraftSource; consent: ScribeConsentSummary } {
   return egress === 'local'
     ? retainSourceForLocalGeneration(source, policy)
-    : filterSourceForExternalAiConsent(source, policy, consentingMemberIds);
+    : filterSourceForExternalAiConsent(source, policy, consentingMemberIds, withheldNames);
 }

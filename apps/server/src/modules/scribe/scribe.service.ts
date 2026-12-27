@@ -28,6 +28,7 @@ import {
   proposals,
   scheduledSessions,
   sessions,
+  users,
 } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import {
@@ -303,12 +304,18 @@ export class ScribeService implements OnApplicationBootstrap {
     return (row?.aiExternalContentPolicy ?? 'member_consent') as AiExternalContentPolicy;
   }
 
-  private async consentingMemberIds(campaignId: number): Promise<Set<string>> {
+  /** Who agreed to external use, and what those who did not are called. */
+  private async memberConsent(campaignId: number, policy: AiExternalContentPolicy): Promise<{ consenting: Set<string>; withheldNames: string[] }> {
     const rows = await this.db
-      .select({ userId: campaignMembers.userId })
+      .select({ userId: campaignMembers.userId, consent: campaignMembers.aiExternalUseConsent, username: users.username, displayName: users.displayName })
       .from(campaignMembers)
-      .where(and(eq(campaignMembers.campaignId, campaignId), eq(campaignMembers.aiExternalUseConsent, true)));
-    return new Set(rows.map((row) => String(row.userId)));
+      .innerJoin(users, eq(users.id, campaignMembers.userId))
+      .where(eq(campaignMembers.campaignId, campaignId));
+    const agreed = (row: (typeof rows)[number]) => policy === 'member_consent' && row.consent;
+    return {
+      consenting: new Set(rows.filter(agreed).map((row) => String(row.userId))),
+      withheldNames: rows.filter((row) => !agreed(row)).flatMap((row) => [row.username, row.displayName]),
+    };
   }
 
   /**
@@ -336,11 +343,9 @@ export class ScribeService implements OnApplicationBootstrap {
     egress: ScribeEgress,
   ): Promise<ScribeAssembly> {
     const policy = await this.aiContentPolicy(campaignId);
-    const consented =
-      egress === 'external' && policy === 'member_consent'
-        ? await this.consentingMemberIds(campaignId)
-        : new Set<string>();
-    return applyScribeConsent(source, policy, consented, egress);
+    if (egress === 'local') return applyScribeConsent(source, policy, new Set(), egress);
+    const { consenting, withheldNames } = await this.memberConsent(campaignId, policy);
+    return applyScribeConsent(source, policy, consenting, egress, withheldNames);
   }
 
   /**
@@ -413,8 +418,9 @@ export class ScribeService implements OnApplicationBootstrap {
         label: r.label,
         actor: r.actor,
         rollerName: r.rollerName,
-        // Join key for the consent gate only — stripped again before the prompt (#501).
+        // For the consent gate only — stripped again before the prompt (#501).
         rollerUserId: r.rollerUserId,
+        combatantId: r.combatantId,
         total: r.total,
         dc: r.dc,
         success: r.success,

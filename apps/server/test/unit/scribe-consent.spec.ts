@@ -151,6 +151,37 @@ describe('scribe external-AI consent filtering (#501)', () => {
     expect(result.source.diceRolls?.find((roll) => roll.id === 31)?.actor).toBe('Wren');
   });
 
+  it('takes the name of a member who has not consented out of what their rolls say, and nothing else', () => {
+    const rolls = source();
+    const roll = (id: number, more: object) =>
+      ({ id, rollerName: 'Bob', rollerUserId: '11', total: 8, source: 'rolled' as const, createdAt: '2026-01-01T00:00:00.000Z', ...more });
+    rolls.diceRolls = [
+      roll(1, { actor: 'Bob', label: 'Bob · Shove (to-hit)' }),
+      // Rolled before he changed his name.
+      roll(2, { actor: 'Old Bob', label: 'Old Bob · Shove (damage)' }),
+      roll(3, { actor: 'Wren', label: 'Wren · Stab (to-hit)', combatantId: 7 }),
+      // His creature has the name of his account.
+      roll(4, { actor: 'Bob', label: 'Bob · Stab (to-hit)', combatantId: 8 }),
+      roll(5, { actor: 'Alice', label: 'Alice · Shove (to-hit)', rollerName: 'Alice', rollerUserId: '10' }),
+      // Logged by somebody else for him, and for a player who never rolled in the app.
+      roll(6, { actor: 'bob ', label: 'Luck', rollerName: 'Alice', rollerUserId: '10' }),
+      roll(7, { actor: 'Carol', label: 'Luck', rollerName: 'Alice', rollerUserId: '10' }),
+    ];
+
+    const { diceRolls } = filterSourceForExternalAiConsent(rolls, 'member_consent', new Set(['10']), ['carol', 'Carol']).source;
+
+    expect(diceRolls!.map(({ actor, label, rollerName }) => [actor, label, rollerName])).toEqual([
+      [undefined, 'Shove (to-hit)', ''],
+      [undefined, 'Shove (damage)', ''],
+      ['Wren', 'Wren · Stab (to-hit)', ''],
+      ['Bob', 'Bob · Stab (to-hit)', ''],
+      ['Alice', 'Alice · Shove (to-hit)', 'Alice'],
+      [undefined, 'Luck', 'Alice'],
+      [undefined, 'Luck', 'Alice'],
+    ]);
+    expect(JSON.stringify(diceRolls)).not.toContain('combatantId');
+  });
+
   it('includes a consenting author\'s party_shared note — shared-with-the-table is not private', () => {
     const withParty = source();
     withParty.resolvedInbox.push({

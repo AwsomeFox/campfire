@@ -1,14 +1,14 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { ActionResolveRequest } from '@campfire/schema';
 import type { RequestUser } from '../src/common/user.types';
 import { DB, type DrizzleDb } from '../src/db/db.module';
-import { encounterEvents, rulePacks } from '../src/db/schema';
+import { diceRolls, encounterEvents, rulePacks } from '../src/db/schema';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service';
 import { CharactersService } from '../src/modules/characters/characters.service';
 import { ActionResolverService } from '../src/modules/encounters/action-resolver.service';
 import { EncountersService } from '../src/modules/encounters/encounters.service';
 import { ScribeService } from '../src/modules/scribe/scribe.service';
-import { USER_ATTRIBUTED_EVENT_TYPES } from '../src/modules/scribe/scribe-consent';
+import { actorIsUser } from '../src/modules/scribe/scribe-consent';
 import { closeTestApp, createTestApp, type TestAppContext } from './test-app';
 
 /**
@@ -21,6 +21,8 @@ import { closeTestApp, createTestApp, type TestAppContext } from './test-app';
 describe('a recap does not name the people who ran the fight', () => {
   const NAME = 'Dana At The Keyboard';
   const dana: RequestUser = { id: 'dev:dana', name: NAME, serverRole: 'user', devRole: 'dm' };
+  const PLAYER_NAME = 'Pat From Next Door';
+  const pat: RequestUser = { id: 'dev:pat', name: PLAYER_NAME, serverRole: 'user', devRole: 'player' };
   let ctx: TestAppContext;
   let campaignId: number;
   let encounterId: number;
@@ -47,6 +49,11 @@ describe('a recap does not name the people who ran the fight', () => {
     await fights.rollInitiative(encounterId, dana, 'dm');
     await fights.start(encounterId, dana, 'dm');
     await fights.quickRoll(encounterId, { combatantId: goblin, actionName: 'Bite', kind: 'to-hit', expr: '1d20+4', mode: 'flat' }, dana, 'dm');
+    // Without a creature, a quick roll is written down under the name of whoever made it.
+    await fights.quickRoll(encounterId, { actionName: 'Trap', kind: 'damage', expr: '1d6', mode: 'flat' }, dana, 'dm');
+    await fights.quickRoll(encounterId, { actionName: 'Shove', kind: 'to-hit', expr: '2', mode: 'flat' }, pat, 'player');
+    await fights.quickRoll(encounterId, { actionName: 'Kick', kind: 'damage', expr: '1d4', mode: 'flat' }, pat, 'player');
+    await fights.logPhysicalRollForCampaign(campaignId, { total: 12, label: 'Luck', actor: PLAYER_NAME }, dana, 'dm');
     await fights.adjustCombatantResource(encounterId, rook, { key: 'ki', delta: 1 }, dana, 'dm');
     const cut = actions.resolve(
       encounterId,
@@ -88,9 +95,22 @@ describe('a recap does not name the people who ran the fight', () => {
       expect.arrayContaining(['token_batch', 'roll', 'resource_changed', 'damage', 'heal', 'condition', 'correction', 'turn', 'note']),
     );
     expect(events.some((event) => event.actor === 'Rook')).toBe(true);
-    expect(JSON.stringify(events)).not.toContain(NAME);
-    // A model on the same server may be told who rolled the dice; one outside needs their consent.
-    if (egress === 'external') expect(JSON.stringify(source)).not.toContain(NAME);
+    for (const name of [NAME, PLAYER_NAME]) {
+      expect(JSON.stringify(events)).not.toContain(name);
+      // A model on the same server may be told who rolled the dice; one outside needs their consent.
+      if (egress === 'external') expect(JSON.stringify(source)).not.toContain(name);
+    }
+    // What was rolled stays.
+    expect(source.diceRolls?.some((roll) => roll.label?.endsWith('Shove (to-hit)'))).toBe(true);
+  });
+
+  it('nor by an earlier name, when they have changed it since the roll', async () => {
+    const db = ctx.app.get<DrizzleDb>(DB);
+    db.update(diceRolls).set({ rollerName: 'New Name' }).where(eq(diceRolls.rollerUserId, pat.id)).run();
+    db.delete(diceRolls).where(eq(diceRolls.label, 'Luck')).run();
+    const { source } = await ctx.app.get(ScribeService).assembleSourceWithConsent(campaignId, undefined, 'external');
+    expect(JSON.stringify(source)).not.toContain(PLAYER_NAME);
+    expect(JSON.stringify(source)).not.toContain('New Name');
   });
 
   it('nor when the escalation die moves, also because the last in the round is removed', async () => {
@@ -113,13 +133,14 @@ describe('a recap does not name the people who ran the fight', () => {
     expect(JSON.stringify(source)).not.toContain(NAME);
   });
 
-  it('every stored event that does carry the name is of a kind the recap clears', () => {
+  it('every stored event that does carry the name is one that the recap clears', () => {
     const named = ctx.app
       .get<DrizzleDb>(DB)
       .select()
       .from(encounterEvents)
-      .where(and(eq(encounterEvents.encounterId, encounterId), eq(encounterEvents.actor, NAME)))
+      .where(and(eq(encounterEvents.encounterId, encounterId), inArray(encounterEvents.actor, [NAME, PLAYER_NAME])))
       .all();
-    expect(new Set(named.map((event) => event.type))).toEqual(USER_ATTRIBUTED_EVENT_TYPES);
+    expect(new Set(named.map((event) => event.type))).toEqual(new Set(['token_batch', 'roll']));
+    expect(named.filter((event) => !actorIsUser(event))).toEqual([]);
   });
 });
