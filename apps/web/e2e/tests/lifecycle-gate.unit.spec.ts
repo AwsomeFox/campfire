@@ -179,15 +179,15 @@ test.describe('undoTurnGateReason (issue #1933)', () => {
   test('nothing blocking: no reason', () => {
     expect(undoTurnGateReason(base)).toBeNull();
   });
-  test('a safety hold wins over the sync gate and "first turn"', () => {
+  test('a safety hold wins over the sync gate and "no saved turn"', () => {
     expect(
       undoTurnGateReason({ safetyHoldActive: true, riskyBlocked: true, undoTurnDisabled: true }),
     ).toBe('safetyHold');
   });
-  test('sync gate wins over "first turn, nothing to undo"', () => {
+  test('sync gate wins over "no saved turn"', () => {
     expect(undoTurnGateReason({ ...base, riskyBlocked: true, undoTurnDisabled: true })).toBe('syncBlocked');
   });
-  test('the first turn of the fight: nothing earlier to undo', () => {
+  test('no saved turn: nothing to go back to', () => {
     expect(undoTurnGateReason({ ...base, undoTurnDisabled: true })).toBe('undoNothingToUndo');
   });
 });

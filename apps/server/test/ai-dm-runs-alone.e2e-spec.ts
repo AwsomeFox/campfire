@@ -235,6 +235,67 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
     expect(await detail('quest.objective.update')).toMatchObject({ from: { text: 'Dive for it' }, to: { text: 'Dive at dawn' } });
   });
 
+  it('adds one entry to a sheet it cannot read, and asks a DM before it takes one off', async () => {
+    const skills = { Arcana: 'expert' };
+    const actions = [{ name: 'Bow', damage: '1d8' }];
+    const saveRanks = { CON: 'expert' };
+    expect((await api('patch', `characters/${miraId}`, { skills, actions, saveRanks })).status).toBe(200);
+    const add = (change: object) => call('upsert_character', { campaignId, characterId: miraId, ...change });
+    const sheet = async () => (await api('get', `characters/${miraId}`)).body;
+
+    expect(await turn(add({ skills: { Stealth: 'trained' }, actions: [{ name: 'Net' }] }))).toEqual(['done']);
+    expect(await sheet()).toMatchObject({ skills: { ...skills, Stealth: 'trained' }, actions: [{ name: 'Bow', damage: '1d8' }, { name: 'Net' }] });
+    expect(await turn(add({ skills: { Arcana: 'untrained' } }))).toEqual(['proposed']);
+    expect(await turn(add({ remove: [{ field: 'actions', name: 'Bow' }] }))).toEqual(['proposed']);
+    const [answer] = h.mock.received.at(-1)!.messages.filter((m) => m.role === 'tool').slice(-1);
+    expect(answer.content).toContain('"payload":{"remove":[{"field":"actions","name":"Bow"}]}');
+    expect(await turn(add({ remove: [{ field: 'saveRanks', name: 'CON' }] }))).toEqual(['proposed']);
+    expect(await turn(add({ saveRanks: { CON: 'untrained' } }))).toEqual(['proposed']);
+    expect(await turn(add({ saveRanks: { DEX: 'expert' } }))).toEqual(['done']);
+    expect(await sheet()).toMatchObject({ actions: [{ name: 'Bow' }, { name: 'Net' }], saveRanks: { CON: 'expert', DEX: 'expert' } });
+  });
+
+  it('gives no spent spell slot back by leaving out how many are spent, and hears when it removes nothing', async () => {
+    const spellSlots = { 1: { max: 4, used: 3 }, 2: { max: 2, used: 2 } };
+    expect((await api('patch', `characters/${miraId}`, { spellSlots })).status).toBe(200);
+    const change = (args: object) => call('upsert_character', { campaignId, characterId: miraId, ...args });
+    const sheet = async () => (await api('get', `characters/${miraId}`)).body;
+    expect(await turn(change({ spellSlots: { 1: { max: 4 } } }))).toEqual(['done']);
+    expect((await sheet()).spellSlots).toEqual(spellSlots);
+    expect(await turn(change({ spellSlots: { 1: { max: 2 } } }))).toEqual(['proposed']);
+    expect(await turn(change({ spellSlots: { 1: { max: 4 } }, remove: [{ field: 'spellSlots', name: '1' }] }))).toEqual(['done']);
+    expect((await sheet()).spellSlots).toEqual(spellSlots);
+
+    const { updatedAt } = await sheet();
+    await turn(change({ remove: [{ field: 'skills', name: 'Nope' }] }));
+    const [answer] = h.mock.received.at(-1)!.messages.filter((m) => m.role === 'tool').slice(-1);
+    expect(answer.content).toContain('is not on this sheet');
+    expect((await sheet()).updatedAt).toBe(updatedAt);
+
+    await approveEverything(true);
+    expect(await turn(change({ remove: [{ field: 'skills', name: 'Nope' }] }))).toEqual(['proposed']);
+    expect(told()).not.toContain('is not on this sheet');
+    expect(told()).not.toContain('removeNotFound');
+    const filed = (await proposals()) as Array<{ removeNotFound?: object }>;
+    expect(filed[0].removeNotFound).toEqual([{ field: 'skills', name: 'Nope' }]);
+  });
+
+  it('suggests one entry of a sheet without losing the others, and is not told them', async () => {
+    const skills = { Arcana: 'expert', Stealth: 'trained' };
+    expect((await api('patch', `characters/${miraId}`, { skills })).status).toBe(200);
+    await approveEverything(true);
+    expect(await turn(call('upsert_character', { campaignId, characterId: miraId, skills: { Medicine: 'trained' } }))).toEqual(['proposed']);
+    expect(told()).toContain('Medicine');
+    expect(told()).not.toContain('Arcana');
+    const [filed] = (await proposals()) as Array<{ id: number; payload: object }>;
+    expect(filed.payload).toEqual({ skills: { ...skills, Medicine: 'trained' } });
+    expect((await api('post', `proposals/${filed.id}/approve`, {})).status).toBe(201);
+    expect((await api('get', `characters/${miraId}`)).body.skills).toEqual({ ...skills, Medicine: 'trained' });
+    expect(await turn(call('list_proposals', { campaignId }))).toEqual(['done']);
+    expect(told()).toContain('approved');
+    expect(told()).not.toContain('Arcana');
+  });
+
   it('asks a DM about a gift of XP or hit points that is far too large', async () => {
     expect(await turn(call('award_xp', { campaignId, characterId: miraId, amount: 1_000_000_000 }))).toEqual(['waiting']);
     expect(await turn(call('award_xp', { campaignId, amount: 900_000 }))).toEqual(['waiting']);
@@ -578,6 +639,14 @@ describe('ai-dm driver — runs the game alone (e2e)', () => {
         ),
       ).toEqual(['waiting', 'waiting', 'waiting', 'done', 'done', 'done']);
       expect((await fight()).status).toBe('ended');
+    });
+
+    it('takes back a turn to the creature that died in it, not to the one before', async () => {
+      const wolf = (await fight()).combatants.find((c) => c.name === 'Grey wolf')!;
+      const next = () => call('next_turn', { encounterId: fightId });
+      const kill = call('update_combatant', { encounterId: fightId, combatantId: wolf.id, hpDelta: -50 });
+      expect(await turn(next(), kill, next(), call('undo_turn', { encounterId: fightId }))).toEqual(['done', 'done', 'done', 'done']);
+      expect(await onTurn()).toBe('Grey wolf');
     });
 
     it('goes on with the monster after the turn in which the AI ended the turn of a character', async () => {

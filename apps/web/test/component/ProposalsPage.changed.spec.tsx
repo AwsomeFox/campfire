@@ -115,3 +115,18 @@ test('answering one suggestion does not replace another one that the DM reads (#
   await screen.findByText(/→ Everybody dies/);
   expect(post).toHaveBeenLastCalledWith('/api/v1/proposals/1/approve', { expectedUpdatedAt: read });
 });
+
+test('says what a suggestion asks to take off that is not on the sheet', async () => {
+  cleanup();
+  pending = [{
+    ...version('', read), entityType: 'character', entityId: 3, action: 'update',
+    payload: { skills: { Stealth: 'trained' } }, snapshot: { name: 'Mira', skills: { Stealth: 'trained' } },
+    removeNotFound: [{ field: 'skills', name: 'Nope' }],
+  }];
+  render(
+    <MemoryRouter initialEntries={['/c/7/proposals']}>
+      <Routes><Route path="/c/:campaignId/proposals" element={<ProposalsPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  expect((await screen.findByText(/not on the sheet/)).textContent).toContain('skills: Nope');
+});

@@ -60,13 +60,13 @@ const GIST_FIELDS = 3;
 const GIST_VALUE_CHARS = 60;
 
 /** What is new or what changes, short enough for a line below the title. `complete`: there is no more to read. */
-export function proposalGist({ action, payload, snapshot }: Proposal): { text: string; complete: boolean } {
+export function proposalGist({ action, payload, snapshot, removeNotFound }: Proposal): { text: string; complete: boolean } {
   if (action === 'delete') return { text: '', complete: false };
   const fields = Object.entries(payload).filter(([key, value]) => (
     // The title says what is created.
     snapshot && key in snapshot ? !sameValue(snapshot[key], value) : !['name', 'title'].includes(key)
   ));
-  let complete = fields.length <= GIST_FIELDS;
+  let complete = fields.length <= GIST_FIELDS && !removeNotFound;
   const short = (value: unknown) => {
     const text = formatValue(value);
     if (text.length <= GIST_VALUE_CHARS) return text;
@@ -138,6 +138,17 @@ export function DiffView({ payload, snapshot }: { payload: Record<string, unknow
         );
       })}
     </div>
+  );
+}
+
+/** What a suggestion asks to take off a character sheet that is not on it. The difference shows nothing of that. */
+export function RemoveNotFound({ entries }: { entries: Proposal['removeNotFound'] }) {
+  const { t } = useTranslation();
+  if (!entries) return null;
+  return (
+    <p className="text-xs text-secondary break-words m-0">
+      {t('proposals.removeNotFound', { names: entries.map(({ field, name }) => `${field}: ${name}`).join(', ') })}
+    </p>
   );
 }
 

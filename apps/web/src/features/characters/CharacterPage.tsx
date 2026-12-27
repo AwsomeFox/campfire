@@ -31,7 +31,7 @@
  * show "Imported from D&D Beyond" + a copyable source id (no "sync" overclaim),
  * while manually-created sheets get honest guidance instead of "soon".
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useLiveEncounterState } from '../../lib/useLiveEncounterState';
 import { DetailPageWayfinding } from '../../components/DetailPageWayfinding';
@@ -147,6 +147,7 @@ import {
 import { RollModeChooser } from './RollModeChooser';
 import { allowsCriticalDamageRoll, rollModeForClick, showsInitiativeTile, toCheckRollMode, rollModeSummary } from './rollMode';
 import { useRoller, type Roller } from '../../lib/useRoller';
+import { showLeftPageError } from '../../components/LeftPageError';
 import { UndoSnackbar } from '../../components/UndoSnackbar';
 import { useAnnounce } from '../../components/Announcer';
 import { CopyControl } from '../../components/CopyControl';
@@ -207,12 +208,20 @@ export default function CharacterPage() {
   // mounted for both tabs and already reads `/inventory`, so this is one campaign-inventory
   // read per sheet, and the Actions card cannot drift from the Inventory list it describes.
   const [packItems, setPackItems] = useState<InventoryItem[]>([]);
-  // A save can end after one went on to another character: what comes of it is not for this page.
-  const shownIdRef = useRef(id);
-  shownIdRef.current = id;
-  const setActionError = useCallback((message: string | null) => {
-    if (id === shownIdRef.current) showActionError(message);
+  // A save can end after one has left the page: what comes of it is not for the page that is open by then.
+  const shownIdRef = useRef<number | null>(null);
+  const shownAddressRef = useRef('');
+  useLayoutEffect(() => {
+    shownIdRef.current = id;
+    shownAddressRef.current = window.location.pathname;
+    return () => { shownIdRef.current = null; };
   }, [id]);
+  const shownName = character?.name ?? '';
+  const setActionError = useCallback((message: string | null) => {
+    // This sheet stays on screen until the code of the next page is there. By then the address is already the next one.
+    if (id === shownIdRef.current && window.location.pathname === shownAddressRef.current) showActionError(message);
+    else if (message) showLeftPageError(t('characterSheet.leftPageError', { name: shownName, message }));
+  }, [id, shownName, t]);
   // Shared dice-log roller for click-to-roll saves/skills/attacks (issue #258).
   const roller = useRoller(cid, setActionError);
   const { liveEncounter } = useLiveEncounterState(Number.isFinite(cid) ? cid : undefined);
@@ -227,22 +236,6 @@ export default function CharacterPage() {
     [adapter, character],
   );
 
-  /**
-   * Bumped every time the sheet is replaced with a fresh server read.
-   *
-   * `TempHpControl` applies its PATCH's own response rather than awaiting a refresh, which is
-   * correct until something else writes the SAME field while that request is in flight: Long
-   * Rest clears `hpTemp` and refreshes, and the older PATCH response then merged its value back
-   * in — leaving the stepper reading an absolute number the server no longer held, so the next
-   * click restored temp HP the rest had cleared (Codex review on #2115). The control captures
-   * this counter before its request and the merge is dropped if it moved, so a superseded
-   * response is rejected instead of overwriting the state that superseded it. The stepper is
-   * also held disabled while a refresh is in flight — rejecting the merge stops the stale
-   * number being written back to state, but only an inert control stops the user sending a
-   * new ABSOLUTE value computed from a display the pending refresh is about to replace.
-   */
-  const characterEpochRef = useRef(0);
-
   const saver = useMemo(() => sheetSaverFor(id), [id]);
   useEffect(
     // An answer to a save leaves out some fields that only a load brings.
@@ -252,12 +245,6 @@ export default function CharacterPage() {
 
   const load = useCallback(async () => {
     if (id !== shownIdRef.current) return;
-    // Bumped when the refresh STARTS, not when it lands. A Long Rest commits its clear and
-    // then calls `load()` without awaiting it, so a temp-HP response arriving while that GET
-    // is still in flight would otherwise pass an epoch check that had not moved yet and
-    // restore the value the rest cleared (#2115 review). Anything already in flight when a
-    // refresh begins is superseded by definition.
-    characterEpochRef.current += 1;
     setLoading(true);
     setError(null);
     setNotFound(false);
@@ -522,13 +509,6 @@ export default function CharacterPage() {
           canEdit={canEdit}
           onChange={load}
           save={saver.save}
-          refreshing={loading}
-          onTempHp={(sheet, epoch) => {
-            if (epoch !== characterEpochRef.current) return false;
-            saver.take(sheet);
-            return true;
-          }}
-          readCharacterEpoch={() => characterEpochRef.current}
           onError={setActionError}
           roller={roller}
           leveledConditionTrack={leveledConditionTrack}
@@ -811,10 +791,9 @@ function SheetEditForm({
 }) {
   const { me } = useAuth();
   const { t } = useTranslation();
-  const baseline = useMemo(() => characterSheetDraftFrom(character, adapter), [adapter, character]);
   // The sheet as it was when the form opened. Only what one changed since then is sent, so that
-  // saving a new name does not bring back an old level.
-  const [opened] = useState(baseline);
+  // saving a new name does not bring back an old level, and only that counts as unsaved.
+  const [opened] = useState(() => characterSheetDraftFrom(character, adapter));
   // Fields that were sent in a save whose answer got lost. The server may have them, so they are sent
   // again, also when one has typed the old value back.
   const unsureRef = useRef<string[]>([]);
@@ -824,17 +803,17 @@ function SheetEditForm({
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
-  const [name, setName] = useState(baseline.name);
-  const [species, setSpecies] = useState(baseline.species);
-  const [className, setClassName] = useState(baseline.className);
-  const [background, setBackground] = useState(baseline.background);
-  const [level, setLevel] = useState(baseline.level);
-  const [ac, setAc] = useState(baseline.ac);
-  const [eac, setEac] = useState(baseline.eac);
-  const [speed, setSpeed] = useState(baseline.speed);
-  const [hpMax, setHpMax] = useState(baseline.hpMax);
-  const [chosenStatus, setChosenStatus] = useState(baseline.chosenStatus);
-  const [stats, setStats] = useState<Record<string, string>>(baseline.stats);
+  const [name, setName] = useState(opened.name);
+  const [species, setSpecies] = useState(opened.species);
+  const [className, setClassName] = useState(opened.className);
+  const [background, setBackground] = useState(opened.background);
+  const [level, setLevel] = useState(opened.level);
+  const [ac, setAc] = useState(opened.ac);
+  const [eac, setEac] = useState(opened.eac);
+  const [speed, setSpeed] = useState(opened.speed);
+  const [hpMax, setHpMax] = useState(opened.hpMax);
+  const [chosenStatus, setChosenStatus] = useState(opened.chosenStatus);
+  const [stats, setStats] = useState<Record<string, string>>(opened.stats);
   const [saving, setSaving] = useState(false);
   // Per-field parse errors (issue #633): level/AC/HP/stats are parsed in the
   // viewer's locale; an unparseable value keeps the field's current text and
@@ -862,14 +841,22 @@ function SheetEditForm({
     chosenStatus,
     stats,
   });
-  const dirty = isCharacterSheetDirty(draft, baseline);
+  const dirty = isCharacterSheetDirty(draft, opened);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!name.trim()) return false;
+    const sent: string[] = [];
+    const changed = (key: string, now: string, before: string) => {
+      const send = now !== before || unsureRef.current.includes(key);
+      if (send) sent.push(key);
+      return send;
+    };
+    // What one left alone is not sent, so it is not checked either: a sheet made with only a name has
+    // no hit points and no scores yet.
     const errs: Record<string, string> = {};
     const levelMax = Number.isFinite(adapter.maxLevel) ? adapter.maxLevel : undefined;
     const levelParsed = parseLocalizedInteger(level, formatLocale, levelMax ? { min: 1, max: levelMax } : { min: 1 });
-    if (!levelParsed.ok) errs.level = levelParsed.error;
+    if (!levelParsed.ok && changed('level', level, opened.level)) errs.level = levelParsed.error;
     let acValue: number | null = null;
     if (ac.trim() !== '') {
       const acParsed = parseLocalizedInteger(ac, formatLocale);
@@ -891,12 +878,13 @@ function SheetEditForm({
       else speedValue = speedParsed.value;
     }
     const hpMaxParsed = parseLocalizedInteger(hpMax, formatLocale, { min: 1 });
-    if (!hpMaxParsed.ok) errs.hpMax = hpMaxParsed.error;
-    const statNums: Record<string, number> = {};
+    if (!hpMaxParsed.ok && changed('hpMax', hpMax, opened.hpMax)) errs.hpMax = hpMaxParsed.error;
+    const typedStats: Record<string, number> = {};
     for (const [k, value] of Object.entries(stats)) {
+      if (!changed(`stats.${k}`, value, opened.stats[k])) continue;
       const parsed = parseLocalizedInteger(value, formatLocale);
       if (!parsed.ok) errs[k] = parsed.error;
-      else statNums[k] = parsed.value;
+      else typedStats[k] = parsed.value;
     }
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
@@ -907,12 +895,6 @@ function SheetEditForm({
     const hpMaxNum = (hpMaxParsed as { ok: true; value: number }).value;
     setSaving(true);
     onError(null);
-    const sent: string[] = [];
-    const changed = (key: string, now: string, before: string) => {
-      const send = now !== before || unsureRef.current.includes(key);
-      if (send) sent.push(key);
-      return send;
-    };
     try {
       const typed: Partial<Character> = {
         ...(changed('name', name, opened.name) ? { name: name.trim() } : {}),
@@ -928,11 +910,10 @@ function SheetEditForm({
         // Only a status the person changed: the server makes a finished draft active (issue #2323).
         ...(chosenStatus ? { status: chosenStatus } : {}),
       };
-      // The server changes only the scores that are sent.
-      const typedStats = Object.fromEntries(Object.entries(statNums).filter(([key]) => changed(`stats.${key}`, stats[key], opened.stats[key])));
       await saveSheet((sheet) => {
         // A sheet from before the form knew both has its KAC only in `ac`; see `characterSheetDraftFrom`.
         const kac = twoArmorClasses && sheet.kac === null && sheet.ac !== null ? { kac: sheet.ac } : {};
+        // The server changes only the scores that are sent.
         const statsLeft = Object.entries(typedStats).some(([key, score]) => abilityScore(sheet, key) !== score);
         return { ...kac, ...typed, ...(statsLeft ? { stats: typedStats } : {}) };
       });
@@ -978,7 +959,7 @@ function SheetEditForm({
     active: true,
     dirty,
     draft: { ...draft, opened },
-    baseline,
+    baseline: opened,
     serverUpdatedAt: character.updatedAt,
     isDraftEqual: characterSheetDraftsEqual,
     // Issue #1910 review (Devin, PR #1980): readFormDraft only validates the
@@ -1652,9 +1633,6 @@ function CharacterVitalsRail({
   canEdit,
   onChange,
   save,
-  onTempHp,
-  readCharacterEpoch,
-  refreshing,
   onError,
   roller,
   leveledConditionTrack,
@@ -1662,18 +1640,9 @@ function CharacterVitalsRail({
   character: Character;
   adapter: RuleSystemAdapter;
   canEdit: boolean;
-  /** Reloads the sheet. Returns a promise so TempHpControl can await it — see its note. */
-  onChange: () => void | Promise<void>;
+  /** Reloads the sheet. */
+  onChange: () => void;
   save: SaveSheet;
-  /**
-   * Applies a temp-HP write's own response, but only while `epoch` still matches. Returns
-   * whether it was applied.
-   */
-  onTempHp: (sheet: Character, epoch: number) => boolean;
-  /** Reads the sheet's current refresh epoch, captured before a write. */
-  readCharacterEpoch: () => number;
-  /** A sheet refresh is in flight — absolute-value controls must not act on a stale display. */
-  refreshing: boolean;
   onError: (msg: string | null) => void;
   roller: Roller;
   leveledConditionTrack: LeveledConditionTrack | null | undefined;
@@ -1757,14 +1726,7 @@ function CharacterVitalsRail({
           {canEdit && (
             <div className="space-y-2 cf-print-hide">
               <HpEditor character={character} onChange={onChange} onError={onError} />
-              <TempHpControl
-                character={character}
-                onTempHp={onTempHp}
-                readCharacterEpoch={readCharacterEpoch}
-                refreshing={refreshing}
-                onChange={onChange}
-                onError={onError}
-              />
+              <TempHpControl character={character} save={save} onError={onError} />
               <RestControls character={character} onChange={onChange} onError={onError} adapter={adapter} />
             </div>
           )}
@@ -1903,64 +1865,29 @@ function VitalsBlock({
  * moves real hit points, and temporary hit points are a separate pool the damage path
  * spends first.
  *
- * Unlike `HpEditor`, which posts commutative DELTAS, this writes an ABSOLUTE value read
- * off the current character — so the displayed value must be current before the controls
- * re-enable, or two quick `+` taps both PATCH 1 and the second adjustment vanishes with no
- * error (Codex review on #2115).
- *
- * The PATCH response IS the post-write character, so it is applied directly rather than
- * awaiting a follow-up GET. Awaiting the parent refresh was not enough: `load()` catches
- * its own fetch failure and resolves anyway, so a failed refresh looked identical to a
- * successful one and re-enabled the controls over a stale value. Reading the write's own
- * result cannot drift that way — and costs one request fewer.
- *
- * A `?proposed=true`-style 202 (a proposal, not a write) has no `hpTemp`, so anything that
- * is not a character falls back to the refresh instead of being trusted.
- *
- * The sheet's other controls stay enabled while this request is in flight, so a change that lands
- * first makes this response the older one; the saver then leaves it out by its version.
+ * A press counts from what the server has, not from the number that is shown: someone else may
+ * have given some meanwhile, or a rest may have cleared them.
  */
-function TempHpControl({
-  character,
-  onTempHp,
-  readCharacterEpoch,
-  refreshing,
-  onChange,
-  onError,
-}: {
+function TempHpControl({ character, save, onError }: {
   character: Character;
-  /**
-   * Applies the PATCH response, but only if the sheet has not been refreshed since `epoch`.
-   * Returns whether it was applied.
-   */
-  onTempHp: (sheet: Character, epoch: number) => boolean;
-  /** Reads the sheet's refresh epoch. Captured BEFORE the request, compared after. */
-  readCharacterEpoch: () => number;
-  /** A refresh is in flight, so the displayed number this control writes from is provisional. */
-  refreshing: boolean;
-  /** Fallback refresh, awaited, for a response that is not a character. */
-  onChange: () => void | Promise<void>;
+  save: SaveSheet;
   onError: (msg: string | null) => void;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const announce = useAnnounce();
 
-  async function set(next: number) {
-    if (busy || next === character.hpTemp || next < 0) return;
+  async function add(step: 1 | -1) {
+    if (busy) return;
     setBusy(true);
     onError(null);
-    // Captured BEFORE the request: anything that refreshes the sheet while this is in flight
-    // moves it, and the response is then older than what the user is looking at.
-    const epoch = readCharacterEpoch();
+    let count = 0;
     try {
-      const updated = await api.patch<Character>(`${API}/characters/${character.id}`, { hpTemp: next });
-      let applied = true;
-      if (updated && typeof updated.hpTemp === 'number') applied = onTempHp(updated, epoch);
-      else await onChange();
-      // Superseded writes stay silent: `next` is no longer what the sheet holds, and announcing
-      // it would tell a screen-reader user a number the server has already moved past.
-      if (applied) announce(t('characterSheet.hp.tempIs', { name: character.name, count: next }));
+      await save((sheet) => {
+        count = Math.max(0, sheet.hpTemp + step);
+        return { hpTemp: count };
+      });
+      announce(t('characterSheet.hp.tempIs', { name: character.name, count }));
     } catch (err) {
       onError(err instanceof ApiError ? err.message : t('characterSheet.hp.tempFailed'));
     } finally {
@@ -1978,9 +1905,9 @@ function TempHpControl({
         density="xs"
         ghost
         style={{ minWidth: 44, minHeight: 44 }}
-        disabled={busy || refreshing || character.hpTemp <= 0}
+        disabled={busy || character.hpTemp <= 0}
         aria-label={t('characterSheet.hp.tempDown', { name: character.name })}
-        onClick={() => void set(character.hpTemp - 1)}
+        onClick={() => void add(-1)}
       >
         −
       </Btn>
@@ -1991,9 +1918,9 @@ function TempHpControl({
         density="xs"
         ghost
         style={{ minWidth: 44, minHeight: 44 }}
-        disabled={busy || refreshing}
+        disabled={busy}
         aria-label={t('characterSheet.hp.tempUp', { name: character.name })}
-        onClick={() => void set(character.hpTemp + 1)}
+        onClick={() => void add(1)}
       >
         +
       </Btn>
@@ -3583,9 +3510,11 @@ function HpEditor({
     setBusy(true);
     onError(null);
     try {
-      await api.post(`${API}/characters/${character.id}/hp`, { set: character.hpMax });
+      // Someone else may have changed the maximum since the page was loaded.
+      const { hpMax } = await api.get<Character>(`${API}/characters/${character.id}`);
+      await api.post(`${API}/characters/${character.id}/hp`, { set: hpMax });
       onChange();
-      announce(hpFullHealLabel(t, character.name, character.hpMax));
+      announce(hpFullHealLabel(t, character.name, hpMax));
     } catch (err) {
       onError(err instanceof ApiError ? err.message : t('characterSheet.hp.fullFailed'));
     } finally {
@@ -4160,9 +4089,8 @@ function useSheetText({ character, field, label, save, onError, saved, failed }:
       if (err instanceof ChangedElsewhereError) {
         setConflict({ base, theirs: err.sheet[field] });
         setBase(err.sheet[field]);
-      } else {
-        onError(err instanceof ApiError ? err.message : failed);
       }
+      onError(err instanceof ApiError ? err.message : failed);
     } finally {
       setSaving(false);
     }
@@ -4175,7 +4103,7 @@ function useSheetText({ character, field, label, save, onError, saved, failed }:
       theirs={{ text: conflict.theirs }}
       fields={[{ key: 'text', label, merge: true }]}
       onResolve={(_key, value) => setText(value)}
-      onReloadAll={() => { setText(conflict.theirs); setConflict(null); }}
+      onReloadAll={() => { setText(conflict.theirs); setConflict(null); onError(null); }}
     />
   );
   return { editing, text, setText, saving, start, cancel: () => setEditing(false), submit, conflictNote };

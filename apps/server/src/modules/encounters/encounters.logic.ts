@@ -728,66 +728,6 @@ export function initialEncounterTurnState(
   };
 }
 
-/**
- * Reverse of {@link advanceEncounterTurn} for DM undo (issue #618). The caller restores timed
- * condition and effect ticks from the advance event's snapshot (issue #1445). Null when there is
- * nothing before the lair action or turn that opened the fight.
- */
-export function retreatEncounterTurn(
-  sorted: Combatant[],
-  currentCombatantId: number | null,
-  round: number,
-  phase: EncounterTurnPhase,
-  hasLairSlot: boolean,
-  lairResumeCombatantId: number | null,
-  lairRound: number | null = null,
-): EncounterTurnAdvanceState | null {
-  const currentIdx = sorted.findIndex((c) => c.id === currentCombatantId);
-  if (phase !== 'lair' && (!hasLairSlot || currentIdx < 0)) {
-    const basic = retreatTurn(sorted, currentCombatantId, round);
-    return { ...basic, phase: 'combatant', lairResumeCombatantId: null, lairRound: null, roundWrapped: basic.round < round };
-  }
-
-  const place = lairPlace(sorted);
-  const lastLair = lastLairRound(sorted, { round, currentCombatantId, phase, lairResumeCombatantId, lairRound });
-  let idx = (phase === 'lair' ? place : currentIdx) - 1;
-  let at = phase === 'lair' ? lastLair : round;
-  let lairDone = phase !== 'lair' && lastLair >= round;
-  for (;;) {
-    if (hasLairSlot && lairDone && idx < place) {
-      return {
-        turnIndex: Math.max(0, idx),
-        round: at,
-        currentCombatantId: null,
-        skipped: [],
-        phase: 'lair',
-        lairResumeCombatantId: firstAfterLair(sorted),
-        lairRound: at,
-        roundWrapped: at < round,
-      };
-    }
-    if (idx < 0) {
-      if (at <= 1) return null;
-      idx = sorted.length - 1;
-      at -= 1;
-      lairDone = true;
-    } else if (shouldSkipTurnOnAdvance(sorted[idx])) {
-      idx -= 1;
-    } else {
-      return {
-        turnIndex: idx,
-        round: at,
-        currentCombatantId: sorted[idx].id,
-        skipped: [],
-        phase: 'combatant',
-        lairResumeCombatantId: null,
-        lairRound: hasLairSlot ? (lairDone ? at : at - 1) : null,
-        roundWrapped: at < round,
-      };
-    }
-  }
-}
-
 /** Clear legendary-action usage for a new round (issue #618). */
 export function resetLegendaryUsage(turnState: CombatantTurnState): CombatantTurnState {
   if (turnState.used[LEGENDARY_ACTION_SLOT] === undefined) return turnState;
@@ -1221,54 +1161,6 @@ export function applyCombatantHp(
 // prompts a player and DM should resolve. No `this`, no DB, no side effects — unit-tested in
 // encounters-logic.spec.ts and reused inside the service's serialized advancement transaction.
 // ---------------------------------------------------------------------------
-
-/**
- * Reverse of {@link advanceTurn} (issue #413, undo advance). Steps the pointer BACKWARD over
- * `sorted` from `currentCombatantId` to the previous combatant, unwrapping to the last
- * combatant and decrementing `round` when stepping back past the top. `round` never drops
- * below 1 (a running encounter is always at least round 1), so undo at the very first turn is
- * a no-op on round. A missing/unset pointer restarts at the top of the current round.
- */
-export function retreatTurn(
-  sorted: Combatant[],
-  currentCombatantId: number | null,
-  round: number,
-): NextTurnState {
-  const count = sorted.length;
-  if (count === 0) {
-    return { turnIndex: 0, round: Math.max(1, round), currentCombatantId: null, skipped: [] };
-  }
-  const currentIdx = currentCombatantId === null ? -1 : sorted.findIndex((c) => c.id === currentCombatantId);
-  // Unset/last-removed pointer: restart at the top of the current round (mirrors advanceTurn).
-  if (currentIdx < 0) {
-    return { turnIndex: 0, round: Math.max(1, round), currentCombatantId: sorted[0].id, skipped: [] };
-  }
-
-  let prevIdx = currentIdx;
-  let prevRound = round;
-
-  const stepBackward = () => {
-    prevIdx -= 1;
-    if (prevIdx < 0) {
-      prevIdx = count - 1;
-      prevRound = Math.max(1, prevRound - 1);
-    }
-  };
-
-  stepBackward();
-
-  let steps = 0;
-  while (steps < count && shouldSkipTurnOnAdvance(sorted[prevIdx])) {
-    stepBackward();
-    steps += 1;
-  }
-
-  if (steps >= count || shouldSkipTurnOnAdvance(sorted[prevIdx])) {
-    return { turnIndex: 0, round: Math.max(1, round), currentCombatantId: null, skipped: [] };
-  }
-
-  return { turnIndex: prevIdx, round: prevRound, currentCombatantId: sorted[prevIdx].id, skipped: [] };
-}
 
 /**
  * Reset a combatant's per-turn action economy at the START of its own turn (issue #413).

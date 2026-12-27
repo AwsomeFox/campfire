@@ -799,7 +799,7 @@ export const Character = z.object({
    * Only such a system reads it; `saveProficiencies` keeps its meaning everywhere else.
    */
   saveRanks: z.record(AbilityKey, SkillRank).default({}).describe(
-    'Pathfinder 2e and Starfinder 2e only: the rank of each saving throw (trained, expert, master or legendary), by ability: CON is Fortitude, DEX is Reflex, WIS is Will. A save that is left out counts as trained. An update replaces the whole record.',
+    'Pathfinder 2e and Starfinder 2e only: the rank of each saving throw (trained, expert, master or legendary), by ability: CON is Fortitude, DEX is Reflex, WIS is Will. A save without an entry counts as trained.',
   ),
   skills: z.record(z.string().max(40), SkillRank).default({}), // skill name -> rank; absent = unproficient
   /**
@@ -874,6 +874,13 @@ export const CharacterCreate = Character.omit({ id: true, campaignId: true, crea
   .partial()
   .required({ name: true });
 export const CharacterUpdate = CharacterCreate.partial();
+/**
+ * What an AI or an app sends to change single entries of a sheet. A spell slot level may leave out
+ * `used`: that says nothing about the slots that are spent, so those stay spent.
+ */
+export const CharacterEntriesUpdate = CharacterUpdate.extend({
+  spellSlots: z.record(z.string().regex(/^[1-9]$/), SpellSlotLevel.partial({ used: true })).optional(),
+});
 
 /**
  * Request body for importing a character from a PUBLIC D&D Beyond sheet (issue #18).
@@ -9056,6 +9063,11 @@ export const Proposal = z.object({
    * up, not stored, and a proposal of a person, an app or any other AI feature has none.
    */
   aiTurnId: z.string().optional(),
+  /**
+   * What its author asked to take off a character sheet that is not on it, so approving takes nothing
+   * off for it. Only in what a DM lists: an author who may not read the sheet must not learn it here.
+   */
+  removeNotFound: z.array(z.object({ field: z.string(), name: z.string() })).optional(),
   status: ProposalStatus.default('pending'),
   resolvedBy: z.string().max(200).default(''),
   note: z.string().max(1000).default(''),

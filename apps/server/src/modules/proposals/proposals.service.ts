@@ -213,7 +213,7 @@ export class ProposalsService {
   /** What a person or an app reads, over REST and MCP. */
   async list(campaignId: number, status: string | undefined, role: Role, opts?: { proposerUserId?: string; aiProposer?: string }): Promise<Proposal[]> {
     const list = await this.records.listForCampaign(campaignId, status, role, opts);
-    return role === 'dm' ? this.records.withAiTurns(campaignId, list) : list;
+    return role === 'dm' ? this.records.withRemoveNotFound(this.records.withAiTurns(campaignId, list)) : list;
   }
 
   /**
@@ -380,7 +380,9 @@ export class ProposalsService {
       case 'rule_entry':
         return {
           create: (campaignId: number, payload: Record<string, unknown>, user: RequestUser) => this.rules!.createCampaignHomebrew(campaignId, payload, user),
-          update: (id: number, payload: Record<string, unknown>, user: RequestUser) => this.rules!.updateCampaignHomebrewFromProposal(id, payload, user),
+          update: (id: number, payload: Record<string, unknown>, user: RequestUser, _role: Role, opts?: { expectedUpdatedAt?: string }) =>
+            // The version that its author read counts first.
+            this.rules!.updateCampaignHomebrewFromProposal(id, { ...opts, ...payload }, user),
           remove: () => Promise.reject(new BadRequestException('Homebrew archive proposals are not supported yet')),
         };
       case 'timeline_event':
@@ -550,8 +552,11 @@ export class ProposalsService {
             revisionUser: revisionUserForApprovedProposal(existing, user, amended),
           });
         } else {
+          // Somebody may have saved since the check above. That must not be overwritten either.
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          await (service as any).update(existing.entityId, validated, user, role);
+          await (service as any).update(existing.entityId, validated, user, role, {
+            expectedUpdatedAt: currentSnapshotForConflict?.updatedAt,
+          });
         }
       }
     } catch (err) {
@@ -572,10 +577,17 @@ export class ProposalsService {
           })
           .catch(() => {});
       }
-      if (err instanceof StorylineRewriteContextChangedError) {
+      const overtaken =
+        action === 'update' &&
+        err instanceof ConflictException &&
+        // The only conflict of a homebrew save. It has no code of its own.
+        ((err.getResponse() as { code?: string }).code === 'STALE_WRITE' || existing.entityType === 'rule_entry');
+      if (err instanceof StorylineRewriteContextChangedError || overtaken) {
         throw staleProposalTarget({
           base: baseSnapshot,
-          current: currentSnapshotForConflict,
+          current: overtaken
+            ? await this.records.getCurrentAuthorizedSnapshot(existing.campaignId, existing.entityType, existing.entityId!, role)
+            : currentSnapshotForConflict,
           proposed: action === 'delete' ? null : (validated ?? payload),
         });
       }
@@ -683,7 +695,13 @@ export class ProposalsService {
    * edit-before-approve), so a bad revision 400s rather than being stored. Delete
    * proposals carry no payload and cannot be revised.
    */
-  async revise(id: number, input: { payload: Record<string, unknown> }, user: RequestUser, role: Role): Promise<Proposal> {
+  async revise(
+    id: number,
+    input: { payload: Record<string, unknown> },
+    user: RequestUser,
+    role: Role,
+    singleEntries = false,
+  ): Promise<Proposal> {
     const existing = await this.records.getRowOrThrow(id);
     if ((existing.proposerUserId ?? '') !== user.id) {
       throw new ForbiddenException('You can only revise your own proposals');
@@ -698,8 +716,12 @@ export class ProposalsService {
     if (action === 'delete') {
       throw new BadRequestException('Delete proposals have no payload to revise');
     }
-    const validated = this.validatePayload(existing.entityType, action, input.payload);
-    const revised = await this.records.revisePayload(id, validated, role);
+    // Whoever may not read a sheet sees in the payload what they asked to take off, and sends it back.
+    const { remove, ...fields } = input.payload;
+    const shown = fromJsonText<{ remove?: unknown }>(existing.proposedPayload, {}).remove;
+    const same = remove !== undefined && stableStringify(remove) === stableStringify(shown);
+    const validated = this.validatePayload(existing.entityType, action, same ? fields : input.payload);
+    const revised = await this.records.revisePayload(id, validated, role, singleEntries, same ? fields : input.payload);
     if (!revised) {
       const current = await this.records.getRowOrThrow(id);
       throw new ConflictException(`Proposal ${id} is already ${current.status}`);

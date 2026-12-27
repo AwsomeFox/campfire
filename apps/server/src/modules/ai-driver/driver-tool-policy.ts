@@ -272,8 +272,8 @@ export interface WorldEntity {
 const TEXT_WITHOUT_HISTORY = ['name', 'title', 'reward', 'role', 'kind', 'species', 'className', 'background', 'notes'] as const;
 /** What an update of a character sheet replaces as a whole. The row holds it as JSON. */
 const SHEET_LISTS = [
-  'actions', 'skills', 'weaponProficiencies', 'saveProficiencies', 'resistances', 'vulnerabilities', 'immunities', 'spellSlots',
-  'resources', 'stats',
+  'actions', 'skills', 'weaponProficiencies', 'saveProficiencies', 'saveRanks', 'resistances', 'vulnerabilities', 'immunities',
+  'spellSlots', 'resources', 'stats',
 ] as const;
 /** Numbers on a character sheet that a DM decides about when they get lower. */
 const SHEET_NUMBERS = ['xp', 'level', 'hpMax', 'spMax', 'rpMax', 'ac', 'eac', 'kac', 'speed'] as const;

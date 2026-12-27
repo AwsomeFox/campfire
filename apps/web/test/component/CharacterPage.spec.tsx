@@ -6,6 +6,7 @@ import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-d
 import { Character, CharacterAction, isCharacterSheetComplete, StarfinderAdapter } from '@campfire/schema';
 import '../../src/i18n';
 import { hasInFlightActions } from '../../src/lib/reloadGuard';
+import { useLeftPageError } from '../../src/components/LeftPageError';
 import CharacterPage from '../../src/features/characters/CharacterPage';
 import { AsMember, campaign, installBrowserStubs, refusal, stubServer, type Route } from './support/fight';
 
@@ -23,6 +24,8 @@ const aria = Character.parse({
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 });
 
+const LeftPageError = () => useLeftPageError();
+
 function open(sheet: Route, ruleSystem = 'dnd5e') {
   const server = stubServer({
     'GET /campaigns': () => [campaign({ ruleSystem })],
@@ -33,6 +36,7 @@ function open(sheet: Route, ruleSystem = 'dnd5e') {
   const router = createMemoryRouter([{
     element: <AsMember role="player" characterId={7}>
       <Link to="/c/1/characters/8">Go to Borin</Link><Link to="/c/1/characters/7">Go to Aria</Link><Link to="/c/1/party">Go to the party</Link>
+      <LeftPageError />
       <Outlet />
     </AsMember>,
     children: [{ path: '/c/:campaignId/characters/:characterId', element: <CharacterPage /> }, { path: '/c/1/party', element: 'The party' }],
@@ -271,6 +275,81 @@ test('the form of the sheet saves only what one changed in it', async () => {
   await waitFor(() => expect(server.sheet()).toMatchObject({ species: 'Elf', level: 6, hpMax: 38, stats: { ...aria.stats, STR: 12, WIS: 14 } }));
 });
 
+const openForm = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: '✎ Edit sheet' }));
+  return within(screen.getByTestId('character-sheet-edit'));
+};
+
+test.each(['dnd5e', 'pf2e', 'open-legend', 'starforged', 'osr'])('%s: a character made with only a name can be filled in bit by bit', async (game) => {
+  const server = openShared({ status: 'draft', level: 1, hpMax: 0, hpCurrent: 0, stats: {} }, game);
+  fireEvent.change((await openForm()).getByLabelText(/^Species/), { target: { value: 'Elf' } });
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(savedSheets(server)).toEqual([{ species: 'Elf', expectedUpdatedAt: aria.updatedAt }]);
+});
+
+test('one score can be saved while the others are empty, but a score cannot be emptied', async () => {
+  const server = openShared({ stats: { STR: 12 } });
+  let form = await openForm();
+  fireEvent.change(form.getByLabelText(/^WIS/), { target: { value: '14' } });
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(server.sheet().stats).toEqual({ STR: 12, WIS: 14 });
+  form = await openForm();
+  fireEvent.change(form.getByLabelText(/^STR/), { target: { value: '' } });
+  saveSheet();
+  expect(await form.findByText('Enter a number.')).toBeTruthy();
+  expect(savedSheets(server)).toHaveLength(1);
+});
+
+test('the open form counts as changed only once one types in it', async () => {
+  const server = openShared();
+  const form = await openForm();
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  server.someoneElseSaves({ level: 6, species: 'Dwarf' });
+  press(/^Medicine proficiency/);
+  expect(await screen.findByText('Dwarf')).toBeTruthy();
+  await idle();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(asks()).toBe(false);
+  expect(form.queryByText('Unsaved changes')).toBeNull();
+  fireEvent.change(form.getByLabelText(/^Background/), { target: { value: 'Sailor' } });
+  expect(asks()).toBe(true);
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(server.sheet()).toMatchObject({ level: 6, species: 'Dwarf', background: 'Sailor' });
+});
+
+test.each([
+  ['Add 1', 0, 5, 6], ['Remove 1', 3, 5, 4], ['Remove 1', 3, 0, 0],
+])('%s temporary hit point counts from what someone else set in the meantime', async (button, shown, theirs, wanted) => {
+  const server = openShared({ hpTemp: shown });
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+  server.someoneElseSaves({ hpTemp: theirs });
+  press(new RegExp(`^${button} temporary hit point`));
+  await waitFor(() => expect(screen.getByTestId('character-temp-hp-value').textContent).toBe(String(wanted)));
+  expect(server.sheet().hpTemp).toBe(wanted);
+});
+
+test('a temporary hit point whose answer got lost is given once and not called unsaved', async () => {
+  const server = openShared({ hpTemp: 2 });
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+  loseNextAnswer(server);
+  press(/^Add 1 temporary hit point/);
+  await waitFor(() => expect(screen.getByTestId('character-temp-hp-value').textContent).toBe('3'));
+  await idle();
+  expect(server.sheet().hpTemp).toBe(3);
+  expect(screen.queryByText("Couldn't update temporary hit points.")).toBeNull();
+});
+
+test('"Full heal" heals to the maximum that someone else raised in the meantime', async () => {
+  const server = openShared({ hpMax: 20, hpCurrent: 9 });
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+  server.someoneElseSaves({ hpMax: 30, hpCurrent: 25 });
+  press(/^Full heal/);
+  await waitFor(() => expect(server.to('POST', '/characters/7/hp').map(({ body }) => body)).toEqual([{ set: 30 }]));
+});
+
 test('a removed entry does not come back when the sheet cannot be loaded after it', async () => {
   const server = openShared({ skills: { Arcana: 'expertise', Stealth: 'proficient' } });
   await screen.findByTestId('character-skills');
@@ -433,7 +512,11 @@ test('text kept from an earlier visit brings back only what one had typed', asyn
   await waitFor(() => expect(savedSheets(server)).toEqual([{ species: 'Elf', expectedUpdatedAt: '2026-01-02T00:00:00.000Z' }]));
 });
 
-test('a save that fails after one went to another character says nothing there', async () => {
+test.each([
+  ['another character', async () => { await goToBorin(); }],
+  ['the party', async () => { fireEvent.click(screen.getByRole('link', { name: 'Go to the party' })); await screen.findByText('The party'); }],
+  ['the party and back', () => goToListAndBack()],
+])('a save that fails after one went to %s is told there, with the name of the character', async (_where, away) => {
   const server = openShared();
   await screen.findByRole('heading', { level: 1, name: /Aria/ });
   server.routes['GET /characters/8'] = () => ({ ...aria, id: 8, name: 'Borin' });
@@ -441,11 +524,25 @@ test('a save that fails after one went to another character says nothing there',
   const waiting = new Promise<void>((resolve) => { answer = resolve; });
   server.routes['PATCH /characters/7'] = async () => { await waiting; return refusal(500, { message: 'The server is busy.' }); };
   press(/^Medicine proficiency/);
-  fireEvent.click(screen.getByRole('link', { name: 'Go to Borin' }));
-  await screen.findByRole('heading', { level: 1, name: /Borin/ });
+  await away();
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   answer();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(await screen.findByText("Check Aria's sheet. Something went wrong there: The server is busy.")).toBeTruthy();
+  // Not on the sheet that is open by now, as if it were about that one.
   expect(screen.queryByText('The server is busy.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByText(/Something went wrong there/)).toBeNull();
+});
+
+test('a story that someone else changed is reported also after one has left the page', async () => {
+  const server = openShared({ notes: 'Born by the sea.' });
+  fireEvent.click((await screen.findAllByText('✎ Edit'))[0]);
+  server.someoneElseSaves({ notes: 'Born in the hills.' });
+  const form = within(screen.getByTestId('character-story-edit'));
+  fireEvent.change(form.getByRole('textbox', { hidden: true }), { target: { value: 'Born at sea.' } });
+  fireEvent.click(form.getByRole('button', { name: 'Save', hidden: true }));
+  fireEvent.click(screen.getByRole('link', { name: 'Go to the party' }));
+  expect(await screen.findByText("Check Aria's sheet. Something went wrong there: Couldn't save the story.")).toBeTruthy();
 });
 
 test.each<[string, Partial<Character>, Partial<Character>, Partial<Character>]>([

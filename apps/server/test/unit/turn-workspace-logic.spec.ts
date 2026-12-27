@@ -9,12 +9,10 @@ import {
   listRuleSystemAdapters,
 } from '@campfire/schema';
 import {
-  advanceTurn,
   cascadeConcentrationLoss,
   deriveEndTurnPrompts,
   deriveStartTurnPrompts,
   resetTurnStateForStart,
-  retreatTurn,
   tickConditionInstancesAtTurnEnd,
   tickConditionInstancesAtTurnStart,
   tickEffectsAtTurnEnd,
@@ -89,35 +87,6 @@ describe('adapter action economy (issue #413)', () => {
       }
     },
   );
-});
-
-describe('retreatTurn (undo advance, issue #413)', () => {
-  const sorted = [combatant(1, 20), combatant(2, 15), combatant(3, 10)];
-
-  it('reverses advanceTurn within a round', () => {
-    // Forward: c1 -> c2. Undo from c2 -> c1, same round.
-    const fwd = advanceTurn(sorted, 1, 1);
-    expect(fwd.currentCombatantId).toBe(2);
-    const back = retreatTurn(sorted, fwd.currentCombatantId, fwd.round);
-    expect(back.currentCombatantId).toBe(1);
-    expect(back.round).toBe(1);
-  });
-
-  it('unwraps to the last combatant and decrements the round past the top', () => {
-    const back = retreatTurn(sorted, 1, 2); // top of round 2 -> last of round 1
-    expect(back.currentCombatantId).toBe(3);
-    expect(back.round).toBe(1);
-  });
-
-  it('never drops the round below 1', () => {
-    const back = retreatTurn(sorted, 1, 1);
-    expect(back.round).toBe(1);
-    expect(back.currentCombatantId).toBe(3);
-  });
-
-  it('empty roster clears the pointer', () => {
-    expect(retreatTurn([], 1, 3)).toEqual({ turnIndex: 0, round: 3, currentCombatantId: null, skipped: [] });
-  });
 });
 
 describe('resetTurnStateForStart (issue #413)', () => {
