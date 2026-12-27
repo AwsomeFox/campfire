@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CharacterAction, CombatantStatblock } from '@campfire/schema';
 import {
-  COMBATANT_STATBLOCK_HELP,
   defaultCombatantStatblock,
   isResolvableSpec,
   ruleSystemAdapter,
@@ -89,7 +88,7 @@ export function CombatantStatblockEditor({
     <div className="flex flex-col gap-3" data-testid="combatant-statblock-editor">
       <div className="flex gap-2 flex-wrap">
         <label className="flex flex-col gap-1 text-sm flex-1" style={{ minWidth: 100 }}>
-          <span title={COMBATANT_STATBLOCK_HELP.ac}>{presentation.defense.full}</span>
+          <span title={t('fight.statblock.help.ac')}>{t(`fight.defense.${presentation.defense.full}`, { defaultValue: presentation.defense.full })}</span>
           <input
             type="number"
             className="input"
@@ -116,13 +115,13 @@ export function CombatantStatblockEditor({
             aria-describedby="statblock-ac-help"
           />
           <span id="statblock-ac-help" className="text-[11px] text-muted m-0">
-            {COMBATANT_STATBLOCK_HELP.ac}
+            {t('fight.statblock.help.ac')}
           </span>
         </label>
 
         {showTemplateHp && (
           <label className="flex flex-col gap-1 text-sm flex-1" style={{ minWidth: 100 }}>
-            <span title={COMBATANT_STATBLOCK_HELP.hp}>{t('encounters.statblock.maxHp', { defaultValue: 'Max HP' })}</span>
+            <span title={t('fight.statblock.help.hp')}>{t('encounters.statblock.maxHp', { defaultValue: 'Max HP' })}</span>
             <input
               type="number"
               className="input"
@@ -151,15 +150,15 @@ export function CombatantStatblockEditor({
               aria-describedby="statblock-hp-help"
             />
             <span id="statblock-hp-help" className="text-[11px] text-muted m-0">
-              {COMBATANT_STATBLOCK_HELP.hp}
+              {t('fight.statblock.help.hp')}
             </span>
           </label>
         )}
       </div>
 
       <fieldset className="border border-neutral-700 rounded-md p-2 m-0">
-        <legend className="text-sm px-1" title={COMBATANT_STATBLOCK_HELP.abilityScores}>
-          Abilities
+        <legend className="text-sm px-1" title={t('fight.statblock.help.abilityScores')}>
+          {t('fight.statblock.abilities')}
         </legend>
         {/* auto-fit, not a `sm:` breakpoint: `sm:grid-cols-6` keys off the VIEWPORT, so on
             a 1440px screen this editor got six columns even though it lives in the ~400px
@@ -203,11 +202,11 @@ export function CombatantStatblockEditor({
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-semibold" title={COMBATANT_STATBLOCK_HELP.actions}>
-            Actions
+          <span className="text-sm font-semibold" title={t('fight.statblock.help.actions')}>
+            {t('fight.statblock.actions')}
           </span>
           <Btn type="button" ghost className="!min-h-8 text-xs" disabled={disabled} onClick={addAction}>
-            Add action
+            {t('fight.statblock.addAction')}
           </Btn>
         </div>
         {statblock.actions.map((action, index) => (
@@ -216,7 +215,7 @@ export function CombatantStatblockEditor({
                 rail does not have — unwrapped, "1d4+1 slashing" showed as "1d4·". */}
             <div className="flex flex-wrap gap-2 items-start">
               <label className="flex-1 basis-32 flex flex-col gap-0.5 text-xs">
-                <span title={COMBATANT_STATBLOCK_HELP.actionName}>Name</span>
+                <span title={t('fight.statblock.help.actionName')}>{t('fight.statblock.name')}</span>
                 <input
                   className="input !min-h-8"
                   disabled={disabled}
@@ -225,7 +224,7 @@ export function CombatantStatblockEditor({
                 />
               </label>
               <label className="w-20 shrink-0 flex flex-col gap-0.5 text-xs">
-                <span title={COMBATANT_STATBLOCK_HELP.toHit}>To hit</span>
+                <span title={t('fight.statblock.help.toHit')}>{t('fight.statblock.toHit')}</span>
                 <input
                   className="input !min-h-8"
                   disabled={disabled}
@@ -234,7 +233,7 @@ export function CombatantStatblockEditor({
                 />
               </label>
               <label className="flex-1 basis-32 flex flex-col gap-0.5 text-xs">
-                <span title={COMBATANT_STATBLOCK_HELP.damage}>Damage</span>
+                <span title={t('fight.statblock.help.damage')}>{t('fight.statblock.damage')}</span>
                 <input
                   className="input !min-h-8"
                   disabled={disabled}
@@ -244,12 +243,12 @@ export function CombatantStatblockEditor({
               </label>
               {!disabled && (
                 <button type="button" className="btn btn-ghost !min-h-8 text-xs mt-5" onClick={() => removeAction(index)}>
-                  Remove
+                  {t('fight.statblock.remove')}
                 </button>
               )}
             </div>
             <label className="flex flex-col gap-0.5 text-xs">
-              <span title={COMBATANT_STATBLOCK_HELP.actionNotes}>Rules text</span>
+              <span title={t('fight.statblock.help.actionNotes')}>{t('fight.statblock.rules')}</span>
               <textarea
                 className="input min-h-[3rem]"
                 disabled={disabled}
@@ -258,10 +257,10 @@ export function CombatantStatblockEditor({
               />
             </label>
             {action.spec && (
-              <p className="text-[11px] text-muted m-0" title={COMBATANT_STATBLOCK_HELP.resolvable}>
+              <p className="text-[11px] text-muted m-0" title={t('fight.statblock.help.resolvable')}>
                 {isResolvableSpec(action.spec)
-                  ? 'Resolver-ready — Use button available in combat.'
-                  : 'Prose only — add to-hit or save DC for guided resolution.'}
+                  ? t('fight.statblock.ready')
+                  : t('fight.statblock.prose')}
               </p>
             )}
           </div>
@@ -269,7 +268,7 @@ export function CombatantStatblockEditor({
       </div>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span title={COMBATANT_STATBLOCK_HELP.notes}>DM notes</span>
+        <span title={t('fight.statblock.help.notes')}>{t('fight.statblock.notes')}</span>
         <textarea
           className="input min-h-[3rem]"
           disabled={disabled}

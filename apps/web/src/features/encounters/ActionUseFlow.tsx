@@ -23,6 +23,7 @@ import { Btn } from '../../components/ui';
 import { GatedControl } from '../../components/GatedControl';
 import { useAnnounce } from '../../components/Announcer';
 import { QuickRollButtons } from './QuickRollButtons';
+import { actionResultText, targetResultText } from './serverFightText';
 
 type Step = 'targets' | 'preview';
 
@@ -124,8 +125,8 @@ export function ActionUsePanel({
   useEffect(() => {
     ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     ref.current?.focus({ preventScroll: true });
-    announce(`${actionName} ready. Pick targets or preview.`);
-  }, [actionName, announce]);
+    announce(t('fight.use.ready', { action: actionName }));
+  }, [actionName, announce, t]);
 
   const candidates = useMemo(
     () => legalTargets(combatants, actorCombatantId, spec.targets.allow),
@@ -162,7 +163,7 @@ export function ActionUsePanel({
       setPreview(res);
       setStep('preview');
       onPreview(resolveActionToken);
-      announce(res.resolution.playerSummary);
+      announce(actionResultText(t, res.resolution));
     },
     onError: (err, { actionToken: resolveActionToken }) => { onPreviewError(resolveActionToken); onError(translateApiError(err, t, { fallbackKey: 'encounters.errors.resolveAction' })); },
   });
@@ -185,7 +186,7 @@ export function ActionUsePanel({
     },
     onSuccess: (res) => {
       if (res.undoToken) onApplied(res.undoToken, res.policy, res.sourceEncounterId);
-      announce(`${actionName} applied.`);
+      announce(t('fight.use.applied', { action: actionName }));
       onDismiss();
     },
     onError: (err) => {
@@ -216,13 +217,13 @@ export function ActionUsePanel({
       tabIndex={-1}
       className="cf-inset"
       role="region"
-      aria-label={`Use ${actionName}`}
+      aria-label={t('fight.use.panel', { action: actionName })}
       data-testid="action-use-panel"
       style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 12px', marginBottom: 10 }}
     >
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontWeight: 700, fontSize: 13 }}>{actorName} · {actionName}</span>
-        <span className="text-muted" style={{ fontSize: 11.5 }}>{spec.mode} · {spec.cost.count > 0 ? `${spec.cost.count} ${spec.cost.slot}` : 'free'}</span>
+        <span className="text-muted" style={{ fontSize: 11.5 }}>{t(`fight.use.mode.${spec.mode}`, { defaultValue: spec.mode })} · {spec.cost.count > 0 ? `${spec.cost.count} ${t(`fight.source.${spec.cost.slot}`, { defaultValue: spec.cost.slot })}` : t('fight.use.free')}</span>
         <QuickRollButtons
           encounterId={encounterId}
           combatantId={actorCombatantId}
@@ -236,10 +237,10 @@ export function ActionUsePanel({
           className="btn btn-ghost cf-target-44"
           disabled={commit.isPending || commitSubmitted || isUnconfirmed}
           onClick={onDismiss}
-          style={{ marginLeft: 'auto' }}
-          aria-label="Cancel action use"
+          style={{ marginInlineStart: 'auto' }}
+          aria-label={t('fight.use.cancelLabel')}
         >
-          Cancel
+          {t('fight.use.cancel')}
         </button>
       </div>
 
@@ -258,12 +259,12 @@ export function ActionUsePanel({
         <>
           {spec.range.range && (
             <p className="text-muted" style={{ fontSize: 11.5, margin: 0 }}>
-              Range: {spec.range.range}{spec.range.size ? ` · ${spec.range.shape || 'area'} ${spec.range.size}` : ''}
+              {t(spec.range.size ? 'fight.use.rangeArea' : 'fight.use.range', { range: spec.range.range, size: spec.range.size, shape: t(`fight.use.shape.${spec.range.shape || 'area'}`, { defaultValue: spec.range.shape }) })}
             </p>
           )}
           <div>
             <span className="card-kicker" style={{ marginBottom: 6, display: 'block' }}>
-              Pick target{spec.targets.count === 1 ? '' : 's'} ({targetIds.length}/{spec.targets.count || '∞'})
+              {t(spec.targets.count === 1 ? 'fight.use.pickTarget' : 'fight.use.pickTargets', { chosen: targetIds.length, max: spec.targets.count || '∞' })}
             </span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} data-testid="action-use-targets">
               {candidates.map((c) => (
@@ -288,7 +289,7 @@ export function ActionUsePanel({
             disabled={!canPreview || resolvePreview.isPending}
             onRoll={(rollMode) => resolvePreview.mutate({ rollMode, actionToken })}
           >
-            {resolvePreview.isPending ? 'Resolving…' : 'Preview'}
+            {resolvePreview.isPending ? t('fight.use.resolving') : t('fight.use.preview')}
           </RollContextMenu>
         </>
       )}
@@ -296,11 +297,11 @@ export function ActionUsePanel({
       {step === 'preview' && preview && (
         <>
           <div data-testid="action-use-preview-text" style={{ fontSize: 12.5, lineHeight: 1.45 }}>
-            <p style={{ margin: '0 0 6px' }}>{preview.resolution.playerSummary}</p>
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {preview.resolution.targets.map((t) => (
-                <li key={t.combatantId}>
-                  <strong>{t.name}</strong>: {t.playerText}
+            <p style={{ margin: '0 0 6px' }}>{actionResultText(t, preview.resolution)}</p>
+            <ul style={{ margin: 0, paddingInlineStart: 18 }}>
+              {preview.resolution.targets.map((target) => (
+                <li key={target.combatantId}>
+                  <strong><bdi>{target.name}</bdi></strong>: {targetResultText(t, target.playerText)}
                 </li>
               ))}
             </ul>
@@ -319,12 +320,12 @@ export function ActionUsePanel({
           )}
           {preview.policy === 'dm-confirmed' && !isDm && (
             <p className="text-muted" style={{ fontSize: 11.5, margin: 0 }}>
-              Your DM will apply the consequences — this is a declaration only.
+              {t('fight.use.dmApplies')}
             </p>
           )}
           {preview.policy === 'player-declares' && !isDm && (
             <p className="text-muted" style={{ fontSize: 11.5, margin: 0 }}>
-              Declared — waiting for the DM to apply.
+              {t('fight.use.waiting')}
             </p>
           )}
           {isUnconfirmed && (
@@ -341,7 +342,7 @@ export function ActionUsePanel({
                   commit.mutate({ chainId: preview.chainId, sourceEncounterId: encounterId });
                 }}
               >
-                {commit.isPending ? 'Retrying…' : 'Retry'}
+                {commit.isPending ? t('fight.use.retrying') : t('fight.use.retry')}
               </Btn>
             </div>
           )}
@@ -358,7 +359,7 @@ export function ActionUsePanel({
                 onBackToTargets(actionToken);
               }}
             >
-              Back
+              {t('fight.use.back')}
             </button>
             {!isUnconfirmed && (preview.canApply || (isDm && !preview.applied)) && (
               <GatedControl
@@ -380,13 +381,13 @@ export function ActionUsePanel({
                     commit.mutate({ chainId: preview.chainId, sourceEncounterId: encounterId });
                   }}
                 >
-                  {commit.isPending ? 'Applying…' : 'Apply'}
+                  {commit.isPending ? t('fight.use.applying') : t('fight.use.apply')}
                 </Btn>
               </GatedControl>
             )}
             {!preview.canApply && !isDm && !isUnconfirmed && (
               <Btn data-testid="action-use-done" onClick={onDismiss}>
-                Done
+                {t('fight.use.done')}
               </Btn>
             )}
           </div>

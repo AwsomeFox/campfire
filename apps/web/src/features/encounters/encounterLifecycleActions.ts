@@ -9,6 +9,7 @@
  *
  * Kept pure so UI/API matrix coverage can live in a `.unit.spec.ts` without a browser.
  */
+import type { TFunction } from 'i18next';
 
 export type EncounterLifecycleStatus = 'preparing' | 'running' | 'ended';
 
@@ -71,15 +72,15 @@ export function isLifecycleConfirmValid(
  * Delete/Cancel confirm copy. Preparing is abandon-prep (no sheet write-back);
  * ended is a permanent remove of a finished fight.
  */
-export function deleteConfirmCopy(status: EncounterLifecycleStatus): { title: string; body: string } {
+export function deleteConfirmCopy(t: TFunction, status: EncounterLifecycleStatus): { title: string; body: string } {
   if (status === 'preparing') {
     return {
-      title: 'Cancel this preparation?',
-      body: 'Moves this encounter to the Trash — you can undo it, or restore it from the campaign Trash. Nothing has been written back to character sheets.',
+      title: t('fight.page.cancelTitle'),
+      body: t('fight.page.cancelBody'),
     };
   }
   return {
-    title: 'Delete this encounter?',
-    body: 'Moves this encounter to the Trash — you can undo it, or restore it from the campaign Trash. Combatants, logs, and map settings are kept.',
+    title: t('fight.page.deleteTitle'),
+    body: t('fight.page.deleteBody'),
   };
 }

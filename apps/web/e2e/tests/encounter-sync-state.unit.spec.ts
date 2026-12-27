@@ -24,6 +24,7 @@ import {
   type EncounterOverrideState,
   type EncounterSyncState,
 } from '../../src/features/encounters/encounterSyncState';
+import { enText as t } from '../lib/enText';
 
 test.describe('encounter sync state (issue #471)', () => {
   test('maps SSE + read freshness into live/connecting/reconnecting/offline/stale', () => {
@@ -70,18 +71,18 @@ test.describe('encounter sync state (issue #471)', () => {
   });
 
   test('banner copy covers offline/reconnecting/stale/connecting', () => {
-    expect(encounterSyncBannerMessage('live')).toBeNull();
-    expect(encounterSyncBannerMessage('offline')).toMatch(/Offline/);
-    expect(encounterSyncBannerMessage('reconnecting')).toMatch(/Reconnecting/);
-    expect(encounterSyncBannerMessage('stale')).toMatch(/interrupted/);
-    expect(encounterSyncBannerMessage('connecting')).toMatch(/Connecting/);
+    expect(encounterSyncBannerMessage(t, 'live')).toBeNull();
+    expect(encounterSyncBannerMessage(t, 'offline')).toMatch(/Offline/);
+    expect(encounterSyncBannerMessage(t, 'reconnecting')).toMatch(/Reconnecting/);
+    expect(encounterSyncBannerMessage(t, 'stale')).toMatch(/interrupted/);
+    expect(encounterSyncBannerMessage(t, 'connecting')).toMatch(/Connecting/);
   });
 
   test('chip labels expose operator-facing states', () => {
-    expect(encounterSyncChipLabel('live')).toBe('Live');
-    expect(encounterSyncChipLabel('reconnecting')).toBe('Reconnecting');
-    expect(encounterSyncChipLabel('offline')).toBe('Offline');
-    expect(encounterSyncChipLabel('stale')).toBe('Stale');
+    expect(encounterSyncChipLabel(t, 'live')).toBe('Live');
+    expect(encounterSyncChipLabel(t, 'reconnecting')).toBe('Reconnecting');
+    expect(encounterSyncChipLabel(t, 'offline')).toBe('Offline');
+    expect(encounterSyncChipLabel(t, 'stale')).toBe('Stale');
   });
 
   test('resync revision tracks updatedAt and detects advancement', () => {
@@ -277,7 +278,7 @@ test.describe('encounter sync override + connecting grace (issue #1446)', () => 
   test('override-active banner copy never claims actions are paused (issue #1446 review fix)', () => {
     // The base (non-override) banner legitimately says actions are paused — that's true
     // while the DM hasn't confirmed yet.
-    expect(encounterSyncBannerMessage('offline')).toMatch(/paused/i);
+    expect(encounterSyncBannerMessage(t, 'offline')).toMatch(/paused/i);
     // Once the override is active, the SAME state must resolve to a DIFFERENT, override-aware
     // key whose (English) copy does not claim anything is paused/blocked, while still warning
     // about stale data.

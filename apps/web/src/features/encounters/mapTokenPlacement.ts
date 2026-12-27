@@ -50,4 +50,4 @@ export function partitionMapTokens<T extends MapTokenCoords>(combatants: readonl
 }
 
 /** Owner-safe copy for tokens whose position is withheld by fog. */
-export const FOG_HIDDEN_TOKEN_LABEL = 'Placed outside the revealed area';
+export const FOG_HIDDEN_TOKEN_LABEL_KEY = 'battleMap.fog.hiddenTokens';

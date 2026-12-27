@@ -19,7 +19,7 @@
  * outage — see {@link CONNECTING_GRACE_MS} — so the override is never offered for
  * an ordinary sub-second cold connect.
  */
-
+import type { TFunction } from 'i18next';
 import type { CampaignEventsStatus } from '../../lib/useCampaignEvents';
 
 export type EncounterSyncState = 'live' | 'connecting' | 'reconnecting' | 'offline' | 'stale';
@@ -308,31 +308,31 @@ export function encounterSyncChipClass(state: EncounterSyncState): string {
   }
 }
 
-export function encounterSyncChipLabel(state: EncounterSyncState): string {
+export function encounterSyncChipLabel(t: TFunction, state: EncounterSyncState): string {
   switch (state) {
     case 'live':
-      return 'Live';
+      return t('fight.sync.live');
     case 'connecting':
-      return 'Connecting';
+      return t('fight.sync.connecting');
     case 'reconnecting':
-      return 'Reconnecting';
+      return t('fight.sync.reconnecting');
     case 'offline':
-      return 'Offline';
+      return t('fight.sync.offline');
     case 'stale':
-      return 'Stale';
+      return t('fight.sync.stale');
   }
 }
 
-export function encounterSyncBannerMessage(state: EncounterSyncState): string | null {
+export function encounterSyncBannerMessage(t: TFunction, state: EncounterSyncState): string | null {
   switch (state) {
     case 'offline':
-      return 'Offline — showing last-known encounter. Combat actions are paused.';
+      return t('fight.sync.offlineBanner');
     case 'reconnecting':
-      return 'Reconnecting — combat actions paused until live again.';
+      return t('fight.sync.reconnectingBanner');
     case 'stale':
-      return 'Live updates interrupted — combat actions paused until resynced.';
+      return t('fight.sync.staleBanner');
     case 'connecting':
-      return 'Connecting to live updates…';
+      return t('fight.sync.connectingBanner');
     default:
       return null;
   }

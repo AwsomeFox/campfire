@@ -2,7 +2,7 @@ import type * as React from 'react';
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CampaignLibraryMonster, Character, CombatantKind, CombatantStatblock as CombatantStatblockData, CustomMechanicsProfile, Npc, RuleEntry, RulePack } from '@campfire/schema';
-import { COMBATANT_STATBLOCK_HELP, defaultCombatantStatblock, rulePackFitsCampaign } from '@campfire/schema';
+import { defaultCombatantStatblock, rulePackFitsCampaign } from '@campfire/schema';
 import { api, API, translateApiError } from '../../../lib/api';
 import { useAnnounce } from '../../../components/Announcer';
 import { Btn, Card, Skeleton, TextInput } from '../../../components/ui';
@@ -20,13 +20,6 @@ function useDebounced<T>(value: T, delayMs: number): T {
 
 type AddTab = 'manual' | 'compendium' | 'library' | 'party' | 'npc';
 const ADD_TAB_ORDER: ReadonlyArray<AddTab> = ['manual', 'compendium', 'library', 'party', 'npc'];
-const ADD_TAB_LABELS: Record<AddTab, string> = {
-  manual: 'Manual',
-  compendium: 'Compendium',
-  library: 'Library',
-  party: 'Party',
-  npc: 'NPC',
-};
 const EMPTY_PACK_SLUGS: string[] = [];
 const EMPTY_RULE_PACKS: RulePack[] = [];
 
@@ -106,7 +99,7 @@ export function AddCombatantPanel({
 
   function selectAddTab(next: AddTab) {
     setTab(next);
-    announce(`${ADD_TAB_LABELS[next]} tab selected.`);
+    announce(t('fight.add.tabSelected', { tab: t(`fight.add.tab.${next}`) }));
   }
 
   function focusAddTab(which: AddTab) {
@@ -244,7 +237,7 @@ export function AddCombatantPanel({
     // hpMax explicitly. Mirror that here with a readable message instead of the round-trip's
     // dev-jargon "Unable to resolve hpMax…" (issue #146).
     if (!hpMax.trim() || !Number.isFinite(Number(hpMax)) || Number(hpMax) < 1) {
-      setError('Enter max HP (a number of 1 or more) for a manual combatant.');
+      setError(t('fight.add.errors.hp'));
       return;
     }
     setSaving(true);
@@ -319,7 +312,7 @@ export function AddCombatantPanel({
 
   async function saveManualToLibrary() {
     if (!name.trim()) {
-      setError('Enter a name before saving to the campaign library.');
+      setError(t('fight.add.errors.name'));
       return;
     }
     setSaving(true);
@@ -398,7 +391,7 @@ export function AddCombatantPanel({
       const url = `${API}/rules/entries/${droppedId}${cid ? `?campaignId=${cid}` : ''}`;
       const entry = await api.get<RuleEntry>(url);
       if (entry.type !== droppedType) {
-        setError("That compendium entry doesn't match the dragged monster/hazard anymore.");
+        setError(t('fight.add.errors.mismatch'));
         return;
       }
       await addFromCompendium(entry);
@@ -427,11 +420,11 @@ export function AddCombatantPanel({
   async function addFromNpc(entry?: RuleEntry) {
     const npcIdNum = Number(selectedNpcId);
     if (!selectedNpcId || !Number.isFinite(npcIdNum)) {
-      setError('Pick an NPC to add.');
+      setError(t('fight.add.errors.pickNpc'));
       return;
     }
     if (!entry && (!npcHp.trim() || !Number.isFinite(Number(npcHp)) || Number(npcHp) < 1)) {
-      setError('Enter max HP (1 or more), or pick a statblock, for this NPC.');
+      setError(t('fight.add.errors.npcHp'));
       return;
     }
     const npc = npcs.find((n) => n.id === npcIdNum);
@@ -478,21 +471,21 @@ export function AddCombatantPanel({
         aria-label={t('encounters.run.addCombatant')}
         data-testid="add-combatant-tabs"
       >
-        {ADD_TAB_ORDER.map((t) => {
-          const selectedTab = tab === t;
+        {ADD_TAB_ORDER.map((addTab) => {
+          const selectedTab = tab === addTab;
           return (
             <button
-              key={t}
+              key={addTab}
               ref={(el) => {
-                tabRefs.current[t] = el;
+                tabRefs.current[addTab] = el;
               }}
               type="button"
               role="tab"
-              id={`add-combatant-tab-${t}`}
+              id={`add-combatant-tab-${addTab}`}
               aria-selected={selectedTab}
-              aria-controls={`add-combatant-panel-${t}`}
+              aria-controls={`add-combatant-panel-${addTab}`}
               tabIndex={selectedTab ? 0 : -1}
-              onClick={() => selectAddTab(t)}
+              onClick={() => selectAddTab(addTab)}
               onKeyDown={onAddTabKeyDown}
               className="cf-target-44"
               style={{
@@ -506,7 +499,7 @@ export function AddCombatantPanel({
                 boxShadow: selectedTab ? 'inset 0 0 0 1px var(--color-accent)' : 'none',
               }}
             >
-              {ADD_TAB_LABELS[t]}
+              {t(`fight.add.tab.${addTab}`)}
             </button>
           );
         })}
@@ -524,30 +517,30 @@ export function AddCombatantPanel({
       >
         <form onSubmit={addManual} className="flex gap-2 flex-wrap items-end">
           <div className="field" style={{ flex: 1, minWidth: 140 }}>
-            <label htmlFor="add-combatant-name">Name</label>
-            <TextInput id="add-combatant-name" placeholder="Ashen cultist" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+            <label htmlFor="add-combatant-name">{t('fight.add.name')}</label>
+            <TextInput id="add-combatant-name" placeholder={t('fight.add.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
           </div>
           <div className="field" style={{ width: 80 }}>
-            <label htmlFor="add-combatant-hp">HP</label>
-            <TextInput id="add-combatant-hp" aria-label="Max HP" placeholder="22" value={hpMax} onChange={(e) => setHpMax(e.target.value)} />
+            <label htmlFor="add-combatant-hp">{t('fight.add.hp')}</label>
+            <TextInput id="add-combatant-hp" aria-label={t('fight.add.maxHp')} placeholder="22" value={hpMax} onChange={(e) => setHpMax(e.target.value)} />
           </div>
           <div className="field" style={{ width: 80 }}>
-            <label htmlFor="add-combatant-init">Init mod</label>
-            <TextInput id="add-combatant-init" aria-label="Initiative modifier" placeholder="2" value={initMod} onChange={(e) => setInitMod(e.target.value)} />
+            <label htmlFor="add-combatant-init">{t('fight.add.init')}</label>
+            <TextInput id="add-combatant-init" aria-label={t('fight.add.initLabel')} placeholder="2" value={initMod} onChange={(e) => setInitMod(e.target.value)} />
           </div>
           <div className="field" style={{ width: 70 }}>
-            <label htmlFor="add-combatant-count">Qty</label>
-            <TextInput id="add-combatant-count" type="number" min={1} max={50} aria-label="Quantity — adds this many, auto-numbered" value={manualCount} onChange={(e) => setManualCount(e.target.value)} />
+            <label htmlFor="add-combatant-count">{t('fight.add.qty')}</label>
+            <TextInput id="add-combatant-count" type="number" min={1} max={50} aria-label={t('fight.add.qtyLabel')} value={manualCount} onChange={(e) => setManualCount(e.target.value)} />
           </div>
           <Btn type="submit" disabled={saving || !name.trim()}>
-            {saving ? 'Adding…' : 'Add'}
+            {saving ? t('fight.add.adding') : t('fight.add.add')}
           </Btn>
           <Btn type="button" ghost disabled={saving || !name.trim()} onClick={() => void saveManualToLibrary()}>
-            Save to library
+            {t('fight.add.saveToLibrary')}
           </Btn>
         </form>
-        <p className="text-[11px] text-muted m-0" title={COMBATANT_STATBLOCK_HELP.library}>
-          {COMBATANT_STATBLOCK_HELP.library}
+        <p className="text-[11px] text-muted m-0" title={t('fight.statblock.help.library')}>
+          {t('fight.statblock.help.library')}
         </p>
         <CombatantStatblockEditor value={manualStatblock} onChange={setManualStatblock} disabled={saving} ruleSystem={rulePack} customMechanicsProfile={customMechanicsProfile} />
       </div>
@@ -561,7 +554,7 @@ export function AddCombatantPanel({
         className={tab === 'library' ? 'space-y-2' : 'hidden'}
       >
         {library.length === 0 ? (
-          <p className="text-muted text-sm">No saved homebrew monsters yet. Build one on the Manual tab and save it to the library.</p>
+          <p className="text-muted text-sm">{t('fight.add.libraryEmpty')}</p>
         ) : (
           <div className="flex flex-col gap-1.5">
             {library.map((entry) => {
@@ -574,14 +567,14 @@ export function AddCombatantPanel({
                   <Card
                     key={entry.id}
                     type="button"
-                    density="compact" elev="sm" as="button" className="text-left"
+                    density="compact" elev="sm" as="button" className="text-start"
                     style={{ border: 0, font: 'inherit', color: 'var(--color-text)', cursor: 'pointer', padding: '8px 12px' }}
                     disabled={saving}
                     onClick={() => void addFromLibrary(entry)}
                   >
                     <span className="font-medium">{entry.name}</span>
                     <span className="text-muted text-xs block">
-                      {entry.statblock.actions.length} action{entry.statblock.actions.length === 1 ? '' : 's'}
+                      {t('fight.add.actions', { count: entry.statblock.actions.length })}
                       {' · '}
                       {t('encounters.run.library.hpValue', { hp: entry.statblock.hp })}
                     </span>
@@ -606,7 +599,7 @@ export function AddCombatantPanel({
                   <div className="flex-1" style={{ minWidth: 120 }}>
                     <span className="font-medium block">{entry.name}</span>
                     <span className="text-muted text-xs block">
-                      {entry.statblock.actions.length} action{entry.statblock.actions.length === 1 ? '' : 's'}
+                      {t('fight.add.actions', { count: entry.statblock.actions.length })}
                       {' · '}
                       {t('encounters.run.library.hpNotSet')}
                     </span>
@@ -650,8 +643,8 @@ export function AddCombatantPanel({
         className={tab === 'compendium' ? 'space-y-2' : 'hidden'}
       >
         <TextInput
-            aria-label="Search monsters and hazards in the compendium"
-            placeholder="Search monsters and hazards…"
+            aria-label={t('fight.add.searchLabel')}
+            placeholder={t('fight.add.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -659,19 +652,19 @@ export function AddCombatantPanel({
               N monsters auto-numbers them "Goblin 1".."Goblin N" so they're distinguishable. */}
           <div className="flex gap-2 flex-wrap items-end">
             <div className="field" style={{ width: 70 }}>
-              <label htmlFor="comp-count">Qty</label>
-              <TextInput id="comp-count" type="number" min={1} max={50} aria-label="Quantity to add" value={compCount} onChange={(e) => setCompCount(e.target.value)} />
+              <label htmlFor="comp-count">{t('fight.add.qty')}</label>
+              <TextInput id="comp-count" type="number" min={1} max={50} aria-label={t('fight.add.qtyToAdd')} value={compCount} onChange={(e) => setCompCount(e.target.value)} />
             </div>
             <div className="field" style={{ flex: 1, minWidth: 140 }}>
-              <label htmlFor="comp-name-override">Name override (optional)</label>
-              <TextInput id="comp-name-override" placeholder="Leave blank to use statblock name" value={nameOverride} onChange={(e) => setNameOverride(e.target.value)} />
+              <label htmlFor="comp-name-override">{t('fight.add.nameOverride')}</label>
+              <TextInput id="comp-name-override" placeholder={t('fight.add.nameOverridePlaceholder')} value={nameOverride} onChange={(e) => setNameOverride(e.target.value)} />
             </div>
           </div>
           {searching ? (
             <Skeleton lines={2} />
           ) : results.length === 0 ? (
             <p className="text-muted" style={{ fontSize: 12 }}>
-              {query.trim() ? 'No matches.' : 'Start typing to search the compendium.'}
+              {query.trim() ? t('fight.add.noMatches') : t('fight.add.startTyping')}
             </p>
           ) : (
             <div className="flex flex-col gap-1.5">
@@ -684,7 +677,7 @@ export function AddCombatantPanel({
                     font: 'inherit',
                     color: 'var(--color-text)',
                     cursor: 'pointer',
-                    textAlign: 'left',
+                    textAlign: 'start',
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 10,
@@ -700,7 +693,7 @@ export function AddCombatantPanel({
                     </span>
                   )}
                   <span className="tag tag-neutral">
-                    {entry.type}
+                    {t(`fight.kind.${entry.type}`, { defaultValue: entry.type })}
                   </span>
                 </Card>
               ))}
@@ -721,14 +714,14 @@ export function AddCombatantPanel({
             if (characters.length === 0) {
               return (
                 <p className="text-muted" style={{ fontSize: 12 }}>
-                  No characters in this campaign yet.
+                  {t('fight.add.noCharacters')}
                 </p>
               );
             }
             if (available.length === 0) {
               return (
                 <p className="text-muted" style={{ fontSize: 12 }}>
-                  The whole party is already in this encounter.
+                  {t('fight.add.partyIn')}
                 </p>
               );
             }
@@ -753,7 +746,7 @@ export function AddCombatantPanel({
                       font: 'inherit',
                       color: 'var(--color-text)',
                       cursor: 'pointer',
-                      textAlign: 'left',
+                      textAlign: 'start',
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 10,
@@ -784,19 +777,19 @@ export function AddCombatantPanel({
       >
         {npcs.length === 0 ? (
             <p className="text-muted" style={{ fontSize: 12 }}>
-              No NPCs in this campaign yet — create one on the NPCs page.
+              {t('fight.add.noNpcs')}
             </p>
           ) : (
             <>
               <div className="field">
-                <label htmlFor="npc-select">NPC</label>
+                <label htmlFor="npc-select">{t('fight.add.tab.npc')}</label>
                 <select
                   id="npc-select"
                   className="cf-select"
                   value={selectedNpcId}
                   onChange={(e) => setSelectedNpcId(e.target.value)}
                 >
-                  <option value="">Choose an NPC…</option>
+                  <option value="">{t('fight.add.chooseNpc')}</option>
                   {npcs.map((n) => (
                     <option key={n.id} value={String(n.id)}>
                       {n.name}
@@ -807,24 +800,24 @@ export function AddCombatantPanel({
               </div>
               <form onSubmit={(e) => { e.preventDefault(); void addFromNpc(); }} className="flex gap-2 flex-wrap items-end">
                 <div className="field" style={{ width: 80 }}>
-                  <label htmlFor="npc-hp">HP</label>
-                  <TextInput id="npc-hp" aria-label="Max HP" placeholder="22" value={npcHp} onChange={(e) => setNpcHp(e.target.value)} />
+                  <label htmlFor="npc-hp">{t('fight.add.hp')}</label>
+                  <TextInput id="npc-hp" aria-label={t('fight.add.maxHp')} placeholder="22" value={npcHp} onChange={(e) => setNpcHp(e.target.value)} />
                 </div>
                 <div className="field" style={{ width: 80 }}>
-                  <label htmlFor="npc-init">Init mod</label>
-                  <TextInput id="npc-init" aria-label="Initiative modifier" placeholder="2" value={npcInit} onChange={(e) => setNpcInit(e.target.value)} />
+                  <label htmlFor="npc-init">{t('fight.add.init')}</label>
+                  <TextInput id="npc-init" aria-label={t('fight.add.initLabel')} placeholder="2" value={npcInit} onChange={(e) => setNpcInit(e.target.value)} />
                 </div>
                 <Btn type="submit" disabled={saving || !selectedNpcId}>
-                  {saving ? 'Adding…' : 'Add NPC'}
+                  {saving ? t('fight.add.adding') : t('fight.add.addNpc')}
                 </Btn>
               </form>
               <div className="hr" style={{ margin: '4px 0' }} />
               <p className="text-muted reading-supporting">
-                …or give it a statblock — search the compendium and pick one (its HP is used):
+                {t('fight.add.npcStatblockHint')}
               </p>
               <TextInput
-                aria-label="Search monster statblocks for this NPC"
-                placeholder="Search statblocks…"
+                aria-label={t('fight.add.npcSearchLabel')}
+                placeholder={t('fight.add.npcSearchPlaceholder')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -832,7 +825,7 @@ export function AddCombatantPanel({
                 <Skeleton lines={2} />
               ) : results.length === 0 ? (
                 <p className="text-muted" style={{ fontSize: 12 }}>
-                  {query.trim() ? 'No matches.' : 'Optional — leave blank to add with manual HP above.'}
+                  {query.trim() ? t('fight.add.noMatches') : t('fight.add.npcOptional')}
                 </p>
               ) : (
                 <div className="flex flex-col gap-1.5">
@@ -845,14 +838,14 @@ export function AddCombatantPanel({
                         font: 'inherit',
                         color: 'var(--color-text)',
                         cursor: 'pointer',
-                        textAlign: 'left',
+                        textAlign: 'start',
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 10,
                         padding: '8px 12px',
                       }}
                       disabled={saving || !selectedNpcId}
-                      title={!selectedNpcId ? 'Choose an NPC first' : `Add ${entry.name}'s statblock to the selected NPC`}
+                      title={!selectedNpcId ? t('fight.add.chooseNpcFirst') : t('fight.add.addStatblock', { name: entry.name })}
                       onClick={() => void addFromNpc(entry)}
                     >
                       <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>{entry.name}</span>
@@ -862,7 +855,7 @@ export function AddCombatantPanel({
                         </span>
                       )}
                       <span className="tag tag-neutral">
-                        statblock
+                        {t('fight.add.statblock')}
                       </span>
                     </Card>
                   ))}

@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { isResolvableSpec, type ActionSpec } from '@campfire/schema';
 import { Card } from '../../components/ui';
 
@@ -69,12 +70,9 @@ export function formatCastingTime(time: string): string {
 }
 
 /** Converts numeric spell level to display title. */
-export function formatLevelName(level: number): string {
-  if (level === 0) return 'Cantrips';
-  if (level === 1) return '1st Level';
-  if (level === 2) return '2nd Level';
-  if (level === 3) return '3rd Level';
-  return `${level}th Level`;
+export function formatLevelName(t: TFunction, level: number): string {
+  if (level === 0) return t('fight.spells.cantrips');
+  return level <= 3 ? t(`fight.spells.level${level}`) : t('fight.spells.levelN', { level });
 }
 
 /** Filters spells by matching query string against name, school, or casting time. */
@@ -151,7 +149,7 @@ export function SpellbookPanel({
   onUseActionRequested,
   disabled = false,
 }: SpellbookPanelProps) {
-  useTranslation();
+  const { t } = useTranslation();
   const [filterQuery, setFilterQuery] = useState('');
   const [collapsedLevels, setCollapsedLevels] = useState<Record<number, boolean>>({});
   const [upcastMenuOpenFor, setUpcastMenuOpenFor] = useState<string | null>(null);
@@ -237,7 +235,7 @@ export function SpellbookPanel({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-3">
         <h3 className="text-base font-bold text-white m-0 flex items-center gap-2">
-          <span>🔮 In-Combat Spellbook</span>
+          <span>{t('fight.spells.title')}</span>
           {combatantName && <span className="text-xs font-normal text-muted">— {combatantName}</span>}
         </h3>
       </div>
@@ -247,8 +245,8 @@ export function SpellbookPanel({
         <input
           type="search"
           className="input w-full text-sm"
-          placeholder="Search spells by name, school, casting time (1A, 1BA, 1R)…"
-          aria-label="Filter prepared spells"
+          placeholder={t('fight.spells.searchPlaceholder')}
+          aria-label={t('fight.spells.searchLabel')}
           data-testid="spellbook-search-input"
           value={filterQuery}
           onChange={(e) => setFilterQuery(e.target.value)}
@@ -258,7 +256,7 @@ export function SpellbookPanel({
       {/* Concentrating indicator banner if active */}
       {activeConcentration && (
         <div className="rounded-md px-3 py-1.5 text-xs bg-amber-950/30 border border-amber-500/30 text-amber-300 flex items-center gap-2" data-testid="active-concentration-banner">
-          <span>🔮 Concentrating on: <strong className="text-amber-200">{activeConcentration}</strong></span>
+          <span>{t('fight.spells.concentratingOn')} <strong className="text-amber-200">{activeConcentration}</strong></span>
         </div>
       )}
 
@@ -283,8 +281,8 @@ export function SpellbookPanel({
                 aria-controls={`spell-level-${lvl}-content`}
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-muted text-xs">{isCollapsed ? '►' : '▼'}</span>
-                  <h4 className="text-sm font-bold text-white m-0">{formatLevelName(lvl)}</h4>
+                  <span aria-hidden="true" className={`text-muted text-xs ${isCollapsed ? 'inline-block rtl:-scale-x-100' : ''}`}>{isCollapsed ? '►' : '▼'}</span>
+                  <h4 className="text-sm font-bold text-white m-0">{formatLevelName(t, lvl)}</h4>
                   <span className="text-xs text-muted">({levelSpells.length})</span>
                 </div>
 
@@ -293,7 +291,7 @@ export function SpellbookPanel({
                 {lvl >= 1 && slotPool.max > 0 && (
                   <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <span className="text-xs text-muted">
-                      Slots: <strong className="text-white">{remainingSlots}/{slotPool.max}</strong>
+                      {t('fight.spells.slots')} <strong className="text-white">{remainingSlots}/{slotPool.max}</strong>
                     </span>
                     <div className="flex items-center gap-1" data-testid={`slot-pips-level-${lvl}`}>
                       {Array.from({ length: slotPool.max }).map((_, pipIdx) => {
@@ -307,7 +305,7 @@ export function SpellbookPanel({
                                 ? 'border border-neutral-700 text-neutral-600 bg-neutral-950'
                                 : 'border border-blue-400 text-blue-300 bg-blue-950/40 hover:bg-blue-900/40'
                             }`}
-                            aria-label={`Level ${lvl} slot ${pipIdx + 1} ${isUsed ? 'used' : 'available'}`}
+                            aria-label={t(isUsed ? 'fight.spells.slotUsed' : 'fight.spells.slotAvailable', { level: lvl, index: pipIdx + 1 })}
                             disabled={disabled}
                             onClick={() => handlePipClick(lvl, pipIdx, isUsed)}
                           >
@@ -324,7 +322,7 @@ export function SpellbookPanel({
               {!isCollapsed && (
                 <div id={`spell-level-${lvl}-content`} className="p-2 space-y-2 bg-neutral-950/40">
                   {levelSpells.length === 0 ? (
-                    <p className="text-xs text-muted italic m-0 p-2">No {formatLevelName(lvl).toLowerCase()} prepared.</p>
+                    <p className="text-xs text-muted italic m-0 p-2">{t('fight.spells.nonePrepared', { level: formatLevelName(t, lvl).toLowerCase() })}</p>
                   ) : (
                     levelSpells.map((spell) => {
                       // Upcasting a RESOLVABLE spell isn't offered: the resolve/apply flow
@@ -353,7 +351,7 @@ export function SpellbookPanel({
                             if (rem > 0) {
                               upcastLevels.push({
                                 level: uLvl,
-                                label: `${formatLevelName(uLvl)} (${rem}/${pool.max})`,
+                                label: t('fight.spells.upcastOption', { level: formatLevelName(t, uLvl), left: rem, max: pool.max }),
                                 remaining: rem,
                               });
                             }
@@ -378,20 +376,20 @@ export function SpellbookPanel({
                                 )}
                                 {spell.isConcentration && (
                                   <span className="tag tag-warning text-[10px]" data-testid="concentration-indicator">
-                                    🔮 Conc
+                                    {t('fight.spells.concentrationTag')}
                                   </span>
                                 )}
                               </div>
                               {hasDisplayDetails && (
                                 <div className="flex items-center gap-3 text-xs text-muted mt-1 flex-wrap">
-                                  {spell.castingTime && <span>Time: <strong className="text-neutral-300">{formatCastingTime(spell.castingTime)}</strong></span>}
-                                  {spell.range && <span>Range: <strong className="text-neutral-300">{spell.range}</strong></span>}
-                                  {spell.toHit && <span>To Hit: <strong className="text-neutral-300">{spell.toHit}</strong></span>}
-                                  {spell.saveDc && <span>Save: <strong className="text-neutral-300">{spell.saveDc}</strong></span>}
-                                  {spell.damage && <span>Effect: <strong className="text-neutral-300">{spell.damage}</strong></span>}
+                                  {spell.castingTime && <span>{t('fight.spells.castingTime')} <strong className="text-neutral-300">{t(`fight.spells.time.${formatCastingTime(spell.castingTime)}`, { defaultValue: formatCastingTime(spell.castingTime) })}</strong></span>}
+                                  {spell.range && <span>{t('fight.spells.range')} <strong className="text-neutral-300">{spell.range}</strong></span>}
+                                  {spell.toHit && <span>{t('fight.spells.toHit')} <strong dir="ltr" className="text-neutral-300">{spell.toHit}</strong></span>}
+                                  {spell.saveDc && <span>{t('fight.spells.save')} <strong className="text-neutral-300">{spell.saveDc}</strong></span>}
+                                  {spell.damage && <span>{t('fight.spells.effect')} <strong dir="auto" className="text-neutral-300">{spell.damage}</strong></span>}
                                 </div>
                               )}
-                              {spell.notes && <p className="text-xs text-muted m-0 mt-1">{spell.notes}</p>}
+                              {spell.notes && <p dir="auto" className="text-xs text-muted m-0 mt-1 rtl:text-right">{spell.notes}</p>}
                             </div>
 
                             {/* Cast action buttons */}
@@ -403,7 +401,7 @@ export function SpellbookPanel({
                                 data-testid={`cast-spell-${spell.id}`}
                                 onClick={() => initiateCast(spell)}
                               >
-                                Cast
+                                {t('fight.spells.cast')}
                               </button>
 
                               {isUpcastable && (
@@ -414,26 +412,26 @@ export function SpellbookPanel({
                                     disabled={disabled || upcastLevels.length === 0}
                                     data-testid={`upcast-spell-${spell.id}`}
                                     aria-expanded={upcastMenuOpenFor === spell.id}
-                                    aria-label={`Upcast ${spell.name}`}
+                                    aria-label={t('fight.spells.upcastLabel', { name: spell.name })}
                                     onClick={() => setUpcastMenuOpenFor((curr) => (curr === spell.id ? null : spell.id))}
                                   >
-                                    Cast ↑
+                                    {t('fight.spells.upcast')}
                                   </button>
 
                                   {/* Upcast slot picker popover */}
                                   {upcastMenuOpenFor === spell.id && (
                                     <div
-                                      className="absolute right-0 top-full mt-1 z-30 w-48 rounded-md bg-neutral-900 border border-neutral-700 shadow-xl p-1.5 space-y-1"
+                                      className="absolute end-0 top-full mt-1 z-30 w-48 rounded-md bg-neutral-900 border border-neutral-700 shadow-xl p-1.5 space-y-1"
                                       data-testid={`upcast-popover-${spell.id}`}
                                     >
                                       <span className="text-[10px] uppercase font-bold text-muted px-2 block">
-                                        Select Slot Level
+                                        {t('fight.spells.selectLevel')}
                                       </span>
                                       {upcastLevels.map((opt) => (
                                         <button
                                           key={`upcast-opt-${opt.level}`}
                                           type="button"
-                                          className="w-full text-left text-xs text-white px-2 py-1.5 rounded hover:bg-neutral-800 transition-colors flex items-center justify-between"
+                                          className="w-full text-start text-xs text-white px-2 py-1.5 rounded hover:bg-neutral-800 transition-colors flex items-center justify-between"
                                           data-testid={`upcast-option-${opt.level}`}
                                           onClick={() => initiateCast(spell, opt.level)}
                                         >
@@ -462,13 +460,13 @@ export function SpellbookPanel({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" data-testid="concentration-warning-modal" role="dialog" aria-modal="true">
           <div className="bg-neutral-900 border border-[var(--color-warning)]/50 rounded-lg max-w-md w-full p-4 space-y-3 shadow-2xl">
             <h4 className="text-base font-bold text-amber-400 m-0 flex items-center gap-2">
-              <span>🔮 Concentration Warning</span>
+              <span>{t('fight.spells.warningTitle')}</span>
             </h4>
             <p className="text-sm text-neutral-200 m-0">
-              You are currently concentrating on <strong>{activeConcentration}</strong>.
+              <Trans i18nKey="fight.spells.warningCurrent" values={{ name: activeConcentration }} components={{ strong: <strong /> }} />
             </p>
             <p className="text-xs text-muted m-0">
-              Casting <strong>{concentrationWarningSpell.spell.name}</strong> will break your active concentration on {activeConcentration}.
+              <Trans i18nKey="fight.spells.warningBreaks" values={{ spell: concentrationWarningSpell.spell.name, name: activeConcentration }} components={{ strong: <strong /> }} />
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -477,7 +475,7 @@ export function SpellbookPanel({
                 data-testid="cancel-concentration-replace"
                 onClick={() => setConcentrationWarningSpell(null)}
               >
-                Cancel
+                {t('fight.spells.warningCancel')}
               </button>
               <button
                 type="button"
@@ -489,7 +487,7 @@ export function SpellbookPanel({
                   executeCast(target.spell, target.castLevel);
                 }}
               >
-                Replace Concentration &amp; Cast
+                {t('fight.spells.warningConfirm')}
               </button>
             </div>
           </div>

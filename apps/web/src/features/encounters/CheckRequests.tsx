@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 /**
  * DM-initiated check requests (issue #415) — the interactive
@@ -49,12 +50,11 @@ import {
 const GROUP_CHECK_BOARD_REQUEST_LIMIT = 100;
 
 /** Human summary of a resolved outcome for the announcer + result line. */
-function outcomeText(res: CheckRequestResolution): string {
-  const { roll } = res.result;
-  const dc = roll.dc != null ? ` vs DC ${roll.dc}` : '';
-  const pass = roll.dc != null ? (roll.success ? ' — success' : ' — failure') : '';
-  const degree = res.result.degree ? ` (${res.result.degree})` : '';
-  return `${res.result.check.label}: ${roll.total}${dc}${pass}${degree}`;
+function outcomeText(t: TFunction, res: CheckRequestResolution): string {
+  const { roll, check, degree } = res.result;
+  const kind = roll.dc == null ? 'result' : roll.success ? 'resultDcPass' : 'resultDcFail';
+  const result = t(`fight.checks.${kind}`, { check: check.label, total: roll.total, dc: roll.dc });
+  return degree ? t('fight.checks.withDegree', { result, degree: t(`fight.checks.degree.${degree}`) }) : result;
 }
 
 /**
@@ -207,12 +207,8 @@ export function CheckRequestPanel({
     onSuccess: (created) => {
       const [first] = created;
       if (first) {
-        const dcSuffix = first.dc != null ? ` at DC ${first.dc}` : '';
-        announce(
-          created.length === 1
-            ? `Requested ${first.checkLabel} from ${first.characterName}${dcSuffix}.`
-            : `Requested ${first.checkLabel} from ${created.length} characters${dcSuffix}.`,
-        );
+        const requested = `fight.checks.requested${created.length === 1 ? '' : 'Many'}${first.dc != null ? 'Dc' : ''}`;
+        announce(t(requested, { check: first.checkLabel, target: first.characterName, count: created.length, dc: first.dc }));
       }
       invalidateCampaignCheckRequests(queryClient, campaignId);
       setCheckId('');
@@ -237,8 +233,7 @@ export function CheckRequestPanel({
     <Card className="space-y-2.5" data-testid="request-check-panel">
       <span className="card-kicker">{t('encounters.checks.requestCheck')}</span>
       <p className="text-muted" style={{ fontSize: 11.5, margin: 0 }}>
-        Ask one or more players to roll a check or save. They get an in-page prompt and roll
-        once; each result lands in the shared dice log with your consequence text.
+        {t('fight.checks.help')}
       </p>
       {catalogError && (
         <p className="text-sm text-rose-400">
@@ -347,7 +342,7 @@ export function CheckRequestPanel({
         <label htmlFor="check-request-consequence">{t('encounters.checks.consequenceOptional')}</label>
         <TextInput
           id="check-request-consequence"
-          placeholder="On a failure, the bridge gives way…"
+          placeholder={t('fight.checks.consequencePlaceholder')}
           value={consequence}
           maxLength={500}
           onChange={(e) => setConsequence(e.target.value)}
@@ -355,7 +350,7 @@ export function CheckRequestPanel({
       </div>
       <div>
         <Btn disabled={!canSend} onClick={() => send.mutate()}>
-          {send.isPending ? 'Sending…' : 'Send request'}
+          {send.isPending ? t('fight.checks.sending') : t('fight.checks.send')}
         </Btn>
       </div>
     </Card>
@@ -476,7 +471,7 @@ function PromptCard({
       onError?.(null);
     },
     onSuccess: (res) => {
-      announce(outcomeText(res));
+      announce(outcomeText(t, res));
       invalidateCampaignCheckRequests(queryClient, request.campaignId);
       onResolved(res);
     },
@@ -496,12 +491,12 @@ function PromptCard({
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>{request.characterName}</span>
         <span className="text-muted" style={{ fontSize: 12 }}>
-          {request.requestedByName || 'The DM'} asks for a roll
+          {request.requestedByName ? t('fight.checks.asks', { name: request.requestedByName }) : t('fight.checks.dmAsks')}
         </span>
       </div>
       <div style={{ fontSize: 13 }}>
         <strong>{request.checkLabel}</strong>
-        {request.dc != null ? <span className="text-muted"> · DC {request.dc}</span> : null}
+        {request.dc != null ? <span className="text-muted"> · {t('fight.checks.dc', { dc: request.dc })}</span> : null}
       </div>
       {request.consequence && (
         <p className="text-muted" style={{ fontSize: 12, margin: 0 }} data-testid={`check-request-consequence-${request.id}`}>
@@ -514,9 +509,9 @@ function PromptCard({
           disabled={roll.isPending}
           onClick={() => roll.mutate()}
           data-testid={`check-request-roll-${request.id}`}
-          aria-label={`Roll ${request.checkLabel} for ${request.characterName}`}
+          aria-label={t('fight.checks.rollFor', { check: request.checkLabel, name: request.characterName })}
         >
-          {roll.isPending ? 'Rolling…' : 'Roll'}
+          {roll.isPending ? t('fight.checks.rolling') : t('fight.checks.roll')}
         </Btn>
       </div>
     </div>
@@ -538,21 +533,21 @@ function ResultCard({ resolution }: { resolution: CheckRequestResolution }) {
         <span className="text-muted" style={{ fontSize: 12 }}>{result.check.label}</span>
       </div>
       <div style={{ fontSize: 13 }}>
-        <span>{t('encounters.checks.rolled')}</span>
+        <span>{t('fight.checks.rolled')} </span>
         <strong style={{ color: 'var(--color-accent)' }}>{result.roll.total}</strong>
         {result.roll.dc != null && (
           <span
-            style={{ marginLeft: 6, fontWeight: 600, color: result.roll.success ? 'var(--color-success, #4ade80)' : 'var(--color-danger, #f87171)' }}
+            style={{ marginInlineStart: 6, fontWeight: 600, color: result.roll.success ? 'var(--color-success, #4ade80)' : 'var(--color-danger, #f87171)' }}
           >
-            {result.roll.success ? 'Success' : 'Failure'}
+            {result.roll.success ? t('fight.checks.success') : t('fight.checks.failure')}
           </span>
         )}
-        {result.degree && <span className="text-muted" style={{ marginLeft: 6 }}>({result.degree})</span>}
+        {result.degree && <span className="text-muted" style={{ marginInlineStart: 6 }}>({t(`fight.checks.degree.${result.degree}`)})</span>}
       </div>
       <span className="text-muted" style={{ fontSize: 11.5 }}>{result.check.breakdownText}</span>
       {request.consequence && (
         <p style={{ fontSize: 12, margin: 0 }} data-testid={`check-request-result-consequence-${request.id}`}>
-          <span className="text-muted">{t('encounters.checks.consequence')}</span>
+          <span className="text-muted">{t('fight.checks.consequence')} </span>
           {request.consequence}
         </p>
       )}

@@ -31,24 +31,12 @@ import { Field } from '../../components/Field';
 import { AudienceField, audienceToHidden, type AudienceValue } from '../../components/AudienceField';
 import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
+import { difficultyExplanation, difficultyLabel, previewHint, previewWarning } from './difficultyText';
 
 type NamedRow = { id: number; name?: string; title?: string; number?: number };
 
-const DIFFICULTY_OPTIONS: { value: DifficultyBand; label: string }[] = [
-  { value: 'trivial', label: 'Trivial' },
-  { value: 'easy', label: 'Easy' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'hard', label: 'Hard' },
-  { value: 'deadly', label: 'Deadly' },
-];
-
-const SHAPE_OPTIONS: { value: '' | EncounterShape; label: string }[] = [
-  { value: '', label: 'Auto (budget picks)' },
-  { value: 'solo', label: 'Solo (1) — boss' },
-  { value: 'pair', label: 'Pair (2)' },
-  { value: 'group', label: 'Group (3–6) — standard fight' },
-  { value: 'horde', label: 'Horde (7+) — swarm' },
-];
+const DIFFICULTY_OPTIONS: DifficultyBand[] = ['trivial', 'easy', 'medium', 'hard', 'deadly'];
+const SHAPE_OPTIONS: ('' | EncounterShape)[] = ['', 'solo', 'pair', 'group', 'horde'];
 
 /** A stable idempotency key per wizard session so a double-click / retry never double-commits. */
 function useIdempotencyKey(deps: unknown): string {
@@ -165,7 +153,7 @@ export function GenerateEncounterWizard({
         if (liveRegion.current) {
           liveRegion.current.textContent = result.noCreatures
             ? t(`errors.${result.noCreatures.code}`)
-            : `${result.explanation.label}. ${result.roster.length} slot(s).`;
+            : t('fightList.generator.announced', { difficulty: difficultyLabel(t, result.difficulty), count: result.roster.length });
         }
       } catch (err) {
         setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.preview' }));
@@ -173,7 +161,7 @@ export function GenerateEncounterWizard({
         setLoading(false);
       }
     },
-    [campaignId, difficulty, shape, maxCount, buildFilters, preview],
+    [campaignId, difficulty, shape, maxCount, buildFilters, preview, t],
   );
 
   const commit = useCallback(async () => {
@@ -185,7 +173,7 @@ export function GenerateEncounterWizard({
         `${API}/campaigns/${campaignId}/encounters/commit`,
         {
           idempotencyKey,
-          name: name.trim() || undefined,
+          name: name.trim() || t('fightList.generator.generatedName', { band: t(`fightList.bandInText.${preview.targetBand}`) }),
           targetBand: preview.targetBand,
           roster: planFromPreview(preview),
           locationId: locationId ? Number(locationId) : undefined,
@@ -200,7 +188,7 @@ export function GenerateEncounterWizard({
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.commit' }));
       setCommitting(false);
     }
-  }, [preview, campaignId, idempotencyKey, name, locationId, questId, sessionId, audience, navigate]);
+  }, [preview, campaignId, idempotencyKey, name, locationId, questId, sessionId, audience, navigate, t]);
 
   const canCommit = !!preview && preview.roster.length > 0 && !committing;
 
@@ -208,10 +196,10 @@ export function GenerateEncounterWizard({
     <Card className="space-y-4" data-testid="generate-encounter-wizard">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="font-bold text-white text-sm inline-flex items-center gap-2">
-          <GameIcon slug="dice-twenty-faces-twenty" size={UI_ICON_SIZE.sm} /> Generate encounter
+          <GameIcon slug="dice-twenty-faces-twenty" size={UI_ICON_SIZE.sm} /> {t('fightList.generator.title')}
         </h2>
         <Btn ghost type="button" onClick={onCancel}>
-          Close
+          {t('common.close')}
         </Btn>
       </div>
 
@@ -226,15 +214,15 @@ export function GenerateEncounterWizard({
             idPrefix="gen-enc"
             name="difficulty"
             as="select"
-            label="Target difficulty"
+            label={t('fightList.generator.targetDifficulty')}
             labelClassName="text-xs text-slate-400"
             selectClassName="cf-select text-xs w-full cf-density-xs"
             value={difficulty}
             onChange={(e) => setDifficulty(e.target.value as DifficultyBand)}
           >
             {DIFFICULTY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
+              <option key={o} value={o}>
+                {t(`fightList.band.${o}`)}
               </option>
             ))}
           </Field>
@@ -242,24 +230,24 @@ export function GenerateEncounterWizard({
             idPrefix="gen-enc"
             name="shape"
             as="select"
-            label="Duration / shape"
+            label={t('fightList.generator.shape')}
             labelClassName="text-xs text-slate-400"
             selectClassName="cf-select text-xs w-full cf-density-xs"
             value={shape}
             onChange={(e) => setShape(e.target.value as '' | EncounterShape)}
           >
             {SHAPE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
+              <option key={o} value={o}>
+                {t(`fightList.generator.shapes.${o || 'auto'}`)}
               </option>
             ))}
           </Field>
           <Field
             idPrefix="gen-enc"
             name="creatureType"
-            label="Enemy role / type"
+            label={t('fightList.generator.creatureType')}
             labelClassName="text-xs text-slate-400"
-            placeholder="e.g. undead, dragon"
+            placeholder={t('fightList.generator.creatureTypeExample')}
             value={creatureType}
             onChange={(e) => setCreatureType(e.target.value)}
             optional
@@ -267,9 +255,9 @@ export function GenerateEncounterWizard({
           <Field
             idPrefix="gen-enc"
             name="environment"
-            label="Theme / environment"
+            label={t('fightList.generator.environment')}
             labelClassName="text-xs text-slate-400"
-            placeholder="e.g. forest, crypt"
+            placeholder={t('fightList.generator.environmentExample')}
             value={environment}
             onChange={(e) => setEnvironment(e.target.value)}
             optional
@@ -278,7 +266,7 @@ export function GenerateEncounterWizard({
             idPrefix="gen-enc"
             name="minCr"
             type="number"
-            label="Min CR"
+            label={t('fightList.generator.minCr')}
             labelClassName="text-xs text-slate-400"
             value={minCr}
             onChange={(e) => setMinCr(e.target.value)}
@@ -288,7 +276,7 @@ export function GenerateEncounterWizard({
             idPrefix="gen-enc"
             name="maxCr"
             type="number"
-            label="Max CR"
+            label={t('fightList.generator.maxCr')}
             labelClassName="text-xs text-slate-400"
             value={maxCr}
             onChange={(e) => setMaxCr(e.target.value)}
@@ -298,7 +286,7 @@ export function GenerateEncounterWizard({
             idPrefix="gen-enc"
             name="maxCount"
             type="number"
-            label="Max creatures"
+            label={t('fightList.generator.maxCreatures')}
             labelClassName="text-xs text-slate-400"
             value={maxCount}
             onChange={(e) => setMaxCount(e.target.value)}
@@ -307,11 +295,11 @@ export function GenerateEncounterWizard({
         </div>
         <label className="flex items-center gap-2 text-xs text-slate-300">
           <input type="checkbox" checked={includeHazards} onChange={(e) => setIncludeHazards(e.target.checked)} />
-          Include hazards (traps / environmental dangers)
+          {t('fightList.generator.hazards')}
         </label>
         <div className="flex gap-2">
           <Btn type="button" onClick={() => void runPreview()} disabled={loading}>
-            {loading ? 'Generating…' : preview ? 'Regenerate' : 'Preview roster'}
+            {loading ? t('fightList.generator.generating') : preview ? t('fightList.generator.regenerate') : t('fightList.generator.previewRoster')}
           </Btn>
         </div>
       </fieldset>
@@ -331,10 +319,10 @@ export function GenerateEncounterWizard({
             </legend>
             <div className="flex gap-2 flex-wrap">
               <Btn ghost type="button" onClick={() => void runPreview({ op: 'reroll-all' })} disabled={loading}>
-                Reroll all
+                {t('fightList.generator.rerollAll')}
               </Btn>
               <Btn ghost type="button" onClick={() => void runPreview({ op: 'add-slot' })} disabled={loading}>
-                + Add creature
+                {t('fightList.generator.addCreature')}
               </Btn>
             </div>
             <div className="space-y-2">
@@ -363,16 +351,16 @@ export function GenerateEncounterWizard({
             <Field
               idPrefix="gen-enc"
               name="name"
-              label="Encounter name"
+              label={t('fightList.name')}
               labelClassName="text-xs text-slate-400"
-              placeholder={`Generated ${preview.targetBand} encounter`}
+              placeholder={t('fightList.generator.generatedName', { band: t(`fightList.bandInText.${preview.targetBand}`) })}
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={120}
               optional
             />
             <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-              <Field idPrefix="gen-enc" name="locationId" as="select" label="Location" labelClassName="text-xs text-slate-400" selectClassName="cf-select text-xs w-full cf-density-xs" value={locationId} onChange={(e) => setLocationId(e.target.value)} optional>
+              <Field idPrefix="gen-enc" name="locationId" as="select" label={t('fightList.location')} labelClassName="text-xs text-slate-400" selectClassName="cf-select text-xs w-full cf-density-xs" value={locationId} onChange={(e) => setLocationId(e.target.value)} optional>
                 <option value="">{t('encounters.wizard.none')}</option>
                 {locations.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -380,7 +368,7 @@ export function GenerateEncounterWizard({
                   </option>
                 ))}
               </Field>
-              <Field idPrefix="gen-enc" name="questId" as="select" label="Quest" labelClassName="text-xs text-slate-400" selectClassName="cf-select text-xs w-full cf-density-xs" value={questId} onChange={(e) => setQuestId(e.target.value)} optional>
+              <Field idPrefix="gen-enc" name="questId" as="select" label={t('fightList.quest')} labelClassName="text-xs text-slate-400" selectClassName="cf-select text-xs w-full cf-density-xs" value={questId} onChange={(e) => setQuestId(e.target.value)} optional>
                 <option value="">{t('encounters.wizard.none')}</option>
                 {quests.map((q) => (
                   <option key={q.id} value={q.id}>
@@ -388,25 +376,25 @@ export function GenerateEncounterWizard({
                   </option>
                 ))}
               </Field>
-              <Field idPrefix="gen-enc" name="sessionId" as="select" label="Session" labelClassName="text-xs text-slate-400" selectClassName="cf-select text-xs w-full cf-density-xs" value={sessionId} onChange={(e) => setSessionId(e.target.value)} optional>
+              <Field idPrefix="gen-enc" name="sessionId" as="select" label={t('fightList.session')} labelClassName="text-xs text-slate-400" selectClassName="cf-select text-xs w-full cf-density-xs" value={sessionId} onChange={(e) => setSessionId(e.target.value)} optional>
                 <option value="">{t('encounters.wizard.none')}</option>
                 {sessions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.title || `Session ${s.number ?? s.id}`}
+                    {s.title || t('common.sessionNumber', { number: s.number ?? s.id })}
                   </option>
                 ))}
               </Field>
             </div>
             <AudienceField value={audience} onChange={setAudience} entityLabel="encounter" name="gen-encounter-audience" />
             <p className="text-xs text-slate-400">
-              After saving you can generate/select a battle map and place tokens on the encounter tracker.
+              {t('fightList.generator.mapHint')}
             </p>
             <div className="flex gap-2 justify-end">
               <Btn ghost type="button" onClick={onCancel} disabled={committing}>
-                Cancel
+                {t('common.cancel')}
               </Btn>
               <Btn type="button" onClick={() => void commit()} disabled={!canCommit}>
-                {committing ? 'Saving…' : 'Create encounter'}
+                {committing ? t('common.saving') : t('fightList.generator.createEncounter')}
               </Btn>
             </div>
           </fieldset>
@@ -418,17 +406,21 @@ export function GenerateEncounterWizard({
 
 function DifficultyExplanationPanel({ preview }: { preview: EncounterPreview }) {
   const { t } = useTranslation();
-  const e = preview.explanation;
-  const tone = e.status === 'unsupported' || e.status === 'unknown' ? 'tag tag-outline' : 'tag tag-accent';
+  const { difficulty } = preview;
+  const { headline, detail } = difficultyExplanation(t, difficulty);
+  const tone = difficulty.status === 'unsupported' || difficulty.status === 'unknown' ? 'tag tag-outline' : 'tag tag-accent';
   return (
     <div className="rounded-lg p-3" style={{ background: 'var(--color-surface-2, rgba(255,255,255,0.03))' }}>
       <div className="flex items-center gap-2 flex-wrap">
         <span className={tone} style={{ fontSize: 11 }}>
-          {e.label}
+          {difficultyLabel(t, difficulty)}
         </span>
         {preview.matchedBand ? null : (
           <span className="tag tag-neutral" style={{ fontSize: 10 }}>
-            achieved {preview.explanation.band ?? preview.difficulty.label} (requested {preview.targetBand})
+            {t('fightList.generator.achieved', {
+              achieved: difficulty.band ? t(`fightList.bandInText.${difficulty.band}`) : difficultyLabel(t, difficulty),
+              requested: t(`fightList.bandInText.${preview.targetBand}`),
+            })}
           </span>
         )}
         {/* Issue #1928: the target band still sizes the roster (5e-shaped count/CR heuristic) even
@@ -445,10 +437,10 @@ function DifficultyExplanationPanel({ preview }: { preview: EncounterPreview }) 
           </span>
         )}
       </div>
-      <p className="text-sm text-slate-200 mt-1">{e.headline}</p>
-      {e.detail.length > 0 && (
-        <ul className="text-xs text-slate-400 mt-1 list-disc pl-4 space-y-0.5">
-          {e.detail.map((d, i) => (
+      <p className="text-sm text-slate-200 mt-1">{headline}</p>
+      {detail.length > 0 && (
+        <ul className="text-xs text-slate-400 mt-1 list-disc ps-4 space-y-0.5">
+          {detail.map((d, i) => (
             <li key={i}>{d}</li>
           ))}
         </ul>
@@ -456,7 +448,7 @@ function DifficultyExplanationPanel({ preview }: { preview: EncounterPreview }) 
       {preview.fallbacks.length > 0 && (
         <div className="mt-2 text-xs text-amber-300 space-y-1">
           {preview.fallbacks.map((f, i) => (
-            <p key={i}>{f}</p>
+            <p key={i}>{previewHint(t, f)}</p>
           ))}
         </div>
       )}
@@ -465,6 +457,7 @@ function DifficultyExplanationPanel({ preview }: { preview: EncounterPreview }) 
 }
 
 function WarningsPanel({ preview }: { preview: EncounterPreview }) {
+  const { t, i18n } = useTranslation();
   if (preview.warnings.length === 0) return null;
   return (
     <ul className="space-y-1">
@@ -473,7 +466,7 @@ function WarningsPanel({ preview }: { preview: EncounterPreview }) {
           <span className={w.severity === 'warn' ? 'text-rose-400' : 'text-slate-400'}>
             <GameIcon slug={w.severity === 'warn' ? 'hazard-sign' : 'info'} size={UI_ICON_SIZE.xs} />
           </span>
-          <span className={w.severity === 'warn' ? 'text-rose-300' : 'text-slate-400'}>{w.message}</span>
+          <span className={w.severity === 'warn' ? 'text-rose-300' : 'text-slate-400'}>{previewWarning(t, i18n.language, w, preview)}</span>
         </li>
       ))}
     </ul>
@@ -503,6 +496,7 @@ function RosterSlotRow({
 }) {
   const { t } = useTranslation();
   const insp = slot.inspection;
+  const cr = slot.cr !== null ? t('fightList.generator.cr', { cr: slot.cr }) : t('fightList.generator.crUnknown');
   return (
     <div className="rounded-lg border border-white/10 p-2">
       <div className="flex items-center gap-2 flex-wrap">
@@ -518,7 +512,7 @@ function RosterSlotRow({
         {slot.pinned && (
           <Chip variant="active">
             <span className="inline-flex items-center gap-1">
-              <GameIcon slug="pin" size={UI_ICON_SIZE.xs} /> Pinned
+              <GameIcon slug="pin" size={UI_ICON_SIZE.xs} /> {t('fightList.generator.pinned')}
             </span>
           </Chip>
         )}
@@ -526,9 +520,9 @@ function RosterSlotRow({
           <span className="tag tag-accent text-3xs">{t('encounters.wizard.homebrewBadge', 'Homebrew')}</span>
         )}
         <span className="tag tag-neutral" style={{ fontSize: 10 }}>
-          {slot.cr !== null ? `CR ${slot.cr}` : 'CR ?'}{showXp && ` · ${slot.xp} XP`}
+          {showXp ? t('fightList.generator.crXp', { cr, xp: slot.xp }) : cr}
         </span>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ms-auto flex items-center gap-1">
           <label className="text-xs text-slate-400 inline-flex items-center gap-1">
             ×
             <input
@@ -542,16 +536,16 @@ function RosterSlotRow({
                 if (Number.isFinite(n) && n >= 1) onCount(n);
               }}
               className="cf-input !w-14 text-xs cf-density-xs"
-              aria-label={`Count of ${slot.name}`}
+              aria-label={t('fightList.generator.countOf', { name: slot.name })}
             />
           </label>
-          <Btn ghost type="button" onClick={onReroll} disabled={disabled} title="Reroll / swap this slot">
-            Reroll
+          <Btn ghost type="button" onClick={onReroll} disabled={disabled} title={t('fightList.generator.rerollHint')}>
+            {t('fightList.generator.reroll')}
           </Btn>
-          <Btn ghost type="button" onClick={onPin} disabled={disabled} title={slot.pinned ? 'Unpin' : 'Pin (survives reroll-all)'}>
-            {slot.pinned ? 'Unpin' : 'Pin'}
+          <Btn ghost type="button" onClick={onPin} disabled={disabled} title={slot.pinned ? t('fightList.generator.unpin') : t('fightList.generator.pinHint')}>
+            {slot.pinned ? t('fightList.generator.unpin') : t('fightList.generator.pin')}
           </Btn>
-          <Btn ghost type="button" onClick={onRemove} disabled={disabled} title="Remove this slot" aria-label={`Remove ${slot.name}`}>
+          <Btn ghost type="button" onClick={onRemove} disabled={disabled} title={t('fightList.generator.removeHint')} aria-label={t('fightList.generator.remove', { name: slot.name })}>
             <UIIcon name="close" size="xs" />
           </Btn>
         </div>
@@ -560,33 +554,33 @@ function RosterSlotRow({
       {expanded && (
         <div className="mt-2 text-xs text-slate-300 grid gap-1">
           <div className="flex flex-wrap gap-x-4 gap-y-0.5">
-            {insp.armorClass !== null && <span>AC {insp.armorClass}</span>}
-            {insp.hitPointsMax !== null && <span>HP {insp.hitPointsMax}</span>}
+            {insp.armorClass !== null && <span>{t('fightList.generator.ac', { value: insp.armorClass })}</span>}
+            {insp.hitPointsMax !== null && <span>{t('fightList.generator.hp', { value: insp.hitPointsMax })}</span>}
             {insp.size && <span>{insp.size}</span>}
             {insp.creatureType && <span>{insp.creatureType}</span>}
-            {insp.speed && <span>Speed {insp.speed}</span>}
+            {insp.speed && <span>{t('fightList.generator.speed', { value: insp.speed })}</span>}
           </div>
           {insp.abilities.length > 0 && (
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-slate-400">
               {insp.abilities.map((a) => (
-                <span key={a.name}>
+                <bdi key={a.name}>
                   {a.name} {a.value}
-                </span>
+                </bdi>
               ))}
             </div>
           )}
           {insp.savingThrows.length > 0 && (
             <div className="text-slate-400">
-              Saves: {insp.savingThrows.map((s) => `${s.name} ${s.value}`).join(', ')}
+              {t('fightList.generator.saves', { saves: insp.savingThrows.map((s) => `${s.name} ${s.value}`).join(', ') })}
             </div>
           )}
-          {insp.traits.map((t) => (
-            <div key={t.name}>
-              <span className="text-slate-200 font-medium">{t.name}.</span> {t.text}
+          {insp.traits.map((trait) => (
+            <div key={trait.name} dir="auto">
+              <span className="text-slate-200 font-medium">{trait.name}.</span> {trait.text}
             </div>
           ))}
           {insp.actions.map((a) => (
-            <div key={a.name}>
+            <div key={a.name} dir="auto">
               <span className="text-slate-200 font-medium">{a.name}.</span> {a.text}
             </div>
           ))}

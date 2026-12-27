@@ -8,7 +8,7 @@
  * list, and surfaces reconnect/stale copy so obsolete roll modifiers are not
  * trusted while the stream is down.
  */
-
+import type { TFunction } from 'i18next';
 import type { CampaignEvent } from '@campfire/schema';
 import type { CampaignEventsStatus } from '../../lib/useCampaignEvents';
 
@@ -32,13 +32,14 @@ export function inlineCharacterSheetsInteractive(status: CampaignEventsStatus | 
 
 /** Short status line for the combatant list; null when sheets are considered live. */
 export function inlineCharacterSheetsStatusLabel(
+  t: TFunction,
   status: CampaignEventsStatus | null,
   charactersFetching: boolean,
 ): string | null {
-  if (status === 'offline') return 'Character sheets offline — reconnecting…';
+  if (status === 'offline') return t('fight.sync.sheetsOffline');
   if (status === 'reconnecting' || status === 'stopped') {
-    return 'Character sheets may be out of date — reconnecting…';
+    return t('fight.sync.sheetsStale');
   }
-  if (charactersFetching) return 'Refreshing character sheets…';
+  if (charactersFetching) return t('fight.sync.sheetsRefreshing');
   return null;
 }

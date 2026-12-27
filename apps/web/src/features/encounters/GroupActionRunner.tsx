@@ -260,7 +260,7 @@ export function GroupActionRunner({
           className="btn btn-ghost cf-target-44"
           disabled={run.isPending}
           onClick={onDismiss}
-          style={{ marginLeft: 'auto' }}
+          style={{ marginInlineStart: 'auto' }}
           aria-label={t('encounters.groupAction.dismissLabel', { defaultValue: 'Cancel group action' }) as string}
         >
           {t('encounters.groupAction.cancel', { defaultValue: 'Cancel' })}

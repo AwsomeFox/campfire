@@ -108,7 +108,7 @@ export function EncounterQuickWhisperPanel({ campaignId, myUserId, onError }: En
             <option value="">{t('encounters.whisper.selectRecipient')}</option>
             {availableMembers.map((m) => (
               <option key={String(m.userId)} value={String(m.userId)}>
-                {m.displayName || m.username || `User #${m.userId}`}
+                {m.displayName || m.username || t('fight.row.user', { id: m.userId })}
               </option>
             ))}
           </select>

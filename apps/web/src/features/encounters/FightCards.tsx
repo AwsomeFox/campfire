@@ -16,11 +16,12 @@ export function ConcentrationCheckCard({ combatantName, check, canResolve, busy,
   busy: boolean;
   onResolve: (outcome: 'pass' | 'fail') => void;
 }) {
+  const { t } = useTranslation();
   return (
     <Card density="compact" className="border border-warning" role="alert" aria-live="assertive" style={{ padding: 12 }} data-testid="concentration-check-prompt">
-      <strong>{combatantName} must make a Constitution saving throw.</strong>
+      <strong>{t('fight.cards.concentrationSave', { name: combatantName })}</strong>
       <p className="text-muted" style={{ margin: '4px 0 10px' }}>
-        Concentration check: DC {check.dc} ({check.damage} damage).
+        {t('fight.cards.concentrationCheck', { dc: check.dc, damage: check.damage })}
       </p>
       {canResolve ? (
         <div className="flex gap-2">
@@ -30,7 +31,7 @@ export function ConcentrationCheckCard({ combatantName, check, canResolve, busy,
             disabled={busy}
             onClick={() => onResolve('pass')}
           >
-            Passed
+            {t('fight.cards.concentrationPassed')}
           </button>
           <button
             type="button"
@@ -38,12 +39,12 @@ export function ConcentrationCheckCard({ combatantName, check, canResolve, busy,
             disabled={busy}
             onClick={() => onResolve('fail')}
           >
-            Failed — end concentration
+            {t('fight.cards.concentrationFailed')}
           </button>
         </div>
       ) : (
         <p className="text-muted" style={{ margin: 0 }}>
-          Waiting for the DM or this combatant&apos;s owner to resolve the save.
+          {t('fight.cards.concentrationWaiting')}
         </p>
       )}
     </Card>
@@ -65,14 +66,14 @@ export function LairActionCard({ canDmWrite, safetyHoldActive, riskyBlocked, hea
       data-testid="lair-action-slot"
       style={{
         padding: '12px 14px',
-        borderLeft: '2px solid var(--color-accent)',
+        borderInlineStart: '2px solid var(--color-accent)',
         background: 'color-mix(in srgb, var(--color-accent) 10%, transparent)',
       }}
     >
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-sm font-semibold text-white">Lair action</span>
-        <span className="tag tag-accent">initiative {LAIR_INITIATIVE_COUNT}</span>
-        <span className="text-sm text-muted">Resolve the lair effect, then advance the turn.</span>
+        <span className="text-sm font-semibold text-white">{t('fight.cards.lairAction')}</span>
+        <span className="tag tag-accent">{t('fight.cards.lairInitiative', { count: LAIR_INITIATIVE_COUNT })}</span>
+        <span className="text-sm text-muted">{t('fight.cards.lairHint')}</span>
         {canDmWrite && (
           // Issue #1933 review: this is the THIRD entry point to `nextTurn`, alongside
           // the keyboard shortcut and DmLifecycleHeader's button. Both of those got the
@@ -84,11 +85,11 @@ export function LairActionCard({ canDmWrite, safetyHoldActive, riskyBlocked, hea
           // `ml-auto` moves to the WRAPPER: it is the flex item of this row now, so the
           // button's own auto margin would push nothing (issue #1933 review).
           <GatedControl
-            className="ml-auto"
+            className="ms-auto"
             reason={gateReasonText(nextTurnGateReason({ safetyHoldActive, riskyBlocked }), t, headerBusy)}
           >
             <Btn disabled={headerBusy || riskyBlocked} onClick={onNextTurn}>
-              Done →
+              {t('fight.cards.lairDone')}
             </Btn>
           </GatedControl>
         )}
@@ -99,6 +100,7 @@ export function LairActionCard({ canDmWrite, safetyHoldActive, riskyBlocked, hea
 
 /** What the fight cost, on top of the roster once it is over. */
 export function EncounterEndedSummary({ encounter, isDm }: { encounter: EncounterWithCombatants; isDm: boolean }) {
+  const { t } = useTranslation();
   const visibleCombatants = isDm
     ? encounter.combatants
     : filterPlayerSafeCombatants(encounter.combatants);
@@ -112,26 +114,26 @@ export function EncounterEndedSummary({ encounter, isDm }: { encounter: Encounte
       data-testid="encounter-ended-summary"
     >
       <h2 id="encounter-ended-summary-heading" className="text-sm font-bold text-white m-0">
-        Combat Summary
+        {t('fight.cards.summary.heading')}
       </h2>
       <div className="flex gap-4 flex-wrap text-[13px]" data-testid="encounter-ended-summary-tallies">
         <span>
-          Rounds: <b>{encounter.round}</b>
+          {t('fight.cards.summary.rounds')} <b>{encounter.round}</b>
         </span>
         <span>
-          Dead: <b>{dead.length}</b>
+          {t('fight.cards.summary.dead')} <b>{dead.length}</b>
           {dead.length > 0 && (
             <span className="text-muted"> ({dead.map((c) => c.name).join(', ')})</span>
           )}
         </span>
         <span>
-          Downed: <b>{downed.length}</b>
+          {t('fight.cards.summary.downed')} <b>{downed.length}</b>
           {downed.length > 0 && (
             <span className="text-muted"> ({downed.map((c) => c.name).join(', ')})</span>
           )}
         </span>
         <span>
-          Survivors: <b>{survivors.length}</b>
+          {t('fight.cards.summary.survivors')} <b>{survivors.length}</b>
           {survivors.length > 0 && (
             <span className="text-muted"> ({survivors.map((c) => c.name).join(', ')})</span>
           )}
@@ -153,6 +155,7 @@ export function EscalationDieCard({ shown, encounter, canDmWrite, disabled, onCh
   onChange: (change: { held?: boolean; override?: number | null }) => void;
   onError: (message: string) => void;
 }) {
+  const { t } = useTranslation();
   const [escalationOverrideDraft, setEscalationOverrideDraft] = useState('');
   useEffect(() => {
     setEscalationOverrideDraft(encounter.escalationDieOverride == null ? '' : String(encounter.escalationDieOverride));
@@ -162,7 +165,7 @@ export function EscalationDieCard({ shown, encounter, canDmWrite, disabled, onCh
   const applyEscalationOverride = () => {
     const value = Number(escalationOverrideDraft);
     if (!Number.isInteger(value) || value < 0 || value > 6) {
-      onError('Escalation override must be a whole number from 0 to 6.');
+      onError(t('fight.cards.escalation.invalid'));
       return;
     }
     onChange({ override: value });
@@ -175,21 +178,21 @@ export function EscalationDieCard({ shown, encounter, canDmWrite, disabled, onCh
       data-testid="archmage-escalation-panel"
       style={{
         padding: '12px 14px',
-        borderLeft: '2px solid var(--color-accent)',
+        borderInlineStart: '2px solid var(--color-accent)',
         display: 'flex',
         flexDirection: 'column',
         gap: 8,
       }}
     >
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-sm font-semibold text-white">Escalation die</span>
-        <span className="tag tag-accent" aria-label={`Escalation die plus ${encounter.escalationDie}`}>
+        <span className="text-sm font-semibold text-white">{t('fight.cards.escalation.title')}</span>
+        <span className="tag tag-accent" dir="ltr" aria-label={t('fight.cards.escalation.valueLabel', { value: encounter.escalationDie })}>
           +{encounter.escalationDie}
         </span>
         <span className="text-xs text-muted">
-          Round {encounter.round} default +{Math.max(0, Math.min(6, encounter.round - 1))}
-          {encounter.escalationDieHeld ? ' · held' : ''}
-          {encounter.escalationDieOverride != null ? ` · override +${encounter.escalationDieOverride}` : ''}
+          {t('fight.cards.escalation.roundDefault', { round: encounter.round, value: Math.max(0, Math.min(6, encounter.round - 1)) })}
+          {encounter.escalationDieHeld ? t('fight.cards.escalation.held') : ''}
+          {encounter.escalationDieOverride != null ? t('fight.cards.escalation.overridden', { value: encounter.escalationDieOverride }) : ''}
         </span>
         {canDmWrite && (
           // Issue #1446 re-audit (2nd pass): `updateEscalationDie` has concurrent writers
@@ -198,17 +201,17 @@ export function EscalationDieCard({ shown, encounter, canDmWrite, disabled, onCh
           // service write over MCP. A stale tab can clobber a newer override/hold set by a
           // co-DM or an MCP caller — genuinely shared state, so these stay gated like the
           // other conflict-prone controls.
-          <div className="flex items-center gap-2 flex-wrap ml-auto">
+          <div className="flex items-center gap-2 flex-wrap ms-auto">
             <Btn density="xs"
               ghost
               className="text-xs"
               disabled={disabled}
               onClick={() => toggleEscalationHold(!encounter.escalationDieHeld)}
             >
-              {encounter.escalationDieHeld ? 'Resume auto' : 'Hold'}
+              {encounter.escalationDieHeld ? t('fight.cards.escalation.resume') : t('fight.cards.escalation.hold')}
             </Btn>
             <TextInput
-              aria-label="Escalation die override"
+              aria-label={t('fight.cards.escalation.overrideLabel')}
               inputMode="numeric"
               value={escalationOverrideDraft}
               onChange={(e) => setEscalationOverrideDraft(e.target.value)}
@@ -221,7 +224,7 @@ export function EscalationDieCard({ shown, encounter, canDmWrite, disabled, onCh
               disabled={disabled || escalationOverrideDraft.trim() === ''}
               onClick={applyEscalationOverride}
             >
-              Override
+              {t('fight.cards.escalation.override')}
             </Btn>
             {encounter.escalationDieOverride != null && (
               <Btn density="xs"
@@ -230,24 +233,23 @@ export function EscalationDieCard({ shown, encounter, canDmWrite, disabled, onCh
                 disabled={disabled}
                 onClick={clearEscalationOverride}
               >
-                Clear
+                {t('fight.cards.escalation.clear')}
               </Btn>
             )}
           </div>
         )}
       </div>
       <details>
-        <summary className="text-xs text-muted cursor-pointer">13th Age escalation rules and history</summary>
+        <summary className="text-xs text-muted cursor-pointer">{t('fight.cards.escalation.rulesHeading')}</summary>
         <div className="text-xs text-muted mt-2 space-y-1">
           <p className="m-0">
-            At the start of round 2 the escalation die is +1, then rises by +1 each round to +6.
-            Player characters add it to attacks; monsters and NPCs do not. Fear prevents a PC from using it.
+            {t('fight.cards.escalation.rules')}
           </p>
           {encounter.escalationDieHistory.length > 0 && (
-            <ol className="m-0 pl-4">
+            <ol className="m-0 ps-4">
               {encounter.escalationDieHistory.slice(-5).map((h, i) => (
                 <li key={`${h.at}-${i}`}>
-                  Round {h.round}: +{h.value} ({h.note || h.source})
+                  {t('fight.cards.escalation.historyLine', { round: h.round, value: h.value, note: h.note || h.source })}
                 </li>
               ))}
             </ol>

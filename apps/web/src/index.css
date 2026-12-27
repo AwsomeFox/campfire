@@ -3988,8 +3988,8 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   color: var(--color-text);
 }
 .cf-vtt-meta > * + * {
-  padding-left: var(--space-2);
-  border-left: 1px solid var(--color-divider);
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--color-divider);
 }
 
 .cf-vtt-banners {
@@ -4036,7 +4036,7 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
-  border-left: 1px solid var(--color-divider);
+  border-inline-start: 1px solid var(--color-divider);
   background: var(--cf-vtt-chrome);
 }
 .cf-vtt-panel-tabs {
@@ -4072,7 +4072,7 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   font-weight: 700;
 }
 .cf-vtt-tab-badge {
-  margin-left: 6px;
+  margin-inline-start: 6px;
   padding: 1px 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
@@ -4181,6 +4181,8 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   text-transform: uppercase;
   cursor: pointer;
 }
+/* Above the first tile. The tool rail stays on the left in Arabic too, so there is nothing to clear here. */
+[dir='rtl'] .cf-vtt-strip-toggle { left: auto; right: var(--space-3); }
 .cf-vtt-strip-toggle:hover {
   border-color: var(--color-accent);
   color: var(--color-text);
@@ -4576,7 +4578,7 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
     width: auto;
     flex: none;
     height: max(240px, calc(100dvh - var(--cf-immersive-chrome-inset, 0px) - 120px));
-    border-left: 0;
+    border-inline-start: 0;
     border-top: 1px solid var(--color-divider);
   }
   /* At its top edge a drag carries on to the fight, or there is no way back up to the map.
