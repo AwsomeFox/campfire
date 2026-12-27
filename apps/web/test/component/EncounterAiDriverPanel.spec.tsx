@@ -86,10 +86,13 @@ interface Viewer {
   characterId?: number | null;
 }
 
-function Live({ role }: { role: Role }) {
+/** The app frame, which follows the session on every page of the campaign; the panel is on one of them. */
+function Frame({ role = 'dm', panel = true }: { role?: Role; panel?: boolean }) {
   return (
     <AiDmLiveActivityProvider value={useAiDmLiveActivityState(1)}>
-      <EncounterAiDriverPanel campaignId={1} encounterId={1} encounter={encounter} isDm={role === 'dm'} canCompose={role !== 'viewer'} />
+      {panel && (
+        <EncounterAiDriverPanel campaignId={1} encounterId={1} encounter={encounter} isDm={role === 'dm'} canCompose={role !== 'viewer'} />
+      )}
     </AiDmLiveActivityProvider>
   );
 }
@@ -97,7 +100,7 @@ function Live({ role }: { role: Role }) {
 function panelFor({ role = 'dm', userId = 1, characterId = null }: Viewer = {}) {
   return (
     <AsMember role={role} userId={userId} characterId={characterId}>
-      <Live role={role} />
+      <Frame role={role} />
     </AsMember>
   );
 }
@@ -146,6 +149,47 @@ describe('what is said at the table', () => {
     await liveStream.reconnect();
     await waitFor(() => expect(transcript().textContent).toContain('A wolf howls.'));
     expect(transcript().textContent).toContain('We open the gate.');
+  });
+
+  test('a story that could be read only later is not read out; what comes after it is', async () => {
+    const history = held();
+    const api = server({ [TRANSCRIPT]: history.route });
+    await openPanel();
+    await waitFor(() => expect(api.to('GET', '/campaigns/1/ai-dm/transcript')).toHaveLength(1));
+    await history.answer(refusal(500));
+    api.routes[TRANSCRIPT] = () => page(said(1, 'We open the gate.'));
+    await liveStream.reconnect();
+    await waitFor(() => expect(transcript().textContent).toContain('We open the gate.'));
+    expect(announcements().textContent).toBe('');
+    await liveStream.send({ type: 'transcript', event: said(2, 'I draw my sword.') });
+    expect(announcements().textContent).toBe('Runa: I draw my sword.');
+  });
+
+  test('the scene that stands in for a missing story is not read out', async () => {
+    const history = held();
+    const api = server({
+      [TRANSCRIPT]: history.route,
+      'GET /campaigns/1/ai-dm/session': () => ({ ...session, scene: 'The chapel', lastNarration: 'The bell rings.' }),
+    });
+    await openPanel();
+    await waitFor(() => expect(api.to('GET', '/campaigns/1/ai-dm/transcript')).toHaveLength(1));
+    await history.answer(page());
+    await waitFor(() => expect(transcript().textContent).toContain('The bell rings.'));
+    expect(announcements().textContent).toBe('');
+  });
+
+  test('a line that came in before the panel was there is old when it opens', async () => {
+    const history = held();
+    const api = server({ [TRANSCRIPT]: history.route });
+    const inFrame = (panel: boolean) => <AsMember role="dm"><Frame panel={panel} /></AsMember>;
+    const view = renderInApp(inFrame(false));
+    await waitFor(() => expect(api.to('GET', '/campaigns/1/ai-dm/transcript')).toHaveLength(1));
+    await liveStream.send({ type: 'transcript', event: said(2, 'I draw my sword.') });
+    await history.answer(page(said(1, 'We open the gate.')));
+    view.rerenderInApp(inFrame(true));
+    fireEvent.click(await screen.findByTestId('encounter-ai-driver-toggle'));
+    await waitFor(() => expect(transcript().textContent).toContain('I draw my sword.'));
+    expect(announcements().textContent).toBe('');
   });
 
   test('a player speaks as their own character', async () => {
@@ -268,6 +312,12 @@ describe('the copy on this device', () => {
     await liveStream.reconnect();
     await waitFor(() => expect(transcript().textContent).not.toContain('We open the gate.'));
     expect(cache()).toBeNull();
+
+    // Back at the table, the story is shown again, and is as old as before.
+    api.routes[TRANSCRIPT] = () => page(said(1, 'We open the gate.'));
+    await liveStream.reconnect();
+    await waitFor(() => expect(transcript().textContent).toContain('We open the gate.'));
+    expect(announcements().textContent).toBe('');
   });
 
   test('stays when the server only has a passing fault', async () => {

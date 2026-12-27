@@ -13,7 +13,17 @@
  * Pure helpers only — no React — so unit specs can pin the boundary/cursor
  * behaviour without a browser (mirrors `combatLogAccessibility.ts`).
  */
-import { dmEntryText, type DmEntry, type SystemEntry, type ToolEntry, type TranscriptEntry } from './transcript';
+import type { AiDmTranscriptEvent } from '@campfire/schema';
+import {
+  dmEntryText,
+  emptyTranscript,
+  SEED_SEQ,
+  transcriptReducer,
+  type DmEntry,
+  type SystemEntry,
+  type ToolEntry,
+  type TranscriptEntry,
+} from './transcript';
 
 /** Live-region props for the narration log mirror (acceptance criteria). */
 export const NARRATION_LOG_LIVE_REGION = {
@@ -81,6 +91,8 @@ export interface NarrationLogAdvance {
 
 /** Entries that are finished and safe to announce (never an open streaming bubble). */
 export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
+  // The scene and last words that stand in for a missing story are what was said before.
+  if (entry.seq === SEED_SEQ) return false;
   if (entry.kind === 'dm') return entry.status === 'done' && dmEntryText(entry).trim().length > 0;
   if (entry.kind === 'player') return entry.text.trim().length > 0;
   if (entry.kind === 'system') return true;
@@ -90,16 +102,9 @@ export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
 
 /** A change that waited is read out again once it is decided (#2309); anything else only once. */
 function announceId(entry: TranscriptEntry): string {
+  // One's own message gets the server's id only when the live line replaces it.
+  if (entry.kind === 'player' && entry.clientRef) return entry.clientRef;
   return entry.kind === 'tool' && entry.outcome ? `${entry.id}:${entry.outcome}` : entry.id;
-}
-
-/** Ids of finished entries currently safe to announce. */
-export function announceableEntryIds(entries: readonly TranscriptEntry[]): Set<string> {
-  const ids = new Set<string>();
-  for (const entry of entries) {
-    if (isAnnounceableEntry(entry)) ids.add(announceId(entry));
-  }
-  return ids;
 }
 
 function humanizeToolName(name: string): string {
@@ -159,13 +164,13 @@ function toAddition(entry: TranscriptEntry): NarrationLogAddition | null {
 
 /**
  * Pins the cursor past every currently announceable entry without producing
- * live-region additions. Use once mount/seed/hydration has settled so join
- * context is never re-read aloud; afterward {@link advanceNarrationLog} treats
- * further ids as live.
+ * live-region additions. Use once the story has loaded, or could not be, so that
+ * what was said before is never read aloud; afterward {@link advanceNarrationLog}
+ * treats further ids as live, except those of {@link silenceStoryRead}.
  *
  * `exceptIds` leaves finished lines unseen so a later
  * {@link advanceNarrationLog} / {@link beginNarrationLogLive} can still announce
- * them (e.g. a turn.end that arrived while the log was held for seeding).
+ * them (e.g. a turn.end that arrived while the story was still loading).
  */
 export function silenceNarrationLogBaseline(
   entries: readonly TranscriptEntry[],
@@ -182,9 +187,21 @@ export function silenceNarrationLogBaseline(
 }
 
 /**
- * First live pass after seed/hydration settles: silence join context, but still
- * announce finished lines that arrived while `narrationLogLive` was false
- * (streamed turn.end before seeding finished).
+ * A story that is read only after the log went live (Retry, a restored connection) brings what
+ * was said before: notes its finished lines as heard, except those that also came in live.
+ */
+export function silenceStoryRead(
+  seenEntryIds: Set<string>,
+  events: AiDmTranscriptEvent[],
+  liveEntryIds: ReadonlySet<string>,
+): void {
+  const { entries } = transcriptReducer(emptyTranscript, { type: 'serverEvents', events });
+  for (const id of silenceNarrationLogBaseline(entries, liveEntryIds).seenEntryIds) seenEntryIds.add(id);
+}
+
+/**
+ * First live pass once the story has loaded, or could not be: silence what was there, but
+ * still announce finished lines that came in live during the wait.
  */
 export function beginNarrationLogLive(
   entries: readonly TranscriptEntry[],
@@ -192,21 +209,6 @@ export function beginNarrationLogLive(
 ): NarrationLogAdvance {
   const cursor = silenceNarrationLogBaseline(entries, preLiveAnnounceIds);
   return advanceNarrationLog(entries, cursor);
-}
-
-/**
- * Finished entry ids that appeared after mount while the live log was still
- * held — keep these pending so the go-live silence pass does not drop them.
- */
-export function collectPreLiveAnnounceableIds(
-  entries: readonly TranscriptEntry[],
-  mountBaselineIds: ReadonlySet<string>,
-): Set<string> {
-  const pending = new Set<string>();
-  for (const id of announceableEntryIds(entries)) {
-    if (!mountBaselineIds.has(id)) pending.add(id);
-  }
-  return pending;
 }
 
 /**

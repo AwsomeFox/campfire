@@ -40,6 +40,7 @@ import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { useAuth } from '../../app/auth';
 import { api, API, ApiError } from '../../lib/api';
 import { usePendingHydrate } from './usePendingHydrate';
+import { silenceStoryRead } from './narrationAccessibility';
 import { invalidateForToolEvent, resolveToolActivity, toolResource, type ToolChip, type ToolStreamEvent } from './toolActivity';
 import {
   transcriptReducer,
@@ -92,6 +93,8 @@ export interface AiDmLiveActivityState {
   transcriptFetched: boolean;
   /** Durable SSE rows that arrived before the current history request settled. */
   preHydrationLiveEntryIds: ReadonlySet<string>;
+  /** Lines that a story read brought, also one that worked only after a first failure: not news (see `silenceStoryRead`). */
+  oldEntryIds: ReadonlySet<string>;
   /** Advances whenever the current owner's transcript is reset or rehydrated. */
   transcriptGeneration: number;
   /** Synchronously reads the reset generation for in-flight continuation guards. */
@@ -100,7 +103,7 @@ export interface AiDmLiveActivityState {
   dispatchTranscript: (action: TranscriptAction) => void;
 }
 
-const INITIAL_STATE: Omit<AiDmLiveActivityState, 'transcript' | 'transcriptFetched' | 'preHydrationLiveEntryIds' | 'transcriptGeneration' | 'getTranscriptGeneration' | 'dispatchTranscript'> = {
+const INITIAL_STATE: Omit<AiDmLiveActivityState, 'transcript' | 'transcriptFetched' | 'preHydrationLiveEntryIds' | 'oldEntryIds' | 'transcriptGeneration' | 'getTranscriptGeneration' | 'dispatchTranscript'> = {
   mode: undefined,
   live: false,
   turnActive: false,
@@ -186,6 +189,8 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
   const [transcriptFetched, setTranscriptFetched] = useState(false);
   const [preHydrationLiveEntryIds, setPreHydrationLiveEntryIds] = useState<ReadonlySet<string>>(new Set());
   const preHydrationLiveEntryIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const storyLoadedRef = useRef(false);
+  const oldEntryIdsRef = useRef(new Set<string>());
   const transcriptGenerationRef = useRef(0);
   const [transcriptGeneration, setTranscriptGeneration] = useState(0);
   const advanceTranscriptGeneration = useCallback(() => {
@@ -215,7 +220,11 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
             transcriptOwnerRef.current !== ownerKey
             || transcriptRequestGenerationRef.current !== requestGeneration
           ) return;
+          if (!storyLoadedRef.current) {
+            silenceStoryRead(oldEntryIdsRef.current, result.items, preHydrationLiveEntryIdsRef.current);
+          }
           if (watermark === undefined) {
+            storyLoadedRef.current = true;
             // The first page is authoritative replacement, not an incremental gap fill:
             // remove cached rows absent from the server while retaining durable stream rows
             // explicitly observed since this request began.
@@ -248,6 +257,7 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
             // can repopulate this projection after access has been revoked.
             ++transcriptRequestGenerationRef.current;
             lastSeqRef.current = 0;
+            storyLoadedRef.current = false;
             preHydrationLiveEntryIdsRef.current = new Set();
             setPreHydrationLiveEntryIds(preHydrationLiveEntryIdsRef.current);
             advanceTranscriptGeneration();
@@ -279,6 +289,8 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
     setState((s) => ({ ...INITIAL_STATE, mode: s.mode }));
     seededRef.current = false;
     setTranscriptFetched(!enabled);
+    storyLoadedRef.current = false;
+    oldEntryIdsRef.current = new Set();
     preHydrationLiveEntryIdsRef.current = new Set();
     setPreHydrationLiveEntryIds(preHydrationLiveEntryIdsRef.current);
     advanceTranscriptGeneration();
@@ -366,7 +378,7 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
     enabled ? campaignId : undefined,
     {
       onEvent: (event) => {
-        if (!transcriptFetched && event.type === 'transcript') {
+        if ((!transcriptFetched || !storyLoadedRef.current) && event.type === 'transcript') {
           // Some durable rows fold into a single DM bubble (`dm:<turnId>`), rather than
           // retaining their server event id. Keep the final rendered id so go-live does
           // not baseline an SSE addition that arrived during hydration.
@@ -462,6 +474,7 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
     transcript: visibleTranscript,
     transcriptFetched: transcriptOwnerRef.current === key && transcriptFetched,
     preHydrationLiveEntryIds,
+    oldEntryIds: oldEntryIdsRef.current,
     transcriptGeneration,
     getTranscriptGeneration,
     dispatchTranscript: stableDispatch,
@@ -509,6 +522,7 @@ const INERT_CONTEXT: AiDmLiveActivityState = {
   transcript: emptyTranscript,
   transcriptFetched: false,
   preHydrationLiveEntryIds: new Set(),
+  oldEntryIds: new Set(),
   transcriptGeneration: 0,
   getTranscriptGeneration: () => 0,
   dispatchTranscript: NOOP_DISPATCH,

@@ -127,6 +127,8 @@ export function EncounterAiDriverPanel({
   const [rememberTranscript, setRememberTranscript] = useState(false);
   const [narrationStatus, setNarrationStatus] = useState('');
   const narrationLogCursorRef = useRef<NarrationLogCursor | null>(null);
+  /** This panel was here while the story loaded, so what came in live meanwhile is news to its reader. */
+  const waitedForStoryRef = useRef(false);
   const narrationOwnerRef = useRef('');
   const composerOwnerRef = useRef('');
   const composerA11yRef = useRef<ComposerA11ySnapshot | null>(null);
@@ -250,18 +252,24 @@ export function EncounterAiDriverPanel({
 
   useEffect(() => {
     if (!liveActivity.transcriptFetched) {
+      waitedForStoryRef.current = true;
       return;
     }
     if (narrationLogCursorRef.current === null) {
-      const started = beginNarrationLogLive(transcript.entries, liveActivity.preHydrationLiveEntryIds);
+      const started = beginNarrationLogLive(
+        transcript.entries,
+        waitedForStoryRef.current ? liveActivity.preHydrationLiveEntryIds : new Set(),
+      );
+      waitedForStoryRef.current = false;
       narrationLogCursorRef.current = started.cursor;
       if (started.additions.length > 0) setNarrationAnnouncements((prev) => [...prev, ...displayNarrationAdditions(started.additions)]);
       return;
     }
+    for (const id of liveActivity.oldEntryIds) narrationLogCursorRef.current.seenEntryIds.add(id);
     const advanced = advanceNarrationLog(transcript.entries, narrationLogCursorRef.current);
     narrationLogCursorRef.current = advanced.cursor;
     if (advanced.additions.length > 0) setNarrationAnnouncements((prev) => [...prev, ...displayNarrationAdditions(advanced.additions)]);
-  }, [displayNarrationAdditions, liveActivity.preHydrationLiveEntryIds, liveActivity.transcriptFetched, transcript.entries]);
+  }, [displayNarrationAdditions, liveActivity.oldEntryIds, liveActivity.preHydrationLiveEntryIds, liveActivity.transcriptFetched, transcript.entries]);
 
   const currentCombatantName = useMemo(() => {
     if (!encounter.currentCombatantId) return undefined;
