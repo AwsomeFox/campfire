@@ -55,8 +55,9 @@ On the **Sign-in** page:
 ## Rule packs (Admin → Rules and AI → Rule packs)
 
 Install and remove the shared compendium content, from a **per-source picker** (D&D 5e,
-Pathfinder 2e, Open Legend live; Pathfinder 1e, Starfinder, 13th Age, OSR from a mirror
-URL or upload) — see [The compendium](../guides/compendium.md).
+Pathfinder 2e, Starfinder 2e, Open Legend, Ironsworn: Starforged and Cepheus Engine live;
+Pathfinder 1e, Starfinder 1e, 13th Age, OSR from a mirror URL or upload) — see
+[The compendium](../guides/compendium.md).
 
 ## AI (Admin → Rules and AI → AI console)
 

@@ -21,9 +21,9 @@ import {
 } from '@campfire/schema';
 import {
   capabilityStatusLabel,
-  mechanicsForPackSlug,
   RULE_SYSTEMS,
   rulesetCapabilitiesForSelection,
+  rulesetSupportText,
   type RuleSystemMeta,
   type RulesetCapabilityProfile,
 } from '../../lib/rules';
@@ -58,7 +58,7 @@ export function NewCampaignWizard({
   onCreated: (campaign: Campaign) => void | Promise<void>;
 }) {
   const { isAdmin, me } = useAuth();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const announce = useAnnounce();
   const [step, setStep] = useState<Step>('details');
   // The typed text is kept for this browser tab, so a reload or a trip to another page
@@ -334,7 +334,7 @@ export function NewCampaignWizard({
                         onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, pack.slug)}
                         title={pack.name}
                         meta={`v${pack.version} · ${pack.license} · ${pack.entryCount} entries`}
-                        description={mechanicsForPackSlug(pack.slug)}
+                        description={rulesetSupportText(t, i18n.language, pack.slug)}
                       />
                     ))}
                     {offeredGames.map((game) => (
@@ -348,7 +348,7 @@ export function NewCampaignWizard({
                         onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, game.packSlug)}
                         title={game.label}
                         meta={t(downloading.includes(game) ? 'home.wizard.downloading' : 'home.wizard.notInstalled')}
-                        description={game === DEFAULT_GAME ? t('home.wizard.about5e') : undefined}
+                        description={`${game === DEFAULT_GAME ? `${t('home.wizard.about5e')} ` : ''}${rulesetSupportText(t, i18n.language, game.packSlug)}`}
                       />
                     ))}
                     <RuleSystemChoice
@@ -360,9 +360,10 @@ export function NewCampaignWizard({
                       onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, null)}
                       title="None / homebrew"
                       meta="No installed compendium or rules text"
-                      description="Sheets, dice and notes still work; combat and difficulty use disclosed fallback behavior."
+                      description={rulesetSupportText(t, i18n.language)}
                     />
                   </div>
+                  <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>{t('common.rulesetSupport.everyGame')}</p>
                   {missingGame && (
                     <InstallRules
                       game={missingGame}
@@ -431,7 +432,7 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
   onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
   title: string;
   meta: string;
-  description?: string;
+  description: string;
 }>(function RuleSystemChoice({
   selected,
   onSelect,
@@ -451,7 +452,7 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
       role="radio"
       aria-checked={selected}
       aria-labelledby={titleId}
-      aria-describedby={description ? `${metaId} ${descriptionId}` : metaId}
+      aria-describedby={`${metaId} ${descriptionId}`}
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
       onKeyDown={onKeyDown}
@@ -493,11 +494,9 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
         <span id={metaId} className="text-muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>
           {meta}
         </span>
-        {description && (
-          <span id={descriptionId} className="text-muted" style={{ display: 'block', fontSize: 11, marginTop: 2, opacity: 0.85 }}>
-            {description}
-          </span>
-        )}
+        <span id={descriptionId} className="text-muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>
+          {description}
+        </span>
       </span>
     </button>
   );
@@ -616,12 +615,9 @@ function RulesetCapabilityDisclosure({
         <h3 id="ruleset-capability-heading" style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>
           {profile.isHomebrew ? 'Before you create with None / homebrew' : `Before you create with ${profile.name}`}
         </h3>
-        <p className="text-muted" style={{ margin: 0 }}>
-          {profile.mechanicsSummary}
-        </p>
         {comparingAgainstInstalledPack && (
           <p className="text-muted" style={{ margin: 0 }}>
-            Compared with selecting an installed pack, these capabilities are missing, limited, or using fallbacks:
+            Compared with selecting an installed pack, these are missing or limited:
           </p>
         )}
       </div>
