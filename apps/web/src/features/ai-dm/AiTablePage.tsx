@@ -19,12 +19,10 @@
  * Submitting a player action POSTs to /ai-dm/message (speaker-prefixed per #317) and
  * echoes locally; the AI's reply streams back in.
  *
- * The stuck-ladder banner + recovery levers (#340), co-DM draft buttons (#341), the
- * scribe (#342) and onboarding checklist (#343) are OWNED BY THEIR OWN ISSUES — this
- * page leaves clearly-marked seams for them (see the `session.stuck` / `session.state`
- * region below) and renders only a minimal fallback for the gated/off states.
+ * The controls (pause, take over, the box to write in, …) are `AiControls.tsx`, which the panel on
+ * the fight page has as well.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -33,37 +31,31 @@ import {
   AI_DM_TRANSCRIPT_LIST_MAX_LIMIT,
   type AiDmReadiness,
   type AiDmTranscriptPage,
-  type Character,
   type Encounter,
   type EncounterWithCombatants,
+  type Role,
 } from '@campfire/schema';
-import { api, API, ApiError, translateApiError } from '../../lib/api';
+import { api, API, ApiError } from '../../lib/api';
 import { formatNumber } from '../../lib/format';
 import { useAuth } from '../../app/auth';
 import { GameIcon } from '../../components/GameIcon';
 import { PageTitle } from '../../components/PageTitle';
-import { UndoSnackbar } from '../../components/UndoSnackbar';
 import {
   queryKeys,
   useAiDmSeat,
-  useAiDmGoOn,
-  useAiDmToolConfirmations,
-  useAiTurnProposals,
-  useTableSafety,
   useAiDmSession,
   invalidateAiDm,
   invalidateEncounter,
-  invalidateTableSafety,
   invalidateAiDmToolConfirmations,
   invalidateAiDmTurn,
   type AiDmSession,
 } from '../../lib/query';
-import type { DriverLastUndoableCommit } from '@campfire/schema';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
-import { aiDmPauseRequest } from './aiDmPause';
-import { nextUndoLeverState, resolveUndoPostError } from './aiDmUndoLever';
-import { GoOnOffer } from './GoOnOffer';
-import { ToolConfirmationsPanel, type ConfirmationFailure } from './ToolConfirmationsPanel';
+import {
+  AiBar, AiComposer, AiMore, AiPhaseNote, AiProblems, AiRememberSwitch, AiScene, AiSceneField, AiTools, AiUndoMessage, AiWaiting,
+} from './AiControls';
+import { AiNarration } from './AiNarration';
+import { turnName, useAiControls } from './useAiControls';
 import { ApprovalSwitch, useApprovalSwitch } from './ApprovalSwitch';
 import { aiRunsGame } from './aiRunsGame';
 import {
@@ -71,30 +63,12 @@ import {
   catchUpSeq,
   clearTranscript,
   loadTranscript,
-  messageArrived,
-  newClientRef,
   saveTranscript,
-  speakerPrefix,
   emptyTranscript,
 } from './transcript';
 import { invalidateForToolEvent } from './toolActivity';
-import { isTranscriptRememberEnabled, setTranscriptRemember } from './transcriptPrivacy';
 import { usePendingHydrate } from './usePendingHydrate';
-import {
-  formatNarrationLogAddition,
-  hearStory,
-  nextComposerStatusAnnouncement,
-  NARRATION_LOG_LIVE_REGION,
-  NARRATION_STATUS_LIVE_REGION,
-  NARRATION_VISUAL_TRANSCRIPT,
-  noStoryNews,
-  noteLiveLine,
-  noteStoryRead,
-  resolveComposerA11ySnapshot,
-  type ComposerA11ySnapshot,
-  type NarrationLogAddition,
-  type NarrationLogCursor,
-} from './narrationAccessibility';
+import { NARRATION_VISUAL_TRANSCRIPT, noStoryNews, noteLiveLine, noteStoryRead } from './narrationAccessibility';
 import {
   followAfterScroll,
   readingPlace,
@@ -104,51 +78,33 @@ import {
   type ReadingPlace,
 } from './feedScrollFollow';
 import { AiSetupChecklist, AiGateExplainer, AiTransparencyNote } from './AiSetupChecklist';
-import { StuckLadder } from './StuckLadder';
-import { AiTableWaiting, type WaitingItem } from './AiTableWaiting';
 import { GroundingPanel } from './GroundingPanel';
 import { CheckRequestPanel } from '../encounters/CheckRequests';
-import { TranscriptRow, systemText } from './AiDmTranscriptUi';
-import { Field } from '../../components/Field';
-import { Toggle } from '../../components/Toggle';
-import { AI_TABLE_FIELD, AI_TABLE_PREFIX } from '../../components/formFieldLabels';
-import { Btn, Card, Chip, Dialog, EmptyState, ErrorNote, Skeleton, type ChipVariant } from '../../components/ui';
+import { TranscriptRow } from './AiDmTranscriptUi';
+import { Btn, Card, EmptyState, ErrorNote, Skeleton } from '../../components/ui';
 import { formatUsdRangeValue } from './costEstimate';
-import { appendQuickRequest } from './quickRequest';
 import { CostDisclosure } from './CostDisclosure';
 import { useAiTableLayout } from './useAiTableLayout';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
-
-/** Seat status → chip variant for the header status pill. */
-const STATUS_VARIANT: Record<'idle' | 'narrating' | 'paused' | 'human' | 'collaborative', ChipVariant> = {
-  idle: 'available',
-  narrating: 'active',
-  paused: 'private',
-  human: 'dm',
-  // #1051 — a healthy, running seat with its mechanics deferred, so it reads as active rather
-  // than as a stopped state.
-  collaborative: 'dm',
-};
 
 /** So long the button stays after a tap: a late click, or a second tap, must not press what is under it. */
 const JUMP_STAYS_AFTER_TAP_MS = 700;
 /** A swipe that still rolls when the button is pressed has stopped by then. */
 const SWIPE_ROLLS_MS = 5000;
 
-/**
- * The table opened last, so that an undo that answers after a switch changes and says nothing in the
- * next campaign. Outside the page, because each campaign gets a page of its own (router.tsx).
- */
-const lastOpened: { campaignId?: number } = {};
-
 export default function AiTablePage() {
+  const { me, roleIn, isAdmin } = useAuth();
+  const campaignId = Number(useParams().campaignId);
+  const role = roleIn(campaignId);
+  // Each person, role and campaign gets a table of its own.
+  return <AiTable key={`${me?.user.id}:${role}:${campaignId}`} campaignId={campaignId} role={role} isAdmin={isAdmin} />;
+}
+
+function AiTable({ campaignId, role, isAdmin }: { campaignId: number; role: Role | null; isAdmin: boolean }) {
   const { t } = useTranslation();
-  const params = useParams<{ campaignId: string }>();
-  const campaignId = params.campaignId ? Number(params.campaignId) : undefined;
-  const { me, ready: authReady, roleIn, isAdmin } = useAuth();
+  const { me, ready: authReady } = useAuth();
   const queryClient = useQueryClient();
 
-  const role = campaignId !== undefined ? roleIn(campaignId) : null;
   const isDm = role === 'dm';
   const canCompose = role === 'dm' || role === 'player';
 
@@ -160,9 +116,9 @@ export default function AiTablePage() {
   const session = sessionQuery.data;
   const approval = useApprovalSwitch(campaignId);
   const readinessQuery = useQuery({
-    queryKey: campaignId !== undefined ? queryKeys.aiDmReadiness(campaignId) : ['ai-dm', 'readiness', 'disabled'],
+    queryKey: queryKeys.aiDmReadiness(campaignId),
     queryFn: () => api.get<AiDmReadiness>(`${API}/campaigns/${campaignId}/ai-dm/readiness`),
-    enabled: campaignId !== undefined && isDriver && isDm,
+    enabled: isDriver && isDm,
   });
   const readiness = readinessQuery.data ?? null;
   // #1065 — null here means "no price on file", which is a rendered sentence, not a blank.
@@ -179,8 +135,6 @@ export default function AiTablePage() {
   // happens in the identity-gated effect below, one commit later. That is the deliberate
   // trade: a frame of empty transcript instead of a frame of somebody else's.
   const [transcript, dispatch] = useReducer(transcriptReducer, emptyTranscript);
-  const latestTranscript = useRef(transcript);
-  latestTranscript.current = transcript;
 
   /**
    * The shared hydrate/identity latch (#572, #573). `viewerId` is null until `/me` has
@@ -189,13 +143,6 @@ export default function AiTablePage() {
    */
   const pendingHydrate = usePendingHydrate({ ready: authReady, userId: me?.user.id ?? null });
   const viewerId = pendingHydrate.viewerId;
-  const [rememberTranscript, setRememberTranscript] = useState(false);
-  // Read the device grant once identity settles, and re-read on an identity change: it is
-  // per-user, so the previous account's answer must never carry over. Default false.
-  useEffect(() => {
-    setRememberTranscript(isTranscriptRememberEnabled(viewerId));
-  }, [viewerId]);
-
   /**
    * Reconnect watermark (#572): the highest authoritative `seq` this client has folded in.
    * Held in a ref as well as state so the SSE `onReconnect` callback — which is captured
@@ -211,60 +158,11 @@ export default function AiTablePage() {
   // It is driven purely by SSE events, so every client's composer locks in lockstep.
   const [streaming, setStreaming] = useState(false);
 
-  const [input, setInput] = useState('');
-  const [sceneField, setSceneField] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [pauseError, setPauseError] = useState<string | null>(null);
-  // While the whole table is paused the server refuses to resume the AI alone.
-  const tableHeld = useTableSafety(isDm ? campaignId : undefined).data?.active === true;
-  const [pauseBusy, setPauseBusy] = useState(false);
-  useEffect(() => setPauseError(null), [tableHeld]);
-  // #1501 — DM undo of the AI's last reversible action. `undoSnackbar` holds the commit a fresh
-  // snackbar is offering; `seenUndoChainRef` stops a reload that rehydrates a commit from
-  // re-popping it. A failed undo is surfaced via `undoError` rather than swallowed, EXCEPT a 404
-  // (the lever is already gone — superseded or reversed), which just dismisses the snackbar.
-  const [undoBusy, setUndoBusy] = useState(false);
-  const [undoSnackbar, setUndoSnackbar] = useState<DriverLastUndoableCommit | null>(null);
-  const [undoError, setUndoError] = useState<string | null>(null);
-  const seenUndoChainRef = useRef<string | null>(null);
-  // `nextUndoLeverState` seeds `seenUndoChainRef` from the FIRST loaded session so a lever that
-  // pre-existed when the DM (re)opened the table (prior visit, or react-query cache rehydration)
-  // doesn't pop a stale undo; only actions armed after mount pop. Sticky once set.
-  const undoLeverSeededRef = useRef(false);
-  useLayoutEffect(() => {
-    lastOpened.campaignId = campaignId;
-  }, [campaignId]);
-  const [lifecycleError, setLifecycleError] = useState<string | null>(null);
-  const [lifecycleBusy, setLifecycleBusy] = useState(false);
-  const [takeoverError, setTakeoverError] = useState<string | null>(null);
-  const [takeoverBusy, setTakeoverBusy] = useState(false);
-  // The controls a table reaches for now and then, folded away so the story keeps the page.
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const [quickOpen, setQuickOpen] = useState(false);
-  const toolsTitleId = useId();
-  const toolsCloseRef = useRef<HTMLButtonElement>(null);
-
-  const [approvalFailures, setApprovalFailures] = useState<ConfirmationFailure[]>([]);
-  // Shared with ToolConfirmationsPanel; here for how many are waiting.
-  const confirmationsQuery = useAiDmToolConfirmations(campaignId, isDm && isDriver);
-  const proposalsQuery = useAiTurnProposals(campaignId, isDm && isDriver);
-  const changesWaiting = (confirmationsQuery.data?.length ?? 0) + (proposalsQuery.data?.length ?? 0);
-  const canGoOn = useAiDmGoOn(campaignId, isDm && isDriver);
-
-  // Party roster — resolves this member's character name for speaker attribution, and
-  // is also a live surface refreshed by party-touching tool events.
-  const charactersQuery = useQuery({
-    queryKey: campaignId !== undefined ? queryKeys.campaignCharacters(campaignId) : ['characters', 'disabled'],
-    queryFn: () => api.get<Character[]>(`${API}/campaigns/${campaignId}/characters`),
-    enabled: campaignId !== undefined && isDriver,
-  });
-
   // Live-encounter strip: the running encounter this table sits beside (design point 4).
   const encountersQuery = useQuery({
-    queryKey: campaignId !== undefined ? queryKeys.campaignEncounters(campaignId) : ['encounters', 'disabled'],
+    queryKey: queryKeys.campaignEncounters(campaignId),
     queryFn: () => api.get<Encounter[]>(`${API}/campaigns/${campaignId}/encounters`),
-    enabled: campaignId !== undefined && isDriver,
+    enabled: isDriver,
     // #2309: someone coming back from the fight page must not see the state they left.
     staleTime: 0,
     // A hidden fight sends no events, so ask. Only a DM ever has one in this list.
@@ -288,22 +186,10 @@ export default function AiTablePage() {
   });
   /** Whose turn it is, and whether there is a fight at all, as the server has it now. */
   const refetchFight = (encounterId = activeEncounterId) => {
-    if (campaignId !== undefined) void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.campaignEncounters(campaignId) });
     if (encounterId !== undefined) invalidateEncounter(queryClient, encounterId);
   };
-  const currentCombatantName = useMemo(() => {
-    const d = activeEncounterQuery.data;
-    if (!d?.currentCombatantId) return undefined;
-    return d.combatants.find((c) => c.id === d.currentCombatantId)?.name;
-  }, [activeEncounterQuery.data]);
-
-  // Speaker identity for the composer (design point 3): the character this member owns
-  // when they have one, else their display name. #317 fences the raw input server-side,
-  // so the prefix is flavour for the model, not authority.
-  const myMembership = me?.memberships.find((m) => m.campaignId === campaignId);
-  const myCharacter = charactersQuery.data?.find((c) => c.id === myMembership?.characterId);
-  const memberName = me?.user.displayName || me?.user.username || t('table.you');
-  const characterName = myCharacter?.name;
+  const currentCombatantName = turnName(activeEncounterQuery.data);
 
   /**
    * Which (viewer, campaign) the reducer state currently holds. Starts as "nobody" —
@@ -324,7 +210,7 @@ export default function AiTablePage() {
     // previous table's transcript to the new key — which the reset would then read
     // straight back, laundering the leak through localStorage. With `viewerId` in the key
     // that leak would cross ACCOUNTS, not just campaigns.
-    if (campaignId === undefined || viewerId === null) return;
+    if (viewerId === null) return;
     if (transcriptOwnerRef.current !== transcriptOwnerKey) return;
     saveTranscript(viewerId, campaignId, transcript);
   }, [campaignId, viewerId, transcriptOwnerKey, transcript]);
@@ -344,12 +230,8 @@ export default function AiTablePage() {
   // What a story brings is old to a screen reader, except the lines known to be new.
   const storyLoadedRef = useRef(false);
   const storyNewsRef = useRef(noStoryNews());
-  /** Null until the story has loaded, or could not be. */
-  const narrationLogCursorRef = useRef<NarrationLogCursor | null>(null);
-  const [narrationLogMirror, setNarrationLogMirror] = useState<NarrationLogAddition[]>([]);
   const fetchTranscript = useCallback(
     async (after?: number) => {
-      if (campaignId === undefined) return;
       let watermark = after;
       // A long disconnect can leave more missed events than one page holds. Walk forward
       // until the server says there is nothing left — a partial catch-up would silently
@@ -393,7 +275,6 @@ export default function AiTablePage() {
             dispatch({ type: 'authoritative' });
             storyLoadedRef.current = false;
             storyNewsRef.current = noStoryNews();
-            setNarrationLogMirror([]);
           }
           return;
         }
@@ -408,7 +289,7 @@ export default function AiTablePage() {
 
   const transcriptLoadedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (campaignId === undefined || !isDriver) return;
+    if (!isDriver) return;
     // #573: no hydrate, no fetch, no seed until `/me` has established who is looking.
     if (pendingHydrate.identityPending || viewerId === null) return;
     if (transcriptLoadedFor.current === transcriptOwnerKey) return;
@@ -424,7 +305,6 @@ export default function AiTablePage() {
     lastSeqRef.current = 0;
     storyLoadedRef.current = false;
     storyNewsRef.current = noStoryNews();
-    setNarrationLogMirror([]);
     dispatch({ type: 'hydrate', state: loadTranscript(viewerId, campaignId) });
     seededRef.current = false;
     // The seed effect runs LATER IN THIS SAME COMMIT and would still see the previous
@@ -508,7 +388,6 @@ export default function AiTablePage() {
   // Opened in Driver mode. If a transport drop heals, onReconnect fetches missed events.
   useCampaignEvents(isDriver ? campaignId : undefined, {
     onEvent: (event) => {
-      if (campaignId === undefined) return;
       if ((storyRead === 'loading' || !storyLoadedRef.current) && event.type === 'transcript') {
         noteLiveLine(storyNewsRef.current, event);
       }
@@ -530,7 +409,6 @@ export default function AiTablePage() {
         clearTranscript(viewerId, campaignId);
         lastSeqRef.current = 0;
         storyNewsRef.current = noStoryNews();
-        setNarrationLogMirror([]);
         void fetchTranscript();
       } else if (event.type === 'grounding') {
         // #577: thin signal — refetch the claim list so the review card reconciles with the
@@ -575,7 +453,6 @@ export default function AiTablePage() {
       }
     },
     onReconnect: () => {
-      if (campaignId === undefined) return;
       // Transport drop healed — refetch session + live surfaces we may have missed.
       // #572: replay exactly the transcript events that happened while we were offline,
       // from our own watermark. Gap-free by construction — `seq` is a dense per-campaign
@@ -595,7 +472,6 @@ export default function AiTablePage() {
     },
     // Parser recovery keeps the connection; still refetch skipped stream state.
     onStreamRecovery: () => {
-      if (campaignId === undefined) return;
       // Discarded bytes may have eaten transcript frames — recover from the watermark (#572).
       void fetchTranscript(lastSeqRef.current || undefined);
 
@@ -766,263 +642,16 @@ export default function AiTablePage() {
     };
   }, [tableShown, campaignId, scrollToEnd, setFollow]);
 
-  // Composer lock: streaming OR a state the stuck-ladder issue (#340) owns.
-  const paused = session?.state === 'paused';
-  // #1043 — default to `active` while the session read is in flight, so the lifecycle controls
-  // render in their normal state rather than flickering through a phase nobody is in.
-  const phase = session?.phase ?? 'active';
-  const humanControl = session?.state === 'human_control';
-  // #1051. This flag only reports the MODE. The approval surface for the calls it defers is
-  // #1558's `ToolConfirmationsPanel`, mounted above the transcript on this same page — so a DM
-  // who sees this status also sees, and resolves, the queue the mode fills.
-  const collaborative = session?.state === 'collaborative';
-  // #2232 — an AI problem never locks the box: the server accepts a new message, which also clears
-  // the stuck state. Only the help text changes. (With no budget left, a message cannot help.)
-  const awaiting = session?.state === 'awaiting_players' && session.stuck?.reason !== 'budget_exhausted';
-  // #1043 — an ENDED session locks the composer too.
-  //
-  // This was deliberately left unlocked at first, on the reasoning that `locked` is the
-  // seat-UNAVAILABLE lock and `ended` is one click from cleared, so grey-ing it out would frame an
-  // affordance as a permission problem. That reasoning does not survive the actual consequence:
-  // after a normal wrap-up EVERY up-to-date client shows a composer whose submit the server
-  // ALWAYS rejects with AI_DM_SESSION_ENDED. An input that cannot succeed is not an affordance,
-  // it is a trap, and it springs on everyone rather than only on a client that missed a frame.
-  //
-  // The distinction that was really being drawn is preserved by `lockReason`, not by leaving the
-  // box enabled: the lock states its cause in the composer's own help text and placeholder, the
-  // phase note repeats it, and Start Session stays visible in the header — player+, so any member
-  // still clears it in one click. The seat is not what is unavailable; the session is over, and
-  // now the composer says so instead of letting you find out by being refused.
-  const ended = phase === 'ended';
-  // #2452 — the AI takes no new turn while its changes wait for a DM.
-  const waitingForDm = session?.waitingForDm === true;
-  const locked = streaming || paused || humanControl || ended || waitingForDm;
-  const lockReason = streaming
-    ? t('table.composerLockedStreaming')
-    : paused
-      ? t('table.composerLockedPaused')
-      : humanControl
-        ? t('table.composerLockedHuman')
-        : ended
-          ? t('table.composerLockedEnded')
-          : waitingForDm
-            ? t(isDm ? 'table.composerLockedApproval' : 'table.waitingForDm')
-            : null;
-
-  // #1077: SR live regions. The visible transcript mutates token-by-token, so a
-  // mirror only gains finished additions (turn.end / player / system). Status
-  // covers turn.start/end + composer lock/unlock without flooding SRs.
-  const [a11yStatus, setA11yStatus] = useState('');
-  const composerA11yRef = useRef<ComposerA11ySnapshot | null>(null);
-
-  const storyLoading = storyRead === 'loading';
-  useEffect(() => {
-    // Until the story is here nobody knows which lines are old.
-    if (storyLoading) {
-      narrationLogCursorRef.current = null;
-      return;
-    }
-    const heard = hearStory(transcript.entries, narrationLogCursorRef.current, storyNewsRef.current);
-    narrationLogCursorRef.current = heard.cursor;
-    if (heard.additions.length === 0) return;
-    setNarrationLogMirror((prev) => [...prev, ...heard.additions]);
-  }, [transcript.entries, storyLoading]);
-
-  useEffect(() => {
-    // Non-streaming lock reasons already carry the localized copy; streaming uses
-    // the same "DM is narrating…" string as the composer placeholder.
-    // Viewers must not hear "Composer unlocked…" — the composer isn't shown.
-    const next = resolveComposerA11ySnapshot(streaming, streaming ? null : lockReason);
-    const message = nextComposerStatusAnnouncement(composerA11yRef.current, next, {
-      streaming: t('table.composerLockedStreaming'),
-      ready: canCompose ? t('table.composerUnlocked') : t('table.narrationReady'),
-    });
-    composerA11yRef.current = next;
-    if (message) setA11yStatus(message);
-  }, [streaming, lockReason, canCompose, t]);
-
-  const placeholder = activeEncounter
-    ? currentCombatantName
-      ? t('table.composerPlaceholderTurn', { name: currentCombatantName })
-      : t('table.composerPlaceholderCombat')
-    : t('table.composerPlaceholder');
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text || locked || submitting || campaignId === undefined) return;
-    setSubmitting(true);
-    setSubmitError(null);
-    // #572: a correlation token so the authoritative echo REPLACES this client's optimistic
-    // entry instead of rendering the action twice. Deliberately a token, not a content
-    // match — two players typing the same words in the same round are two real lines.
-    const clientRef = newClientRef();
-    storyNewsRef.current.newIds.add(clientRef);
-    const body: {
-      input: string;
-      scene?: string;
-      characterId?: number;
-      clientRef: string;
-      characterName?: string;
-      displayText: string;
-    } = {
-      // `input` is what the MODEL sees (speaker-prefixed, #317); `displayText` is what the
-      // TABLE reads. Keeping them separate stops the prefix leaking into the shared log.
-      input: `${speakerPrefix(memberName, characterName)} ${text}`,
-      characterId: myMembership?.characterId ?? undefined,
-      clientRef,
-      characterName,
-      displayText: text,
-    };
-    if (isDm && sceneField.trim()) body.scene = sceneField.trim();
-    try {
-      await api.post(`${API}/campaigns/${campaignId}/ai-dm/message`, body);
-      // Echo our own action. The action is now ALSO broadcast to everyone else (the #572
-      // fix), so this echo exists only to close the round-trip gap for the sender — and it
-      // is a no-op if the server frame already beat the HTTP response back, because the
-      // reducer dedups on `clientRef` in BOTH directions.
-      dispatch({ type: 'localPlayer', memberName, characterName, text, clientRef });
-      setInput('');
-      setSceneField('');
-    } catch (err) {
-      if (messageArrived(latestTranscript.current, clientRef, err)) {
-        setInput('');
-        setSceneField('');
-        return;
-      }
-      // 403 (gate/turn cap) / 503 (provider) messages are shown verbatim.
-      setSubmitError(translateApiError(err, t));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  /**
-   * Session lifecycle (#1043). Both run a real AI turn server-side, so they go through every
-   * gate a player action does — a paused or frozen seat refuses them and the phase is left
-   * alone. The button is disabled while a lifecycle turn is in flight, but the server is the
-   * authority: it 409s a second start rather than trusting this.
-   */
-  async function onLifecycle(action: 'start-session' | 'wrap-up') {
-    if (campaignId === undefined) return;
-    setLifecycleBusy(true);
-    setLifecycleError(null);
-    try {
-      await api.post(`${API}/campaigns/${campaignId}/ai-dm/${action}`);
-      invalidateAiDm(queryClient, campaignId);
-      setToolsOpen(false);
-    } catch (err) {
-      setLifecycleError(
-        err instanceof ApiError && err.message ? err.message : t('table.lifecycleFailed'),
-      );
-    } finally {
-      setLifecycleBusy(false);
-    }
-  }
-
-  // #1501 — when the seat arms a NEW reversible action (after the first session load), surface the
-  // standard UndoSnackbar so a DM has the same one-click "X — Undo" affordance every soft-delete in
-  // the app offers. The decision (including seeding the "seen" chain id from the first loaded
-  // session so a lever that pre-existed on mount doesn't pop a stale undo) lives in `nextUndoLeverState`.
-  useEffect(() => {
-    const commit = session?.lastUndoableCommit ?? null;
-    const step = nextUndoLeverState({
-      sessionFetched: sessionQuery.isFetched,
-      seeded: undoLeverSeededRef.current,
-      commit,
-      seenChainId: seenUndoChainRef.current,
-    });
-    undoLeverSeededRef.current = step.seeded;
-    seenUndoChainRef.current = step.seenChainId;
-    if (step.pop) {
-      setUndoSnackbar(step.pop);
-    }
-  }, [session?.lastUndoableCommit, sessionQuery.isFetched]);
-
-  /** Rejects unless this press undid the action: UndoSnackbar says "done" when this resolves. */
-  async function undoAiAction(): Promise<void> {
-    if (campaignId === undefined) return;
-    if (undoBusy) throw new Error('Another undo is still running.');
-    // A newer action's message can appear while this runs; only the one shown now may close.
-    const closing = undoSnackbar?.chainId;
-    const closeMessage = () => setUndoSnackbar((shown) => (shown?.chainId === closing ? null : shown));
-    setUndoBusy(true);
-    setUndoError(null);
-    try {
-      await api.post(`${API}/campaigns/${campaignId}/ai-dm/undo`);
-      invalidateAiDm(queryClient, campaignId);
-      if (lastOpened.campaignId !== campaignId) throw new Error('The campaign is no longer on screen.');
-      closeMessage();
-      setToolsOpen(false);
-    } catch (err) {
-      // A 404 means the server has nothing left to undo (already reversed or superseded) — it is
-      // the authority, so the cached session MUST be refetched or the header control keeps offering
-      // a reversal that fails every time. Any other failure is surfaced so the DM knows the AI's
-      // action was NOT reversed (issue #1501 review). The 404-refetch rule lives in the pure
-      // helper so it is unit-testable (mirrors nextUndoLeverState / aiDmPauseRequest).
-      const outcome = resolveUndoPostError(
-        err instanceof ApiError ? err.status : undefined,
-        translateApiError(err, t) || t('table.undoAiFailed'),
-      );
-      const onScreen = lastOpened.campaignId === campaignId;
-      if (onScreen && outcome.dismissSnackbar) closeMessage();
-      if (outcome.invalidateSession) invalidateAiDm(queryClient, campaignId);
-      if (onScreen && outcome.errorMessage) setUndoError(outcome.errorMessage);
-      throw err;
-    } finally {
-      if (lastOpened.campaignId === campaignId) setUndoBusy(false);
-    }
-  }
-
-  async function onTogglePause() {
-    if (campaignId === undefined) return;
-    // #1501 — the strict /pause DTO needs { paused }; see aiDmPauseRequest.
-    const { action, body } = aiDmPauseRequest(paused);
-    setPauseBusy(true);
-    setPauseError(null);
-    try {
-      await api.post(`${API}/campaigns/${campaignId}/ai-dm/${action}`, body);
-      invalidateAiDm(queryClient, campaignId);
-    } catch {
-      setPauseError(t('table.pauseFailed'));
-      // It may have been refused because someone has just paused the whole table.
-      invalidateTableSafety(queryClient, campaignId);
-    } finally {
-      setPauseBusy(false);
-    }
-  }
-
-  async function onRequestTakeover() {
-    if (campaignId === undefined) return;
-    setTakeoverBusy(true);
-    setTakeoverError(null);
-    try {
-      await api.post(`${API}/campaigns/${campaignId}/ai-dm/request-takeover`, {});
-      invalidateAiDm(queryClient, campaignId);
-    } catch (err) {
-      setTakeoverError(translateApiError(err, t));
-    } finally {
-      setTakeoverBusy(false);
-    }
-  }
-
-  /**
-   * Flip the device grant (#573).
-   *
-   * Turning it ON writes what is already on screen, so the control takes effect at once
-   * rather than only from the next narration delta. Turning it OFF purges inside
-   * {@link setTranscriptRemember} — "don't keep this on my device" has to mean the copy
-   * that is already there, not just future ones.
-   */
-  function onToggleRememberTranscript() {
-    if (viewerId === null) return;
-    const next = !rememberTranscript;
-    setTranscriptRemember(viewerId, next);
-    setRememberTranscript(next);
-    if (next && campaignId !== undefined && transcriptOwnerRef.current === transcriptOwnerKey) {
-      saveTranscript(viewerId, campaignId, transcript);
-    }
-  }
+  const story = { transcript, news: storyNewsRef.current, dispatch };
+  const ai = useAiControls({
+    campaignId,
+    isDm,
+    canAct: canCompose,
+    streaming,
+    story,
+    fight: activeEncounter && { turn: currentCombatantName },
+    saveCopy: () => saveTranscript(viewerId, campaignId, transcript),
+  });
 
   // ---- Gated / off / loading states --------------------------------------
   // The onboarding issue (#343) owns the rich explainer/checklist; here we render only
@@ -1076,84 +705,6 @@ export default function AiTablePage() {
     );
   }
 
-  const addRulesAnswer = (query: string, answer: string) => {
-    const id = newClientRef();
-    storyNewsRef.current.newIds.add(id);
-    dispatch({ type: 'localSystem', variant: 'rules', text: answer, data: { query }, id });
-  };
-
-  const statusKey: 'idle' | 'narrating' | 'paused' | 'human' | 'collaborative' = streaming
-    ? 'narrating'
-    : paused
-      ? 'paused'
-      : humanControl
-        ? 'human'
-        : collaborative
-          ? 'collaborative'
-          : 'idle';
-  const statusLabel = {
-    idle: t('table.seatIdle'),
-    narrating: t('table.seatNarrating'),
-    paused: t('table.seatPaused'),
-    human: t('table.seatHumanControl'),
-    collaborative: t('table.seatCollaborative'),
-  }[statusKey];
-  // A player learns that something waits, and no more. A DM has the changes themselves on the page.
-  const playerWaits = waitingForDm && !isDm && !paused && !humanControl;
-
-  const aiHeld = tableHeld && paused;
-  const errorLines = [pauseError, undoError, lifecycleError, takeoverError, approval.problem].filter((line) => line !== null);
-  const canChangePhase = canCompose && phase !== 'greeting' && phase !== 'wrap_up';
-  // From the server's own lever list. It is a request, for a DM too: a DM then grants it.
-  const canRequestTakeover = canCompose && !humanControl && (session?.levers ?? []).includes('request_takeover');
-
-  // Most urgent first. The server can hold several of these at once.
-  const ladder = session && {
-    campaignId: campaignId!,
-    session,
-    isDm,
-    canAct: canCompose,
-    myUserId: me ? String(me.user.id) : null,
-    onRulesAnswer: addRulesAnswer,
-  };
-  const waiting: WaitingItem[] = [];
-  if (ladder && (humanControl || (session.state === 'awaiting_players' && session.stuck))) {
-    waiting.push({
-      key: 'stopped',
-      label: humanControl ? t('table.waiting.human') : t('table.waiting.stopped'),
-      panel: <StuckLadder section="stopped" {...ladder} />,
-    });
-  }
-  // #1558 — nothing renders while the queue is empty, so its appearing is itself the signal. But an
-  // answer that failed is still said when it was the last one waiting (#2292).
-  if (isDm && (changesWaiting || approvalFailures.some((failure) => failure.campaignId === campaignId))) {
-    waiting.push({
-      key: 'approvals',
-      label: t('table.waiting.approvals'),
-      count: changesWaiting || undefined,
-      panel: (
-        <ToolConfirmationsPanel
-          campaignId={campaignId}
-          isDm={isDm}
-          fightOnScreen={fightLinks.length === 1 ? fightLinks[0].id : undefined}
-          failures={approvalFailures}
-          onFailures={setApprovalFailures}
-        />
-      ),
-    });
-  }
-  if (ladder && isDm && !humanControl && session.takeoverRequestedBy) {
-    waiting.push({ key: 'takeover', label: t('table.waiting.takeover'), panel: <StuckLadder section="takeover" {...ladder} /> });
-  }
-  if (ladder && session.vote && !session.vote.resolved) {
-    waiting.push({ key: 'vote', label: t('table.waiting.vote'), panel: <StuckLadder section="vote" {...ladder} /> });
-  }
-
-  // Last, because nothing is held up by it.
-  if (canGoOn) {
-    waiting.push({ key: 'go-on', label: t('table.goOn.button'), panel: <GoOnOffer key={campaignId} campaignId={campaignId!} /> });
-  }
-
   /** The way back to a fight: the live one, and the one this person came from. */
   const fightLinkFor = (fight: (typeof fightLinks)[number]) => (
     <Link
@@ -1179,82 +730,23 @@ export default function AiTablePage() {
     <div ref={pageRef} className="cf-ai-table">
       {/* Issue #1711: sr-only landmark — see the comment above the gated-state returns. */}
       <PageTitle className="sr-only">{t('table.title')}</PageTitle>
-      {/* One row: who holds the seat, and the controls that must never be more than a press away.
-          Everything else about the session is behind More. */}
-      <div className="cf-ai-table__bar" role="group" aria-label={t('table.barLabel')}>
-        <Chip variant={STATUS_VARIANT[playerWaits ? 'collaborative' : statusKey]}>
-          {playerWaits ? t('table.waitingForDm') : statusLabel}
-        </Chip>
-        <p className="cf-ai-table__scene" title={session?.scene ?? undefined}>
-          <span className="sr-only">{t('table.scene')}: </span>
-          {session?.scene || t('table.noScene')}
-        </p>
-        {isDm && (
-          <Btn
-            ghost
-            density="compact"
-            onClick={onTogglePause}
-            disabled={pauseBusy || aiHeld}
-            aria-describedby={aiHeld ? 'ai-table-held' : undefined}
-          >
-            {paused ? t('table.resume') : t('table.pause')}
-          </Btn>
-        )}
-        {canRequestTakeover && (
-          <Btn
-            ghost
-            density="compact"
-            onClick={() => void onRequestTakeover()}
-            disabled={takeoverBusy}
-          >
-            {t('table.takeOver')}
-          </Btn>
-        )}
-        <Btn
-          ghost
-          density="compact"
-          onClick={() => setToolsOpen(true)}
-          aria-haspopup="dialog"
-          aria-expanded={toolsOpen}
-          aria-label={t('table.moreLabel')}
-          data-testid="ai-table-more"
-        >
-          {t('table.more')}
-        </Btn>
-        {fightLinks.map(fightLinkFor)}
-      </div>
+      <AiBar ai={ai}>{fightLinks.map(fightLinkFor)}</AiBar>
 
       {/* What needs an answer now. It takes only the height the story can spare, but always enough
           for each open item's first line and buttons (see `.cf-ai-table__need`). */}
       <div ref={alertsRef} className="cf-ai-table__alerts" data-testid="ai-table-alerts">
-        {!toolsOpen && errorLines.map((line) => (
-          <p key={line} role="alert" className="text-xs text-rose-400 m-0">{line}</p>
-        ))}
-        {/* For the button's description only: the pause banner above says it on screen. */}
-        {aiHeld && <p id="ai-table-held" className="sr-only">{t('table.resumeHeld')}</p>}
-        <AiTableWaiting items={waiting} />
-        {phase !== 'active' && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-xs text-secondary m-0 flex-1 min-w-0" data-testid="ai-phase-note">
-              {t(`table.phaseNote.${phase}`)}
-            </p>
-            {/* An ended session has one way forward, so it is not folded away. */}
-            {canChangePhase && phase === 'ended' && (
-              <Btn density="compact" onClick={() => void onLifecycle('start-session')} disabled={lifecycleBusy}>
-                {t('table.startSession')}
-              </Btn>
-            )}
-          </div>
-        )}
+        {!ai.toolsOpen && <AiProblems ai={ai} also={approval.problem} />}
+        <AiWaiting ai={ai} fightOnScreen={fightLinks.length === 1 ? fightLinks[0].id : undefined} />
+        <AiPhaseNote ai={ai} />
 
         {/* #577: rulings the server could NOT trace to an authorized retrieval this turn. The
             transcript keeps every word the AI said; this labels the claims inside it, and lets a
             DM correct one into every later turn. One line until someone opens it. */}
-        {campaignId !== undefined && <GroundingPanel campaignId={campaignId} isDm={isDm} collapsible />}
+        <GroundingPanel campaignId={campaignId} isDm={isDm} collapsible />
       </div>
 
       {/* Transcript — named log landmark with aria-live=off so token deltas
-          never spam SRs. The sr-only mirror below owns polite additions. */}
+          never spam SRs. `AiNarration` below owns polite additions. */}
       <Card ref={storyRef} density="comfortable" flush className="cf-ai-table__story">
         <div
           ref={transcriptRef}
@@ -1282,7 +774,7 @@ export default function AiTablePage() {
                 <TranscriptRow
                   key={entry.id}
                   entry={entry}
-                  campaignId={campaignId!}
+                  campaignId={campaignId}
                   encounterId={activeEncounterId}
                 />
               ))
@@ -1318,286 +810,56 @@ export default function AiTablePage() {
         )}
       </Card>
 
-      {/* #1077: polite log mirror — appends only finished entries (turn.end). */}
-      <div
-        {...NARRATION_LOG_LIVE_REGION}
-        aria-label={t('table.narrationLogLabel')}
-        className="sr-only"
-        data-testid="ai-narration-log"
-      >
-        {narrationLogMirror.map((addition) => (
-          <p key={addition.id}>
-            {formatNarrationLogAddition(addition, {
-              formatOutcome: (outcome) => t(`table.change.${outcome}`),
-              formatDropped: () => t('table.unread.dropped'),
-              // Same localized copy as the visible transcript (not English fallback).
-              // Tool additions use their own spoken text (not system/info, which ignores `text`).
-              formatSystem: (a) =>
-                systemText(
-                  {
-                    id: a.id,
-                    kind: 'system',
-                    variant: a.variant,
-                    text: a.text,
-                    data: a.data,
-                    at: '',
-                  },
-                  t,
-                ),
-            })}
-          </p>
-        ))}
-      </div>
-
-      {/* #1077: turn.start/end + composer lock/unlock — same status pattern as
-          DraftWithAiButton / StuckLadder. */}
-      <div
-        {...NARRATION_STATUS_LIVE_REGION}
-        className="sr-only"
-        data-testid="ai-narration-status"
-      >
-        {a11yStatus}
-      </div>
-
-      {/* Composer */}
-      {canCompose ? (
-        <form onSubmit={onSubmit} className="cf-ai-table__composer" data-testid="ai-table-composer">
-          {isDm && sceneField.trim() && (
-            <p className="text-xs text-secondary m-0 truncate" data-testid="ai-table-scene-queued">
-              {t('table.sceneQueued', { scene: sceneField.trim() })}
-            </p>
-          )}
-          {/*
-            #874 — Simplify / Recap / Repeat turn cue / Explain, as SHORTCUTS into the same
-            freeform field below, never a replacement for it. Each button only fills `input`;
-            nothing here submits, and nothing here narrows what the player may still type or
-            edit before sending. Hidden while the composer itself is locked, matching the
-            textarea's own disabled state below.
-          */}
-          {!locked && (
-            <div
-              id="ai-table-quick"
-              className="cf-ai-table__quick"
-              data-open={quickOpen}
-              role="group"
-              aria-label={t('table.quickActions.groupLabel')}
-            >
-              {(['simplify', 'recap', 'repeatCue', 'explain'] as const).map((action) => (
-                <button
-                  key={action}
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ fontSize: 11.5, padding: '2px 8px' }}
-                  disabled={submitting}
-                  // APPENDS, never replaces — see appendQuickRequest's own comment for why.
-                  onClick={() => setInput((current) => appendQuickRequest(current, t(`table.quickActions.${action}Text`)))}
-                >
-                  {t(`table.quickActions.${action}`)}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex items-end gap-2">
-            <Field
-              idPrefix={AI_TABLE_PREFIX}
-              name={AI_TABLE_FIELD.action}
-              as="textarea"
-              label={t('table.composerLabel')}
-              className="field flex-1 min-w-0"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  void onSubmit(e as unknown as FormEvent);
-                }
-              }}
-              help={locked && lockReason ? lockReason : t(awaiting ? 'table.composerHelpAwaiting' : 'table.composerHelp')}
-              placeholder={locked && lockReason ? lockReason : placeholder}
-              disabled={locked || submitting}
-              rows={2}
-              minHeight={56}
-              error={submitError}
-              style={{ resize: 'none' }}
-            />
-            {/* Where the row of quick requests would cost the story its height (small windows),
-                this opens it; elsewhere CSS shows the row and hides this. */}
-            {!locked && (
-              <button
-                type="button"
-                className="btn btn-secondary cf-ai-table__quick-toggle"
-                aria-expanded={quickOpen}
-                aria-controls="ai-table-quick"
-                aria-label={t('table.quickActions.groupLabel')}
-                title={t('table.quickActions.groupLabel')}
-                onClick={() => setQuickOpen((open) => !open)}
-              >
-                <span aria-hidden="true">⋯</span>
-              </button>
+      <AiNarration ai={ai} story={story} loading={storyRead === 'loading'} encounterId={activeEncounterId} />
+      <AiComposer ai={ai} />
+      <AiMore ai={ai}>
+        <AiProblems ai={ai} also={approval.problem} />
+        <div className="flex items-start gap-3 flex-wrap">
+          <AiScene ai={ai} />
+          <BudgetMeter used={seat?.tokensUsed ?? 0} budget={seat?.tokenBudget ?? 0} />
+        </div>
+        {isDm && aiRunsGame(seat) && <ApprovalSwitch approval={approval} />}
+        <AiSceneField ai={ai} />
+        {fightLinks.map(fightLinkFor)}
+        <AiTools ai={ai} />
+        {isDm && <CheckRequestPanel campaignId={campaignId} />}
+        {isDm && readiness && (
+          <div className="cf-inset p-2 text-[11px] text-secondary" data-testid="ai-run-cost-estimate">
+            <span className="font-semibold text-[var(--color-neutral-300)]">{t('aiOnboarding.runCost.label')}</span>{' '}
+            {/* Prompt/completion only when the server has a real split to report. On a
+                campaign with metered turns it has a total and nothing more. */}
+            {readiness.estimatedCost.estimatedPromptTokens === null ||
+            readiness.estimatedCost.estimatedCompletionTokens === null
+              ? t('aiOnboarding.runCost.summaryTotal', {
+                  tokens: formatNumber(readiness.estimatedCost.estimatedTotalTokens),
+                })
+              : t('aiOnboarding.runCost.summary', {
+                  tokens: formatNumber(readiness.estimatedCost.estimatedTotalTokens),
+                  prompt: formatNumber(readiness.estimatedCost.estimatedPromptTokens),
+                  completion: formatNumber(readiness.estimatedCost.estimatedCompletionTokens),
+                })}{' '}
+            {/* #1065 — the same money line as the settings card, from the same basis. It
+                used to render `toFixed(4)` against a hardcoded-null figure: five decimal
+                places of implied accuracy on an estimate that did not exist. */}
+            {runCostUsd !== null && t('aiOnboarding.runCost.usdKnown', { usd: runCostUsd })}
+            {/* The full reason-specific disclosure, not the generic "USD varies by
+                provider/model" this used to show. The DM standing at the composer about to
+                spend money is the person best placed to act on "this campaign uses a custom
+                endpoint and nobody has priced it" — telling them less than the settings card
+                does, at the moment it matters most, was the wrong way round. */}
+            {runCostUsd === null && (
+              <CostDisclosure
+                className="mt-1"
+                basis={readiness.estimatedCost.basis ?? AI_COST_BASIS_UNKNOWN}
+                amount={null}
+                scopeKey="aiOnboarding.cost.scopePerTurn"
+              />
             )}
-            <Btn type="submit" disabled={locked || submitting || !input.trim()}>
-              {submitting ? t('table.sending') : t('table.send')}
-            </Btn>
           </div>
-        </form>
-      ) : (
-        <p className="text-xs text-center text-secondary py-2">{t('table.viewerHint')}</p>
-      )}
-      {toolsOpen && (
-        <Dialog
-          title={t('table.moreLabel')}
-          titleId={toolsTitleId}
-          titleAs="h2"
-          onBackdropClick={() => setToolsOpen(false)}
-          initialFocusRef={toolsCloseRef}
-          dialogTestId="ai-table-tools"
-          style={{ width: 'min(560px, 100%)' }}
-          afterBody={(
-            <div className="flex flex-col gap-4 min-h-0 overflow-y-auto">
-              {errorLines.map((line) => (
-                <p key={line} role="alert" className="text-xs text-rose-400 m-0">{line}</p>
-              ))}
-              <div className="flex items-start gap-3 flex-wrap">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-secondary m-0">{t('table.scene')}</p>
-                  <p className="text-sm m-0 mt-1">{session?.scene || t('table.noScene')}</p>
-                  {session !== undefined && (
-                    <p className="text-[11px] text-secondary m-0 mt-0.5">
-                      {t('table.turnCount', { count: session.turnCount })}
-                    </p>
-                  )}
-                </div>
-                <BudgetMeter used={seat?.tokensUsed ?? 0} budget={seat?.tokenBudget ?? 0} />
-              </div>
-              {isDm && aiRunsGame(seat) && <ApprovalSwitch approval={approval} />}
-              {isDm && (
-                <Field
-                  idPrefix={AI_TABLE_PREFIX}
-                  name={AI_TABLE_FIELD.scene}
-                  label={t('table.sceneFieldLabel')}
-                  value={sceneField}
-                  onChange={(e) => setSceneField(e.target.value)}
-                  placeholder={t('table.sceneFieldPlaceholder')}
-                  help={t('table.sceneFieldHelp')}
-                  disabled={submitting}
-                  optional
-                />
-              )}
-              {fightLinks.map(fightLinkFor)}
-              {/* #1043 — session lifecycle. Start Session is player+ (sitting down to play is a
-                  table act); Wrap Up is DM-only (closing a session is a decision). Both are hidden
-                  while a lifecycle turn is mid-flight rather than merely disabled, so nothing here
-                  offers an action the server is about to 409, and a VIEWER never sees a button that
-                  would 403.
-                  #1501 — the undo lever is the server's `lastUndoableCommit`; it is hidden entirely
-                  when there is nothing to reverse, so it never offers an action that would 404. */}
-              {(canChangePhase || (isDm && session?.lastUndoableCommit)) && (
-                <div className="flex gap-2 flex-wrap">
-                  {canChangePhase && (
-                    <Btn ghost onClick={() => void onLifecycle('start-session')} disabled={lifecycleBusy}>
-                      {t('table.startSession')}
-                    </Btn>
-                  )}
-                  {canChangePhase && isDm && phase !== 'ended' && (
-                    <Btn ghost onClick={() => void onLifecycle('wrap-up')} disabled={lifecycleBusy}>
-                      {t('table.wrapUp')}
-                    </Btn>
-                  )}
-                  {isDm && session?.lastUndoableCommit && (
-                    <Btn ghost onClick={() => void undoAiAction().catch(() => { /* shown as undoError */ })} disabled={undoBusy}>
-                      {t('table.undoAiAction')}
-                    </Btn>
-                  )}
-                </div>
-              )}
-              {session && (
-                <StuckLadder
-                  section="tools"
-                  onDone={() => setToolsOpen(false)}
-                  campaignId={campaignId!}
-                  session={session}
-                  isDm={isDm}
-                  canAct={canCompose}
-                  myUserId={me ? String(me.user.id) : null}
-                  onRulesAnswer={addRulesAnswer}
-                />
-              )}
-              {isDm && campaignId !== undefined && <CheckRequestPanel campaignId={campaignId} />}
-              {isDm && readiness && (
-                <div className="cf-inset p-2 text-[11px] text-secondary" data-testid="ai-run-cost-estimate">
-                  <span className="font-semibold text-[var(--color-neutral-300)]">{t('aiOnboarding.runCost.label')}</span>{' '}
-                  {/* Prompt/completion only when the server has a real split to report. On a
-                      campaign with metered turns it has a total and nothing more. */}
-                  {readiness.estimatedCost.estimatedPromptTokens === null ||
-                  readiness.estimatedCost.estimatedCompletionTokens === null
-                    ? t('aiOnboarding.runCost.summaryTotal', {
-                        tokens: formatNumber(readiness.estimatedCost.estimatedTotalTokens),
-                      })
-                    : t('aiOnboarding.runCost.summary', {
-                        tokens: formatNumber(readiness.estimatedCost.estimatedTotalTokens),
-                        prompt: formatNumber(readiness.estimatedCost.estimatedPromptTokens),
-                        completion: formatNumber(readiness.estimatedCost.estimatedCompletionTokens),
-                      })}{' '}
-                  {/* #1065 — the same money line as the settings card, from the same basis. It
-                      used to render `toFixed(4)` against a hardcoded-null figure: five decimal
-                      places of implied accuracy on an estimate that did not exist. */}
-                  {runCostUsd !== null && t('aiOnboarding.runCost.usdKnown', { usd: runCostUsd })}
-                  {/* The full reason-specific disclosure, not the generic "USD varies by
-                      provider/model" this used to show. The DM standing at the composer about to
-                      spend money is the person best placed to act on "this campaign uses a custom
-                      endpoint and nobody has priced it" — telling them less than the settings card
-                      does, at the moment it matters most, was the wrong way round. */}
-                  {runCostUsd === null && (
-                    <CostDisclosure
-                      className="mt-1"
-                      basis={readiness.estimatedCost.basis ?? AI_COST_BASIS_UNKNOWN}
-                      amount={null}
-                      scopeKey="aiOnboarding.cost.scopePerTurn"
-                    />
-                  )}
-                </div>
-              )}
-              {/*
-                #573 — the explicit device grant. OFF by default: the server owns the authoritative
-                transcript and refetches it on every load, so keeping a copy in this browser buys a
-                frame of earlier paint and costs a readable record of who said what at the table.
-                On a shared device that trade is not ours to make silently, so the private option is
-                the default and remembering is something the player asks for. Turning it back off
-                purges what is already stored rather than only stopping future writes.
-              */}
-              <div className="flex items-start gap-2 px-1">
-                <Toggle
-                  checked={rememberTranscript}
-                  disabled={viewerId === null}
-                  onChange={onToggleRememberTranscript}
-                  label={t('table.rememberTranscript')}
-                  title={t('table.rememberTranscriptHelp')}
-                  size={15}
-                  className="mt-0.5"
-                />
-                <div className="min-w-0">
-                  <span className="text-xs text-[var(--color-neutral-200)]">{t('table.rememberTranscript')}</span>
-                  <p className="text-[11px] text-secondary">{t('table.rememberTranscriptHelp')}</p>
-                </div>
-              </div>
-            </div>
-          )}
-          actions={(
-            <Btn ref={toolsCloseRef} ghost onClick={() => setToolsOpen(false)}>{t('common.close')}</Btn>
-          )}
-        />
-      )}
-      {/* #1501 — the standard "X — Undo" affordance, offered to a DM the moment the AI commits a
-          reversible action. The button behind More covers the case where this dismisses. */}
-      {isDm && undoSnackbar && (
-        <UndoSnackbar
-          key={undoSnackbar.chainId}
-          message={t('table.undoAiSnackbar', { action: undoSnackbar.actionName || t('table.undoAiAction') })}
-          onUndo={undoAiAction}
-          onExpire={() => setUndoSnackbar(null)}
-          successMessage={t('table.undoAiDone')}
-        />
-      )}
+        )}
+        <AiRememberSwitch ai={ai} />
+      </AiMore>
+      <AiUndoMessage ai={ai} />
     </div>
   );
 }
@@ -1657,7 +919,7 @@ function Gate({
   icon?: string;
   title?: string;
   hint?: string;
-  campaignId: number | undefined;
+  campaignId: number;
   isDm: boolean;
   isAdmin: boolean;
   error?: unknown;
@@ -1679,7 +941,7 @@ function Gate({
             <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug={icon} size={30} reserveSpace /></p>
             {title && <p className="font-bold text-[var(--color-text)]">{title}</p>}
             {hint && <p className="text-sm text-[var(--color-neutral-400)]">{hint}</p>}
-            {isDm && campaignId !== undefined && !showChecklist && (
+            {isDm && !showChecklist && (
               <Link to={`/c/${campaignId}/settings#ai-dm`} className="cf-btn inline-flex no-underline">
                 {t('table.openSettings')}
               </Link>
@@ -1689,7 +951,7 @@ function Gate({
         {showTransparency && <AiTransparencyNote />}
       </Card>
 
-      {(showChecklist || (error !== undefined && isDm)) && campaignId !== undefined && (
+      {(showChecklist || (error !== undefined && isDm)) && (
         <Card>
           <AiSetupChecklist campaignId={campaignId} isAdmin={isAdmin} />
         </Card>

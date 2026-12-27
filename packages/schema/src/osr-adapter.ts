@@ -511,7 +511,7 @@ export function createOsrVariantAdapter(profile: OsrMechanicsProfile): RuleSyste
       return {
         size: d.size,
         creatureType: d.type ?? d.creatureType ?? d.category,
-        challengeRating: d.hitDice ?? d.hit_dice ?? d.hd ?? d.challengeRating,
+        challengeRating: d.hitDice ?? d.hit_dice ?? d.hd ?? d.challengeRating ?? d.cr,
         armorClass: preferredAc(d, profile),
         hitPoints: d.hitPoints ?? d.hit_points ?? d.hp,
         speed: d.movement ?? d.speed,

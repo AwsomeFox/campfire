@@ -1986,12 +1986,12 @@ export class McpToolsService {
     this.tool(
       server,
       'generate_encounter',
-      'Generate a balanced monster group from the installed compendium PLUS the campaign\'s own homebrew monsters ' +
+      'Generate a balanced monster group from the rule packs of the campaign\'s own game (every installed pack when the campaign has no game) PLUS the campaign\'s own homebrew monsters ' +
         '(issue #1927) to hit a target difficulty band for the party (issue #304) — a first-party, offline, ' +
         'DETERMINISTIC builder (no external data) sized by a 5e-shaped count/CR heuristic for every rule system. ' +
         'NON-MUTATING: returns a read-only suggestion ' +
-        '{ combatants:[{ruleEntryId,name,entryType,cr,xp,hpMax,count,source}], difficulty, totalXp, shape, seed, matchedBand, difficultySupport } ' +
-        'and persists NOTHING. Each line\'s `source` is \'homebrew\' for the campaign\'s own creature or \'pack\' for a ' +
+        '{ combatants:[{ruleEntryId,name,entryType,cr,xp,hpMax,count,source}], difficulty, totalXp, shape, seed, matchedBand, difficultySupport, noCreatures } ' +
+        'and persists NOTHING. `noCreatures` is null, or {code, message} when there is no creature to pick: tell the user its message and report no difficulty. Each line\'s `source` is \'homebrew\' for the campaign\'s own creature or \'pack\' for a ' +
         'globally installed one; a homebrew monster with no parseable CR is never auto-picked here (add it manually ' +
         'via commit\'s roster/add_combatant instead). Installing, removing, or archiving a rule pack or homebrew entry ' +
         'changes the candidate set the SAME `seed` reproduces from, exactly like a pack install always has. ' +
@@ -2019,7 +2019,7 @@ export class McpToolsService {
         environment: z.string().min(1).max(60).optional().describe('Filter monsters by environment/terrain substring (when the source data carries it)'),
         minCr: z.number().min(0).max(30).optional().describe('Minimum challenge rating (inclusive)'),
         maxCr: z.number().min(0).max(30).optional().describe('Maximum challenge rating (inclusive)'),
-        packSlug: z.string().min(1).max(160).optional().describe('Restrict to a single installed rule pack by slug (list_rule_packs)'),
+        packSlug: z.string().min(1).max(160).optional().describe('Restrict to a single rule pack of the campaign\'s own game by slug (list_rule_packs)'),
         includeHazards: z.boolean().optional().describe('Also draw compendium hazards (traps/environmental dangers) as budgeted building blocks alongside monsters; omit for monsters only'),
         shape: EncounterShape.optional().describe('solo (1) | pair (2) | group (3–6) | horde (7+); omit to let the budget pick the count'),
         count: z.number().int().min(1).max(30).optional().describe('Upper bound on the number of monsters/hazards (default 12)'),
@@ -2058,8 +2058,8 @@ export class McpToolsService {
     this.tool(
       server,
       'preview_encounter',
-      'Preview & TUNE a generated encounter (issue #412) — NON-MUTATING. Roster candidates include the installed ' +
-        'compendium PLUS the campaign\'s own homebrew monsters (issue #1927); each returned slot carries `source` ' +
+      'Preview & TUNE a generated encounter (issue #412) — NON-MUTATING. Roster candidates are the rule packs of the campaign\'s own ' +
+        'game (every installed pack when the campaign has no game) PLUS the campaign\'s own homebrew monsters (issue #1927); each returned slot carries `source` ' +
         '(\'homebrew\' or \'pack\') and `ownXp` (true when `xp` is the creature\'s own, false when it comes from the ' +
         'D&D 5e CR table). Returns a multi-slot roster with ' +
         'per-creature inspection (AC/HP/actions/saves/traits), an XP/difficulty EXPLANATION (headline + detail, not ' +
@@ -2070,8 +2070,8 @@ export class McpToolsService {
         'pass and can be `true` beside an `unsupported` difficulty, so never report it as an achieved difficulty ' +
         'when `difficultySupport` is \'heuristic\'), ' +
         'actionable warnings (role duplication, action-economy mismatch, missing statblocks, ' +
-        'unsupported-system math, swinginess), and actionable fallbacks when the compendium is empty or the system ' +
-        'lacks budget math. First call with just `difficulty` (+ optional party/filters/shape/count/seed) to generate; ' +
+        'unsupported-system math, swinginess), `noCreatures` ({code, message}, else null) when there is no creature to pick — ' +
+        'tell the user its message and report no difficulty — and actionable fallbacks when the system lacks budget math. First call with just `difficulty` (+ optional party/filters/shape/count/seed) to generate; ' +
         'then pass back `roster` (the returned plan[]) with a `tune` op to reroll-all / reroll-slot / swap-slot / ' +
         'adjust-count / pin / add-slot / remove-slot — deterministic by the per-slot seeds so pinned slots survive ' +
         'rerolls. Persists NOTHING; commit the tuned plan via commit_encounter.',
