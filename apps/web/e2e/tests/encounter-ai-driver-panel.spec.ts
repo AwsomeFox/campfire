@@ -252,10 +252,8 @@ test.describe('encounter Driver live session (#1318)', () => {
     await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
     await openCockpitTab(page, 'driver');
     await page.getByTestId('encounter-ai-driver-toggle').click();
-    await expect(page.getByRole('button', { name: 'Start Session' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Wrap Up' })).toBeVisible();
 
-    const composer = page.getByTestId('encounter-ai-driver-composer');
+    const composer = page.getByTestId('ai-table-composer');
     await composer.getByRole('textbox', { name: 'Your action' }).fill('I lift the gate.');
     const postPromise = page.waitForRequest((request) => request.url().endsWith('/ai-dm/message') && request.method() === 'POST');
     await composer.getByRole('button', { name: 'Send' }).click();
@@ -269,8 +267,11 @@ test.describe('encounter Driver live session (#1318)', () => {
     const wrapRequest = page.waitForRequest(
       (request) => request.url().endsWith('/ai-dm/wrap-up') && request.method() === 'POST',
     );
+    await page.getByTestId('ai-table-more').click();
+    await expect(page.getByRole('button', { name: 'Start Session' })).toBeVisible();
     await page.getByRole('button', { name: 'Wrap Up' }).click();
     await wrapRequest;
+    await expect(page.getByTestId('ai-table-tools')).toHaveCount(0);
     await expect(composer.getByRole('textbox', { name: 'Your action' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Start Session' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Wrap Up' })).toHaveCount(0);
@@ -336,7 +337,7 @@ test.describe('encounter Driver live session (#1318)', () => {
       await openCockpitTab(page, 'driver');
       await page.getByTestId('encounter-ai-driver-toggle').click();
 
-      const composer = page.getByTestId('encounter-ai-driver-composer');
+      const composer = page.getByTestId('ai-table-composer');
       await expect(composer.getByRole('textbox', { name: 'Your action' })).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Start Session' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Wrap Up' })).toHaveCount(0);

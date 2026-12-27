@@ -55,7 +55,7 @@
     "role-duplication": "Multiple creatures share the same battlefield role.",
     "REPORT_ALREADY_SETTLED": "سبق إنهاء هذا البلاغ، لذلك لم تُحفَظ النتيجة التي اخترتها. تعرض القائمة الآن البلاغات التي ما زالت منتظرة.",
     "AI_DM_ALREADY_ANSWERING": "يعمل الذكاء الاصطناعي على هذا بالفعل. لا حاجة إلى الطلب مرة أخرى.",
-    "AI_DM_WAITING_FOR_DM": "بانتظار سيد اللعبة. ما كتبته ما زال هنا.",
+    "AI_DM_WAITING_FOR_DM": "بانتظار سيد اللعبة. حاول مرة أخرى لاحقًا.",
     "action-economy": "Action economy looks tight for this party level.",
     "swinginess": "This fight may swing hard — consider tuning.",
     "band-miss": "Target difficulty band wasn't reached.",

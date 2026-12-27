@@ -90,17 +90,16 @@ export interface AiDmLiveActivityState {
   transcript: TranscriptState;
   /** The authoritative transcript request has settled for the current viewer projection. */
   transcriptFetched: boolean;
-  /** Which lines are new and which are old, as far as is known before the story has been read. */
+  /**
+   * Which lines are new and which are old, as far as is known before the story has been read.
+   * Another object whenever the owner's transcript is reset or rehydrated.
+   */
   storyNews: StoryNews;
-  /** Advances whenever the current owner's transcript is reset or rehydrated. */
-  transcriptGeneration: number;
-  /** Synchronously reads the reset generation for in-flight continuation guards. */
-  getTranscriptGeneration: () => number;
   /** Dispatch local transcript actions (echo player lines, rules answers, …). */
   dispatchTranscript: (action: TranscriptAction) => void;
 }
 
-const INITIAL_STATE: Omit<AiDmLiveActivityState, 'transcript' | 'transcriptFetched' | 'storyNews' | 'transcriptGeneration' | 'getTranscriptGeneration' | 'dispatchTranscript'> = {
+const INITIAL_STATE: Omit<AiDmLiveActivityState, 'transcript' | 'transcriptFetched' | 'storyNews' | 'dispatchTranscript'> = {
   mode: undefined,
   live: false,
   turnActive: false,
@@ -186,14 +185,6 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
   const [transcriptFetched, setTranscriptFetched] = useState(false);
   const storyNewsRef = useRef(noStoryNews());
   const storyLoadedRef = useRef(false);
-  const transcriptGenerationRef = useRef(0);
-  const [transcriptGeneration, setTranscriptGeneration] = useState(0);
-  const advanceTranscriptGeneration = useCallback(() => {
-    const next = transcriptGenerationRef.current + 1;
-    transcriptGenerationRef.current = next;
-    setTranscriptGeneration(next);
-  }, []);
-  const getTranscriptGeneration = useCallback(() => transcriptGenerationRef.current, []);
 
   useEffect(() => {
     lastSeqRef.current = catchUpSeq(transcript);
@@ -252,7 +243,6 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
             lastSeqRef.current = 0;
             storyLoadedRef.current = false;
             storyNewsRef.current = noStoryNews();
-            advanceTranscriptGeneration();
             dispatchTranscript({ type: 'reset' });
             dispatchTranscript({ type: 'authoritative' });
           }
@@ -261,7 +251,7 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
         }
       }
     },
-    [advanceTranscriptGeneration, campaignId, viewerId],
+    [campaignId, viewerId],
   );
 
   useEffect(() => {
@@ -283,7 +273,6 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
     setTranscriptFetched(!enabled);
     storyLoadedRef.current = false;
     storyNewsRef.current = noStoryNews();
-    advanceTranscriptGeneration();
     pendingHydrate.mark();
     transcriptOwnerRef.current = key;
     const requestGeneration = ++transcriptRequestGenerationRef.current;
@@ -315,7 +304,6 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
     enabled,
     viewerId,
     effectiveRole,
-    advanceTranscriptGeneration,
     fetchTranscript,
     pendingHydrate,
     pendingHydrate.identityPending,
@@ -404,7 +392,6 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
           lastSeqRef.current = 0;
           setTranscriptFetched(false);
           storyNewsRef.current = noStoryNews();
-          advanceTranscriptGeneration();
           const requestGeneration = ++transcriptRequestGenerationRef.current;
           void fetchTranscript(key, undefined, requestGeneration).finally(() => {
             if (
@@ -457,8 +444,6 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
     transcript: visibleTranscript,
     transcriptFetched: transcriptOwnerRef.current === key && transcriptFetched,
     storyNews: storyNewsRef.current,
-    transcriptGeneration,
-    getTranscriptGeneration,
     dispatchTranscript: stableDispatch,
   };
 }
@@ -504,8 +489,6 @@ const INERT_CONTEXT: AiDmLiveActivityState = {
   transcript: emptyTranscript,
   transcriptFetched: false,
   storyNews: noStoryNews(),
-  transcriptGeneration: 0,
-  getTranscriptGeneration: () => 0,
   dispatchTranscript: NOOP_DISPATCH,
 };
 
