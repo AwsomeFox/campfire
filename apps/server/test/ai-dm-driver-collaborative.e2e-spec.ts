@@ -525,14 +525,14 @@ describe('ai-dm driver — collaborative handoff (#1051)', () => {
 
     it('still refuses what waited without the mode once another fight has ended, also when the mode is on by then', async () => {
       const campaignId = await armed('Window Rule');
-      const mira = await made(`campaigns/${campaignId}/characters`, { name: 'Mira' });
+      const place = await made(`campaigns/${campaignId}/locations`, { name: 'The crypt' });
       await fight(campaignId);
-      expect(await ask(campaignId, 'level_up_character', { characterId: mira.id })).toMatchObject({ pendingConfirmation: true });
+      expect(await ask(campaignId, 'set_location_discovery', { locationId: place.id, status: 'explored' })).toMatchObject({ pendingConfirmation: true });
       await setCollab(campaignId, true);
       await fight(campaignId);
       const answer = await approve(campaignId, (await pending(campaignId))[0].id);
       expect(answer.result).toMatchObject({ isError: true, text: expect.stringContaining('no longer active') });
-      expect((await api('get', `characters/${mira.id}`)).body.level).toBe(mira.level);
+      expect((await api('get', `locations/${place.id}`)).body.status).toBe('unexplored');
     });
   });
 });

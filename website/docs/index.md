@@ -30,8 +30,9 @@ over **MCP**. You host it. You own the data. One container, one volume.
 
     Optional and experimental — you run the game with **AI help** (it only proposes; every
     change lands in your approval queue), or **the AI runs it**: alone, or with you
-    approving every change. Token budgets, a kill switch and player recovery levers keep you in
-    control; it can never overwrite canon without a nod.
+    approving every change. Token budgets, a kill switch, a full audit log and player recovery
+    levers keep you in control, and it can never delete your quests,
+    characters, NPCs or places.
 
 -   :material-sword-cross: __Everything a table needs__
 

@@ -461,7 +461,7 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
     expect(h.mock.received[0].system).toContain('until the human DM reveals them');
   });
 
-  it('keeps XP and loot waiting after a fight the AI ended alone', async () => {
+  it('gives XP and loot at once after a fight, also after one that the AI ended alone', async () => {
     const id = await aiPrepares();
     await turn(call('begin_encounter', { encounterId: id }), call('end_encounter', { encounterId: id }));
     expect((await fightAs(id)).status).toBe('ended');
@@ -469,9 +469,8 @@ describe('ai-dm driver — runs a fight without a DM (#2311, e2e)', () => {
       call('award_xp', { campaignId, amount: 500 }),
       call('adjust_treasury', { campaignId, delta: { gp: 5 } }),
     ];
-    expect(await turn(...rewards)).toEqual([waits('award_xp'), waits('adjust_treasury')]);
+    expect(await turn(...rewards)).toEqual([ran('award_xp'), ran('adjust_treasury')]);
 
-    // After a fight that a person ended, they run at once, as before.
     const byDm = await dmPrepares('Ended by the DM', false);
     await made(`encounters/${byDm}/start`, {});
     await made(`encounters/${byDm}/end`, {});

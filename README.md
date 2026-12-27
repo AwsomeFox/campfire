@@ -420,11 +420,11 @@ then a DM configures the seat per-campaign under **Settings → AI Dungeon Maste
   queue to accept or reject; the human still runs the table. Recommended.
 - **The AI, and I approve every change** — the AI runs the session as the DM (narration +
   tool calls), and nothing changes until a DM approves it.
-- **The AI alone** — the AI runs the session and changes the game at once, without asking.
+- **The AI alone** — the AI runs the session and changes the game and your world at once, without
+  asking. It deletes nothing, does not show what you keep hidden, and every change is in the audit log.
 
-An AI that runs the game requires a positive token budget and a configured provider, and
-even then every canon-writing tool is forced through the proposal path — it cannot
-silently overwrite your world.
+An AI that runs the game requires a positive token budget and a configured provider. Unless
+it runs the game alone, every canon-writing tool is forced through the proposal path.
 
 **Bring your own model.** Campfire **never calls an LLM vendor from the server** — the
 shipped provider is a no-op scaffold. You get real narration one of two ways:

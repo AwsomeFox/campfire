@@ -29,6 +29,7 @@ import type { MockResponse } from '../src/modules/ai-dm/providers/mock-provider'
 import { ProviderBackedAiDmProvider } from '../src/modules/ai-dm/providers/ai-dm-bridge';
 import type { AiToolSchema } from '../src/modules/ai-dm/providers/ai-provider';
 import { AI_PROVIDER_RESOLVER } from '../src/modules/ai-driver/ai-provider-resolver';
+import { AiDriverService } from '../src/modules/ai-driver/ai-driver.service';
 import type { AiDmTurnKind } from '@campfire/schema';
 
 /** dev-auth header identities (DEV_AUTH=1 path — see SessionAuthGuard). */
@@ -55,6 +56,11 @@ export interface AiEvalHarnessOptions {
   fallback?: { model?: string; responses?: MockResponse[] };
   /** Start on this existing data folder, as a restarted server does (#2292). */
   dataDir?: string;
+  /**
+   * Let the AI start the turns of monsters by itself while it runs the game alone (#2512), as a real
+   * server does. Off here, because such a turn takes scripted responses that are meant for a message.
+   */
+  playsCreatures?: boolean;
 }
 
 export interface AiEvalHarness {
@@ -181,6 +187,7 @@ export async function createAiEvalHarness(options: AiEvalHarnessOptions = {}): P
     ],
   });
   const server = ctx.app.getHttpServer();
+  if (!options.playsCreatures) ctx.app.get(AiDriverService).creatureToPlay = () => null;
 
   const harness: AiEvalHarness = {
     ctx,

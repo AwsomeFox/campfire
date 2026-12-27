@@ -327,10 +327,10 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
 
     it('does not repeat a change the DM approved after the turn ended', async () => {
       const { campaignId } = await table('Approved later');
-      await fight(campaignId);
-      const grant = call('gold', 'adjust_treasury', { campaignId, delta: { gp: 10 } });
-      h.script({ text: '', toolCalls: [grant] }, { text: '' });
-      await h.sendMessage(campaignId, { input: 'We loot the room.' });
+      const { encounterId, targetId } = await fight(campaignId);
+      const remove = call('remove', 'remove_combatant', { encounterId, combatantId: targetId });
+      h.script({ text: '', toolCalls: [remove] }, { text: '' });
+      await h.sendMessage(campaignId, { input: 'It runs away.' });
       const waiting = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
       const ok = await request(h.server)
         .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
@@ -340,9 +340,9 @@ describe('ai-dm driver — turn recovery (#2232, e2e)', () => {
 
       restart(campaignId);
       h.resetMock();
-      h.script({ text: '', toolCalls: [{ ...grant, id: 'gold2' }] }, { text: 'You pocket 10 gold.' });
+      h.script({ text: '', toolCalls: [{ ...remove, id: 'remove2' }] }, { text: 'It is gone.' });
       await h.lever(campaignId, 'nudge', {}, player);
-      expect(sent(0)).toContain('adjust_treasury: done');
+      expect(sent(0)).toContain('remove_combatant: done');
       const after = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
       expect(after.body).toHaveLength(0);
     });

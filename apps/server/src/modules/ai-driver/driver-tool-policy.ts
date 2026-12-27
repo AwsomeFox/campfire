@@ -46,6 +46,12 @@ export interface DriverToolPolicyContext {
    * hidden. Left out when the fight is not known; the call then follows the table below.
    */
   fight?: 'alone' | 'ask_dm';
+  /**
+   * For {@link DRIVER_ALONE_TOOLS} while nobody approves the AI's changes: `alone` when the change is
+   * the AI's own to make, `ask_dm` when it touches or shows something players cannot see. Left out in
+   * co-DM mode and when the call is not one of these; it then follows the table below.
+   */
+  world?: 'alone' | 'ask_dm';
 }
 
 /** Result of evaluating a tool call against policy (#474). */
@@ -187,6 +193,58 @@ export const DRIVER_TURN_CHANGE_TOOLS: ReadonlySet<string> = new Set(['begin_enc
 
 /** Starting and ending a fight: the AI may do this without a DM, depending on the fight (#2311). */
 export const DRIVER_FIGHT_TOOLS: ReadonlySet<string> = new Set(['begin_encounter', 'end_encounter']);
+
+/**
+ * Changes to the world, and rewards, that the AI makes without a DM while it runs the game alone. The
+ * driver decides per call whether it may ({@link DriverToolPolicyContext.world}). Adding an objective
+ * and changing its text are in no other list, so in co-DM mode they stay refused.
+ */
+export const DRIVER_ALONE_TOOLS: ReadonlySet<string> = new Set([
+  'create_quest',
+  'update_quest',
+  'set_quest_status',
+  'add_objective',
+  'update_objective',
+  'check_objective',
+  'set_npc_disposition',
+  'set_faction_reputation',
+  'upsert_npc',
+  'upsert_location',
+  'set_location_discovery',
+  'upsert_character',
+  'level_up_character',
+  'award_xp',
+  'adjust_treasury',
+  'add_inventory_item',
+  'update_inventory_item',
+  'apply_encounter_aftermath_xp',
+  'transfer_encounter_aftermath_loot',
+  'update_encounter_aftermath_quest',
+]);
+
+/** What {@link mayChangeWorldAlone} looks at in a quest, NPC, place or character that exists. */
+export interface WorldEntity {
+  hidden: boolean;
+  dmSecret: string;
+  portraitUrl?: string | null;
+  ownerUserId?: string | null;
+}
+
+/**
+ * Whether the AI may make this change to a quest, NPC, place or character without a DM. Not when
+ * players cannot see the entity, when the change shows or hides it, or when it replaces a secret that
+ * the AI cannot read and the history does not keep. Pictures and owners are a person's choice as well:
+ * an address can point at a hidden handout, and an owner may edit the character.
+ */
+export function mayChangeWorldAlone(existing: WorldEntity | null, args: Record<string, unknown>): boolean {
+  const changes = (field: 'portraitUrl' | 'ownerUserId') =>
+    args[field] !== undefined && (args[field] ?? null) !== (existing?.[field] ?? null);
+  if (changes('portraitUrl') || changes('ownerUserId')) return false;
+  if (!existing) return true;
+  const hides = args.hidden === true || args.status === 'unexplored';
+  const replacesSecret = args.dmSecret !== undefined && existing.dmSecret !== '' && args.dmSecret !== existing.dmSecret;
+  return !existing.hidden && !hides && !replacesSecret;
+}
 
 /**
  * Whether a change can give a creature its action, a limited use or a spell slot back (#2275).
@@ -336,7 +394,8 @@ export function isDriverForbiddenToolName(name: string): boolean {
  * Campaign-scoped tool policy for the autonomous driver seat (#474).
  * Default-deny for mutating direct writes; proposal-capable canon tools always propose;
  * destructive / irreversible live-play tools require DM confirmation in the active profile, except
- * that the AI may start or end some fights alone (#2311).
+ * that the AI may start or end some fights alone (#2311), and, while it runs the game alone, changes
+ * the world and gives rewards itself ({@link DRIVER_ALONE_TOOLS}).
  */
 export function resolveDriverToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDecision {
   const decision = resolveSoloToolPolicy(ctx);
@@ -355,6 +414,13 @@ function resolveSoloToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDe
 
   if (isDriverForbiddenToolName(tool.name)) {
     return { policy: 'deny', profile, offer: false, reason: 'Hard deletes are never permitted.', undoable: false };
+  }
+
+  if (ctx.world && !ctx.collaborative && DRIVER_ALONE_TOOLS.has(tool.name)) {
+    if (ctx.world === 'alone') return { policy: 'auto', profile, offer: true, undoable };
+    // It takes the way to a DM that the tool has: a proposal, the list of waiting changes, or none.
+    const policy = tool.proposalCapable ? 'propose' : onLivePlayAllowList ? 'confirm' : 'deny';
+    return { policy, profile, offer: true, reason: HIDDEN_WORLD_REASON, undoable };
   }
 
   const override = PROFILE_TOOL_OVERRIDES[profile][tool.name];
@@ -399,6 +465,9 @@ function resolveSoloToolPolicy(ctx: DriverToolPolicyContext): DriverToolPolicyDe
 const HIDDEN_FIGHT_REASON =
   'Players cannot see this fight, and it is not yours to show, so a DM decides. It has NOT happened yet. ' +
   'You may tell the players: "The DM has to approve the next step." Do not name the fight, describe it or say who is in it.';
+
+const HIDDEN_WORLD_REASON =
+  'This is hidden from the players, so a DM decides about it. It has NOT happened. Do not tell the players about it.';
 
 function policyReason(policy: DriverToolPolicyClass, tool: string, profile: DriverSessionProfile): string | undefined {
   if (policy === 'confirm') return `${tool} requires DM confirmation during ${profile} play.`;

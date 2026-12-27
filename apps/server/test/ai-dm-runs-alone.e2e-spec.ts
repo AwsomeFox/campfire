@@ -1,0 +1,345 @@
+import request from 'supertest';
+import { createAiEvalHarness, dm, type AiEvalHarness } from './ai-eval-harness';
+
+/**
+ * Issue #2512 — while the AI runs the game and nobody approves its changes, it changes the world and
+ * gives rewards itself. It deletes nothing, shows nothing hidden, and every change is in the activity
+ * log. With approval on, everything waits as before.
+ *
+ * The player is a real account with a real session, so what they see is what the server gives them.
+ */
+describe('ai-dm driver — runs the game alone (e2e)', () => {
+  let h: AiEvalHarness;
+  let playerCookie: string;
+  let playerId: number;
+  let campaignId: number;
+  let miraId: number;
+
+  type ToolRun = { name: string; isError: boolean; proposed: boolean; pendingConfirmation?: boolean };
+  type Named = { id: number; name?: string; title?: string; hidden?: boolean; status?: string };
+  const PASSWORD = 'runs-alone-password-1';
+  const SECRET = 'Serves the lich in secret';
+
+  const api = (method: 'get' | 'post' | 'patch' | 'put', path: string, body?: object) =>
+    request(h.server)[method](`/api/v1/${path}`).set(dm).send(body);
+  const asPlayer = (path: string) => request(h.server).get(`/api/v1/${path}`).set('Cookie', playerCookie);
+  const made = async <T = Named>(path: string, body: object): Promise<T> => {
+    const res = await api('post', path, body);
+    if (res.status >= 300) throw new Error(`${path}: ${res.status} ${res.text}`);
+    return res.body as T;
+  };
+  let callNo = 0;
+  const call = (name: string, args: Record<string, unknown>) => ({ id: `c${(callNo += 1)}`, name, arguments: args });
+  /** One player message, answered by the AI with these calls: what became of each. */
+  const turn = async (...calls: ReturnType<typeof call>[]) => {
+    h.resetMock();
+    h.script({ text: '', toolCalls: calls }, { text: 'The story goes on.' });
+    // As the DM, who also gets the calls of a turn that waits for approval.
+    const res = await h.sendMessage(campaignId, { input: 'We go on.' });
+    expect(res.status).toBe(201);
+    return (res.body.toolCalls as ToolRun[]).map((c) =>
+      c.pendingConfirmation ? 'waiting' : c.isError ? 'refused' : c.proposed ? 'proposed' : 'done',
+    );
+  };
+  /** Everything the AI was told in its last turn. */
+  const told = () => JSON.stringify(h.mock.received.map((r) => r.messages));
+  const offered = () => (h.mock.received[0].tools ?? []).map((t) => t.name);
+  const list = async (what: string) => (await api('get', `campaigns/${campaignId}/${what}`)).body as Named[];
+  const proposals = async () => (await api('get', `campaigns/${campaignId}/proposals?status=pending`)).body as unknown[];
+  const waiting = async () => (await api('get', `campaigns/${campaignId}/ai-dm/tool-confirmations`)).body as unknown[];
+  const log = async (action: string) =>
+    ((await h.getAudit(campaignId)).body as Array<{ action: string; actor: string; entityId: number }>).filter((e) => e.action === action);
+  const approveEverything = (on: boolean) => h.configureSeat(campaignId, { mode: 'driver', approveChanges: on, tokenBudget: 5_000_000 });
+
+  beforeAll(async () => {
+    h = await createAiEvalHarness({ model: 'alone-model', playsCreatures: true });
+    await h.enableExperimental();
+    const admin = request.agent(h.server);
+    await admin.post('/api/v1/auth/setup').send({ username: 'alone-admin', password: PASSWORD });
+    playerId = (await admin.post('/api/v1/users').send({ username: 'alone-player', password: PASSWORD, serverRole: 'user' })).body.id;
+    const login = await request(h.server).post('/api/v1/auth/login').send({ username: 'alone-player', password: PASSWORD });
+    playerCookie = (login.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+  });
+  beforeEach(async () => {
+    campaignId = await h.createCampaign('Table without a DM');
+    await made(`campaigns/${campaignId}/members`, { userId: playerId, role: 'player' });
+    miraId = (await made(`campaigns/${campaignId}/characters`, { name: 'Mira', level: 1, hpCurrent: 20, hpMax: 20, ownerUserId: String(playerId) })).id;
+    expect((await approveEverything(false)).status).toBe(200);
+  });
+  afterAll(() => h.close());
+
+  it('creates and changes quests, NPCs, places and characters at once, each in the log as the AI', async () => {
+    expect(
+      await turn(
+        call('create_quest', { campaignId, title: 'Find the bell', hidden: false }),
+        call('upsert_npc', { campaignId, name: 'Old Tom', hidden: false, body: 'A ferryman.' }),
+        call('upsert_location', { campaignId, name: 'The ford', status: 'explored' }),
+        call('upsert_character', { campaignId, name: 'Bram', className: 'Ranger' }),
+      ),
+    ).toEqual(['done', 'done', 'done', 'done']);
+    const [quest] = await list('quests');
+    const [npc] = await list('npcs');
+    const [place] = await list('locations');
+    const bram = (await list('characters')).find((c) => c.name === 'Bram')!;
+
+    // What it made visible, players see.
+    expect((await asPlayer(`quests/${quest.id}`)).body.title).toBe('Find the bell');
+    expect((await asPlayer(`npcs/${npc.id}`)).status).toBe(200);
+    expect((await asPlayer(`locations/${place.id}`)).status).toBe(200);
+
+    expect(
+      await turn(
+        call('update_quest', { questId: quest.id, body: 'It rings under water.', hidden: false }),
+        call('add_objective', { questId: quest.id, text: 'Dive for it' }),
+        // By name, as the AI does when it did not look the id up.
+        call('upsert_npc', { campaignId, name: 'old tom', body: 'A ferryman who lies.' }),
+        call('upsert_location', { campaignId, locationId: place.id, body: 'Cold water.' }),
+        call('upsert_character', { campaignId, characterId: bram.id, level: 2 }),
+        call('set_quest_status', { questId: quest.id, status: 'completed', propose: true }),
+      ),
+    ).toEqual(['done', 'done', 'done', 'done', 'done', 'done']);
+    expect((await asPlayer(`quests/${quest.id}`)).body).toMatchObject({
+      body: 'It rings under water.', status: 'completed', objectives: [expect.objectContaining({ text: 'Dive for it' })],
+    });
+    expect(await list('npcs')).toEqual([expect.objectContaining({ id: npc.id, body: 'A ferryman who lies.', hidden: false })]);
+
+    expect(await proposals()).toEqual([]);
+    expect(await waiting()).toEqual([]);
+    const actor = `token:ai-dm-seat:${campaignId}`;
+    for (const action of ['quest.create', 'npc.create', 'location.create', 'character.create', 'quest.update', 'quest.objective.create', 'npc.update', 'location.update', 'character.update', 'quest.status']) {
+      expect({ action, by: (await log(action)).map((e) => e.actor) }).toEqual({ action, by: expect.arrayContaining([actor]) });
+    }
+    // The text it replaced is still in the history.
+    const revisions = await api('get', `revisions/npc/${npc.id}`);
+    expect(JSON.stringify(revisions.body)).toContain('A ferryman.');
+  });
+
+  it('gives XP, money, items and levels at any time, within the same limits', async () => {
+    expect(
+      await turn(
+        call('award_xp', { campaignId, amount: 50 }),
+        call('adjust_treasury', { campaignId, delta: { gp: 25 } }),
+        call('add_inventory_item', { campaignId, name: 'Silver bell' }),
+        call('level_up_character', { characterId: miraId }),
+      ),
+    ).toEqual(['done', 'done', 'done', 'done']);
+    expect((await api('get', `characters/${miraId}`)).body).toMatchObject({ xp: 50, level: 2 });
+    expect((await api('get', `campaigns/${campaignId}/treasury`)).body.gp).toBe(25);
+
+    expect(
+      await turn(
+        call('adjust_treasury', { campaignId, delta: { gp: 10_001 } }),
+        call('add_inventory_item', { campaignId, name: 'Arrow', qty: 101 }),
+      ),
+    ).toEqual(['refused', 'refused']);
+    // Taking XP away is no reward.
+    expect(await turn(call('award_xp', { campaignId, characterId: miraId, amount: -20 }))).toEqual(['waiting']);
+    expect((await api('get', `characters/${miraId}`)).body.xp).toBe(50);
+
+    // Many small grants meet a limit as well, also without a fight.
+    const most = call('adjust_treasury', { campaignId, delta: { cp: 10_000, sp: 10_000, ep: 10_000, gp: 10_000 } });
+    expect(await turn(most)).toEqual(['done']);
+    expect(await turn(call('adjust_treasury', { campaignId, delta: { pp: 9_999 } }))).toEqual(['refused']);
+    expect((await api('get', `campaigns/${campaignId}/treasury`)).body).toMatchObject({ gp: 10_025, pp: 0 });
+  });
+
+  it('deletes nothing', async () => {
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Find the bell', hidden: false });
+    const npc = await made(`campaigns/${campaignId}/npcs`, { name: 'Old Tom', hidden: false });
+    for (const [tool, args] of [
+      ['delete_quest', { questId: quest.id }],
+      ['delete_npc', { npcId: npc.id }],
+      ['delete_character', { characterId: miraId }],
+      ['remove_objective', { questId: quest.id, objectiveId: 1 }],
+    ] as const) {
+      expect({ tool, is: await turn(call(tool, args)) }).toEqual({ tool, is: ['refused'] });
+      expect(offered()).not.toContain(tool);
+    }
+    expect(await list('quests')).toHaveLength(1);
+    expect(await list('npcs')).toHaveLength(1);
+    expect(await proposals()).toEqual([]);
+  });
+
+  it('keeps what it makes hidden from players, and cannot show it later', async () => {
+    expect(
+      await turn(
+        call('create_quest', { campaignId, title: 'The traitor' }),
+        call('upsert_npc', { campaignId, name: 'Vex', dmSecret: SECRET }),
+        call('upsert_location', { campaignId, name: 'The crypt' }),
+      ),
+    ).toEqual(['done', 'done', 'done']);
+    const [quest] = await list('quests');
+    const [npc] = await list('npcs');
+    const [place] = await list('locations');
+    const unseen = async () => {
+      for (const path of [`quests/${quest.id}`, `npcs/${npc.id}`, `locations/${place.id}`]) {
+        expect({ path, status: (await asPlayer(path)).status }).toEqual({ path, status: 404 });
+      }
+    };
+    await unseen();
+    expect(await turn(call('update_quest', { questId: quest.id, hidden: false }), call('upsert_npc', { campaignId, npcId: npc.id, hidden: false }))).toEqual(['proposed', 'proposed']);
+    expect(await turn(call('upsert_location', { campaignId, name: 'the crypt', status: 'current' }))).toEqual(['proposed']);
+    expect(await turn(call('set_location_discovery', { locationId: place.id, status: 'explored' }))).toEqual(['waiting']);
+    expect(await turn(call('add_objective', { questId: quest.id, text: 'Unmask Vex' }))).toEqual(['refused']);
+    await unseen();
+    expect(await proposals()).toHaveLength(3);
+    expect(await waiting()).toHaveLength(1);
+  });
+
+  it('asks a DM before it touches what a DM keeps hidden, and learns nothing about it', async () => {
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'The traitor', body: 'It was the abbot' });
+    await made(`campaigns/${campaignId}/npcs`, { name: 'Vex', body: 'It was the abbot', dmSecret: SECRET });
+    const place = await made(`campaigns/${campaignId}/locations`, { name: 'The crypt', dmSecret: SECRET });
+    const objective = await made(`quests/${quest.id}/objectives`, { text: 'Unmask him' });
+    const [vex] = await list('npcs');
+    const cult = await made(`campaigns/${campaignId}/factions`, { name: 'The Quiet Hand', body: 'It was the abbot', hidden: true });
+    expect(
+      await turn(
+        call('check_objective', { questId: quest.id, objectiveId: objective.id, done: true }),
+        call('set_npc_disposition', { npcId: vex.id, disposition: 'hostile' }),
+        call('set_faction_reputation', { factionId: cult.id, delta: 5 }),
+      ),
+    ).toEqual(['waiting', 'waiting', 'waiting']);
+    expect(told()).not.toContain('It was the abbot');
+    expect(
+      await turn(
+        call('set_quest_status', { questId: quest.id, status: 'failed' }),
+        call('upsert_npc', { campaignId, name: 'vex', role: 'Smith' }),
+        call('upsert_location', { campaignId, locationId: place.id, body: 'Empty.' }),
+      ),
+    ).toEqual(['proposed', 'proposed', 'proposed']);
+    expect(await list('npcs')).toEqual([expect.objectContaining({ name: 'Vex', role: '', hidden: true })]);
+    expect(told()).not.toContain('It was the abbot');
+    expect(told()).not.toContain(SECRET);
+  });
+
+  it('asks a DM before it hides something, replaces a secret, or changes a picture or an owner', async () => {
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Find the bell', hidden: false });
+    const npc = await made(`campaigns/${campaignId}/npcs`, { name: 'Old Tom', hidden: false, dmSecret: SECRET });
+    const place = await made(`campaigns/${campaignId}/locations`, { name: 'The ford', status: 'explored' });
+    const picture = `/api/v1/campaigns/${campaignId}/attachments/7/file`;
+    for (const change of [
+      call('update_quest', { questId: quest.id, hidden: true }),
+      call('upsert_npc', { campaignId, npcId: npc.id, dmSecret: 'Nothing' }),
+      call('upsert_npc', { campaignId, name: 'Vex', hidden: false, portraitUrl: picture }),
+      call('upsert_location', { campaignId, locationId: place.id, status: 'unexplored' }),
+      call('upsert_character', { campaignId, characterId: miraId, ownerUserId: null }),
+    ]) {
+      expect({ change, is: await turn(change) }).toEqual({ change, is: ['proposed'] });
+    }
+    expect(await turn(call('set_location_discovery', { locationId: place.id, status: 'unexplored' }))).toEqual(['waiting']);
+    expect(await turn(call('set_location_discovery', { locationId: place.id, status: 'current' }))).toEqual(['done']);
+    // An ordinary change to the same NPC is made, and the answer keeps the secret from the AI.
+    expect(await turn(call('upsert_npc', { campaignId, npcId: npc.id, role: 'Ferryman' }))).toEqual(['done']);
+    expect(told()).not.toContain(SECRET);
+    expect((await api('get', `npcs/${npc.id}`)).body).toMatchObject({ role: 'Ferryman', dmSecret: SECRET });
+  });
+
+  it('leaves everything waiting while a DM approves every change', async () => {
+    const quest = await made(`campaigns/${campaignId}/quests`, { title: 'Find the bell', hidden: false });
+    await approveEverything(true);
+    expect(await turn(call('create_quest', { campaignId, title: 'Another', propose: false }))).toEqual(['proposed']);
+    expect(offered()).not.toContain('add_objective');
+    expect(await list('quests')).toHaveLength(1);
+    // Off and on again, which clears what waits, so that the next change is looked at.
+    for (const [change, is] of [
+      [call('level_up_character', { characterId: miraId }), 'waiting'],
+      [call('add_objective', { questId: quest.id, text: 'Dive for it' }), 'refused'],
+    ] as const) {
+      await api('put', `campaigns/${campaignId}/ai-dm`, { mode: 'off' });
+      await approveEverything(true);
+      for (const p of (await proposals()) as Named[]) await api('post', `proposals/${p.id}/reject`, {});
+      expect({ change, is: await turn(change) }).toEqual({ change, is: [is] });
+    }
+    expect((await api('get', `characters/${miraId}`)).body.level).toBe(1);
+  });
+
+  it('changes nothing in an archived campaign', async () => {
+    await api('patch', `campaigns/${campaignId}`, { status: 'completed' });
+    const res = await request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/message`).set('Cookie', playerCookie).send({ input: 'On.' });
+    expect(res.status).toBe(403);
+  });
+
+  describe('the turns of monsters', () => {
+    let fightId: number;
+    const fight = async () => (await api('get', `encounters/${fightId}`)).body as { status: string; currentCombatantId: number; combatants: Array<{ id: number; name: string; kind: string }> };
+    const onTurn = async () => {
+      const now = await fight();
+      return now.combatants.find((c) => c.id === now.currentCombatantId)!.name;
+    };
+    /** Waits until `check` holds; the turns here are started by the server and answer no request. */
+    const until = async (check: () => boolean | Promise<boolean>) => {
+      for (let i = 0; i < 100; i += 1) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('It did not happen in two seconds.');
+    };
+    const quiet = () => new Promise((resolve) => setTimeout(resolve, 200));
+    /** Requests to the AI in a turn that the server started for a creature. */
+    const forCreatures = () => h.mock.received.filter((r) => JSON.stringify(r.messages).includes('NPC or monster turn')).length;
+
+    /** Mira acts first, then two wolves. */
+    beforeEach(async () => {
+      fightId = (await made(`campaigns/${campaignId}/encounters`, { name: 'Wolves', hidden: false })).id;
+      for (const name of ['Grey wolf', 'White wolf']) await made(`encounters/${fightId}/combatants`, { kind: 'monster', name, hpMax: 11 });
+      const { combatants } = await fight();
+      for (const [i, c] of combatants.entries()) {
+        await api('patch', `encounters/${fightId}/combatants/${c.id}`, { initiative: c.kind === 'character' ? 30 : 20 - i });
+      }
+      await made(`encounters/${fightId}/start`, {});
+      h.resetMock();
+    });
+
+    it('plays each of them by itself, one after the other, and stops at a character', async () => {
+      const endTurn = () => call('end_turn', { encounterId: fightId });
+      h.script(
+        { text: '', toolCalls: [endTurn()] }, { text: 'The grey wolf growls.' },
+        { text: '', toolCalls: [endTurn()] }, { text: 'The white wolf waits.' },
+      );
+      // A person ends the turn of the character; nobody writes to the AI.
+      await made(`encounters/${fightId}/next-turn`, {});
+      await until(async () => (await onTurn()) === 'Mira' && h.mock.received.length === 4);
+      await quiet();
+      expect(h.mock.received).toHaveLength(4);
+      expect(forCreatures()).toBe(4);
+      h.assertScriptDrained();
+    });
+
+    it('goes on with the monster after the turn in which the AI ended the turn of a character', async () => {
+      const calls = [call('end_turn', { encounterId: fightId })];
+      h.script(
+        { text: '', toolCalls: calls }, { text: 'Mira is done.' },
+        { text: 'The grey wolf only growls.' },
+      );
+      await request(h.server).post(`/api/v1/campaigns/${campaignId}/ai-dm/message`).set('Cookie', playerCookie).send({ input: 'I am done.' });
+      await until(() => h.mock.received.length === 3);
+      await quiet();
+      // It did not end that turn. It is not asked again and again, but answers the next message.
+      expect(h.mock.received).toHaveLength(3);
+      expect(forCreatures()).toBe(1);
+      expect(await onTurn()).toBe('Grey wolf');
+    });
+
+    it.each([
+      ['a DM approves every change', () => approveEverything(true)],
+      ['the AI is paused', () => api('post', `campaigns/${campaignId}/ai-dm/pause`, { paused: true })],
+      ['the AI is off', () => api('put', `campaigns/${campaignId}/ai-dm`, { mode: 'off' })],
+    ])('starts nothing while %s', async (_when, first) => {
+      expect((await first()).status).toBeLessThan(300);
+      await made(`encounters/${fightId}/next-turn`, {});
+      await quiet();
+      expect(h.mock.received).toHaveLength(0);
+      expect(await onTurn()).toBe('Grey wolf');
+    });
+
+    it('starts nothing when somebody takes a turn back', async () => {
+      h.script({ text: '', toolCalls: [call('end_turn', { encounterId: fightId })] }, { text: 'One.' }, { text: 'Two.' });
+      await made(`encounters/${fightId}/next-turn`, {});
+      await until(() => h.mock.received.length === 3);
+      expect((await api('post', `encounters/${fightId}/undo-turn`, {})).status).toBeLessThan(300);
+      await quiet();
+      expect(h.mock.received).toHaveLength(3);
+    });
+  });
+});

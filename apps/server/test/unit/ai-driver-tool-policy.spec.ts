@@ -1,5 +1,6 @@
 import {
   checkDriverPolicyRateLimits,
+  DRIVER_ALONE_TOOLS,
   DRIVER_AFTERMATH_WINDOW_MS,
   DRIVER_CONFIRM_TOOL_ATTEMPTS_PER_TURN,
   DRIVER_FORBIDDEN_PREFIXES,
@@ -8,6 +9,7 @@ import {
   DRIVER_UNDOABLE_TOOLS,
   isDriverForbiddenToolName,
   isWithinAftermathWindow,
+  mayChangeWorldAlone,
   resolveDriverSessionProfile,
   resolveDriverToolPolicy,
 } from '../../src/modules/ai-driver/driver-tool-policy';
@@ -130,6 +132,63 @@ describe('driver-tool-policy (#474)', () => {
       expect(decision.policy).toBe('confirm');
       expect(decision.offer).toBe(true);
     }
+  });
+
+  describe('changing the world while the AI runs the game alone', () => {
+    const PROFILES = ['prep', 'live', 'aftermath', 'downtime'] as const;
+    const decide = (name: string, world?: 'alone' | 'ask_dm', { collaborative = false, proposalCapable = false, profile = 'live' as (typeof PROFILES)[number] } = {}) =>
+      resolveDriverToolPolicy({
+        profile, collaborative, world, tool: { name, mutating: true, proposalCapable }, onLivePlayAllowList: DRIVER_LIVE_PLAY_TOOL_NAMES.includes(name),
+      });
+
+    it.each(PROFILES)('runs every one of these changes at once (%s)', (profile) => {
+      for (const name of DRIVER_ALONE_TOOLS) expect({ name, ...decide(name, 'alone', { profile }) }).toMatchObject({ name, policy: 'auto', offer: true });
+    });
+
+    it('takes the way to a DM that the tool has when the change is not the AI\'s to make', () => {
+      expect(decide('update_quest', 'ask_dm', { proposalCapable: true }).policy).toBe('propose');
+      expect(decide('set_location_discovery', 'ask_dm').policy).toBe('confirm');
+      expect(decide('add_objective', 'ask_dm').policy).toBe('deny');
+    });
+
+    it('changes nothing while a DM approves every change, and nothing for any other tool', () => {
+      for (const name of DRIVER_ALONE_TOOLS) {
+        for (const proposalCapable of [true, false]) {
+          const approve = { collaborative: true, proposalCapable };
+          expect({ name, ...decide(name, 'alone', approve) }).toEqual({ name, ...decide(name, undefined, approve) });
+          expect(decide(name, 'alone', approve).policy).not.toBe('auto');
+        }
+      }
+      for (const name of ['remove_combatant', 'update_session', 'upsert_faction', 'update_campaign']) {
+        expect({ name, ...decide(name, 'alone') }).toEqual({ name, ...decide(name) });
+      }
+    });
+
+    it('never contains a tool that deletes', () => {
+      for (const name of DRIVER_ALONE_TOOLS) expect(name).not.toMatch(/delete|remove|archive/);
+      expect(decide('delete_quest', 'alone', { proposalCapable: true }).policy).toBe('deny');
+    });
+
+    const seen = { hidden: false, dmSecret: '', portraitUrl: null, ownerUserId: '7' };
+    it.each<[string, Parameters<typeof mayChangeWorldAlone>[0], Record<string, unknown>, boolean]>([
+      ['something new', null, { name: 'Ode' }, true],
+      ['something new and hidden', null, { hidden: true, dmSecret: 'A spy.' }, true],
+      ['something new with a picture', null, { portraitUrl: '/api/v1/attachments/4' }, false],
+      ['a character for a person', null, { ownerUserId: '7' }, false],
+      ['what players see', seen, { body: 'He nods.', status: 'completed' }, true],
+      ['the same picture and owner', seen, { portraitUrl: null, ownerUserId: '7' }, true],
+      ['another owner', seen, { ownerUserId: '8' }, false],
+      ['no owner', seen, { ownerUserId: null }, false],
+      ['hiding it', seen, { hidden: true }, false],
+      ['an unexplored place again', seen, { status: 'unexplored' }, false],
+      ['a first secret', seen, { dmSecret: 'A spy.' }, true],
+      ['a secret that is there', { ...seen, dmSecret: 'A lich.' }, { dmSecret: 'A spy.' }, false],
+      ['text beside a secret', { ...seen, dmSecret: 'A lich.' }, { body: 'He nods.' }, true],
+      ['what is hidden', { ...seen, hidden: true }, { body: 'He nods.' }, false],
+      ['showing it', { ...seen, hidden: true }, { hidden: false }, false],
+    ])('decides about %s', (_what, existing, args, alone) => {
+      expect(mayChangeWorldAlone(existing, args)).toBe(alone);
+    });
   });
 
   describe('starting and ending a fight (#2311)', () => {

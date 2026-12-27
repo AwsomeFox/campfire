@@ -307,6 +307,11 @@ export interface DriverToolset {
  * surface so it never collides with SDK properties.
  */
 const TOOL_COLLECTOR = Symbol('driverToolCollector');
+/** The campaign that the driver's tools act in, for tools that do not name one. */
+const DRIVER_CAMPAIGN = Symbol('driverCampaign');
+
+/** Tools that write lasting text and name only the quest, so the text check needs the campaign from elsewhere. */
+const QUEST_TEXT_TOOLS: ReadonlySet<string> = new Set(['update_quest', 'add_objective', 'update_objective']);
 
 const CampaignIdArg = z.number().int().positive().describe('Campaign id — from list_campaigns or get_campaign_summary');
 const ProposeArg = z
@@ -747,7 +752,9 @@ export class McpToolsService {
     });
     // When a collector is supplied (driver runtime), tool() records every tool onto it
     // as it binds it on the server — so the driver executes the exact same callbacks.
-    if (collector) (server as unknown as { [TOOL_COLLECTOR]?: Map<string, DriverTool> })[TOOL_COLLECTOR] = collector;
+    if (collector) {
+      Object.assign(server, { [TOOL_COLLECTOR]: collector, [DRIVER_CAMPAIGN]: user.tokenContext?.campaignId ?? undefined });
+    }
     this.registerReadTools(server, user);
     this.registerWriteTools(server, user);
     this.registerResources(server, user);
@@ -883,8 +890,11 @@ export class McpToolsService {
           campaignId,
         });
 
-        if (writtenByDriver && mutating && campaignId) {
-          await this.assertDriverTextAllowed(campaignId, validated);
+        const checkedCampaign =
+          campaignId ??
+          (QUEST_TEXT_TOOLS.has(name) ? (server as unknown as { [DRIVER_CAMPAIGN]?: number })[DRIVER_CAMPAIGN] : undefined);
+        if (writtenByDriver && mutating && checkedCampaign) {
+          await this.assertDriverTextAllowed(checkedCampaign, validated);
         }
 
         // Its own copy of the context, because one POST can carry several calls. The transport

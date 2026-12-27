@@ -403,4 +403,21 @@ describe('AI Driver loot/treasury tools (#1021)', () => {
       code: 'treasury_grant_cap_exceeded',
     });
   });
+
+  it('counts what an AI that runs the game alone gives without a fight, for half an hour', () => {
+    const session: Parameters<typeof syncAftermathGrantWindow>[0] = {};
+    const now = Date.parse('2026-01-01T12:00:00.000Z');
+    syncAftermathGrantWindow(session, null, now, true);
+    noteDriverEconomyGrant(session, 'adjust_treasury', { delta: { gp: DRIVER_TREASURY_SESSION_GRANT_CAP } });
+    const guard = () =>
+      guardDriverLivePlayArgs('adjust_treasury', { delta: { gp: 1 } }, { ...session, driverGeneratedMapIds: [], generateMapCallsThisTurn: 0 });
+    syncAftermathGrantWindow(session, null, now + DRIVER_AFTERMATH_WINDOW_MS - 1, true);
+    expect(guard()).toMatchObject({ ok: false, code: 'treasury_grant_cap_exceeded' });
+    syncAftermathGrantWindow(session, null, now + DRIVER_AFTERMATH_WINDOW_MS + 1, true);
+    expect(guard()).toMatchObject({ ok: true });
+
+    // While a DM approves every change, nothing is counted without a fight, as before.
+    syncAftermathGrantWindow(session, null, now, false);
+    expect(session.aftermathGrantWindow).toBeUndefined();
+  });
 });
