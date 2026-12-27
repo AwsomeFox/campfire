@@ -29,6 +29,8 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
   const toolsets = {} as Record<Role, DriverToolset>;
   let campaignId: number;
   let hero: number;
+  /** A fight in another campaign of the same DM. */
+  let foreignFight: number;
   /** One thing of each kind that players never saw. */
   const secret = {} as Record<Kind, number>;
 
@@ -89,6 +91,8 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
     const dmAgent = request.agent(server);
     await dmAgent.post('/api/v1/auth/setup').send({ username: 'things-dm', password: PASSWORD });
     campaignId = (await dmAgent.post('/api/v1/campaigns').send({ name: 'Hidden things' })).body.id;
+    const elsewhere = (await dmAgent.post('/api/v1/campaigns').send({ name: 'Elsewhere' })).body.id;
+    foreignFight = (await dmAgent.post(`/api/v1/campaigns/${elsewhere}/encounters`).send({ name: 'Their fight' })).body.id;
     userIds.dm = (await dmAgent.get('/api/v1/me')).body.user.id;
     for (const role of ['dm', 'player', 'viewer'] as const) {
       let agent = dmAgent;
@@ -192,6 +196,26 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
     const done = await rest<{ request: CheckRequest }>('player', 'post', `/check-requests/${made.id}/roll`, {});
     expect(done.request.encounterId).toBeNull();
     expect(await rest('dm', 'get', inCampaign('check-requests'))).toEqual([expect.objectContaining({ encounterId: secret.encounter })]);
+  });
+
+  it('a check request takes no fight that is not in the campaign', async () => {
+    const before = await rest('dm', 'get', inCampaign('check-requests'));
+    const asked = { characterIds: [hero], checkId: 'ability:STR' };
+    for (const encounterId of [foreignFight, MISSING]) {
+      expect((await send('dm', 'post', inCampaign('check-requests'), { ...asked, encounterId })).status).toBe(404);
+      expect((await call('dm', 'request_check', { campaignId, ...asked, encounterId })).status).toBe(404);
+    }
+    expect(await rest('dm', 'get', inCampaign('check-requests'))).toEqual(before);
+  });
+
+  it('a faction does not list a member that is in the trash', async () => {
+    const faction = await make('faction', 'Guild', false);
+    const kept = await make('npc', 'Stays', false, { factionId: faction });
+    const trashed = await make('npc', 'Leaves', false, { factionId: faction });
+    await rest('dm', 'delete', `/npcs/${trashed}`);
+    for (const role of ['dm', 'player'] as const) {
+      expect(await rest(role, 'get', `/factions/${faction}`)).toMatchObject({ members: [{ id: kept }] });
+    }
   });
 
   describe('links from things players see to things they do not', () => {
@@ -328,6 +352,28 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
     expect((await mine('player')).entityId).toBeNull();
     await rest('dm', 'patch', `/npcs/${made}`, { hidden: false });
     expect((await mine('player')).entityId).toBe(made);
+  });
+
+  it('an approved proposal shows its author what the DM changed only once they may see the thing', async () => {
+    const read = async (role: Role, id: number) => {
+      const own = (await rest<Proposal[]>(role, 'get', inCampaign('proposals'))).find((p) => p.id === id)!;
+      const viaMcp = (await mcp<Proposal[]>(role, 'list_proposals', { campaignId })).find((p) => p.id === id)!;
+      expect(viaMcp.payload).toEqual(own.payload);
+      return own.payload;
+    };
+    const { proposal } = await rest<{ proposal: Proposal }>('player', 'post', inCampaign('npcs?proposed=true'), { name: 'Old man', body: 'He knows things' });
+    const final = { name: 'Vermilion king', body: 'He is the villain', hidden: true };
+    await rest('dm', 'post', `/proposals/${proposal.id}/approve`, { payload: final });
+    expect(await read('dm', proposal.id)).toMatchObject(final);
+    expect(await read('player', proposal.id)).toEqual(proposal.payload);
+    const made = (await rest<Proposal[]>('dm', 'get', inCampaign('proposals'))).find((p) => p.id === proposal.id)!.entityId!;
+    await rest('dm', 'patch', `/npcs/${made}`, { hidden: false });
+    expect(await read('player', proposal.id)).toMatchObject({ name: 'Vermilion king' });
+
+    const open = await make('npc', 'Shopkeeper', false);
+    const change = (await rest<{ proposal: Proposal }>('player', 'patch', `/npcs/${open}?proposed=true`, { body: 'Sells rope' })).proposal;
+    await rest('dm', 'post', `/proposals/${change.id}/approve`, { payload: { name: 'Vermilion spy', body: 'Sells secrets', hidden: true } });
+    expect(await read('player', change.id)).toEqual(change.payload);
   });
 
   it("a proposal about someone else's sheet does not hand over the sheet", async () => {

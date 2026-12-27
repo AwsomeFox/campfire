@@ -63,7 +63,7 @@ export class NpcsService {
    * faction itself is visible.
    */
   async listForFaction(factionId: number, role: Role): Promise<Npc[]> {
-    const rows = await this.db.select().from(npcs).where(eq(npcs.factionId, factionId));
+    const rows = await this.db.select().from(npcs).where(and(eq(npcs.factionId, factionId), notDeleted(npcs.deletedAt)));
     if (rows.length === 0) return [];
     const members = redactSecrets(filterHidden(rows.map(toDomain), role), role);
     return withoutUnseenLinks(this.db, rows[0].campaignId, members, LINKED_THINGS.npc, role);

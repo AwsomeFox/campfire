@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { AiGenerationProvenance } from '@campfire/schema';
 import type { EntityType, Proposal, ProposalAction, Role } from '@campfire/schema';
 import { DB, type DrizzleDb } from '../../db/db.module';
@@ -22,7 +22,7 @@ import { toDomain as locationToDomain } from '../locations/locations.service';
 import { toDomain as sessionToDomain } from '../sessions/sessions.service';
 import { toDomain as characterToDomain } from '../characters/characters.service';
 import { toEventDomain as timelineEventToDomain } from '../timeline/timeline.service';
-import { isSnapshotHiddenFromNonDm, projectProposals } from './proposal-projection';
+import { isSnapshotHiddenFromNonDm, projectProposals, redactProposalRecord } from './proposal-projection';
 import { hashProposalSnapshot } from './proposal-snapshot';
 import { turnsOfProposals } from '../ai-driver/ai-driver-transcript.service';
 
@@ -202,8 +202,8 @@ export class ProposalRecordsService {
   /**
    * These proposals, all of one campaign, as this caller may read them. Whoever proposed something
    * about a thing they see gets no number of a thing they do not: not in a link, and not as what an
-   * approved proposal became while that is still hidden. The hash is over the whole record, so it
-   * would let them check a guess.
+   * approved proposal became while that is still hidden, nor what the DM changed in it. The hash is
+   * over the whole record, so it would let them check a guess.
    */
   private async project(list: Proposal[], role: Role): Promise<Proposal[]> {
     const out = projectProposals(list, role);
@@ -213,10 +213,18 @@ export class ProposalRecordsService {
       this.db,
       campaignId,
       // Rules are never hidden; story arcs, beats and generated maps are for the DM alone.
-      out.filter((p) => p.action === 'create' && !['rule_entry', 'story_arc', 'story_beat', 'map'].includes(p.entityType)),
+      out.filter((p) => (p.action === 'create' || p.status === 'approved') && !['rule_entry', 'story_arc', 'story_beat', 'map'].includes(p.entityType)),
       role,
     );
+    const unseen = out.filter((p) => p.status === 'approved' && p.entityType !== 'rule_entry' && !made.has(`${p.entityType}:${p.entityId}`));
+    const proposed = unseen.length === 0 ? [] : await this.db
+      .select({ id: proposals.id, payload: proposals.proposedPayload })
+      .from(proposals)
+      .where(and(inArray(proposals.id, unseen.map((p) => p.id)), isNotNull(proposals.proposedPayload)));
+    const proposedById = new Map(proposed.map((row) => [row.id, fromJsonText<Record<string, unknown>>(row.payload!, {})]));
     for (const p of out) {
+      const own = proposedById.get(p.id);
+      if (own) p.payload = redactProposalRecord(own);
       p.baseSnapshotHash = null;
       if (p.action === 'create' && p.entityType !== 'rule_entry' && !made.has(`${p.entityType}:${p.entityId}`)) p.entityId = null;
       // Only the owner of a character reads its sheet; everybody knows its name.
@@ -779,7 +787,7 @@ export class ProposalRecordsService {
       }
       if (opts?.payload !== undefined) {
         tx.update(proposals)
-          .set({ payload: toJsonText(opts.payload), updatedAt: ts })
+          .set({ payload: toJsonText(opts.payload), proposedPayload: row.payload, updatedAt: ts })
           .where(and(eq(proposals.id, id), eq(proposals.status, 'approved')))
           .run();
       }

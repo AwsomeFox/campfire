@@ -1316,6 +1316,7 @@ CREATE TABLE IF NOT EXISTS proposals (
   entity_id INTEGER,
   action TEXT NOT NULL,
   payload TEXT NOT NULL DEFAULT '{}',
+  proposed_payload TEXT,
   snapshot TEXT,
   base_updated_at TEXT,
   base_snapshot_hash TEXT,

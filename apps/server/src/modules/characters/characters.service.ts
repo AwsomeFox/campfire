@@ -87,7 +87,7 @@ import {
   sheetConditionWriteSetFromNames,
 } from '../../common/conditions';
 import { redactSecret, redactSecrets } from '../../common/redact';
-import { withoutUnseenLinks } from '../../common/anchor-visibility';
+import { assertAnchorVisible, withoutUnseenLinks } from '../../common/anchor-visibility';
 import { AuditService } from '../audit/audit.service';
 import { auditBestEffort } from '../audit/audit-best-effort';
 import { CampaignEventsService } from '../events/campaign-events.service';
@@ -567,6 +567,8 @@ export class CharactersService {
     const mode = input.mode ?? 'flat';
     const ts = nowIso();
     const groupId = randomUUID();
+
+    if (input.encounterId != null) await assertAnchorVisible(this.db, campaignId, 'encounter', input.encounterId, role);
 
     // Phase 1: validate every target before any row is written.
     const validated: Array<{ characterId: number; charRow: typeof characters.$inferSelect; label: string }> = [];
