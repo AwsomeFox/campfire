@@ -2,6 +2,7 @@
   "fightList": {
     "quickFightName": "Quick fight - {{date}}",
     "untitledName": "Untitled encounter - {{date}}",
+    "newHeading": "New encounter",
     "creating": "Creating…",
     "create": "Create",
     "round": "Round {{round}}",

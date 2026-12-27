@@ -1,7 +1,8 @@
 {
   "fightList": {
-    "quickFightName": "قتال سريع - ‎{{date}}",
-    "untitledName": "مواجهة بلا اسم - ‎{{date}}",
+    "quickFightName": "{{date}} - قتال سريع",
+    "untitledName": "{{date}} - مواجهة بلا اسم",
+    "newHeading": "مواجهة جديدة",
     "creating": "جارٍ الإنشاء…",
     "create": "إنشاء",
     "round": "الجولة {{round}}",

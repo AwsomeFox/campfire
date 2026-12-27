@@ -61,10 +61,18 @@ describe('the list of fights', () => {
     expect(await screen.findByRole('option', { name: 'الجلسة 4' })).toBeTruthy();
     expect(englishTexts()).toEqual([]);
 
-    // The suggested name is in the reader's language, and that is what is saved.
+    // The suggested name is in the reader's language, and that is what is saved. It has no invisible
+    // characters, or a search for the name as it is shown would not find it.
     fireEvent.click(screen.getByRole('button', { name: 'إنشاء' }));
     await waitFor(() => expect(server.to('POST', '/campaigns/1/encounters')).toHaveLength(1));
-    expect(server.to('POST', '/campaigns/1/encounters')[0]?.body).toMatchObject({ name: expect.stringMatching(/^مواجهة بلا اسم - \u200e\d{4}-\d\d-\d\d$/) });
+    expect(server.to('POST', '/campaigns/1/encounters')[0]?.body).toMatchObject({ name: expect.stringMatching(/^\d{4}-\d\d-\d\d - مواجهة بلا اسم$/) });
+  });
+
+  test('the form for a new fight keeps its English heading', async () => {
+    await i18n.changeLanguage('en');
+    open(<EncounterListPage />, { 'GET /campaigns/1/encounters': () => fights });
+    fireEvent.click(await screen.findByTestId('new-encounter-button'));
+    expect(await screen.findByRole('heading', { name: 'New encounter' })).toBeTruthy();
   });
 
   test.each(['dm', 'player'] as const)('the empty list of a %s', async (role) => {

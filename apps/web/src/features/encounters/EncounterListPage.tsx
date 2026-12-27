@@ -412,7 +412,7 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
 
   return (
     <Card className="space-y-3" data-testid="encounter-create-form">
-      <h2 className="font-bold text-white text-sm">{t('encounters.newEncounter')}</h2>
+      <h2 className="font-bold text-white text-sm">{t('fightList.newHeading')}</h2>
       {error && (
         <p className="text-sm text-rose-400" role="alert">
           {error}
