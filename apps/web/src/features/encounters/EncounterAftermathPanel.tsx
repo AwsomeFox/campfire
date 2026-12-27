@@ -13,6 +13,7 @@ import { useCampaign } from '../../app/CampaignContext';
 import { Card, Btn, TextArea, TextInput } from '../../components/ui';
 import { CopyControl } from '../../components/CopyControl';
 import { storeEncounterAftermathRecap } from './encounterAftermathHandoff';
+import { difficultyLabel } from './difficultyText';
 
 type Props = {
   campaignId: number;
@@ -20,7 +21,7 @@ type Props = {
 };
 
 export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { me } = useAuth();
   const usesXp = ruleSystemAdapter(useCampaign(campaignId)?.ruleSystem).usesExperiencePoints !== false;
   const [aftermath, setAftermath] = useState<EncounterAftermath | null>(null);
@@ -84,7 +85,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         milestoneNote: isMilestone ? milestoneNote : undefined,
       });
       setAftermath(updated);
-      setActionSuccess(isMilestone ? 'Milestone progress recorded!' : 'XP awarded to party!');
+      setActionSuccess(isMilestone ? t('fightList.after.success.milestone') : t('fightList.after.success.xp'));
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.applyXp' }));
     } finally {
@@ -102,7 +103,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         ownerType: 'party',
       });
       setAftermath(updated);
-      setActionSuccess('Item transferred to party inventory!');
+      setActionSuccess(t('fightList.after.success.item'));
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.transferLoot' }));
     } finally {
@@ -120,7 +121,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         transferCoins: aftermath.loot.coins,
       });
       setAftermath(updated);
-      setActionSuccess('Coins added to party treasury!');
+      setActionSuccess(t('fightList.after.success.coins'));
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.transferLoot' }));
     } finally {
@@ -140,7 +141,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         objectiveIndex,
       });
       setAftermath(updated);
-      setActionSuccess('Quest status updated!');
+      setActionSuccess(t('fightList.after.success.quest'));
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.updateQuest' }));
     } finally {
@@ -160,7 +161,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
       });
       setAftermath(updated);
       setBeatTitle('');
-      setActionSuccess('Storyline beat logged!');
+      setActionSuccess(t('fightList.after.success.beat'));
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.updateBeat' }));
     } finally {
@@ -179,7 +180,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
       });
       setAftermath(updated);
       setTimelineTitle('');
-      setActionSuccess('Timeline event added!');
+      setActionSuccess(t('fightList.after.success.timeline'));
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.addTimeline' }));
     } finally {
@@ -231,6 +232,8 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
   const gridCols = handoffs.questPath && handoffs.sessionPath ? 'sm:grid-cols-2 lg:grid-cols-3' : handoffs.questPath || handoffs.sessionPath ? 'sm:grid-cols-2' : 'sm:grid-cols-2';
 
   const totalCoins = loot.coins.cp + loot.coins.sp + loot.coins.ep + loot.coins.gp + loot.coins.pp;
+  const names = (list: { name: string }[]) =>
+    new Intl.ListFormat(i18n.language, { type: 'unit' }).format(list.map((c) => c.name));
 
   return (
     <Card density="comfortable" className="space-y-4" role="region" aria-labelledby="encounter-aftermath-heading">
@@ -262,22 +265,22 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         </h3>
         <div className="flex gap-4 flex-wrap text-[13px]">
           <span>
-            Rounds: <b>{outcome.rounds}</b>
+            {t('fightList.after.rounds')} <b>{outcome.rounds}</b>
           </span>
           <span>
-            Dead: <b>{outcome.dead.length}</b>
+            {t('fightList.after.dead')} <b>{outcome.dead.length}</b>
             {outcome.dead.length > 0 && (
-              <span className="text-muted"> ({outcome.dead.map((c) => c.name).join(', ')})</span>
+              <span className="text-muted"> ({names(outcome.dead)})</span>
             )}
           </span>
           <span>
-            Downed: <b>{outcome.downed.length}</b>
+            {t('fightList.after.downed')} <b>{outcome.downed.length}</b>
             {outcome.downed.length > 0 && (
-              <span className="text-muted"> ({outcome.downed.map((c) => c.name).join(', ')})</span>
+              <span className="text-muted"> ({names(outcome.downed)})</span>
             )}
           </span>
           <span>
-            Survivors: <b>{outcome.survivors.length}</b>
+            {t('fightList.after.survivors')} <b>{outcome.survivors.length}</b>
           </span>
         </div>
 
@@ -285,11 +288,11 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         <div className="p-3 bg-slate-800/60 rounded-md border border-slate-700/60 space-y-2 mt-2">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <span className="text-xs font-semibold text-slate-200">
-              {milestoneMode ? 'Milestone Progression' : 'XP Award'}
+              {milestoneMode ? t('fightList.after.milestoneTitle') : t('fightList.after.xpTitle')}
             </span>
             {xpAwarded && (
               <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-                Awarded
+                {t('fightList.after.awarded')}
               </span>
             )}
           </div>
@@ -297,7 +300,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
             <p className="text-xs text-slate-400 m-0">
               {t('encounters.aftermath.xpSuggested', {
                 amount: xp.suggestedPerCharacter,
-                label: xp.difficultyLabel,
+                label: difficultyLabel(t, aftermath.difficulty),
                 total: xp.suggestedPartyTotal,
               })}
             </p>
@@ -306,7 +309,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
             <div className="flex items-center gap-2 flex-wrap">
               <TextInput
                 type="number"
-                placeholder={xp.suggestedPerCharacter ? String(xp.suggestedPerCharacter) : 'Custom XP'}
+                placeholder={xp.suggestedPerCharacter ? String(xp.suggestedPerCharacter) : t('fightList.after.customXp')}
                 value={customXp}
                 onChange={(e) => setCustomXp(e.target.value)}
                 className="w-32 text-xs"
@@ -317,14 +320,14 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
                 disabled={busyAction === 'xp'}
                 onClick={() => void handleApplyXp(false)}
               >
-                {busyAction === 'xp' ? 'Awarding...' : xpAwarded ? 'Re-Award XP' : 'Award XP to Party'}
+                {busyAction === 'xp' ? t('fightList.after.awarding') : xpAwarded ? t('fightList.after.awardAgain') : t('fightList.after.award')}
               </Btn>
             </div>
           ) : (
             <div className="flex items-center gap-2 flex-wrap">
               <TextInput
                 type="text"
-                placeholder="Milestone note (e.g. Defeated Goblin Leader)"
+                placeholder={t('fightList.after.milestoneNote')}
                 value={milestoneNote}
                 onChange={(e) => setMilestoneNote(e.target.value)}
                 className="flex-1 text-xs"
@@ -335,7 +338,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
                 disabled={busyAction === 'xp'}
                 onClick={() => void handleApplyXp(true)}
               >
-                {busyAction === 'xp' ? 'Recording...' : 'Record Milestone Progress'}
+                {busyAction === 'xp' ? t('fightList.after.recording') : t('fightList.after.recordMilestone')}
               </Btn>
             </div>
           )}
@@ -345,22 +348,22 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
       {/* Loot & Treasury Section */}
       <section aria-labelledby="encounter-aftermath-loot-heading" className="space-y-2">
         <h3 id="encounter-aftermath-loot-heading" className="text-xs font-bold uppercase tracking-wide text-slate-400 m-0">
-          Loot & Treasury
+          {t('fightList.after.loot')}
         </h3>
         <div className="p-3 bg-slate-800/60 rounded-md border border-slate-700/60 space-y-3">
           {loot.items.length > 0 && (
             <div className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">Items Found</span>
+              <span className="text-xs font-semibold text-slate-300">{t('fightList.after.itemsFound')}</span>
               <ul className="space-y-1.5 m-0 p-0 list-none text-xs">
                 {loot.items.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-2 p-2 bg-slate-900/40 rounded border border-slate-700/40">
                     <div>
-                      <span className="font-medium text-white">{item.name}</span>
+                      <bdi className="font-medium text-white">{item.name}</bdi>
                       {item.qty > 1 && <span className="text-slate-400"> (x{item.qty})</span>}
                       {item.notes && <p className="text-[11px] text-slate-400 m-0">{item.notes}</p>}
                     </div>
                     {item.claimed ? (
-                      <span className="text-[11px] font-semibold text-emerald-400">Claimed</span>
+                      <span className="text-[11px] font-semibold text-emerald-400">{t('fightList.after.claimed')}</span>
                     ) : (
                       <Btn
                         type="button"
@@ -368,7 +371,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
                         disabled={busyAction === `item-${item.id}`}
                         onClick={() => void handleTransferItem(item.id)}
                       >
-                        {busyAction === `item-${item.id}` ? 'Transferring...' : 'Transfer to Party'}
+                        {busyAction === `item-${item.id}` ? t('fightList.after.transferring') : t('fightList.after.transfer')}
                       </Btn>
                     )}
                   </li>
@@ -380,17 +383,15 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
           {totalCoins > 0 && (
             <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-700/40">
               <div className="text-xs">
-                <span className="font-semibold text-slate-300">Currency: </span>
-                <span className="text-amber-300 font-mono">
-                  {loot.coins.gp > 0 && `${loot.coins.gp} gp `}
-                  {loot.coins.sp > 0 && `${loot.coins.sp} sp `}
-                  {loot.coins.cp > 0 && `${loot.coins.cp} cp `}
-                  {loot.coins.ep > 0 && `${loot.coins.ep} ep `}
-                  {loot.coins.pp > 0 && `${loot.coins.pp} pp `}
+                <span className="font-semibold text-slate-300">{t('fightList.after.currency')} </span>
+                <span className="text-amber-300 font-mono rtl:font-sans">
+                  {(['gp', 'sp', 'cp', 'ep', 'pp'] as const)
+                    .filter((coin) => loot.coins[coin] > 0)
+                    .map((coin) => `${t(`fightList.after.coins.${coin}`, { count: loot.coins[coin] })} `)}
                 </span>
               </div>
               {loot.coinsClaimed ? (
-                <span className="text-[11px] font-semibold text-emerald-400">Treasury Claimed</span>
+                <span className="text-[11px] font-semibold text-emerald-400">{t('fightList.after.coinsClaimed')}</span>
               ) : (
                 <Btn
                   type="button"
@@ -398,7 +399,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
                   disabled={busyAction === 'coins'}
                   onClick={() => void handleTransferCoins()}
                 >
-                  {busyAction === 'coins' ? 'Adding...' : 'Add Coins to Treasury'}
+                  {busyAction === 'coins' ? t('fightList.after.addingCoins') : t('fightList.after.addCoins')}
                 </Btn>
               )}
             </div>
@@ -409,12 +410,12 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
       {/* Quest & Storyline Updates */}
       <section aria-labelledby="encounter-aftermath-updates-heading" className="space-y-2">
         <h3 id="encounter-aftermath-updates-heading" className="text-xs font-bold uppercase tracking-wide text-slate-400 m-0">
-          Quest & Storyline Progress
+          {t('fightList.after.progress')}
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {aftermath.questId && (
             <div className="p-3 bg-slate-800/60 rounded-md border border-slate-700/60 space-y-2">
-              <span className="text-xs font-semibold text-slate-200">Quest Status</span>
+              <span className="text-xs font-semibold text-slate-200">{t('fightList.after.questStatus')}</span>
               <div className="flex gap-1.5 flex-wrap">
                 <Btn
                   type="button"
@@ -422,18 +423,18 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
                   disabled={busyAction === 'quest'}
                   onClick={() => void handleUpdateQuest('completed')}
                 >
-                  Mark Quest Completed
+                  {t('fightList.after.questDone')}
                 </Btn>
               </div>
             </div>
           )}
 
           <div className="p-3 bg-slate-800/60 rounded-md border border-slate-700/60 space-y-2">
-            <span className="text-xs font-semibold text-slate-200">Log Story Beat</span>
+            <span className="text-xs font-semibold text-slate-200">{t('fightList.after.beat')}</span>
             <div className="flex items-center gap-1.5">
               <TextInput
                 type="text"
-                placeholder="Beat title (e.g. Cleared Goblins)"
+                placeholder={t('fightList.after.beatTitle')}
                 value={beatTitle}
                 onChange={(e) => setBeatTitle(e.target.value)}
                 className="text-xs flex-1"
@@ -444,17 +445,17 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
                 disabled={busyAction === 'beat' || !beatTitle.trim()}
                 onClick={() => void handleCreateBeat()}
               >
-                Log Beat
+                {t('fightList.after.logBeat')}
               </Btn>
             </div>
           </div>
 
           <div className="p-3 bg-slate-800/60 rounded-md border border-slate-700/60 space-y-2 sm:col-span-2">
-            <span className="text-xs font-semibold text-slate-200">Timeline Event</span>
+            <span className="text-xs font-semibold text-slate-200">{t('fightList.after.timeline')}</span>
             <div className="flex items-center gap-1.5">
               <TextInput
                 type="text"
-                placeholder="Timeline event title (e.g. Battle of Red Rock)"
+                placeholder={t('fightList.after.timelineTitle')}
                 value={timelineTitle}
                 onChange={(e) => setTimelineTitle(e.target.value)}
                 className="text-xs flex-1"
@@ -465,7 +466,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
                 disabled={busyAction === 'timeline' || !timelineTitle.trim()}
                 onClick={() => void handleAddTimelineEvent()}
               >
-                Add Event
+                {t('fightList.after.addEvent')}
               </Btn>
             </div>
           </div>
@@ -482,6 +483,7 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         </div>
         <TextArea
           readOnly
+          dir="auto"
           value={aftermath.recapDraft}
           rows={6}
           className="font-mono text-xs min-h-[6rem]"
@@ -495,17 +497,17 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
         </p>
       </section>
 
-      <nav aria-label="Post-encounter hand-offs" className={`grid grid-cols-1 gap-2 ${gridCols}`}>
+      <nav aria-label={t('fightList.after.handoffs')} className={`grid grid-cols-1 gap-2 ${gridCols}`}>
         <Link
           to={handoffs.recapPath}
           onClick={primeRecapNavigation}
-          className="btn btn-primary min-w-0 min-h-11 flex-col !items-start text-left"
+          className="btn btn-primary min-w-0 min-h-11 flex-col !items-start text-start"
         >
           <span className="font-semibold">{t('encounters.aftermath.writeRecap')}</span>
           <span className="text-[11px] text-muted font-normal">{t('encounters.aftermath.writeRecapHint')}</span>
         </Link>
         {usesXp && (
-          <Link to={handoffs.awardXpPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-left">
+          <Link to={handoffs.awardXpPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-start">
             <span className="font-semibold">{t('encounters.aftermath.awardXp')}</span>
             <span className="text-[11px] text-muted font-normal">
               {xp.suggestedPerCharacter != null
@@ -514,18 +516,18 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
             </span>
           </Link>
         )}
-        <Link to={handoffs.inventoryPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-left">
+        <Link to={handoffs.inventoryPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-start">
           <span className="font-semibold">{t('encounters.aftermath.distributeLoot')}</span>
           <span className="text-[11px] text-muted font-normal">{t('encounters.aftermath.distributeLootHint')}</span>
         </Link>
         {handoffs.questPath && (
-          <Link to={handoffs.questPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-left">
+          <Link to={handoffs.questPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-start">
             <span className="font-semibold">{t('encounters.aftermath.updateQuest')}</span>
             <span className="text-[11px] text-muted font-normal">{t('encounters.aftermath.updateQuestHint')}</span>
           </Link>
         )}
         {handoffs.sessionPath && (
-          <Link to={handoffs.sessionPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-left">
+          <Link to={handoffs.sessionPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-start">
             <span className="font-semibold">{t('encounters.aftermath.openSession')}</span>
             <span className="text-[11px] text-muted font-normal">{t('encounters.aftermath.openSessionHint')}</span>
           </Link>

@@ -4376,7 +4376,7 @@ export class EncountersService {
       };
     });
 
-    const fallbacks = this.buildPreviewFallbacks(result.picks.length, reported.status, ruleSystem, partyLevels);
+    const fallbacks = this.buildPreviewFallbacks(result.picks.length, reported.status, adapter.label, partyLevels);
 
     return {
       roster,
@@ -4405,11 +4405,11 @@ export class EncountersService {
   }
 
   /** Actionable guidance when the system can't score difficulty or there is no party (issue #412). */
-  private buildPreviewFallbacks(creatureCount: number, status: EncounterDifficulty['status'], ruleSystem: string | null, partyLevels: number[]): string[] {
+  private buildPreviewFallbacks(creatureCount: number, status: EncounterDifficulty['status'], systemLabel: string, partyLevels: number[]): string[] {
     const out: string[] = [];
     if (creatureCount > 0 && status === 'unsupported') {
       out.push(
-        `${ruleSystem ?? 'This rule system'} has no built-in XP/CR encounter budget, so difficulty can't be estimated. The roster is still valid — commit it and judge the balance yourself, or switch the campaign to a supported system for automatic difficulty.`,
+        `${systemLabel} has no built-in XP/CR encounter budget, so difficulty can't be estimated. The roster is still valid — commit it and judge the balance yourself, or switch the campaign to a supported system for automatic difficulty.`,
       );
     }
     if (partyLevels.length === 0) {

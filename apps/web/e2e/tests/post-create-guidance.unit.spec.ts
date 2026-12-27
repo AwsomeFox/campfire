@@ -3,12 +3,11 @@ import {
   activeLifecycleStepId,
   encounterLifecycleSteps,
   ENCOUNTER_LIFECYCLE_STEPS,
-  ENCOUNTER_NAME_HELP,
   ENCOUNTER_NAME_ID,
-  ENCOUNTER_NAME_LABEL,
   playerGuidance,
   preparingGuidance,
 } from '../../src/features/encounters/postCreateGuidance';
+import { enText } from '../lib/enText';
 
 test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
   test('auto-added party lead never asks to add the party again', () => {
@@ -119,8 +118,8 @@ test.describe('post-create encounter guidance (issue #431 & #1470)', () => {
   });
 
   test('encounter name has a durable label and validation help', () => {
-    expect(ENCOUNTER_NAME_LABEL).toBe('Encounter name');
+    expect(enText('fightList.name')).toBe('Encounter name');
     expect(ENCOUNTER_NAME_ID).toBe('encounter-name');
-    expect(ENCOUNTER_NAME_HELP.toLowerCase()).toMatch(/required/);
+    expect(enText('fightList.nameHelp').toLowerCase()).toMatch(/required/);
   });
 });

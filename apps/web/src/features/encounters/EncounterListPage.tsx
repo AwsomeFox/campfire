@@ -11,26 +11,12 @@ import { api, API, translateApiError } from '../../lib/api';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
 import { Card, Btn, Skeleton, ErrorNote, EmptyState, Chip, TextInput } from '../../components/ui';
 import { Field } from '../../components/Field';
-import {
-  ENCOUNTER_CREATE_PREFIX,
-  ENCOUNTER_FIELD,
-  ENCOUNTER_LOCATION_HELP,
-  ENCOUNTER_LOCATION_LABEL,
-  ENCOUNTER_QUEST_HELP,
-  ENCOUNTER_QUEST_LABEL,
-  ENCOUNTER_SESSION_HELP,
-  ENCOUNTER_SESSION_LABEL,
-} from '../../components/formFieldLabels';
+import { ENCOUNTER_CREATE_PREFIX, ENCOUNTER_FIELD } from '../../components/formFieldLabels';
 import { AudienceField, audienceToHidden, type AudienceValue } from '../../components/AudienceField';
 import { PageHeader, type PageHeaderSecondaryAction } from '../../components/PageHeader';
 import { usePageHeaderDraftWithAi } from '../ai-dm/usePageHeaderDraftWithAi';
 import { useAiDmLiveActivity } from '../ai-dm/useAiDmLiveActivity';
 import { GameIcon } from '../../components/GameIcon';
-import {
-  ENCOUNTER_NAME_HELP,
-  ENCOUNTER_NAME_LABEL,
-  ENCOUNTER_NAME_PLACEHOLDER,
-} from './postCreateGuidance';
 import { GenerateEncounterWizard } from './GenerateEncounterWizard';
 import { useSampleFight } from './useSampleFight';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
@@ -83,8 +69,7 @@ export default function EncounterListPage() {
     setQuickFightLoading(true);
     setError(null);
     try {
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const defaultName = `Quick fight - ${dateStr}`;
+      const defaultName = t('fightList.quickFightName', { date: new Date().toISOString().slice(0, 10) });
       const created = await api.post<Encounter>(`${API}/campaigns/${id}/encounters`, {
         name: defaultName,
         hidden: true,
@@ -200,7 +185,7 @@ export default function EncounterListPage() {
           { key: 'generate', label: t('encounters.generate'), onClick: () => setGenerating(true), disabled: quickFightLoading },
           {
             key: 'quick-fight',
-            label: quickFightLoading ? 'Creating…' : t('encounters.quickFight', 'Quick fight'),
+            label: quickFightLoading ? t('fightList.creating') : t('encounters.quickFight', 'Quick fight'),
             onClick: handleQuickFight,
             disabled: quickFightLoading,
             testId: 'quick-fight-button',
@@ -349,13 +334,13 @@ function EncounterCard({
         </span>
         {encounter.status === 'running' && (
           <span className="tag tag-neutral" style={{ fontSize: 10 }}>
-            Round {encounter.round}
+            {t('fightList.round', { round: encounter.round })}
           </span>
         )}
         {showHidden && encounter.hidden && (
           <Chip variant="failed">
             <span className="inline-flex items-center gap-1">
-              <GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> Hidden
+              <GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> {t('common.hidden')}
             </span>
           </Chip>
         )}
@@ -367,11 +352,11 @@ function EncounterCard({
 /** Minimal shapes for the link-picker option lists. */
 type NamedRow = { id: number; name?: string; title?: string; number?: number };
 
-const defaultEncounterName = () => `Untitled encounter - ${new Date().toISOString().slice(0, 10)}`;
 
 function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCancel: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const defaultEncounterName = () => t('fightList.untitledName', { date: new Date().toISOString().slice(0, 10) });
   const [name, setName] = useState(defaultEncounterName);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -427,7 +412,7 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
 
   return (
     <Card className="space-y-3" data-testid="encounter-create-form">
-      <h2 className="font-bold text-white text-sm">New encounter</h2>
+      <h2 className="font-bold text-white text-sm">{t('encounters.newEncounter')}</h2>
       {error && (
         <p className="text-sm text-rose-400" role="alert">
           {error}
@@ -437,9 +422,9 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
         <Field
           idPrefix={ENCOUNTER_CREATE_PREFIX}
           name={ENCOUNTER_FIELD.name}
-          label={ENCOUNTER_NAME_LABEL}
+          label={t('fightList.name')}
           labelClassName="text-xs text-slate-400"
-          placeholder={ENCOUNTER_NAME_PLACEHOLDER}
+          placeholder={t('fightList.namePlaceholder')}
           value={name}
           onChange={(e) => {
             setName(e.target.value);
@@ -448,7 +433,7 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
           maxLength={120}
           autoFocus
           required
-          help={ENCOUNTER_NAME_HELP}
+          help={t('fightList.nameHelp')}
         />
         <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
           <Field
@@ -457,17 +442,17 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
             as="select"
             label={
               <span className="inline-flex items-center gap-1">
-                <GameIcon slug="treasure-map" size={UI_ICON_SIZE.xs} /> {ENCOUNTER_LOCATION_LABEL}
+                <GameIcon slug="treasure-map" size={UI_ICON_SIZE.xs} /> {t('fightList.location')}
               </span>
             }
             labelClassName="text-xs text-slate-400"
             selectClassName="cf-select text-xs w-full cf-density-xs"
             value={locationId}
             onChange={(e) => setLocationId(e.target.value)}
-            help={ENCOUNTER_LOCATION_HELP}
+            help={t('fightList.locationHelp')}
             optional
           >
-            <option value="">— none —</option>
+            <option value="">{t('encounters.wizard.none')}</option>
             {locations.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name ?? `#${l.id}`}
@@ -480,17 +465,17 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
             as="select"
             label={
               <span className="inline-flex items-center gap-1">
-                <GameIcon slug="scroll-unfurled" size={UI_ICON_SIZE.xs} /> {ENCOUNTER_QUEST_LABEL}
+                <GameIcon slug="scroll-unfurled" size={UI_ICON_SIZE.xs} /> {t('fightList.quest')}
               </span>
             }
             labelClassName="text-xs text-slate-400"
             selectClassName="cf-select text-xs w-full cf-density-xs"
             value={questId}
             onChange={(e) => setQuestId(e.target.value)}
-            help={ENCOUNTER_QUEST_HELP}
+            help={t('fightList.questHelp')}
             optional
           >
-            <option value="">— none —</option>
+            <option value="">{t('encounters.wizard.none')}</option>
             {quests.map((q) => (
               <option key={q.id} value={q.id}>
                 {q.title ?? `#${q.id}`}
@@ -503,20 +488,20 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
             as="select"
             label={
               <span className="inline-flex items-center gap-1">
-                <GameIcon slug="book-cover" size={UI_ICON_SIZE.xs} /> {ENCOUNTER_SESSION_LABEL}
+                <GameIcon slug="book-cover" size={UI_ICON_SIZE.xs} /> {t('fightList.session')}
               </span>
             }
             labelClassName="text-xs text-slate-400"
             selectClassName="cf-select text-xs w-full cf-density-xs"
             value={sessionId}
             onChange={(e) => setSessionId(e.target.value)}
-            help={ENCOUNTER_SESSION_HELP}
+            help={t('fightList.sessionHelp')}
             optional
           >
-            <option value="">— none —</option>
+            <option value="">{t('encounters.wizard.none')}</option>
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title || `Session ${s.number ?? s.id}`}
+                {s.title || t('common.sessionNumber', { number: s.number ?? s.id })}
               </option>
             ))}
           </Field>
@@ -524,10 +509,10 @@ function NewEncounterForm({ campaignId, onCancel }: { campaignId: number; onCanc
         <AudienceField value={audience} onChange={setAudience} entityLabel="encounter" name="encounter-audience" />
         <div className="flex gap-2 justify-end">
           <Btn ghost type="button" onClick={onCancel} disabled={saving}>
-            Cancel
+            {t('common.cancel')}
           </Btn>
           <Btn type="submit" disabled={saving}>
-            {saving ? 'Creating…' : 'Create'}
+            {saving ? t('fightList.creating') : t('fightList.create')}
           </Btn>
         </div>
       </form>

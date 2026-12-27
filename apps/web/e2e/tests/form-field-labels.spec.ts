@@ -8,7 +8,6 @@ import {
   CHARACTER_FIELD,
   ENCOUNTER_CREATE_PREFIX,
   ENCOUNTER_FIELD,
-  ENCOUNTER_LOCATION_LABEL,
   INVENTORY_ADD_PREFIX,
   INVENTORY_FIELD,
   INVENTORY_NAME_LABEL,
@@ -23,7 +22,7 @@ import {
   SESSION_ZERO_PREFIX,
   SESSION_ZERO_SUPPORT_LABEL,
 } from '../../src/components/formFieldLabels';
-import { ENCOUNTER_NAME_LABEL } from '../../src/features/encounters/postCreateGuidance';
+import fightListEn from '../../src/i18n/locales/en/fightList.json';
 import commentsEn from '../../src/i18n/locales/en/comments.json';
 import notesEn from '../../src/i18n/locales/en/notes.json';
 import { seed, stateFor } from './seed';
@@ -84,8 +83,8 @@ test.describe('shared Field labels on authoring surfaces (issue #886)', () => {
 
     const nameIds = fieldIds(ENCOUNTER_CREATE_PREFIX, ENCOUNTER_FIELD.name);
     const locationIds = fieldIds(ENCOUNTER_CREATE_PREFIX, ENCOUNTER_FIELD.locationId);
-    const name = form.getByRole('textbox', { name: new RegExp(ENCOUNTER_NAME_LABEL) });
-    const location = form.getByRole('combobox', { name: new RegExp(ENCOUNTER_LOCATION_LABEL) });
+    const name = form.getByRole('textbox', { name: new RegExp(fightListEn.fightList.name) });
+    const location = form.getByRole('combobox', { name: new RegExp(fightListEn.fightList.location) });
 
     await expect(name).toHaveAttribute('id', nameIds.controlId);
     await expect(location).toHaveAttribute('id', locationIds.controlId);
