@@ -1,10 +1,11 @@
 /** The page of one fight, read in Arabic by a player and by the DM. Much of it used to stay English. */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { CheckRequest, ConditionInstance, EncounterEvent, defaultCombatantStatblock } from '@campfire/schema';
+import { CheckRequest, ConditionInstance, DEFAULT_GENERIC_REST_OPTIONS, DEFAULT_STARFINDER_REST_OPTIONS, EncounterEvent, defaultCombatantStatblock } from '@campfire/schema';
 import i18n from '../../src/i18n';
 import { localeController } from '../../src/i18n/locale';
 import { CheckRequestPrompts } from '../../src/features/encounters/CheckRequests';
+import { formatCombatLogAnnouncement, formatCombatLogEventSummary } from '../../src/features/encounters/combatLogAccessibility';
 import { serverFightText, targetResultText, turnSlotHelp } from '../../src/features/encounters/serverFightText';
 import { attackSpec, installBrowserStubs, renderInApp, stubServer, turnWorkspace } from './support/fight';
 import { aria, fight, goblin, openFight, orc } from './support/fightPage';
@@ -98,6 +99,14 @@ test('a player on the own turn', async () => {
   expect(englishTexts()).toEqual([]);
 });
 
+test('hit points and English rule text keep their order', async () => {
+  const actions = [{ actionIndex: 0, name: '1', source: 'action', resolvable: true, spec: attackSpec(), summary: '6 fire · Three rays of fire.' }];
+  await openFight({ role: 'player', encounter: crowd(), routes: { ...routes, 'GET /encounters/1/turn': () => busyTurn({ suggestedActions: actions }) } });
+  expect((await screen.findByText('6 fire · Three rays of fire.')).dir).toBe('auto');
+  const strip = screen.getByTestId('initiative-strip-tile-11');
+  expect(within(strip).getByText('0 / 20').dir).toBe('ltr');
+});
+
 test('a check that the DM asks for, and its result', async () => {
   const request = CheckRequest.parse({
     id: 1, campaignId: 1, characterId: 7, characterName: 'Aria', encounterId: 1, checkId: 'x', checkLabel: '1', mode: 'normal', dc: 12,
@@ -148,6 +157,15 @@ describe('sentences of the server', () => {
     'death save d20 roll 1: Natural 1! (2 failures) — totals: 0 succ / 2 fail',
     'death save d20 roll 12: Success (rolled 12) — totals: 3 succ / 1 fail (Stabilized)',
     'Repeat CON DC 13 save against Poisoned (save ends).', 'Bonus Action not yet used (1 of 1 remaining).',
+    'spent 1 action', 'spent 1 bonus', 'spent 1 reaction', 'spent 2 actions', 'spent 1 legendary', 'spent level-1 spell slot',
+    'spent 1 level 3 spell slot (2 remaining)', 'spent 2 level 3 spell slots (1 remaining)', 'restored 1 level 3 spell slot (3 remaining)',
+    'restored 2 level 3 spell slots (3 remaining)', 'spent 1 Ki (1 used, 2 max)', 'restored 1 Ki (0 used, 2 max)',
+    "'s controller was updated", "'s controller was cleared", 'effect removed: Prone',
+    'Turn pointer reset to top of order on reopen (previous current combatant missing)',
+    'Turn pointer reset to top of order on reopen (previous current combatant had no initiative)',
+    'Granted treasury', 'Granted treasury (+5 gp)', 'Granted item: Axe ×2', 'Increased party item quantity by +2', 'Updated party inventory',
+    'limited-use ability uses set by DM', 'death save counters edited: 1 succ / 2 fail', 'escalation die override to +3',
+    'escalation die held at +3', 'escalation die round 2 default +1', '3 token placements', '3 token placements undone',
   ];
 
   test('are the same in English, and translated in Arabic', async () => {
@@ -156,9 +174,40 @@ describe('sentences of the server', () => {
     for (const text of sentences) expect(serverFightText(i18n.t, text)).toBe(text);
   });
 
+  test.each([
+    ['note', 'readied an action: 1'], ['note', 'released their readied action'], ['note', 'is delaying their turn'],
+    ['note', 'is no longer delaying'], ['note', 'began concentrating on Prone'], ['note', 'passed concentration check (DC 10)'],
+    ['note', 'effect applied: Prone'], ['note', 'used 1'], ['correction', 'undid 1'],
+  ])('reach the log and the screen reader in Arabic: %s "%s"', async (type, detail) => {
+    const line = event(1, detail, { type, actor: '7', actorId: 11, target: null, targetId: null });
+    expect(formatCombatLogEventSummary(i18n.t, line)).not.toMatch(/[A-Za-z]/);
+    expect(formatCombatLogAnnouncement(i18n.t, line)).not.toMatch(/[A-Za-z]/);
+    await speak('en');
+    expect(formatCombatLogEventSummary(i18n.t, line)).toBe(`7: ${detail}`);
+  });
+
+  test('about the turn of the lair', async () => {
+    const line = event(1, 'Lair action (initiative 20)', { type: 'turn', actor: 'Lair', target: 'Lair', targetId: null });
+    expect(formatCombatLogEventSummary(i18n.t, line)).toBe('إجراء الوكر (المبادرة 20)');
+    expect(formatCombatLogAnnouncement(i18n.t, line)).not.toMatch(/[A-Za-z]/);
+    await speak('en');
+    expect(formatCombatLogEventSummary(i18n.t, line)).toBe('Lair action (initiative 20)');
+    expect(formatCombatLogAnnouncement(i18n.t, line)).toBe('Round 2. Actor: Lair. Outcome: Lair action (initiative 20).');
+  });
+
   test('that the page does not know, and texts people typed, stay as they are', () => {
     expect(serverFightText(i18n.t, 'The bridge gives way.')).toBe('The bridge gives way.');
     expect(turnSlotHelp(i18n.t, 'My own rule.')).toBe('My own rule.');
     expect(targetResultText(i18n.t, 'hits — 7 damage, Prone')).toBe('أصاب — الضرر 7، ملقى أرضًا');
   });
+});
+
+test('rests have their names in both languages', async () => {
+  const options = [...DEFAULT_GENERIC_REST_OPTIONS, ...DEFAULT_STARFINDER_REST_OPTIONS];
+  for (const { type } of options) expect(i18n.t(`fight.rest.${type}.label`) + i18n.t(`fight.rest.${type}.hint`)).not.toMatch(/[A-Za-z]/);
+  await speak('en');
+  for (const { type, label, description } of options) {
+    expect(i18n.t(`fight.rest.${type}.label`)).toBe(label);
+    expect(i18n.t(`fight.rest.${type}.hint`)).toBe(description);
+  }
 });

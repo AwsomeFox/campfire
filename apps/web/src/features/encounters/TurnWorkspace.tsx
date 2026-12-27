@@ -708,10 +708,10 @@ export function TurnWorkspace({
                           spell-list heuristic above. It's carried in its own field now — still
                           shown here, just no longer masquerading as the action-economy hint. */}
                       {a.equippedItemName && <span className="tag tag-neutral">{t('fight.turn.equipped', { name: a.equippedItemName })}</span>}
-                      {rangeText && <span>{rangeText}</span>}
+                      {rangeText && <span dir="auto">{rangeText}</span>}
                       {targetText && <span>{targetText}</span>}
                     </div>
-                    {a.summary && <span className="text-xs text-muted truncate mt-0.5">{a.summary}</span>}
+                    {a.summary && <span dir="auto" className="text-xs text-muted truncate mt-0.5 rtl:text-right">{a.summary}</span>}
                   </div>
                   {a.resolvable && onUseSuggestedAction && a.actionIndex != null && a.spec && (
                     <button

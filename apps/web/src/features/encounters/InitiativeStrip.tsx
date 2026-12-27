@@ -355,7 +355,7 @@ export const InitiativeStrip = memo(function InitiativeStrip({
               )}
             </div>
             <FloatingNumbers events={feedback} />
-            <span className="text-muted" style={{ fontSize: 10, lineHeight: 1 }}>
+            <span dir="ltr" className="text-muted" style={{ fontSize: 10, lineHeight: 1 }}>
               {hpDisplay(t, c)}
             </span>
           </div>

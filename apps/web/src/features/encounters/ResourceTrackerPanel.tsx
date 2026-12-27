@@ -523,13 +523,13 @@ export function ResourceTrackerPanel({
                       key={opt.type}
                       density="compact"
                       disabled={pendingKeys.has(pendingTargetKey(scope)) || (opt.type === 'stamina' && rpCurrent != null && rpCurrent < 1)}
-                      title={opt.description}
+                      title={t(`fight.rest.${opt.type}.hint`)}
                       onClick={() => {
-                        if (!window.confirm(t('encounters.resourceTracker.confirmRest', { name, kind: opt.label, defaultValue: `${opt.label} for ${name}?` }))) return;
+                        if (!window.confirm(t('encounters.resourceTracker.confirmRest', { name, kind: t(`fight.rest.${opt.type}.label`) }))) return;
                         restMutation.mutate({ characterId: c.characterId as number, kind: opt.type });
                       }}
                     >
-                      {opt.label}
+                      {t(`fight.rest.${opt.type}.label`)}
                     </Btn>
                   ))}
                 </div>

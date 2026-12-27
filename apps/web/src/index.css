@@ -4180,6 +4180,8 @@ html.cf-vtt-chrome-overflow [data-testid='check-request-prompts'] {
   text-transform: uppercase;
   cursor: pointer;
 }
+/* Above the first tile. The tool rail stays on the left in Arabic too, so there is nothing to clear here. */
+[dir='rtl'] .cf-vtt-strip-toggle { left: auto; right: var(--space-3); }
 .cf-vtt-strip-toggle:hover {
   border-color: var(--color-accent);
   color: var(--color-text);

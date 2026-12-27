@@ -115,7 +115,8 @@
       "announceActor": "Actor: {{name}}",
       "announceTarget": "Target: {{name}}",
       "announceOutcome": "Outcome: {{text}}",
-      "newEvents": "{{count}} new combat log events. {{messages}}"
+      "newEvents": "{{count}} new combat log events. {{messages}}",
+      "lair": "Lair"
     },
     "serverText": {
       "tookDamage": "took {{amount}} damage",
@@ -207,7 +208,40 @@
       "listJoin": ", ",
       "uses": "{{name}} uses {{action}}.",
       "nobody": "Nobody is affected.",
-      "noAutomaticEffect": "This action has no automatic effect: the DM must read its text."
+      "noAutomaticEffect": "This action has no automatic effect: the DM must read its text.",
+      "effectRemoved": "effect removed: {{name}}",
+      "slotSpentByAction": "spent level-{{level}} spell slot",
+      "slotSpentLeft": "spent {{count}} level {{level}} spell slot ({{left}} remaining)",
+      "slotsSpentLeft": "spent {{count}} level {{level}} spell slots ({{left}} remaining)",
+      "slotRestoredLeft": "restored {{count}} level {{level}} spell slot ({{left}} remaining)",
+      "slotsRestoredLeft": "restored {{count}} level {{level}} spell slots ({{left}} remaining)",
+      "resourceSpentOf": "spent {{count}} {{name}} ({{used}} used, {{max}} max)",
+      "resourceRestoredOf": "restored {{count}} {{name}} ({{used}} used, {{max}} max)",
+      "controllerUpdated": "'s controller was updated",
+      "controllerCleared": "'s controller was cleared",
+      "turnResetMissing": "Turn pointer reset to top of order on reopen (previous current combatant missing)",
+      "turnResetNoInitiative": "Turn pointer reset to top of order on reopen (previous current combatant had no initiative)",
+      "treasuryGranted": "Granted treasury",
+      "treasuryGrantedAmounts": "Granted treasury ({{amounts}})",
+      "itemGranted": "Granted item: {{item}} ×{{count}}",
+      "itemIncreased": "Increased party item quantity by +{{count}}",
+      "inventoryUpdated": "Updated party inventory",
+      "used": "used {{action}}",
+      "undid": "undid {{action}}",
+      "usesSet": "limited-use ability uses set by DM",
+      "deathSavesEdited": "death save counters edited: {{successes}} succ / {{failures}} fail",
+      "escalationOverride": "escalation die override to +{{value}}",
+      "escalationHeld": "escalation die held at +{{value}}",
+      "escalationRound": "escalation die round {{round}} default +{{value}}",
+      "tokensPlaced": "{{count}} token placements",
+      "tokensPlacedUndone": "{{count}} token placements undone",
+      "cost": {
+        "action": "action",
+        "actions": "actions",
+        "bonus": "bonus",
+        "reaction": "reaction",
+        "legendary": "legendary"
+      }
     },
     "slot": {
       "action": "Action",
@@ -759,6 +793,24 @@
         "crit": "Critical Hit"
       },
       "save": "{{ability}} save"
+    },
+    "rest": {
+      "short": {
+        "label": "Short Rest",
+        "hint": "Take a short rest (1 hour)"
+      },
+      "long": {
+        "label": "Long Rest",
+        "hint": "Take a long rest (8 hours)"
+      },
+      "stamina": {
+        "label": "⚡ Stamina Rest (1 RP)",
+        "hint": "Spend 1 RP to restore full Stamina Points (10-min rest)"
+      },
+      "night": {
+        "label": "🌙 Night's Rest",
+        "hint": "Full Night's Rest (8 hours) — restores full SP, RP, and HP equal to Level"
+      }
     }
   }
 }

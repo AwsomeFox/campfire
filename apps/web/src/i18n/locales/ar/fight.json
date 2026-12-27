@@ -115,7 +115,8 @@
       "announceActor": "الفاعل: ⁨{{name}}⁩",
       "announceTarget": "الهدف: ⁨{{name}}⁩",
       "announceOutcome": "النتيجة: {{text}}",
-      "newEvents": "أحداث جديدة في سجل القتال: {{count}}. {{messages}}"
+      "newEvents": "أحداث جديدة في سجل القتال: {{count}}. {{messages}}",
+      "lair": "الوكر"
     },
     "serverText": {
       "tookDamage": "تلقّى ضررًا مقداره {{amount}}",
@@ -207,7 +208,40 @@
       "listJoin": "، ",
       "uses": "يستخدم ⁨{{name}}⁩: ⁨{{action}}⁩.",
       "nobody": "لا يتأثر أحد.",
-      "noAutomaticEffect": "ليس لهذا الإجراء تأثير تلقائي: على سيد اللعبة أن يقرأ نصه."
+      "noAutomaticEffect": "ليس لهذا الإجراء تأثير تلقائي: على سيد اللعبة أن يقرأ نصه.",
+      "effectRemoved": "أُزيل التأثير: ⁨{{name}}⁩",
+      "slotSpentByAction": "صرف خانة تعويذة من المستوى {{level}}",
+      "slotSpentLeft": "صرف من خانات التعويذات من المستوى {{level}}: {{count}} (بقي {{left}})",
+      "slotsSpentLeft": "صرف من خانات التعويذات من المستوى {{level}}: {{count}} (بقي {{left}})",
+      "slotRestoredLeft": "استعاد من خانات التعويذات من المستوى {{level}}: {{count}} (بقي {{left}})",
+      "slotsRestoredLeft": "استعاد من خانات التعويذات من المستوى {{level}}: {{count}} (بقي {{left}})",
+      "resourceSpentOf": "صرف من ⁨{{name}}⁩: {{count}} (المستهلك {{used}} من {{max}})",
+      "resourceRestoredOf": "استعاد من ⁨{{name}}⁩: {{count}} (المستهلك {{used}} من {{max}})",
+      "controllerUpdated": "تغيّر من يتحكم به",
+      "controllerCleared": "لم يعد أحد معيّنًا للتحكم به",
+      "turnResetMissing": "عاد الدور إلى أول الترتيب عند إعادة فتح القتال (صاحب الدور السابق لم يعد في القتال)",
+      "turnResetNoInitiative": "عاد الدور إلى أول الترتيب عند إعادة فتح القتال (لم تكن لصاحب الدور السابق مبادرة)",
+      "treasuryGranted": "مُنحت المجموعة مالًا",
+      "treasuryGrantedAmounts": "مُنحت المجموعة مالًا (⁨{{amounts}}⁩)",
+      "itemGranted": "مُنح غرض: ⁨{{item}}⁩ ×{{count}}",
+      "itemIncreased": "زادت كمية غرض لدى المجموعة بمقدار {{count}}",
+      "inventoryUpdated": "تحدّثت أغراض المجموعة",
+      "used": "استخدم ⁨{{action}}⁩",
+      "undid": "تراجع عن ⁨{{action}}⁩",
+      "usesSet": "غيّر سيد اللعبة عدد استخدامات قدرة محدودة الاستخدام",
+      "deathSavesEdited": "عُدّل عدّاد رميات الموت: النجاحات {{successes}}، الإخفاقات {{failures}}",
+      "escalationOverride": "نرد التصعيد: حُدّدت القيمة يدويًا (‎+{{value}})",
+      "escalationHeld": "نرد التصعيد: مثبّت على ‎+{{value}}",
+      "escalationRound": "نرد التصعيد: ‎+{{value}} في الجولة {{round}}",
+      "tokensPlaced": "الرموز الموضوعة على الخريطة: {{count}}",
+      "tokensPlacedUndone": "الرموز التي أُلغي وضعها على الخريطة: {{count}}",
+      "cost": {
+        "action": "الإجراءات",
+        "actions": "الإجراءات",
+        "bonus": "الإجراءات الإضافية",
+        "reaction": "ردود الفعل",
+        "legendary": "الإجراءات الأسطورية"
+      }
     },
     "slot": {
       "action": "الإجراء",
@@ -759,6 +793,24 @@
         "crit": "ضربة حرجة"
       },
       "save": "رمية إنقاذ {{ability}}"
+    },
+    "rest": {
+      "short": {
+        "label": "راحة قصيرة",
+        "hint": "راحة قصيرة (ساعة واحدة)"
+      },
+      "long": {
+        "label": "راحة طويلة",
+        "hint": "راحة طويلة (8 ساعات)"
+      },
+      "stamina": {
+        "label": "⚡ راحة التحمّل (نقطة عزم واحدة)",
+        "hint": "تصرف نقطة عزم واحدة لاستعادة كل نقاط التحمّل (راحة مدتها 10 دقائق)"
+      },
+      "night": {
+        "label": "🌙 راحة ليلية",
+        "hint": "راحة ليلة كاملة (8 ساعات) — تعيد كل نقاط التحمّل والعزم، ونقاط حياة بقدر المستوى"
+      }
     }
   }
 }

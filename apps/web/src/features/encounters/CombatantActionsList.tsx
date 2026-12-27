@@ -135,7 +135,7 @@ export function CombatantActionsList({
                 spec={a.spec}
                 disabled={!!disabledReason}
               />
-              {a.notes && <span className="text-xs text-muted">({a.notes})</span>}
+              {a.notes && <span dir="auto" className="text-xs text-muted">({a.notes})</span>}
             </div>
             <div className="flex items-center gap-1 shrink-0 ms-auto">
               {onUseGroupAction && (

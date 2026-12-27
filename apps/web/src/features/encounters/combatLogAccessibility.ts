@@ -27,9 +27,10 @@ export function groupCombatLogEvents(events: readonly EncounterEvent[]): CombatL
   return chains;
 }
 
-/** What happened, in the reader's language. A note is what a person typed, so it stays as it is. */
-function eventDetail(t: TFunction, event: EncounterEvent): string {
-  return event.type === 'note' ? event.detail.trim() : serverFightText(t, event.detail);
+/** The turn of the lair has no combatant: the server writes "Lair" in place of a name. */
+function actorName(t: TFunction, event: EncounterEvent): string | null {
+  const actor = event.actor?.trim() || null;
+  return event.type === 'turn' && event.actorId === null && actor === 'Lair' ? t('fight.log.lair') : actor;
 }
 
 /** Concise summary for a correlated action chain; falls back to the first event. */
@@ -48,7 +49,7 @@ export function formatCombatLogChainDetails(t: TFunction, chain: CombatLogChain)
   for (const event of chain.events) {
     if (event.phase === 'declare') continue;
     const playerText = event.metadata?.playerText?.trim();
-    const text = playerText ? targetResultText(t, playerText) : eventDetail(t, event);
+    const text = playerText ? targetResultText(t, playerText) : serverFightText(t, event.detail);
     if (!text) continue;
     lines.push(event.target?.trim() ? t('fight.log.named', { name: event.target, text }) : text);
   }
@@ -64,6 +65,7 @@ function punctuate(value: string): string {
 /** Concise text shared by the visible history and its screen-reader announcement. */
 export function formatCombatLogEventSummary(t: TFunction, event: EncounterEvent): string {
   const detail = event.detail.trim();
+  const text = serverFightText(t, detail);
 
   // Turn events keep names on actor/target (issue #869) so redaction cannot be bypassed
   // by prose in detail. Compose the visible line from actor; treat a name-free
@@ -73,16 +75,15 @@ export function formatCombatLogEventSummary(t: TFunction, event: EncounterEvent)
       if (/^combat started$/i.test(detail)) return t('fight.log.startedTurnOf', { name: event.actor });
       // Legacy rows may still embed the name in detail — prefer that verbatim only when
       // it already mentions the (possibly redacted) actor, otherwise build from actor.
-      if (detail && detail.includes(event.actor) && detail !== `${event.actor}'s turn`) return detail;
-      return t('fight.log.turnOf', { name: event.actor });
+      if (detail && detail.includes(event.actor) && detail !== `${event.actor}'s turn`) return text;
+      return t('fight.log.turnOf', { name: actorName(t, event) });
     }
-    return eventDetail(t, event) || t('fight.log.turnChanged');
+    return text || t('fight.log.turnChanged');
   }
 
   const actor = event.actor?.trim() || null;
   const target = event.target?.trim() || null;
   const participants = actor && target && actor !== target ? t('fight.log.actorToTarget', { actor, target }) : target ?? actor;
-  const text = eventDetail(t, event);
 
   if (!participants) return text || t('fight.log.updated');
   // The persisted damage/heal/condition/death details are verb phrases ("took
@@ -104,11 +105,11 @@ export function formatCombatLogAnnouncement(t: TFunction, event: EncounterEvent)
 
   const actor = event.actor?.trim() || null;
   const target = event.target?.trim() || null;
-  if (actor) parts.push(t('fight.log.announceActor', { name: actor }));
+  if (actor) parts.push(t('fight.log.announceActor', { name: actorName(t, event) }));
   if (target && target !== actor) parts.push(t('fight.log.announceTarget', { name: target }));
 
   const isTurnLine = actor != null && event.detail.trim() === `${actor}'s turn`;
-  const outcome = (!isTurnLine && eventDetail(t, event)) || formatCombatLogEventSummary(t, event);
+  const outcome = (!isTurnLine && serverFightText(t, event.detail)) || formatCombatLogEventSummary(t, event);
   parts.push(t('fight.log.announceOutcome', { text: outcome }));
   return punctuate(parts.join('. '));
 }

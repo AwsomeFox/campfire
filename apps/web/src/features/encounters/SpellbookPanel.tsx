@@ -389,7 +389,7 @@ export function SpellbookPanel({
                                   {spell.damage && <span>{t('fight.spells.effect')} <strong dir="auto" className="text-neutral-300">{spell.damage}</strong></span>}
                                 </div>
                               )}
-                              {spell.notes && <p className="text-xs text-muted m-0 mt-1">{spell.notes}</p>}
+                              {spell.notes && <p dir="auto" className="text-xs text-muted m-0 mt-1 rtl:text-right">{spell.notes}</p>}
                             </div>
 
                             {/* Cast action buttons */}
