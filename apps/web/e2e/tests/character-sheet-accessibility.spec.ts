@@ -129,6 +129,30 @@ test.describe('character sheet accessibility (issue #448)', () => {
         assertAxeClean(scan);
       }
     });
+
+    test('quick key presses reach the rank one sees, keep the focus, and keep what the DM saved', async ({ page, baseURL }) => {
+      await page.goto(`/c/${seed().campaignId}/characters/${characterId}`);
+      const medicine = page.getByTestId('character-skills').getByRole('button', { name: /^Medicine proficiency/ });
+      await expect(medicine).toHaveAccessibleName(skillProficiencyLabel(sheetText, 'Medicine', 'none'));
+
+      const dm = await request.newContext({ baseURL: baseURL! });
+      try {
+        await dm.post('/api/v1/auth/login', { data: CREDS.dm });
+        // The page does not know of this one.
+        await dm.patch(`/api/v1/characters/${characterId}`, { data: { skills: { Stealth: 'proficient', Arcana: 'expertise' } } });
+        await medicine.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Enter');
+        await expect(medicine).toBeFocused();
+        await expect(medicine).toHaveAccessibleName(skillProficiencyLabel(sheetText, 'Medicine', 'expertise'));
+        await expect
+          .poll(async () => (await (await dm.get(`/api/v1/characters/${characterId}`)).json()).skills)
+          .toEqual({ Stealth: 'proficient', Arcana: 'expertise', Medicine: 'expertise' });
+        await expect(medicine).toBeFocused();
+      } finally {
+        await dm.dispose();
+      }
+    });
   });
 
   test.describe('non-owner access', () => {

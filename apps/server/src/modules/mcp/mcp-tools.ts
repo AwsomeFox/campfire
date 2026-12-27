@@ -3477,6 +3477,9 @@ export class McpToolsService {
         "active|draft|dead|retired|inactive to mark a PC's lifecycle — only active PCs are auto-added to new encounters. " +
         'A draft becomes active by itself once the sheet has what a fight needs; leave status out to allow that. With propose:true ' +
         'any member may submit the create/update as a pending proposal for a dm to approve instead of writing directly. ' +
+        'On an update, skills, saveRanks, saveProficiencies, weaponProficiencies, resistances, vulnerabilities, immunities, ' +
+        'conditions, actions and spellSlots replace what is stored: read the character first and send the whole value, not ' +
+        'only the entry that changes. ' +
         'Pass expectedUpdatedAt (the updatedAt you last read) on an update to opt into optimistic concurrency (issue #746): ' +
         'a stale value returns 409 Conflict instead of silently clobbering a fresher edit from another tab or a connected AI.',
       {

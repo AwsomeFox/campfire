@@ -162,6 +162,7 @@ export class CharactersController {
     summary: 'Update a character',
     description:
       'dm or the owning player may write; other players get 403. dmSecret is dm-writable only (silently ignored for the owning player). With `?proposed=true` any member may submit the change as a pending proposal instead of writing directly. ' +
+      '`skills`, `saveRanks`, `saveProficiencies`, `weaponProficiencies`, `resistances`, `vulnerabilities`, `immunities`, `conditions`, `actions` and `spellSlots` replace what is stored: send the whole value, not only the entry that changes. ' +
       'Optionally pass `expectedUpdatedAt` (the updatedAt you last read) to opt into optimistic concurrency (issue #746): ' +
       'a stale value returns 409 Conflict instead of silently clobbering a fresher edit (a live HP/level change, a DM-secret edit) from another tab or a connected AI.',
   })
