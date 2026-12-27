@@ -49,11 +49,20 @@ const twoFights: Record<string, Route> = {
   'POST /encounters/2/presence': () => ({ members: [] }),
 };
 
+const elsewhere: Record<string, Route> = {
+  'GET /encounters/3': () => fight({ id: 3, campaignId: 2, name: 'Elsewhere' }),
+  'GET /encounters/3/difficulty': () => refusal(404),
+  'POST /encounters/3/presence': () => ({ members: [] }),
+};
+
+/** Until the page shows what the reads have told it. */
+const rendered = () => act(() => new Promise<void>((done) => { setTimeout(done, 0); }));
+
 /** Until nothing is being read. From here on the page reads only when something tells it to, not by the clock. */
 async function quiet({ view }: Page) {
   focusManager.setFocused(false);
   await waitFor(() => expect(view.client.isFetching()).toBe(0));
-  await act(() => new Promise<void>((done) => { setTimeout(done, 0); }));
+  await rendered();
 }
 async function open(options?: Parameters<typeof openFight>[0]): Promise<Page> {
   const page = await openFight(options);
@@ -131,6 +140,21 @@ describe('what it says about the connection', () => {
   });
 });
 
+test('a first connection gets its six seconds in every campaign', async () => {
+  await open({ routes: elsewhere });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+  const pass = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+  await liveStream.status('connecting');
+  await pass(6_100);
+  expect(state()).toBe('Offline');
+  await goTo('Go to another campaign', 'Elsewhere');
+  expect(state()).toBe('Connecting');
+  await pass(4_000);
+  expect(state()).toBe('Connecting');
+  await pass(2_100);
+  expect(state()).toBe('Offline');
+});
+
 describe('what it says about the last read', () => {
   test.each([
     ['an error of the server', () => refusal(503)],
@@ -175,6 +199,18 @@ describe('what it says about the last read', () => {
     await waitFor(() => expect(state()).toBe('Stale'));
     expect(chip().title).toBe(says(first + 3_600_000));
     expect(screen.getByTestId('encounter-sync-banner').title).toBe(says(first + 3_600_000));
+  });
+
+  test('a read that was cut short does not count', async () => {
+    const page = await open();
+    const said = chip().title;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);
+    page.server.routes['GET /encounters/1'] = never;
+    void page.view.client.refetchQueries({ queryKey: queryKeys.encounter(1), exact: true });
+    await rendered();
+    await act(() => page.view.client.cancelQueries({ queryKey: queryKeys.encounter(1), exact: true }));
+    await rendered();
+    expect(chip().title).toBe(said);
   });
 
   test('trouble with one fight does not follow you into the next', async () => {
@@ -234,13 +270,7 @@ describe('going on anyway', () => {
   });
 
   test('ends when another campaign opens, which has a connection of its own', async () => {
-    await open({
-      routes: {
-        'GET /encounters/3': () => fight({ id: 3, campaignId: 2, name: 'Elsewhere' }),
-        'GET /encounters/3/difficulty': () => refusal(404),
-        'POST /encounters/3/presence': () => ({ members: [] }),
-      },
-    });
+    await open({ routes: elsewhere });
     await goOn();
     await goTo('Go to another campaign', 'Elsewhere');
     expect(state()).toBe('Connecting');
@@ -319,6 +349,13 @@ describe('going on anyway', () => {
     expect(ownConfirmButton()).toBeTruthy();
 
     page.signIn({ role: 'viewer', userId: 2 });
+    expect(ownConfirmButton()).toBeNull();
+  });
+
+  test('a DM who also plays a character is asked about the whole fight only', async () => {
+    await open({ encounter: fight({ combatants: [goblin, { ...orc, controllerUserId: 1 }], currentCombatantId: goblin.id }) });
+    await liveStream.status('reconnecting');
+    expect(confirmButton()).toBeTruthy();
     expect(ownConfirmButton()).toBeNull();
   });
 
