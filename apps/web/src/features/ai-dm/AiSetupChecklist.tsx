@@ -227,7 +227,6 @@ function providerRepair(
 ): Pick<Step, 'fix' | 'otherFix' | 'extra'> {
   const ownProvider = `/c/${readiness.campaignId}/settings#ai-dm-provider`;
   if (readiness.provider.source === 'campaign') {
-    if (lentDm) return { otherFix: { label: t('aiOnboarding.checklist.providerRepair.askDm') } };
     return { fix: { label: t('aiOnboarding.checklist.providerRepair.changeOwn'), to: ownProvider } };
   }
   return {
@@ -244,11 +243,10 @@ function providerRepair(
   };
 }
 
-/** The way to repair the provider in use, after it failed a test. */
+/** The way to repair the provider in use, after it failed a test, which a temporary DM cannot run. */
 export function ProviderRepair({ readiness, isAdmin }: { readiness: AiDmReadiness; isAdmin: boolean }) {
   const { t } = useTranslation();
-  const lentDm = hasLentDm(useAuth().me, readiness.campaignId);
-  return <div><StepActions step={providerRepair(t, readiness, isAdmin, lentDm)} /></div>;
+  return <div><StepActions step={providerRepair(t, readiness, isAdmin, false)} /></div>;
 }
 
 /** One failed advisory check as a single line with its link. */
@@ -424,11 +422,17 @@ export function AiGateExplainer({
   const { t } = useTranslation();
   const info = classifyAiGate(err);
   const to = info.to && campaignId !== undefined ? info.to(campaignId) : null;
+  const { me } = useAuth();
+  // The server refuses a temporary DM who wants to choose the provider.
+  const asksDm = !!to?.endsWith('#ai-dm-provider') && hasLentDm(me, campaignId!);
   return (
     <div className={`space-y-1.5 ${className}`}>
       <p className="font-semibold text-[var(--color-text)]">{t(info.titleKey)}</p>
       <p className="text-sm text-[var(--color-neutral-400)]">{t(info.bodyKey)}</p>
-      {canFix && to && (
+      {canFix && asksDm && (
+        <p className="text-sm text-[var(--color-neutral-400)]">{t('aiOnboarding.checklist.providerRepair.askDm')}</p>
+      )}
+      {canFix && to && !asksDm && (
         <Link to={to} className="cf-btn cf-btn-ghost cf-density-compact text-xs inline-flex no-underline">
           {t('aiOnboarding.gate.openFix')} →
         </Link>

@@ -245,7 +245,7 @@ describe('lent DM rights: no invites, no copy of the campaign, no new DMs and no
 
     const setUp = () => ({ providerType: 'openai', model: 'model-a', baseUrl: home.url });
     const guests = () => ({ providerType: 'openai', model: 'model-a', baseUrl: theirs.url, apiKey: GUEST_KEY });
-    /** Every request that sets, removes or tries out another provider. */
+    /** Every request that sets, removes or tests a provider. */
     const changes = (): Array<['put' | 'post' | 'delete', string, object?]> => [
       ['put', '', guests()],
       ['put', '', { ...setUp(), model: 'model-b' }],
@@ -253,6 +253,7 @@ describe('lent DM rights: no invites, no copy of the campaign, no new DMs and no
       ['delete', '/key'],
       ['delete', '/fallback'],
       ['delete', ''],
+      ['post', '/test', setUp()],
       ['post', '/test', guests()],
       ['post', '/test', { ...setUp(), baseUrl: theirs.url }],
       ['post', '/test', { ...setUp(), apiKey: GUEST_KEY }],
@@ -328,7 +329,7 @@ describe('lent DM rights: no invites, no copy of the campaign, no new DMs and no
       expect([...takesProvider.map((t) => t.name), ...tools.map((t) => t.name).filter((n) => /ai_provider/.test(n))]).toEqual([]);
     });
 
-    it('lets a guest DM use, see and test the AI that is set up, and switch who runs the game', async () => {
+    it('lets a guest DM use and see the AI that is set up, and switch who runs the game', async () => {
       await lend(['dm']);
       await guest.put(`${at}/ai-dm`).send({ mode: 'off' }).expect(200);
       await guest.put(`${at}/ai-dm`).send({ mode: 'co_dm' }).expect(200);
@@ -338,30 +339,29 @@ describe('lent DM rights: no invites, no copy of the campaign, no new DMs and no
       const inUse = await guest.get(`${at}/ai-provider/effective`).expect(200);
       expect(inUse.body).toMatchObject({ configured: true, ready: true, source: 'campaign' });
       expect(JSON.stringify([own.body, inUse.body])).not.toContain(OWNER_KEY);
-
-      const played = home.seen.length;
-      const tested = await guest.post(`${at}/ai-provider/test`).send(setUp()).expect(201);
-      expect(tested.body).toMatchObject({ testedTarget: 'campaign-override', credentialSource: 'stored' });
-      expect([played, home.seen.length > played]).toEqual([1, true]);
-      expect(home.seen.every((line) => line.startsWith(`Bearer ${OWNER_KEY} `))).toBe(true);
+      expect(home.seen).toEqual([expect.stringContaining(`Bearer ${OWNER_KEY} `)]);
     });
 
-    it("lets a guest DM test the server's provider, but at no address of their own", async () => {
+    it("refuses a guest DM a test of the server's provider too", async () => {
       await owner.delete(`${at}/ai-provider`).expect(204);
       const provider = { providerType: 'openai', model: 'model-a' };
       await owner.put('/api/v1/settings/ai-provider').send({ ...setUp(), apiKey: OWNER_KEY }).expect(200);
       try {
-        await lend(['dm']);
-        const tested = await guest.post(`${at}/ai-provider/test`).send(provider).expect(201);
-        expect(tested.body).toMatchObject({ testedTarget: 'inherited-server-default', credentialSource: 'server' });
+        await lend(EVERYTHING);
+        const answer = await guest.post(`${at}/ai-provider/test`).send(provider);
+        expect([answer.status, answer.body.message, home.seen]).toEqual([403, REFUSED, []]);
+        await owner.post(`${at}/ai-provider/test`).send(provider).expect(201);
         expect(home.seen.length).toBeGreaterThan(0);
-        for (const other of [{ baseUrl: theirs.url }, { apiKey: GUEST_KEY }, { providerType: 'anthropic' }, { model: 'model-b' }]) {
-          await guest.post(`${at}/ai-provider/test`).send({ ...provider, ...other }).expect(403);
-        }
-        expect(theirs.seen).toEqual([]);
       } finally {
         await owner.delete('/api/v1/settings/ai-provider').expect(204);
       }
+    });
+
+    it('names a permanent DM when the AI cannot run the game without a provider', async () => {
+      await owner.delete(`${at}/ai-provider`).expect(204);
+      await lend(['dm']);
+      const answer = await guest.put(`${at}/ai-dm`).send({ mode: 'driver' }).expect(409);
+      expect(answer.body.message).toMatch(/requires a configured AI provider\. A permanent DM of this campaign or a server admin must set one up/);
     });
 
     it('a DM with their own seat keeps all of it, also when somebody lent them the rights as well', async () => {

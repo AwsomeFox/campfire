@@ -4922,7 +4922,7 @@ export class AiDriverService {
       }
       this.persistControlState(session);
       throw new ServiceUnavailableException(
-        'No AI provider is configured. A server admin or the DM must set one via the AI provider config (issue #310).',
+        'No AI provider is configured. A permanent DM of this campaign or a server admin must set one up.',
       );
     }
     const { provider, model: execModel } = execution;

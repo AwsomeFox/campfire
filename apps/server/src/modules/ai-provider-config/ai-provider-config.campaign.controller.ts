@@ -14,8 +14,8 @@ import {
 } from './ai-provider-config.dto';
 
 /**
- * Per-campaign AI provider override (issue #310) — DM only. Choosing or changing it takes a DM with
- * their own seat: a provider outlasts lent DM rights, and everything the AI is told goes to it.
+ * Per-campaign AI provider override (issue #310) — DM only. Setting, removing or testing it takes a DM
+ * with their own seat: a provider outlasts lent DM rights, and everything the AI is told goes to it.
  *
  * A campaign override falls back to the server default (see
  * AiProviderConfigService.resolveEffectiveConfig). The stored API key is write-only:
@@ -151,11 +151,10 @@ export class AiProviderCampaignConfigController {
   @ApiOperation({
     summary: 'Test a campaign AI provider draft',
     description:
-      'DM only. Tests the submitted provider/model/base URL and optional write-only key without saving them. A blank ' +
+      'DM only. Needs a DM with their own seat; a guest DM grant is not enough. Tests the submitted provider/model/base URL and optional write-only key without saving them. A blank ' +
       'or omitted key reuses this campaign override\'s stored key when present. Otherwise it may inherit the server ' +
       'credential together with the server-owned provider/base URL (never a campaign-controlled destination). Returns ' +
-      'only non-secret target/scope/credential-source metadata and the redacted result. With only a guest DM grant, ' +
-      'just the provider that is set up can be tested: its type, model and address, and no key of your own.',
+      'only non-secret target/scope/credential-source metadata and the redacted result.',
   })
   @ApiBody({ schema: AI_PROVIDER_TEST_REQUEST_OPENAPI_SCHEMA })
   @ApiResponse({ status: 201, description: 'The non-persisting connection test result.', type: AiProviderTestResultDto })
@@ -164,10 +163,7 @@ export class AiProviderCampaignConfigController {
     @Body() body: AiProviderTestRequestDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.access.requireRole(user, id, 'dm', { allowArchived: true });
-    if (!(await this.configs.isCampaignProvider(id, body))) {
-      await this.access.requirePermanentDm(user, id, { allowArchived: true });
-    }
+    await this.access.requirePermanentDm(user, id, { allowArchived: true });
     return this.configs.testConnection(id, body);
   }
 

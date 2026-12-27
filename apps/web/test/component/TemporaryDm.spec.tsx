@@ -3,7 +3,7 @@
  * provider. The pages say so instead of offering buttons and fields that the server refuses.
  */
 import type { ReactElement } from 'react';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { AiDmReadiness, AiDmSeat } from '@campfire/schema';
@@ -12,7 +12,10 @@ import { CampaignAccessProvider } from '../../src/app/CampaignAccessContext';
 import { CampaignProvider } from '../../src/app/CampaignContext';
 import { BackupCard } from '../../src/features/admin/BackupCard';
 import MembersPage from '../../src/features/admin/MembersPage';
+import { AiGateExplainer } from '../../src/features/ai-dm/AiSetupChecklist';
+import InboxPage from '../../src/features/notes/InboxPage';
 import CampaignSettingsPage from '../../src/features/settings/CampaignSettingsPage';
+import { ApiError } from '../../src/lib/api';
 import { AT, refuse, renderAs, serve, type Routes as ApiRoutes } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 import { campaign } from './support/fight';
@@ -112,21 +115,22 @@ test.each([[true], [undefined]] as const)('the AI settings, temporary DM: %s', a
 
   // Everybody who runs the game sees what is set up, and may switch who runs it.
   await screen.findByText("Ready: openai / model-a, this campaign's own.");
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: /^Off / }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: /^Me, without AI/ }).disabled).toBe(false);
 
-  const limit = "You are a temporary DM here. You can use the AI that is set up, but only a permanent DM can choose this campaign's AI provider, model or key.";
+  const limit = "You are a temporary DM here. You can use the AI that is set up, but only a permanent DM can choose this campaign's AI provider, model or key, or test the connection.";
+  const connection = within(document.getElementById('ai-dm-connection')!);
   if (lentDm) {
     expect(within(document.getElementById('ai-dm-provider')!).getByText(limit)).toBeTruthy();
     expect(screen.queryByTestId('ai-provider-form-campaign')).toBeNull();
     expect(screen.queryByLabelText(/API key/)).toBeNull();
+    expect(connection.queryByRole('button')).toBeNull();
     expect(api.to('GET', '/campaigns/1/ai-provider')).toEqual([]);
-  } else {
-    await screen.findByTestId('ai-provider-form-campaign');
-    expect(screen.queryByText(limit)).toBeNull();
+    return;
   }
+  await screen.findByTestId('ai-provider-form-campaign');
+  expect(screen.queryByText(limit)).toBeNull();
 
-  // This button tests exactly what is set up, which the server also lets a temporary DM do.
-  const connection = within(document.getElementById('ai-dm-connection')!);
+  // This button tests exactly what is set up.
   fireEvent.click(connection.getByRole('button', { name: 'Test connection' }));
   await connection.findByText('The connection works.');
   expect(api.to('POST', '/campaigns/1/ai-provider/test').map((r) => r.body)).toEqual([
@@ -140,7 +144,6 @@ test.each([
   ['no provider', 'provider', 'provider.unconfigured', { configured: false }, askDmOwn, 'Or use a provider of your own for this campaign'],
   ["the campaign's provider without a key", 'provider', 'provider.noCredential', { configured: true, source: 'campaign' }, askDm, 'Set up a provider →'],
   ["the campaign's provider without a usable model", 'model', 'model.choose', { configured: true, source: 'campaign', ready: true }, askDm, 'Choose another model →'],
-  ["the campaign's provider that fails its test", null, '', { configured: true, source: 'campaign', ready: true }, askDm, "Change this campaign's provider →"],
 ] as const)('the AI connection, %s: a temporary DM is sent to a permanent one', async (_, key, detailKey, provider, words, link) => {
   for (const lentDm of [true, undefined] as const) {
     open(<CampaignSettingsPage />, '/c/1/settings#ai-dm', lentDm, {
@@ -148,13 +151,11 @@ test.each([
       'GET /campaigns/1/ai-dm/readiness': () => AiDmReadiness.parse({
         campaignId: 1, ok: false, driverOk: false, mode: 'co_dm', budgetRemaining: 5, estimatedCost: { estimatedTotalTokens: 10, note: '' },
         provider: { providerType: 'openai', model: 'model-a', source: null, credentialSource: 'none', ready: false, ...provider },
-        checks: key ? [{ key, ok: false, status: 'blocked', actor: 'dm', title: '', detail: '', detailKey, fixHref: '/c/1/settings#ai-dm-provider' }] : [],
+        checks: [{ key, ok: false, status: 'blocked', actor: 'dm', title: '', detail: '', detailKey, fixHref: '/c/1/settings#ai-dm-provider' }],
       }),
-      'POST /campaigns/1/ai-provider/test': () => ({ ok: false, error: 'refused' }),
     });
     await screen.findByRole('heading', { name: 'Connection' });
     const connection = within(document.getElementById('ai-dm-connection')!);
-    if (!key) fireEvent.click(await connection.findByRole('button', { name: 'Test connection' }));
     if (lentDm) {
       await connection.findByText(words);
       expect(connection.queryAllByRole('link')).toEqual([]);
@@ -164,6 +165,42 @@ test.each([
     }
     cleanup();
   }
+});
+
+test.each([[true], [undefined]] as const)('an AI action refused for its provider, temporary DM: %s', (lentDm) => {
+  const refused = new ApiError(400, "Model 'model-b' is not in the server admin's allowlist (model-a).", []);
+  open(<AiGateExplainer err={refused} campaignId={1} />, '/c/1/x', lentDm);
+  expect(screen.queryByText(askDm) !== null).toBe(lentDm === true);
+  const link = screen.queryByRole('link', { name: 'Fix this →' });
+  expect(link?.getAttribute('href')).toBe(lentDm ? undefined : '/c/1/settings#ai-dm-provider');
+  cleanup();
+
+  // Who runs the game and the budget stay theirs to change.
+  open(<AiGateExplainer err={new ApiError(403, 'token budget exhausted', [])} campaignId={1} />, '/c/1/x', lentDm);
+  expect(screen.getByRole('link', { name: 'Fix this →' }).getAttribute('href')).toBe('/c/1/settings#ai-dm-budget');
+});
+
+test.each([[true], [undefined]] as const)('an inbox sweep without a provider, temporary DM: %s', async (lentDm) => {
+  const note = { id: 5, campaignId: 1, kind: 'inbox', body: 'Mirela lied', createdAt: AT, updatedAt: AT };
+  open(<InboxPage />, '/c/1/inbox', lentDm, {
+    'GET /campaigns': () => [campaign()],
+    'GET /campaigns/1': () => campaign(),
+    'GET /campaigns/1/inbox': () => ({ items: [note], total: 1, limit: 50, offset: 0, hasMore: false }),
+    'POST /campaigns/1/inbox/sweep': () => ({
+      job: {
+        id: 3, campaignId: 1, status: 'disabled', disabledReason: 'no-provider', detail: 'no AI provider configured for this campaign',
+        itemsTotal: 1, itemsProposed: 0, itemsSkipped: 0, itemsErrored: 0, createdAt: AT, updatedAt: AT,
+      },
+      items: [],
+    }),
+  });
+  const sweep = await screen.findByRole<HTMLButtonElement>('button', { name: /sweep/i });
+  await waitFor(() => expect(sweep.disabled).toBe(false));
+  fireEvent.click(sweep);
+  await screen.findByText('no AI provider configured for this campaign');
+  expect(screen.queryByText(askDm) !== null).toBe(lentDm === true);
+  expect(screen.queryByRole('link', { name: 'Open AI settings' })?.getAttribute('href'))
+    .toBe(lentDm ? undefined : '/c/1/settings#ai-dm-provider');
 });
 
 test('the server backup page does not offer a campaign that is only lent', async () => {

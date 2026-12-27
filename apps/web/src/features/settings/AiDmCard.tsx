@@ -487,6 +487,7 @@ function ConnectionSection({
   isAdmin: boolean;
 }) {
   const { t } = useTranslation();
+  const lentDm = hasLentDm(useAuth().me, campaignId);
   const [testing, setTesting] = useState(false);
   // What the provider last answered. It counts until the provider answers again.
   const [answer, setAnswer] = useState<{ outcome: 'ok' | 'noTools' | 'failed'; reason?: string } | null>(null);
@@ -553,9 +554,12 @@ function ConnectionSection({
                 model: provider?.model,
               })}
             </span>
-            <button className="btn btn-secondary" style={{ fontSize: 12.5 }} disabled={testing} onClick={() => void test()}>
-              {testing ? t('settings.aiDm.connection.testing') : t('settings.aiDm.connection.test')}
-            </button>
+            {/* The server lets only a permanent DM test the provider. */}
+            {!lentDm && (
+              <button className="btn btn-secondary" style={{ fontSize: 12.5 }} disabled={testing} onClick={() => void test()}>
+                {testing ? t('settings.aiDm.connection.testing') : t('settings.aiDm.connection.test')}
+              </button>
+            )}
           </div>
           <p role="status" className="text-sm" style={{ margin: 0, color: notReached ? undefined : testFailed ? '#f87171' : 'var(--color-accent)' }}>
             {!testing && (notReached ? t('settings.aiDm.connection.testNotReached') : answerText)}

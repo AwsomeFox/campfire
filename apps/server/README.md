@@ -275,8 +275,8 @@ free-text string, not a FK).
   with the seat it was given to, and when the account is disabled; it does not
   come back when the user is added again. Whatever its scopes, a guest grant is
   not enough to give someone the dm role or lend DM rights on, to create or
-  re-enable invites, to clone or export the campaign, or to change its AI
-  provider: those need a dm with their own seat
+  re-enable invites, to clone or export the campaign, or to change or test its
+  AI provider: those need a dm with their own seat
   (`CampaignAccessService.requirePermanentDm`).
 
 ### OIDC / SSO login
@@ -669,10 +669,10 @@ feed the vendor-neutral provider factory (`modules/ai-dm/providers`,
 - **Server default** — `GET/PUT/DELETE /settings/ai-provider` + `POST
   /settings/ai-provider/test`. **Server-admin only.**
 - **Per-campaign override** — `GET/PUT/DELETE /campaigns/:id/ai-provider` +
-  `POST .../ai-provider/test`. **DM only**, and changes need a DM with their own
-  seat: with a guest grant a DM can read the redacted settings and test the
-  provider that is set up, but not set, remove or try out another one. MCP has no
-  tool for these settings. A campaign that has no override (or
+  `POST .../ai-provider/test`. **DM only**, and setting, removing or testing it
+  needs a DM with their own seat: with a guest grant a DM can use the AI that is
+  set up and read the redacted settings, no more. MCP has no tool for these
+  settings. A campaign that has no override (or
   an override with no key of its own) **falls back to the server default** — the
   override can pick its own model on the server's key, or supply its own key.
 
