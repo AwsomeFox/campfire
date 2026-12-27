@@ -10,7 +10,8 @@ import { useTranslation } from 'react-i18next';
  *
  * Map generate/select + token placement are supported by the commit endpoint and are performed
  * on the run-session tracker after commit (this wizard links the where/why/when + roster; see the
- * issue notes). Empty compendium / unsupported difficulty math surface actionable `fallbacks`.
+ * issue notes). When there is no creature to pick, the page says why; unsupported difficulty math
+ * surfaces actionable `fallbacks`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -161,7 +162,11 @@ export function GenerateEncounterWizard({
         }
         const result = await api.post<EncounterPreview>(`${API}/campaigns/${campaignId}/encounters/preview`, body);
         setPreview(result);
-        if (liveRegion.current) liveRegion.current.textContent = `${result.explanation.label}. ${result.roster.length} slot(s).`;
+        if (liveRegion.current) {
+          liveRegion.current.textContent = result.noCreatures
+            ? t(`errors.${result.noCreatures.code}`)
+            : `${result.explanation.label}. ${result.roster.length} slot(s).`;
+        }
       } catch (err) {
         setError(translateApiError(err, t, { fallbackKey: 'encounters.errors.preview' }));
       } finally {
@@ -311,7 +316,10 @@ export function GenerateEncounterWizard({
         </div>
       </fieldset>
 
-      {preview && (
+      {preview?.noCreatures && <p className="text-sm text-amber-300">{t(`errors.${preview.noCreatures.code}`)}</p>}
+
+      {/* Without a creature there is nothing to rate, tune or save. */}
+      {preview && !(preview.noCreatures && preview.roster.length === 0) && (
         <>
           <DifficultyExplanationPanel preview={preview} />
           <WarningsPanel preview={preview} />

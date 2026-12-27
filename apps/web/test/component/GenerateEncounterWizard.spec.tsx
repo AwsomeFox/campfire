@@ -124,6 +124,20 @@ describe('the preview', () => {
     expect(screen.queryByText('Homebrew')).toBeNull();
   });
 
+  test('says what is missing when there is no creature to pick, also in Arabic', async () => {
+    const none = { noCreatures: { code: 'no_creatures_for_game', message: 'From the server.' }, roster: [], plan: [] };
+    stubServer({ 'POST /campaigns/1/encounters/preview': () => preview(none) });
+    renderInApp(<GenerateEncounterWizard campaignId={1} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview roster' }));
+    // On the page and in the announcement for screen readers.
+    expect(await screen.findAllByText(/creatures from other games are not used/)).toHaveLength(2);
+    // Nothing is rated, and there is nothing to save.
+    expect(screen.queryByText('A fair fight for four heroes.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create encounter' })).toBeNull();
+    await i18n.changeLanguage('ar');
+    expect(await screen.findByText(/لا توجد على هذا الخادم مخلوقات للعبة هذه الحملة/)).toBeTruthy();
+  });
+
   test.each([
     ['Reroll all', { op: 'reroll-all' }],
     ['+ Add creature', { op: 'add-slot' }],
