@@ -17,10 +17,12 @@ export const REVEAL_COCKPIT_PANEL_EVENT = 'cf:cockpit-reveal-panel';
 
 export type RevealCockpitPanelDetail = { elementId: string };
 
+/** About one second. After that `then` runs anyway, for a target that nothing can show. */
+const MAX_FRAMES = 60;
+
 /**
- * Reveal the panel owning `elementId`, then run `then` on the next frame — by which
- * point React has committed the tab change, so focus and scrolling land on something
- * actually visible.
+ * Reveal the panel owning `elementId`, then run `then` once it shows. React may need more
+ * than one frame to show it on a slow computer, and a hidden element cannot take focus.
  */
 export function revealCockpitPanel(elementId: string, then?: () => void): void {
   window.dispatchEvent(
@@ -28,5 +30,12 @@ export function revealCockpitPanel(elementId: string, then?: () => void): void {
       detail: { elementId },
     }),
   );
-  if (then) requestAnimationFrame(then);
+  if (!then) return;
+  let frames = 0;
+  const whenShown = () => {
+    frames += 1;
+    if (frames < MAX_FRAMES && document.getElementById(elementId)?.closest('[hidden]')) requestAnimationFrame(whenShown);
+    else then();
+  };
+  requestAnimationFrame(whenShown);
 }
