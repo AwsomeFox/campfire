@@ -184,5 +184,5 @@ name, on every device.
 !!! tip "Depth"
     The tracker covers initiative, turns, HP (including temp HP and the 5e death-save
     lifecycle), and condition tags. The *mechanical* effects of conditions,
-    concentration, and legendary/lair actions still aren't modelled — it's a tracker,
+    concentration, and what a legendary or lair action does still aren't modelled — it's a tracker,
     not a rules engine. See the [roadmap](../reference/roadmap.md).
