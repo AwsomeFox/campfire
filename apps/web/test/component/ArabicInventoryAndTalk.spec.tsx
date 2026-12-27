@@ -62,6 +62,13 @@ test('the inventory: money, an item from the compendium, deleting and adding', a
   expect(englishWords()).toEqual([]);
 });
 
+test('the inventory: a filter that leaves nothing', async () => {
+  open(<InventoryPage />, { 'GET /campaigns/1/inventory': () => [item(1)] });
+  await press('مُجهَّز');
+  expect(screen.getByText('لا توجد عناصر مطابقة لهذه التصفية.')).toBeTruthy();
+  expect(englishWords()).toEqual([]);
+});
+
 test('every kind of link to the compendium has an Arabic name', () => {
   for (const state of InventoryItem.shape.compendiumState.removeDefault().unwrap().options) {
     expect(i18n.t(`inventory.compendium.state.${state}`)).toMatch(/^[^A-Za-z]+$/);

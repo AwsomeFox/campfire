@@ -428,7 +428,7 @@ export default function InventoryPage() {
                 </div>
               )}
               {noSearchResults && (
-                <Card className="text-sm text-secondary">{t('inventory.searchNoResults', { query: search.trim() || 'filters' })}</Card>
+                <Card className="text-sm text-secondary">{search.trim() ? t('inventory.searchNoResults', { query: search.trim() }) : t('inventory.filterNoResults')}</Card>
               )}
               {!(filtersActive && partyItems.length === 0) && (
                 <ItemSection

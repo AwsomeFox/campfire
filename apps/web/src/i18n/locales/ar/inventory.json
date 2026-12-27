@@ -28,6 +28,7 @@
     "searchPlaceholder": "بحث عن عناصر…",
     "searchAria": "البحث في عناصر المخزون بالاسم أو الملاحظات",
     "searchNoResults": "لا توجد عناصر مطابقة لـ \"{{query}}\".",
+    "filterNoResults": "لا توجد عناصر مطابقة لهذه التصفية.",
     "filterOwner": {
       "all": "كل المالكين",
       "party": "مخزن الحزب",
