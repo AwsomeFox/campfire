@@ -119,7 +119,7 @@ test.describe('character sheet play surface', () => {
     );
     await page.getByTestId('character-temp-hp').getByRole('button', { name: /Add 1 temporary hit point/ }).click();
     const response = await patched;
-    expect(JSON.parse(response.request().postData() ?? '{}')).toEqual({ hpTemp: 1 });
+    expect(JSON.parse(response.request().postData() ?? '{}')).toMatchObject({ hpTemp: 1 });
     await expect(value).toHaveText('1');
 
     // Restore, so the shared seeded character is left as it was found.
@@ -590,10 +590,8 @@ test.describe('character sheet play surface', () => {
   });
 
   /**
-   * Regression (Codex review on #2115): temp HP writes an ABSOLUTE value read off the
-   * current character, so two taps before the refresh landed both PATCHed the same number
-   * and one adjustment vanished silently. The control must stay busy until the value it
-   * reads has actually refreshed.
+   * Regression (Codex review on #2115): two taps before the refresh landed both PATCHed the
+   * same number and one adjustment vanished silently. The second tap must count from the first.
    */
   test('the temp HP stepper cannot double-send the same absolute value', async ({ page }) => {
     const { campaignId, navigation } = seed();
@@ -606,7 +604,7 @@ test.describe('character sheet play surface', () => {
     await page.route(`**/api/v1/characters/${navigation.characterId}`, async (route) => {
       const method = route.request().method();
       if (method === 'PATCH') {
-        sent.push(JSON.parse(route.request().postData() ?? '{}'));
+        sent.push(JSON.parse(route.request().postData() ?? '{}').hpTemp);
         armed = true;
         return route.fallback();
       }
@@ -624,9 +622,8 @@ test.describe('character sheet play surface', () => {
     await plus.click();
     await expect(page.getByTestId('character-temp-hp-value')).toHaveText('2');
 
-    // The second tap must have read the REFRESHED value. Sending {hpTemp:1} twice is the
-    // defect: two visible taps, one applied, no error shown.
-    expect(sent).toEqual([{ hpTemp: 1 }, { hpTemp: 2 }]);
+    // Sending 1 twice is the defect: two visible taps, one applied, no error shown.
+    expect(sent).toEqual([1, 2]);
 
     await page.unroute(`**/api/v1/characters/${navigation.characterId}`);
     const ctx = await request.newContext({ baseURL: new URL(page.url()).origin });
@@ -648,7 +645,7 @@ test.describe('character sheet play surface', () => {
     await page.route(`**/api/v1/characters/${navigation.characterId}`, async (route) => {
       const method = route.request().method();
       if (method === 'PATCH') {
-        sent.push(JSON.parse(route.request().postData() ?? '{}'));
+        sent.push(JSON.parse(route.request().postData() ?? '{}').hpTemp);
         patched = true;
         return route.fallback();
       }
@@ -665,7 +662,7 @@ test.describe('character sheet play surface', () => {
     await expect(page.getByTestId('character-temp-hp-value')).toHaveText('1');
     await plus.click();
     await expect(page.getByTestId('character-temp-hp-value')).toHaveText('2');
-    expect(sent).toEqual([{ hpTemp: 1 }, { hpTemp: 2 }]);
+    expect(sent).toEqual([1, 2]);
 
     await page.unroute(`**/api/v1/characters/${navigation.characterId}`);
     const ctx = await request.newContext({ baseURL: new URL(page.url()).origin });
@@ -678,8 +675,8 @@ test.describe('character sheet play surface', () => {
    * Regression (Codex review on #2115): the temp HP stepper applies its PATCH's own response,
    * which is only safe while nothing else writes the same field. A Long Rest clears `hpTemp`
    * and is enabled independently, so a PATCH whose response is slow could land AFTER the rest
-   * and merge the pre-rest number back in — and because the stepper sends an ABSOLUTE value
-   * read off that number, the next click restored temp HP the rest had just cleared.
+   * and merge the pre-rest number back in, and the next click restored temp HP the rest had
+   * just cleared.
    *
    * The rest is issued while the PATCH is still in flight and its response released afterwards,
    * so ordering is forced rather than raced.
@@ -697,8 +694,7 @@ test.describe('character sheet play surface', () => {
     let release: (() => void) | null = null;
     await page.route(`**/api/v1/characters/${characterId}`, async (route) => {
       if (route.request().method() !== 'PATCH') return route.fallback();
-      const body = JSON.parse(route.request().postData() ?? '{}');
-      sent.push(body);
+      sent.push(JSON.parse(route.request().postData() ?? '{}').hpTemp);
       // Only the first PATCH is held; later ones (the assertion click) go straight through.
       if (sent.length > 1) return route.fallback();
       const response = await route.fetch();
@@ -725,141 +721,51 @@ test.describe('character sheet play surface', () => {
     await expect(page.getByTestId('character-temp-hp').getByRole('button', { name: /Add 1 temporary hit point/ })).toBeEnabled();
     await expect(value).toHaveText('0');
 
-    // The absolute value the next click sends is the proof: 1, not 7.
+    // The number the next click sends is the proof: 1, not 7.
     await page.getByTestId('character-temp-hp').getByRole('button', { name: /Add 1 temporary hit point/ }).click();
     await expect(value).toHaveText('1');
-    expect(sent).toEqual([{ hpTemp: 6 }, { hpTemp: 1 }]);
+    expect(sent).toEqual([6, 1]);
   });
 
   /**
-   * Regression (Codex review on #2115, second pass): the same ordering, but with the rest's
-   * REFRESH still in flight when the temp-HP response lands. `RestControls` does not await
-   * `onChange()`, so an epoch advanced when the GET resolves has not moved yet at that moment
-   * and the stale merge passes. The epoch advances when the refresh STARTS, and the stepper
-   * stays inert until it lands so no absolute value is computed from a display about to be
-   * replaced.
+   * Regression (Codex review on #2115, later passes): the same rest, but the page still shows the
+   * number from before it, because its refresh is on the way. A click then must count from what the
+   * rest left (0), not from the number on screen (6).
    */
-  test('a temp HP response that lands mid-refresh is rejected too', async ({ page, baseURL }) => {
+  test('a temp HP click while a rest is still being loaded counts from what the rest left', async ({ page, baseURL }) => {
     const campaignId = ownCampaignId;
     const ctx = await request.newContext({ baseURL: baseURL! });
     await ctx.post('/api/v1/auth/login', { data: CREDS.dm });
     const characterId = (await (await ctx.post(`/api/v1/campaigns/${campaignId}/characters`, {
-      data: { name: 'Warded Mid Refresh', className: 'Abjurer', level: 3, hpMax: 20, hpCurrent: 20, hpTemp: 5 },
+      data: { name: 'Warded Mid Refresh', className: 'Abjurer', level: 3, hpMax: 20, hpCurrent: 20, hpTemp: 6 },
     })).json()).id as number;
-    await ctx.dispose();
-
-    const sent: unknown[] = [];
-    let releasePatch: (() => void) | null = null;
-    let releaseGet: (() => void) | null = null;
-    await page.route(`**/api/v1/characters/${characterId}`, async (route) => {
-      const method = route.request().method();
-      if (method === 'PATCH') {
-        sent.push(JSON.parse(route.request().postData() ?? '{}'));
-        if (sent.length > 1) return route.fallback();
-        const response = await route.fetch();
-        await new Promise<void>((resolve) => {
-          releasePatch = resolve;
-        });
-        return route.fulfill({ response });
-      }
-      // Hold the rest's refresh open so the PATCH response arrives while it is still pending.
-      if (method === 'GET' && sent.length === 1) {
-        const response = await route.fetch();
-        await new Promise<void>((resolve) => {
-          releaseGet = resolve;
-        });
-        return route.fulfill({ response });
-      }
-      return route.fallback();
-    });
 
     await page.goto(`/c/${campaignId}/characters/${characterId}`);
     const value = page.getByTestId('character-temp-hp-value');
-    await expect(value).toHaveText('5');
+    await expect(value).toHaveText('6');
 
-    const plus = page.getByTestId('character-temp-hp').getByRole('button', { name: /Add 1 temporary hit point/ });
-    await plus.click();
-    await expect.poll(() => sent.length).toBe(1);
-
+    // Hold only the refresh that follows the rest.
+    let releaseGet: (() => void) | null = null;
+    await page.route(`**/api/v1/characters/${characterId}`, async (route) => {
+      if (route.request().method() !== 'GET' || releaseGet) return route.fallback();
+      const response = await route.fetch();
+      await new Promise<void>((resolve) => {
+        releaseGet = resolve;
+      });
+      return route.fulfill({ response });
+    });
     await page.getByTestId('rest-controls').getByRole('button', { name: /Long rest/i }).click();
-    // The refresh is in flight and pinned open; the PATCH response lands inside that window.
     await expect.poll(() => releaseGet !== null).toBe(true);
-    releasePatch!();
-    // The rejected merge leaves the pre-rest number on screen — the refresh has not landed yet,
-    // and the response that WOULD have said 6 was dropped.
-    await expect(value).toHaveText('5');
+    await expect(value).toHaveText('6');
 
-    releaseGet!();
-    await expect(value).toHaveText('0');
-    await expect(plus).toBeEnabled();
-    await plus.click();
+    await page.getByTestId('character-temp-hp').getByRole('button', { name: /Add 1 temporary hit point/ }).click();
     await expect(value).toHaveText('1');
-    expect(sent).toEqual([{ hpTemp: 6 }, { hpTemp: 1 }]);
-  });
-
-  /**
-   * Regression (Codex review on #2115, third pass): rejecting the stale RESPONSE is only half
-   * of it. The stepper sends an ABSOLUTE value read off the display, so while a rest's refresh
-   * is in flight both buttons must be inert — otherwise a click computes `hpTemp + 1` from the
-   * pre-rest number and writes temp HP the rest just cleared straight back to the server, with
-   * no stale response involved for an epoch check to catch. `−` gated on the refresh from the
-   * start; `+` did not.
-   *
-   * Ordering here is deliberate: the PATCH settles COMPLETELY (the sheet shows 6 and the
-   * controls re-enable) before the rest begins, so `busy` is provably false and only the
-   * refresh gate can be holding the buttons.
-   */
-  test('both temp HP steppers are inert while a rest refresh is in flight', async ({ page, baseURL }) => {
-    const campaignId = ownCampaignId;
-    const ctx = await request.newContext({ baseURL: baseURL! });
-    await ctx.post('/api/v1/auth/login', { data: CREDS.dm });
-    const characterId = (await (await ctx.post(`/api/v1/campaigns/${campaignId}/characters`, {
-      data: { name: 'Warded Then Waiting', className: 'Abjurer', level: 3, hpMax: 20, hpCurrent: 20, hpTemp: 5 },
-    })).json()).id as number;
-    await ctx.dispose();
-
-    const sent: unknown[] = [];
-    let releaseGet: (() => void) | null = null;
-    await page.route(`**/api/v1/characters/${characterId}`, async (route) => {
-      const method = route.request().method();
-      if (method === 'PATCH') {
-        sent.push(JSON.parse(route.request().postData() ?? '{}'));
-        return route.fallback();
-      }
-      // Hold only the refresh that follows the rest.
-      if (method === 'GET' && sent.length === 1) {
-        const response = await route.fetch();
-        await new Promise<void>((resolve) => {
-          releaseGet = resolve;
-        });
-        return route.fulfill({ response });
-      }
-      return route.fallback();
-    });
-
-    await page.goto(`/c/${campaignId}/characters/${characterId}`);
-    const value = page.getByTestId('character-temp-hp-value');
-    const plus = page.getByTestId('character-temp-hp').getByRole('button', { name: /Add 1 temporary hit point/ });
-    const minus = page.getByTestId('character-temp-hp').getByRole('button', { name: /Remove 1 temporary hit point/ });
-    await expect(value).toHaveText('5');
-
-    // Settled: 6 on screen and both controls live again, so `busy` is false from here.
-    await plus.click();
-    await expect(value).toHaveText('6');
-    await expect(plus).toBeEnabled();
-
-    await page.getByTestId('rest-controls').getByRole('button', { name: /Long rest/i }).click();
-    await expect.poll(() => releaseGet !== null).toBe(true);
-    await expect(plus).toBeDisabled();
-    await expect(minus).toBeDisabled();
-    // Still the pre-rest display: whatever a click here computed would be wrong.
-    await expect(value).toHaveText('6');
-
+    // The older answer lands last and changes nothing.
     releaseGet!();
-    await expect(value).toHaveText('0');
-    await expect(plus).toBeEnabled();
-    // Only the settled +1 was ever sent — nothing was written from the provisional display.
-    expect(sent).toEqual([{ hpTemp: 6 }]);
+    await page.unrouteAll({ behavior: 'wait' });
+    await expect(value).toHaveText('1');
+    expect((await (await ctx.get(`/api/v1/characters/${characterId}`)).json()).hpTemp).toBe(1);
+    await ctx.dispose();
   });
 
   /**

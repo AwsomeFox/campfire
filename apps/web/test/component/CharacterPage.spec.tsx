@@ -316,6 +316,36 @@ test('the open form counts as changed only once one types in it', async () => {
   expect(server.sheet()).toMatchObject({ level: 6, species: 'Dwarf', background: 'Sailor' });
 });
 
+test.each([
+  ['Add 1', 0, 5, 6], ['Remove 1', 3, 5, 4], ['Remove 1', 3, 0, 0],
+])('%s temporary hit point counts from what someone else set in the meantime', async (button, shown, theirs, wanted) => {
+  const server = openShared({ hpTemp: shown });
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+  server.someoneElseSaves({ hpTemp: theirs });
+  press(new RegExp(`^${button} temporary hit point`));
+  await waitFor(() => expect(screen.getByTestId('character-temp-hp-value').textContent).toBe(String(wanted)));
+  expect(server.sheet().hpTemp).toBe(wanted);
+});
+
+test('a temporary hit point whose answer got lost is given once and not called unsaved', async () => {
+  const server = openShared({ hpTemp: 2 });
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+  loseNextAnswer(server);
+  press(/^Add 1 temporary hit point/);
+  await waitFor(() => expect(screen.getByTestId('character-temp-hp-value').textContent).toBe('3'));
+  await idle();
+  expect(server.sheet().hpTemp).toBe(3);
+  expect(screen.queryByText("Couldn't update temporary hit points.")).toBeNull();
+});
+
+test('"Full heal" heals to the maximum that someone else raised in the meantime', async () => {
+  const server = openShared({ hpMax: 20, hpCurrent: 9 });
+  await screen.findByRole('heading', { level: 1, name: /Aria/ });
+  server.someoneElseSaves({ hpMax: 30, hpCurrent: 25 });
+  press(/^Full heal/);
+  await waitFor(() => expect(server.to('POST', '/characters/7/hp').map(({ body }) => body)).toEqual([{ set: 30 }]));
+});
+
 test('a removed entry does not come back when the sheet cannot be loaded after it', async () => {
   const server = openShared({ skills: { Arcana: 'expertise', Stealth: 'proficient' } });
   await screen.findByTestId('character-skills');
