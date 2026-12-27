@@ -41,8 +41,6 @@ import {
   NOTE_EDIT_AUDIENCE_LABEL,
   NOTE_EDIT_BODY_HELP,
   NOTE_EDIT_BODY_LABEL,
-  NOTE_VISIBILITY_GROUP_LABEL,
-  NOTE_VISIBILITY_HELP,
   NOTE_VISIBILITY_ORDER,
   noteVisibilityOptionLabel,
 } from '../../components/noteVisibilityA11y';
@@ -605,7 +603,7 @@ export default function MyNotesPage() {
                   visibility: visMeta[pendingPartyConfirm.to].label,
                 })}
               </span>
-              <span className="block text-slate-400 text-xs">{NOTE_VISIBILITY_HELP.party_shared}</span>
+              <span className="block text-slate-400 text-xs">{t('notes.visibility.help.party_shared')}</span>
             </p>
           }
           confirmLabel={t('notes.partyShareConfirmAction')}
@@ -844,6 +842,7 @@ function NoteEditor({
   onCancel: () => void;
   onSaved: (updated: Note) => void;
 }) {
+  const { t } = useTranslation();
   const reactId = useId();
   const idPrefix = `${NOTES_EDIT_PREFIX}-${sanitizeFieldPrefix(reactId)}-${note.id}`;
   const visHelpId = `${idPrefix}-vis-help`;
@@ -995,7 +994,7 @@ function NoteEditor({
         <div
           className="seg seg-wrap min-w-0 w-full"
           role="radiogroup"
-          aria-label={NOTE_VISIBILITY_GROUP_LABEL}
+          aria-label={t('notes.visibility.group')}
           aria-describedby={visHelpId}
           data-testid="note-edit-visibility"
         >
@@ -1010,7 +1009,7 @@ function NoteEditor({
                 type="button"
                 role="radio"
                 aria-checked={checked}
-                aria-label={noteVisibilityOptionLabel(v)}
+                aria-label={noteVisibilityOptionLabel(t, v)}
                 tabIndex={checked ? 0 : -1}
                 disabled={saving}
                 onClick={() =>
@@ -1035,7 +1034,7 @@ function NoteEditor({
           })}
         </div>
         <p id={visHelpId} className="text-[11px] text-secondary m-0">
-          {NOTE_VISIBILITY_HELP[draft.visibility]}
+          {t(`notes.visibility.help.${draft.visibility}`)}
           {willNotify ? ' Sharing or retargeting will notify the new audience.' : ' Typo fixes do not re-notify.'}
         </p>
         {draft.visibility === 'whisper' && (

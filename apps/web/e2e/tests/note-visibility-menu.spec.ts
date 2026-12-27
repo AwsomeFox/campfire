@@ -1,7 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { NOTE_VISIBILITY_GROUP_LABEL, noteVisibilityOptionLabel } from '../../src/components/noteVisibilityA11y';
+import notesEn from '../../src/i18n/locales/en/notes.json';
 import { seed, stateFor } from './seed';
+
+const visibility = notesEn.notes.visibility;
+const optionLabel = (value: keyof typeof visibility.name) => `${visibility.name[value]} — ${visibility.help[value]}`;
 
 async function createPrivateNote(page: Page, campaignId: number, body: string) {
   const res = await page.request.post(`/api/v1/campaigns/${campaignId}/notes`, {
@@ -42,9 +45,9 @@ test.describe('note visibility menu (issue #689)', () => {
     const trigger = menu.getByRole('button', { name: /Note visibility:/ });
     await trigger.click();
 
-    const listbox = page.getByRole('listbox', { name: new RegExp(NOTE_VISIBILITY_GROUP_LABEL) });
+    const listbox = page.getByRole('listbox', { name: new RegExp(visibility.group) });
     await expect(listbox).toBeVisible();
-    await listbox.getByRole('option', { name: noteVisibilityOptionLabel('dm_shared') }).click();
+    await listbox.getByRole('option', { name: optionLabel('dm_shared') }).click();
 
     await expect.poll(async () => {
       const res = await page.request.get(`/api/v1/notes/${note.id}`);
@@ -53,7 +56,7 @@ test.describe('note visibility menu (issue #689)', () => {
     await expect(trigger).toContainText('Shared with DM');
 
     await trigger.click();
-    await listbox.getByRole('option', { name: noteVisibilityOptionLabel('party_shared') }).click();
+    await listbox.getByRole('option', { name: optionLabel('party_shared') }).click();
     const dialog = page.getByRole('dialog', { name: 'Share with party?' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('Currently: Shared with DM.')).toBeVisible();
@@ -86,9 +89,9 @@ test.describe('note visibility menu (issue #689)', () => {
     await trigger.focus();
     await page.keyboard.press('ArrowDown');
 
-    const listbox = page.getByRole('listbox', { name: new RegExp(NOTE_VISIBILITY_GROUP_LABEL) });
+    const listbox = page.getByRole('listbox', { name: new RegExp(visibility.group) });
     await expect(listbox).toBeVisible();
-    const dmOption = listbox.getByRole('option', { name: noteVisibilityOptionLabel('dm_shared') });
+    const dmOption = listbox.getByRole('option', { name: optionLabel('dm_shared') });
     await dmOption.focus();
     await page.keyboard.press('Enter');
 
@@ -117,8 +120,8 @@ test.describe('note visibility menu (issue #689)', () => {
     const trigger = menu.getByRole('button', { name: /Note visibility:/ });
     await trigger.click();
     await page
-      .getByRole('listbox', { name: new RegExp(NOTE_VISIBILITY_GROUP_LABEL) })
-      .getByRole('option', { name: noteVisibilityOptionLabel('dm_shared') })
+      .getByRole('listbox', { name: new RegExp(visibility.group) })
+      .getByRole('option', { name: optionLabel('dm_shared') })
       .click();
 
     await expect(

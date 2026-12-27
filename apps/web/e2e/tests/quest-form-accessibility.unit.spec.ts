@@ -1,16 +1,16 @@
 import { expect, test } from '@playwright/test';
+import notesEn from '../../src/i18n/locales/en/notes.json';
 import {
-  NOTE_BODY_LABEL,
-  NOTE_VISIBILITY_GROUP_LABEL,
-  NOTE_VISIBILITY_HELP,
   NOTE_VISIBILITY_ORDER,
-  noteVisibilityOptionLabel,
 } from '../../src/components/noteVisibilityA11y';
 import {
   QUEST_NEW_FORM_PREFIX,
   questFieldId,
 } from '../../src/features/quests/questFormA11y';
 import { enText } from '../lib/enText';
+
+const visibility = notesEn.notes.visibility;
+const optionLabel = (value: keyof typeof visibility.name) => `${visibility.name[value]} — ${visibility.help[value]}`;
 
 /**
  * Issue #452 — quest authoring labels + note visibility vocabulary.
@@ -37,11 +37,11 @@ test.describe('quest form a11y vocabulary (issue #452)', () => {
 test.describe('note visibility a11y vocabulary (issue #452)', () => {
   test('exactly-one Private/DM/Party/Whisper options with secret help', () => {
     expect(NOTE_VISIBILITY_ORDER).toEqual(['private', 'dm_shared', 'party_shared', 'whisper']);
-    expect(NOTE_VISIBILITY_GROUP_LABEL).toBe('Note visibility');
-    expect(NOTE_BODY_LABEL).toBe('Note body');
-    expect(NOTE_VISIBILITY_HELP.private).toMatch(/Only you/i);
-    expect(NOTE_VISIBILITY_HELP.whisper).toMatch(/Secret|exactly one/i);
-    expect(noteVisibilityOptionLabel('private')).toMatch(/^Private —/);
-    expect(noteVisibilityOptionLabel('dm_shared')).not.toBe(noteVisibilityOptionLabel('party_shared'));
+    expect(visibility.group).toBe('Note visibility');
+    expect(notesEn.notes.rail.body).toBe('Note body');
+    expect(visibility.help.private).toMatch(/Only you/i);
+    expect(visibility.help.whisper).toMatch(/Secret|exactly one/i);
+    expect(optionLabel('private')).toMatch(/^Private —/);
+    expect(optionLabel('dm_shared')).not.toBe(optionLabel('party_shared'));
   });
 });

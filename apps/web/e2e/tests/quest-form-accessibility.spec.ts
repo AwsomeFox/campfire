@@ -1,10 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import notesEn from '../../src/i18n/locales/en/notes.json';
 import {
-  NOTE_BODY_LABEL,
-  NOTE_VISIBILITY_GROUP_LABEL,
-  NOTE_VISIBILITY_HELP,
-  noteVisibilityOptionLabel,
 } from '../../src/components/noteVisibilityA11y';
 import {
   QUEST_NEW_FORM_PREFIX,
@@ -12,6 +9,9 @@ import {
 } from '../../src/features/quests/questFormA11y';
 import { enText } from '../lib/enText';
 import { seed, stateFor } from './seed';
+
+const visibility = notesEn.notes.visibility;
+const optionLabel = (value: keyof typeof visibility.name) => `${visibility.name[value]} — ${visibility.help[value]}`;
 
 /**
  * Issue #452 — quest authoring complete form labels + note visibility semantics.
@@ -81,27 +81,27 @@ test.describe('quest authoring and note visibility accessibility (issue #452)', 
 
     const rail = page.getByTestId('notes-rail');
     await expect(rail).toBeVisible();
-    await expect(rail.getByLabel(NOTE_BODY_LABEL)).toBeVisible();
+    await expect(rail.getByLabel(notesEn.notes.rail.body)).toBeVisible();
 
-    const group = rail.getByRole('radiogroup', { name: NOTE_VISIBILITY_GROUP_LABEL });
+    const group = rail.getByRole('radiogroup', { name: visibility.group });
     await expect(group).toBeVisible();
 
-    const privateOpt = group.getByRole('radio', { name: noteVisibilityOptionLabel('private') });
+    const privateOpt = group.getByRole('radio', { name: optionLabel('private') });
     await expect(privateOpt).toHaveAttribute('aria-checked', 'true');
-    await expect(rail.getByText(NOTE_VISIBILITY_HELP.private)).toBeVisible();
+    await expect(rail.getByText(visibility.help.private)).toBeVisible();
 
-    const whisper = group.getByRole('radio', { name: noteVisibilityOptionLabel('whisper') });
+    const whisper = group.getByRole('radio', { name: optionLabel('whisper') });
     await whisper.click();
     await expect(whisper).toHaveAttribute('aria-checked', 'true');
     await expect(privateOpt).toHaveAttribute('aria-checked', 'false');
-    await expect(rail.getByText(NOTE_VISIBILITY_HELP.whisper)).toBeVisible();
+    await expect(rail.getByText(visibility.help.whisper)).toBeVisible();
     await expect(rail.getByLabel(/Whisper to/)).toBeVisible();
 
     // Keyboard: arrows move the single selection.
     await whisper.focus();
     await page.keyboard.press('ArrowRight');
     await expect(
-      group.getByRole('radio', { name: noteVisibilityOptionLabel('private') }),
+      group.getByRole('radio', { name: optionLabel('private') }),
     ).toHaveAttribute('aria-checked', 'true');
 
     const visScan = await new AxeBuilder({ page })

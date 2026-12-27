@@ -152,12 +152,6 @@ export const COMMENTS_FIELD = {
   characterId: 'characterId',
 } as const;
 
-export const COMMENT_BODY_LABEL = 'Comment';
-export const COMMENT_BODY_HELP = 'Visible to every campaign member. Markdown is supported.';
-export const COMMENT_EDIT_LABEL = 'Edit comment';
-export const COMMENT_EDIT_HELP = 'Update the comment body. Markdown is supported.';
-export const COMMENT_SPEAKER_LABEL = 'Speaking as';
-export const COMMENT_SPEAKER_HELP = 'Choose which owned character is speaking in character.';
 
 /** AI Table composer. */
 export const AI_TABLE_PREFIX = 'ai-table';
