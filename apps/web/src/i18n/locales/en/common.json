@@ -18,6 +18,30 @@
     "printSecrets": "Include DM secrets",
     "noCampaign": "No campaign selected.",
     "aiOffServerWide": "AI is turned off on this server. A server admin can turn it on under Admin → AI console.",
+    "rulesetSupport": {
+      "worksOut": "Campfire works out: {{parts}}.",
+      "byHand": "You do or check yourself: {{parts}}.",
+      "usesDnd5e": "Campfire counts as in D&D 5e here, so check its numbers if you play another game.",
+      "readOnly": "Only text to read and search. A campaign cannot use it as its rule system.",
+      "everyGame": "In every game, Campfire keeps track of hit points, turn order and conditions. What a condition does and what a new level brings, you do yourself.",
+      "current": "Your game now:",
+      "textMissing": "The rules text of {{pack}} is not installed on this server, so it cannot be searched. You can keep playing, or pick another game below.",
+      "parts": {
+        "initiative": "initiative",
+        "checks": "ability checks",
+        "skills": "skills",
+        "saves": "saving throws",
+        "attacks": "attack rolls",
+        "criticalHits": "critical hits",
+        "attackBonuses": "weapon attack bonuses",
+        "turnActions": "actions in a turn",
+        "spellSlots": "counting spell slots",
+        "rests": "rests",
+        "dying": "dying",
+        "levelDue": "when a level-up is due",
+        "difficulty": "how hard a fight is"
+      }
+    },
     "saveFeedback": {
       "dirty": "{{subject}} has unsaved changes.",
       "saving": "Saving {{subject}}…",
@@ -41,6 +65,12 @@
     },
     "retrying": "Retrying…",
     "dismiss": "Dismiss",
+    "undoBar": {
+      "undo": "Undo",
+      "restoring": "Restoring…",
+      "failed": "Restore failed. Try again or dismiss.",
+      "restored": "Restored."
+    },
     "loadingPage": "Loading page…",
     "loadingRecap": "Loading recap…",
     "loadingAttendance": "Loading attendance…",

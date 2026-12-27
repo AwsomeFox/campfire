@@ -387,6 +387,15 @@
         "confirm": "Reopen encounter",
         "pending": "Reopening encounter…"
       },
+      "removeDialog": {
+        "title": "هل تريد إزالة هذا المقاتل من المواجهة؟",
+        "body": "ستُزال نقاط حياته وحالاته ومبادرته وحالة دوره. يمكنك التراجع فورًا لإعادته.",
+        "confirm": "إزالة",
+        "pending": "جارٍ الإزالة…",
+        "removed": "تمت إزالة \u2068{{name}}\u2069 من المواجهة.",
+        "restored": "تمت إعادة \u2068{{name}}\u2069 إلى المواجهة.",
+        "unnamed": "المقاتل"
+      },
       "addCombatant": "Add combatant",
       "addCombatantHint": "Add manually, search monsters and hazards, or drop a compendium monster/hazard here.",
       "library": {

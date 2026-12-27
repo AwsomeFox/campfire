@@ -196,6 +196,7 @@
 
     "emptyTitle": "The table is quiet",
     "emptyHint": "Type an action below to begin the scene.",
+    "storyFailed": "Couldn't load the story.",
     "transcriptLabel": "Table transcript",
     "narrationLogLabel": "Narration announcements",
     "jumpToLatest": "Jump to latest",
@@ -277,6 +278,10 @@
       "failed": "failed",
       "unknown": "result unknown",
       "asked": "The AI DM asked for approval: {{action}}"
+    },
+    "unread": {
+      "waiting": "Waiting for the AI",
+      "dropped": "The AI did not read this message. Send it again to get an answer."
     },
 
     "offTitle": "The AI DM is off",

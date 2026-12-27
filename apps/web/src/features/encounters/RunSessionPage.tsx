@@ -26,7 +26,7 @@ import { beginReconcile, blocksFurtherActions, clearReconcile, completeReconcile
 import { useCampaignEvents, type CampaignEventsStatus } from '../../lib/useCampaignEvents';
 import { inlineCharacterSheetsInteractive, inlineCharacterSheetsStatusLabel, shouldInvalidateInlineCharacters } from './inlineCharacterCards';
 import { applyOptimisticSpellSlotDelta } from './optimisticSpellSlots';
-import { hasRestoredTrashedEncounter, isCurrentCombatantUndoEncounter, REMOVE_COMBATANT_CONFIRM_BODY } from './combatantLifecycle';
+import { hasRestoredTrashedEncounter, isCurrentCombatantUndoEncounter } from './combatantLifecycle';
 import { preferNewerEncounterSnapshot, reconcileEncounterPatchResponse, type QueuedEncounterPatch } from './encounterPatchQueue';
 import { EncounterAftermathPanel } from './EncounterAftermathPanel';
 import { DifficultyBadge, EncounterLinks } from './EncounterFacts';
@@ -873,6 +873,8 @@ export default function RunSessionPage() {
   //       post-map-attach UI state.
   //     - encounterReadStale / resyncPending: this encounter's own REST-read staleness.
   //     - syncRevision: this encounter's own updatedAt/lastSyncAt watermark.
+  //     - every open question, undo bar, rolled damage, action or set piece still to be placed:
+  //       answered in the next fight, it would be carried out on that one.
   //
   //   STREAM/SESSION-scoped (deliberately left untouched here):
   //     - eventStatus: tracks `useCampaignEvents(cid, …)` below, keyed on `cid` — the
@@ -901,6 +903,18 @@ export default function RunSessionPage() {
     setEncounterReadStale(false);
     setResyncPending(false);
     setSyncRevision(null);
+    setConfirmEnd(false);
+    setConfirmReopen(false);
+    setConfirmDelete(false);
+    setPendingTrashUndo(null);
+    setActionUndo(null);
+    setPendingApply(null);
+    pendingActionUseIdRef.current = null;
+    setPendingActionUse(null);
+    setActionTargetIds([]);
+    setActionTargetsDeclared(false);
+    setPendingGroupActionUse(null);
+    setMapObjectPlacementArm(null);
   }, [eid]);
 
   // Issue #2212 (#816 slice 2): Co-DM presence. The roster lives in `useEncounterPresence`
@@ -2109,6 +2123,7 @@ export default function RunSessionPage() {
     ['group', pendingGroupActionUse],
   ]);
 
+  const removedName = pendingCombatantUndo?.name ?? t('encounters.run.removeDialog.unnamed');
   const lifecycle = dmLifecycleActions(encounter.status);
   const deleteCopy = deleteConfirmCopy(encounter.status);
   // Only a DM can load a hidden encounter at all; the server answers everyone else with a 404.
@@ -2285,7 +2300,9 @@ export default function RunSessionPage() {
       }
       bannerSlot={encounterBanners}
       mapSlot={
+        // The map keeps questions and undo bars of its own.
         <FightMap
+          key={eid}
           encounter={encounter}
           campaignId={cid}
           turnWorkspace={turnWorkspace}
@@ -2681,6 +2698,7 @@ export default function RunSessionPage() {
               {isDm && <PlayerDisplayControls {...playerDisplay} currentEncounterId={encounter.id} />}
             {canEditEncounter && (
               <VisibleToPlayersBar
+                key={eid}
                 visible={!encounter.hidden}
                 onHide={async () => {
                   await queueEncounterPatch({ hidden: true });
@@ -2733,7 +2751,7 @@ export default function RunSessionPage() {
               onError={surfaceActionError}
             />
             {canDmWrite && encounter.status === 'ended' && (
-              <EncounterAftermathPanel campaignId={cid} encounterId={eid} />
+              <EncounterAftermathPanel key={`aftermath-${eid}`} campaignId={cid} encounterId={eid} />
             )}
             {/* Issue #415: DM control to request a check/save from a character. DM-only; players see
                 the resulting prompt above via CheckRequestPrompts. */}
@@ -2748,11 +2766,11 @@ export default function RunSessionPage() {
                     `?? []` matches BattleMap's own defensive read of this same field (review:
                     PR #2174) — cheap insurance against any future caller of this panel with an
                     encounter object that predates the field. */}
-                <MapObjectsPanel encounterId={eid} objects={encounter.mapObjects ?? []} canDmWrite={canDmWrite} onError={surfaceActionError} placementArmed={mapObjectPlacementArm != null} onArmPlacement={handleMapObjectPlacementArmChange} />
+                <MapObjectsPanel key={eid} encounterId={eid} objects={encounter.mapObjects ?? []} canDmWrite={canDmWrite} onError={surfaceActionError} placementArmed={mapObjectPlacementArm != null} onArmPlacement={handleMapObjectPlacementArmChange} />
               </>
             )}
             {canDmWrite && <GroupCheckBoard campaignId={cid} />}
-            <EntityDiscussion campaignId={cid} entityType="encounter" entityId={encounter.id} />
+            <EntityDiscussion key={`discussion-${eid}`} campaignId={cid} entityType="encounter" entityId={encounter.id} />
           </VttPanelSection>
         </>
       }
@@ -2843,18 +2861,18 @@ export default function RunSessionPage() {
       {pendingCombatantUndo && (
         <UndoSnackbar
           key={pendingCombatantUndo.undoToken}
-          message={`${pendingCombatantUndo.name} removed from the encounter.`}
+          message={t('encounters.run.removeDialog.removed', { name: removedName })}
           onUndo={undoRemoveCombatant}
           onExpire={() => setPendingCombatantUndo(null)}
-          successMessage={`${pendingCombatantUndo.name} restored to the encounter.`}
+          successMessage={t('encounters.run.removeDialog.restored', { name: removedName })}
         />
       )}
       {confirmRemoveCombatantId != null && (
         <ConfirmDialog
-          title="Remove this combatant from the encounter?"
-          body={REMOVE_COMBATANT_CONFIRM_BODY}
-          confirmLabel="Remove"
-          pendingLabel="Removing…"
+          title={t('encounters.run.removeDialog.title')}
+          body={t('encounters.run.removeDialog.body')}
+          confirmLabel={t('encounters.run.removeDialog.confirm')}
+          pendingLabel={t('encounters.run.removeDialog.pending')}
           busy={pendingCombatantIds.has(confirmRemoveCombatantId)}
           onConfirm={() => removeCombatant(confirmRemoveCombatantId)}
           onCancel={() => setConfirmRemoveCombatantId(null)}

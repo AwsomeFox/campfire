@@ -82,8 +82,33 @@ test.describe('New campaign rule system persistence (#539)', () => {
     const ruleCard = page.locator('.card').filter({ hasText: 'Rule system' }).first();
     await expect(ruleCard.getByText(E2E_PACK_NAME, { exact: true })).toBeVisible();
     await expect(ruleCard.getByText('pack installed')).toBeVisible();
+    // The pack of this test is no game that Campfire knows.
+    await expect(ruleCard).toContainText('Your game now: Campfire counts as in D&D 5e here');
 
     await page.request.delete(`/api/v1/campaigns/${body.id}`).catch(() => {});
+  });
+
+  test('settings say what a switch to another game brings, and offer no pack that is only text (#2492)', async ({ page }) => {
+    const created = await page.request.post('/api/v1/campaigns', { data: { name: `E2E2492 ${Date.now()}` } });
+    const { id } = (await created.json()) as { id: number };
+    await page.route('**/api/v1/rules/packs', async (route) => {
+      const installed = (await (await route.fetch()).json()) as Array<Record<string, unknown>>;
+      const pack = { ...installed[0], kind: 'base', extendsPackSlug: null };
+      await route.fulfill({ json: [
+        { ...pack, id: 9001, slug: 'pf2e-srd', name: 'Pathfinder 2e' },
+        { ...pack, id: 9002, slug: 'cepheus-srd', name: 'Cepheus Engine SRD' },
+      ] });
+    });
+    try {
+      await page.goto(`/c/${id}/settings#rule-system`);
+      const ruleCard = page.locator('#rule-system');
+      const select = ruleCard.getByLabel('Change rule system');
+      await expect(select.locator('option')).toHaveText(['None / homebrew', /^Pathfinder 2e/]);
+      await select.selectOption('pf2e-srd');
+      await expect(ruleCard).toContainText('You do or check yourself: skills, saving throws');
+    } finally {
+      await page.request.delete(`/api/v1/campaigns/${id}`);
+    }
   });
 
   test('a failed ruleset create shows an error and keeps the wizard open', async ({ page }) => {
@@ -112,13 +137,14 @@ test.describe('New campaign rule system persistence (#539)', () => {
     await expect(page.getByRole('button', { name: 'Create campaign' })).toBeEnabled();
   });
 
-  test('homebrew create discloses fallbacks and omits ruleSystem instead of assigning 5e', async ({ page }) => {
+  test('homebrew create says how Campfire counts and omits ruleSystem instead of assigning 5e', async ({ page }) => {
     const campaignName = `E2E508 homebrew ${Date.now()}`;
     await openRulesetStepWithEmptyPacks(page, campaignName);
 
     await expect(page.getByRole('radio', { name: /None \/ homebrew/ })).toBeVisible();
     await expect(page.getByText('Before you create with None / homebrew')).toBeVisible();
-    await expect(page.getByText('does not select a 5e rules pack')).toBeVisible();
+    await expect(page.getByRole('radio', { name: /None \/ homebrew/ })).toContainText('Campfire counts as in D&D 5e here');
+    await expect(page.getByText('What a condition does and what a new level brings, you do yourself.', { exact: false })).toBeVisible();
     await expect(page.getByText('D&D Beyond import:', { exact: true })).toBeVisible();
     await expect(page.getByText('Change later in Settings')).toBeVisible();
 

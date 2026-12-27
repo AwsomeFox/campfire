@@ -6,10 +6,10 @@
  *
  * This module is the single web-side source of truth (#347/#348) mapping each
  * installable rule SOURCE to: its display name + license + blurb, the section
- * checkboxes valid for THAT source, the pack slug the importer installs it
- * under, and a one-line mechanics summary (initiative / ability-mod / DC model /
- * conditions / degree-of-success). RulePacksCard (install picker), the campaign
- * wizard and campaign settings all consume it so the copy stays consistent.
+ * checkboxes valid for THAT source, and the pack slug the importer installs it
+ * under. What Campfire works out for a system is not written here: rulesetSupport()
+ * asks its adapter. RulePacksCard (install picker), the campaign wizard and campaign
+ * settings all consume it so the copy stays consistent.
  *
  * It is deliberately SOURCE-AWARE and resilient (#346 wires the real upstream
  * sources in parallel): the section vocabulary per source mirrors the server's
@@ -17,20 +17,23 @@
  * server's dead/absent-default gate — a source that needs a mirror URL is
  * surfaced honestly with a URL field rather than a broken install button.
  */
+import type { TFunction } from 'i18next';
 import type { RulePackInstallSection, RulePackInstallSource, OsrInstallSystem, CustomMechanicsProfile, RuleSystemAdapter } from '@campfire/schema';
 import {
-  actionEconomyForAdapter,
   ddbImportSupported,
   DND5E_ADAPTER_ID,
-  DND5E_PACK_SLUG,
-  encounterDifficultySupported,
+  hasCriticalHitsForAdapter,
+  hasInitiativeRollForAdapter,
+  hasNeutralD20ChecksForAdapter,
+  hpModelForAdapter,
+  isRegisteredRuleSystemSlug,
   OPEN_LEGEND_PACK_SLUG,
   PF2E_PACK_SLUG,
   SF2E_PACK_SLUG,
   PF1E_PACK_SLUG,
+  PF1E_ADAPTER_ID,
+  resolverImplementsSystemMath,
   STARFINDER_ADAPTER_ID,
-  OSR_RULE_SYSTEM_SLUGS,
-  osrMechanicsProfile,
   ruleSystemAdapter,
 } from '@campfire/schema';
 
@@ -113,8 +116,6 @@ export interface RuleSystemMeta {
   license: string;
   /** One-line description of the system / its content. */
   blurb: string;
-  /** One-line mechanics summary: initiative · ability mod · DC model · conditions · degrees. */
-  mechanics: string;
   /** Section checkboxes valid for THIS source (mirrors server SECTIONS_BY_SOURCE). */
   sections: RulePackInstallSection[];
   /**
@@ -167,7 +168,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'D&D 5e SRD',
     license: 'Open5e · OGL 1.0a',
     blurb: 'The D&D 5e System Reference Document pulled from the open Open5e API.',
-    mechanics: 'Initiative d20 + DEX · ability mod ⌊(score−10)/2⌋ · fixed DCs · 5e conditions · pass/fail.',
     sections: OPEN5E_SECTIONS,
     packSlug: 'open5e-srd',
     requiresUrl: SOURCES_REQUIRING_URL.has('open5e'),
@@ -177,7 +177,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'Pathfinder 2e',
     license: 'Archives of Nethys · ORC / OGL',
     blurb: 'Open rules and setting reference content from Archives of Nethys. Adventure, scenario, and story publications are excluded.',
-    mechanics: 'Initiative d20 + Perception · proficiency adds your level · level-based DCs · PF2e conditions · four degrees of success.',
     sections: AON_SECTIONS,
     packSlug: PF2E_PACK_SLUG,
     requiresUrl: SOURCES_REQUIRING_URL.has('pf2e'),
@@ -187,7 +186,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'Starfinder 2e',
     license: 'Archives of Nethys · ORC / OGL',
     blurb: 'Open rules and setting reference content from Archives of Nethys. Adventure, scenario, and story publications are excluded.',
-    mechanics: 'Initiative d20 + Perception · proficiency adds your level · level-based DCs · PF2e-style mechanics & conditions · four degrees of success.',
     sections: AON_SECTIONS,
     packSlug: SF2E_PACK_SLUG,
     requiresUrl: SOURCES_REQUIRING_URL.has('sf2e'),
@@ -197,7 +195,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'Pathfinder 1e SRD',
     license: 'OGL 1.0a',
     blurb: 'The Pathfinder 1e (3.x-lineage) System Reference Document.',
-    mechanics: 'Initiative d20 + DEX · d20/3.x math · CMB/CMD & fixed DCs · Pathfinder conditions · pass/fail.',
     sections: FIVE_E_SECTIONS,
     packSlug: PF1E_PACK_SLUG,
     requiresUrl: SOURCES_REQUIRING_URL.has('pf1e'),
@@ -207,7 +204,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'Starfinder 1e',
     license: 'OGL 1.0a',
     blurb: 'Starfinder 1e SRD — science-fantasy, adds equipment, starships and vehicles.',
-    mechanics: 'Initiative d20 + DEX · KAC/EAC armor classes · fixed DCs · Starfinder conditions · pass/fail.',
     sections: ['spells', 'monsters', 'equipment', 'conditions', 'classes', 'races', 'feats', 'starships', 'vehicles'],
     packSlug: STARFINDER_ADAPTER_ID, // 'starfinder-1e'
     requiresUrl: SOURCES_REQUIRING_URL.has('starfinder'),
@@ -217,7 +213,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: '13th Age (Archmage SRD)',
     license: 'OGL 1.0a',
     blurb: 'The 13th Age / Archmage Engine SRD — monsters and conditions.',
-    mechanics: 'Initiative d20 + DEX · escalation die raises PC attacks each round · fixed DCs · 13th Age conditions · pass/fail.',
     sections: ['monsters', 'conditions'],
     packSlug: 'archmage-srd',
     requiresUrl: SOURCES_REQUIRING_URL.has('archmage'),
@@ -227,7 +222,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'Open Legend',
     license: 'Community codex · OGL',
     blurb: 'Open Legend — attribute-driven, classless; adds banes, boons and feats.',
-    mechanics: 'Action rolls are exploding attribute dice pools (not d20+mod) · attribute IS its own modifier · banes & boons instead of conditions.',
     // Mirrors the server's SECTIONS_BY_SOURCE['open-legend'] (ALL_OPEN_LEGEND_SECTIONS) exactly —
     // the only three sections that exist as open data. Offering creatures/items here made the
     // one-click install 400 before any job enqueued (issue #380).
@@ -240,7 +234,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'OSR retroclones',
     license: 'Per-variant (CC-BY-SA / OGL)',
     blurb: 'Old-school B/X retroclones — pick a variant below.',
-    mechanics: 'Initiative d6 (side/individual) · banded ability modifiers (±3) · ascending/descending AC · OSR condition subset · pass/fail.',
     sections: ['monsters', 'spells', 'items', 'conditions'],
     packSlug: 'basic-fantasy',
     requiresUrl: SOURCES_REQUIRING_URL.has('osr'),
@@ -251,7 +244,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     label: 'Cepheus Engine SRD',
     license: 'orffen/cepheus-srd · OGL 1.0a',
     blurb: 'Cepheus Engine — a Classic-Era 2D6 science-fiction SRD, imported as section-level rules text from its mdBook Markdown.',
-    mechanics: 'Task resolution is 2D6 + characteristic DM + skill vs. a target of 8+ · reference text only (no combat adapter — falls back to 5e turn order).',
     // Cepheus imports the whole SRD; its mdBook "books" are not a per-statblock section
     // filter (the server rejects a foreign `sections` value), so the picker offers no
     // section checkboxes — mirroring RulesService.SECTIONS_BY_SOURCE['cepheus'].
@@ -266,8 +258,6 @@ export const RULE_SYSTEMS: RuleSystemMeta[] = [
     blurb:
       'Ironsworn: Starforged via the canonical datasworn dataset — a PbtA sci-fi reference pack. ' +
       'NPCs import as statblocks; assets, moves, oracles and truths import as reference sections.',
-    mechanics:
-      'PbtA/narrative: no initiative/AC/levels — action rolls vs oracles & moves. Imported as reference text, with NPCs as the one statblock section.',
     sections: ['npcs', 'assets', 'moves', 'oracles', 'truths'],
     packSlug: 'ironsworn-starforged',
     requiresUrl: SOURCES_REQUIRING_URL.has('datasworn'),
@@ -280,27 +270,6 @@ export function ruleSystemBySource(source: RulePackInstallSource): RuleSystemMet
 }
 
 /**
- * Match an installed pack's slug back to its rule-system metadata (for usage/mechanics
- * display). Handles the OSR family, whose several variant slugs all map to the one OSR meta.
- * Returns undefined for a slug we don't recognise (e.g. a generic uploaded pack).
- */
-export function ruleSystemForPackSlug(slug: string | null | undefined): RuleSystemMeta | undefined {
-  if (!slug) return undefined;
-  const direct = RULE_SYSTEMS.find((s) => s.packSlug === slug);
-  if (direct) return direct;
-  if ((OSR_RULE_SYSTEM_SLUGS as readonly string[]).includes(slug)) return RULE_SYSTEMS.find((s) => s.source === 'osr');
-  return undefined;
-}
-
-/** One-line mechanics summary for a pack slug, or undefined if the system isn't recognised. */
-export function mechanicsForPackSlug(slug: string | null | undefined): string | undefined {
-  if (slug && (OSR_RULE_SYSTEM_SLUGS as readonly string[]).includes(slug)) {
-    return osrMechanicsProfile(slug).mechanicsSummary;
-  }
-  return ruleSystemForPackSlug(slug)?.mechanics;
-}
-
-/**
  * Helper to resolve the rule system adapter for a campaign object, including its
  * optional custom mechanics profile (issue #2003).
  */
@@ -310,30 +279,97 @@ export function ruleSystemAdapterForCampaign(
   return ruleSystemAdapter(campaign?.ruleSystem, campaign?.customMechanicsProfile);
 }
 
-/**
- * The rule-system label a campaign's `ruleSystem` slug resolves to for COMBAT — via the
- * schema's adapter registry, which falls back to D&D 5e for any unknown/removed slug. Use
- * this to explain what an unrecognised (e.g. uninstalled) slug actually behaves as.
- */
-export function ruleSystemAdapterLabel(
-  slug: string | null | undefined,
-  customMechanicsProfile?: CustomMechanicsProfile | null,
-): string {
-  return ruleSystemAdapter(slug ?? '', customMechanicsProfile).label;
+/** A part of the game that differs between rule systems. The names are texts under `common.rulesetSupport.parts`. */
+export type RulesetPart =
+  | 'initiative'
+  | 'checks'
+  | 'skills'
+  | 'saves'
+  | 'attacks'
+  | 'criticalHits'
+  | 'attackBonuses'
+  | 'turnActions'
+  | 'spellSlots'
+  | 'rests'
+  | 'dying'
+  | 'levelDue'
+  | 'difficulty';
+
+export interface RulesetSupport {
+  /** The game has no rules of its own in Campfire, so it counts as in D&D 5e. */
+  usesDnd5e: boolean;
+  worksOut: RulesetPart[];
+  byHand: RulesetPart[];
 }
 
-export type RulesetCapabilityStatus = 'available' | 'fallback' | 'limited' | 'unavailable';
+/** Their adapters count experience points with the table of D&D 3.5, which asks for fewer than these games do. */
+const OTHER_XP_TABLE = [PF1E_ADAPTER_ID, STARFINDER_ADAPTER_ID];
+
+/**
+ * What Campfire works out for a rule system and what people do or check by hand. Every answer
+ * comes from the adapter, so this changes with the code; only {@link OTHER_XP_TABLE} is a list.
+ * A part is "by hand" too when Campfire shows a general number that is not this game's rule,
+ * such as a flat +2 for a trained save.
+ */
+export function rulesetSupport(
+  ruleSystem?: string | null,
+  customMechanicsProfile?: CustomMechanicsProfile | null,
+): RulesetSupport {
+  const adapter = ruleSystemAdapter(ruleSystem, customMechanicsProfile);
+  const d20Checks = hasNeutralD20ChecksForAdapter(adapter);
+  const fullyChecked = resolverImplementsSystemMath(adapter);
+  const hasTurns = hasInitiativeRollForAdapter(adapter);
+  // Checks and initiative are d20 plus the ability. That is not the check of a game that adds the
+  // level (13th Age), rolls at or under the score (old-school) or rolls a dice pool (Open Legend).
+  const dicePool = !!adapter.attributeDicePool;
+  const plainChecks = d20Checks && !adapter.levelInitiativeBonus && !adapter.hasTargetNumberSaves;
+  /** true: worked out, false: by hand, null: not a part of this game or nothing to say. */
+  const parts: Record<RulesetPart, boolean | null> = {
+    initiative: hasTurns ? !dicePool : null,
+    checks: plainChecks,
+    // The sheet has the skills of D&D 5e and no rank for a save, so other systems need a look.
+    skills: d20Checks ? fullyChecked : null,
+    saves: d20Checks ? fullyChecked : null,
+    attacks: d20Checks || !!adapter.resolveAttack,
+    // Without a rule of its own, a system gets the critical hits of D&D 5e.
+    criticalHits: d20Checks && hasCriticalHitsForAdapter(adapter) && !adapter.criticalDamage && !fullyChecked ? false : null,
+    attackBonuses: d20Checks ? !!adapter.weaponProficiencyBonus : null,
+    turnActions: hasTurns ? !!adapter.actionEconomy : null,
+    spellSlots: d20Checks ? (adapter.characterSheet?.supportsSpellSlotEditor ?? true) : null,
+    rests: !!adapter.restModel || !!adapter.restOptions,
+    dying: hpModelForAdapter(adapter).deathSaves,
+    levelDue: d20Checks ? !!adapter.supportsXpProgression && !OTHER_XP_TABLE.includes(adapter.id) : null,
+    difficulty: !!adapter.supportsEncounterDifficulty,
+  };
+  const names = Object.keys(parts) as RulesetPart[];
+  return {
+    usesDnd5e: adapter.id === DND5E_ADAPTER_ID && !isRegisteredRuleSystemSlug(ruleSystem ?? ''),
+    worksOut: names.filter((part) => parts[part] === true),
+    byHand: names.filter((part) => parts[part] === false),
+  };
+}
+
+/** {@link rulesetSupport} as one short text in the language of `t`. */
+export function rulesetSupportText(
+  t: TFunction,
+  language: string,
+  ruleSystem?: string | null,
+  customMechanicsProfile?: CustomMechanicsProfile | null,
+): string {
+  const { usesDnd5e, worksOut, byHand } = rulesetSupport(ruleSystem, customMechanicsProfile);
+  const list = (parts: RulesetPart[]) =>
+    new Intl.ListFormat(language, { type: 'conjunction' }).format(parts.map((part) => t(`common.rulesetSupport.parts.${part}`)));
+  return [
+    usesDnd5e ? t('common.rulesetSupport.usesDnd5e') : '',
+    worksOut.length > 0 ? t('common.rulesetSupport.worksOut', { parts: list(worksOut) }) : '',
+    byHand.length > 0 ? t('common.rulesetSupport.byHand', { parts: list(byHand) }) : '',
+  ].filter(Boolean).join(' ');
+}
+
+export type RulesetCapabilityStatus = 'available' | 'limited' | 'unavailable';
 
 export interface RulesetCapability {
-  key:
-    | 'compendium'
-    | 'characterMath'
-    | 'combatMath'
-    | 'encounterGeneration'
-    | 'difficulty'
-    | 'actions'
-    | 'ai'
-    | 'ddb';
+  key: 'compendium' | 'encounterGeneration' | 'ai' | 'ddb';
   label: string;
   status: RulesetCapabilityStatus;
   summary: string;
@@ -343,15 +379,12 @@ export interface RulesetCapabilityProfile {
   slug: string;
   name: string;
   isHomebrew: boolean;
-  adapterLabel: string;
-  mechanicsSummary: string;
   migrationPreview: string[];
   capabilities: RulesetCapability[];
 }
 
 const CAPABILITY_STATUS_LABEL: Record<RulesetCapabilityStatus, string> = {
   available: 'Available',
-  fallback: 'Fallback',
   limited: 'Limited',
   unavailable: 'Unavailable',
 };
@@ -360,41 +393,14 @@ export function capabilityStatusLabel(status: RulesetCapabilityStatus): string {
   return CAPABILITY_STATUS_LABEL[status];
 }
 
-function hasNativeAdapter(slug: string): boolean {
-  if (!slug) return false;
-  if (slug === DND5E_ADAPTER_ID || slug === DND5E_PACK_SLUG || slug === 'dnd5e' || slug === 'open5e') return true;
-  return ruleSystemAdapter(slug).id !== DND5E_ADAPTER_ID;
-}
-
-function actionEconomySummary(slug: string, native: boolean): { status: RulesetCapabilityStatus; summary: string } {
-  const adapter = ruleSystemAdapter(slug);
-  const actions = actionEconomyForAdapter(adapter).slots.map((slot) => slot.label).join(', ');
-  if (!native) {
-    return {
-      status: 'fallback',
-      summary: `Uses ${adapter.label} fallback turn slots (${actions}) and condition suggestions.`,
-    };
-  }
-  return {
-    status: 'available',
-    summary: `Uses ${adapter.label} turn slots (${actions}) and condition suggestions.`,
-  };
-}
-
 export function homebrewCapabilities(): RulesetCapabilityProfile {
-  const fallbackAdapter = ruleSystemAdapter('');
-  const actionSummary = actionEconomySummary('', false);
   return {
     slug: '',
     name: 'None / homebrew',
     isHomebrew: true,
-    adapterLabel: fallbackAdapter.label,
-    mechanicsSummary:
-      `No installed rules text. Combat math falls back to ${fallbackAdapter.label} defaults; this does not select a 5e rules pack.`,
     migrationPreview: [
       'Settings can attach an installed rules pack later without deleting sheets, notes, encounters or combatants.',
-      'Adding a pack enables that pack compendium, rules lookups, AI context and any native action/difficulty math it supports.',
-      `Until then, combat uses ${fallbackAdapter.label} fallback math and actions, while D&D Beyond import stays hidden because no explicit 5e pack is selected.`,
+      'Adding a pack enables its compendium, rules lookups and AI context.',
     ],
     capabilities: [
       {
@@ -404,34 +410,10 @@ export function homebrewCapabilities(): RulesetCapabilityProfile {
         summary: 'No rules entries, monsters, spells or source text are installed for this campaign.',
       },
       {
-        key: 'characterMath',
-        label: 'Character math',
-        status: 'fallback',
-        summary: `Generic sheets still work, but ability modifiers and progression math use ${fallbackAdapter.label} fallback defaults where the app needs a rule model.`,
-      },
-      {
-        key: 'combatMath',
-        label: 'Combat math',
-        status: 'fallback',
-        summary: `Initiative, condition suggestions and statblock interpretation fall back to ${fallbackAdapter.label}.`,
-      },
-      {
         key: 'encounterGeneration',
         label: 'Encounter generation',
         status: 'limited',
         summary: 'No pack monsters or hazards are available to search; use manual combatants or provide your own statblocks.',
-      },
-      {
-        key: 'difficulty',
-        label: 'Difficulty estimates',
-        status: encounterDifficultySupported('') ? 'fallback' : 'unavailable',
-        summary: `Difficulty uses ${fallbackAdapter.label} XP/CR fallback when the combatants have compatible data; otherwise it remains unknown.`,
-      },
-      {
-        key: 'actions',
-        label: 'Actions and conditions',
-        status: actionSummary.status,
-        summary: actionSummary.summary,
       },
       {
         key: 'ai',
@@ -454,27 +436,16 @@ export function rulePackCapabilities(pack: {
   name: string;
   entryCount: number;
 }): RulesetCapabilityProfile {
-  const native = hasNativeAdapter(pack.slug);
-  const adapter = ruleSystemAdapter(pack.slug);
-  const actionSummary = actionEconomySummary(pack.slug, native);
   const compendiumAvailable = pack.entryCount > 0;
   const ddbAvailable = ddbImportSupported(pack.slug);
-  const difficultyAvailable = encounterDifficultySupported(pack.slug);
-  const adapterCopy = native
-    ? adapter.label
-    : `${adapter.label} fallback because this pack does not have a native combat adapter`;
   return {
     slug: pack.slug,
     name: pack.name,
     isHomebrew: false,
-    adapterLabel: adapter.label,
-    mechanicsSummary:
-      mechanicsForPackSlug(pack.slug) ??
-      `Rules text is installed; combat math uses ${adapterCopy}.`,
     migrationPreview: [
       'Settings can switch to another installed pack or back to None / homebrew later.',
       'Switching keeps existing sheets, notes, encounters and combatants, but changes how stored stats are interpreted.',
-      'Compendium results, AI rules context, action economy, difficulty and D&D Beyond import availability update to the newly selected system.',
+      'The compendium, the AI rules context, what Campfire works out and D&D Beyond import then follow the newly selected system.',
     ],
     capabilities: [
       {
@@ -486,44 +457,12 @@ export function rulePackCapabilities(pack: {
           : 'The pack is installed but currently has no entries to search.',
       },
       {
-        key: 'characterMath',
-        label: 'Character math',
-        status: native ? 'available' : 'fallback',
-        summary: native
-          ? `Character calculations use the ${adapter.label} adapter.`
-          : `Character calculations use ${adapter.label} fallback defaults because this pack has no native adapter.`,
-      },
-      {
-        key: 'combatMath',
-        label: 'Combat math',
-        status: native ? 'available' : 'fallback',
-        summary: native
-          ? `Initiative, conditions and statblock interpretation use ${adapter.label}.`
-          : `Initiative, conditions and statblock interpretation fall back to ${adapter.label}.`,
-      },
-      {
         key: 'encounterGeneration',
         label: 'Encounter generation',
         status: compendiumAvailable ? 'available' : 'limited',
         summary: compendiumAvailable
           ? 'Generator and add-combatant search can draw on matching compendium monsters or hazards when the pack provides them.'
           : 'No pack monsters or hazards are available; use manual combatants or provide your own statblocks.',
-      },
-      {
-        key: 'difficulty',
-        label: 'Difficulty estimates',
-        status: difficultyAvailable ? (native ? 'available' : 'fallback') : 'unavailable',
-        summary: difficultyAvailable
-          ? native || adapter.id !== DND5E_ADAPTER_ID
-            ? `Difficulty uses ${adapter.label} encounter math when combatants have compatible data.`
-            : `Difficulty uses ${adapter.label} fallback XP/CR math when combatants have compatible data.`
-          : `${adapter.label} does not provide automatic encounter difficulty math; judge balance manually.`,
-      },
-      {
-        key: 'actions',
-        label: 'Actions and conditions',
-        status: actionSummary.status,
-        summary: actionSummary.summary,
       },
       {
         key: 'ai',

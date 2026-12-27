@@ -38,6 +38,7 @@ import { useTranslation } from 'react-i18next';
  * must migrate the campaign before the server will permit removal.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { isImporterOnlyRuleSystemSlug } from '@campfire/schema';
 import type {
   Campaign,
   OsrInstallSystem,
@@ -50,7 +51,7 @@ import type {
 import { api, API, ApiError , translateApiError} from '../../lib/api';
 import { Card, Btn, Skeleton, EmptyState } from '../../components/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { RULE_SYSTEMS, ruleSystemBySource, sectionLabel, SOURCES_REQUIRING_URL } from '../../lib/rules';
+import { RULE_SYSTEMS, ruleSystemBySource, rulesetSupportText, sectionLabel, SOURCES_REQUIRING_URL } from '../../lib/rules';
 import { timeAgo, useTimeTick } from '../../lib/format';
 
 /**
@@ -296,7 +297,7 @@ function InstallPanel({
   onInstalled: () => void;
   onError: (msg: string | null) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [source, setSource] = useState<RulePackInstallSource>('open5e');
   const [osrVariant, setOsrVariant] = useState<OsrInstallSystem>('basic-fantasy');
   const [url, setUrl] = useState('');
@@ -425,7 +426,9 @@ function InstallPanel({
 
       <p className="text-[11px] text-slate-400">{meta.blurb}</p>
       <p className="text-[11px] text-secondary">
-        <span className="text-slate-400 font-semibold">Rules:</span> {meta.mechanics}
+        {isImporterOnlyRuleSystemSlug(packSlug, true)
+          ? t('common.rulesetSupport.readOnly')
+          : `${rulesetSupportText(t, i18n.language, packSlug)} ${t('common.rulesetSupport.everyGame')}`}
       </p>
 
       {hasSelectableSections ? (
