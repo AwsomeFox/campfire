@@ -202,8 +202,9 @@ export class ProposalRecordsService {
   /**
    * These proposals, all of one campaign, as this caller may read them. Whoever proposed something
    * about a thing they see gets no number of a thing they do not: not in a link, and not as what an
-   * approved proposal became while that is still hidden, nor what the DM changed in it. The hash is
-   * over the whole record, so it would let them check a guess.
+   * approved proposal became while that is still hidden, nor what the DM changed in it. What the DM
+   * wrote on somebody else's character sheet is not for them either. The hash is over the whole
+   * record, so it would let them check a guess.
    */
   private async project(list: Proposal[], role: Role): Promise<Proposal[]> {
     const out = projectProposals(list, role);
@@ -216,7 +217,18 @@ export class ProposalRecordsService {
       out.filter((p) => (p.action === 'create' || p.status === 'approved') && !['rule_entry', 'story_arc', 'story_beat', 'map'].includes(p.entityType)),
       role,
     );
-    const unseen = out.filter((p) => p.status === 'approved' && p.entityType !== 'rule_entry' && !made.has(`${p.entityType}:${p.entityId}`));
+    const sheets = out.filter((p) => p.status === 'approved' && p.entityType === 'character' && p.entityId !== null).map((p) => p.entityId!);
+    const owners = new Map(
+      (sheets.length === 0 ? [] : await this.db.select({ id: characters.id, owner: characters.ownerUserId }).from(characters).where(inArray(characters.id, sheets)))
+        .map((row) => [row.id, row.owner]),
+    );
+    const ownsSheet = (p: Proposal) => p.entityId !== null && owners.get(p.entityId) === p.proposerUserId;
+    const unseen = out.filter(
+      (p) =>
+        p.status === 'approved' &&
+        p.entityType !== 'rule_entry' &&
+        (!made.has(`${p.entityType}:${p.entityId}`) || (p.entityType === 'character' && !ownsSheet(p))),
+    );
     const proposed = unseen.length === 0 ? [] : await this.db
       .select({ id: proposals.id, payload: proposals.proposedPayload })
       .from(proposals)

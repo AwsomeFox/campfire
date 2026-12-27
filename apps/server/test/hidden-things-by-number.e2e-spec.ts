@@ -382,6 +382,14 @@ describe('hidden things reached by type and number (e2e, REST + MCP)', () => {
     const answer = await send('player', 'patch', `/characters/${other.id}?proposed=true`, { level: 2 });
     expect(answer.status).toBe(202);
     expect(answer.text).not.toContain('Private past');
+
+    // Nor what the DM adds to it, until the sheet is theirs.
+    const { id } = (JSON.parse(answer.text) as { proposal: Proposal }).proposal;
+    await rest('dm', 'post', `/proposals/${id}/approve`, { payload: { level: 2, notes: 'Cursed by the DM' } });
+    const own = async () => (await rest<Proposal[]>('player', 'get', inCampaign('proposals'))).find((p) => p.id === id)!.payload;
+    expect(await own()).toEqual({ level: 2 });
+    await rest('dm', 'patch', `/characters/${other.id}`, { ownerUserId: String(userIds.player) });
+    expect(await own()).toMatchObject({ notes: 'Cursed by the DM' });
   });
 
   it.each(['npc', 'location'] as const)('a proposal by name does not find a hidden %s', async (kind) => {
