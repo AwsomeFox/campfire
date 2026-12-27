@@ -125,6 +125,17 @@ describe('the preview', () => {
   });
 
   test.each([
+    ['the D&D 5e table is the game\'s own', 'supported', { cr: 1, xp: 200 }, 'CR 1 · 200 XP'],
+    ['the game has another table', 'heuristic', { cr: 1, xp: 200 }, 'CR 1'],
+    ['the points are the creature\'s own', 'heuristic', { cr: null, xp: 15 }, 'CR ? · 15 XP'],
+    ['nothing is known', 'heuristic', { cr: null, xp: 0 }, 'CR ?'],
+  ])('experience points of a creature when %s', async (_when, difficultySupport, numbers, shown) => {
+    const creature = { ...preview().roster[0], ...numbers };
+    await openPreview(() => preview({ difficultySupport, roster: [creature] }));
+    expect(screen.getByText(/^CR /).textContent).toBe(shown);
+  });
+
+  test.each([
     ['Reroll all', { op: 'reroll-all' }],
     ['+ Add creature', { op: 'add-slot' }],
     ['Reroll', { op: 'reroll-slot', slotId: 'a' }],

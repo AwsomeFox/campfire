@@ -1543,20 +1543,24 @@ function AbilityScoresCard({
     return byAbility;
   }, [adapter, character, nativeAttributeRoll]);
 
+  // An unset score is NOT a 10. The catalog defaults a missing stat to 10 (see
+  // `readAbilityScore`), so trusting `def.modifier` there would print "— / +0" and
+  // roll a check for a score the sheet never had. A draft ability stays read-only
+  // until someone actually fills it in.
+  const checkFor = (key: string) =>
+    abilityScore(character, key) === null ? null : abilityChecks.get(key.toUpperCase()) ?? null;
+  const canTapAScore = canRoll && abilityFields.some(({ key }) => checkFor(key));
+
   return (
     <Card className="space-y-3">
       <div className="flex items-baseline gap-2 flex-wrap">
         <h2 id={`${characterSheetSectionId('abilities')}-heading`} className="card-kicker mb-0">Ability scores</h2>
-        <span className="text-[11px] text-secondary cf-print-hide">tap a score to roll a check</span>
+        {canTapAScore && <span className="text-[11px] text-secondary cf-print-hide">tap a score to roll a check</span>}
       </div>
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))' }}>
         {abilityFields.map(({ key, label }) => {
           const score = abilityScore(character, key);
-          // An unset score is NOT a 10. The catalog defaults a missing stat to 10 (see
-          // `readAbilityScore`), so trusting `def.modifier` here would print "— / +0" and
-          // roll a check for a score the sheet never had. A draft ability stays read-only
-          // until someone actually fills it in.
-          const def = score === null ? null : abilityChecks.get(key.toUpperCase()) ?? null;
+          const def = checkFor(key);
           const mod = def ? def.modifier : score === null ? null : adapter.abilityModifier(score);
           const body = (
             <>
