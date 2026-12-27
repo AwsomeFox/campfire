@@ -7,7 +7,10 @@ import TimelinePage from '../../src/features/timeline/TimelinePage';
 import { AT, renderAs, serve } from './support/appServer';
 import { installBrowserStubs } from './support/browserStubs';
 
-vi.mock('../../src/app/CampaignAccessContext', () => ({ useCampaignAccess: () => ({ isDm: true, canDmWrite: true }) }));
+vi.mock('../../src/app/CampaignAccessContext', () => {
+  const access = () => ({ isDm: true, canDmWrite: true });
+  return { useCampaignAccess: access, useCampaignAccessFor: access };
+});
 
 const event = { id: 7, campaignId: 1, title: 'The Sundering', inWorldDate: '', era: '', sortIndex: 0, body: '', dmSecret: '', hidden: false, createdAt: AT, updatedAt: AT };
 const nextFrame = () => act(() => new Promise<void>((done) => { requestAnimationFrame(() => done()); }));
