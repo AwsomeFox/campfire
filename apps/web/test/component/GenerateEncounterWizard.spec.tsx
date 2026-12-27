@@ -124,6 +124,20 @@ describe('the preview', () => {
     expect(screen.queryByText('Homebrew')).toBeNull();
   });
 
+  test('says what is missing when there is no creature to pick, also in Arabic', async () => {
+    const none = { noCreatures: { code: 'no_creatures_for_game', message: 'From the server.' }, roster: [], plan: [] };
+    stubServer({ 'POST /campaigns/1/encounters/preview': () => preview(none) });
+    renderInApp(<GenerateEncounterWizard campaignId={1} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview roster' }));
+    // On the page and in the announcement for screen readers.
+    expect(await screen.findAllByText(/creatures from other games are not used/)).toHaveLength(2);
+    // Nothing is rated, and there is nothing to save.
+    expect(screen.queryByText('A fair fight for four heroes.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create encounter' })).toBeNull();
+    await i18n.changeLanguage('ar');
+    expect(await screen.findByText(/لا توجد في هذه الحملة مخلوقات من لعبتها/)).toBeTruthy();
+  });
+
   test.each([
     ['the D&D 5e table is the game\'s own', 'supported', { cr: 1, xp: 200 }, 'CR 1 · 200 XP'],
     ['the game has another table', 'heuristic', { cr: 1, xp: 200 }, 'CR 1'],
