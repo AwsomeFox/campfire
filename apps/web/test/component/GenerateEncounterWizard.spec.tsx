@@ -96,9 +96,9 @@ async function openPreview(answer: () => EncounterPreview = preview, commit: () 
 describe('the preview', () => {
   test('explains the difficulty and shows warnings and next steps', async () => {
     await openPreview();
-    expect(screen.getByText('A fair fight for four heroes.')).toBeTruthy();
-    expect(screen.getByText('600 adjusted XP is above the medium threshold.')).toBeTruthy();
-    expect(screen.getByText('Two of the same creature.')).toBeTruthy();
+    expect(screen.getByText('Medium — adjusted 600 XP lands between the Medium (200) and Hard (300) thresholds.')).toBeTruthy();
+    expect(screen.getByText('Monster XP 400 × 1.5 action-economy multiplier (2 monsters) = adjusted 600 XP.')).toBeTruthy();
+    expect(screen.getByText(/^The same statblock fills more than one slot/)).toBeTruthy();
     expect(screen.getByText('Install a rule pack for more creatures.')).toBeTruthy();
   });
 
@@ -132,7 +132,7 @@ describe('the preview', () => {
     // On the page and in the announcement for screen readers.
     expect(await screen.findAllByText(/creatures from other games are not used/)).toHaveLength(2);
     // Nothing is rated, and there is nothing to save.
-    expect(screen.queryByText('A fair fight for four heroes.')).toBeNull();
+    expect(screen.queryByText(/^Medium — adjusted/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create encounter' })).toBeNull();
     await i18n.changeLanguage('ar');
     expect(await screen.findByText(/لا توجد في هذه الحملة مخلوقات من لعبتها/)).toBeTruthy();

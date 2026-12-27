@@ -85,7 +85,7 @@ export function QuickRollButtons({
   disabledReason,
   className = '',
 }: QuickRollButtonsProps) {
-  useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const announce = useAnnounce();
   const { beginRollAnimation, cancelRollAnimation, showRoll } = useRollResultToast();
@@ -182,10 +182,10 @@ export function QuickRollButtons({
       });
 
       if (vars.kind === 'to-hit') {
-        const natText = data.isNat20 ? ' — CRITICAL HIT! (Nat 20)' : data.isNat1 ? ' — CRITICAL MISS! (Nat 1)' : '';
-        announce(`${actionName} to-hit: ${data.total}${natText}`);
+        const result = data.isNat20 ? 'toHitCrit' : data.isNat1 ? 'toHitFumble' : 'toHitResult';
+        announce(t(`fight.quickRoll.${result}`, { action: actionName, total: data.total }));
       } else {
-        announce(`${actionName} damage: ${data.total}`);
+        announce(t('fight.quickRoll.damageResult', { action: actionName, total: data.total }));
       }
     },
     // A failed roll must take its dice with it: without this the overlay tumbles
@@ -204,8 +204,8 @@ export function QuickRollButtons({
           type="button"
           className="btn btn-ghost cf-target-44 text-xs font-semibold px-2 py-1 inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md border border-amber-500/40 bg-amber-950/20 text-amber-300 hover:bg-amber-900/40 focus:outline-none focus:ring-2 focus:ring-amber-400"
           disabled={disabled || quickRoll.isPending}
-          title={disabledReason || `Quick roll ${actionName} to-hit (${toHitDisplay}) · Shift-click for advantage · Alt/Ctrl-click for disadvantage`}
-          aria-label={`Quick roll ${actionName} to-hit (${toHitDisplay})`}
+          title={disabledReason || t('fight.quickRoll.toHitTitle', { action: actionName, expr: toHitDisplay })}
+          aria-label={t('fight.quickRoll.toHit', { action: actionName, expr: toHitDisplay })}
           data-testid="quick-roll-to-hit"
           onClick={(e) => {
             e.stopPropagation();
@@ -214,7 +214,7 @@ export function QuickRollButtons({
             quickRoll.mutate({ kind: 'to-hit', expr: effectiveToHit, mode });
           }}
         >
-          [{toHitDisplay}]
+          <bdi dir="ltr">[{toHitDisplay}]</bdi>
         </button>
       )}
       {damageInfo.display && (
@@ -222,8 +222,8 @@ export function QuickRollButtons({
           type="button"
           className="btn btn-ghost cf-target-44 text-xs font-semibold px-2 py-1 inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md border border-rose-500/40 bg-rose-950/20 text-rose-300 hover:bg-rose-900/40 focus:outline-none focus:ring-2 focus:ring-rose-400"
           disabled={disabled || quickRoll.isPending}
-          title={disabledReason || `Quick roll ${actionName} damage (${damageInfo.display})`}
-          aria-label={`Quick roll ${actionName} damage (${damageInfo.display})`}
+          title={disabledReason || t('fight.quickRoll.damage', { action: actionName, expr: damageInfo.display })}
+          aria-label={t('fight.quickRoll.damage', { action: actionName, expr: damageInfo.display })}
           data-testid="quick-roll-damage"
           onClick={(e) => {
             e.stopPropagation();
@@ -239,7 +239,7 @@ export function QuickRollButtons({
           className="tag font-bold text-xs bg-amber-400 text-black px-1.5 py-0.5 rounded shadow animate-pulse"
           data-testid="quick-roll-nat20-badge"
         >
-          💥 NAT 20!
+          {t('fight.quickRoll.nat20')}
         </span>
       )}
       {lastOutcome?.kind === 'to-hit' && lastOutcome.isNat1 && (
@@ -247,7 +247,7 @@ export function QuickRollButtons({
           className="tag font-bold text-xs bg-red-600 text-white px-1.5 py-0.5 rounded"
           data-testid="quick-roll-nat1-badge"
         >
-          💀 NAT 1
+          {t('fight.quickRoll.nat1')}
         </span>
       )}
     </div>

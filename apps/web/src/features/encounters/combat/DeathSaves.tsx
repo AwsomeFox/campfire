@@ -27,7 +27,7 @@ export function syncGateReason(input: {
   if (!input.canEditPermission || input.busy || !input.syncBlocked) return undefined;
   return input.syncBlockedReason;
 }
-export const DEATH_STATE_LABEL: Record<string, string> = { dying: 'Dying', stable: 'Stable', dead: 'Dead' };
+export const DEATH_STATE_LABEL_KEY: Record<string, string> = { dying: 'fight.death.dying', stable: 'fight.death.stable', dead: 'fight.death.dead' };
 
 /**
  * Issue #1919 — localized text + a style hook for the transient outcome banner shown
@@ -80,7 +80,9 @@ export function DeathSavePips({
   onSet,
   flash = false,
 }: DeathSavePipsProps) {
+  const { t } = useTranslation();
   const gateReason = syncGateReason({ canEditPermission, busy, syncBlocked, syncBlockedReason });
+  const pip = kind === 'deathSaveSuccesses' ? 'successPip' : 'failurePip';
   return (
     <span
       className={flash ? 'cf-death-save-pips-flash' : undefined}
@@ -95,7 +97,7 @@ export function DeathSavePips({
             <button
               type="button"
               className="cf-death-save-pip"
-              aria-label={`${kind === 'deathSaveSuccesses' ? 'Success' : 'Failure'} ${i + 1} of 3${filled ? ' (marked)' : ''}`}
+              aria-label={t(`fight.death.${pip}${filled ? 'Marked' : ''}`, { index: i + 1 })}
               aria-pressed={filled}
               disabled={!canEditPermission || busy || syncBlocked}
               onClick={() => onSet({ [kind]: next })}
@@ -155,16 +157,16 @@ export function DeathSaveTracker({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 5 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', fontSize: 'var(--type-label)', flexWrap: 'wrap' }} data-testid="death-save-tracker">
         <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-          <span className="text-muted" style={{ letterSpacing: 0.3 }}>Saves</span>
+          <span className="text-muted" style={{ letterSpacing: 0.3 }}>{t('fight.death.saves')}</span>
           <DeathSavePips kind="deathSaveSuccesses" count={successes} color="var(--color-accent)" canEditPermission={canEditPermission} busy={busy} syncBlocked={syncBlocked} syncBlockedReason={syncBlockedReason} onSet={onSet} flash={flashGroup === 'deathSaveSuccesses'} />
         </span>
         <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-          <span className="text-muted" style={{ letterSpacing: 0.3 }}>Fails</span>
+          <span className="text-muted" style={{ letterSpacing: 0.3 }}>{t('fight.death.fails')}</span>
           <DeathSavePips kind="deathSaveFailures" count={failures} color="#e5484d" canEditPermission={canEditPermission} busy={busy} syncBlocked={syncBlocked} syncBlockedReason={syncBlockedReason} onSet={onSet} flash={flashGroup === 'deathSaveFailures'} />
         </span>
         {canEditPermission && canRoll && (
           <GatedControl reason={rollGateReason}>
-            <button type="button" className="btn btn-ghost cf-target-44" aria-label="Roll a death save" title={rollGateReason ?? 'Roll a death save (nat 1 = two fails, nat 20 = revive at 1 HP)'} disabled={busy || syncBlocked} onClick={onRoll} style={{ fontSize: 'var(--type-label)', padding: '0 12px', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}>
+            <button type="button" className="btn btn-ghost cf-target-44" aria-label={t('fight.death.roll')} title={rollGateReason ?? t('fight.death.rollHint')} disabled={busy || syncBlocked} onClick={onRoll} style={{ fontSize: 'var(--type-label)', padding: '0 12px', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}>
               {t('dice.roll')}
             </button>
           </GatedControl>

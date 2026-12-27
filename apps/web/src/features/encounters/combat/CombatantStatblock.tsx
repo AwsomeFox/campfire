@@ -22,7 +22,7 @@ export type Props = {
 };
 
 export const CombatantStatblock = memo(function CombatantStatblock({ ruleEntryId, ruleSystem, customMechanicsProfile, campaignId }: Props) {
-  useTranslation();
+  const { t } = useTranslation();
   const { open, setOpen, buttonProps, regionProps } = useDisclosure({
     focusManagement: false,
     // No regionLabel: StatBlock inside already exposes a labelled "Creature
@@ -60,7 +60,7 @@ export const CombatantStatblock = memo(function CombatantStatblock({ ruleEntryId
         onClick={toggle}
         style={{ fontSize: 'var(--type-label)', border: '1px dashed var(--color-divider)', borderRadius: 'var(--radius-md)' }}
       >
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span> Statblock
+        <span aria-hidden="true" className="inline-block rtl:-scale-x-100">{open ? '▾' : '▸'}</span> {t('fight.statblock.toggle')}
       </button>
       {open && (
         <div
@@ -78,7 +78,7 @@ export const CombatantStatblock = memo(function CombatantStatblock({ ruleEntryId
             <Skeleton lines={3} />
           ) : failed ? (
             <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>
-              Couldn&apos;t load the statblock.
+              {t('fight.statblock.failed')}
             </p>
           ) : entry && entryRendersMonsterStatblock(entry.type, entry.dataJson, ruleSystem, customMechanicsProfile) ? (
             <StatBlock data={entry.dataJson} ruleSystem={ruleSystem} customMechanicsProfile={customMechanicsProfile} />
@@ -90,7 +90,7 @@ export const CombatantStatblock = memo(function CombatantStatblock({ ruleEntryId
             <EntryFacts data={entry.dataJson} compact />
           ) : (
             <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>
-              No statblock details for this entry.
+              {t('fight.statblock.empty')}
             </p>
           )}
         </div>

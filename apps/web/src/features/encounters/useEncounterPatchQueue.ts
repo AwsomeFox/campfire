@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { EncounterWithCombatants, FogState } from '@campfire/schema';
 import { fogStatesEqual } from '@campfire/schema';
@@ -27,6 +28,7 @@ export function useEncounterPatchQueue({
   setActionError: (error: ActionErrorState) => void;
   reportError: (error: unknown) => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   // #1589 — read from `attemptGridDefaults`, which can run from inside a mutation's
   // `onSettled` callback (see `gridDefaultRetryOnFree`) rather than only from render, so it
@@ -89,7 +91,7 @@ export function useEncounterPatchQueue({
       if (variables.encounterId !== activeEncounterIdRef.current) return;
       if (isStaleWrite(error)) {
         if (!variables.defaultAttemptKey) {
-          setEncounterPatchConflict('Another device saved a newer encounter version. Your edit was not applied; the latest encounter has been reloaded.');
+          setEncounterPatchConflict(t('fight.sync.conflict'));
         }
       } else reportError(error);
     },

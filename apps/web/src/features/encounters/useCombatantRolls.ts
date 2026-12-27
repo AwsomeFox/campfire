@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type MutableRefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Combatant, DiceRoll, EncounterWithCombatants } from '@campfire/schema';
 import { useAuth } from '../../app/auth';
@@ -29,6 +30,7 @@ export function useCombatantRolls({
   /** For a lost answer: holds the controls until the page has read what was saved. */
   enterReconciling: () => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { me } = useAuth();
   // Issue #1904: the per-combatant "Roll initiative" action animates through the same
@@ -126,7 +128,7 @@ export function useCombatantRolls({
         expr,
         rolls: [breakdown.roll],
         total: breakdown.total,
-        label: `${data.combatant.name} · Initiative`,
+        label: t('fight.row.initiativeRoll', { name: data.combatant.name }),
         source: 'rolled',
         visibility: 'party_shared',
         createdAt: new Date().toISOString(),

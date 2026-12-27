@@ -230,9 +230,9 @@ export function DmLifecycleHeader({
             ghost
             disabled={headerBusy || riskyBlocked || undoTurnDisabled}
             onClick={onUndoTurn}
-            title="Undo turn"
+            title={t('fight.page.undoTurn')}
           >
-            ← Undo turn
+            {t('fight.page.undoTurnShort')}
           </Btn>
         </GatedControl>
       )}

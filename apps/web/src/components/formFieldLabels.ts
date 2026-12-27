@@ -82,13 +82,6 @@ export const ENCOUNTER_FIELD = {
   sessionId: 'sessionId',
 } as const;
 
-export const ENCOUNTER_LOCATION_LABEL = 'Location';
-export const ENCOUNTER_LOCATION_HELP = 'Optional place this fight or scene is set.';
-export const ENCOUNTER_QUEST_LABEL = 'Quest';
-export const ENCOUNTER_QUEST_HELP = 'Optional quest this encounter advances.';
-export const ENCOUNTER_SESSION_LABEL = 'Session';
-export const ENCOUNTER_SESSION_HELP = 'Optional session log entry to attach.';
-
 /** Inventory add-item form. */
 export const INVENTORY_ADD_PREFIX = 'inventory-add';
 export const INVENTORY_FIELD = {

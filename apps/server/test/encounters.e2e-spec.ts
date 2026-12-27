@@ -10522,6 +10522,12 @@ describe('encounter generator uses only creatures of the campaign\'s own game (e
     expect(await offered(await campaign({}))).toEqual({ names: ['Ogre', 'Rat'], reasons: [null] });
   });
 
+  it('calls a game that cannot be rated by its name', async () => {
+    const preview = await request(ctx.app.getHttpServer())
+      .post(`/api/v1/campaigns/${await campaign({ ruleSystem: 'basic-fantasy' })}/encounters/preview`).set(dm).send({ difficulty: 'medium', party: [3, 3, 3] });
+    expect(preview.body.fallbacks).toEqual([expect.stringMatching(/^Basic Fantasy RPG has no built-in XP\/CR encounter budget/)]);
+  });
+
   it('says why there is no creature', async () => {
     const swords = await campaign({ ruleSystem: 'swords-wizardry', enabledPackSlugs: ['open5e-srd'] });
     expect(await offered(swords)).toEqual({ names: [], reasons: ['no_creatures_for_game'] });

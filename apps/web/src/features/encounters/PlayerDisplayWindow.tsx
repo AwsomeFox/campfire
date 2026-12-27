@@ -81,14 +81,14 @@ export function usePlayerDisplayWindow(cid: number) {
         if (sequence !== castConnectionSequenceRef.current) return;
         if (!navigateCastWindow(target, url)) {
           setCastWindowState('window-closed');
-          setCastDisplayNotice('The display window closed before it could connect. Open display to try again.');
+          setCastDisplayNotice(t('fight.display.closedEarly'));
         }
       })
       .catch((error: unknown) => {
         if (sequence !== castConnectionSequenceRef.current) return;
         setCastWindowState('idle');
         const prefix = t('encounters.errors.actionFailed');
-        setCastDisplayNotice(error instanceof Error ? `${prefix}: ${error.message}` : prefix);
+        setCastDisplayNotice(error instanceof Error ? t('fight.display.failed', { message: prefix, reason: error.message }) : prefix);
       });
   }, [mintCastLink, t]);
 
@@ -98,12 +98,12 @@ export function usePlayerDisplayWindow(cid: number) {
     const target = openCastWindow();
     if (!target) {
       setCastWindowState('popup-blocked');
-      setCastDisplayNotice('The browser blocked the player display. Allow popups for Campfire, then try Open display again.');
+      setCastDisplayNotice(t('fight.display.blocked'));
       return;
     }
     castWindowRef.current = target;
     connectPlayerDisplay(target);
-  }, [connectPlayerDisplay]);
+  }, [connectPlayerDisplay, t]);
 
   const copyPlayerDisplayLink = useCallback(() => {
     setCastDisplayNotice(null);
@@ -118,12 +118,12 @@ export function usePlayerDisplayWindow(cid: number) {
             .then((blob) => blob.text())
             .then((url) => {
               if (!navigator.clipboard?.writeText) {
-                throw new Error('Clipboard access is unavailable; open the display and copy its address instead.');
+                throw new Error(t('fight.display.noClipboard'));
               }
               return navigator.clipboard.writeText(url);
             });
     void writePromise
-      .then(() => setCastDisplayNotice('A safe player-display link was copied. It expires in 8 hours.'))
+      .then(() => setCastDisplayNotice(t('fight.display.copied')))
       .catch((error: unknown) => {
         setCastDisplayNotice(error instanceof Error ? error.message : t('encounters.errors.actionFailed'));
       });
@@ -132,7 +132,7 @@ export function usePlayerDisplayWindow(cid: number) {
   const reconnectPlayerDisplay = useCallback(() => {
     const target = castWindowRef.current;
     if (castWindowState === 'ready' && focusCastWindow(target)) {
-      setCastDisplayNotice('Focused the existing player display.');
+      setCastDisplayNotice(t('fight.display.focused'));
       return;
     }
     // A live blank/expired/error page cannot be healed by focus alone. Re-mint a
@@ -145,7 +145,7 @@ export function usePlayerDisplayWindow(cid: number) {
     }
     setCastWindowState('window-closed');
     openPlayerDisplay();
-  }, [castWindowState, connectPlayerDisplay, openPlayerDisplay]);
+  }, [castWindowState, connectPlayerDisplay, openPlayerDisplay, t]);
 
   return { castWindowState, castFollowedEncounter, castDisplayNotice, openPlayerDisplay, copyPlayerDisplayLink, reconnectPlayerDisplay };
 }
@@ -154,19 +154,20 @@ export function usePlayerDisplayWindow(cid: number) {
 export function PlayerDisplayControls({
   castWindowState, castFollowedEncounter, castDisplayNotice, openPlayerDisplay, copyPlayerDisplayLink, reconnectPlayerDisplay, currentEncounterId,
 }: ReturnType<typeof usePlayerDisplayWindow> & { currentEncounterId: number }) {
+  const { t } = useTranslation();
   return (
     <>
-      <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Player display">
+      <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={t('fight.display.label')}>
         {/* Open synchronously from this button's click stack. The newly minted
             #547 capability navigates only that separate window, never the DM cockpit. */}
         <Btn density="xs" ghost className="text-xs" onClick={openPlayerDisplay}>
-          <GameIcon slug="tv" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />Open display
+          <GameIcon slug="tv" size={UI_ICON_SIZE.xs} className="inline align-text-bottom me-1" />{t('fight.display.open')}
         </Btn>
         <Btn density="xs" ghost className="text-xs" onClick={copyPlayerDisplayLink}>
-          Copy link
+          {t('fight.display.copy')}
         </Btn>
         <Btn density="xs" ghost className="text-xs" onClick={reconnectPlayerDisplay}>
-          Reconnect/focus
+          {t('fight.display.reconnect')}
         </Btn>
         <TermHelp termId="cast" />
         <span
@@ -176,6 +177,7 @@ export function PlayerDisplayControls({
           title={castDisplayNotice ?? undefined}
         >
           {displayStatusLabel(
+            t,
             castWindowState,
             castWindowState === 'ready'
               ? {

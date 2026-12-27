@@ -42,7 +42,7 @@
  * dependency-free; pass react-i18next's `t`.
  */
 
-type TranslateFn = (key: string, options?: { lng?: string; defaultValue?: string }) => string;
+type TranslateFn = (key: string, options?: { lng?: string; defaultValue?: string; ability?: string }) => string;
 
 /**
  * Translated name for an adapter-declared resource pool (5e Inspiration, PF2e Hero
@@ -81,4 +81,12 @@ export function adapterResourceLabel(t: TranslateFn, def: { key: string; name?: 
  */
 export function adapterConditionLabel(t: TranslateFn, name: string): string {
   return t(`encounters.adapterCondition.${name}`, { defaultValue: name });
+}
+
+/**
+ * Name of a check. "STR save" is built from an ability by the rule system, so the word for a
+ * saving throw is translated; the names of skills stay as the rule system writes them.
+ */
+export function checkLabel(t: TranslateFn, check: { label: string; ability?: string | null }): string {
+  return check.ability && check.label === `${check.ability} save` ? t('fight.card.save', { ability: check.ability }) : check.label;
 }

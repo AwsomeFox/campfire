@@ -5,6 +5,8 @@
  * message. It opens an innocuous blank window in the click stack, then only
  * navigates that owned window once the server has minted the cast capability.
  */
+import type { TFunction } from 'i18next';
+
 export const CAST_WINDOW_NAME = 'campfire-player-display';
 export const CAST_DISPLAY_CHANNEL = 'campfire-player-display-status-v1';
 
@@ -55,21 +57,23 @@ export function navigateCastWindow(target: Window, url: string): boolean {
 }
 
 export function displayStatusLabel(
+  t: TFunction,
   state: CastWindowState,
   followed: { encounterId: number | null; encounterName: string | null; isCurrentEncounter: boolean } | null,
 ): string {
   switch (state) {
     case 'opening':
-      return 'Opening the player display…';
+      return t('fight.display.status.opening');
     case 'popup-blocked':
-      return 'Popup blocked — allow popups for Campfire, then open the display again.';
+      return t('fight.display.status.blocked');
     case 'window-closed':
-      return 'Display window was closed. Open display to reconnect.';
+      return t('fight.display.status.closed');
     case 'ready':
-      if (!followed?.encounterId) return 'Display connected · no running encounter';
-      if (followed.isCurrentEncounter) return `Display connected · following ${followed.encounterName ?? `encounter #${followed.encounterId}`}`;
-      return `Display connected · following another encounter (${followed.encounterName ?? `#${followed.encounterId}`})`;
+      if (!followed?.encounterId) return t('fight.display.status.idle');
+      return t(followed.isCurrentEncounter ? 'fight.display.status.following' : 'fight.display.status.followingOther', {
+        name: followed.encounterName ?? t('fight.display.status.encounterNumber', { id: followed.encounterId }),
+      });
     default:
-      return 'Display not connected.';
+      return t('fight.display.status.off');
   }
 }

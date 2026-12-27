@@ -94,7 +94,7 @@ export function ReorderMenu({
           style={{
             position: 'absolute',
             top: '100%',
-            right: 0,
+            insetInlineEnd: 0,
             zIndex: 40,
             background: 'var(--color-bg-elevated, #ffffff)',
             border: '1px solid var(--color-border, #e5e5e5)',
