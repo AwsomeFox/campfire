@@ -269,7 +269,7 @@ export class AiDmTranscriptService implements OnModuleInit {
       this.db
         .update(aiDmTranscriptEvents)
         .set({ payload: sql`json_set(${payload}, '$.unread', ${'dropped' satisfies AiDmUnread})` })
-        .where(and(eq(kind, 'player.action'), sql`json_extract(${payload}, '$.unread') = ${'waiting' satisfies AiDmUnread}`))
+        .where(and(inArray(kind, ['player.action', 'control']), sql`json_extract(${payload}, '$.unread') = ${'waiting' satisfies AiDmUnread}`))
         .run();
     } catch (err) {
       // The server must start all the same.
@@ -376,12 +376,13 @@ export class AiDmTranscriptService implements OnModuleInit {
   }
 
   /**
-   * Say in the story whether the AI has read a message; null: it has. Nothing happens when that is not
-   * `from`, so a story that was erased meanwhile, and counts from 1 again, keeps its new lines as they are.
+   * Say in the story whether the AI has read a message, a hint or a dispute; null: it has. Nothing
+   * happens when that is not `from`, so a story that was erased meanwhile, and counts from 1 again,
+   * keeps its new lines as they are.
    */
   setUnread(campaignId: number, seq: number, from: AiDmUnread | null, to: AiDmUnread | null): void {
     const { seq: place, kind, payload } = aiDmTranscriptEvents;
-    const which = sql`${place} = ${seq} AND ${kind} = 'player.action' AND json_extract(${payload}, '$.unread') IS ${from}`;
+    const which = sql`${place} = ${seq} AND ${kind} IN ('player.action', 'control') AND json_extract(${payload}, '$.unread') IS ${from}`;
     this.changePayload(campaignId, which, { unread: to ?? undefined });
   }
 

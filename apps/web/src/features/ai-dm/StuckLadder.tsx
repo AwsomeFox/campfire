@@ -19,7 +19,7 @@
  * the seat leaves `awaiting_players`/`human_control` the banner simply unmounts, and the
  * transcript reducer drops the matching divider line.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CampaignMember } from '@campfire/schema';
@@ -82,6 +82,9 @@ export function StuckLadder({ section = 'all', onDone, campaignId, session, isDm
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What a lever answered was about the turn that had stopped then, not about the next one.
+  const stoppedAt = session.stuck?.since;
+  useEffect(() => setError(null), [stoppedAt]);
 
   // Roster resolves the acting-DM / requester user ids to display names for the banners.
   const membersQuery = useQuery({
@@ -464,6 +467,7 @@ function NoteDialog({
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
+  const readersId = useId();
   const canSubmit = !busy && (!required || text.trim().length > 0);
   return (
     <div className="cf-inset p-3 flex flex-col gap-2">
@@ -473,8 +477,10 @@ function NoteDialog({
         placeholder={placeholder}
         rows={2}
         disabled={busy}
+        aria-describedby={readersId}
         autoFocus
       />
+      <p id={readersId} className="text-xs text-secondary m-0">{t('ladder.everybodyReads')}</p>
       <div className="flex gap-2">
         <Btn onClick={() => onSubmit(text)} disabled={!canSubmit}>
           {busy ? t('ladder.working') : submitLabel}

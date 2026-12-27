@@ -59,6 +59,7 @@ export type NarrationLogAddition =
       variant: SystemEntry['variant'];
       text?: string;
       data?: Record<string, string>;
+      dropped?: boolean;
     }
   /** Tool activity (loot/treasury/encounter chips) — spoken from `text`, not via system/info. */
   | {
@@ -88,9 +89,9 @@ export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
   return false;
 }
 
-/** A change that waited is read out again once it is decided (#2309), and a message once it is dropped; anything else only once. */
+/** A change that waited is read out again once it is decided (#2309), and a message, hint or dispute once it is dropped; anything else only once. */
 function announceId(entry: TranscriptEntry): string {
-  if (entry.kind === 'player' && entry.unread === 'dropped') return `${entry.id}:dropped`;
+  if ((entry.kind === 'player' || entry.kind === 'system') && entry.unread === 'dropped') return `${entry.id}:dropped`;
   return entry.kind === 'tool' && entry.outcome ? `${entry.id}:${entry.outcome}` : entry.id;
 }
 
@@ -136,11 +137,12 @@ function toAddition(entry: TranscriptEntry): NarrationLogAddition | null {
   }
   if (entry.kind === 'system') {
     return {
-      id: entry.id,
+      id: announceId(entry),
       kind: 'system',
       variant: entry.variant,
       text: entry.text,
       data: entry.data,
+      ...(entry.unread === 'dropped' ? { dropped: true } : {}),
     };
   }
   if (entry.kind === 'tool') {
@@ -276,7 +278,10 @@ export function formatNarrationLogAddition(
       : addition.text;
   }
   if (addition.kind === 'system') {
-    if (formatters?.formatSystem) return formatters.formatSystem(addition);
+    if (formatters?.formatSystem) {
+      const line = formatters.formatSystem(addition);
+      return addition.dropped ? `${line} · ${formatters.formatDropped?.() ?? 'not read'}` : line;
+    }
     // English fallback for tests — production UI must pass formatSystem (systemText + t).
     switch (addition.variant) {
       case 'divider':

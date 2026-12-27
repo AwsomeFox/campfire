@@ -20,7 +20,7 @@ import { MembersService } from '../membership/members.service';
 import { CharactersService } from '../characters/characters.service';
 import { TableSafetyService } from '../safety/table-safety.service';
 import { ProposalsService } from '../proposals/proposals.service';
-import type { AiDmChangeOutcome, AiDmSeat, AiDmToolConfirmationsAnswer, AiDmUnread, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
+import type { AiDmChangeOutcome, AiDmSeat, AiDmToolConfirmationsAnswer, AiDmTranscriptVisibility, AiDmUnread, Character, DriverLastUndoableCommit, NarrationLanguage, Role, RuleEntry, RulePack } from '@campfire/schema';
 import {
   AI_DM_PROMPT_HISTORY_MAX_DIGEST,
   AI_DM_PROMPT_HISTORY_MAX_MESSAGES,
@@ -734,6 +734,13 @@ export function waitsForDm(session: AiDmSessionState): boolean {
     || Object.values(session.pendingToolConfirmations ?? {}).some((entry) => entry.everyChangeWaited);
 }
 
+/** A Retry of a message that the AI is answering already, for example because two people pressed it. */
+class AlreadyAnsweringException extends ConflictException {
+  constructor() {
+    super({ code: 'AI_DM_ALREADY_ANSWERING', message: 'The AI is already working on this. There is no need to ask again.' });
+  }
+}
+
 /** Why the AI starts no turn while {@link waitsForDm}. Whoever wrote something keeps it and can send it later. */
 class WaitingForDmException extends ConflictException {
   constructor() {
@@ -882,9 +889,12 @@ export interface RunTurnOptions {
    * INTERNAL (#572): this turn is a stuck-ladder lever REPLAYING an earlier action rather
    * than a new one. `input` here is model machinery — the replayed action still carrying
    * its #317 speaker prefix, plus injected framing like the dispute block — and must never
-   * reach the shared table log. The lever records its own clean `control` event instead.
+   * reach the shared table log. The story gets a clean `control` event instead, with the hint
+   * (`untrustedNote`) or the objection (`displayText`) as it was typed.
    */
   lever?: 'nudge' | 'flag';
+  /** INTERNAL: those words may be about something that only DMs could read, so only DMs get them. */
+  leverForDms?: boolean;
   /**
    * INTERNAL (#1043): this turn IS a lifecycle transition (start-session / wrap-up) rather than a
    * player action, and the campaign-wide phase has already been moved for it.
@@ -3794,15 +3804,29 @@ export class AiDriverService {
     opts: RunTurnOptions,
     waits = false,
   ): number | null {
-    // A proactive turn has no player behind it — the AI acted on its own (#1044). Recording
-    // one would attribute the system's prompt to a human at the table.
-    if (opts.proactive) return null;
     // A retry / dispute REPLAYS an action that is already in the transcript; it is not a new
     // one. Recording it again would both duplicate the line and — because `input` on these
     // paths is the model prompt, not what anyone typed — publish the speaker prefix and the
-    // injected dispute framing to every player at the table. The lever writes its own
-    // `control` event carrying only the player-authored text.
-    if (opts.lever) return null;
+    // injected dispute framing to every player at the table. So it is a `control` event
+    // carrying only the player-authored text.
+    if (opts.lever) {
+      const words = opts.lever === 'flag' ? { objection: opts.displayText } : opts.untrustedNote ? { text: opts.untrustedNote } : null;
+      const seq = this.recordControl(
+        campaignId,
+        {
+          control: opts.lever === 'flag' ? 'dispute' : 'retry',
+          ...words,
+          ...(waits ? { unread: 'waiting' satisfies AiDmUnread } : {}),
+        },
+        triggeredBy,
+        opts.leverForDms ? 'dm' : 'all',
+      );
+      // Without words there is nothing that the AI could leave unread.
+      return words && seq;
+    }
+    // A proactive turn has no player behind it — the AI acted on its own (#1044). Recording
+    // one would attribute the system's prompt to a human at the table.
+    if (opts.proactive) return null;
     // #1038: the returned `seq` is how the turn excludes its OWN action from the history it
     // replays. #572 persists an accepted action BEFORE the AI answers it, so by prompt-assembly
     // time the live message is already the newest row — without this the model would receive
@@ -3852,14 +3876,20 @@ export class AiDriverService {
    * and clients refetch GET /ai-dm/session for authoritative state, exactly like the
    * pre-existing signal frames.
    */
-  private recordControl(campaignId: number, payload: Record<string, unknown>, actor?: RequestUser): void {
-    this.transcript.record({
+  private recordControl(
+    campaignId: number,
+    payload: Record<string, unknown>,
+    actor?: RequestUser,
+    visibility: AiDmTranscriptVisibility = 'all',
+  ): number | null {
+    return this.transcript.record({
       campaignId,
       kind: 'control',
       actorUserId: actor?.id ?? null,
       actorName: actor?.name ?? null,
+      visibility,
       payload,
-    });
+    })?.seq ?? null;
   }
 
   /**
@@ -4147,8 +4177,8 @@ export class AiDriverService {
     phase: AiDmSessionPhase,
     prompt: string,
     nextPhase: AiDmSessionPhase,
-    /** #317 — an optional player-authored nudge hint, fenced by the turn as untrusted data. */
-    untrustedNote?: string,
+    /** Set by a Retry, with its hint: player-authored, so the turn fences it as untrusted data (#317). */
+    replay: Pick<RunTurnOptions, 'lever' | 'untrustedNote' | 'leverForDms'> = {},
   ): Promise<AiDmTurnRunResult> {
     const session = this.ensureSession(campaignId);
     const previousPhase = session.phase;
@@ -4177,7 +4207,7 @@ export class AiDriverService {
         // it behind play. `proactive` cannot carry that meaning — the autonomous triggers are
         // proactive too, and they SHOULD queue: they move no phase and are still true later.
         lifecycle: phase,
-        ...(untrustedNote ? { untrustedNote } : {}),
+        ...replay,
       });
     } catch (err) {
       // The turn never ran (a gate refused it). Restore the phase the table was actually in —
@@ -4703,6 +4733,12 @@ export class AiDriverService {
     // one un-keyed SSE channel and merge into a single bubble. This check + the synchronous slot
     // reservation below run with NO await between them, so a second request can never slip past.
     if (session.status === 'running') {
+      // Two people pressed Retry: the message is answered once. A hint or a dispute says something
+      // new, so it waits its turn.
+      if (opts.lever === 'nudge' && !opts.untrustedNote) {
+        this.assertReplayCurrent(campaignId, opts);
+        throw new AlreadyAnsweringException();
+      }
       // #1043 — A LIFECYCLE TURN IS NEVER QUEUED. It is refused, here, in the same synchronous
       // region that decides everything else about the slot, so there is no window in which it
       // could be accepted by mistake.
@@ -4809,6 +4845,7 @@ export class AiDriverService {
     let actionSeq: number | null = null;
     /** What a Retry repeats, as it was before this turn. */
     const before = { input: this.lastInputs.get(campaignId), journal: this.turnJournals.get(campaignId) };
+    const { finished, serverPrompt } = before.journal ?? {};
     let ownJournal: DriverTurnJournal | undefined;
     /**
      * The AI was never asked, for example because its provider could not be reached or a DM paused it
@@ -4819,7 +4856,8 @@ export class AiDriverService {
       if (!session.detached && this.turnJournals.get(campaignId) === ownJournal) {
         if (before.input === undefined) this.lastInputs.delete(campaignId);
         else this.lastInputs.set(campaignId, before.input);
-        if (before.journal) this.turnJournals.set(campaignId, before.journal);
+        // A dispute keeps the journal of the message and changes these two in it.
+        if (before.journal) this.turnJournals.set(campaignId, Object.assign(before.journal, { finished, serverPrompt }));
         else this.turnJournals.delete(campaignId);
       }
       this.transcript.setUnread(campaignId, actionSeq, opts.dequeued ? 'waiting' : null, 'dropped');
@@ -8412,14 +8450,10 @@ export class AiDriverService {
       campaignId,
       detail: hint ? `nudge with hint by ${user.id}` : `retry by ${user.id}`,
     });
-    // #572: the table sees that someone asked the DM to try again, and the hint they gave —
-    // never the replayed prompt. A retry is a lever on the existing action, not a new one,
-    // so no second `player.action` line is written for it.
-    this.recordControl(
-      campaignId,
-      { control: 'retry', ...(hint ? { hint } : {}) },
-      user,
-    );
+    const replay = {
+      lever: 'nudge' as const,
+      ...(hint ? { untrustedNote: hint, leverForDms: this.aboutHeldText(campaignId, role) } : {}),
+    };
     // #1043 — if the turn being replayed was a lifecycle transition, replay it AS ONE.
     //
     // A lifecycle turn is not reproducible from its prompt string: without the phase the
@@ -8436,11 +8470,16 @@ export class AiDriverService {
     // move the table into `greeting` with nothing to move it out again.
     const replayPhase = lifecyclePhaseForInput(base);
     if (replayPhase) {
-      return this.runLifecycleTurn(campaignId, user, role, replayPhase, base, settledPhaseFor(replayPhase), hint);
+      return this.runLifecycleTurn(campaignId, user, role, replayPhase, base, settledPhaseFor(replayPhase), replay);
     }
     // A prompt of the server's own, for going on (#2381) or because the AI acted by itself.
     const proactive = this.turnJournalFor(campaignId).serverPrompt === true;
-    return this.runTurn(campaignId, user, base, { lever: 'nudge', proactive, replayOf, ...(hint ? { untrustedNote: hint } : {}) });
+    return this.runTurn(campaignId, user, base, { ...replay, proactive, replayOf });
+  }
+
+  /** Whether a DM speaks of a text that players do not have (#2452): the words would give it away. */
+  private aboutHeldText(campaignId: number, role: Role): boolean {
+    return role === 'dm' && (this.isHeld(campaignId) || this.transcript.lastReplyUnread(campaignId));
   }
 
   /** Whether a DM can let the AI go on now (#2381). The same checks as when they do. */
@@ -8520,12 +8559,9 @@ export class AiDriverService {
       campaignId,
       detail: `dispute by ${user.id}: ${excerpt(objection, 160)}`,
     });
-    await this.notify(campaignId, user, 'A ruling was disputed', `${excerpt(objection, 160)} — the AI is re-deciding.`);
-    // #572: the objection is player-authored and belongs in the shared log; the surrounding
-    // "[A player DISPUTES that ruling…]" instruction block is machinery for the model and
-    // must not be. Recorded as a control line rather than a duplicate player action.
-    this.recordControl(campaignId, { control: 'dispute', objection }, user);
-    return this.runTurn(campaignId, user, input, { lever: 'flag', replayOf });
+    const leverForDms = this.aboutHeldText(campaignId, role);
+    if (!leverForDms) await this.notify(campaignId, user, 'A ruling was disputed', `${excerpt(objection, 160)} — the AI is re-deciding.`);
+    return this.runTurn(campaignId, user, input, { lever: 'flag', replayOf, displayText: objection, leverForDms });
   }
 
   /**

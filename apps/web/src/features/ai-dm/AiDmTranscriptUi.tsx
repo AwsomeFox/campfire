@@ -141,8 +141,9 @@ export function TranscriptRow({
     );
   }
   return (
-    <div className="flex justify-center">
+    <div className="flex flex-col items-center text-center">
       <span className="text-[11px] text-secondary italic px-2">{systemText(entry, t)}</span>
+      {entry.unread && <span className="text-[11px] text-secondary px-2">{t(`table.unread.${entry.unread}`)}</span>}
     </div>
   );
 }
@@ -206,8 +207,22 @@ export function systemText(entry: SystemEntry, t: (k: string, o?: Record<string,
       return t('table.systemApprovalOn');
     case 'approvalOff':
       return t('table.systemApprovalOff');
+    case 'retry': {
+      const name = entry.data?.name || t('table.somebody');
+      return entry.text ? t('table.systemRetryHint', { name, text: entry.text }) : t('table.systemRetry', { name });
+    }
+    case 'dispute':
+      return t('table.systemDispute', { name: entry.data?.name || t('table.somebody'), text: entry.text ?? '' });
+    case 'cancelled':
+      return t('table.systemCancelled');
+    case 'tablePaused':
+      return t('table.systemTablePaused');
+    case 'tableResumed':
+      return t('table.systemTableResumed');
+    case 'voteExpired':
+      return t('table.systemVoteExpired');
     case 'info':
     default:
-      return t('table.systemInfo', { state: entry.data?.state ?? '' });
+      return t('table.systemInfo');
   }
 }

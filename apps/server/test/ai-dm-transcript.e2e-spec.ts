@@ -344,7 +344,7 @@ describe('ai-dm authoritative table transcript (#572)', () => {
     // The levers ARE visible — as control lines carrying only player-authored text.
     const retry = events.find((e) => e.kind === 'control' && e.payload.control === 'retry');
     expect(retry).toBeDefined();
-    expect(retry!.payload.hint).toBe('try the hinges');
+    expect(retry!.payload.text).toBe('try the hinges');
     expect(retry!.actorUserId).toBeTruthy();
 
     const dispute = events.find((e) => e.kind === 'control' && e.payload.control === 'dispute');
