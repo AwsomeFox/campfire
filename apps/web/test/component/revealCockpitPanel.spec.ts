@@ -30,9 +30,10 @@ test('waits until the panel shows', () => {
   expect(then).toHaveBeenCalledTimes(1);
 });
 
-test('goes on in the end when the panel never shows', () => {
+test('does nothing when the panel stays hidden, because the person chose another tab', () => {
   const then = vi.fn();
   revealCockpitPanel('target', then);
   for (let i = 0; i < 100; i += 1) nextFrame();
-  expect(then).toHaveBeenCalledTimes(1);
+  expect(then).not.toHaveBeenCalled();
+  expect(frames).toHaveLength(0);
 });

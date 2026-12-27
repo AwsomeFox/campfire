@@ -17,7 +17,7 @@ export const REVEAL_COCKPIT_PANEL_EVENT = 'cf:cockpit-reveal-panel';
 
 export type RevealCockpitPanelDetail = { elementId: string };
 
-/** About one second. After that `then` runs anyway, for a target that nothing can show. */
+/** Then the person has chosen another tab, and nothing may move under them. */
 const MAX_FRAMES = 60;
 
 /**
@@ -33,9 +33,8 @@ export function revealCockpitPanel(elementId: string, then?: () => void): void {
   if (!then) return;
   let frames = 0;
   const whenShown = () => {
-    frames += 1;
-    if (frames < MAX_FRAMES && document.getElementById(elementId)?.closest('[hidden]')) requestAnimationFrame(whenShown);
-    else then();
+    if (!document.getElementById(elementId)?.closest('[hidden]')) then();
+    else if ((frames += 1) < MAX_FRAMES) requestAnimationFrame(whenShown);
   };
   requestAnimationFrame(whenShown);
 }
