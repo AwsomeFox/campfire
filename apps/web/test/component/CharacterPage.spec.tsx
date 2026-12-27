@@ -298,6 +298,24 @@ test('one score can be saved while the others are empty, but a score cannot be e
   expect(savedSheets(server)).toHaveLength(1);
 });
 
+test('the open form counts as changed only once one types in it', async () => {
+  const server = openShared();
+  const form = await openForm();
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  server.someoneElseSaves({ level: 6, species: 'Dwarf' });
+  press(/^Medicine proficiency/);
+  expect(await screen.findByText('Dwarf')).toBeTruthy();
+  await idle();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(asks()).toBe(false);
+  expect(form.queryByText('Unsaved changes')).toBeNull();
+  fireEvent.change(form.getByLabelText(/^Background/), { target: { value: 'Sailor' } });
+  expect(asks()).toBe(true);
+  saveSheet();
+  await waitFor(() => expect(screen.queryByTestId('character-sheet-edit')).toBeNull());
+  expect(server.sheet()).toMatchObject({ level: 6, species: 'Dwarf', background: 'Sailor' });
+});
+
 test('a removed entry does not come back when the sheet cannot be loaded after it', async () => {
   const server = openShared({ skills: { Arcana: 'expertise', Stealth: 'proficient' } });
   await screen.findByTestId('character-skills');

@@ -811,10 +811,9 @@ function SheetEditForm({
 }) {
   const { me } = useAuth();
   const { t } = useTranslation();
-  const baseline = useMemo(() => characterSheetDraftFrom(character, adapter), [adapter, character]);
   // The sheet as it was when the form opened. Only what one changed since then is sent, so that
-  // saving a new name does not bring back an old level.
-  const [opened] = useState(baseline);
+  // saving a new name does not bring back an old level, and only that counts as unsaved.
+  const [opened] = useState(() => characterSheetDraftFrom(character, adapter));
   // Fields that were sent in a save whose answer got lost. The server may have them, so they are sent
   // again, also when one has typed the old value back.
   const unsureRef = useRef<string[]>([]);
@@ -824,17 +823,17 @@ function SheetEditForm({
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
-  const [name, setName] = useState(baseline.name);
-  const [species, setSpecies] = useState(baseline.species);
-  const [className, setClassName] = useState(baseline.className);
-  const [background, setBackground] = useState(baseline.background);
-  const [level, setLevel] = useState(baseline.level);
-  const [ac, setAc] = useState(baseline.ac);
-  const [eac, setEac] = useState(baseline.eac);
-  const [speed, setSpeed] = useState(baseline.speed);
-  const [hpMax, setHpMax] = useState(baseline.hpMax);
-  const [chosenStatus, setChosenStatus] = useState(baseline.chosenStatus);
-  const [stats, setStats] = useState<Record<string, string>>(baseline.stats);
+  const [name, setName] = useState(opened.name);
+  const [species, setSpecies] = useState(opened.species);
+  const [className, setClassName] = useState(opened.className);
+  const [background, setBackground] = useState(opened.background);
+  const [level, setLevel] = useState(opened.level);
+  const [ac, setAc] = useState(opened.ac);
+  const [eac, setEac] = useState(opened.eac);
+  const [speed, setSpeed] = useState(opened.speed);
+  const [hpMax, setHpMax] = useState(opened.hpMax);
+  const [chosenStatus, setChosenStatus] = useState(opened.chosenStatus);
+  const [stats, setStats] = useState<Record<string, string>>(opened.stats);
   const [saving, setSaving] = useState(false);
   // Per-field parse errors (issue #633): level/AC/HP/stats are parsed in the
   // viewer's locale; an unparseable value keeps the field's current text and
@@ -862,7 +861,7 @@ function SheetEditForm({
     chosenStatus,
     stats,
   });
-  const dirty = isCharacterSheetDirty(draft, baseline);
+  const dirty = isCharacterSheetDirty(draft, opened);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!name.trim()) return false;
@@ -980,7 +979,7 @@ function SheetEditForm({
     active: true,
     dirty,
     draft: { ...draft, opened },
-    baseline,
+    baseline: opened,
     serverUpdatedAt: character.updatedAt,
     isDraftEqual: characterSheetDraftsEqual,
     // Issue #1910 review (Devin, PR #1980): readFormDraft only validates the
