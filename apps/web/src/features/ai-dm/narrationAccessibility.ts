@@ -220,14 +220,14 @@ export function noteStoryRead(news: StoryNews, events: AiDmTranscriptEvent[]): v
 
 /**
  * A line came in live. The server sends an old one again when something about it changes: a decision
- * and a dropped message are news, but not that the AI took up a message that had waited.
+ * and a dropped message, hint or dispute are news, but not that the AI took up one that had waited.
  */
 export function noteLiveLine(news: StoryNews, { event, at }: Extract<CampaignEvent, { type: 'transcript' }>): void {
   // Both times are the server's own; a new line is sent the moment it is written.
   const sentAgain = Date.parse(at) - Date.parse(event.at) > 1000;
   if (!sentAgain) {
     news.newAfter = Math.min(news.newAfter, event.seq);
-  } else if (event.kind === 'player.action' && event.payload.unread !== 'dropped') {
+  } else if ((event.kind === 'player.action' || event.kind === 'control') && event.payload.unread !== 'dropped') {
     noteStoryRead(news, [event]);
   }
   news.newIds.add(transcriptEntryId(event));
