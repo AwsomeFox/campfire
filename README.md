@@ -26,8 +26,9 @@ Design goals:
 >   click-to-roll, battle maps with tokens + fog of war (monster HP and hidden NPCs
 >   redacted to non-DMs), and a player-display screen.
 > - **Rules:** a searchable compendium with real rule systems installed from open
->   sources — D&D 5e (Open5e), Pathfinder 2e (Archives of Nethys) and Open Legend live
->   one-click, with PF1e / Starfinder / 13th Age / OSR importable from a mirror URL.
+>   sources — D&D 5e (Open5e), Pathfinder 2e and Starfinder 2e (Archives of Nethys), Open
+>   Legend and Ironsworn: Starforged live one-click, with PF1e / Starfinder 1e / 13th Age /
+>   OSR importable from a mirror URL.
 > - **AI:** the DM-approval proposal queue, the full game-icons.net icon set, and the
 >   experimental **AI Dungeon Master** (see below), plus a scheduled
 >   **AI scribe** that drafts recaps into the proposal queue.

@@ -64,7 +64,7 @@ export function reorderMenuTargets<T extends { id: number }>(orderedCombatants: 
  * settled, no real `GET /encounters/:id` has completed yet" — the precondition that must hold
  * before a further drag is authored, because only a completed GET can have observed the
  * server's post-reorder roster. `armedAt`/`readRevision` must therefore both be values of
- * `encounterReadRevisionRef` (see RunSessionPage.tsx) — a counter `encounterQuery`'s `queryFn`
+ * `encounterReadRevisionRef` (see useFightRead.ts) — a counter `encounterQuery`'s `queryFn`
  * increments ONLY after a fetch it started actually resolves (guarded by
  * `signal.throwIfAborted()` so a superseded in-flight request cannot count). It is
  * DELIBERATELY NOT `encounterQuery.dataUpdatedAt`: that TanStack-managed timestamp advances on

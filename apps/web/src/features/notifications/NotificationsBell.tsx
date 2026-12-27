@@ -17,6 +17,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Notification, NotificationUnreadCount, TimeFormat } from '@campfire/schema';
 import { parseScheduleNotificationData } from '@campfire/schema';
@@ -257,6 +258,7 @@ function BellIcon({ size = 17 }: { size?: number }) {
 }
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const { me, refresh } = useAuth();
   const { refresh: refreshCampaigns } = useCampaigns();
   const userId = me?.user.id;
@@ -698,11 +700,11 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           membershipChanged: latestSnapshotRef.current?.membershipChanged ?? false,
         });
       } catch {
-        announce("Couldn't mark notification as read.", { assertive: true });
+        announce(t('nav.bell.readFailed'), { assertive: true });
       }
       void refreshCount(true);
     }
-  }, [announce, cancelCountRequest, closePanel, navigate, publishSnapshot, refreshCount, syncReadMessage]);
+  }, [announce, cancelCountRequest, closePanel, navigate, publishSnapshot, refreshCount, syncReadMessage, t]);
 
   const markUnread = useCallback(async (notification: Notification) => {
     if (notification.readAt) {
@@ -718,11 +720,11 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           membershipChanged: latestSnapshotRef.current?.membershipChanged ?? false,
         });
       } catch {
-        announce("Couldn't mark notification as unread.", { assertive: true });
+        announce(t('nav.bell.unreadFailed'), { assertive: true });
       }
       void refreshCount(true);
     }
-  }, [announce, cancelCountRequest, publishSnapshot, refreshCount, syncReadMessage]);
+  }, [announce, cancelCountRequest, publishSnapshot, refreshCount, syncReadMessage, t]);
 
   const markReadBulk = useCallback(async (opts: { ids?: number[]; campaignId?: number; all?: boolean }): Promise<BulkMarkResult> => {
     try {
@@ -812,11 +814,12 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
 /** Passive trigger. Layout renders exactly one at the active breakpoint. */
 export function NotificationsBell() {
+  const { t } = useTranslation();
   const { count, open, togglePanel } = useNotifications();
   return (
     <button
       type="button"
-      aria-label={count > 0 ? `Notifications (${count} unread)` : 'Notifications'}
+      aria-label={count > 0 ? t('nav.bell.unread', { count }) : t('nav.bell.title')}
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? NOTIFICATIONS_DIALOG_ID : undefined}
@@ -887,6 +890,7 @@ function notificationCopy(
 }
 
 function OpenNotificationsPanel({ notifications }: { notifications: NotificationContextValue }) {
+  const { t } = useTranslation();
   useTimeTick();
   const {
     count,
@@ -949,9 +953,9 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
   const listDescription =
     items === null
       ? loadError
-        ? 'Notification list unavailable.'
-        : 'Loading items.'
-      : `${items.length} ${items.length === 1 ? 'item' : 'items'}.`;
+        ? t('nav.bell.listUnavailable')
+        : t('nav.bell.listLoading')
+      : t('nav.bell.items', { count: items.length });
   const statusAnnouncement = markAllAnnouncement ?? listDescription;
 
   const recordMarkRead = useCallback(async (
@@ -965,23 +969,23 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
       setMarkAllAnnouncement(typeof successMessage === 'function' ? successMessage(res) : successMessage);
       setUndoGeneration((generation) => generation + 1);
       setPendingUndo({
-        message: `Marked ${res.updated} notification${res.updated === 1 ? '' : 's'} as read.`,
+        message: t('nav.bell.marked', { count: res.updated }),
         ids: res.updatedIds,
       });
     } else {
       setMarkAllAnnouncement(failureMessage);
     }
-  }, [markReadBulk]);
+  }, [markReadBulk, t]);
 
   const handleMarkDisplayedRead = useCallback(async () => {
     const unreadIds = displayedUnreadItems.map((notification) => notification.id);
     if (unreadIds.length === 0) return;
     await recordMarkRead(
       { ids: unreadIds },
-      (res) => `Marked ${res.updated} displayed notification${res.updated === 1 ? '' : 's'} as read.`,
-      "Couldn't mark displayed notifications as read.",
+      (res) => t('nav.bell.markedDisplayed', { count: res.updated }),
+      t('nav.bell.markDisplayedFailed'),
     );
-  }, [displayedUnreadItems, recordMarkRead]);
+  }, [displayedUnreadItems, recordMarkRead, t]);
 
   const handleMarkCampaignRead = useCallback(() => {
     if (!campaignIdFromRoute) return;
@@ -993,22 +997,22 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
     const run = async () => {
       await recordMarkRead(
         { campaignId: campaignIdFromRoute },
-        'Marked campaign notifications as read.',
-        "Couldn't mark campaign notifications as read.",
+        t('nav.bell.markedCampaign'),
+        t('nav.bell.markCampaignFailed'),
       );
     };
 
     if (requiresConfirm) {
       setConfirmDialog({
-        title: 'Mark all notifications in this campaign as read?',
-        body: 'This will mark every unread notification in the current campaign as read, including rows not shown in this panel.',
-        confirmLabel: 'Mark campaign read',
+        title: t('nav.bell.confirmCampaignTitle'),
+        body: t('nav.bell.confirmCampaignBody'),
+        confirmLabel: t('nav.bell.markCampaign'),
         action: run,
       });
     } else {
       void run();
     }
-  }, [campaignIdFromRoute, displayedUnreadItems, items, recordMarkRead]);
+  }, [campaignIdFromRoute, displayedUnreadItems, items, recordMarkRead, t]);
 
   const handleMarkAllRead = useCallback(() => {
     if (count === 0) return;
@@ -1017,22 +1021,22 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
     const run = async () => {
       await recordMarkRead(
         { all: true },
-        'All notifications marked as read.',
-        "Couldn't mark all notifications as read.",
+        t('nav.bell.markedAll'),
+        t('nav.bell.markAllFailed'),
       );
     };
 
     if (affectsUndisplayed) {
       setConfirmDialog({
-        title: `Mark all ${count} notifications as read?`,
-        body: `This will mark ${count} unread notification${count === 1 ? '' : 's'} across all campaigns as read, including rows not currently displayed.`,
-        confirmLabel: `Mark all ${count} read`,
+        title: t('nav.bell.confirmAllTitle', { count }),
+        body: t('nav.bell.confirmAllBody', { count }),
+        confirmLabel: t('nav.bell.confirmAll', { count }),
         action: run,
       });
     } else {
       void run();
     }
-  }, [count, displayedUnreadItems.length, recordMarkRead]);
+  }, [count, displayedUnreadItems.length, recordMarkRead, t]);
 
   const handleConfirmExecute = useCallback(async () => {
     if (!confirmDialog) return;
@@ -1103,7 +1107,7 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
         className={panelClassName}
         role="dialog"
         aria-modal="true"
-        aria-label="Notifications"
+        aria-label={t('nav.bell.title')}
         aria-describedby={NOTIFICATIONS_COUNT_ID}
         style={panelStyle}
         onClick={(event) => event.stopPropagation()}
@@ -1120,7 +1124,7 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
           style={{ borderColor: 'var(--color-divider)' }}
         >
           <span className="text-sm font-semibold" style={{ fontFamily: 'var(--font-heading)' }}>
-            Notifications
+            {t('nav.bell.title')}
           </span>
           <span id={NOTIFICATIONS_COUNT_ID} className="sr-only">
             {listDescription}
@@ -1136,20 +1140,20 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
               style={{ fontSize: 11, minHeight: 32 }}
               onClick={() => void handleMarkDisplayedRead()}
             >
-              Mark displayed ({displayedUnreadItems.length}) read
+              {t('nav.bell.markDisplayed', { count: displayedUnreadItems.length })}
             </Btn>
           )}
           {campaignIdFromRoute && displayedUnreadItems.some((n) => n.campaignId === campaignIdFromRoute) && (
             <Btn ghost style={{ fontSize: 11, minHeight: 32 }} onClick={handleMarkCampaignRead}>
-              Mark campaign read
+              {t('nav.bell.markCampaign')}
             </Btn>
           )}
           {count > displayedUnreadItems.length && (
             <Btn ghost style={{ fontSize: 11, minHeight: 32 }} onClick={handleMarkAllRead}>
-              Mark all ({count}) read
+              {t('nav.bell.markAll', { count })}
             </Btn>
           )}
-          <CloseButton onClose={closePanel} label="Close notifications" />
+          <CloseButton onClose={closePanel} label={t('nav.bell.close')} />
         </div>
         <div className="overflow-y-auto p-2 flex-1" style={{ overscrollBehavior: 'contain' }}>
           {items === null && !loadError && (
@@ -1159,7 +1163,7 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
           )}
           {loadError && (
             <div className="p-3">
-              <ErrorNote message="Couldn't load notifications." onRetry={retryLoadItems} />
+              <ErrorNote message={t('nav.bell.loadFailed')} onRetry={retryLoadItems} />
             </div>
           )}
           {items !== null && items.length === 0 && (
@@ -1167,9 +1171,9 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
               <p className="flex justify-center text-[var(--color-neutral-500)]">
                 <GameIcon slug="ringing-bell" size={30} reserveSpace />
               </p>
-              <p className="text-sm font-semibold text-[var(--color-neutral-300)]">Nothing yet</p>
+              <p className="text-sm font-semibold text-[var(--color-neutral-300)]">{t('nav.bell.emptyTitle')}</p>
               <p className="text-xs text-[var(--color-neutral-400)]">
-                Recaps, replies, and session plans will land here.
+                {t('nav.bell.emptyHint')}
               </p>
             </div>
           )}
@@ -1180,7 +1184,7 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
               key={notification.id}
               type="button"
               onClick={() => void markRead(notification)}
-              className="w-full text-left flex items-start gap-2.5 px-2.5 py-2.5 rounded-md min-h-[44px]"
+              className="w-full text-start flex items-start gap-2.5 px-2.5 py-2.5 rounded-md min-h-[44px]"
               style={{
                 background: notification.readAt
                   ? 'transparent'
@@ -1194,7 +1198,7 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
                 <span className="flex items-center gap-1.5 flex-wrap">
                   {notification.type === 'ai_dm_alert' && (
                     <span className="tag tag-accent" style={{ fontSize: 8.5 }}>
-                      AI DM
+                      {t('nav.bell.aiDm')}
                     </span>
                   )}
                   <span
@@ -1237,7 +1241,7 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
             className="text-xs font-semibold hover:underline cursor-pointer inline-block border-none bg-transparent p-0"
             style={{ color: 'var(--color-accent)' }}
           >
-            Notification Center &rarr;
+            {t('nav.bell.center')}
           </button>
         </div>
         {pendingUndo && (
@@ -1246,7 +1250,7 @@ function OpenNotificationsPanel({ notifications }: { notifications: Notification
             message={pendingUndo.message}
             onUndo={handleUndo}
             onExpire={() => setPendingUndo(null)}
-            successMessage="Restored notifications as unread."
+            successMessage={t('nav.bell.restored')}
           />
         )}
       </div>

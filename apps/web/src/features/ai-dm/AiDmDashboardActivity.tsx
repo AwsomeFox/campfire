@@ -11,6 +11,7 @@
 import { Card } from '../../components/ui';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useAiDmLiveActivity } from './useAiDmLiveActivity';
 import { AiDmPresenceTag, AiDmToolActivityRow } from './AiDmActivityChip';
 import { resolveToolActivity } from './toolActivity';
@@ -18,6 +19,7 @@ import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 export function AiDmDashboardActivity({ campaignId, isDm }: { campaignId: number; isDm: boolean }) {
+  const { t } = useTranslation();
   const liveActivity = useAiDmLiveActivity();
   // Dismiss tracks the proposal COUNT it was dismissed at, so a fresh proposal after
   // dismissing re-shows the nudge instead of hiding it forever for the session.
@@ -57,9 +59,9 @@ export function AiDmDashboardActivity({ campaignId, isDm }: { campaignId: number
             background: 'color-mix(in srgb, var(--color-accent) 10%, transparent)',
           }}
         >
-          <span className="flex-1 min-w-0"><GameIcon slug="quill-ink" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />The AI drafted something for review.</span>
+          <span className="flex-1 min-w-0"><GameIcon slug="quill-ink" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{t('dashboard.ai.drafted')}</span>
           <Link to={`/c/${campaignId}/proposals`} className="btn btn-primary" style={{ fontSize: 11.5, minHeight: 26 }}>
-            Review
+            {t('dashboard.ai.review')}
           </Link>
           <button
             type="button"
@@ -67,7 +69,7 @@ export function AiDmDashboardActivity({ campaignId, isDm }: { campaignId: number
             style={{ fontSize: 11.5, minHeight: 26 }}
             onClick={() => setDismissedAt(liveActivity.proposalFiledCount)}
           >
-            Dismiss
+            {t('common.dismiss')}
           </button>
         </div>
       )}

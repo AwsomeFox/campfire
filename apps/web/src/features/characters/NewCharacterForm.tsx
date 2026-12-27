@@ -69,7 +69,7 @@ export function NewCharacterForm({
   const levelNum = Math.max(1, Math.min(levelCap, Number(level) || 1));
   const templatesAtLevel = useMemo(() => starterTemplatesForAdapter(adapter, levelNum), [adapter, levelNum]);
   const selectedTemplate = findStarterTemplate(adapter, templateId, levelNum) ?? templatesAtLevel[0];
-  const classField = adapter.characterSheet?.classField ?? { label: 'Class', placeholder: 'Class', required: true, visible: true };
+  const classVisible = adapter.characterSheet?.classField?.visible ?? true;
 
   async function importFromDdb() {
     const ref = ddbRef.trim();
@@ -93,7 +93,7 @@ export function NewCharacterForm({
       // summary set on the next line ever gets a render — the panel would never be visible.
       setImportSummary(res.summary);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't import from D&D Beyond.");
+      setError(err instanceof ApiError ? err.message : t('characters.create.importFailed'));
     } finally {
       setImporting(false);
     }
@@ -142,7 +142,7 @@ export function NewCharacterForm({
       onCancel?.();
       onCreated();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't create the character.");
+      setError(err instanceof ApiError ? err.message : t('characters.create.failed'));
     } finally {
       setSaving(false);
     }
@@ -151,7 +151,7 @@ export function NewCharacterForm({
   return (
     <Card className="space-y-3">
       <div className="space-y-1">
-        <h2 className="font-bold text-white text-sm">New character</h2>
+        <h2 className="font-bold text-white text-sm">{t('characters.create.title')}</h2>
         <p className="text-xs text-slate-400">
           {t('characters.create.intro', { system: adapter.label })}
         </p>
@@ -197,27 +197,27 @@ export function NewCharacterForm({
 
       {ddbAllowed && !importSummary && (
         <div className="space-y-2 rounded-md border border-slate-700/60 p-3">
-          <span className="text-xs font-bold text-secondary uppercase tracking-wide">Import from D&amp;D Beyond</span>
+          <span className="text-xs font-bold text-secondary uppercase tracking-wide">{t('characters.create.importTitle')}</span>
           <div className="flex gap-2">
             <TextInput
-              aria-label="D&D Beyond character id or URL"
-              placeholder="D&D Beyond id or character URL"
+              aria-label={t('characters.create.importRef')}
+              placeholder={t('characters.create.importPlaceholder')}
               value={ddbRef}
               onChange={(e) => setDdbRef(e.target.value)}
               maxLength={500}
             />
             <Btn type="button" onClick={importFromDdb} disabled={importing || !ddbRef.trim()}>
-              {importing ? 'Importing…' : 'Import'}
+              {importing ? t('characters.create.importing') : t('characters.create.import')}
             </Btn>
           </div>
-          <p className="text-xs text-secondary">Public sheets import as complete, active characters.</p>
+          <p className="text-xs text-secondary">{t('characters.create.importHelp')}</p>
         </div>
       )}
 
       {ddbAllowed && !importSummary && (
         <div className="flex items-center gap-2 text-xs text-secondary">
           <span className="h-px flex-1 bg-slate-700/60" />
-          or create in Campfire
+          {t('characters.create.orHere')}
           <span className="h-px flex-1 bg-slate-700/60" />
         </div>
       )}
@@ -225,7 +225,7 @@ export function NewCharacterForm({
       {!importSummary && (
       <>
       <fieldset className="space-y-2">
-        <legend className="text-xs font-bold text-secondary uppercase tracking-wide">How do you want to start?</legend>
+        <legend className="text-xs font-bold text-secondary uppercase tracking-wide">{t('characters.create.how')}</legend>
         <div className="flex flex-col gap-2 sm:flex-row">
           <label className="flex flex-1 cursor-pointer items-start gap-2 rounded-md border border-slate-700/60 p-3 text-sm text-slate-300 has-[:checked]:border-amber-600/60">
             <input
@@ -236,8 +236,8 @@ export function NewCharacterForm({
               className="mt-0.5"
             />
             <span>
-              <strong className="text-white">Starter template</strong>
-              <span className="mt-0.5 block text-xs text-slate-400">Pre-filled stats, defenses, and a sample action with formula notes.</span>
+              <strong className="text-white">{t('characters.create.template')}</strong>
+              <span className="mt-0.5 block text-xs text-slate-400">{t('characters.create.templateHelp')}</span>
             </span>
           </label>
           <label className="flex flex-1 cursor-pointer items-start gap-2 rounded-md border border-slate-700/60 p-3 text-sm text-slate-300 has-[:checked]:border-amber-600/60">
@@ -249,8 +249,8 @@ export function NewCharacterForm({
               className="mt-0.5"
             />
             <span>
-              <strong className="text-white">Blank sheet</strong>
-              <span className="mt-0.5 block text-xs text-slate-400">Name and basics only — you fill in every number on the sheet.</span>
+              <strong className="text-white">{t('characters.create.blank')}</strong>
+              <span className="mt-0.5 block text-xs text-slate-400">{t('characters.create.blankSheetHelp')}</span>
             </span>
           </label>
         </div>
@@ -258,22 +258,22 @@ export function NewCharacterForm({
 
       <form onSubmit={submit} className="space-y-3">
         <TextInput
-          aria-label="Character name"
-          placeholder="Name"
+          aria-label={t('characters.create.name')}
+          placeholder={t('characters.create.namePlaceholder')}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={120}
           autoFocus
         />
-        <div className={classField.visible ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1 gap-3'}>
-          <TextInput aria-label="Species" placeholder="Species" value={species} onChange={(e) => setSpecies(e.target.value)} />
-          {classField.visible && (
+        <div className={classVisible ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1 gap-3'}>
+          <TextInput aria-label={t('characters.create.species')} placeholder={t('characters.create.species')} value={species} onChange={(e) => setSpecies(e.target.value)} />
+          {classVisible && (
             path === 'blank' ? (
-              <TextInput aria-label={classField.label} placeholder={classField.placeholder} value={className} onChange={(e) => setClassName(e.target.value)} />
+              <TextInput aria-label={t('characters.create.class')} placeholder={t('characters.create.class')} value={className} onChange={(e) => setClassName(e.target.value)} />
             ) : (
               <TextInput
-                aria-label={classField.label}
-                placeholder={classField.placeholder}
+                aria-label={t('characters.create.class')}
+                placeholder={t('characters.create.class')}
                 value={selectedTemplate?.className ?? className}
                 onChange={(e) => setClassName(e.target.value)}
                 readOnly={Boolean(selectedTemplate)}
@@ -283,13 +283,13 @@ export function NewCharacterForm({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-1">
-            <span className="text-xs font-bold text-secondary uppercase tracking-wide">Level</span>
+            <span className="text-xs font-bold text-secondary uppercase tracking-wide">{t('characters.create.level')}</span>
             <TextInput
               type="number"
               min={1}
               max={adapter.maxLevel === Infinity ? 99 : adapter.maxLevel}
-              aria-label="Level"
-              placeholder="Level"
+              aria-label={t('characters.create.level')}
+              placeholder={t('characters.create.level')}
               value={level}
               onChange={(e) => setLevel(e.target.value)}
             />
@@ -300,10 +300,10 @@ export function NewCharacterForm({
         {path === 'template' && templatesAtLevel.length > 0 && (
           <div className="space-y-2">
             <label className="block space-y-1">
-              <span className="text-xs font-bold text-secondary uppercase tracking-wide">Template</span>
+              <span className="text-xs font-bold text-secondary uppercase tracking-wide">{t('characters.create.templateField')}</span>
               <select
                 className="w-full rounded-md border border-slate-700/60 bg-slate-900/60 px-3 py-2 text-sm text-white"
-                aria-label="Starter template"
+                aria-label={t('characters.create.template')}
                 value={templateId || templatesAtLevel[0].id}
                 onChange={(e) => setTemplateId(e.target.value)}
               >
@@ -317,7 +317,7 @@ export function NewCharacterForm({
             {selectedTemplate && (
               <div className="rounded-md border border-slate-700/40 bg-slate-900/30 p-3 space-y-2 text-xs text-slate-400">
                 <p>{selectedTemplate.description}</p>
-                <ul className="list-disc pl-4 space-y-0.5" aria-label="How these numbers were calculated">
+                <ul className="list-disc pl-4 space-y-0.5" aria-label={t('characters.create.breakdown')}>
                   {selectedTemplate.breakdown.map((line) => (
                     <li key={line}>{line}</li>
                   ))}
@@ -342,11 +342,11 @@ export function NewCharacterForm({
             // the eventual `setImportSummary` call lands on an unmounted component, and the
             // summary is lost.
             <Btn ghost type="button" onClick={onCancel} disabled={saving || importing}>
-              Cancel
+              {t('common.cancel')}
             </Btn>
           )}
           <Btn type="submit" disabled={saving || importing || !name.trim()}>
-            {saving ? 'Creating…' : path === 'blank' ? 'Create blank draft' : 'Create from template'}
+            {saving ? t('characters.create.creating') : path === 'blank' ? t('characters.create.submitBlank') : t('characters.create.submitTemplate')}
           </Btn>
         </div>
       </form>

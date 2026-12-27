@@ -895,7 +895,7 @@ body {
   .login-auth-heading {
     flex-direction: row;
     justify-content: center;
-    text-align: left;
+    text-align: start;
   }
 
   .login-auth-heading h2 {
@@ -3504,7 +3504,7 @@ main:has(> .cf-ai-table) { padding-bottom: 0; }
   display: block;
   width: 100%;
   box-sizing: border-box;
-  text-align: left;
+  text-align: start;
   min-height: 44px;
   padding: 0.65rem 0.75rem;
   border: 0;

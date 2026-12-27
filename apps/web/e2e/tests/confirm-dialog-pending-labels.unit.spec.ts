@@ -55,6 +55,11 @@ test.describe('confirm dialog pending labels (issue #793)', () => {
       expect(derivePendingLabel('Remove')).toBe('Removing…');
     });
 
+    test('a translated label takes no English ending', () => {
+      expect(derivePendingLabel('حذف')).toBe('حذف…');
+      expect(derivePendingLabel('حذف نهائي')).toBe('حذف نهائي…');
+    });
+
     test('Delete NPC → Deleting NPC…', () => {
       expect(derivePendingLabel('Delete NPC')).toBe('Deleting NPC…');
     });

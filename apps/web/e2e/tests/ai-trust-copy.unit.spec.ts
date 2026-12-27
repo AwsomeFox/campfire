@@ -31,8 +31,8 @@
 import { expect, test } from '@playwright/test';
 import { AI_DM_MODE_CAPABILITIES } from '@campfire/schema';
 import { MODES as AI_DM_CARD_MODES } from '../../src/features/settings/AiDmCard';
-import { FEATURES as LOGIN_FEATURES } from '../../src/features/auth/LoginPage';
 import aiOnboarding from '../../src/i18n/locales/en/aiOnboarding.json';
+import auth from '../../src/i18n/locales/en/auth.json';
 import campaignOnboarding from '../../src/i18n/locales/en/campaignOnboarding.json';
 import encounters from '../../src/i18n/locales/en/encounters.json';
 import glossary from '../../src/i18n/locales/en/glossary.json';
@@ -58,7 +58,7 @@ const SETTINGS_CARD_ALONE_BLURB = modeOptions.alone.blurb;
 const TRUST_SURFACES: ReadonlyArray<{ name: string; text: string; mentionsBoth: boolean }> = [
   {
     name: 'login feature (AI Dungeon Master)',
-    text: LOGIN_FEATURES.find((f) => f.title === 'An AI Dungeon Master')?.body ?? '',
+    text: auth.auth.login.features.aiDm.body,
     mentionsBoth: true,
   },
   {
@@ -148,7 +148,7 @@ test.describe('AI trust copy — Co-DM proposals vs Driver direct authority (#75
   });
 
   test('no surface uses the old names of the modes', () => {
-    for (const [name, text] of Object.entries({ aiOnboarding, settingsEn, table, glossary, encounters, login: LOGIN_FEATURES })) {
+    for (const [name, text] of Object.entries({ aiOnboarding, settingsEn, table, glossary, encounters, login: auth.auth.login })) {
       const read = JSON.stringify(text, (_key, value) => (typeof value === 'object' ? value : String(value).replace(/\{\{\w+\}\}/g, '')));
       const values = [...read.matchAll(/:"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
       expect(values.length).toBeGreaterThan(0);

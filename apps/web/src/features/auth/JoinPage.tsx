@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import type { InvitePreview } from '@campfire/schema';
 import { api, ApiError, API, isTransientError } from '../../lib/api';
 import { loginHrefWithReturn } from '../../lib/safeInternalPath';
@@ -20,18 +20,11 @@ import { CharterPreviewPanel } from '../session-zero/CharterPreviewPanel';
 import {
   AUTH_ERROR_IDS,
   AUTH_FIELD_IDS,
-  AUTH_GENERIC_ERROR,
-  AUTH_LOCAL_DISABLED_ERROR,
   type AuthErrorState,
   describedBy,
   focusAuthError,
   validateNewAccountFields,
 } from './authFormA11y';
-
-const ROLE_BLURB: Record<InvitePreview['role'], string> = {
-  player: 'a player',
-  viewer: 'a viewer',
-};
 
 /**
  * Issue #600: join/accept both use HTTP 409 for "already a member" / "username taken"
@@ -49,24 +42,25 @@ function isStaleCharterConflict(err: ApiError): boolean {
  * behave the way the word implied. Rendered straight from the server's
  * `permissions` object so the preview and the enforcement can never disagree.
  */
-const PERMISSION_LABELS: ReadonlyArray<{ key: keyof InvitePreview['permissions']; label: string }> = [
-  { key: 'canComment', label: 'Post comments on threads' },
-  { key: 'canShareNotes', label: 'Share notes with the party or the DM' },
-  { key: 'canWhisper', label: 'Send private whispers to members' },
-  { key: 'canSubmitToDmInbox', label: 'Send items to the DM inbox' },
-  { key: 'canKeepPrivateNotes', label: 'Keep private notes only you can see' },
-  { key: 'canEditCampaignContent', label: 'Add and edit campaign content' },
-  { key: 'canModerate', label: 'Moderate the table' },
+const PERMISSIONS: ReadonlyArray<keyof InvitePreview['permissions']> = [
+  'canComment',
+  'canShareNotes',
+  'canWhisper',
+  'canSubmitToDmInbox',
+  'canKeepPrivateNotes',
+  'canEditCampaignContent',
+  'canModerate',
 ];
 
 function InvitePermissions({ permissions }: { permissions: InvitePreview['permissions'] }) {
+  const { t } = useTranslation();
   return (
-    <div className="w-full" style={{ textAlign: 'left' }}>
+    <div className="w-full" style={{ textAlign: 'start' }}>
       <p className="text-muted" style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 600 }}>
-        {permissions.readOnly ? 'This seat is read-only. You will be able to:' : 'At this table you will be able to:'}
+        {permissions.readOnly ? t('auth.join.readOnlySeat') : t('auth.join.seatAllows')}
       </p>
       <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {PERMISSION_LABELS.map(({ key, label }) => (
+        {PERMISSIONS.map((key) => (
           <li
             key={key}
             className={permissions[key] ? '' : 'text-muted'}
@@ -74,15 +68,15 @@ function InvitePermissions({ permissions }: { permissions: InvitePreview['permis
           >
             <span aria-hidden="true">{permissions[key] ? '\u2713' : '\u2717'}</span>
             <span>
-              {label}
-              <span className="sr-only">{permissions[key] ? ' — allowed' : ' — not allowed'}</span>
+              {t(`auth.join.permissions.${key}`)}
+              <span className="sr-only">{permissions[key] ? t('auth.join.allowed') : t('auth.join.notAllowed')}</span>
             </span>
           </li>
         ))}
       </ul>
       {permissions.readOnly && (
         <p className="text-muted" style={{ margin: '6px 0 0', fontSize: 11 }}>
-          A DM can later grant you the interactive-guest capability if the table wants you taking part in discussion.
+          {t('auth.join.guestNote')}
         </p>
       )}
     </div>
@@ -145,7 +139,7 @@ export function JoinPage() {
         // The request never reached a definitive answer — don't abandon the
         // join link. Offer a Retry that re-resolves the SAME code.
         setTransient(true);
-        setLoadError('Couldn’t load this invite. Check your connection and try again.');
+        setLoadError(t('auth.join.loadTransient'));
       } else {
         // Persistent: the server answered definitively. Unknown/expired/used
         // codes all collapse to 404 per the controller — anything else here is
@@ -153,16 +147,16 @@ export function JoinPage() {
         setTransient(false);
         setLoadError(
           err instanceof ApiError && err.status === 404
-            ? 'This invite link is invalid or no longer active. Ask your DM for a fresh one.'
+            ? t('auth.join.invalid')
             : err instanceof ApiError
               ? err.message
-              : 'This invite could not be loaded.',
+              : t('auth.join.loadFailed'),
         );
       }
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [code]);
+  }, [code, t]);
 
   useEffect(() => {
     void loadPreview();
@@ -186,7 +180,7 @@ export function JoinPage() {
     } catch (err) {
       setError({
         kind: 'form',
-        message: err instanceof ApiError ? err.message : AUTH_GENERIC_ERROR,
+        message: err instanceof ApiError ? err.message : t('auth.errors.generic'),
       });
     } finally {
       setSubmitting(false);
@@ -224,7 +218,7 @@ export function JoinPage() {
       } else {
         setError({
           kind: 'form',
-          message: err instanceof ApiError ? err.message : AUTH_GENERIC_ERROR,
+          message: err instanceof ApiError ? err.message : t('auth.errors.generic'),
         });
       }
     } finally {
@@ -238,7 +232,7 @@ export function JoinPage() {
     if (charterConsentMissing) return;
     setError(null);
 
-    const clientError = validateNewAccountFields({ username, password, confirm });
+    const clientError = validateNewAccountFields({ username, password, confirm }, t);
     if (clientError) {
       setError(clientError);
       return;
@@ -261,16 +255,16 @@ export function JoinPage() {
         setError({
           kind: 'fields',
           fields: {
-            username: 'That username is taken — pick another, or sign in with it instead.',
+            username: t('auth.join.usernameTaken'),
           },
           focus: 'username',
         });
       } else if (err instanceof ApiError && err.status === 403) {
-        setError({ kind: 'form', message: AUTH_LOCAL_DISABLED_ERROR });
+        setError({ kind: 'form', message: t('auth.errors.localDisabled') });
       } else {
         setError({
           kind: 'form',
-          message: err instanceof ApiError ? err.message : AUTH_GENERIC_ERROR,
+          message: err instanceof ApiError ? err.message : t('auth.errors.generic'),
         });
       }
     } finally {
@@ -299,7 +293,7 @@ export function JoinPage() {
               role="status"
               aria-live="polite"
             >
-              {loading ? 'Checking your invite…' : 'Almost there…'}
+              {loading ? t('auth.join.checking') : t('auth.join.almost')}
             </p>
           ) : loadError ? (
             <>
@@ -317,30 +311,30 @@ export function JoinPage() {
                     style={{ minHeight: 44 }}
                     onClick={() => void loadPreview()}
                   >
-                    Retry
+                    {t('common.retry')}
                   </button>
                   <Link
                     to={loginHref}
                     className="btn btn-secondary btn-block"
                     style={{ minHeight: 44 }}
                   >
-                    Go to sign in
+                    {t('auth.join.goToSignIn')}
                   </Link>
                 </div>
               ) : (
                 <Link to={loginHref} className="btn btn-secondary btn-block" style={{ minHeight: 44 }}>
-                  Go to sign in
+                  {t('auth.join.goToSignIn')}
                 </Link>
               )}
             </>
           ) : preview ? (
             <>
               <div>
-                <h3 style={{ margin: 0 }}>You&rsquo;re invited to {preview.campaignName}</h3>
+                <h3 style={{ margin: 0 }}>{t('auth.join.invitedTo', { campaign: preview.campaignName })}</h3>
                 <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
                   {alreadyMember
-                    ? 'You already have a seat at this table.'
-                    : `Joining as ${ROLE_BLURB[preview.role]}.`}
+                    ? t('auth.join.alreadyMember')
+                    : t(preview.role === 'player' ? 'auth.join.asPlayer' : 'auth.join.asViewer')}
                 </p>
               </div>
 
@@ -403,7 +397,7 @@ export function JoinPage() {
                       style={{ minHeight: 44 }}
                       onClick={() => navigate(`/c/${preview.campaignId}`)}
                     >
-                      Open campaign
+                      {t('auth.join.openCampaign')}
                     </button>
                   ) : (
                     <button
@@ -414,15 +408,15 @@ export function JoinPage() {
                       onClick={joinAsCurrentUser}
                     >
                       {submitting
-                        ? 'Joining…'
-                        : `Join as ${me.user.displayName || me.user.username}`}
+                        ? t('auth.join.joining')
+                        : t('auth.join.joinAs', { name: me.user.displayName || me.user.username })}
                     </button>
                   )}
                 </div>
               ) : (
                 <form onSubmit={onSubmit} className="w-full flex flex-col gap-3" noValidate>
                   <div className="field">
-                    <label htmlFor={AUTH_FIELD_IDS.username}>Username</label>
+                    <label htmlFor={AUTH_FIELD_IDS.username}>{t('auth.username')}</label>
                     <input
                       id={AUTH_FIELD_IDS.username}
                       className="input"
@@ -445,7 +439,7 @@ export function JoinPage() {
                   </div>
                   <div className="field">
                     <label htmlFor={AUTH_FIELD_IDS.displayName}>
-                      Display name <span className="text-muted" style={{ textTransform: 'none', letterSpacing: 0 }}>· optional</span>
+                      {t('auth.displayName')} <span className="text-muted" style={{ textTransform: 'none', letterSpacing: 0 }}>{t('auth.optional')}</span>
                     </label>
                     <input
                       id={AUTH_FIELD_IDS.displayName}
@@ -456,7 +450,7 @@ export function JoinPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor={AUTH_FIELD_IDS.password}>Password</label>
+                    <label htmlFor={AUTH_FIELD_IDS.password}>{t('auth.password')}</label>
                     <PasswordInput
                       id={AUTH_FIELD_IDS.password}
                       className="input"
@@ -477,7 +471,7 @@ export function JoinPage() {
                     )}
                   </div>
                   <div className="field">
-                    <label htmlFor={AUTH_FIELD_IDS.confirm}>Confirm password</label>
+                    <label htmlFor={AUTH_FIELD_IDS.confirm}>{t('auth.confirmPassword')}</label>
                     <PasswordInput
                       id={AUTH_FIELD_IDS.confirm}
                       className="input"
@@ -487,7 +481,7 @@ export function JoinPage() {
                         if (fieldErrors.confirm) setError(null);
                       }}
                       autoComplete="new-password"
-                      revealNoun="confirm password"
+                      revealNoun={t('auth.revealNoun.confirm')}
                       required
                       aria-invalid={fieldErrors.confirm ? true : undefined}
                       aria-describedby={describedBy(fieldErrors.confirm && AUTH_ERROR_IDS.confirm)}
@@ -516,10 +510,10 @@ export function JoinPage() {
                     style={{ minHeight: 44 }}
                     disabled={submitting || charterConsentMissing}
                   >
-                    {submitting ? 'Pulling up a chair…' : 'Create account & join'}
+                    {submitting ? t('auth.join.creating') : t('auth.join.create')}
                   </button>
                   <p className="text-muted" style={{ margin: 0, fontSize: 11.5 }}>
-                    Already have an account? <Link to={loginHref}>Sign in</Link> — you&rsquo;ll return here to join.
+                    <Trans i18nKey="auth.join.haveAccount" components={[<Link key="in" to={loginHref} />]} />
                   </p>
                 </form>
               )}
@@ -528,7 +522,7 @@ export function JoinPage() {
         </div>
 
         <p className="text-center text-muted" style={{ fontSize: 11 }}>
-          Self-hosted with ❤️ · campfire v{__APP_VERSION__}
+          {t('auth.footer', { version: __APP_VERSION__ })}
         </p>
       </div>
     </div>

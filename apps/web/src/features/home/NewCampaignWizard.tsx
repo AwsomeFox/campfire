@@ -116,7 +116,7 @@ export function NewCampaignWizard({
   function goToSystemStep(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Give your campaign a name.');
+      setError(t('home.wizard.nameMissing'));
       return;
     }
     setError(null);
@@ -140,7 +140,7 @@ export function NewCampaignWizard({
       // flash back to the idle label mid-transition.
       await onCreated(campaign);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to create campaign.');
+      setError(err instanceof ApiError ? err.message : t('home.wizard.createFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -231,7 +231,7 @@ export function NewCampaignWizard({
         style={{ padding: '14px 22px', borderBottom: '1px solid var(--color-divider)' }}
       >
         <button className="btn btn-ghost" style={{ fontSize: 13 }} onClick={onClose}>
-          ← Campaigns
+          {t('home.wizard.toCampaigns')}
         </button>
       </header>
       <section
@@ -243,7 +243,7 @@ export function NewCampaignWizard({
           title={t('home.wizard.title')}
           titleId="new-campaign-title"
           subtitle={step === 'details'
-            ? "You'll be the DM. Invite players once it exists."
+            ? t('home.wizard.detailsHint')
             : t('home.wizard.rulesIntro')}
         />
 
@@ -259,11 +259,11 @@ export function NewCampaignWizard({
             </h2>
             <Card density="compact" elev="sm">
               <div className="field">
-                <label htmlFor="cname">Name</label>
+                <label htmlFor="cname">{t('home.fields.name')}</label>
                 <input
                   id="cname"
                   className="input"
-                  placeholder="e.g. The Salt Road"
+                  placeholder={t('home.wizard.namePlaceholder')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
@@ -271,13 +271,13 @@ export function NewCampaignWizard({
               </div>
               <div className="field">
                 <label htmlFor="cdesc">
-                  Description <span className="text-muted" style={{ textTransform: 'none', letterSpacing: 0 }}>· optional</span>
+                  {t('home.fields.description')} <span className="text-muted" style={{ textTransform: 'none', letterSpacing: 0 }}>{t('auth.optional')}</span>
                 </label>
                 <textarea
                   id="cdesc"
                   className="input"
                   style={{ minHeight: 60 }}
-                  placeholder="One line for the campaign card"
+                  placeholder={t('home.wizard.descriptionPlaceholder')}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
@@ -294,7 +294,7 @@ export function NewCampaignWizard({
                   onClose();
                 }}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <div className="flex-1" />
               <button type="submit" className="btn btn-primary" style={{ minHeight: 42 }}>
@@ -333,7 +333,7 @@ export function NewCampaignWizard({
                         onSelect={() => setRuleSystem(pack.slug)}
                         onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, pack.slug)}
                         title={pack.name}
-                        meta={`v${pack.version} · ${pack.license} · ${pack.entryCount} entries`}
+                        meta={t('home.wizard.packMeta', { version: pack.version, license: pack.license, entries: pack.entryCount })}
                         description={rulesetSupportText(t, i18n.language, pack.slug)}
                       />
                     ))}
@@ -359,7 +359,7 @@ export function NewCampaignWizard({
                       onSelect={() => setRuleSystem(null)}
                       onKeyDown={(e) => onRuleSystemChoiceKeyDown(e, null)}
                       title="None / homebrew"
-                      meta="No installed compendium or rules text"
+                      meta={t('home.wizard.homebrewMeta')}
                       description={rulesetSupportText(t, i18n.language)}
                     />
                   </div>
@@ -456,7 +456,7 @@ const RuleSystemChoice = forwardRef<HTMLButtonElement, {
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
       onKeyDown={onKeyDown}
-      className="flex items-start gap-2.5 text-left"
+      className="flex items-start gap-2.5 text-start"
       style={{
         padding: '11px 12px',
         border: `1px solid ${selected ? 'var(--color-accent)' : 'var(--color-divider)'}`,
@@ -655,7 +655,7 @@ function RulesetCapabilityDisclosure({
         <p style={{ margin: '0 0 4px', color: 'var(--color-text)', fontWeight: 600 }}>
           Change later in Settings
         </p>
-        <ul className="text-muted" style={{ margin: 0, paddingLeft: '1rem' }}>
+        <ul className="text-muted" style={{ margin: 0, paddingInlineStart: '1rem' }}>
           {profile.migrationPreview.map((line) => (
             <li key={line}>{line}</li>
           ))}

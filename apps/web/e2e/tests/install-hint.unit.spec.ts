@@ -33,6 +33,7 @@ import {
   type InstallHintSignals,
   type StorageLike,
 } from '../../src/features/dashboard/installHintState';
+import { enText } from '../lib/enText';
 
 function signals(partial: Partial<InstallHintSignals> = {}): InstallHintSignals {
   return {
@@ -110,7 +111,7 @@ test.describe('install hint state (issue #799)', () => {
       );
       expect(status).toBe('installable');
       expect(shouldRenderInstallHint(status)).toBe(true);
-      const guidance = installHintGuidance('desktop', false);
+      const guidance = installHintGuidance('desktop', false, enText);
       expect(guidance.nativeActionLabel).toBeNull();
       expect(guidance.body.toLowerCase()).toContain('address-bar');
     });
@@ -118,7 +119,7 @@ test.describe('install hint state (issue #799)', () => {
     test('hasNativePrompt keeps status installable (prompt is a CTA, not a status)', () => {
       const status = resolveInstallHintStatus(signals({ hasNativePrompt: true }));
       expect(status).toBe('installable');
-      expect(installHintGuidance('android', true).nativeActionLabel).toBe('Install');
+      expect(installHintGuidance('android', true, enText).nativeActionLabel).toBe('Install');
     });
 
     test('reevaluate: leaving standalone is not modeled here — signals drive status', () => {
@@ -157,7 +158,7 @@ test.describe('install hint state (issue #799)', () => {
   test.describe('platform guidance', () => {
     test('iOS UA gets Share → Add to Home Screen copy (no native prompt)', () => {
       expect(detectInstallPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe('ios');
-      const g = installHintGuidance('ios', false);
+      const g = installHintGuidance('ios', false, enText);
       expect(g.body).toContain('Share');
       expect(g.body).toContain('Add to Home Screen');
       expect(g.nativeActionLabel).toBeNull();
@@ -171,14 +172,14 @@ test.describe('install hint state (issue #799)', () => {
 
     test('Android without native prompt gets menu install guidance', () => {
       expect(detectInstallPlatform('Mozilla/5.0 (Linux; Android 14)')).toBe('android');
-      const g = installHintGuidance('android', false);
+      const g = installHintGuidance('android', false, enText);
       expect(g.body.toLowerCase()).toContain('browser menu');
       expect(g.nativeActionLabel).toBeNull();
     });
 
     test('native prompt available → Install CTA instead of menu instructions', () => {
       // Acceptance: use native prompt when available.
-      const g = installHintGuidance('android', true);
+      const g = installHintGuidance('android', true, enText);
       expect(g.nativeActionLabel).toBe('Install');
       expect(g.body.toLowerCase()).not.toContain('browser menu');
     });
@@ -256,7 +257,7 @@ test.describe('install hint state (issue #799)', () => {
       expect(
         resolveInstallHintStatus(signals({ hasNativePrompt: getDeferredInstallPrompt() !== null })),
       ).toBe('installable');
-      expect(installHintGuidance('android', true).nativeActionLabel).toBe('Install');
+      expect(installHintGuidance('android', true, enText).nativeActionLabel).toBe('Install');
     });
 
     test('capture preventDefault and stores the event for later remounts', () => {

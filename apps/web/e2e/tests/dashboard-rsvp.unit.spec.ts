@@ -6,6 +6,7 @@ import {
   viewerRsvpIds,
 } from '../../src/lib/dashboardRsvp';
 import { effectiveRailTab } from '../../src/features/dashboard/TableRail';
+import { enText } from '../lib/enText';
 
 /**
  * Issue #785 — dashboard next-session RSVP cue.
@@ -73,26 +74,26 @@ test.describe('dashboard RSVP cue (issue #785)', () => {
 
   test.describe('dashboardRsvpCue — copy and unanswered priority', () => {
     test('unanswered is the only urgent cue', () => {
-      expect(dashboardRsvpCue(null)).toEqual({
+      expect(dashboardRsvpCue(null, enText)).toEqual({
         statusLabel: 'RSVP needed',
         unanswered: true,
         changeLabel: null,
       });
-      expect(dashboardRsvpCue(undefined).unanswered).toBe(true);
+      expect(dashboardRsvpCue(undefined, enText).unanswered).toBe(true);
     });
 
     test('yes / maybe / no show saved status and keep Change RSVP', () => {
-      expect(dashboardRsvpCue('yes')).toEqual({
+      expect(dashboardRsvpCue('yes', enText)).toEqual({
         statusLabel: "You're in",
         unanswered: false,
         changeLabel: 'Change RSVP',
       });
-      expect(dashboardRsvpCue('maybe')).toEqual({
+      expect(dashboardRsvpCue('maybe', enText)).toEqual({
         statusLabel: 'Maybe',
         unanswered: false,
         changeLabel: 'Change RSVP',
       });
-      expect(dashboardRsvpCue('no')).toEqual({
+      expect(dashboardRsvpCue('no', enText)).toEqual({
         statusLabel: "You're out",
         unanswered: false,
         changeLabel: 'Change RSVP',

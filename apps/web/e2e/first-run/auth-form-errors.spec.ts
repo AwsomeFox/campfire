@@ -4,12 +4,9 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import {
-  AUTH_CREDENTIALS_ERROR,
-  AUTH_LOCAL_DISABLED_ERROR,
-  AUTH_PASSWORD_MISMATCH_ERROR,
-  AUTH_RATE_LIMIT_ERROR,
-} from '../../src/features/auth/authFormA11y';
+import authTexts from '../../src/i18n/locales/en/auth.json';
+
+const errors = authTexts.auth.errors;
 
 async function mockSignedOutLogin(
   page: Page,
@@ -90,9 +87,9 @@ test.describe('auth form error accessibility (issue #449)', () => {
     const form = page.locator('form');
     const alert = form.getByRole('alert');
     await expect(alert).toHaveCount(1);
-    await expect(alert).toHaveText(AUTH_PASSWORD_MISMATCH_ERROR);
+    await expect(alert).toHaveText(errors.passwordMismatch);
     await expect(confirm).toHaveAttribute('aria-invalid', 'true');
-    await expect(confirm).toHaveAccessibleDescription(AUTH_PASSWORD_MISMATCH_ERROR);
+    await expect(confirm).toHaveAccessibleDescription(errors.passwordMismatch);
     await expect(confirm).toBeFocused();
     await expect(password).not.toHaveAttribute('aria-invalid', 'true');
     // Typed values are preserved (safe for non-credential client validation).
@@ -123,7 +120,7 @@ test.describe('auth form error accessibility (issue #449)', () => {
 
     const form = page.locator('form');
     const alert = form.locator('#login-error');
-    await expect(alert).toHaveText(AUTH_CREDENTIALS_ERROR);
+    await expect(alert).toHaveText(errors.credentials);
     // One form alert (the app-root Announcer also mounts an empty role=alert).
     await expect(form.getByRole('alert')).toHaveCount(1);
     await expect(username).toHaveAttribute('aria-invalid', 'true');
@@ -145,7 +142,7 @@ test.describe('auth form error accessibility (issue #449)', () => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     const rateAlert = page.locator('#login-error');
-    await expect(rateAlert).toHaveText(AUTH_RATE_LIMIT_ERROR);
+    await expect(rateAlert).toHaveText(errors.rateLimit);
     await expect(rateAlert).toBeFocused();
     await expect(page.getByLabel('Username')).not.toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByLabel('Password', { exact: true })).not.toHaveAttribute('aria-invalid', 'true');
@@ -157,7 +154,7 @@ test.describe('auth form error accessibility (issue #449)', () => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     const disabledAlert = page.locator('#login-error');
-    await expect(disabledAlert).toHaveText(AUTH_LOCAL_DISABLED_ERROR);
+    await expect(disabledAlert).toHaveText(errors.localDisabled);
     await expect(disabledAlert).toBeFocused();
     await expect(page.getByLabel('Username')).not.toHaveAttribute('aria-invalid', 'true');
   });
@@ -188,7 +185,7 @@ test.describe('auth form error accessibility (issue #449)', () => {
     await password.fill('bad-password');
     await password.press('Enter');
 
-    await expect(page.locator('#login-error')).toHaveText(AUTH_CREDENTIALS_ERROR);
+    await expect(page.locator('#login-error')).toHaveText(errors.credentials);
     await expect(username).toBeFocused();
     await expect(username).toHaveAttribute('aria-invalid', 'true');
     await expect(password).toHaveAttribute('aria-invalid', 'true');
