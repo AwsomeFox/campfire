@@ -327,7 +327,9 @@ export class AiDriverController {
   async session(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
     const role = await this.access.requireMember(user, id);
     // #1501: lastUndoableCommit is DM-only — its encounterId could name a hidden fight.
-    return toPublicAiDmSessionStateForRole(this.driver.getSession(id), role);
+    const session = toPublicAiDmSessionStateForRole(this.driver.getSession(id), role);
+    // So that a DM knows before writing a hint or a dispute who will read it.
+    return role === 'dm' ? { ...session, leverForDms: this.driver.aboutHeldText(id, role) } : session;
   }
 
   @Post('pause')

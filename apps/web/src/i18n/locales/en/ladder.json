@@ -35,6 +35,8 @@
     "flagObjectionPlaceholder": "Why was that ruling wrong or unfair? The DM will re-decide with this in view…",
     "flagConfirm": "Dispute the ruling",
 
+    "everybodyReads": "Everybody at the table can read this in the story.",
+    "onlyDmsRead": "Only DMs can read this in the story.",
     "rulesHint": "Answered from the installed rule packs — no model budget spent.",
     "rulesPlaceholder": "Ask a rules question…",
     "rulesConfirm": "Look it up",

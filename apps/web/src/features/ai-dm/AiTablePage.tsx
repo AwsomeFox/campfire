@@ -47,6 +47,7 @@ import {
   invalidateAiDm,
   invalidateEncounter,
   invalidateAiDmToolConfirmations,
+  invalidateAiDmTurn,
   type AiDmSession,
 } from '../../lib/query';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
@@ -392,7 +393,7 @@ function AiTable({ campaignId, role, isAdmin }: { campaignId: number; role: Role
       }
       dispatch({ type: 'stream', event });
       // #2381: a turn takes back the offer to let the AI go on, whoever started it.
-      if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmToolConfirmations(queryClient, campaignId);
+      if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmTurn(queryClient, campaignId);
       if (event.type === 'turn.start') setTurnRuns(true);
       else if (event.type === 'turn.end' || event.type === 'turn.error') setTurnRuns(false);
       else if (event.type === 'tool') {

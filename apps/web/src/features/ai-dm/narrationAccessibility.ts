@@ -70,6 +70,7 @@ export type NarrationLogAddition =
       variant: SystemEntry['variant'];
       text?: string;
       data?: Record<string, string>;
+      dropped?: boolean;
     }
   /** Tool activity (loot/treasury/encounter chips) — spoken from `text`, not via system/info. */
   | {
@@ -101,13 +102,14 @@ export function isAnnounceableEntry(entry: TranscriptEntry): boolean {
   return false;
 }
 
-/** A change that waited is read out again once it is decided (#2309), and a message once it is dropped; anything else only once. */
+/** A change that waited is read out again once it is decided (#2309), and a message, hint or dispute once it is dropped; anything else only once. */
 function announceId(entry: TranscriptEntry): string {
   if (entry.kind === 'player') {
     // One's own message gets the server's id only when the live line replaces it.
     const id = entry.clientRef ?? entry.id;
     return entry.unread === 'dropped' ? `${id}:dropped` : id;
   }
+  if (entry.kind === 'system' && entry.unread === 'dropped') return `${entry.id}:dropped`;
   return entry.kind === 'tool' && entry.outcome ? `${entry.id}:${entry.outcome}` : entry.id;
 }
 
@@ -144,11 +146,12 @@ function toAddition(entry: TranscriptEntry): NarrationLogAddition | null {
   }
   if (entry.kind === 'system') {
     return {
-      id: entry.id,
+      id: announceId(entry),
       kind: 'system',
       variant: entry.variant,
       text: entry.text,
       data: entry.data,
+      ...(entry.unread === 'dropped' ? { dropped: true } : {}),
     };
   }
   if (entry.kind === 'tool') {
@@ -217,14 +220,14 @@ export function noteStoryRead(news: StoryNews, events: AiDmTranscriptEvent[]): v
 
 /**
  * A line came in live. The server sends an old one again when something about it changes: a decision
- * and a dropped message are news, but not that the AI took up a message that had waited.
+ * and a dropped message, hint or dispute are news, but not that the AI took up one that had waited.
  */
 export function noteLiveLine(news: StoryNews, { event, at }: Extract<CampaignEvent, { type: 'transcript' }>): void {
   // Both times are the server's own; a new line is sent the moment it is written.
   const sentAgain = Date.parse(at) - Date.parse(event.at) > 1000;
   if (!sentAgain) {
     news.newAfter = Math.min(news.newAfter, event.seq);
-  } else if (event.kind === 'player.action' && event.payload.unread !== 'dropped') {
+  } else if ((event.kind === 'player.action' || event.kind === 'control') && event.payload.unread !== 'dropped') {
     noteStoryRead(news, [event]);
   }
   news.newIds.add(transcriptEntryId(event));
@@ -309,7 +312,10 @@ export function formatNarrationLogAddition(
       : addition.text;
   }
   if (addition.kind === 'system') {
-    if (formatters?.formatSystem) return formatters.formatSystem(addition);
+    if (formatters?.formatSystem) {
+      const line = formatters.formatSystem(addition);
+      return addition.dropped ? `${line} · ${formatters.formatDropped?.() ?? 'not read'}` : line;
+    }
     // English fallback for tests — production UI must pass formatSystem (systemText + t).
     switch (addition.variant) {
       case 'divider':

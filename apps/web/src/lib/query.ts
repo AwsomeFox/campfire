@@ -210,6 +210,8 @@ export interface AiDmSession {
   collaborative: boolean;
   /** Changes wait for a DM, and the AI takes no new turn until they are answered (#2452). */
   waitingForDm?: boolean;
+  /** For a DM: only DMs will read the words of a hint or a dispute now. */
+  leverForDms?: boolean;
   scene: string | null;
   lastNarration: string | null;
   lastTurnAt: string | null;
@@ -361,6 +363,12 @@ export function useAiDmGoOn(campaignId: number | undefined, enabled: boolean): b
 
 export function invalidateAiDmToolConfirmations(client: QueryClient, campaignId: number): void {
   void client.invalidateQueries({ queryKey: queryKeys.aiDmToolConfirmations(campaignId) });
+}
+
+/** A turn began or ended: what waits for a DM may have changed, and who will read a hint or a dispute. */
+export function invalidateAiDmTurn(client: QueryClient, campaignId: number): void {
+  invalidateAiDmToolConfirmations(client, campaignId);
+  void client.invalidateQueries({ queryKey: queryKeys.aiDmSession(campaignId) });
 }
 
 /**

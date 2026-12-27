@@ -35,7 +35,7 @@ import {
   type AiDmMode,
   type AiDmTranscriptPage,
 } from '@campfire/schema';
-import { queryKeys, useAiDmSeat, useAiDmSession, invalidateAiDm, invalidateAiDmToolConfirmations } from '../../lib/query';
+import { queryKeys, useAiDmSeat, useAiDmSession, invalidateAiDm, invalidateAiDmToolConfirmations, invalidateAiDmTurn } from '../../lib/query';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
 import { useAuth } from '../../app/auth';
 import { api, API, ApiError } from '../../lib/api';
@@ -365,7 +365,7 @@ export function useAiDmLiveActivityState(campaignId: number | undefined): AiDmLi
         }
         if (campaignId === undefined) return;
         // #2381: a turn takes back the offer to let the AI go on, whoever started it.
-        if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmToolConfirmations(queryClient, campaignId);
+        if (event.type === 'turn.start' || event.type === 'turn.end') invalidateAiDmTurn(queryClient, campaignId);
         if (event.type === 'tool') {
           invalidateForToolEvent(queryClient, event, {
             campaignId,
