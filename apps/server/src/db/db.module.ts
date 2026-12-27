@@ -530,6 +530,63 @@ function migrateProposalsTableForProposedPayload(sqlite: Database.Database): voi
 }
 
 /**
+ * A quick roll for no creature is logged under the name of whoever made it. Until now that name
+ * stayed when the account was renamed or deleted. A DM could also type another name; without proof
+ * that it was their own, it stays for good, because it may be a creature's.
+ */
+function migrateQuickRollNamesOfAccounts(sqlite: Database.Database): void {
+  const has = (table: string, ...names: string[]) => {
+    const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    return names.every((name) => columns.some((c) => c.name === name));
+  };
+  if (
+    !has('encounter_events', 'actor_id', 'phase', 'performed_by_json', 'metadata_json') ||
+    !has('dice_rolls', 'encounter_id', 'combatant_id', 'actor') ||
+    !has('users', 'username', 'display_name')
+  ) return;
+  const accounts = new Map(
+    (sqlite.prepare('SELECT id, username, display_name AS displayName FROM users').all() as Array<{
+      id: number; username: string; displayName: string;
+    }>).map((user) => [String(user.id), user]),
+  );
+  const rolls = sqlite
+    .prepare(`
+      SELECT id, encounter_id AS encounterId, actor,
+        json_extract(performed_by_json, '$.userId') AS userId,
+        json_extract(performed_by_json, '$.role') AS role,
+        json_extract(metadata_json, '$.total') AS total,
+        ' · ' || json_extract(metadata_json, '$.actionName') || ' (' || json_extract(metadata_json, '$.kind') || ')' AS rolled
+      FROM encounter_events
+      WHERE type = 'roll' AND phase = 'roll' AND actor_id IS NULL AND actor IS NOT NULL
+        AND json_valid(performed_by_json) AND json_valid(metadata_json)
+    `)
+    .all() as Array<{ id: number; encounterId: number; actor: string; userId: string; role: string; total: number; rolled: string }>;
+  // Only a DM could type a name.
+  const ownNames = new Set(rolls.filter((roll) => roll.role !== 'dm').map((roll) => `${roll.userId} ${roll.actor}`));
+  const relabelDice = sqlite.prepare(`
+    UPDATE dice_rolls SET actor = @name, label = @name || @rolled
+    WHERE encounter_id = @encounterId AND roller_user_id = @userId AND combatant_id IS NULL
+      AND actor = @actor AND label = @actor || @rolled AND total = @total
+  `);
+  const relabelEvent = sqlite.prepare('UPDATE encounter_events SET actor = @name WHERE id = @id');
+  const keepName = sqlite.prepare("UPDATE encounter_events SET metadata_json = json_set(metadata_json, '$.typedName', json('true')) WHERE id = ?");
+  for (const roll of rolls) {
+    const account = accounts.get(roll.userId);
+    // Without a number it is not an account of this server, so nobody deleted it.
+    if (!account && !/^\d+$/.test(roll.userId)) continue;
+    const name = account ? account.displayName || account.username : 'Deleted user';
+    if (roll.actor === name) continue;
+    if (roll.actor !== account?.username && !ownNames.has(`${roll.userId} ${roll.actor}`)) {
+      keepName.run(roll.id);
+      continue;
+    }
+    const { id, encounterId, actor, userId, total, rolled } = roll;
+    relabelDice.run({ name, encounterId, actor, userId, total, rolled });
+    relabelEvent.run({ name, id });
+  }
+}
+
+/**
  * Issue #501: AI consent + generation provenance.
  *
  * Adds the campaign-level external-source policy, per-member consent, and JSON
@@ -5955,6 +6012,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0194_ai_dm_seats_approve_changes_2431', run: migrateAiDmSeatsTableForApproveChanges2431 },
   { name: '0195_ai_driver_grounding_claims_turn_id_2452', run: migrateAiDriverGroundingClaimsTurnId2452 },
   { name: '0196_proposals_proposed_payload', run: migrateProposalsTableForProposedPayload },
+  { name: '0197_quick_roll_names_of_accounts', run: migrateQuickRollNamesOfAccounts },
   { name: '0198_characters_save_ranks_2538', run: migrateCharactersTableForSaveRanks },
 ];
 

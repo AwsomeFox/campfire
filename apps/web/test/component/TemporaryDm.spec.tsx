@@ -12,6 +12,7 @@ import { CampaignAccessProvider } from '../../src/app/CampaignAccessContext';
 import { CampaignProvider } from '../../src/app/CampaignContext';
 import { BackupCard } from '../../src/features/admin/BackupCard';
 import MembersPage from '../../src/features/admin/MembersPage';
+import { AiPortraitButton } from '../../src/features/ai-portrait/AiPortraitWizard';
 import { AiGateExplainer } from '../../src/features/ai-dm/AiSetupChecklist';
 import InboxPage from '../../src/features/notes/InboxPage';
 import CampaignSettingsPage from '../../src/features/settings/CampaignSettingsPage';
@@ -206,4 +207,28 @@ test.each([[true], [undefined]] as const)('an inbox sweep without a provider, te
 test('the server backup page does not offer a campaign that is only lent', async () => {
   open(<BackupCard />, '/c/1/x', true);
   await screen.findByRole('option', { name: 'No campaigns available' });
+});
+
+test.each([
+  ['dm', undefined, null], ['dm', true, 'anthropic'], ['player', undefined, null],
+] as const)('a portrait that the AI could not draw, for a %s, temporary: %s, provider: %s', async (role, lentDm, provider) => {
+  serve({
+    'POST /campaigns/1/ai-portraits': () => ({
+      id: 'j', status: 'succeeded', method: 'external-instructions', provider, prompt: 'A tired ranger', previews: [],
+      externalInstructions: ['From the server'],
+    }),
+  });
+  renderAs(role, <AiPortraitButton campaignId={1} target={{ type: 'character', id: 5 }} initialPrompt="A tired ranger" />, '/', lentDm);
+  fireEvent.click(screen.getByTestId('ai-portrait-toggle'));
+  fireEvent.click(screen.getByRole('button', { name: /^Generate \d/ }));
+  const help = within(await screen.findByTestId('ai-portrait-external'));
+  help.getByText('A tired ranger');
+  help.getByText(provider ? 'The AI provider of this campaign cannot draw pictures.' : /^No AI provider is set up/);
+  if (role === 'dm' && !lentDm) {
+    expect(help.getByRole('link', { name: /^Choose a provider/ }).getAttribute('href')).toBe('/c/1/settings#ai-dm-provider');
+    expect(help.queryByText(/^Ask a permanent DM/)).toBeNull();
+  } else {
+    help.getByText(/^Ask a permanent DM to choose a provider .* a server admin can also choose one for the whole server\.$/);
+    expect(help.queryByRole('link')).toBeNull();
+  }
 });
