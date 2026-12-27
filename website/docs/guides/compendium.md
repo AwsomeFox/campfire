@@ -20,15 +20,17 @@ newly supported statblock details without losing their ids or manual icon choice
 
 ### Live, one-click sources
 
-Three systems import **live** from an official open-licensed data source — no file to
+Six systems import **live** from an official open-licensed data source — no file to
 find, just pick the sections (Conditions, Monsters, Magic items, Spells… — the picker
 offers whatever each source provides) and install:
 
-- **D&D 5e SRD (Open5e)** — live import from the Open5e API.
-- **Pathfinder 2e (Archives of Nethys)** — live import from the Archives of Nethys 2e
-  backend.
-- **Open Legend** — live import of boons, banes, and feats from the official
-  Open Legend core-rules repository.
+- **D&D 5e SRD** — from the Open5e API.
+- **Pathfinder 2e** and **Starfinder 2e** — from the Archives of Nethys.
+- **Open Legend** — banes, boons and feats from the official Open Legend core-rules
+  repository. There are no monsters in it.
+- **Ironsworn: Starforged** — from the datasworn dataset.
+- **Cepheus Engine SRD** — only text to read and search. A campaign cannot use it as its
+  rule system.
 
 ### Mirror-URL / upload sources
 
@@ -47,11 +49,64 @@ pack must declare an **open license** (OGL, ORC, Creative Commons, or public dom
 anything else is rejected before the import starts. Uploads run as the same kind of
 background job as a live install.
 
-!!! note "Which systems?"
-    D&D 5e (Open5e), Pathfinder 2e, and Open Legend install one-click and live;
-    Pathfinder 1e, Starfinder, 13th Age, and OSR retroclones come in from a mirror URL
-    or a JSON upload; anything else via a generic open-licensed dataset upload. Content
-    installs server-wide, and a campaign points at it via its rule system.
+Content installs server-wide, and a campaign points at it via its rule system.
+
+## What Campfire works out for your game
+
+Installing the rules gives you text and monsters. How much Campfire can count for you
+depends on the game. The app says this in one line where you choose a game: in the
+**New campaign** form, in the campaign's settings and under **Rule packs**.
+
+- **D&D 5e SRD** — Campfire works out: initiative, ability checks, skills, saving throws,
+  attack rolls, weapon attack bonuses, actions in a turn, counting spell slots, rests,
+  dying, when a level-up is due, and how hard a fight is.
+- **Pathfinder 2e** — Campfire works out: initiative, ability checks, attack rolls, weapon
+  attack bonuses, actions in a turn, and when a level-up is due. You do or check yourself:
+  skills, saving throws, counting spell slots, rests, dying, and how hard a fight is.
+- **Starfinder 2e** — Campfire works out: initiative, ability checks, attack rolls, weapon
+  attack bonuses, actions in a turn, and when a level-up is due. You do or check yourself:
+  skills, saving throws, counting spell slots, rests, dying, and how hard a fight is.
+- **Pathfinder 1e SRD** — Campfire works out: initiative, ability checks, attack rolls,
+  counting spell slots, and when a level-up is due. You do or check yourself: skills, saving
+  throws, critical hits, weapon attack bonuses, actions in a turn, rests, dying, and how
+  hard a fight is.
+- **Starfinder 1e** — Campfire works out: initiative, ability checks, attack rolls, rests,
+  and when a level-up is due. You do or check yourself: skills, saving throws, critical
+  hits, weapon attack bonuses, actions in a turn, counting spell slots, dying, and how hard
+  a fight is.
+- **13th Age (Archmage SRD)** — Campfire works out: initiative, ability checks, and attack
+  rolls. You do or check yourself: skills, saving throws, critical hits, weapon attack
+  bonuses, actions in a turn, counting spell slots, rests, dying, when a level-up is due,
+  and how hard a fight is.
+- **Open Legend** — Campfire works out: initiative, ability checks, and attack rolls. You do
+  or check yourself: actions in a turn, rests, dying, and how hard a fight is.
+- **OSR retroclones** — Campfire works out: initiative, ability checks, and attack rolls.
+  You do or check yourself: skills, saving throws, weapon attack bonuses, actions in a turn,
+  counting spell slots, rests, dying, when a level-up is due, and how hard a fight is.
+- **Ironsworn: Starforged** — You do or check yourself: ability checks, attack rolls, rests,
+  dying, and how hard a fight is.
+
+In every game, Campfire keeps track of hit points, turn order and conditions. What a
+condition does and what a new level brings, you do yourself.
+
+What the words mean:
+
+- **Attack rolls** — the roll against the target's armor class, and the damage. Add what
+  comes from the moment yourself, such as cover or the penalty for a second attack in
+  Pathfinder 2e.
+- **Weapon attack bonuses** — Campfire fills in the bonus of an equipped weapon from the
+  character's sheet. Where it does not, type the bonus into the action.
+- **Skills and saving throws** — you can roll them in every game with a d20. But the skill
+  list is the one of D&D 5e, and outside D&D 5e the bonus for training is too simple:
+  Pathfinder 2e and Starfinder 2e count every trained save as Trained, the other games add 2.
+- **Counting spell slots** — you type in how many slots a character has. Campfire counts
+  the used ones.
+- **Rests** — in D&D 5e and Starfinder 1e the rests on a character's sheet follow the rules of
+  the game. In the others, a long rest gives back all hit points, which may be more than your
+  rules say. A rest for the whole party does the same in Starfinder 1e and leaves stamina and
+  resolve alone.
+- **When a level-up is due** — Campfire compares the experience points with the table of the
+  game. The level-up itself adds one level and the hit points you type in, nothing more.
 
 ## Using it
 
