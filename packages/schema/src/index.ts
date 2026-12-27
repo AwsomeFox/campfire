@@ -12186,6 +12186,8 @@ export const EncounterRosterSlot = z.object({
   entryType: z.enum(['monster', 'hazard']).default('monster'),
   cr: z.number().nullable(),
   xp: z.number().int().nonnegative(),
+  // True when `xp` is printed on the creature itself, false when it comes from the D&D 5e CR table.
+  ownXp: z.boolean().default(false),
   hpMax: z.number().int().nullable(),
   count: z.number().int().min(1),
   pinned: z.boolean(),

@@ -4002,12 +4002,14 @@ export class EncountersService {
         if (!envs.some((e) => e.includes(envNeedle))) continue;
       }
 
+      const ownXp = [data.xp, data.experience].find((v): v is number => typeof v === 'number' && v > 0);
       candidates.push({
         ruleEntryId: row.id,
         name: row.name,
         entryType: row.type === 'hazard' ? 'hazard' : 'monster',
         cr,
-        xp: typeof data.xp === 'number' && data.xp > 0 ? data.xp : typeof data.experience === 'number' && data.experience > 0 ? data.experience : crToXp(cr),
+        xp: ownXp ?? crToXp(cr),
+        ownXp: ownXp !== undefined,
         hpMax: adapter.monsterHitPoints(data),
         source: row.campaignId != null ? 'homebrew' : 'pack',
       });
@@ -4330,6 +4332,7 @@ export class EncountersService {
         entryType: pick?.entryType ?? 'monster',
         cr,
         xp,
+        ownXp: pick?.ownXp ?? false,
         hpMax,
         count: slotPlan.count,
         pinned: slotPlan.pinned,
