@@ -9,7 +9,7 @@ import {
   type Rect,
 } from './mapRenderedBounds';
 
-export type GridRevealResult = FogRect | { reason: string };
+export type GridRevealResult = FogRect | { reason: 'mapSize' | 'noCalibration' | 'outside' | 'cellSize' | 'revealSize' };
 
 /**
  * Reveal one calibrated grid cell at a map-percent point (issue #472 — room/cell reveal
@@ -25,18 +25,18 @@ export function gridCellRevealRect(
   mapRect: Rect,
 ): GridRevealResult {
   if (!(mapRect.width > 0) || !(mapRect.height > 0)) {
-    return { reason: 'Map has zero rendered size' };
+    return { reason: 'mapSize' };
   }
   if (!cal) {
-    return { reason: 'Grid calibration is missing' };
+    return { reason: 'noCalibration' };
   }
   if (pt.x < 0 || pt.y < 0 || pt.x > 100 || pt.y > 100) {
-    return { reason: 'Reveal point is outside the map' };
+    return { reason: 'outside' };
   }
 
   const calPx = calibrationToPx(cal, mapRect.width);
   if (!(calPx.cellWpx > 0) || !(calPx.cellHpx > 0)) {
-    return { reason: 'Grid cell has zero rendered size' };
+    return { reason: 'cellSize' };
   }
 
   const px = mapPercentToLayerPx(pt, mapRect);
@@ -78,7 +78,7 @@ export function gridCellRevealRect(
   const w = clampPercent(maxX) - x;
   const h = clampPercent(maxY) - y;
   if (w <= 0 || h <= 0) {
-    return { reason: 'Revealed cell has zero size' };
+    return { reason: 'revealSize' };
   }
   return { x, y, w, h };
 }

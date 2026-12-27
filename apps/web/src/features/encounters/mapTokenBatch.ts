@@ -15,6 +15,12 @@ export type BatchToken = {
   initiativeGroup?: string | null;
   tokenHiddenByFog?: boolean;
 };
+/** A token found no free place on the map; the page says it in the reader's language. */
+export class NoRoomForTokenError extends Error {
+  constructor(readonly tokenName: string, readonly messageKey: 'battleMap.batch.noRoom' | 'battleMap.batch.noRoomFormation') {
+    super(`No collision-free position for ${tokenName}`);
+  }
+}
 export type FormationKind = 'line' | 'cluster' | 'sides' | 'saved';
 
 /** Convert percentage coordinates to an isotropic planning plane. `aspect` is
@@ -90,7 +96,7 @@ export function planCollisionFreePlacement(tokens: readonly BatchToken[], anchor
       if (point.x - radius < 0 || point.x + radius > 100 || point.y - radius / aspect < 0 || point.y + radius / aspect > 100) continue;
       if (!occupied.some(o => overlaps(point, radius, o.point, o.radius, aspect))) chosen = point;
     }
-    if (!chosen) throw new Error(`No collision-free map position for ${token.name}`);
+    if (!chosen) throw new NoRoomForTokenError(token.name, 'battleMap.batch.noRoom');
     occupied.push({ point: chosen, radius }); plan.push({ id: token.id, ...chosen });
   }
   return plan;
@@ -134,7 +140,7 @@ export function resolveDesiredFormation(tokens: readonly BatchToken[], desired: 
       if (point.x - radius < 0 || point.x + radius > 100 || point.y - radius / aspect < 0 || point.y + radius / aspect > 100) continue;
       if (!occupied.some(o => overlaps(point, radius, o.point, o.radius, aspect))) chosen = point;
     }
-    if (!chosen) throw new Error(`No collision-free formation position for ${token.name}`);
+    if (!chosen) throw new NoRoomForTokenError(token.name, 'battleMap.batch.noRoomFormation');
     occupied.push({ point: chosen, radius }); output.push({ id: token.id, ...chosen });
   }
   return output;

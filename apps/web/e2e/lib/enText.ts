@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import auth from '../../src/i18n/locales/en/auth.json';
+import battleMap from '../../src/i18n/locales/en/battleMap.json';
 import common from '../../src/i18n/locales/en/common.json';
 import dashboard from '../../src/i18n/locales/en/dashboard.json';
 import encounters from '../../src/i18n/locales/en/encounters.json';
@@ -13,7 +14,7 @@ const texts = i18next.createInstance({
   lng: 'en',
   initAsync: false,
   interpolation: { escapeValue: false },
-  resources: { en: { translation: { ...auth, ...common, ...dashboard, ...encounters, ...fight, ...home, ...quests, ...secrecy } } },
+  resources: { en: { translation: { ...auth, ...battleMap, ...common, ...dashboard, ...encounters, ...fight, ...home, ...quests, ...secrecy } } },
 });
 void texts.init();
 

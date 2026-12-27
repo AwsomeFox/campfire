@@ -7,8 +7,9 @@
  * test/component/BattleMap.keyboardAndFog.spec.tsx.
  */
 import { expect, test } from '@playwright/test';
+import { enText as t } from '../lib/enText';
 import {
-  FOG_HIDDEN_TOKEN_LABEL,
+  FOG_HIDDEN_TOKEN_LABEL_KEY,
   isTokenHiddenByFog,
   isTokenPlacedOnMap,
   isTokenTrulyUnplaced,
@@ -72,7 +73,7 @@ test.describe('map token placement trays (issue #418)', () => {
   });
 
   test('owner-safe label does not mention coordinates', () => {
-    expect(FOG_HIDDEN_TOKEN_LABEL).toMatch(/outside the revealed area/i);
-    expect(FOG_HIDDEN_TOKEN_LABEL).not.toMatch(/\d/);
+    expect(t(FOG_HIDDEN_TOKEN_LABEL_KEY)).toMatch(/outside the revealed area/i);
+    expect(t(FOG_HIDDEN_TOKEN_LABEL_KEY)).not.toMatch(/\d/);
   });
 });

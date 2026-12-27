@@ -110,9 +110,9 @@ export function FightMap({
     (id: number) => {
       setEncounterMap(id);
       setShowMapGuidance(true);
-      announce('Map imported. Check the grid, set fog, then place tokens.');
+      announce(t('battleMap.imported'));
     },
-    [setEncounterMap, setShowMapGuidance, announce],
+    [setEncounterMap, setShowMapGuidance, announce, t],
   );
   const handleDismissMapGuidance = useCallback(() => setShowMapGuidance(false), [setShowMapGuidance]);
   // Grid config (issue #40, phase 2) — any subset of gridSize/gridScale/gridUnit/gridSnap.
@@ -219,9 +219,9 @@ export function FightMap({
       await api.post<GeneratedMapResult>(`${API}/encounters/${eid}/generate-map`, params);
       invalidateEncounter(queryClient, eid);
       setShowMapGuidance(true);
-      announce('Generated map attached. Check the grid, set fog, then place tokens.');
+      announce(t('battleMap.generated'));
     },
-    [eid, queryClient, announce, setActionError, setShowMapGuidance],
+    [eid, queryClient, announce, setActionError, setShowMapGuidance, t],
   );
 
   // Transient battle-map ping (issue #238). Fire-and-forget POST; the server broadcasts an
