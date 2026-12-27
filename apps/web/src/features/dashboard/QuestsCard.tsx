@@ -5,6 +5,7 @@
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { ListDetailLink } from '../../components/ListDetailLink';
 import type { CampaignSummary, QuestObjective } from '@campfire/schema';
 import { useCampaignAccess } from '../../app/CampaignAccessContext';
@@ -24,6 +25,7 @@ export function QuestsCard({
   quests: QuestWithObjectives[];
   onChange: () => void;
 }) {
+  const { t } = useTranslation();
   const { canPlayerWrite } = useCampaignAccess();
   const canTick = canPlayerWrite;
   const [pending, setPending] = useState<Record<number, boolean>>({});
@@ -59,7 +61,7 @@ export function QuestsCard({
       onChange();
     } catch (err) {
       setLocalObjectives((prev) => ({ ...prev, [obj.id]: !nextDone }));
-      setError(err instanceof ApiError ? err.message : "Couldn't update objective.");
+      setError(err instanceof ApiError ? err.message : t('dashboard.quests.objectiveFailed'));
     } finally {
       setPending((prev) => ({ ...prev, [obj.id]: false }));
     }
@@ -114,7 +116,7 @@ export function QuestsCard({
                 checked={done}
                 onChange={() => toggleObjective(obj)}
                 disabled={!canTick || pending[obj.id]}
-                label={done ? `Mark "${obj.text}" not done` : `Mark "${obj.text}" done`}
+                label={done ? t('dashboard.quests.markNotDone', { objective: obj.text }) : t('dashboard.quests.markDone', { objective: obj.text })}
                 size={15}
               />
               <span
@@ -152,10 +154,10 @@ export function QuestsCard({
   return (
     <Card density="compact" elev="sm">
       <div style={{ display: 'flex', alignItems: 'center' }}>
-        <span className="card-kicker">Quests</span>
+        <span className="card-kicker">{t('nav.quests')}</span>
         <div style={{ flex: 1 }} />
         <Link to={`/c/${campaignId}/quests`} className="btn btn-ghost" style={{ fontSize: 12 }}>
-          All quests →
+          {t('dashboard.quests.all')}
         </Link>
       </div>
       {error && <p className="text-xs text-rose-400">{error}</p>}

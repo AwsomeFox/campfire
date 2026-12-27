@@ -45,6 +45,15 @@
     "loadingRecap": "Loading recap…",
     "loadingAttendance": "Loading attendance…",
     "loadingScribe": "Loading AI scribe…",
-    "loadingProvider": "Loading provider settings…"
+    "loadingProvider": "Loading provider settings…",
+    "pageError": {
+      "title": "Something went wrong on this screen",
+      "body": "You can try reloading, or head back to your campaigns.",
+      "reload": "Reload",
+      "back": "Back to campaigns"
+    },
+    "confirm": "Confirm",
+    "returnToList": "Return to list",
+    "locationTrail": "Location breadcrumb"
   }
 }

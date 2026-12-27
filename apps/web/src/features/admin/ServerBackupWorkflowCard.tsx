@@ -393,7 +393,7 @@ export function ServerBackupWorkflowCard() {
           onChange={(e) => setDownloadPassphrase(e.target.value)}
           autoComplete="new-password"
           disabled={downloadBusy}
-          revealNoun="passphrase"
+          revealNoun={t('auth.revealNoun.passphrase')}
           placeholder={`≥ ${KEY_ENVELOPE_MIN_PASSPHRASE_LEN} characters when set`}
         />
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -638,7 +638,7 @@ export function ServerBackupWorkflowCard() {
               onChange={(e) => setRestorePassphrase(e.target.value)}
               autoComplete="new-password"
               disabled={restoreBusy}
-              revealNoun="passphrase"
+              revealNoun={t('auth.revealNoun.passphrase')}
             />
           </div>
         )}

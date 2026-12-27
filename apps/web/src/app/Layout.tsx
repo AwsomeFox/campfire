@@ -102,7 +102,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (newPassword.length < 8) {
-      setError('New password must be at least 8 characters.');
+      setError(t('auth.errors.newPasswordLength'));
       return;
     }
     if (newPassword !== confirm) {
@@ -152,7 +152,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               autoComplete="current-password"
-              revealNoun="current password"
+              revealNoun={t('auth.revealNoun.current')}
             />
           </div>
           <div className="field">
@@ -163,7 +163,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               autoComplete="new-password"
-              revealNoun="new password"
+              revealNoun={t('auth.revealNoun.new')}
             />
           </div>
           <div className="field">
@@ -174,7 +174,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               autoComplete="new-password"
-              revealNoun="confirm password"
+              revealNoun={t('auth.revealNoun.confirm')}
             />
           </div>
           {error && <p className="text-sm text-rose-400">{error}</p>}
@@ -448,7 +448,7 @@ function SidebarNavButton({
       )}
       {item.soon && (
         <span className="tag tag-neutral" style={{ fontSize: 9 }}>
-          soon
+          {t('nav.soon')}
         </span>
       )}
     </>
@@ -1241,7 +1241,7 @@ function LayoutContent() {
             }}
             role="status"
           >
-            {t('nav.archivedBanner', { status: campaign.status })}
+            {t('nav.archivedBanner', { status: t(`home.statusWord.${campaign.status}`) })}
             {campaignId !== undefined && <ArchivedProvenance campaignId={campaignId} status={campaign.status} />}
             {isDm && (
               <>
@@ -1251,7 +1251,7 @@ function LayoutContent() {
                   className="font-semibold underline underline-offset-2"
                   style={{ color: 'var(--color-accent)' }}
                 >
-                  Reactivate in Settings
+                  {t('nav.reactivate')}
                 </Link>
                 {t('nav.archivedDmHint')}
               </>
@@ -1519,6 +1519,7 @@ function MoreSheetItem({
   state?: { switchFrom: string };
   onClick?: (event: { preventDefault(): void }) => void;
 }) {
+  const { t } = useTranslation();
   const activeStyle = {
     color: active ? 'var(--color-accent)' : 'var(--color-text)',
     background: active ? 'color-mix(in srgb, var(--color-accent) 9%, transparent)' : 'transparent',
@@ -1530,7 +1531,7 @@ function MoreSheetItem({
         style={{ fontSize: 14.5, color: 'var(--color-text-secondary)' }}
       >
         {item.label}
-        <span className="tag tag-neutral ml-auto" style={{ fontSize: 9 }}>soon</span>
+        <span className="tag tag-neutral ml-auto" style={{ fontSize: 9 }}>{t('nav.soon')}</span>
       </div>
     );
   }
@@ -1601,6 +1602,7 @@ function UserMenu({
   onClose: () => void;
   onChangePassword: () => void;
 }) {
+  const { t } = useTranslation();
   // Escape closes and restores focus to the trigger. Not a modal (Tab may fall
   // through), so no focus trap — outside-click close is handled in Layout.
   const menuRef = useDialog<HTMLDivElement>({ onClose, trapFocus: false });
@@ -1608,7 +1610,7 @@ function UserMenu({
     <Card
       ref={menuRef}
       role="menu"
-      aria-label="Account menu"
+      aria-label={t('nav.accountMenu')}
       density="compact" elev="md" className="absolute end-0 top-11 w-56 p-2 space-y-1 text-sm z-40"
       style={{ gap: 2 }}
     >
@@ -1632,21 +1634,21 @@ function UserMenu({
       ) : (
         isAdmin && (
           <Link to="/admin" role="menuitem" className="block px-2 py-1.5 rounded-md" style={{ color: 'var(--color-text)' }} onClick={onClose}>
-            Admin
+            {t('nav.admin')}
           </Link>
         )
       )}
       <Link to="/tokens" role="menuitem" className="block px-2 py-1.5 rounded-md" style={{ color: 'var(--color-text)' }} onClick={onClose}>
-        API tokens
+        {t('nav.apiTokens')}
       </Link>
       <Link to="/preferences" role="menuitem" className="block px-2 py-1.5 rounded-md" style={{ color: 'var(--color-text)' }} onClick={onClose}>
-        Preferences
+        {t('nav.preferences')}
       </Link>
       <Link to="/glossary" role="menuitem" className="block px-2 py-1.5 rounded-md" style={{ color: 'var(--color-text)' }} onClick={onClose}>
-        Glossary
+        {t('glossary.navLabel')}
       </Link>
       <Link to="/credits" role="menuitem" className="block px-2 py-1.5 rounded-md" style={{ color: 'var(--color-text)' }} onClick={onClose}>
-        Credits
+        {t('nav.credits')}
       </Link>
       <button
         role="menuitem"
@@ -1657,10 +1659,10 @@ function UserMenu({
           onChangePassword();
         }}
       >
-        Change password
+        {t('nav.changePassword')}
       </button>
       <button role="menuitem" className="w-full text-left px-2 py-1.5 rounded-md text-rose-400" onClick={onLogout}>
-        Logout
+        {t('nav.logout')}
       </button>
     </Card>
   );

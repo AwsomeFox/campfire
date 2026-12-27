@@ -4,7 +4,7 @@
  * Login used to promise "your data never leaves your server" even though admins can
  * configure OpenAI-compatible or Anthropic providers that receive campaign context.
  * This test imports the canonical `AI_EXTERNAL_PROVIDER_PRIVACY` manifest from
- * @campfire/schema plus the actual login FEATURES/footer copy, and asserts:
+ * @campfire/schema plus the texts the login page shows, and asserts:
  *   1. the retired unqualified promise is gone from every surface;
  *   2. login copy states the local-by-default boundary and external-provider exception;
  *   3. the manifest lists every outbound context category and exclusion;
@@ -15,7 +15,9 @@
  */
 import { expect, test } from '@playwright/test';
 import { AI_EXTERNAL_PROVIDER_PRIVACY } from '@campfire/schema';
-import { FEATURES as LOGIN_FEATURES, LOGIN_FOOTER_TAGLINE } from '../../src/features/auth/LoginPage';
+import authTexts from '../../src/i18n/locales/en/auth.json';
+
+const login = authTexts.auth.login;
 
 const privacy = AI_EXTERNAL_PROVIDER_PRIVACY;
 
@@ -36,11 +38,11 @@ function privacyNoticeText(): string {
 const PRIVACY_SURFACES: ReadonlyArray<{ name: string; text: string }> = [
   {
     name: 'login footer tagline',
-    text: LOGIN_FOOTER_TAGLINE,
+    text: login.tagline,
   },
   {
     name: 'login feature (Self-hosted & private)',
-    text: LOGIN_FEATURES.find((f) => f.title === privacy.loginFeatureTitle)?.body ?? '',
+    text: login.features.private.body,
   },
   {
     name: 'provider privacy notice (manifest-backed)',
@@ -62,15 +64,19 @@ test.describe('External AI provider privacy copy (#455)', () => {
     }
   });
 
+  test('the login page shows the words of the manifest', () => {
+    expect(login.tagline).toBe(privacy.loginTagline);
+    expect(login.features.private).toEqual({ title: privacy.loginFeatureTitle, body: privacy.loginFeatureBody });
+  });
+
   test('login copy states local-by-default and external-provider exception', () => {
-    const tagline = LOGIN_FOOTER_TAGLINE.toLowerCase();
+    const tagline = login.tagline.toLowerCase();
     expect(tagline, 'login tagline must mention local/default storage').toMatch(
       /stays on your server|local|by default/,
     );
     expect(tagline, 'login tagline must mention external AI providers').toMatch(/external ai provider/);
 
-    const featureBody =
-      LOGIN_FEATURES.find((f) => f.title === privacy.loginFeatureTitle)?.body.toLowerCase() ?? '';
+    const featureBody = login.features.private.body.toLowerCase();
     expect(featureBody, 'login feature must mention opt-in to external providers').toMatch(
       /external ai provider|opt in/,
     );

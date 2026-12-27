@@ -1,5 +1,7 @@
+import type { TFunction } from 'i18next';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { Role, ScheduledSessionWithRsvps, SessionListItem } from '@campfire/schema';
 import { isScheduleInProgress, scheduleEndsAtMs } from '@campfire/schema';
 import { useAuth } from '../../app/auth';
@@ -20,7 +22,7 @@ function firstLinePlain(text: string): string {
     .trim();
 }
 
-function rsvpSummary(rsvps: ScheduledSessionWithRsvps['rsvps']): string | null {
+function rsvpSummary(rsvps: ScheduledSessionWithRsvps['rsvps'], t: TFunction): string | null {
   if (rsvps.length === 0) return null;
   let yes = 0;
   let maybe = 0;
@@ -31,9 +33,9 @@ function rsvpSummary(rsvps: ScheduledSessionWithRsvps['rsvps']): string | null {
     else if (r.status === 'no') no += 1;
   }
   const parts: string[] = [];
-  if (yes) parts.push(`${yes} in`);
-  if (maybe) parts.push(`${maybe} maybe`);
-  if (no) parts.push(`${no} out`);
+  if (yes) parts.push(t('dashboard.rsvp.countYes', { count: yes }));
+  if (maybe) parts.push(t('dashboard.rsvp.countMaybe', { count: maybe }));
+  if (no) parts.push(t('dashboard.rsvp.countNo', { count: no }));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -50,7 +52,8 @@ function ScheduleCard({
   role: Role | null;
   rsvpCue?: ReturnType<typeof dashboardRsvpCue>;
 }) {
-  const roster = rsvpSummary(schedule.rsvps);
+  const { t } = useTranslation();
+  const roster = rsvpSummary(schedule.rsvps, t);
   const canOpenSessionTools = role === 'dm' || role === 'player' || role === 'viewer';
   const showDmTools = role === 'dm';
 
@@ -91,7 +94,7 @@ function ScheduleCard({
             }}
           >
             <GameIcon slug="calendar" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />
-            {happeningNow ? 'Happening now' : 'Next session'}
+            {happeningNow ? t('dashboard.sessions.happeningNow') : t('dashboard.sessions.next')}
           </span>
           <span style={{ display: 'block', fontSize: happeningNow ? 14 : 13, fontWeight: happeningNow ? 600 : 400 }}>
             {formatDateTime(schedule.scheduledAt, {
@@ -104,7 +107,7 @@ function ScheduleCard({
             })}
             <span className="text-muted" style={{ fontWeight: 400 }}>
               {' '}
-              · {formatDuration(schedule.durationMinutes)}
+              · {formatDuration(schedule.durationMinutes, t)}
             </span>
           </span>
           {schedule.title && (
@@ -120,13 +123,13 @@ function ScheduleCard({
           )}
           {roster && (
             <span className="text-muted" style={{ display: 'block', fontSize: 12 }}>
-              RSVP: {roster}
+              {t('dashboard.rsvp.summary', { counts: roster })}
             </span>
           )}
         </span>
         {happeningNow || !rsvpCue ? (
           <span className="text-muted" style={{ fontSize: 'var(--type-meta)', marginLeft: 'auto', flex: 'none' }}>
-            {happeningNow ? 'Schedule →' : 'RSVP →'}
+            {happeningNow ? t('dashboard.sessions.schedule') : t('dashboard.rsvp.open')}
           </span>
         ) : (
           <span
@@ -168,14 +171,14 @@ function ScheduleCard({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {showDmTools && (
             <Link to={`/c/${campaignId}/encounters`} className="btn btn-ghost" style={{ fontSize: 12, minHeight: 36 }}>
-              Encounters
+              {t('nav.encounters')}
             </Link>
           )}
           <Link to={`/c/${campaignId}/screen`} className="btn btn-ghost" style={{ fontSize: 12, minHeight: 36 }}>
-            Player display
+            {t('dashboard.sessions.playerDisplay')}
           </Link>
           <Link to={`/c/${campaignId}/notes`} className="btn btn-ghost" style={{ fontSize: 12, minHeight: 36 }}>
-            Session notes
+            {t('dashboard.sessions.notes')}
           </Link>
         </div>
       )}
@@ -183,11 +186,11 @@ function ScheduleCard({
   );
 }
 
-function formatDuration(minutes: number): string {
+function formatDuration(minutes: number, t: TFunction): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  if (h === 0) return `${m}min`;
-  return m === 0 ? `${h}h` : `${h}h ${m}min`;
+  if (h === 0) return t('dashboard.duration.minutes', { m });
+  return m === 0 ? t('dashboard.duration.hours', { h }) : t('dashboard.duration.both', { h, m });
 }
 
 export function SessionLog({
@@ -205,20 +208,21 @@ export function SessionLog({
   scheduleSync: 'live' | 'stale' | 'offline';
   role: Role | null;
 }) {
+  const { t } = useTranslation();
   useFormattingLocale();
   useTimeFormat();
   const { me } = useAuth();
   const myIds = useMemo(() => viewerRsvpIds(me?.user ?? null), [me]);
   const mine = nextSession ? findViewerRsvp(nextSession.rsvps, myIds) : undefined;
-  const rsvpCue = dashboardRsvpCue(mine?.status);
+  const rsvpCue = dashboardRsvpCue(mine?.status, t);
 
   const sorted = [...sessions].sort((a, b) => b.number - a.number);
   const latest3 = sorted.slice(0, 3);
 
   const syncMessage = scheduleSync === 'offline'
-    ? 'Offline — showing last-known next-session details.'
+    ? t('dashboard.sessions.offline')
     : scheduleSync === 'stale'
-      ? 'Live updates interrupted — showing last-known next-session details.'
+      ? t('dashboard.sessions.stale')
       : null;
 
   // Re-check the duration window on a local clock so "Happening now" clears at the
@@ -261,10 +265,10 @@ export function SessionLog({
   return (
     <Card density="compact" elev="sm" className="dashboard-session-log" aria-labelledby="dashboard-session-log-title">
       <div style={{ display: 'flex', alignItems: 'center' }}>
-        <h2 id="dashboard-session-log-title" className="card-kicker">Session log</h2>
+        <h2 id="dashboard-session-log-title" className="card-kicker">{t('dashboard.sessions.title')}</h2>
         <div style={{ flex: 1 }} />
         <Link to={`/c/${campaignId}/sessions`} className="btn btn-ghost" style={{ fontSize: 12 }}>
-          All sessions →
+          {t('dashboard.sessions.all')}
         </Link>
       </div>
       {syncMessage && (
@@ -305,8 +309,8 @@ export function SessionLog({
             paddingLeft: 12,
           }}
         >
-          <span style={{ fontSize: 12, color: 'var(--color-accent)', flex: 'none' }}>S{s.number}</span>
-          <span style={{ fontSize: 14, minWidth: 0 }}>{s.title || firstLinePlain(s.recapExcerpt) || 'No recap yet.'}</span>
+          <span style={{ fontSize: 12, color: 'var(--color-accent)', flex: 'none' }}>{t('dashboard.sessions.number', { number: s.number })}</span>
+          <span style={{ fontSize: 14, minWidth: 0 }}>{s.title || firstLinePlain(s.recapExcerpt) || t('dashboard.sessions.noRecap')}</span>
           <span className="text-muted" style={{ fontSize: 'var(--type-meta)', marginLeft: 'auto', flex: 'none' }}>
             {s.playedAt ? formatDate(s.playedAt) : ''}
           </span>

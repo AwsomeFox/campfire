@@ -103,6 +103,8 @@
     "moderation": "Moderation",
     "myReports": "My reports",
     "adminCampaigns": "Campaigns",
-    "playerDisplay": "Cast"
+    "playerDisplay": "Cast",
+    "reactivate": "Reactivate in Settings",
+    "credits": "Credits"
   }
 }

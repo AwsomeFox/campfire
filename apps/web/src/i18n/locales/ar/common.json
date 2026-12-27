@@ -4,15 +4,15 @@
     "cancel": "إلغاء",
     "delete": "حذف",
     "edit": "تعديل",
-    "close": "Close",
+    "close": "إغلاق",
     "loading": "جارٍ التحميل…",
     "saving": "جارٍ الحفظ…",
     "deleting": "جارٍ الحذف…",
     "select": "اختيار",
     "retry": "إعادة المحاولة",
-    "undated": "Undated",
-    "moreActions": "More actions",
-    "pageActionsMenu": "Page actions",
+    "undated": "بلا تاريخ",
+    "moreActions": "إجراءات أخرى",
+    "pageActionsMenu": "إجراءات الصفحة",
     "dmOnly": "لسيد اللعبة فقط",
     "printPdf": "طباعة / حفظ PDF",
     "printSecrets": "تضمين أسرار سيد اللعبة",
@@ -45,6 +45,15 @@
     "loadingRecap": "جارٍ تحميل الملخص…",
     "loadingAttendance": "جارٍ تحميل الحضور…",
     "loadingScribe": "جارٍ تحميل كاتب الذكاء الاصطناعي…",
-    "loadingProvider": "جارٍ تحميل إعدادات المزوّد…"
+    "loadingProvider": "جارٍ تحميل إعدادات المزوّد…",
+    "pageError": {
+      "title": "حدث خطأ ما في هذه الصفحة",
+      "body": "جرّب إعادة التحميل، أو عد إلى حملاتك.",
+      "reload": "إعادة التحميل",
+      "back": "العودة إلى الحملات"
+    },
+    "confirm": "تأكيد",
+    "returnToList": "العودة إلى القائمة",
+    "locationTrail": "مسار المكان"
   }
 }

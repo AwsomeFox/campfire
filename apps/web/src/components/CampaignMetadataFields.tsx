@@ -18,6 +18,7 @@
  * dashboard's inline Save/Cancel pair vs Settings' dirty-disabled Save
  * changes CTA) while the inputs themselves are byte-for-byte identical.
  */
+import { useTranslation } from 'react-i18next';
 import type { Campaign, DangerLevel } from '@campfire/schema';
 import { formatNumber } from '../lib/format';
 import { TermHelp } from './TermHelp';
@@ -26,10 +27,6 @@ export const CAMPAIGN_NAME_MAX = 120;
 export const CAMPAIGN_DESC_MAX = 10_000;
 
 const DANGER_LEVELS: DangerLevel[] = ['low', 'moderate', 'high', 'deadly'];
-
-function labelForDanger(level: DangerLevel): string {
-  return level.charAt(0).toUpperCase() + level.slice(1);
-}
 
 export type CampaignMetadataFieldsProps = {
   /** Disambiguates the input ids when the group is mounted twice (it never is today, but guards against future embedding). */
@@ -60,6 +57,7 @@ export function CampaignMetadataFields({
   disabled,
   describedBy,
 }: CampaignMetadataFieldsProps) {
+  const { t } = useTranslation();
   const nameId = `${idPrefix}-name`;
   const nameHelpId = `${idPrefix}-name-help`;
   const nameErrorId = `${idPrefix}-name-error`;
@@ -68,7 +66,7 @@ export function CampaignMetadataFields({
   const dangerId = `${idPrefix}-danger`;
 
   const trimmed = name.trim();
-  const nameError = trimmed.length === 0 ? 'Campaign name is required.' : null;
+  const nameError = trimmed.length === 0 ? t('home.fields.nameRequired') : null;
   // Surface the live error when the user has touched the field; otherwise let
   // the parent's submission gate drive the visible message.
   const showNameError = nameError !== null && name.length > 0;
@@ -80,9 +78,9 @@ export function CampaignMetadataFields({
     <>
       <div className="field">
         <label htmlFor={nameId}>
-          Name <span aria-hidden="true" style={{ color: 'var(--color-danger, #f87171)' }}>*</span>
+          {t('home.fields.name')}{' '} <span aria-hidden="true" style={{ color: 'var(--color-danger, #f87171)' }}>*</span>
           <span className="sr-only" style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }}>
-            (required)
+            {t('home.fields.required')}
           </span>
         </label>
         <input
@@ -103,7 +101,7 @@ export function CampaignMetadataFields({
           spellCheck={false}
         />
         <p id={nameHelpId} className="text-muted" style={{ margin: 0, fontSize: 12 }}>
-          {trimmed.length}/{CAMPAIGN_NAME_MAX} characters.
+          {t('home.fields.characters', { used: trimmed.length, max: CAMPAIGN_NAME_MAX })}
         </p>
         {showNameError && (
           <p id={nameErrorId} role="alert" className="text-sm" style={{ margin: 0, color: 'var(--color-danger, #f87171)' }}>
@@ -113,7 +111,7 @@ export function CampaignMetadataFields({
       </div>
 
       <div className="field">
-        <label htmlFor={descId}>Description</label>
+        <label htmlFor={descId}>{t('home.fields.description')}</label>
         <textarea
           id={descId}
           className="input"
@@ -125,7 +123,7 @@ export function CampaignMetadataFields({
           disabled={disabled}
         />
         <p id={descHelpId} className="text-muted" style={{ margin: 0, fontSize: 12 }}>
-          {formatNumber(description.length)}/{formatNumber(CAMPAIGN_DESC_MAX)} characters.
+          {t('home.fields.characters', { used: formatNumber(description.length), max: formatNumber(CAMPAIGN_DESC_MAX) })}
         </p>
       </div>
 
@@ -143,7 +141,7 @@ export function CampaignMetadataFields({
             Name → Description → danger select → help → Cancel/Save. An earlier version of this
             comment claimed the placement did not shift tab position at all, which was wrong and
             would have misled the next person reasoning about focus order (issue #871 review). */}
-        <label htmlFor={dangerId}>Campaign danger level</label>
+        <label htmlFor={dangerId}>{t('home.fields.danger')}</label>
         <div className="flex items-center gap-2 flex-wrap">
           <select
             id={dangerId}
@@ -155,7 +153,7 @@ export function CampaignMetadataFields({
           >
             {DANGER_LEVELS.map((level) => (
               <option key={level} value={level}>
-                {labelForDanger(level)}
+                {t(`home.danger.${level}`)}
               </option>
             ))}
           </select>

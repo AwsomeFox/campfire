@@ -23,7 +23,7 @@ export function ConfirmDialog({
   title,
   body,
   error,
-  confirmLabel = 'Confirm',
+  confirmLabel: confirmLabelProp,
   pendingLabel,
   cancelLabel,
   danger = true,
@@ -51,6 +51,7 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const confirmLabel = confirmLabelProp ?? t('common.confirm');
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useRef(`confirm-dialog-title-${Math.random().toString(36).slice(2)}`).current;
   const busyLabel = resolveBusyConfirmLabel(confirmLabel, pendingLabel);

@@ -7,14 +7,12 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { api, ApiError, API } from "../../lib/api";
 import { PasswordInput } from "../../components/PasswordInput";
 import {
   AUTH_ERROR_IDS,
   AUTH_FIELD_IDS,
-  AUTH_GENERIC_ERROR,
-  AUTH_RATE_LIMIT_ERROR,
-  AUTH_RESET_CODE_ERROR,
   type AuthErrorState,
   describedBy,
   focusAuthError,
@@ -26,6 +24,7 @@ import {
 } from "./resetPasswordFlow";
 
 export function ResetPasswordPage() {
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const initialCode = searchParams.get("code") ?? "";
   const [step, setStep] = useState<ResetStep>(() =>
@@ -113,11 +112,11 @@ export function ResetPasswordPage() {
     } catch (err) {
       setRequestError(
         err instanceof ApiError && err.status === 429
-          ? { kind: "form", message: AUTH_RATE_LIMIT_ERROR }
+          ? { kind: "form", message: t("auth.errors.rateLimit") }
           : {
               kind: "form",
               message:
-                err instanceof ApiError ? err.message : AUTH_GENERIC_ERROR,
+                err instanceof ApiError ? err.message : t("auth.errors.generic"),
             },
       );
     } finally {
@@ -128,11 +127,10 @@ export function ResetPasswordPage() {
   async function onRedeem(event: FormEvent) {
     event.preventDefault();
     setRedeemError(null);
-    const validation = validateResetPassword({
-      code,
-      newPassword,
-      confirmNewPassword,
-    });
+    const validation = validateResetPassword(
+      { code, newPassword, confirmNewPassword },
+      t,
+    );
     if (validation) {
       setRedeemError(validation);
       return;
@@ -148,15 +146,15 @@ export function ResetPasswordPage() {
       if (err instanceof ApiError && err.status === 400)
         setRedeemError({
           kind: "fields",
-          fields: { code: AUTH_RESET_CODE_ERROR },
+          fields: { code: t("auth.errors.resetCode") },
           focus: "code",
         });
       else if (err instanceof ApiError && err.status === 429)
-        setRedeemError({ kind: "form", message: AUTH_RATE_LIMIT_ERROR });
+        setRedeemError({ kind: "form", message: t("auth.errors.rateLimit") });
       else
         setRedeemError({
           kind: "form",
-          message: err instanceof ApiError ? err.message : AUTH_GENERIC_ERROR,
+          message: err instanceof ApiError ? err.message : t("auth.errors.generic"),
         });
     } finally {
       setRedeeming(false);
@@ -187,14 +185,14 @@ export function ResetPasswordPage() {
           aria-labelledby="reset-page-title"
         >
           <h1 id="reset-page-title" style={{ margin: 0 }}>
-            Reset your password
+            {t('auth.reset.title')}
           </h1>
           <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>
-            A server admin approves requests and provides one-time reset codes.
+            {t('auth.reset.lead')}
           </p>
           <div
             role="tablist"
-            aria-label="Password reset steps"
+            aria-label={t('auth.reset.steps')}
             className="flex gap-2"
           >
             <button
@@ -209,7 +207,7 @@ export function ResetPasswordPage() {
               onKeyDown={onStepTabKeyDown}
               onClick={() => selectStep("request")}
             >
-              Request code
+              {t('auth.reset.requestTab')}
             </button>
             <button
               id="reset-redeem-tab"
@@ -223,7 +221,7 @@ export function ResetPasswordPage() {
               onKeyDown={onStepTabKeyDown}
               onClick={() => selectStep("redeem")}
             >
-              Use code
+              {t('auth.reset.redeemTab')}
             </button>
           </div>
           {step === "request" ? (
@@ -238,7 +236,7 @@ export function ResetPasswordPage() {
                 tabIndex={-1}
                 style={{ margin: "0 0 8px" }}
               >
-                Request a reset code
+                {t('auth.reset.requestTitle')}
               </h2>
               {requested ? (
                 <div
@@ -250,15 +248,14 @@ export function ResetPasswordPage() {
                     className="text-sm"
                     style={{ color: "var(--color-accent)", margin: 0 }}
                   >
-                    Request received. Ask your server admin to approve it and
-                    give you a one-time code.
+                    {t('auth.reset.requested')}
                   </p>
                   <button
                     type="button"
                     className="btn btn-primary"
                     onClick={() => selectStep("redeem")}
                   >
-                    Use a reset code
+                    {t('auth.reset.useCode')}
                   </button>
                 </div>
               ) : (
@@ -268,7 +265,7 @@ export function ResetPasswordPage() {
                   noValidate
                 >
                   <div className="field">
-                    <label htmlFor="reset-username">Username</label>
+                    <label htmlFor="reset-username">{t('auth.username')}</label>
                     <input
                       id="reset-username"
                       className="input"
@@ -298,7 +295,7 @@ export function ResetPasswordPage() {
                     style={{ minHeight: 44 }}
                     disabled={requesting}
                   >
-                    {requesting ? "Sending…" : "Request a reset"}
+                    {requesting ? t('auth.reset.sending') : t('auth.reset.request')}
                   </button>
                 </form>
               )}
@@ -315,7 +312,7 @@ export function ResetPasswordPage() {
                 tabIndex={-1}
                 style={{ margin: "0 0 8px" }}
               >
-                Use a reset code
+                {t('auth.reset.useCode')}
               </h2>
               {done ? (
                 <div
@@ -327,10 +324,10 @@ export function ResetPasswordPage() {
                     className="text-sm"
                     style={{ color: "var(--color-accent)", margin: 0 }}
                   >
-                    Password updated. You can now sign in.
+                    {t('auth.reset.done')}
                   </p>
                   <Link ref={signInRef} to="/login" className="btn btn-primary">
-                    Sign in
+                    {t('auth.signIn')}
                   </Link>
                 </div>
               ) : (
@@ -340,7 +337,7 @@ export function ResetPasswordPage() {
                   noValidate
                 >
                   <div className="field">
-                    <label htmlFor={AUTH_FIELD_IDS.code}>Reset code</label>
+                    <label htmlFor={AUTH_FIELD_IDS.code}>{t('auth.reset.code')}</label>
                     <input
                       id={AUTH_FIELD_IDS.code}
                       className="input"
@@ -374,7 +371,7 @@ export function ResetPasswordPage() {
                   </div>
                   <div className="field">
                     <label htmlFor={AUTH_FIELD_IDS.newPassword}>
-                      New password
+                      {t('auth.newPassword')}
                     </label>
                     <PasswordInput
                       id={AUTH_FIELD_IDS.newPassword}
@@ -384,9 +381,9 @@ export function ResetPasswordPage() {
                         setNewPassword(e.target.value);
                         if (redeemFields.newPassword) setRedeemError(null);
                       }}
-                      placeholder="Min 8 characters"
+                      placeholder={t('auth.reset.minLength')}
                       autoComplete="new-password"
-                      revealNoun="new password"
+                      revealNoun={t("auth.revealNoun.new")}
                       required
                       minLength={8}
                       aria-invalid={redeemFields.newPassword ? true : undefined}
@@ -407,7 +404,7 @@ export function ResetPasswordPage() {
                   </div>
                   <div className="field">
                     <label htmlFor={AUTH_FIELD_IDS.confirmNewPassword}>
-                      Confirm new password
+                      {t('auth.confirmNewPassword')}
                     </label>
                     <PasswordInput
                       id={AUTH_FIELD_IDS.confirmNewPassword}
@@ -419,7 +416,7 @@ export function ResetPasswordPage() {
                           setRedeemError(null);
                       }}
                       autoComplete="new-password"
-                      revealNoun="confirmed new password"
+                      revealNoun={t("auth.revealNoun.confirmNew")}
                       required
                       aria-invalid={
                         redeemFields.confirmNewPassword ? true : undefined
@@ -457,7 +454,7 @@ export function ResetPasswordPage() {
                     style={{ minHeight: 44 }}
                     disabled={redeeming}
                   >
-                    {redeeming ? "Resetting…" : "Set new password"}
+                    {redeeming ? t('auth.reset.resetting') : t('auth.reset.setNew')}
                   </button>
                 </form>
               )}
@@ -466,7 +463,7 @@ export function ResetPasswordPage() {
         </main>
         <p className="text-center" style={{ fontSize: 12 }}>
           <Link to="/login" className="text-muted">
-            ← Back to sign in
+            {t('auth.reset.back')}
           </Link>
         </p>
       </div>

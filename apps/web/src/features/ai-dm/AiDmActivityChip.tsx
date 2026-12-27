@@ -16,6 +16,7 @@ import { timeAgo, useTimeTick } from '../../lib/format';
 
 /** "AI DM is at the table" presence pill — shown wherever the seat is in Driver mode. */
 export function AiDmPresenceTag({ turnActive }: { turnActive: boolean }) {
+  const { t } = useTranslation();
   // Infinite opacity pulse is decorative; under reduced motion keep a steady
   // dot + the text status so "AI is acting" is never motion-only (issue #594).
   const pulse = turnActive && !prefersReducedMotion();
@@ -23,7 +24,7 @@ export function AiDmPresenceTag({ turnActive }: { turnActive: boolean }) {
     <span
       className="tag tag-accent"
       style={{ fontSize: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-      title={turnActive ? 'The AI DM is mid-turn' : 'The AI runs the game'}
+      title={t(turnActive ? 'dashboard.ai.midTurn' : 'dashboard.ai.runsGame')}
       data-ai-dm-active={turnActive ? 'true' : 'false'}
     >
       <span
@@ -37,7 +38,7 @@ export function AiDmPresenceTag({ turnActive }: { turnActive: boolean }) {
           animation: pulse ? 'cf-ai-pulse 1.1s ease-in-out infinite' : undefined,
         }}
       />
-      {turnActive ? 'AI DM is acting…' : 'AI DM is at the table'}
+      {t(turnActive ? 'dashboard.ai.acting' : 'dashboard.ai.atTable')}
       {pulse && <style>{`@keyframes cf-ai-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }`}</style>}
     </span>
   );

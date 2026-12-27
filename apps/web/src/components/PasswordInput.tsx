@@ -15,22 +15,18 @@ import {
   type MutableRefObject,
   type Ref,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 
 export type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & {
   /**
-   * Noun used in the toggle’s accessible name. Defaults to "password" so the
+   * Translated noun used in the toggle’s accessible name. Defaults to "password" so the
    * control reads as the explicit “Show password” / “Hide password” pair.
    */
   revealNoun?: string;
   /** Stable id for the input; also wires the toggle’s aria-controls. */
   id: string;
 };
-
-/** Accessible name for the reveal toggle (issue #868 acceptance copy). */
-export function passwordRevealLabel(revealed: boolean, noun = 'password'): string {
-  return revealed ? `Hide ${noun}` : `Show ${noun}`;
-}
 
 /** Input type for the current reveal state. */
 export function passwordInputType(revealed: boolean): 'password' | 'text' {
@@ -51,9 +47,10 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
 
 export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
   function PasswordInput(
-    { className = '', revealNoun = 'password', disabled, id, onChange, ...rest },
+    { className = '', revealNoun, disabled, id, onChange, ...rest },
     ref,
   ) {
+    const { t } = useTranslation();
     const location = useLocation();
     const [revealed, setRevealed] = useState(false);
     const inputRef = useRef<HTMLInputElement | null>(null);
@@ -116,13 +113,13 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
           id={toggleId}
           type="button"
           className="password-input__toggle"
-          aria-label={passwordRevealLabel(revealed, revealNoun)}
+          aria-label={t(revealed ? 'auth.reveal.hideNoun' : 'auth.reveal.showNoun', { noun: revealNoun ?? t('auth.revealNoun.password') })}
           aria-controls={id}
           aria-pressed={revealed}
           disabled={disabled}
           onClick={(event) => toggleReveal(event.detail > 0)}
         >
-          <span aria-hidden="true">{revealed ? 'Hide' : 'Show'}</span>
+          <span aria-hidden="true">{t(revealed ? 'auth.reveal.hide' : 'auth.reveal.show')}</span>
         </button>
       </div>
     );

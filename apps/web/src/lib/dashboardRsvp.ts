@@ -6,6 +6,7 @@
  * real `String(users.id)` rows and DEV_AUTH `dev:<username>` rows) and the
  * copy/priority for the dashboard card.
  */
+import type { TFunction } from 'i18next';
 import type { RsvpStatus, SessionRsvp } from '@campfire/schema';
 
 export type DashboardRsvpCue = {
@@ -19,12 +20,6 @@ export type DashboardRsvpCue = {
   unanswered: boolean;
   /** Present after a response so the viewer can revise without losing status. */
   changeLabel: string | null;
-};
-
-const STATUS_LABELS: Record<RsvpStatus, string> = {
-  yes: "You're in",
-  maybe: 'Maybe',
-  no: "You're out",
 };
 
 /** Ids that may appear on `session_rsvps.user_id` for the signed-in viewer. */
@@ -41,13 +36,13 @@ export function findViewerRsvp(
 }
 
 /** Derive the dashboard RSVP cue from the viewer's saved status (or lack of one). */
-export function dashboardRsvpCue(status: RsvpStatus | null | undefined): DashboardRsvpCue {
+export function dashboardRsvpCue(status: RsvpStatus | null | undefined, t: TFunction): DashboardRsvpCue {
   if (!status) {
-    return { statusLabel: 'RSVP needed', unanswered: true, changeLabel: null };
+    return { statusLabel: t('dashboard.rsvp.needed'), unanswered: true, changeLabel: null };
   }
   return {
-    statusLabel: STATUS_LABELS[status],
+    statusLabel: t(`dashboard.rsvp.${status}`),
     unanswered: false,
-    changeLabel: 'Change RSVP',
+    changeLabel: t('dashboard.rsvp.change'),
   };
 }
