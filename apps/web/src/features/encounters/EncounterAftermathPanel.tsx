@@ -6,9 +6,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import type { EncounterAftermath } from '@campfire/schema';
+import { ruleSystemAdapter, type EncounterAftermath } from '@campfire/schema';
 import { api, API, translateApiError } from '../../lib/api';
 import { useAuth } from '../../app/auth';
+import { useCampaign } from '../../app/CampaignContext';
 import { Card, Btn, TextArea, TextInput } from '../../components/ui';
 import { CopyControl } from '../../components/CopyControl';
 import { storeEncounterAftermathRecap } from './encounterAftermathHandoff';
@@ -21,6 +22,7 @@ type Props = {
 export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
   const { t } = useTranslation();
   const { me } = useAuth();
+  const usesXp = ruleSystemAdapter(useCampaign(campaignId)?.ruleSystem).usesExperiencePoints !== false;
   const [aftermath, setAftermath] = useState<EncounterAftermath | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -502,14 +504,16 @@ export function EncounterAftermathPanel({ campaignId, encounterId }: Props) {
           <span className="font-semibold">{t('encounters.aftermath.writeRecap')}</span>
           <span className="text-[11px] text-muted font-normal">{t('encounters.aftermath.writeRecapHint')}</span>
         </Link>
-        <Link to={handoffs.awardXpPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-left">
-          <span className="font-semibold">{t('encounters.aftermath.awardXp')}</span>
-          <span className="text-[11px] text-muted font-normal">
-            {xp.suggestedPerCharacter != null
-              ? t('encounters.aftermath.awardXpSuggestedHint', { amount: xp.suggestedPerCharacter })
-              : t('encounters.aftermath.awardXpHint')}
-          </span>
-        </Link>
+        {usesXp && (
+          <Link to={handoffs.awardXpPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-left">
+            <span className="font-semibold">{t('encounters.aftermath.awardXp')}</span>
+            <span className="text-[11px] text-muted font-normal">
+              {xp.suggestedPerCharacter != null
+                ? t('encounters.aftermath.awardXpSuggestedHint', { amount: xp.suggestedPerCharacter })
+                : t('encounters.aftermath.awardXpHint')}
+            </span>
+          </Link>
+        )}
         <Link to={handoffs.inventoryPath} className="btn btn-secondary min-w-0 min-h-11 flex-col !items-start text-left">
           <span className="font-semibold">{t('encounters.aftermath.distributeLoot')}</span>
           <span className="text-[11px] text-muted font-normal">{t('encounters.aftermath.distributeLootHint')}</span>

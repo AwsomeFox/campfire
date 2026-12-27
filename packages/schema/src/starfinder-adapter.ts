@@ -332,10 +332,10 @@ const STARFINDER_CHARACTER_ABILITY_FIELDS = [
   { key: 'CHA', label: 'CHA' },
 ] as const;
 
-/** Starfinder 1e cumulative XP thresholds (Core Rulebook — same curve as PF1e, issue #441). */
+/** Starfinder 1e cumulative XP thresholds (Core Rulebook): the same numbers as the fast column of PF1e. */
 const STARFINDER_XP_THRESHOLDS = [
-  0, 1_000, 3_000, 6_000, 10_000, 15_000, 21_000, 28_000, 36_000, 45_000, 55_000, 66_000, 78_000, 91_000,
-  105_000, 120_000, 136_000, 153_000, 171_000, 190_000,
+  0, 1_300, 3_300, 6_000, 10_000, 15_000, 23_000, 34_000, 50_000, 71_000, 105_000, 145_000, 210_000, 295_000,
+  425_000, 600_000, 850_000, 1_200_000, 1_700_000, 2_400_000,
 ] as const;
 
 function starfinderXpForLevel(level: number): number {
