@@ -105,7 +105,7 @@ test.describe('New campaign rule system persistence (#539)', () => {
       const select = ruleCard.getByLabel('Change rule system');
       await expect(select.locator('option')).toHaveText(['None / homebrew', /^Pathfinder 2e/]);
       await select.selectOption('pf2e-srd');
-      await expect(ruleCard).toContainText('You do or check yourself: skills, saving throws');
+      await expect(ruleCard).toContainText('You do or check yourself: counting spell slots');
     } finally {
       await page.request.delete(`/api/v1/campaigns/${id}`);
     }

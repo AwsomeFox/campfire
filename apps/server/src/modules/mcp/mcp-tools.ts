@@ -4576,9 +4576,8 @@ export class McpToolsService {
     // modifier and proficiency bonus alike — not a hardcoded 5e formula. 5e (and every
     // unaudited/homebrew system, via the adapter-agnostic default) still gets exactly the
     // same numbers as before; PF2e/SF2e now get a real (non-zero) proficiency bonus instead
-    // of silently 5e's. See `checkProficiencyBonusForAdapter` (action-resolver.ts) for the
-    // full reasoning, including why PF2e's answer is a "trained" floor rather than an exact
-    // per-save rank (the character sheet does not track rank, only proficient/not). Outcome
+    // of silently 5e's, by the rank of that save on the sheet (issue #2538). See
+    // `checkProficiencyBonusForAdapter` (action-resolver.ts) for the full reasoning. Outcome
     // classification is intentionally still the legacy d20 total-vs-DC boolean; callers that
     // need PF2e/SF2e degree-of-success or system-specific roll modes should use `roll_check`.
     this.writeTool(
@@ -4589,6 +4588,8 @@ export class McpToolsService {
         'Server reads the ability score, computes the modifier via the campaign\'s rule-system adapter, adds that adapter\'s ' +
         'proficiency bonus (0 for a system that has not implemented one — e.g. OSR, whose saves are a different shape ' +
         'entirely — never a silent guess) when the ability is in saveProficiencies, then rolls 1d20 (or 2d20kh1/kl1). ' +
+        'In Pathfinder 2e and Starfinder 2e the saves are Fortitude (CON), Reflex (DEX) and Will (WIS), each at least ' +
+        'trained, and the bonus is the level plus the rank in saveRanks; there the result also has the rank. ' +
         'The returned success boolean is only a legacy total >= DC comparison; it does not apply PF2e/SF2e degree-of-success ' +
         'or natural-1/natural-20 outcome shifts. Use roll_check for adapter-owned outcome classification. Returns ' +
         '{characterId, ability, dc, mode, score, abilityMod, profBonus, proficient, bonus, total, rolls, success, diceLogId}. ' +
@@ -4614,11 +4615,12 @@ export class McpToolsService {
         const resolved = resolveSavingThrow({
           stats: fromJsonText<Record<string, number>>(character.stats, {}),
           saveProficiencies: fromJsonText<string[]>(character.saveProficiencies, []),
+          saveRanks: fromJsonText<Record<string, string>>(character.saveRanks, {}),
           ability: abilityKey,
           level: character.level,
           adapter,
         });
-        const { score, abilityMod, proficient, profBonus, bonus } = resolved;
+        const { score, abilityMod, proficient, rank, profBonus, bonus } = resolved;
 
         const diceExpr =
           rollMode === 'advantage'
@@ -4627,7 +4629,7 @@ export class McpToolsService {
               ? `2d20kl1${bonus >= 0 ? `+${bonus}` : bonus}`
               : `1d20${bonus >= 0 ? `+${bonus}` : bonus}`;
 
-        const label = `${abilityKey} save (${proficient ? 'proficient' : 'unproficient'})`;
+        const label = `${abilityKey} save (${rank ?? (proficient ? 'proficient' : 'unproficient')})`;
         const persisted = await this.encounters.rollDiceForCampaign(
           character.campaignId,
           { expr: diceExpr, label, dc: dcNum, visibility: 'party_shared' },
@@ -4644,6 +4646,7 @@ export class McpToolsService {
           abilityMod,
           profBonus,
           proficient,
+          ...(rank ? { rank } : {}),
           bonus,
           total: persisted.total,
           rolls: persisted.rolls,

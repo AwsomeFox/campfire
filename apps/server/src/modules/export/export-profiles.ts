@@ -251,7 +251,7 @@ export const PUBLISHABLE_FIELDS = {
     // (issue #2144): it is baseline sheet mechanics, not played state. Omitted, the reduced
     // profiles would strip a character's weapon training on the way OUT, so fixing only the
     // import side would have left the round trip just as lossy.
-    'hpMax', 'spMax', 'rpMax', 'saveProficiencies', 'skills', 'weaponProficiencies',
+    'hpMax', 'spMax', 'rpMax', 'saveProficiencies', 'saveRanks', 'skills', 'weaponProficiencies',
     'resistances', 'vulnerabilities', 'immunities', 'actions', 'resources', 'portraitUrl', 'notes',
   ],
   note: ['id', 'campaignId', 'visibility', 'entityType', 'entityId', 'entityName', 'body'],

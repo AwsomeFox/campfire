@@ -172,6 +172,8 @@ export const characters = sqliteTable('characters', {
   // see toSheetConditionInstance for why.
   conditionInstances: text('condition_instances'),
   saveProficiencies: text('save_proficiencies').notNull().default('[]'),
+  // Issue #2538: ability -> rank of the saving throw, for Pathfinder 2e and Starfinder 2e. Absent = trained.
+  saveRanks: text('save_ranks').notNull().default('{}'),
   skills: text('skills').notNull().default('{}'),
   // Issue #2144: weapon-or-category -> proficiency rank. Absent key = untrained. The term an
   // equipped weapon's derived attack bonus needs and the sheet never recorded.
