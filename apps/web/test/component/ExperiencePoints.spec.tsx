@@ -1,6 +1,6 @@
 /** Experience points on the sheet, the Party page and after a fight, for games that count them in different ways. */
 import type { ReactElement } from 'react';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route as Page, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { Character, PartyCharacter, type EncounterAftermath } from '@campfire/schema';
@@ -8,7 +8,7 @@ import i18n from '../../src/i18n';
 import CharacterPage from '../../src/features/characters/CharacterPage';
 import PartyPage from '../../src/features/characters/PartyPage';
 import { EncounterAftermathPanel } from '../../src/features/encounters/EncounterAftermathPanel';
-import { AsMember, campaign, installBrowserStubs, renderInApp, stubServer } from './support/fight';
+import { AsMember, campaign, installBrowserStubs, refusal, renderInApp, stubServer, type Route } from './support/fight';
 
 // The sheet asks the router before one leaves its form, which needs a data router. No form is open here.
 vi.mock('react-router-dom', async (original) => ({
@@ -25,7 +25,7 @@ afterEach(async () => {
 
 const MEDIUM = /This is the medium experience table/;
 
-function show(page: ReactElement, path: string, at: string, ruleSystem: string, level: number, xp: number) {
+function show(page: ReactElement, path: string, at: string, ruleSystem: string, level: number, xp: number, routes: Record<string, Route> = {}) {
   const hero = Character.parse({
     id: 7, campaignId: 1, name: 'Aria', level, xp, hpCurrent: 9, hpMax: 9,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
@@ -49,6 +49,7 @@ function show(page: ReactElement, path: string, at: string, ruleSystem: string, 
     'GET /campaigns/1/characters': () => [hero],
     'GET /campaigns/1/characters/roster': () => [PartyCharacter.parse(hero)],
     'GET /encounters/1/aftermath': () => aftermath,
+    ...routes,
   });
   renderInApp(<AsMember role="dm"><Routes><Page path={path} element={page} /></Routes></AsMember>, at);
   return server;
@@ -114,6 +115,35 @@ test('13th Age offers no points on the Party page, also not through a link', asy
   cleanup();
   await openParty('dnd5e', 3, 0, '?action=award-xp');
   expect(await screen.findByRole('heading', { name: 'Award party XP' })).toBeTruthy();
+});
+
+test('the link after a fight opens the form with the active characters selected, and keeps what the DM then selects', async () => {
+  const { routes, to } = show(<PartyPage />, '/c/:campaignId/party', '/c/1/party?action=award-xp&amount=50', 'dnd5e', 3, 0, {
+    // The page knows the campaign before it knows the characters, as in the browser.
+    'GET /campaigns/1/characters/roster': () => new Promise((resolve) => { setTimeout(() => resolve([]), 50); }),
+  });
+  const aria = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /^Select Aria/ });
+  expect(await screen.findByRole('button', { name: 'Award XP to 1 recipient' })).toBeTruthy();
+  expect(aria().checked).toBe(true);
+
+  fireEvent.click(aria());
+  const before = to('GET', '/campaigns/1/characters').length;
+  const [hero] = routes['GET /campaigns/1/characters']!({ method: 'GET', path: '', body: undefined }) as Character[];
+  routes['GET /campaigns/1/characters'] = () => [{ ...hero!, xp: 25 }];
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(to('GET', '/campaigns/1/characters').length).toBeGreaterThan(before));
+  expect(await screen.findByText('25')).toBeTruthy();
+  expect(aria().checked).toBe(false);
+});
+
+test('the form also selects them when the characters arrive only at the second try', async () => {
+  const { routes } = show(<PartyPage />, '/c/:campaignId/party', '/c/1/party?action=award-xp', 'dnd5e', 3, 0, {
+    'GET /campaigns/1/characters/roster': () => refusal(500),
+  });
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  routes['GET /campaigns/1/characters/roster'] = () => [];
+  fireEvent.click(retry);
+  expect(await screen.findByRole('button', { name: 'Award XP to 1 recipient' })).toBeTruthy();
 });
 
 test('after a fight, only a game with experience points links to the form for them', async () => {

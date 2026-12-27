@@ -17,13 +17,6 @@ import { TermHelp } from '../../components/TermHelp';
 import { useSaveFeedback } from '../../components/SaveFeedback';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
-const DANGER_LABEL: Record<DangerLevel, string> = {
-  low: 'Low',
-  moderate: 'Moderate',
-  high: 'High',
-  deadly: 'Deadly',
-};
-
 export function StatusHeader({
   campaignId,
   summary,
@@ -52,7 +45,7 @@ export function StatusHeader({
     description: campaign.description,
     dangerLevel: campaign.dangerLevel,
   });
-  const feedback = useSaveFeedback('Campaign details');
+  const feedback = useSaveFeedback(t('dashboard.status.details'));
   const saving = feedback.state === 'saving';
 
   // Inline editor and Settings share the same durable explicit-save lifecycle.
@@ -85,7 +78,7 @@ export function StatusHeader({
 
   async function save() {
     if (!name.trim()) {
-      feedback.fail('Campaign name is required.');
+      feedback.fail(t('home.fields.nameRequired'));
       return;
     }
     if (saving) return;
@@ -112,13 +105,13 @@ export function StatusHeader({
     } catch (err) {
       // Preserve the in-flight values on failure so a transient 5xx doesn't
       // silently discard what the DM typed (issue #750 acceptance criterion).
-      feedback.fail(err instanceof ApiError ? err.message : "Couldn't save changes.");
+      feedback.fail(err instanceof ApiError ? err.message : t('dashboard.status.saveFailed'));
     }
   }
 
   if (editing) {
     return (
-      <Card density="compact" elev="sm" style={{ padding: 16 }} aria-label="Edit campaign details">
+      <Card density="compact" elev="sm" style={{ padding: 16 }} aria-label={t('dashboard.status.editDetails')}>
         <CampaignMetadataFields
           idPrefix="dashboard-campaign"
           name={name}
@@ -133,10 +126,10 @@ export function StatusHeader({
         <div className="flex gap-2 justify-end items-center">
           {feedback.announcement}
           <Btn ghost onClick={cancel} disabled={saving}>
-            Cancel
+            {t('common.cancel')}
           </Btn>
           <Btn onClick={save} disabled={saving || !name.trim() || !dirty}>
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('common.saving') : t('common.save')}
           </Btn>
         </div>
       </Card>
@@ -146,7 +139,7 @@ export function StatusHeader({
   // Design: header row is just the campaign name + a wrapped chip row
   // (session, danger, location) — no boxed card. See Campfire.dc.html ~L417-425.
   return (
-    <section className="cf-brand-scene" aria-label="Campaign overview">
+    <section className="cf-brand-scene" aria-label={t('dashboard.status.overview')}>
       <PageHeader title={campaign.name}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
         {liveEncounter && (
@@ -155,11 +148,11 @@ export function StatusHeader({
             className="tag tag-accent"
             style={{ whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'none' }}
           >
-            Live · Round {liveEncounter.round}
+            {t('dashboard.status.live', { round: liveEncounter.round })}
           </Link>
         )}
         <span className="tag tag-neutral" style={{ whiteSpace: 'nowrap' }}>
-          {formatCampaignSessionPosition(campaign)}
+          {formatCampaignSessionPosition(campaign, t)}
         </span>
         {/* Issue #871: "Campaign danger · X" (not bare "X danger") names the scope so this
             reads distinctly from the adjacent live "Round N" state, and the TermHelp trigger
@@ -172,7 +165,7 @@ export function StatusHeader({
             gap separate groups instead of members. */}
         <span className="cf-term-help-pair">
           <span className="tag tag-accent" style={{ whiteSpace: 'nowrap' }}>
-            Campaign danger · {DANGER_LABEL[campaign.dangerLevel]}
+            {t('dashboard.status.danger', { level: t(`home.danger.${campaign.dangerLevel}`) })}
           </span>
           <TermHelp termId="dangerLevel" />
         </span>
@@ -187,7 +180,7 @@ export function StatusHeader({
               {currentLocation.name}
             </Link>
           ) : (
-            'Location unset'
+            t('dashboard.status.noLocation')
           )}
         </span>
         {isDm && (
@@ -201,13 +194,13 @@ export function StatusHeader({
                 className="btn btn-ghost"
                 style={{ fontSize: 12, textDecoration: 'none' }}
               >
-                <GameIcon slug="tv" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />Cast
+                <GameIcon slug="tv" size={UI_ICON_SIZE.xs} className="inline align-text-bottom mr-1" />{t('nav.playerDisplay')}
               </Link>
               <TermHelp termId="cast" />
             </span>
             {canDmWrite && (
             <Btn ghost style={{ fontSize: 12 }} title={t('common.dmOnly')} onClick={startEdit}>
-              ✎ Edit
+              ✎ {t('common.edit')}
             </Btn>
             )}
           </>

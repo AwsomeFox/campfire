@@ -9,8 +9,8 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { AI_EXTERNAL_PROVIDER_PRIVACY, type Me } from '@campfire/schema';
+import { Trans, useTranslation } from 'react-i18next';
+import type { Me } from '@campfire/schema';
 import { api, ApiError, API } from '../../lib/api';
 import { safeInternalPath } from '../../lib/safeInternalPath';
 import { joinPublicBase } from '../../lib/public-base';
@@ -23,56 +23,26 @@ import { GameIcon } from '../../components/GameIcon';
 import { BrandMark } from '../../components/BrandMark';
 import { PasswordInput } from '../../components/PasswordInput';
 import {
-  AUTH_CREDENTIALS_ERROR,
   AUTH_ERROR_IDS,
   AUTH_FIELD_IDS,
-  AUTH_GENERIC_ERROR,
-  AUTH_LOCAL_DISABLED_ERROR,
-  AUTH_RATE_LIMIT_ERROR,
   type AuthErrorState,
   describedBy,
   focusAuthError,
 } from './authFormA11y';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
-/** Footer tagline on the login landing pitch (sourced from the privacy manifest). */
-export const LOGIN_FOOTER_TAGLINE = AI_EXTERNAL_PROVIDER_PRIVACY.loginTagline;
-
 /** The value-prop highlights shown on the landing hero. Icons degrade gracefully. */
-export const FEATURES: { icon: string; title: string; body: string }[] = [
-  {
-    icon: 'rolling-dices',
-    title: 'An AI Dungeon Master',
-    body: 'Three ways to play. You run the game with AI help: it only proposes, and nothing changes until you approve it. Or the AI runs the game and acts as the DM — narrating, rolling dice, moving HP and conditions within the limits you set — while you approve every change. Or the AI runs it alone.',
-  },
-  {
-    icon: 'treasure-map',
-    title: 'Battle maps & fog of war',
-    body: 'Grid maps, tokens, initiative and HP bands — with the monster HP and hidden NPCs only the DM can see.',
-  },
-  {
-    icon: 'open-book',
-    title: 'Real rule systems',
-    body: 'D&D 5e, Pathfinder 2e, Open Legend and more — statblocks, spells and rules lookups, installed from open sources.',
-  },
-  {
-    icon: 'quill-ink',
-    title: 'Your whole world, in one place',
-    body: 'Quests, NPCs, factions, locations, a living timeline, session prep and auto-drafted recaps.',
-  },
-  {
-    icon: 'processor',
-    title: 'Agent-operable over MCP',
-    body: 'Run an entire campaign from an AI agent with a scoped token — every action audited, every write role-gated.',
-  },
-  {
-    icon: 'shield',
-    title: AI_EXTERNAL_PROVIDER_PRIVACY.loginFeatureTitle,
-    body: AI_EXTERNAL_PROVIDER_PRIVACY.loginFeatureBody,
-  },
+const FEATURES: { icon: string; key: string }[] = [
+  { icon: 'rolling-dices', key: 'aiDm' },
+  { icon: 'treasure-map', key: 'maps' },
+  { icon: 'open-book', key: 'rules' },
+  { icon: 'quill-ink', key: 'world' },
+  { icon: 'processor', key: 'mcp' },
+  { icon: 'shield', key: 'private' },
 ];
 
 function BrandIntro() {
+  const { t } = useTranslation();
   return (
     <header className="login-intro">
       <div className="flex items-center gap-3">
@@ -80,21 +50,22 @@ function BrandIntro() {
         <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.01em', color: 'var(--color-text)' }}>Campfire</span>
       </div>
 
-      <h1>Gather your whole campaign around one fire.</h1>
+      <h1>{t('auth.login.heading')}</h1>
       <p className="text-muted">
-        The self-hosted home for your tabletop game — private, shared, and ready when your table is.
+        {t('auth.login.lead')}
       </p>
     </header>
   );
 }
 
 function LandingPitch() {
+  const { t } = useTranslation();
   return (
     <section className="login-pitch" aria-labelledby="login-pitch-title">
-      <h2 id="login-pitch-title">Everything your table needs</h2>
+      <h2 id="login-pitch-title">{t('auth.login.pitchTitle')}</h2>
       <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
         {FEATURES.map((f) => (
-          <div key={f.title} className="flex gap-3">
+          <div key={f.key} className="flex gap-3">
             <span
               className="shrink-0 grid place-items-center"
               style={{
@@ -105,18 +76,18 @@ function LandingPitch() {
                 border: '1px solid var(--color-divider)',
               }}
             >
-              <GameIcon slug={f.icon} size={UI_ICON_SIZE.md} className="text-[var(--color-accent)]" title={f.title} />
+              <GameIcon slug={f.icon} size={UI_ICON_SIZE.md} className="text-[var(--color-accent)]" title={t(`auth.login.features.${f.key}.title`)} />
             </span>
             <div className="flex flex-col" style={{ gap: 2 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--color-text)' }}>{f.title}</span>
-              <span className="text-muted" style={{ fontSize: 12, lineHeight: 1.5 }}>{f.body}</span>
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--color-text)' }}>{t(`auth.login.features.${f.key}.title`)}</span>
+              <span className="text-muted" style={{ fontSize: 12, lineHeight: 1.5 }}>{t(`auth.login.features.${f.key}.body`)}</span>
             </div>
           </div>
         ))}
       </div>
 
       <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
-        {LOGIN_FOOTER_TAGLINE}
+        {t('auth.login.tagline')}
       </p>
     </section>
   );
@@ -145,6 +116,7 @@ function LocalLoginForm({
   primary: boolean;
   focusOnMount?: boolean;
 }) {
+  const { t } = useTranslation();
   // Credential failures associate both fields with one alert (announce once).
   // Rate-limit / server / disabled failures use a form summary only.
   const credentialsError =
@@ -156,7 +128,7 @@ function LocalLoginForm({
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-3" noValidate>
       <div className="field">
-        <label htmlFor={AUTH_FIELD_IDS.username}>Username</label>
+        <label htmlFor={AUTH_FIELD_IDS.username}>{t('auth.username')}</label>
         <input
           id={AUTH_FIELD_IDS.username}
           className="input"
@@ -173,7 +145,7 @@ function LocalLoginForm({
         />
       </div>
       <div className="field">
-        <label htmlFor={AUTH_FIELD_IDS.password}>Password</label>
+        <label htmlFor={AUTH_FIELD_IDS.password}>{t('auth.password')}</label>
         <PasswordInput
           id={AUTH_FIELD_IDS.password}
           className="input"
@@ -202,12 +174,12 @@ function LocalLoginForm({
       )}
 
       <button type="submit" className={`btn ${primary ? 'btn-primary' : 'btn-secondary'} btn-block`} style={{ minHeight: 44 }} disabled={submitting}>
-        {submitting ? 'Signing in…' : 'Sign in'}
+        {submitting ? t('auth.signingIn') : t('auth.signIn')}
       </button>
 
       <p className="text-center" style={{ margin: 0, fontSize: 12 }}>
         <Link to="/reset-password" className="text-muted">
-          Forgot password?
+          {t('auth.forgotPassword')}
         </Link>
       </p>
     </form>
@@ -357,24 +329,24 @@ export function LoginPage() {
       navigate(redirectTo, { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
-        setError({ kind: 'form', message: AUTH_LOCAL_DISABLED_ERROR });
+        setError({ kind: 'form', message: t('auth.errors.localDisabled') });
       } else if (err instanceof ApiError && err.status === 401) {
         // One alert, both fields marked invalid — distinguish from rate-limit /
         // server failures which stay form-summary-only (issue #449).
         setError({
           kind: 'fields',
           fields: {
-            username: AUTH_CREDENTIALS_ERROR,
-            password: AUTH_CREDENTIALS_ERROR,
+            username: t('auth.errors.credentials'),
+            password: t('auth.errors.credentials'),
           },
           focus: 'username',
         });
       } else if (err instanceof ApiError && err.status === 429) {
-        setError({ kind: 'form', message: AUTH_RATE_LIMIT_ERROR });
+        setError({ kind: 'form', message: t('auth.errors.rateLimit') });
       } else {
         setError({
           kind: 'form',
-          message: err instanceof ApiError ? err.message : AUTH_GENERIC_ERROR,
+          message: err instanceof ApiError ? err.message : t('auth.errors.generic'),
         });
       }
     } finally {
@@ -406,10 +378,10 @@ export function LoginPage() {
           <span className="login-auth-mark" aria-hidden="true"><BrandMark /></span>
           <div>
             <h2 id="login-title" ref={headingRef} tabIndex={-1} style={{ margin: 0 }}>
-              Sign in
+              {t('auth.signIn')}
             </h2>
             <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              to your Campfire server
+              {t('auth.login.toServer')}
             </p>
           </div>
         </div>
@@ -420,7 +392,7 @@ export function LoginPage() {
             data-testid="session-expired-banner"
             style={{
               width: '100%',
-              textAlign: 'left',
+              textAlign: 'start',
               padding: '10px 12px',
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--color-divider)',
@@ -438,24 +410,24 @@ export function LoginPage() {
 
         {loading ? (
           <p role="status" className="text-muted" style={{ margin: 0, fontSize: 13 }}>
-            Checking sign-in options…
+            {t('auth.login.checking')}
           </p>
         ) : oidcEnabled ? (
           <>
             <a href={oidcLoginHref} className="btn btn-primary btn-block" style={{ minHeight: 44 }}>
-              Sign in with {oidcProviderName}
+              {t('auth.login.signInWith', { provider: oidcProviderName })}
             </a>
             <p className="text-muted" style={{ margin: '2px 0 0', fontSize: 11 }}>
-              SSO creates your Campfire account.
+              {t('auth.login.ssoCreates')}
               <br />
-              Campaign access and DM, player, or viewer roles are assigned inside Campfire.
+              {t('auth.login.ssoRoles')}
             </p>
             {showLocalForm ? (
               <div className="w-full flex flex-col gap-3" style={{ marginTop: 6 }}>
                 <div className="hr" style={{ margin: 0 }} />
                 {!localLoginEnabled && (
                   <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>
-                    Local sign-in is restricted to server administrators.
+                    {t('auth.login.adminOnly')}
                   </p>
                 )}
                 <LocalLoginForm
@@ -479,8 +451,8 @@ export function LoginPage() {
                 onClick={() => setShowLocalForm(true)}
               >
                 {localLoginEnabled
-                  ? 'Sign in with username & password instead'
-                  : 'Administrator local sign-in'}
+                  ? t('auth.login.useLocal')
+                  : t('auth.login.useAdminLocal')}
               </button>
             )}
           </>
@@ -488,7 +460,7 @@ export function LoginPage() {
           <div className="w-full">
             {!localLoginEnabled && (
               <p className="text-muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
-                Local sign-in is restricted to server administrators.
+                {t('auth.login.adminOnly')}
               </p>
             )}
             <LocalLoginForm
@@ -507,7 +479,7 @@ export function LoginPage() {
 
         {!loading && signupEnabled && (
           <Link to="/signup" className="btn btn-ghost" style={{ fontSize: 12.5, marginTop: 2 }}>
-            New here? Create an account
+            {t('auth.login.newHere')}
           </Link>
         )}
       </div>
@@ -527,14 +499,16 @@ export function LoginPage() {
             <path d="M5 14v5h14v-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <span>
-            Installs like an app — open the browser menu and choose{' '}
-            <span style={{ color: 'var(--color-text)' }}>Add to Home Screen</span>.
+            <Trans
+              i18nKey="auth.login.installHint"
+              components={[<span key="add" style={{ color: 'var(--color-text)' }} />]}
+            />
           </span>
         </div>
       )}
 
       <p className="text-center text-muted" style={{ margin: 0, fontSize: 11 }}>
-        Self-hosted with ❤️ · campfire v{__APP_VERSION__}
+        {t('auth.footer', { version: __APP_VERSION__ })}
       </p>
     </div>
   );

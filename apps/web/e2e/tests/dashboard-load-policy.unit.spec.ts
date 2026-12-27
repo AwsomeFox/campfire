@@ -10,6 +10,7 @@ import {
   failureAfterCancel,
   shouldShowSkeletonRetry,
 } from '../../src/features/dashboard/dashboardLoadPolicy';
+import { enText } from '../lib/enText';
 
 test.describe('dashboard load policy (#581 follow-up)', () => {
   test('SSE/schedule catch-up is always background so it cannot abort first load', () => {
@@ -17,7 +18,7 @@ test.describe('dashboard load policy (#581 follow-up)', () => {
   });
 
   test('cancel before projection yields a Retry-able failure', () => {
-    expect(failureAfterCancel(42)).toEqual({
+    expect(failureAfterCancel(42, enText)).toEqual({
       campaignId: 42,
       message: 'Dashboard load cancelled.',
     });

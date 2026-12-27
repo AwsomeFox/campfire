@@ -60,7 +60,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
         return list;
       } catch (err) {
         if (activeCampaignIdRef.current !== forCampaignId) return null;
-        setError(err instanceof ApiError ? err.message : "Couldn't load handouts.");
+        setError(err instanceof ApiError ? err.message : t('dashboard.handouts.loadFailed'));
         return null;
       } finally {
         if (activeCampaignIdRef.current === forCampaignId) {
@@ -68,7 +68,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
         }
       }
     });
-  }, [campaignId]);
+  }, [campaignId, t]);
 
   useEffect(() => {
     activeCampaignIdRef.current = campaignId;
@@ -88,7 +88,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
       return true;
     } catch (err) {
       // Only revealing asks first, so only then is a dialog open.
-      (a.hidden ? setDialogError : setError)(err instanceof ApiError ? err.message : "Couldn't update the handout.");
+      (a.hidden ? setDialogError : setError)(err instanceof ApiError ? err.message : t('dashboard.handouts.updateFailed'));
       return false;
     } finally {
       setBusyId(null);
@@ -111,7 +111,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
       await api.patch(`${API}/attachments/${editing.id}/metadata`, { ...draft, updatedAt: editing.updatedAt });
       setEditing(null); await load();
     } catch (err) {
-      setDialogError(err instanceof ApiError && err.status === 409 ? 'This handout changed elsewhere. Your text is still here; save again to replace the other version.' : err instanceof ApiError ? err.message : "Couldn't save handout metadata.");
+      setDialogError(err instanceof ApiError && err.status === 409 ? t('dashboard.handouts.changedElsewhere') : err instanceof ApiError ? err.message : t('dashboard.handouts.saveFailed'));
       if (err instanceof ApiError && err.status === 409) {
         // Refresh the open editor's updatedAt (and row) so Retry can succeed;
         // keep the local draft so the DM can review their pending edits.
@@ -135,7 +135,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
       {/* While there are none, the line to add one says enough. */}
       {(items === null || error || visible.length > 0) && (
         <div style={{ padding: '12px 14px' }}>
-          <span className="card-kicker">Handouts</span>
+          <span className="card-kicker">{t('dashboard.handouts.title')}</span>
         </div>
       )}
 
@@ -197,11 +197,11 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
                   <div className="text-[11px] text-[var(--color-neutral-500)]" style={{ marginTop: 2 }}>
                     {meta.attribution || meta.creator}
                     {meta.license ? `${meta.attribution || meta.creator ? ' · ' : ''}${meta.license}` : ''}
-                    {meta.sourceUrl && <><span>{meta.attribution || meta.creator || meta.license ? ' · ' : ''}</span><a href={meta.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: 'var(--color-accent)' }}>Source</a></>}
+                    {meta.sourceUrl && <><span>{meta.attribution || meta.creator || meta.license ? ' · ' : ''}</span><a href={meta.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: 'var(--color-accent)' }}>{t('dashboard.handouts.source')}</a></>}
                   </div>
                 )}
                 <div style={{ marginTop: 2 }}>
-                  <Chip variant={a.hidden ? 'dm' : 'party'}>{a.hidden ? <><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> {t('common.dmOnly')}</> : <><GameIcon slug="eyeball" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> Revealed</>}</Chip>
+                  <Chip variant={a.hidden ? 'dm' : 'party'}>{a.hidden ? <><GameIcon slug="padlock" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> {t('common.dmOnly')}</> : <><GameIcon slug="eyeball" size={UI_ICON_SIZE.xs} className="inline align-text-bottom" /> {' '}{t('dashboard.handouts.revealed')}</>}</Chip>
                 </div>
                 {/* The visible labels are bare verbs: they used to repeat the filename
                     three times ("View fog-security-map.png", "Download …", "Print …"),
@@ -214,19 +214,19 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
                     href={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt })}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`View ${meta.title || a.filename}`}
+                    aria-label={t('dashboard.handouts.viewNamed', { name: meta.title || a.filename })}
                     style={{ color: 'var(--color-accent)' }}
                   >
-                    View
+                    {t('dashboard.handouts.view')}
                   </a>
                   <a
                     className="text-[11px] hover:underline"
                     href={attachmentFileUrl(a.id, { hidden: a.hidden, updatedAt: a.updatedAt }, { download: '1' })}
                     download={a.filename}
-                    aria-label={`Download ${meta.title || a.filename}`}
+                    aria-label={t('dashboard.handouts.downloadNamed', { name: meta.title || a.filename })}
                     style={{ color: 'var(--color-accent)' }}
                   >
-                    Download
+                    {t('dashboard.handouts.download')}
                   </a>
                   {a.mime !== 'application/pdf' && (
                     <button
@@ -238,26 +238,26 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
                           win.addEventListener('load', () => win.print(), { once: true });
                         }
                       }}
-                      aria-label={`Print ${meta.title || a.filename}`}
+                      aria-label={t('dashboard.handouts.printNamed', { name: meta.title || a.filename })}
                       style={{ color: 'var(--color-accent)' }}
                     >
-                      Print
+                      {t('dashboard.handouts.print')}
                     </button>
                   )}
                 </div>
               </div>
               {canDmWrite && (
                 <div className="flex items-center gap-1.5 flex-wrap" style={{ marginInlineStart: 'auto' }}>
-                  <Btn density="xs" ghost className="text-[11px]" onClick={() => { setEditing(a); setDraft(draftFor(a)); setDialogError(null); }}>Edit details</Btn>
+                  <Btn density="xs" ghost className="text-[11px]" onClick={() => { setEditing(a); setDraft(draftFor(a)); setDialogError(null); }}>{t('dashboard.handouts.editDetails')}</Btn>
                   <Btn
                     density="xs"
                     ghost
                     className="text-[11px]"
                     disabled={busyId === a.id}
                     onClick={() => void toggleReveal(a)}
-                    title={a.hidden ? 'Warn before revealing the raw handout file' : undefined}
+                    title={a.hidden ? t('dashboard.handouts.revealHint') : undefined}
                   >
-                    {busyId === a.id ? '…' : a.hidden ? 'Reveal' : 'Hide'}
+                    {busyId === a.id ? '…' : a.hidden ? t('dashboard.handouts.reveal') : t('dashboard.handouts.hide')}
                   </Btn>
                 </div>
               )}
@@ -272,14 +272,14 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
               </summary>
               <MapPurposePreview purpose="handout" surfacePurpose="handout" mode="upload" />
               <details className="text-[12px]" style={{ margin: '8px 0' }}>
-                <summary>Handout details (optional)</summary>
+                <summary>{t('dashboard.handouts.optionalDetails')}</summary>
                 <MetadataFields value={uploadMetadata} onChange={setUploadMetadata} />
               </details>
               <ImageUpload
                 campaignId={campaignId}
                 kind="image"
                 shape="rect"
-                label="Drop a handout image, or click to choose (PDFs also accepted; stays hidden until you reveal it)"
+                label={t('dashboard.handouts.drop')}
                 onUploaded={() => void load()}
                 onError={setError}
                 metadata={uploadMetadata}
@@ -290,7 +290,7 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
       )}
       {pendingReveal && (
         <ConfirmDialog
-          title="Reveal raw handout?"
+          title={t('dashboard.handouts.revealTitle')}
           body={
             <div className="space-y-3 text-sm text-slate-300" data-testid="handout-reveal-warning">
               <p className="m-0">
@@ -298,15 +298,13 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
               </p>
               <MapPurposePreview purpose="handout" surfacePurpose="handout" mode="reveal" />
               <p className="m-0 text-xs text-amber-300/90 border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 rounded px-2.5 py-2">
-                Revealing a handout exposes the raw image or PDF to players. Encounter fog,
-                hidden tokens, AoE filtering, and Cast player-safe projection do not protect
-                this file.
+                {t('dashboard.handouts.revealWarning')}
               </p>
             </div>
           }
           error={dialogErrorNote}
-          confirmLabel="Reveal raw file"
-          pendingLabel="Revealing…"
+          confirmLabel={t('dashboard.handouts.revealConfirm')}
+          pendingLabel={t('dashboard.handouts.revealing')}
           busy={busyId === pendingReveal.id}
           onConfirm={() => void commitVisibilityToggle(pendingReveal).then((ok) => {
             if (ok) setPendingReveal(null);
@@ -316,11 +314,11 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
       )}
       {editing && (
         <ConfirmDialog
-          title="Edit handout details"
+          title={t('dashboard.handouts.editTitle')}
           body={<MetadataFields value={draft} onChange={setDraft} />}
           error={dialogErrorNote}
-          confirmLabel="Save details"
-          pendingLabel="Saving…"
+          confirmLabel={t('dashboard.handouts.saveDetails')}
+          pendingLabel={t('common.saving')}
           busy={savingMetadata}
           onConfirm={() => void saveMetadata()}
           onCancel={() => setEditing(null)}
@@ -342,15 +340,16 @@ export function HandoutsCard({ campaignId }: { campaignId: number }) {
  * `TextInput` applies `cf-input`, which is what every other text field in the app uses.
  */
 function MetadataFields({ value, onChange }: { value: MetadataDraft; onChange: (next: MetadataDraft) => void }) {
-  const fields: Array<[keyof MetadataDraft, string]> = [['title', 'Title'], ['caption', 'Caption'], ['altText', 'Alt text'], ['creator', 'Creator'], ['sourceUrl', 'Source URL'], ['license', 'License'], ['rights', 'Rights'], ['attribution', 'Attribution']];
+  const { t } = useTranslation();
+  const fields: Array<keyof MetadataDraft> = ['title', 'caption', 'altText', 'creator', 'sourceUrl', 'license', 'rights', 'attribution'];
   return (
     <div className="space-y-2" data-testid="handout-metadata-fields">
-      {fields.map(([key, label]) => (
+      {fields.map((key) => (
         <label key={key} className="block text-xs">
-          {label}
+          {t(`dashboard.handouts.fields.${key}`)}
           <TextInput
             density="compact"
-            aria-label={label}
+            aria-label={t(`dashboard.handouts.fields.${key}`)}
             value={value[key]}
             onChange={(e) => onChange({ ...value, [key]: e.target.value })}
           />

@@ -6,6 +6,7 @@
  * Back/Forward still follows history independently.
  */
 import { Link, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   listOriginRestoreState,
   resolveDetailReturnTarget,
@@ -36,6 +37,7 @@ export function DetailPageWayfinding({
   trail,
   currentLabel,
 }: DetailPageWayfindingProps) {
+  const { t } = useTranslation();
   const location = useLocation();
   const { to, label, scrollY } = resolveDetailReturnTarget(
     location.state,
@@ -47,7 +49,7 @@ export function DetailPageWayfinding({
 
   return (
     <div className="space-y-1">
-      <nav aria-label="Return to list">
+      <nav aria-label={t('common.returnToList')}>
         <Link
           to={to}
           state={returnState}
@@ -58,7 +60,7 @@ export function DetailPageWayfinding({
         </Link>
       </nav>
       {trail && trail.length > 0 && currentLabel && (
-        <nav aria-label="Location breadcrumb" className="flex items-center gap-1.5 flex-wrap text-xs text-slate-400">
+        <nav aria-label={t('common.locationTrail')} className="flex items-center gap-1.5 flex-wrap text-xs text-slate-400">
           {trail.map((segment) => (
             <span key={segment.to} className="flex items-center gap-1.5">
               <Link to={segment.to} state={returnState} className="hover:text-amber-400">
