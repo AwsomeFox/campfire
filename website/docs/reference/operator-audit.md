@@ -12,7 +12,7 @@ This is the "what would I actually need?" pass, grounded in what's really built.
 | Step | State | Notes |
 |---|---|---|
 | Create a campaign | ✅ | Guided wizard, become DM automatically |
-| Choose a rule system | ✅ | A DM (not just an admin) can install a rule pack — D&D 5e (Open5e), Pathfinder 2e, or Open Legend live in one click; other systems via mirror URL or an uploaded open-licensed dataset — as a background job |
+| Choose a rule system | ✅ | A DM (not just an admin) can install a rule pack — D&D 5e (Open5e), Pathfinder 2e, Starfinder 2e, Open Legend or Ironsworn: Starforged live in one click; other systems via mirror URL or an uploaded open-licensed dataset — as a background job |
 | Get my players in | ✅ | Generate an **invite link / join code** from **Members → Invite** (per role, expiring, revocable); the player opens it, creates their own account, and lands in the campaign — no admin needed |
 | Set the table's safety expectations (session zero) | ✅ | A **session-zero charter** — lines & veils, agreed safety tools, house rules, tone — that the whole table reads and the DM edits |
 | Build the world (quests/NPCs/locations/map) | ✅ | Full CRUD, DM secrets, pin map, uploaded map image |
@@ -22,7 +22,7 @@ This is the "what would I actually need?" pass, grounded in what's really built.
 | Prep an encounter ahead of time | ✅ | "Preparing" state, add monsters from compendium |
 | Run combat at the table | ✅ | Initiative, turns, HP (incl. temp HP and 5e death saves), conditions, dice, add several identical monsters at once, HP writes back to sheets |
 | See changes live on my players' devices | ✅ | Combat streams over **SSE** (instant); the dashboard, quest board, party HP and notes refresh on a ~5s poll that pauses when the tab is hidden |
-| Award XP / level the party | ✅ | XP tracking with 5e thresholds, party-wide DM awards, and a guided level-up (level +1, new max HP, damage carried over) |
+| Award XP / level the party | ✅ | XP tracking (D&D 5e, Pathfinder 1e and 2e, and Starfinder 1e and 2e each with their own level table), DM awards to the characters the DM selects, and a guided level-up (level +1, new max HP, damage carried over) |
 | Hand out loot / track the party's gold | ✅ | Party treasury (coin) and per-character inventory items |
 | Write the session recap | ✅ | Manually, or ask an AI to draft it; record per-session **attendance** (which characters played) |
 | Sweep the scribe inbox into canon | ✅ | Player notes → quests/NPCs manually, or click **Sweep inbox** for AI-proposed edits (needs a campaign AI provider) |
@@ -52,7 +52,7 @@ combat, and getting players in without the admin have all since landed.)
 | Play at the table on my phone | 🟡 | Mobile nav works, but live combat is two taps into "More" and the "Live" chip only shows on the dashboard |
 | Tick objectives / edit my HP & conditions / roll dice | ✅ | All allowed for players; dice now on the dashboard too |
 | Take notes (private / to DM / to party) | ✅ | Three visibility levels, anchored to any entity |
-| Level up | ✅ | A guided level-up from the sheet's Experience card; I can see XP progress toward the next 5e threshold |
+| Level up | ✅ | A guided level-up from the sheet's Experience card; in a game with a level table that Campfire knows, I can see XP progress toward the next level |
 | Read recaps & shared notes between sessions | ✅ | Everything's there when I log in |
 | Get told when something happens | ✅ | An in-app **notification bell** — new recap, a reply to my note, "you were added," next session |
 | Reset my own password if I forget it | 🟡 | I can file a **forgot-password request**; since the server may have no mail transport, an admin approves it and relays a one-time reset code — no fully self-serve email reset yet |
@@ -72,7 +72,7 @@ since landed.)
 | Create player/DM accounts | ✅ | Admin → People and sign-in → Users one at a time, **or** let DMs bring their own via invite links, **or** flip on the **self-service signup** toggle. (Still no bulk import) |
 | Turn on SSO | ✅ | Configure OIDC from **Admin → People and sign-in → Sign-in → OIDC single sign-on** with a **Test connection** check — no restart — or via env vars; env values win and are badged in the UI |
 | Recover a forgotten password | 🟡 | Users can file a self-service request; since there's no mail transport I approve it and relay a one-time reset code (or still reset directly from Admin → People and sign-in → Users) |
-| Install rule content | ✅ | A **per-source picker**: D&D 5e (Open5e), Pathfinder 2e and Open Legend live in one click; Pathfinder 1e, Starfinder, 13th Age and OSR from a mirror URL or upload — installed as a **non-blocking background job** with per-section progress; a **DM can self-serve** (uninstall stays admin-only) |
+| Install rule content | ✅ | A **per-source picker**: D&D 5e (Open5e), Pathfinder 2e, Starfinder 2e, Open Legend, Ironsworn: Starforged and Cepheus Engine (text only) live in one click; Pathfinder 1e, Starfinder 1e, 13th Age and OSR from a mirror URL or upload — installed as a **non-blocking background job** with per-section progress; a **DM can self-serve** (uninstall stays admin-only) |
 | Back up the server | ✅ | Copy `/data`, **or** pull a WAL-safe whole-server archive (DB via `VACUUM INTO` + all uploads) from `GET /api/v1/backup`, restore it with `POST /api/v1/backup/restore`, and optionally schedule on-disk backups (`BACKUP_SCHEDULE_ENABLED`). Per-campaign JSON/Markdown export also exists |
 | See how the server is doing | ✅ | The **Admin overview** (`/admin`) shows a metrics snapshot — entity counts, on-disk DB size, uptime, running version, and recent activity |
 | Audit admin actions | ✅ | A **server-wide audit** (**Admin → Data → Audit log**, `/admin/audit`) of admin actions not tied to a campaign — account creation, settings changes, pack installs — alongside the per-campaign log. The same page discloses audit retention (default 365 days, auto-prune off unless enabled), supports dry-run counts, legal hold, archive-before-prune, backup freshness checks, and last-job status. |

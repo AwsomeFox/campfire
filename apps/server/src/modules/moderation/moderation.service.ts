@@ -46,7 +46,7 @@ import {
 import { nowIso } from '../../common/time';
 import { getRequestId } from '../../common/request-context';
 import { buildCursorListPage } from '../../common/cursor-pagination';
-import { assertAnchorVisible } from '../../common/anchor-visibility';
+import { visibleAnchorNames } from '../../common/anchor-visibility';
 import { canSee } from '../../common/note-visibility';
 import { auditActor, type RequestUser } from '../../common/user.types';
 import { AuditService, DEFAULT_AUDIT_RETENTION_DAYS, toAuditEntry } from '../audit/audit.service';
@@ -1577,8 +1577,9 @@ export class ModerationService implements OnApplicationBootstrap {
     // to an entity the reporter cannot see (issue #230's convention). A tombstoned
     // or quarantined comment IS reportable — reporting content that was just deleted
     // is the central case #601 exists for.
-    if (!row) throw new NotFoundException(`Comment ${targetId} not found`);
-    await assertAnchorVisible(this.db, campaignId, row.entityType as EntityType, row.entityId, role);
+    if (!row || !(await visibleAnchorNames(this.db, campaignId, row.entityType as EntityType, [row.entityId], role)).has(row.entityId)) {
+      throw new NotFoundException(`Comment ${targetId} not found`);
+    }
     return { targetType: 'comment', targetId, authorUserId: row.authorUserId, authorName: row.authorName };
   }
 

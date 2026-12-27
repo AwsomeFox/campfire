@@ -149,7 +149,12 @@ export function createLocaleFormatters(
 
       const ms = Math.max(0, now - time);
       const mins = Math.floor(ms / 60_000);
-      if (mins < 1) return 'just now';
+      if (mins < 1) {
+        const locale = getLocale();
+        // English keeps the friendlier phrase; any other language says its own "now".
+        if (!locale || /^en\b/i.test(locale)) return 'just now';
+        return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'second');
+      }
 
       const hours = Math.floor(mins / 60);
       const days = Math.floor(hours / 24);

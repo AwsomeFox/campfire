@@ -165,7 +165,7 @@ describe('timeline / in-world calendar (e2e)', () => {
       .send({ title: 'Should fail' });
     expect(playerCreate.status).toBe(403);
 
-    const evt = await request(server).post(`/api/v1/campaigns/${campaignId}/timeline`).set(dm).send({ title: 'Guarded' });
+    const evt = await request(server).post(`/api/v1/campaigns/${campaignId}/timeline`).set(dm).send({ title: 'Guarded', hidden: false });
     expect((await request(server).patch(`/api/v1/timeline/${evt.body.id}`).set(player).send({ title: 'x' })).status).toBe(403);
     expect((await request(server).delete(`/api/v1/timeline/${evt.body.id}`).set(viewer)).status).toBe(403);
   });

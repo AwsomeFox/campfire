@@ -169,10 +169,10 @@ describe('storylines (e2e)', () => {
       .patch(`/api/v1/beats/${beat1}/branches/${branchId}`)
       .set(player)
       .send({ label: 'hacked' });
-    expect(pUpdate.status).toBe(403);
+    expect(pUpdate.status).toBe(404);
   });
 
-  it('is DM-only: players and viewers get 403 on reads and writes', async () => {
+  it('is DM-only: players and viewers get 403 on the lists, and no arc exists for them', async () => {
     const server = ctx.app.getHttpServer();
     const arcRes = await request(server).post(`/api/v1/campaigns/${campaignId}/arcs`).set(dm).send({ title: 'Secret Arc' });
     const arcId = arcRes.body.id;
@@ -184,11 +184,11 @@ describe('storylines (e2e)', () => {
     // Player/viewer cannot read the arc list (DM-only planning surface).
     expect((await request(server).get(`/api/v1/campaigns/${campaignId}/arcs`).set(player)).status).toBe(403);
     expect((await request(server).get(`/api/v1/campaigns/${campaignId}/arcs`).set(viewer)).status).toBe(403);
-    expect((await request(server).get(`/api/v1/arcs/${arcId}`).set(player)).status).toBe(403);
+    expect((await request(server).get(`/api/v1/arcs/${arcId}`).set(player)).status).toBe(404);
 
     // Player cannot add a beat.
     const pBeat = await request(server).post(`/api/v1/arcs/${arcId}/beats`).set(player).send({ title: 'Nope' });
-    expect(pBeat.status).toBe(403);
+    expect(pBeat.status).toBe(404);
   });
 
   it('rejects unknown keys (strict DTO -> 400)', async () => {

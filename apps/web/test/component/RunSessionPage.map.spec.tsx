@@ -80,6 +80,22 @@ describe('changes to the map of a fight', () => {
     await waitFor(() => expect(map().busy).toBe(false));
   });
 
+  test('stay on the map while they are being saved, also when the fight is read again', async () => {
+    let stored = fight();
+    const { server } = await openFight({ routes: {
+      [`GET ${PATCH}`]: () => stored,
+      [`PATCH ${PATCH}`]: () => new Promise(() => {}),
+    } });
+    act(() => { map().onSetGrid({ gridSnap: true }); });
+    await waitFor(() => expect(server.to('PATCH', PATCH)).toHaveLength(1));
+
+    // Another device changes something else. The server does not know of the grid yet.
+    stored = saved('2026-01-01T00:00:02.000Z', { gridSnap: false, gridOpacity: 0.5 });
+    await liveStream.send({ type: 'encounter.updated', encounterId: 1 });
+    await waitFor(() => expect(map().encounter.gridOpacity).toBe(0.5));
+    expect(map().encounter.gridSnap).toBe(true);
+  });
+
   test.each([
     ['refused', no, /The server said no/],
     ['too late, because another device was first', () => refusal(409, { code: 'STALE_WRITE', message: 'stale' }), /Another device saved a newer encounter version/],

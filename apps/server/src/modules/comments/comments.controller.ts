@@ -238,7 +238,7 @@ export class CommentsController {
   })
   @ApiResponse({ status: 200, description: 'Comment (body redacted if tombstoned).', type: CommentDto })
   async get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.comments.getRowOrThrow(id, true);
+    const row = await this.comments.visibleRow(id, (campaignId) => this.access.effectiveRole(user, campaignId), true);
     const role = await this.access.requireMember(user, row.campaignId);
     return this.comments.getOrThrow(id, role);
   }
@@ -255,7 +255,7 @@ export class CommentsController {
   @ApiResponse({ status: 200, description: 'Updated comment.', type: CommentDto })
   @ApiResponse({ status: 409, description: 'STALE_WRITE with the current revision token.' })
   async update(@Param('id', ParseIntPipe) id: number, @Body() body: CommentUpdateDto, @CurrentUser() user: RequestUser) {
-    const row = await this.comments.getRowOrThrow(id);
+    const row = await this.comments.visibleRow(id, (campaignId) => this.access.effectiveRole(user, campaignId));
     const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
     const { expectedUpdatedAt, ...fields } = body;
     return this.comments.update(id, fields, user, role, { expectedUpdatedAt });
@@ -265,7 +265,7 @@ export class CommentsController {
   @ApiOperation({ summary: 'List comment edit history', description: 'Author or DM only, with normal anchor visibility checks.' })
   @ApiResponse({ status: 200, description: 'Prior comment-body snapshots, newest first.' })
   async revisions(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.comments.getRowOrThrow(id);
+    const row = await this.comments.visibleRow(id, (campaignId) => this.access.effectiveRole(user, campaignId));
     const role = await this.access.requireMember(user, row.campaignId);
     return this.comments.listRevisions(id, user, role);
   }
@@ -278,7 +278,7 @@ export class CommentsController {
     @Param('revisionId', ParseIntPipe) revisionId: number,
     @CurrentUser() user: RequestUser,
   ) {
-    const row = await this.comments.getRowOrThrow(id);
+    const row = await this.comments.visibleRow(id, (campaignId) => this.access.effectiveRole(user, campaignId));
     // Restoring a prior body is an edit by another name (issue #597) — the capability
     // gate is applied inside CommentsService.restoreRevision's update path.
     const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
@@ -296,7 +296,7 @@ export class CommentsController {
   })
   @ApiResponse({ status: 200, description: 'Tombstoned.', type: CommentDto })
   async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.comments.getRowOrThrow(id, true);
+    const row = await this.comments.visibleRow(id, (campaignId) => this.access.effectiveRole(user, campaignId), true);
     const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
     return this.comments.remove(id, user, role);
   }
@@ -312,7 +312,7 @@ export class CommentsController {
   })
   @ApiResponse({ status: 201, description: 'Restored comment.', type: CommentDto })
   async restore(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    const row = await this.comments.getRowOrThrow(id, true);
+    const row = await this.comments.visibleRow(id, (campaignId) => this.access.effectiveRole(user, campaignId), true);
     const role = await this.access.requireMemberOnWritableCampaign(user, row.campaignId);
     return this.comments.restore(id, user, role);
   }

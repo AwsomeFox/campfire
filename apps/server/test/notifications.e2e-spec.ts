@@ -422,7 +422,7 @@ describe('note_shared notifications (issue #105, e2e)', () => {
   });
 
   it('carries the entity link when the shared note is anchored', async () => {
-    const quest = await dm.post(`/api/v1/campaigns/${campaignId}/quests`).send({ title: 'The Patron' });
+    const quest = await dm.post(`/api/v1/campaigns/${campaignId}/quests`).send({ title: 'The Patron', hidden: false });
     const before = (await sharedFor(dm)).length;
 
     const res = await player.post(`/api/v1/campaigns/${campaignId}/notes`).send({

@@ -17,6 +17,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { CampaignSummary } from '@campfire/schema';
 import { NotesQuickRail } from './NotesQuickRail';
 import { DiceWidget } from './DiceWidget';
@@ -49,12 +50,6 @@ function panelClass(hidden: boolean): string {
   return hidden ? 'min-w-0 cf-dashboard-rail-panel-hidden' : 'min-w-0';
 }
 
-const TAB_LABEL: Record<RailTab, string> = {
-  notes: 'Notes',
-  checks: 'Checks',
-  talk: 'Talk',
-};
-
 export function TableRail({
   campaignId,
   openInboxCount,
@@ -67,6 +62,7 @@ export function TableRail({
   /** Check requests are raised by the DM only — the tab is absent for everyone else. */
   isDm: boolean;
 }) {
+  const { t } = useTranslation();
   // Built from `isDm` rather than filtered at render, so the roving tabindex and the
   // arrow-key wrap below are computed over the tabs that actually exist for this viewer.
   const tabs: RailTab[] = isDm ? ['notes', 'checks', 'talk'] : ['notes', 'talk'];
@@ -117,22 +113,22 @@ export function TableRail({
     // never engaged, and a long discussion put the tray below the fold again. `max-height` is
     // definite enough to constrain the row while still letting a short rail stay short.
     <div className="flex flex-col gap-3 min-w-0 2xl:grid 2xl:grid-rows-[auto_minmax(0,1fr)_auto] 2xl:gap-3 2xl:max-h-[calc(100vh-var(--app-header-h,0px)-5rem)]">
-      <div className="seg self-start inline-flex max-w-full" role="tablist" aria-label="Table rail sections">
-        {tabs.map((t) => {
-          const selected = tab === t;
+      <div className="seg self-start inline-flex max-w-full" role="tablist" aria-label={t('dashboard.rail.sections')}>
+        {tabs.map((id) => {
+          const selected = tab === id;
           return (
             <button
-              key={t}
+              key={id}
               ref={(el) => {
-                tabRefs.current[t] = el;
+                tabRefs.current[id] = el;
               }}
               type="button"
               role="tab"
-              id={`dashboard-rail-tab-${t}`}
+              id={`dashboard-rail-tab-${id}`}
               aria-selected={selected}
-              aria-controls={`dashboard-rail-panel-${t}`}
+              aria-controls={`dashboard-rail-panel-${id}`}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setTab(t)}
+              onClick={() => setTab(id)}
               onKeyDown={onTabKeyDown}
               className="seg-opt"
               // `.seg-opt`'s selected highlight is gated on `:has(input:checked)` and these are
@@ -149,7 +145,7 @@ export function TableRail({
                   : {}),
               }}
             >
-              {TAB_LABEL[t]}
+              {t(`dashboard.rail.${id}`)}
             </button>
           );
         })}

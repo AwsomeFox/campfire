@@ -70,8 +70,9 @@ link** you can send them.
 ## XP & levelling up
 
 After an encounter or a session, award XP from the **Party** page (**✦ Award XP**,
-DM only — every character gets the amount) or from a character sheet's
-**Experience** card (owner or DM, any amount, even negative to fix a mistake).
+DM only — active characters are selected for you, and each one you leave selected gets the
+amount) or from a character sheet's **Experience** card (owner or DM, any amount, even
+negative to fix a mistake).
 In a game with an experience table that Campfire knows, the sheet shows progress toward
 the next level and flags the character when the XP is enough. Pathfinder 1e uses the medium
 table. 13th Age has no experience points, so none of this shows there.
@@ -80,4 +81,5 @@ When it's time to level, hit **⬆ Level up** on the sheet's Experience card: it
 bumps the level by one and asks for the new max HP — the hit points gained are
 added to current HP too, so damage taken carries over. The flow is deliberately
 not gated on XP, so milestone campaigns can level whenever the story says so.
-The **Edit** form still exposes raw level/XP/HP max as an escape hatch.
+To fix a mistake, you can type the level and the max HP into the **Edit** form. It has no
+field for XP: correct that on the Experience card.

@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 /**
  * Campaign members & roles — /c/:campaignId/members.
@@ -38,32 +39,8 @@ import { formatDateTime } from '../../lib/format';
 import { GameIcon } from '../../components/GameIcon';
 import { AuditEntryRow } from './campaignAuditDisplay';
 import { firstGrapheme } from '../../lib/avatarText';
-import {
-  INVITE_COPY_FAILURE,
-  INVITE_COPY_SUCCESS,
-  inviteCopyButtonLabel,
-  inviteLinkFieldLabel,
-  inviteRoleOptions,
-} from './inviteRoleOptions';
-import {
-  ADD_MEMBER_CANCEL_LABEL,
-  ADD_MEMBER_DIALOG_TITLE,
-  ADD_MEMBER_ROLE_HELP,
-  ADD_MEMBER_ROLE_LABEL,
-  ADD_MEMBER_SEARCH_LABEL,
-  MEMBER_CHARACTER_LINK_HELP,
-  MEMBER_CHARACTER_TRANSFER_BODY,
-  MEMBER_CHARACTER_TRANSFER_CONFIRM_LABEL,
-  memberAddedAnnouncement,
-  memberCharacterControlLabel,
-  memberCharacterOptionLabel,
-  memberCharacterSavedAnnouncement,
-  memberCharacterTransferTitle,
-  memberDisplayName,
-  memberRemoveLabel,
-  memberRoleControlLabel,
-  memberRoleSavedAnnouncement,
-} from './memberControlsA11y';
+import { INVITE_ROLES } from './inviteRoleOptions';
+import { memberCharacterOptionLabel, memberDisplayName } from './memberControlsA11y';
 import { useDisclosure } from '../../components/useDisclosure';
 import { InviteQrCard } from './InviteQrCard';
 import { SafetyControlsCard } from '../safety/SafetyControlsCard';
@@ -73,12 +50,6 @@ const ROLE_CHIP: Record<Role, string> = {
   dm: 'cf-chip-dm',
   player: 'cf-chip-party',
   viewer: 'cf-chip-private',
-};
-const ROLE_LABEL: Record<Role, string> = { dm: 'DM', player: 'Player', viewer: 'Viewer' };
-const GRANT_SCOPE_LABEL: Record<GuestDmGrantScope, string> = {
-  dm: 'DM play authority',
-  membership_admin: 'Membership admin',
-  destructive: 'Destructive lifecycle',
 };
 
 export default function MembersPage() {
@@ -177,7 +148,7 @@ export default function MembersPage() {
       <div className="max-w-4xl cf-page">
         <Card className="text-center space-y-1">
           <p className="flex justify-center text-[var(--color-neutral-400)]"><GameIcon slug="padlock" size={28} reserveSpace /></p>
-          <p className="text-sm text-slate-300 font-semibold">You're not a member of this campaign</p>
+          <p className="text-sm text-slate-300 font-semibold">{t('members.notMember')}</p>
         </Card>
       </div>
     );
@@ -207,7 +178,7 @@ export default function MembersPage() {
         <PageHeader title={t('nav.yourData')} />
         {error && <ErrorNote message={error} onRetry={load} />}
         <Card className="space-y-3">
-          <h2 className="font-bold text-white text-sm border-b border-slate-700 pb-2">Members</h2>
+          <h2 className="font-bold text-white text-sm border-b border-slate-700 pb-2">{t('nav.members')}</h2>
           <ReadOnlyMemberTable members={members ?? []} />
         </Card>
         <AiConsentCard campaignId={id} members={members ?? []} myUserId={myUserId} onChange={() => load()} />
@@ -258,9 +229,9 @@ export default function MembersPage() {
 
       <Card className="space-y-3">
         <div className="flex items-center justify-between border-b border-slate-700 pb-2">
-          <h2 className="font-bold text-white text-sm m-0">Audit log</h2>
+          <h2 className="font-bold text-white text-sm m-0">{t('members.auditLog')}</h2>
           <Link to={`/c/${id}/audit`} className="text-[11px] text-secondary hover:text-white">
-            View full log →
+            {t('members.auditFull')}
           </Link>
         </div>
         {auditPanel.loading && !auditPanel.data && <Skeleton lines={3} />}
@@ -284,12 +255,12 @@ function inviteLinkFor(code: string): string {
 }
 
 /** "expires in 6d" / "expires in 3h" — invites are short-lived, no need for finer grain. */
-function expiresIn(iso: string): string {
+function expiresIn(iso: string, t: TFunction): string {
   const msLeft = new Date(iso).getTime() - Date.now();
-  if (msLeft <= 0) return 'expired';
+  if (msLeft <= 0) return t('members.invite.expired');
   const hours = Math.ceil(msLeft / 3_600_000);
-  if (hours < 24) return `expires in ${hours}h`;
-  return `expires in ${Math.ceil(hours / 24)}d`;
+  if (hours < 24) return t('members.invite.expiresHours', { count: hours });
+  return t('members.invite.expiresDays', { count: Math.ceil(hours / 24) });
 }
 
 /** Expiry preset options for invite creation (#821). */
@@ -318,28 +289,28 @@ function computeExpiryDays(preset: ExpiryPreset, customDate: string): number {
 }
 
 /** Human-readable expiry description for the preview. */
-function describeExpiry(preset: ExpiryPreset, customDate: string): string {
+function describeExpiry(preset: ExpiryPreset, customDate: string, t: TFunction): string {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   switch (preset) {
     case 'end-of-today': {
       const eod = new Date();
       eod.setHours(23, 59, 59, 999);
-      return `End of today (${formatDateTime(eod)} ${tz})`;
+      return `${t('members.invite.endOfToday')} (${formatDateTime(eod)} ${tz})`;
     }
     case '24h': {
       const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
-      return `24 hours (${formatDateTime(d)} ${tz})`;
+      return `${t('members.invite.hours24')} (${formatDateTime(d)} ${tz})`;
     }
     case '7d': {
       const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-      return `7 days (${formatDateTime(d)} ${tz})`;
+      return `${t('members.invite.days7')} (${formatDateTime(d)} ${tz})`;
     }
     case '30d': {
       const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-      return `30 days (${formatDateTime(d)} ${tz})`;
+      return `${t('members.invite.days30')} (${formatDateTime(d)} ${tz})`;
     }
     case 'custom': {
-      if (!customDate) return 'Select a date';
+      if (!customDate) return t('members.invite.selectDate');
       const d = new Date(customDate);
       return `${formatDateTime(d)} ${tz}`;
     }
@@ -365,20 +336,18 @@ function computeMaxUses(preset: MaxUsesPreset, customValue: string): number | nu
 }
 
 /** Human-readable max-uses description for the preview. */
-function describeMaxUses(preset: MaxUsesPreset, customValue: string): string {
+function describeMaxUses(preset: MaxUsesPreset, customValue: string, t: TFunction): string {
   switch (preset) {
     case 'unlimited':
-      return 'Unlimited';
+      return t('members.invite.unlimited');
     case '1':
-      return '1 use';
     case '5':
-      return '5 uses';
     case '10':
-      return '10 uses';
+      return t('members.invite.uses', { count: Number(preset) });
     case 'custom': {
       const n = parseInt(customValue, 10);
-      if (!Number.isFinite(n) || n < 1) return 'Enter a number';
-      return `${Math.min(n, 1000)} use${n === 1 ? '' : 's'}`;
+      if (!Number.isFinite(n) || n < 1) return t('members.invite.enterNumber');
+      return t('members.invite.uses', { count: Math.min(n, 1000) });
     }
   }
 }
@@ -454,7 +423,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
     try {
       await api.put(`${API}/campaigns/${campaignId}/invites/policy`, { enabled: true });
       await refreshCampaigns();
-      announce('Public invites re-enabled.');
+      announce(t('members.invite.resumed'));
     } catch (err) {
       setError(translateApiError(err, t, { fallbackKey: 'errors.loadFailed' }));
     } finally {
@@ -479,7 +448,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
 
   return (
     <Card id="invite" className="space-y-2.5" data-testid="invite-card">
-      <p className="card-kicker mb-0">Invite</p>
+      <p className="card-kicker mb-0">{t('members.invite.title')}</p>
 
       {lentDm && <p className="text-muted text-[12px] m-0">{t('admin.temporaryDm.invites')}</p>}
 
@@ -490,8 +459,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
           className="cf-inset border-amber-600/40 rounded px-3 py-2.5 space-y-1.5"
         >
           <p className="text-[12px] text-amber-200 m-0">
-            Public invites are suspended — outstanding join links return as invalid until you re-enable them.
-            Archiving or trashing a campaign suspends invites automatically; restore does not revive them.
+            {t('members.invite.suspended')}
           </p>
           <button
             className="btn btn-primary"
@@ -500,10 +468,10 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
             aria-busy={reactivating || undefined}
             onClick={() => void reactivate()}
           >
-            {reactivating ? 'Re-enabling…' : 'Re-enable invites'}
+            {reactivating ? t('members.invite.resuming') : t('members.invite.resume')}
           </button>
           {campaign?.status !== 'active' && (
-            <p className="text-muted text-[11px] m-0">Unarchive the campaign before re-enabling invites.</p>
+            <p className="text-muted text-[11px] m-0">{t('members.invite.unarchiveFirst')}</p>
           )}
         </div>
       )}
@@ -511,7 +479,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
       {/* Role */}
       <div className="flex gap-2 flex-wrap items-end">
         <div className="field" style={{ minWidth: 110 }}>
-          <label htmlFor={INVITE_ROLE_SELECT_ID}>Joins as</label>
+          <label htmlFor={INVITE_ROLE_SELECT_ID}>{t('members.invite.joinsAs')}</label>
           <select
             id={INVITE_ROLE_SELECT_ID}
             className="input"
@@ -519,9 +487,9 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
             onChange={(e) => setRole(e.target.value as InviteRole)}
             disabled={!canCreate}
           >
-            {inviteRoleOptions().map((opt) => (
-              <option key={opt.role} value={opt.role}>
-                {opt.description}
+            {INVITE_ROLES.map((option) => (
+              <option key={option} value={option}>
+                {t(`members.invite.${option}`)}
               </option>
             ))}
           </select>
@@ -530,7 +498,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
 
       {/* Expiry */}
       <div className="field">
-        <label htmlFor="invite-expiry">Link expires</label>
+        <label htmlFor="invite-expiry">{t('members.invite.linkExpires')}</label>
         <select
           id="invite-expiry"
           className="input"
@@ -539,18 +507,18 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
           onChange={(e) => setExpiryPreset(e.target.value as ExpiryPreset)}
           disabled={!canCreate}
         >
-          <option value="end-of-today">End of today</option>
-          <option value="24h">24 hours</option>
-          <option value="7d">7 days</option>
-          <option value="30d">30 days</option>
-          <option value="custom">Custom…</option>
+          <option value="end-of-today">{t('members.invite.endOfToday')}</option>
+          <option value="24h">{t('members.invite.hours24')}</option>
+          <option value="7d">{t('members.invite.days7')}</option>
+          <option value="30d">{t('members.invite.days30')}</option>
+          <option value="custom">{t('members.invite.custom')}</option>
         </select>
         {expiryPreset === 'custom' && (
           <input
             type="date"
             className="input mt-1.5"
             style={{ maxWidth: 200 }}
-            aria-label="Custom expiry date"
+            aria-label={t('members.invite.customDate')}
             min={minDate}
             max={maxDate}
             value={customDate}
@@ -562,7 +530,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
 
       {/* Max uses */}
       <div className="field">
-        <label htmlFor="invite-max-uses">Maximum uses</label>
+        <label htmlFor="invite-max-uses">{t('members.invite.maxUses')}</label>
         <select
           id="invite-max-uses"
           className="input"
@@ -571,18 +539,18 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
           onChange={(e) => setMaxUsesPreset(e.target.value as MaxUsesPreset)}
           disabled={!canCreate}
         >
-          <option value="unlimited">Unlimited</option>
-          <option value="1">1 use</option>
-          <option value="5">5 uses</option>
-          <option value="10">10 uses</option>
-          <option value="custom">Custom…</option>
+          <option value="unlimited">{t('members.invite.unlimited')}</option>
+          <option value="1">{t('members.invite.uses', { count: 1 })}</option>
+          <option value="5">{t('members.invite.uses', { count: 5 })}</option>
+          <option value="10">{t('members.invite.uses', { count: 10 })}</option>
+          <option value="custom">{t('members.invite.custom')}</option>
         </select>
         {maxUsesPreset === 'custom' && (
           <input
             type="number"
             className="input mt-1.5"
             style={{ maxWidth: 120 }}
-            aria-label="Custom max uses"
+            aria-label={t('members.invite.customUses')}
             min={1}
             max={1000}
             value={customMaxUses}
@@ -595,34 +563,34 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
       {/* Event recommendation badge */}
       {isEventPreset(expiryPreset, maxUsesPreset) && (
         <p className="text-[11px] text-emerald-400 m-0" data-testid="event-recommendation">
-          ✓ Recommended for events — short-lived and seat-limited
+          {t('members.invite.forEvents')}
         </p>
       )}
 
       {/* Preview section */}
       <div
         className="cf-inset border-slate-600/40 rounded px-3 py-2.5 space-y-1"
-        aria-label="Invite preview"
+        aria-label={t('members.invite.previewLabel')}
         data-testid="invite-preview"
       >
-        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest m-0">Preview</p>
+        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest m-0">{t('members.invite.preview')}</p>
         <p className="text-[12px] text-slate-300 m-0">
-          <span className="text-secondary">Role:</span>{' '}
-          <span className={`cf-chip ${ROLE_CHIP[role]}`}>{ROLE_LABEL[role]}</span>
+          <span className="text-secondary">{t('members.invite.role')}</span>{' '}
+          <span className={`cf-chip ${ROLE_CHIP[role]}`}>{t(`admin.actorRole.${role}`)}</span>
         </p>
         <p className="text-[12px] text-slate-300 m-0">
-          <span className="text-secondary">Expires:</span> {describeExpiry(expiryPreset, customDate)}
+          <span className="text-secondary">{t('members.invite.expires')}</span> {describeExpiry(expiryPreset, customDate, t)}
         </p>
         <p className="text-[12px] text-slate-300 m-0">
-          <span className="text-secondary">Max admissions:</span> {describeMaxUses(maxUsesPreset, customMaxUses)}
+          <span className="text-secondary">{t('members.invite.admissions')}</span> {describeMaxUses(maxUsesPreset, customMaxUses, t)}
         </p>
         <p className="text-[11px] text-amber-400/80 m-0 mt-1.5">
-          ⚠ Anyone with this link can join — treat it like a password.
+          {t('members.invite.warning')}
         </p>
       </div>
 
       <button className="btn btn-primary" style={{ minHeight: 36 }} onClick={create} disabled={creating || !canCreate}>
-        {creating ? 'Generating…' : 'Generate invite link'}
+        {creating ? t('members.invite.creating') : t('members.invite.create')}
       </button>
       </>)}
 
@@ -634,7 +602,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
       {error && (
         <p
           className="text-xs text-rose-400 m-0"
-          role={error === INVITE_COPY_FAILURE ? undefined : 'alert'}
+          role={error === t('members.invite.copyFailed') ? undefined : 'alert'}
         >
           {error}
         </p>
@@ -648,7 +616,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
           <div className="flex gap-2 flex-wrap items-center">
             <div className="field !mb-0" style={{ flex: 1, minWidth: 190 }}>
               <label className="sr-only" htmlFor={linkFieldId}>
-                {inviteLinkFieldLabel(invite.role, invite.id)}
+                {t('members.invite.linkName', { role: t(`admin.actorRole.${invite.role}`), id: invite.id })}
               </label>
               <input
                 id={linkFieldId}
@@ -660,20 +628,20 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
                 onFocus={(e) => e.currentTarget.select()}
               />
             </div>
-            <span className={`cf-chip ${ROLE_CHIP[invite.role]}`}>{ROLE_LABEL[invite.role]}</span>
+            <span className={`cf-chip ${ROLE_CHIP[invite.role]}`}>{t(`admin.actorRole.${invite.role}`)}</span>
             <span className="text-muted text-[11px] whitespace-nowrap" data-testid="invite-status">
-              {expiresIn(invite.expiresAt)}
+              {expiresIn(invite.expiresAt, t)}{' · '}
               {invite.maxUses != null
-                ? ` · ${invite.maxUses - invite.useCount} of ${invite.maxUses} remaining`
-                : ` · used ${invite.useCount}×`}
+                ? t('members.invite.remaining', { left: invite.maxUses - invite.useCount, max: invite.maxUses })
+                : t('members.invite.used', { count: invite.useCount })}
             </span>
             <CopyControl
               text={inviteLinkFor(invite.code)}
               selectTargetId={linkFieldId}
-              label="Copy link"
-              aria-label={inviteCopyButtonLabel(invite.role, invite.id)}
-              successAnnouncement={INVITE_COPY_SUCCESS}
-              failureAnnouncement={INVITE_COPY_FAILURE}
+              label={t('members.invite.copyLink')}
+              aria-label={t('members.invite.copyName', { role: t(`admin.actorRole.${invite.role}`), id: invite.id })}
+              successAnnouncement={t('members.invite.copied')}
+              failureAnnouncement={t('members.invite.copyFailed')}
               // Card-level error paragraph owns the visible failure copy (and the
               // #516 e2e assertion); skip the control's inline failure line.
               showFailureMessage={false}
@@ -686,14 +654,14 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
                 // otherwise a successful copy could silently dismiss an unrelated
                 // create/revoke failure that's still unresolved.
                 if (outcome.ok) {
-                  setError((current) => (current === INVITE_COPY_FAILURE ? null : current));
+                  setError((current) => (current === t('members.invite.copyFailed') ? null : current));
                 } else {
-                  setError(INVITE_COPY_FAILURE);
+                  setError(t('members.invite.copyFailed'));
                 }
               }}
             />
             <button className="btn btn-ghost" style={{ minHeight: 36, fontSize: 12.5 }} onClick={() => revoke(invite.id)}>
-              Revoke
+              {t('members.invite.revoke')}
             </button>
           </div>
           <InviteQrCard invite={invite} scannable={invitesEnabled} />
@@ -702,8 +670,7 @@ function InviteCard({ campaignId, lentDm }: { campaignId: number; lentDm: boolea
       })}
 
       <p className="text-muted text-[11.5px] m-0">
-        Anyone with a link creates their own account (or signs in) and joins as the chosen role — no server
-        admin needed. Revoke a link any time if it leaks.
+        {t('members.invite.help')}
       </p>
     </Card>
   );
@@ -721,9 +688,9 @@ function grantExpiryForPreset(preset: GrantDurationPreset): string {
   return new Date(Date.now() + ms).toISOString();
 }
 
-function grantStatus(grant: GuestDmGrant): 'active' | 'upcoming' | 'expired' | 'revoked' | 'handed back' {
+function grantStatus(grant: GuestDmGrant): 'active' | 'upcoming' | 'expired' | 'revoked' | 'handedBack' {
   if (grant.revokedAt) return 'revoked';
-  if (grant.handedBackAt) return 'handed back';
+  if (grant.handedBackAt) return 'handedBack';
   const now = Date.now();
   if (new Date(grant.startsAt).getTime() > now) return 'upcoming';
   if (new Date(grant.expiresAt).getTime() <= now) return 'expired';
@@ -780,7 +747,7 @@ function GuestDmGrantsCard({
         scopes,
         expiresAt: grantExpiryForPreset(duration),
       });
-      announce(`Temporary DM grant created for ${selectedMember ? memberDisplayName(selectedMember) : 'member'}.`);
+      announce(t('members.grant.created', { name: selectedMember ? memberDisplayName(selectedMember) : t('members.grant.someone') }));
       setSelectedUserId('');
       setScopes(['dm']);
       setDuration('2h');
@@ -799,7 +766,7 @@ function GuestDmGrantsCard({
     setLocalError(null);
     try {
       await api.post<GuestDmGrant>(`${API}/campaigns/${campaignId}/members/grants/${grantId}/revoke`, {});
-      announce('Temporary DM grant revoked.');
+      announce(t('members.grant.revoked'));
       onChange();
     } catch (err) {
       const msg = translateApiError(err, t, { fallbackKey: 'errors.loadFailed' });
@@ -813,13 +780,12 @@ function GuestDmGrantsCard({
   return (
     <Card className="space-y-2.5" data-testid="guest-dm-grants-card">
       <div className="flex items-center gap-2">
-        <p className="card-kicker mb-0">Temporary DM handoff</p>
-        {loading && !error && <span className="text-[11px] text-secondary">Loading grants…</span>}
+        <p className="card-kicker mb-0">{t('members.grant.title')}</p>
+        {loading && !error && <span className="text-[11px] text-secondary">{t('members.grant.loading')}</span>}
       </div>
       {lentDm && <p className="text-muted text-[11.5px] m-0">{t('admin.temporaryDm.lend')}</p>}
       {!lentDm && <p className="text-muted text-[11.5px] m-0">
-        Give a trusted guest limited DM authority for a session. The default scope can run play and read DM-only
-        prep, but cannot manage members, demote the protected owner, or trash/purge the campaign.
+        {t('members.grant.intro')}
         {' '}{t('admin.temporaryDm.never')}
       </p>}
       {(error || localError) && <ErrorNote message={error ?? localError ?? ''} onRetry={error ? onRetry : undefined} />}
@@ -827,38 +793,38 @@ function GuestDmGrantsCard({
       {!lentDm && <div className="cf-inset border-slate-600/40 rounded px-3 py-2.5 space-y-2">
         <div className="grid sm:grid-cols-2 gap-2">
           <div className="field">
-            <label htmlFor="guest-dm-member">Member</label>
+            <label htmlFor="guest-dm-member">{t('members.grant.member')}</label>
             <select
               id="guest-dm-member"
               className="input"
               value={selectedUserId}
               onChange={(event) => setSelectedUserId(event.target.value ? Number(event.target.value) : '')}
             >
-              <option value="">Choose a member…</option>
+              <option value="">{t('members.grant.choose')}</option>
               {eligibleMembers.map((member) => (
                 <option key={member.id} value={member.userId}>
-                  {memberDisplayName(member)}{member.primaryOwner ? ' (protected owner)' : ''}
+                  {member.primaryOwner ? t('members.grant.owner', { name: memberDisplayName(member) }) : memberDisplayName(member)}
                 </option>
               ))}
             </select>
           </div>
           <div className="field">
-            <label htmlFor="guest-dm-duration">Expires</label>
+            <label htmlFor="guest-dm-duration">{t('members.grant.expires')}</label>
             <select
               id="guest-dm-duration"
               className="input"
               value={duration}
               onChange={(event) => setDuration(event.target.value as GrantDurationPreset)}
             >
-              <option value="2h">In 2 hours</option>
-              <option value="24h">In 24 hours</option>
-              <option value="7d">In 7 days</option>
+              <option value="2h">{t('members.grant.in2h')}</option>
+              <option value="24h">{t('members.grant.in24h')}</option>
+              <option value="7d">{t('members.grant.in7d')}</option>
             </select>
           </div>
         </div>
 
         <fieldset className="space-y-1">
-          <legend className="text-[10px] font-bold uppercase tracking-wide text-secondary">Scopes</legend>
+          <legend className="text-[10px] font-bold uppercase tracking-wide text-secondary">{t('members.grant.scopes')}</legend>
           {(['dm', 'membership_admin', 'destructive'] as GuestDmGrantScope[]).map((scope) => (
             <label key={scope} className="flex items-center gap-2 text-[12px] text-slate-300">
               <input
@@ -866,42 +832,45 @@ function GuestDmGrantsCard({
                 checked={scopes.includes(scope)}
                 onChange={(event) => toggleScope(scope, event.target.checked)}
               />
-              <span>{GRANT_SCOPE_LABEL[scope]}</span>
+              <span>{t(`members.grant.${scope}`)}</span>
             </label>
           ))}
         </fieldset>
 
-        <div className="cf-inset border-amber-500/25 rounded px-3 py-2 space-y-1" aria-label="Guest DM grant preview">
-          <p className="text-[10px] font-bold text-amber-500 uppercase tracking-widest m-0">Preview</p>
+        <div className="cf-inset border-amber-500/25 rounded px-3 py-2 space-y-1" aria-label={t('members.grant.previewLabel')}>
+          <p className="text-[10px] font-bold text-amber-500 uppercase tracking-widest m-0">{t('members.invite.preview')}</p>
           <p className="text-[12px] text-slate-300 m-0">
-            {selectedMember ? memberDisplayName(selectedMember) : 'Selected member'} receives {scopes.map((scope) => GRANT_SCOPE_LABEL[scope]).join(', ')}
-            {' '}until {formatDateTime(previewExpiry)}.
+            {t('members.grant.preview', {
+              name: selectedMember ? memberDisplayName(selectedMember) : t('members.grant.selected'),
+              scopes: scopes.map((scope) => t(`members.grant.${scope}`)).join(', '),
+              when: formatDateTime(previewExpiry),
+            })}
           </p>
           <p className={`text-[11px] m-0 ${safeDefault ? 'text-emerald-400' : 'text-amber-300'}`}>
             {safeDefault
-              ? 'Safe default: membership admin and destructive actions stay excluded.'
-              : 'Elevated scopes selected: use only for trusted co-DMs.'}
+              ? t('members.grant.safe')
+              : t('members.grant.elevated')}
           </p>
         </div>
 
         <Btn density="xs" className="text-xs" onClick={createGrant} disabled={creating || selectedUserId === ''}>
-          {creating ? 'Granting…' : 'Grant temporary DM'}
+          {creating ? t('members.grant.creating') : t('members.grant.create')}
         </Btn>
       </div>}
 
       <div className="space-y-1.5">
         {grants.length === 0 ? (
-          <p className="text-muted text-[11px] m-0">No temporary DM grants yet.</p>
+          <p className="text-muted text-[11px] m-0">{t('members.grant.empty')}</p>
         ) : (
           grants.map((grant) => {
             const status = grantStatus(grant);
             const activeOrUpcoming = status === 'active' || status === 'upcoming';
             return (
               <div key={grant.id} className="flex items-center gap-2 flex-wrap text-[12px] border-t border-slate-800 pt-2">
-                <span className="font-semibold text-white">{grant.displayName || grant.username || `User ${grant.granteeUserId}`}</span>
-                <span className="text-secondary">{status}</span>
-                <span className="text-muted">until {formatDateTime(grant.expiresAt)}</span>
-                <span className="text-muted">{grant.scopes.map((scope) => GRANT_SCOPE_LABEL[scope]).join(', ')}</span>
+                <span className="font-semibold text-white">{grant.displayName || grant.username || t('members.grant.unknownUser', { id: grant.granteeUserId })}</span>
+                <span className="text-secondary">{t(`members.grant.status.${status}`)}</span>
+                <span className="text-muted">{t('members.grant.until', { when: formatDateTime(grant.expiresAt) })}</span>
+                <span className="text-muted">{grant.scopes.map((scope) => t(`members.grant.${scope}`)).join(', ')}</span>
                 {activeOrUpcoming && (
                   <button
                     type="button"
@@ -909,7 +878,7 @@ function GuestDmGrantsCard({
                     disabled={mutatingGrantId === grant.id}
                     onClick={() => void revokeGrant(grant.id)}
                   >
-                    {mutatingGrantId === grant.id ? 'Revoking…' : 'Revoke'}
+                    {mutatingGrantId === grant.id ? t('members.grant.revoking') : t('members.invite.revoke')}
                   </button>
                 )}
               </div>
@@ -928,9 +897,9 @@ function ReadOnlyMemberTable({ members }: { members: CampaignMember[] }) {
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-[10px] uppercase text-secondary text-left">
-            <th className="py-2 pr-4 font-bold">User</th>
-            <th className="pr-4 font-bold">Role</th>
+          <tr className="text-[10px] uppercase text-secondary">
+            <th className="py-2 pr-4 font-bold text-start">{t('members.user')}</th>
+            <th className="pr-4 font-bold text-start">{t('members.role')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-800">
@@ -938,10 +907,10 @@ function ReadOnlyMemberTable({ members }: { members: CampaignMember[] }) {
             <tr key={m.id}>
               <td className="py-2.5 pr-4">
                 <span className="font-semibold text-white">{m.displayName || m.username}</span>
-                {m.disabled && <span className="ml-2 text-[10px] text-rose-400">disabled</span>}
+                {m.disabled && <span className="ml-2 text-[10px] text-rose-400">{t('members.disabled')}</span>}
               </td>
               <td className="pr-4">
-                <span className={`cf-chip ${ROLE_CHIP[m.role]}`}>{ROLE_LABEL[m.role]}</span>
+                <span className={`cf-chip ${ROLE_CHIP[m.role]}`}>{t(`admin.actorRole.${m.role}`)}</span>
               </td>
             </tr>
           ))}
@@ -1024,7 +993,7 @@ function AiConsentCard({
 
   return (
     <Card className="space-y-2.5" data-testid="ai-consent-card">
-      <p className="card-kicker mb-0">External AI use of your notes</p>
+      <p className="card-kicker mb-0">{t('members.ai.title')}</p>
       <label className="flex items-start gap-2 cursor-pointer cf-inset p-3">
         <input
           type="checkbox"
@@ -1035,12 +1004,10 @@ function AiConsentCard({
         />
         <span>
           <span className="block text-[12.5px] font-semibold text-white">
-            Allow external AI use of my authored source notes
+            {t('members.ai.allow')}
           </span>
           <span className="block text-[11px] text-secondary">
-            When the campaign policy permits external AI, the scribe may include resolved inbox notes you authored and
-            shared with the DM or the party. Private and whisper notes are never sent, and opting out again stops your
-            notes being included in future runs.
+            {t('members.ai.help')}
           </span>
         </span>
       </label>
@@ -1100,23 +1067,22 @@ function YourMembershipCard({
     <Card className="space-y-2.5" data-testid="your-membership-card">
       <p className="card-kicker mb-0">{t('nav.yourData')}</p>
       <p className="text-muted text-[11.5px] m-0">
-        Take a copy of what's yours, or leave the table. Your export includes only the characters you own, the
-        notes you wrote and the proposals you submitted — not the DM's secrets or anyone else's private data.
+        {t('members.own.intro')}
       </p>
       {error && <p className="text-xs text-rose-400 m-0">{error}</p>}
       
       {previewManifest && (
         <div className="bg-gray-800/50 p-2 rounded text-[11px] text-muted space-y-1">
-          <p className="m-0 font-medium text-gray-300">Data included in your export:</p>
+          <p className="m-0 font-medium text-gray-300">{t('members.own.included')}</p>
           <ul className="m-0 pl-4 list-disc">
-            <li>Characters: {previewManifest.counts.characters}</li>
-            <li>Notes: {previewManifest.counts.notes}</li>
-            <li>Comments & replies: {previewManifest.counts.comments}</li>
-            <li>Proposals: {previewManifest.counts.proposals}</li>
-            <li>RSVPs: {previewManifest.counts.rsvps}</li>
-            <li>Dice rolls: {previewManifest.counts.diceRolls} (subject to retention limits)</li>
-            <li>Revisions: {previewManifest.counts.revisions}</li>
-            <li>Audit actions: {previewManifest.counts.auditActions}</li>
+            <li>{t('members.own.characters', { count: previewManifest.counts.characters })}</li>
+            <li>{t('members.own.notes', { count: previewManifest.counts.notes })}</li>
+            <li>{t('members.own.comments', { count: previewManifest.counts.comments })}</li>
+            <li>{t('members.own.proposals', { count: previewManifest.counts.proposals })}</li>
+            <li>{t('members.own.rsvps', { count: previewManifest.counts.rsvps })}</li>
+            <li>{t('members.own.diceRolls', { count: previewManifest.counts.diceRolls })}</li>
+            <li>{t('members.own.revisions', { count: previewManifest.counts.revisions })}</li>
+            <li>{t('members.own.auditActions', { count: previewManifest.counts.auditActions })}</li>
           </ul>
           <p className="m-0 mt-1 italic">{previewManifest.excludedReason}</p>
         </div>
@@ -1128,7 +1094,7 @@ function YourMembershipCard({
           style={{ fontSize: 12.5 }}
           href={`${API}/campaigns/${campaignId}/export/me`}
         >
-          ⬇ Export my data
+          {t('members.own.export')}
         </a>
         <button
           type="button"
@@ -1136,18 +1102,17 @@ function YourMembershipCard({
           style={{ fontSize: 12.5 }}
           onClick={() => setConfirming(true)}
         >
-          Leave campaign…
+          {t('members.own.leave')}
         </button>
       </div>
       <p className="text-muted text-[11px] m-0">
-        Leaving closes your seat. Character sheets you own stay with the campaign (they're just un-owned); your
-        notes stay too. A sole DM must hand off DM before leaving.
+        {t('members.own.leaveHelp')}
       </p>
       {confirming && (
         <ConfirmDialog
-          title="Leave this campaign?"
-          body="You'll lose access to it. Export your data first if you want a copy."
-          confirmLabel="Leave"
+          title={t('members.own.leaveTitle')}
+          body={t('members.own.leaveBody')}
+          confirmLabel={t('members.own.leaveConfirm')}
           busy={leaving}
           onConfirm={leave}
           onCancel={() => setConfirming(false)}
@@ -1185,7 +1150,7 @@ function MembersCard({
   const charactersUnavailable = !!charactersError;
   const { open: showAdd, setOpen: setShowAdd, buttonProps: addMemberButtonProps } = useDisclosure({
     id: 'add-member-dialog',
-    regionLabel: 'Add a campaign member',
+    regionLabel: t('members.add.region'),
   });
   const [error, setError] = useState<string | null>(null);
   const linkHelpId = useId();
@@ -1193,9 +1158,9 @@ function MembersCard({
   return (
     <Card className="space-y-2.5" data-testid="members-card">
       <div className="flex items-center gap-2">
-        <p className="card-kicker mb-0">Members</p>
+        <p className="card-kicker mb-0">{t('nav.members')}</p>
         <Btn density="xs" className="text-xs ml-auto" {...addMemberButtonProps}>
-          + Add member
+          {t('members.add.open')}
         </Btn>
       </div>
 
@@ -1247,7 +1212,7 @@ function MembersCard({
         </div>
       )}
       <p id={linkHelpId} className="text-[11px] text-secondary">
-        {MEMBER_CHARACTER_LINK_HELP}
+        {t('members.seat.linkHelp')}
       </p>
     </Card>
   );
@@ -1295,7 +1260,7 @@ function MemberRow({
     onError(null);
     try {
       await api.patch(`${API}/campaigns/${campaignId}/members/${member.id}`, { role });
-      announce(memberRoleSavedAnnouncement(name, ROLE_LABEL[role]));
+      announce(t('members.seat.roleSaved', { name, role: t(`admin.actorRole.${role}`) }));
       onChange();
     } catch (err) {
       const msg = translateApiError(err, t, { fallbackKey: 'errors.loadFailed' });
@@ -1319,8 +1284,8 @@ function MemberRow({
       await api.patch(`${API}/campaigns/${campaignId}/members/${member.id}`, { interactiveGuest: next });
       announce(
         next
-          ? `${name} can now take part in discussion as an interactive guest.`
-          : `${name} is now a read-only viewer.`,
+          ? t('members.seat.guestOn', { name })
+          : t('members.seat.guestOff', { name }),
       );
       onChange();
     } catch (err) {
@@ -1341,7 +1306,7 @@ function MemberRow({
         ...(confirmTransfer ? { confirmTransfer: true } : {}),
       });
       const linkedName = characterId != null ? characters.find((c) => c.id === characterId)?.name ?? null : null;
-      announce(memberCharacterSavedAnnouncement(name, linkedName));
+      announce(linkedName ? t('members.seat.characterSaved', { name, character: linkedName }) : t('members.seat.characterCleared', { name }));
       setPendingTransfer(null);
       onChange();
     } catch (err) {
@@ -1358,8 +1323,8 @@ function MemberRow({
         const holder = members.find((m) => m.id !== member.id && m.characterId === characterId);
         setPendingTransfer({
           characterId,
-          characterName: char?.name ?? `Character ${characterId}`,
-          fromName: holder ? memberDisplayName(holder) : 'another member',
+          characterName: char?.name ?? t('members.seat.unknownCharacter', { id: characterId }),
+          fromName: holder ? memberDisplayName(holder) : t('members.seat.anotherMember'),
         });
         return;
       }
@@ -1387,8 +1352,8 @@ function MemberRow({
     if (from || (char?.ownerUserId != null && char.ownerUserId !== String(member.userId) && !seatHolder)) {
       setPendingTransfer({
         characterId: nextCharacterId,
-        characterName: char?.name ?? `Character ${nextCharacterId}`,
-        fromName: from ? memberDisplayName(from) : 'another member',
+        characterName: char?.name ?? t('members.seat.unknownCharacter', { id: nextCharacterId }),
+        fromName: from ? memberDisplayName(from) : t('members.seat.anotherMember'),
       });
       return;
     }
@@ -1438,16 +1403,16 @@ function MemberRow({
       <div className="min-w-0">
         <p className="text-[13.5px] m-0 flex flex-wrap items-center gap-x-1.5">
           <span className="min-w-0">{member.displayName || member.username}</span>
-          {member.primaryOwner && <span className="text-[10px] text-amber-300">protected owner</span>}
-          {member.disabled && <span className="text-[10px] text-rose-400">disabled</span>}
+          {member.primaryOwner && <span className="text-[10px] text-amber-300">{t('members.protectedOwner')}</span>}
+          {member.disabled && <span className="text-[10px] text-rose-400">{t('members.disabled')}</span>}
           <span
             className={`text-[10px] ${member.aiExternalUseConsent ? 'text-emerald-300' : 'text-secondary'}`}
-            title="Member-controlled consent for external AI use of their authored source notes"
+            title={t('members.ai.memberChoice')}
           >
-            AI source {member.aiExternalUseConsent ? 'allowed' : 'opted out'}
+            {t(member.aiExternalUseConsent ? 'members.ai.allowed' : 'members.ai.optedOut')}
           </span>
         </p>
-        <p className="text-muted text-[11px] m-0">{character?.name || 'no character linked'}</p>
+        <p className="text-muted text-[11px] m-0">{character?.name || t('members.seat.noCharacter')}</p>
       </div>
       <div className="flex-1" />
       <select
@@ -1455,31 +1420,27 @@ function MemberRow({
         style={{ width: 96 }}
         value={member.role}
         disabled={savingRole || member.primaryOwner}
-        aria-label={memberRoleControlLabel(name)}
-        title={member.primaryOwner ? 'Protected campaign owner cannot be demoted.' : undefined}
+        aria-label={t('members.seat.roleFor', { name })}
+        title={member.primaryOwner ? t('members.seat.ownerRole') : undefined}
         onChange={(e) => changeRole(e.target.value as Role)}
       >
-        {(!lentDm || member.role === 'dm') && <option value="dm" disabled={member.disabled}>dm</option>}
-        <option value="player">player</option>
-        <option value="viewer">viewer</option>
+        {(!lentDm || member.role === 'dm') && <option value="dm" disabled={member.disabled}>{t('admin.actorRole.dm')}</option>}
+        <option value="player">{t('admin.actorRole.player')}</option>
+        <option value="viewer">{t('admin.actorRole.viewer')}</option>
       </select>
       {member.role === 'viewer' && (
         <label
           className="flex items-center gap-1.5 text-[11px] text-secondary"
-          title={
-            'Issue #597: a viewer seat is read-only by default — no comments, shared notes, whispers, or DM-inbox ' +
-            'posts. Grant this to let a non-player take part in discussion without giving them authority over ' +
-            'campaign content.'
-          }
+          title={t('members.seat.guestHelp')}
         >
           <input
             type="checkbox"
             checked={member.interactiveGuest}
             disabled={savingGuest}
-            aria-label={`Interactive guest for ${name}`}
+            aria-label={t('members.seat.guestFor', { name })}
             onChange={(e) => void changeInteractiveGuest(e.target.checked)}
           />
-          interactive guest
+          {t('members.seat.guest')}
         </label>
       )}
       <select
@@ -1487,16 +1448,16 @@ function MemberRow({
         style={{ width: 130 }}
         value={character?.id ?? ''}
         disabled={savingChar || charactersLoading || charactersUnavailable || !!pendingTransfer}
-        aria-label={memberCharacterControlLabel(name)}
+        aria-label={t('members.seat.characterFor', { name })}
         aria-describedby={characterLinkHelpId}
         title={
           charactersUnavailable
-            ? "Character roster didn't load — retry above before changing links."
-            : MEMBER_CHARACTER_LINK_HELP
+            ? t('members.seat.rosterMissing')
+            : t('members.seat.linkHelp')
         }
         onChange={(e) => requestCharacterChange(e.target.value ? Number(e.target.value) : null)}
       >
-        <option value="">— unlinked —</option>
+        <option value="">{t('members.seat.unlinked')}</option>
         {characters.map((c) => {
           const holder = members.find((m) => m.id !== member.id && m.characterId === c.id);
           return (
@@ -1509,17 +1470,17 @@ function MemberRow({
       <button
         type="button"
         className="text-[12px] text-secondary hover:text-rose-400"
-        aria-label={memberRemoveLabel(name)}
+        aria-label={t('members.seat.removeFor', { name })}
         disabled={member.primaryOwner}
-        title={member.primaryOwner ? 'Protected campaign owner cannot be removed.' : undefined}
+        title={member.primaryOwner ? t('members.seat.ownerRemove') : undefined}
         onClick={() => setConfirmingRemove(true)}
       >
-        Remove
+        {t('members.seat.remove')}
       </button>
       {confirmingRemove && (
         <ConfirmDialog
-          title={`Remove ${member.displayName || member.username} from this campaign?`}
-          confirmLabel="Remove"
+          title={t('members.seat.removeTitle', { name: member.displayName || member.username })}
+          confirmLabel={t('members.seat.remove')}
           busy={removing}
           onConfirm={remove}
           onCancel={() => setConfirmingRemove(false)}
@@ -1527,9 +1488,9 @@ function MemberRow({
       )}
       {pendingTransfer && (
         <ConfirmDialog
-          title={memberCharacterTransferTitle(pendingTransfer.characterName, pendingTransfer.fromName, name)}
-          body={MEMBER_CHARACTER_TRANSFER_BODY}
-          confirmLabel={MEMBER_CHARACTER_TRANSFER_CONFIRM_LABEL}
+          title={t('members.seat.transferTitle', { character: pendingTransfer.characterName, from: pendingTransfer.fromName, to: name })}
+          body={t('members.seat.transferBody')}
+          confirmLabel={t('members.seat.transferConfirm')}
           busy={savingChar}
           onConfirm={() => void changeCharacter(pendingTransfer.characterId, true)}
           onCancel={() => setPendingTransfer(null)}
@@ -1609,7 +1570,7 @@ function AddMemberForm({
     onError(null);
     try {
       await api.post(`${API}/campaigns/${campaignId}/members`, { userId: selected.id, role });
-      announce(memberAddedAnnouncement(memberDisplayName(selected), ROLE_LABEL[role]));
+      announce(t('members.add.added', { name: memberDisplayName(selected), role: t(`admin.actorRole.${role}`) }));
       onAdded();
     } catch (err) {
       const msg = translateApiError(err, t, { fallbackKey: 'errors.loadFailed' });
@@ -1632,11 +1593,10 @@ function AddMemberForm({
       className="cf-inset border-amber-500/30 p-3.5 space-y-2"
     >
       <p id={titleId} className="text-[10px] font-bold text-amber-500 uppercase tracking-widest">
-        {ADD_MEMBER_DIALOG_TITLE}
+        {t('members.add.title')}
       </p>
       <p id={descriptionId} className="text-[12px] text-amber-200/90 cf-inset !border-amber-500/20 px-2.5 py-2">
-        Add someone who already has an account on this server by username. To bring in someone new, send them
-        an invite link from the Invite card above instead.
+        {t('members.add.help')}
       </p>
       {selected ? (
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1651,32 +1611,32 @@ function AddMemberForm({
               setQuery('');
             }}
           >
-            change
+            {t('members.add.change')}
           </button>
         </div>
       ) : (
         <div className="space-y-1">
           <label htmlFor={searchId} className="block text-[10px] font-bold uppercase tracking-wide text-secondary">
-            {ADD_MEMBER_SEARCH_LABEL}
+            {t('members.add.search')}
           </label>
           <TextInput density="xs"
             id={searchId}
             className="text-sm"
-            placeholder="Search by username or display name…"
+            placeholder={t('members.add.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          {searching && <p className="text-[11px] text-secondary">Searching…</p>}
+          {searching && <p className="text-[11px] text-secondary">{t('members.add.searching')}</p>}
           {!searching && query.trim().length >= 2 && results.length === 0 && (
-            <p className="text-[11px] text-secondary">No matching users.</p>
+            <p className="text-[11px] text-secondary">{t('members.add.noMatch')}</p>
           )}
           {results.length > 0 && (
-            <ul className="cf-inset divide-y divide-slate-800" role="listbox" aria-label="Matching users">
+            <ul className="cf-inset divide-y divide-slate-800" role="listbox" aria-label={t('members.add.results')}>
               {results.map((u) => (
                 <li key={u.id} role="option">
                   <button
                     type="button"
-                    className="w-full text-left px-3 py-2 text-sm text-slate-200 hover:bg-slate-800/60"
+                    className="w-full text-start px-3 py-2 text-sm text-slate-200 hover:bg-slate-800/60"
                     onClick={() => setSelected(u)}
                   >
                     {u.displayName || u.username} <span className="text-secondary">{u.username}</span>
@@ -1690,7 +1650,7 @@ function AddMemberForm({
       <div className="grid sm:grid-cols-3 gap-2">
         <div className="space-y-1">
           <label htmlFor={roleId} className="block text-[10px] font-bold uppercase tracking-wide text-secondary">
-            {ADD_MEMBER_ROLE_LABEL}
+            {t('members.add.role')}
           </label>
           <select
             id={roleId}
@@ -1699,12 +1659,12 @@ function AddMemberForm({
             aria-describedby={roleHelpId}
             onChange={(e) => setRole(e.target.value as Role)}
           >
-            {!lentDm && <option value="dm">DM</option>}
-            <option value="player">Player</option>
-            <option value="viewer">Viewer</option>
+            {!lentDm && <option value="dm">{t('admin.actorRole.dm')}</option>}
+            <option value="player">{t('admin.actorRole.player')}</option>
+            <option value="viewer">{t('admin.actorRole.viewer')}</option>
           </select>
           <p id={roleHelpId} className="text-[11px] text-secondary m-0">
-            {ADD_MEMBER_ROLE_HELP}
+            {t('members.add.roleHelp')}
           </p>
         </div>
       </div>
@@ -1715,12 +1675,12 @@ function AddMemberForm({
           className="text-xs"
           onClick={onCancel}
           disabled={saving}
-          aria-label={ADD_MEMBER_CANCEL_LABEL}
+          aria-label={t('members.add.cancel')}
         >
-          Cancel
+          {t('common.cancel')}
         </Btn>
         <Btn density="xs" className="text-xs" onClick={add} disabled={saving || !selected}>
-          Add
+          {t('members.add.add')}
         </Btn>
       </div>
     </div>
@@ -1749,7 +1709,7 @@ function AuditList({
       {entries.length > preview.length && (
         <div className="text-[11px] text-secondary pt-1">
           <Link to={`/c/${campaignId}/audit`} className="hover:text-white">
-            {entries.length - preview.length} more entries — open full audit log
+            {t('members.auditMore', { count: entries.length - preview.length })}
           </Link>
         </div>
       )}

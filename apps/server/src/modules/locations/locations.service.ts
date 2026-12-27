@@ -8,6 +8,7 @@ import { locations, campaigns } from '../../db/schema';
 import { nowIso } from '../../common/time';
 import { notDeleted } from '../../common/soft-delete';
 import { redactSecret, redactSecrets } from '../../common/redact';
+import { LINKED_THINGS, withoutUnseenLinks } from '../../common/anchor-visibility';
 import { AuditService } from '../audit/audit.service';
 import { RevisionsService } from '../revisions/revisions.service';
 import { auditActor } from '../../common/user.types';
@@ -106,7 +107,7 @@ export class LocationsService {
   async listForCampaign(campaignId: number, role: Role): Promise<Location[]> {
     const rows = await this.db.select().from(locations).where(and(eq(locations.campaignId, campaignId), notDeleted(locations.deletedAt)));
     const visible = rows.filter((r) => !this.isHiddenFrom(r.status, role));
-    return redactSecrets(visible.map(toDomain), role);
+    return withoutUnseenLinks(this.db, campaignId, redactSecrets(visible.map(toDomain), role), LINKED_THINGS.location, role);
   }
 
   async getRowOrThrow(id: number, includeDeleted = false) {
@@ -124,11 +125,17 @@ export class LocationsService {
    * the campaign, so same-named locations in different campaigns never collide.
    * Returns the oldest match (lowest id) if legacy duplicates already exist.
    */
-  async findRowByName(campaignId: number, name: string) {
+  async findRowByName(campaignId: number, name: string, role: Role) {
     const [row] = await this.db
       .select()
       .from(locations)
-      .where(and(eq(locations.campaignId, campaignId), sql`lower(${locations.name}) = lower(${name})`, notDeleted(locations.deletedAt)))
+      .where(and(
+        eq(locations.campaignId, campaignId),
+        sql`lower(${locations.name}) = lower(${name})`,
+        notDeleted(locations.deletedAt),
+        // A name match on something the caller may not see would tell them that it exists.
+        role === 'dm' ? undefined : ne(locations.status, 'unexplored'),
+      ))
       .orderBy(locations.id)
       .limit(1);
     return row;
@@ -138,7 +145,8 @@ export class LocationsService {
     const row = await this.getRowOrThrow(id);
     // Unexplored location → 404 for non-DM, so its existence isn't leaked (issue #42).
     if (this.isHiddenFrom(row.status, role)) throw new NotFoundException(`Location ${id} not found`);
-    return redactSecret(toDomain(row), role);
+    const [readable] = await withoutUnseenLinks(this.db, row.campaignId, [redactSecret(toDomain(row), role)], LINKED_THINGS.location, role);
+    return readable;
   }
 
   async create(campaignId: number, input: LocationCreateInput, user: RequestUser, role: Role): Promise<Location> {

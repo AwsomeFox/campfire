@@ -10,6 +10,7 @@
  * dashboard does not discard installability for the rest of the document load.
  */
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   clearDeferredInstallPrompt,
   ensureDeferredInstallPromptCapture,
@@ -44,6 +45,7 @@ function readPlatform(): InstallPlatform {
 }
 
 export function InstallHintBanner() {
+  const { t } = useTranslation();
   const [dismissed, setDismissed] = useState(() => {
     try {
       return readDismissed(window.localStorage);
@@ -121,7 +123,7 @@ export function InstallHintBanner() {
 
   if (!shouldRenderInstallHint(status)) return null;
 
-  const guidance = installHintGuidance(platform, nativePrompt !== null);
+  const guidance = installHintGuidance(platform, nativePrompt !== null, t);
 
   function dismiss() {
     setDismissed(true);
@@ -188,7 +190,7 @@ export function InstallHintBanner() {
         </button>
       )}
       <button className="btn btn-ghost" style={{ fontSize: 12 }} type="button" onClick={dismiss}>
-        Dismiss
+        {t('common.dismiss')}
       </button>
     </div>
   );

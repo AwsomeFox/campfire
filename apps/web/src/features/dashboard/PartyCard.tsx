@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { ListDetailLink } from '../../components/ListDetailLink';
 import type { PartyCharacter } from '@campfire/schema';
 import { Card } from '../../components/ui';
 import { StatusTag } from '../characters/status';
+import { adapterConditionLabel } from '../../lib/adapterVocabularyLabel';
 import { initials } from '../../lib/avatarText';
 
 export function PartyCard({
@@ -15,16 +17,17 @@ export function PartyCard({
   /** Full sheets returned by the server to this caller; teammates are roster-only. */
   accessibleCharacterIds: ReadonlySet<number>;
 }) {
+  const { t } = useTranslation();
   // DM only: a player without a character already has MakeCharacterCard's button (#2270).
   if (characters.length === 0) return null;
 
   return (
     <Card density="compact" elev="sm">
       <div style={{ display: 'flex', alignItems: 'center' }}>
-        <span className="card-kicker">Party</span>
+        <span className="card-kicker">{t('nav.party')}</span>
         <div style={{ flex: 1 }} />
         <Link to={`/c/${campaignId}/party`} className="btn btn-ghost btn-density-compact" style={{ fontSize: 12 }}>
-          Roster →
+          {t('dashboard.party.roster')}
         </Link>
       </div>
       {characters.map((c) => {
@@ -108,7 +111,7 @@ export function PartyCard({
                 <span style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                   {c.conditions.map((cond) => (
                     <span key={cond} className="tag tag-neutral">
-                      {cond}
+                      {adapterConditionLabel(t, cond)}
                     </span>
                   ))}
                 </span>
@@ -121,7 +124,7 @@ export function PartyCard({
             {contents}
           </ListDetailLink>
         ) : (
-          <div key={c.id} style={rowStyle} aria-label={`${c.name}, roster entry`}>
+          <div key={c.id} style={rowStyle} aria-label={t('dashboard.party.rosterEntry', { name: c.name })}>
             {contents}
           </div>
         );

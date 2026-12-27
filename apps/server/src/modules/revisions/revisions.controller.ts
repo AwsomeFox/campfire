@@ -90,7 +90,7 @@ export class RevisionsController {
     if (type === 'note') {
       await this.resolveNoteAccess(entityId, user, { write: false });
     } else {
-      const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId);
+      const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId, (id) => this.access.effectiveRole(user, id));
       await this.access.requireRole(user, campaignId, 'dm');
     }
     return this.revisions.listForEntity(type, entityId);
@@ -120,7 +120,7 @@ export class RevisionsController {
       if (authorUserId !== user.id) throw new ForbiddenException('Only the author may restore this note');
       return this.revisions.restore(type, entityId, revisionId, user, role, opts);
     }
-    const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId);
+    const campaignId = await this.revisions.campaignIdForEntityOrThrow(type, entityId, (id) => this.access.effectiveRole(user, id));
     const role = await this.access.requireRole(user, campaignId, 'dm');
     return this.revisions.restore(type, entityId, revisionId, user, role, opts);
   }

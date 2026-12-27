@@ -1,13 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import {
-  ADD_MEMBER_CANCEL_LABEL,
-  ADD_MEMBER_ROLE_LABEL,
-  ADD_MEMBER_SEARCH_LABEL,
-  MEMBER_CHARACTER_LINK_HELP,
-  memberCharacterControlLabel,
-  memberRoleControlLabel,
-} from '../../src/features/admin/memberControlsA11y';
+import en from '../../src/i18n/locales/en/members.json';
 import { seed, stateFor } from './seed';
 
 /**
@@ -33,12 +26,12 @@ test.describe('campaign member controls accessibility (issue #451)', () => {
     const dialog = page.getByTestId('add-member-dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('role', 'dialog');
-    await expect(dialog.getByRole('button', { name: ADD_MEMBER_CANCEL_LABEL })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: en.members.add.cancel })).toBeFocused();
 
-    const role = dialog.getByLabel(ADD_MEMBER_ROLE_LABEL);
+    const role = dialog.getByLabel(en.members.add.role);
     await expect(role).toBeVisible();
     await expect(role).toHaveAccessibleDescription(/DM runs the table/i);
-    await expect(dialog.getByLabel(ADD_MEMBER_SEARCH_LABEL)).toBeVisible();
+    await expect(dialog.getByLabel(en.members.add.search)).toBeVisible();
 
     const dialogScan = await new AxeBuilder({ page })
       .include('[data-testid="add-member-dialog"]')
@@ -46,7 +39,7 @@ test.describe('campaign member controls accessibility (issue #451)', () => {
       .analyze();
     expect(dialogScan.violations).toEqual([]);
 
-    await dialog.getByRole('button', { name: ADD_MEMBER_CANCEL_LABEL }).click();
+    await dialog.getByRole('button', { name: en.members.add.cancel }).click();
     await expect(dialog).toHaveCount(0);
     await expect(open).toBeFocused();
   });
@@ -62,15 +55,15 @@ test.describe('campaign member controls accessibility (issue #451)', () => {
 
     // Seeded roster includes dm / player / viewer (usernames double as labels).
     for (const who of ['dm', 'player', 'viewer'] as const) {
-      const role = rows.getByLabel(memberRoleControlLabel(who));
-      const character = rows.getByLabel(memberCharacterControlLabel(who));
+      const role = rows.getByLabel(`Role for ${who}`);
+      const character = rows.getByLabel(`Linked character for ${who}`);
       await expect(role).toBeVisible();
       await expect(character).toBeVisible();
-      await expect(character).toHaveAccessibleDescription(MEMBER_CHARACTER_LINK_HELP);
+      await expect(character).toHaveAccessibleDescription(en.members.seat.linkHelp);
     }
 
     // Changing player's role announces the save (polite live region).
-    const playerRole = rows.getByLabel(memberRoleControlLabel('player'));
+    const playerRole = rows.getByLabel('Role for player');
     await playerRole.selectOption('viewer');
     await expect(page.locator('[aria-live="polite"]').filter({ hasText: /Role for player saved as Viewer/i })).toBeAttached();
 
