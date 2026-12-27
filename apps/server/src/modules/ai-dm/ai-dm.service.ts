@@ -1012,7 +1012,7 @@ export class AiDmService implements OnApplicationBootstrap {
     const effective = await this.providerConfig.getEffectiveView(campaignId);
     if (!effective.configured || !effective.ready) {
       throw new ConflictException(
-        'An AI that runs the game requires a configured AI provider. Set a provider (or a server default) with an API key, then choose again who runs the game.',
+        'An AI that runs the game requires a configured AI provider. A permanent DM of this campaign or a server admin must set one up with an API key. Then choose again who runs the game.',
       );
     }
     // `resolveExecutionModel` does not signal every failure by returning null — it THROWS
@@ -1024,7 +1024,7 @@ export class AiDmService implements OnApplicationBootstrap {
     const execution = await this.resolveExecutionModelForGate(
       campaignId,
       (reason) => new ConflictException(reason),
-      'An AI that runs the game requires an executable AI model. Set a provider model that passes the server allowlist, then choose again who runs the game.',
+      'An AI that runs the game requires an executable AI model. A permanent DM of this campaign or a server admin must choose one that the server allows. Then choose again who runs the game.',
     );
     if (!providerCapabilities(execution.config.providerType).toolCalling) {
       throw new ConflictException(
@@ -1428,7 +1428,7 @@ export class AiDmService implements OnApplicationBootstrap {
     const effective = await this.providerConfig.getEffectiveView(campaignId);
     if (!effective.configured || !effective.ready) {
       throw new ForbiddenException(
-        'An AI that runs the game requires a configured AI provider. Set a provider (or a server default) with an API key, then choose again who runs the game.',
+        'An AI that runs the game requires a configured AI provider. A permanent DM of this campaign or a server admin must set one up with an API key. Then choose again who runs the game.',
       );
     }
     // Same status-coherence adapter as assertDriverAllowed, but this gate answers 403.
@@ -1440,7 +1440,7 @@ export class AiDmService implements OnApplicationBootstrap {
     const execution = await this.resolveExecutionModelForGate(
       campaignId,
       (reason) => new ForbiddenException(reason),
-      'An AI that runs the game requires an executable AI model. Set a provider model that passes the server allowlist, then choose again who runs the game.',
+      'An AI that runs the game requires an executable AI model. A permanent DM of this campaign or a server admin must choose one that the server allows. Then choose again who runs the game.',
       { resolveDns: false },
     );
     if (!providerCapabilities(execution.config.providerType).toolCalling) {

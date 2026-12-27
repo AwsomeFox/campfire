@@ -298,7 +298,7 @@ export class CampaignAccessService {
   /**
    * Requires a DM with their own seat. Lent DM rights never pass, whatever scopes they carry:
    * this is for what would outlast them: making someone a DM, lending the rights on, letting
-   * people in by invite, and taking a copy with the DM's secrets along.
+   * people in by invite, taking a copy with the DM's secrets along, and choosing the AI provider.
    */
   async requirePermanentDm(user: RequestUser, campaignId: number, opts?: CampaignAccessOpts): Promise<Role> {
     const role = await this.requireRole(user, campaignId, 'dm', opts);
