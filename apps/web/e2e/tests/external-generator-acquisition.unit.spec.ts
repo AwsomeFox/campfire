@@ -40,9 +40,11 @@ import {
   MAX_EXPORT_DIMENSION,
   clearAcquisition,
   describeExportProblem,
+  type ExportCandidate,
   loadAcquisition,
   saveAcquisition,
 } from '../../src/components/externalGeneratorAcquisition';
+import { enText } from '../lib/enText';
 
 /**
  * The module under test reads the global `localStorage` lazily, inside a helper — never
@@ -76,42 +78,44 @@ test.beforeEach(() => {
   (globalThis.localStorage as unknown as MemoryStorage).clear();
 });
 
+const problemWith = (file: ExportCandidate) => describeExportProblem(file, enText);
+
 test.describe('describeExportProblem — issue #411 validation', () => {
   test('accepts a well-formed PNG/JPEG/WebP export', () => {
     expect(
-      describeExportProblem({ type: 'image/png', size: 2_000_000, width: 1200, height: 880 }),
+      problemWith({ type: 'image/png', size: 2_000_000, width: 1200, height: 880 }),
     ).toBeNull();
     expect(
-      describeExportProblem({ type: 'image/jpeg', size: 500_000, width: 1024, height: 1024 }),
+      problemWith({ type: 'image/jpeg', size: 500_000, width: 1024, height: 1024 }),
     ).toBeNull();
     expect(
-      describeExportProblem({ type: 'image/webp', size: 10, width: 800, height: 600 }),
+      problemWith({ type: 'image/webp', size: 10, width: 800, height: 600 }),
     ).toBeNull();
   });
 
   test('rejects a non-image type with export guidance', () => {
-    const msg = describeExportProblem({ type: 'application/pdf', size: 1000 });
+    const msg = problemWith({ type: 'application/pdf', size: 1000 });
     expect(msg).toContain('PNG');
     expect(msg).toContain('application/pdf');
   });
 
   test('allows an empty browser-reported type (server sniffs the bytes)', () => {
     // Some platforms/browsers report an empty MIME for a valid image; don't fail fast here.
-    expect(describeExportProblem({ type: '', size: 1000 })).toBeNull();
+    expect(problemWith({ type: '', size: 1000 })).toBeNull();
   });
 
   test('rejects an oversized export and suggests shrinking it', () => {
-    const msg = describeExportProblem({ type: 'image/png', size: MAX_EXPORT_BYTES + 1 });
+    const msg = problemWith({ type: 'image/png', size: MAX_EXPORT_BYTES + 1 });
     expect(msg).toMatch(/limit/i);
     expect(msg).toMatch(/JPEG|WebP|smaller/i);
   });
 
   test('rejects an empty file', () => {
-    expect(describeExportProblem({ type: 'image/png', size: 0 })).toMatch(/empty/i);
+    expect(problemWith({ type: 'image/png', size: 0 })).toMatch(/empty/i);
   });
 
   test('rejects a too-small image with the minimum spelled out', () => {
-    const msg = describeExportProblem({
+    const msg = problemWith({
       type: 'image/png',
       size: 5000,
       width: 64,
@@ -122,7 +126,7 @@ test.describe('describeExportProblem — issue #411 validation', () => {
   });
 
   test('rejects a too-large image with the maximum spelled out', () => {
-    const msg = describeExportProblem({
+    const msg = problemWith({
       type: 'image/png',
       size: 5000,
       width: MAX_EXPORT_DIMENSION + 1,
@@ -132,7 +136,7 @@ test.describe('describeExportProblem — issue #411 validation', () => {
   });
 
   test('skips dimension checks when they are unknown (not yet decoded)', () => {
-    expect(describeExportProblem({ type: 'image/png', size: 1000 })).toBeNull();
+    expect(problemWith({ type: 'image/png', size: 1000 })).toBeNull();
   });
 });
 

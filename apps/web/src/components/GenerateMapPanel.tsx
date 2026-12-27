@@ -18,28 +18,17 @@
  * mobile.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { GenerateMapParams, GeneratedMapPreview, MapKind, MapSize, MapTheme } from '@campfire/schema';
 import { api, API, ApiError } from '../lib/api';
 import { Btn } from './ui';
 import { useDisclosure } from './useDisclosure';
 import { MapPurposePreview, type MapPurpose } from './mapOnboarding';
 
-const KINDS: { value: MapKind; label: string }[] = [
-  { value: 'dungeon', label: 'Dungeon' },
-  { value: 'cave', label: 'Cave' },
-  { value: 'wilderness', label: 'Wilderness' },
-];
-const SIZES: { value: MapSize; label: string }[] = [
-  { value: 'small', label: 'Small' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'large', label: 'Large' },
-];
-const THEMES: { value: MapTheme; label: string }[] = [
-  { value: 'stone', label: 'Stone' },
-  { value: 'cavern', label: 'Cavern' },
-  { value: 'forest', label: 'Forest' },
-  { value: 'crypt', label: 'Crypt' },
-];
+const KINDS: MapKind[] = ['dungeon', 'cave', 'wilderness'];
+const SIZES: MapSize[] = ['small', 'medium', 'large'];
+const THEMES: MapTheme[] = ['stone', 'cavern', 'forest', 'crypt'];
 
 /** Data URL for the previewed SVG markup — rendered by a plain <img> (never attached). */
 function svgDataUrl(svg: string): string {
@@ -47,9 +36,11 @@ function svgDataUrl(svg: string): string {
 }
 
 /** Human alt text for the preview so a screen reader describes the candidate map. */
-function previewAlt(p: GeneratedMapPreview): string {
-  const rooms = p.kind === 'dungeon' ? `, ${p.roomCount} room${p.roomCount === 1 ? '' : 's'}` : '';
-  return `Preview of a generated ${p.kind} battle map, ${p.widthCells} by ${p.heightCells} grid squares${rooms} (seed ${p.seed}).`;
+function previewAlt(p: GeneratedMapPreview, t: TFunction): string {
+  const values = { kind: t(`getMap.goodFor.${p.kind}`), width: p.widthCells, height: p.heightCells, seed: p.seed };
+  return p.kind === 'dungeon'
+    ? t('getMap.generate.altRooms', { ...values, count: p.roomCount })
+    : t('getMap.generate.alt', values);
 }
 
 export function GenerateMapPanel({
@@ -74,13 +65,14 @@ export function GenerateMapPanel({
   onError?: (message: string) => void;
   onCancel?: () => void;
 }) {
+  const { t } = useTranslation();
   const [kind, setKind] = useState<MapKind>('dungeon');
   const [size, setSize] = useState<MapSize>('medium');
   const [complexity, setComplexity] = useState(0.5);
   const [theme, setTheme] = useState<MapTheme | ''>('');
   const { open: showAdvanced, buttonProps: advancedButtonProps, regionProps: advancedRegionProps } = useDisclosure({
     focusManagement: false,
-    regionLabel: 'Advanced map generator options',
+    regionLabel: t('getMap.generate.advancedLabel'),
   });
   // The seed field: blank means "let the server pick one" — after a preview it's filled
   // with the resolved seed so the map is reproducible and the value is copyable.
@@ -136,14 +128,14 @@ export function GenerateMapPanel({
         } as Required<Pick<GenerateMapParams, 'kind' | 'size'>> & GenerateMapParams;
       } catch (err) {
         if (seq !== previewSeq.current) return;
-        const message = err instanceof ApiError ? err.message : "Couldn't generate a preview.";
+        const message = err instanceof ApiError ? err.message : t('getMap.generate.previewFailed');
         setError(message);
         onError?.(message);
       } finally {
         if (seq === previewSeq.current) setPreviewing(false);
       }
     },
-    [campaignId, buildParams, onError],
+    [campaignId, buildParams, onError, t],
   );
 
   // First preview on mount so the DM immediately sees a candidate map.
@@ -174,7 +166,7 @@ export function GenerateMapPanel({
       // so the attached map is byte-identical to what the DM saw.
       await onUse(pinned);
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Couldn't attach the map.";
+      const message = err instanceof ApiError ? err.message : t('getMap.generate.attachFailed');
       setError(message);
       onError?.(message);
     } finally {
@@ -232,9 +224,9 @@ export function GenerateMapPanel({
       style={{ padding: '12px', marginTop: 8, display: 'flex', flexDirection: 'column', gap: 12 }}
     >
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-        <span className="card-kicker">Generate a map</span>
+        <span className="card-kicker">{t('getMap.generate.title')}</span>
         <span className="text-muted" style={{ fontSize: 11 }}>
-          first-party, offline & reproducible — preview before you attach
+          {t('getMap.generate.subtitle')}
         </span>
       </div>
 
@@ -243,37 +235,37 @@ export function GenerateMapPanel({
       {/* Parameters — kind / size / complexity / theme, and an advanced seed. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
         <label className="flex flex-col gap-1 text-muted" style={{ fontSize: 11 }}>
-          Kind
+          {t('getMap.generate.kind')}
           <select
             data-testid="generate-map-kind"
-            aria-label="Map kind"
+            aria-label={t('getMap.generate.kindLabel')}
             value={kind}
             disabled={busy}
             onChange={(e) => setKind(e.target.value as MapKind)}
             style={selectStyle}
           >
             {KINDS.map((k) => (
-              <option key={k.value} value={k.value}>{k.label}</option>
+              <option key={k} value={k}>{t(`getMap.generate.kinds.${k}`)}</option>
             ))}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-muted" style={{ fontSize: 11 }}>
-          Size
+          {t('getMap.generate.size')}
           <select
             data-testid="generate-map-size"
-            aria-label="Map size"
+            aria-label={t('getMap.generate.sizeLabel')}
             value={size}
             disabled={busy}
             onChange={(e) => setSize(e.target.value as MapSize)}
             style={selectStyle}
           >
             {SIZES.map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
+              <option key={s} value={s}>{t(`getMap.generate.sizes.${s}`)}</option>
             ))}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-muted" style={{ fontSize: 11, minWidth: 130 }}>
-          Complexity
+          {t('getMap.generate.complexity')}
           <input
             data-testid="generate-map-complexity"
             type="range"
@@ -282,24 +274,24 @@ export function GenerateMapPanel({
             step={0.1}
             value={complexity}
             disabled={busy}
-            aria-label={`Complexity ${Math.round(complexity * 100)}%`}
+            aria-label={t('getMap.generate.complexityLabel', { percent: Math.round(complexity * 100) })}
             onChange={(e) => setComplexity(Number(e.target.value))}
             style={{ accentColor: 'var(--color-accent)' }}
           />
         </label>
         <label className="flex flex-col gap-1 text-muted" style={{ fontSize: 11 }}>
-          Theme
+          {t('getMap.generate.theme')}
           <select
             data-testid="generate-map-theme"
-            aria-label="Map theme"
+            aria-label={t('getMap.generate.themeLabel')}
             value={theme}
             disabled={busy}
             onChange={(e) => setTheme(e.target.value as MapTheme | '')}
             style={selectStyle}
           >
-            <option value="">Default</option>
-            {THEMES.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}</option>
+            <option value="">{t('getMap.generate.themeDefault')}</option>
+            {THEMES.map((name) => (
+              <option key={name} value={name}>{t(`getMap.generate.themes.${name}`)}</option>
             ))}
           </select>
         </label>
@@ -312,20 +304,20 @@ export function GenerateMapPanel({
           {...advancedButtonProps}
           style={{ fontSize: 11, padding: '2px 6px' }}
         >
-          <span aria-hidden="true">{showAdvanced ? '▾' : '▸'}</span> Advanced
+          <span aria-hidden="true">{showAdvanced ? '▾' : '▸'}</span> {t('getMap.generate.advanced')}
         </button>
         {showAdvanced && (
           <div {...advancedRegionProps} style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <label className="flex flex-col gap-1 text-muted" style={{ fontSize: 11, flex: 1, minWidth: 180 }}>
-              Seed (reproducible)
+              {t('getMap.generate.seed')}
               <input
                 data-testid="generate-map-seed"
                 type="text"
                 value={seed}
                 maxLength={64}
                 disabled={busy}
-                placeholder="auto"
-                aria-label="Reproducible seed"
+                placeholder={t('getMap.generate.seedAuto')}
+                aria-label={t('getMap.generate.seedLabel')}
                 onChange={(e) => setSeed(e.target.value)}
                 style={{ ...selectStyle, width: '100%' }}
               />
@@ -336,18 +328,18 @@ export function GenerateMapPanel({
               className="text-[11px]"
               disabled={!preview}
               onClick={() => void copySeed()}
-              title="Copy the seed to reproduce this map later"
+              title={t('getMap.generate.copySeedHint')}
             >
-              {copied ? 'Copied' : 'Copy seed'}
+              {copied ? t('getMap.generate.copied') : t('getMap.generate.copySeed')}
             </Btn>
             <Btn density="xs"
               ghost
               className="text-[11px]"
               disabled={busy}
               onClick={() => void runPreview()}
-              title="Re-render the preview with the seed above"
+              title={t('getMap.generate.applySeedHint')}
             >
-              Apply seed
+              {t('getMap.generate.applySeed')}
             </Btn>
           </div>
         )}
@@ -371,12 +363,12 @@ export function GenerateMapPanel({
           <img
             data-testid="generate-map-preview"
             src={svgDataUrl(preview.svg)}
-            alt={previewAlt(preview)}
+            alt={previewAlt(preview, t)}
             style={{ maxWidth: '100%', maxHeight: 360, display: 'block' }}
           />
         ) : (
           <span className="text-muted" style={{ fontSize: 12, padding: 24 }} data-testid="generate-map-preview-empty">
-            {previewing ? 'Generating a preview…' : 'No preview yet.'}
+            {previewing ? t('getMap.generate.previewing') : t('getMap.generate.noPreview')}
           </span>
         )}
         {previewing && preview && (
@@ -393,15 +385,16 @@ export function GenerateMapPanel({
               color: '#fff',
             }}
           >
-            Rerolling…
+            {t('getMap.generate.rerolling')}
           </div>
         )}
       </div>
 
       {preview && (
         <p className="text-muted" style={{ fontSize: 11, margin: 0 }} data-testid="generate-map-meta">
-          {preview.kind} · {preview.widthCells}×{preview.heightCells} squares
-          {preview.kind === 'dungeon' ? ` · ${preview.roomCount} rooms` : ''} · seed{' '}
+          {t(preview.kind === 'dungeon' ? 'getMap.generate.metaRooms' : 'getMap.generate.meta', {
+            kind: t(`getMap.goodFor.${preview.kind}`), width: preview.widthCells, height: preview.heightCells, rooms: preview.roomCount,
+          })}{' '}
           <code style={{ fontSize: 11 }}>{preview.seed}</code>
         </p>
       )}
@@ -418,18 +411,18 @@ export function GenerateMapPanel({
           data-testid="generate-map-use"
           disabled={!preview || busy || !!useDisabledReason}
           onClick={() => void attachSelectedMap()}
-          title={useDisabledReason ?? 'Attach the previewed map to this surface'}
+          title={useDisabledReason ?? t('getMap.generate.useHint')}
         >
-          {using ? 'Attaching…' : 'Use this map'}
+          {using ? t('getMap.generate.attaching') : t('getMap.generate.use')}
         </Btn>
         <Btn
           ghost
           data-testid="generate-map-regenerate"
           disabled={busy}
           onClick={regenerate}
-          title="Generate a different map (new random seed)"
+          title={t('getMap.generate.regenerateHint')}
         >
-          {previewing ? 'Generating…' : 'Regenerate'}
+          {previewing ? t('getMap.generate.generating') : t('getMap.generate.regenerate')}
         </Btn>
         <Btn density="xs"
           ghost
@@ -437,14 +430,14 @@ export function GenerateMapPanel({
           className="text-[12px]"
           disabled={!preview || busy}
           onClick={downloadSvg}
-          title="Download the previewed SVG"
+          title={t('getMap.generate.downloadHint')}
         >
-          Download
+          {t('getMap.generate.download')}
         </Btn>
         <span style={{ flex: 1 }} />
         {onCancel && (
           <Btn density="xs" ghost className="text-[12px]" disabled={using} onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </Btn>
         )}
       </div>

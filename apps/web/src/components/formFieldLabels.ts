@@ -108,15 +108,6 @@ export const MAP_IMPORT_FIELD = {
   file: 'file',
 } as const;
 
-export const MAP_TITLE_LABEL = 'Map title';
-export const MAP_TITLE_HELP = 'Required. A short name the table will recognize (e.g. The Sunken Abbey).';
-export const MAP_AUTHOR_LABEL = 'Author to credit';
-export const MAP_AUTHOR_HELP = 'Required for CC-BY-SA attribution. Stamped onto the saved map.';
-export const MAP_SOURCE_URL_LABEL = 'Source URL';
-export const MAP_SOURCE_URL_HELP = 'Optional link back to the original map listing.';
-export const MAP_FILE_LABEL = 'Map image file';
-export const MAP_FILE_HELP =
-  'Upload the battle or location map image to attach. Accepts PNG, JPEG, or WebP. The credit is stamped onto the saved map, which stays DM-only until you reveal it.';
 export const MAP_FILE_ACCEPT = 'image/png,image/jpeg,image/webp';
 
 /** Notes compose (NotesRail) and author edit (MyNotesPage, issue #784). */

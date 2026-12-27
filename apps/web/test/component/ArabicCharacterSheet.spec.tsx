@@ -52,11 +52,11 @@ function open(sheet: Character, role: 'dm' | 'player' = 'dm') {
 
 /**
  * English words left on the page. The rule system gives its own words in English (abilities, skills, the names of
- * the values, rests, conditions). The dice log has its own texts.
+ * the values, conditions). The dice log has its own texts.
  */
 function englishWords(): string[] {
   const root = document.body.cloneNode(true) as HTMLElement;
-  root.querySelectorAll('[data-testid="character-roll-feed"], [data-testid="rest-controls"], [data-testid="character-vitals"] .grid, [data-testid="character-skills"] .grid, datalist').forEach((el) => el.remove());
+  root.querySelectorAll('[data-testid="character-roll-feed"], [data-testid="character-vitals"] .grid, [data-testid="character-skills"] .grid, datalist').forEach((el) => el.remove());
   const named = [...root.querySelectorAll('*')].flatMap((el) => ['aria-label', 'placeholder', 'title', 'alt'].map((name) => el.getAttribute(name) ?? ''));
   return [root.textContent ?? '', ...named].join('\n')
     // Common words and the way to the Trash are translated together with the pages before this one (#2500).

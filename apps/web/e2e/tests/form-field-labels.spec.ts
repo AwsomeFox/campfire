@@ -13,10 +13,8 @@ import {
   INVENTORY_NAME_LABEL,
   LOCATION_EDIT_PREFIX,
   LOCATION_FIELD,
-  MAP_FILE_LABEL,
   MAP_IMPORT_FIELD,
   MAP_IMPORT_PREFIX,
-  MAP_TITLE_LABEL,
   SESSION_ZERO_FIELD,
   SESSION_ZERO_LINES_LABEL,
   SESSION_ZERO_PREFIX,
@@ -24,6 +22,7 @@ import {
 } from '../../src/components/formFieldLabels';
 import fightListEn from '../../src/i18n/locales/en/fightList.json';
 import commentsEn from '../../src/i18n/locales/en/comments.json';
+import getMapEn from '../../src/i18n/locales/en/getMap.json';
 import notesEn from '../../src/i18n/locales/en/notes.json';
 import { seed, stateFor } from './seed';
 
@@ -234,13 +233,13 @@ test.describe('shared Field labels on authoring surfaces (issue #886)', () => {
         if (await form.isVisible().catch(() => false)) {
           const titleIds = fieldIds(MAP_IMPORT_PREFIX, MAP_IMPORT_FIELD.title);
           const fileIds = fieldIds(MAP_IMPORT_PREFIX, MAP_IMPORT_FIELD.file);
-          await expect(form.getByRole('textbox', { name: new RegExp(MAP_TITLE_LABEL) })).toHaveAttribute(
+          await expect(form.getByRole('textbox', { name: new RegExp(getMapEn.getMap.field.title.label) })).toHaveAttribute(
             'id',
             titleIds.controlId,
           );
           const file = form.locator(`#${fileIds.controlId}`);
           await expect(file).toHaveAttribute('type', 'file');
-          await expect(form.getByText(MAP_FILE_LABEL)).toBeVisible();
+          await expect(form.getByText(getMapEn.getMap.field.file.label)).toBeVisible();
           await expect(file).toHaveAccessibleDescription(/png|jpeg|webp/i);
         }
       }

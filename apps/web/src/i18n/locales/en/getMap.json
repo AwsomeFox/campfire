@@ -1,0 +1,169 @@
+{
+  "getMap": {
+    "title": "Get a map",
+    "subtitle": "open, license-clean sources",
+    "regionLabel": "Open, license-clean map sources",
+    "generatorLabel": "Map generator",
+    "openGenerator": "✨ Generate a map",
+    "closeGenerator": "Close generator",
+    "intro": "Generate a map on one of these sites, export it as an image, then import it right here. Output is free to use; Campfire never fetches or re-serves anything on your behalf.",
+    "browse": "browse entries ↗",
+    "importOpen": "Import a downloaded map…",
+    "importFailed": "Couldn't import the map.",
+    "importing": "Importing…",
+    "import": "Import map",
+    "field": {
+      "title": {
+        "label": "Map title",
+        "help": "Required. A short name the table will recognize (e.g. The Sunken Abbey).",
+        "placeholder": "The Sunken Abbey"
+      },
+      "author": {
+        "label": "Author to credit",
+        "help": "Required for CC-BY-SA attribution. Stamped onto the saved map.",
+        "placeholder": "Cartographer name"
+      },
+      "sourceUrl": {
+        "label": "Source URL",
+        "help": "Optional link back to the original map listing."
+      },
+      "file": {
+        "label": "Map image file",
+        "help": "Upload the battle or location map image to attach. Accepts PNG, JPEG, or WebP. The credit is stamped onto the saved map, which stays DM-only until you reveal it. Imports under {{license}}."
+      }
+    },
+    "generate": {
+      "title": "Generate a map",
+      "subtitle": "first-party, offline & reproducible — preview before you attach",
+      "kind": "Kind",
+      "kindLabel": "Map kind",
+      "size": "Size",
+      "sizeLabel": "Map size",
+      "complexity": "Complexity",
+      "complexityLabel": "Complexity {{percent}}%",
+      "theme": "Theme",
+      "themeLabel": "Map theme",
+      "themeDefault": "Default",
+      "kinds": {
+        "dungeon": "Dungeon",
+        "cave": "Cave",
+        "wilderness": "Wilderness"
+      },
+      "sizes": {
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large"
+      },
+      "themes": {
+        "stone": "Stone",
+        "cavern": "Cavern",
+        "forest": "Forest",
+        "crypt": "Crypt"
+      },
+      "advanced": "Advanced",
+      "advancedLabel": "Advanced map generator options",
+      "seed": "Seed (reproducible)",
+      "seedLabel": "Reproducible seed",
+      "seedAuto": "auto",
+      "copySeed": "Copy seed",
+      "copied": "Copied",
+      "copySeedHint": "Copy the seed to reproduce this map later",
+      "applySeed": "Apply seed",
+      "applySeedHint": "Re-render the preview with the seed above",
+      "alt": "Preview of a generated {{kind}} battle map, {{width}} by {{height}} grid squares (seed {{seed}}).",
+      "altRooms": "Preview of a generated {{kind}} battle map, {{width}} by {{height}} grid squares, {{count}} rooms (seed {{seed}}).",
+      "altRooms_one": "Preview of a generated {{kind}} battle map, {{width}} by {{height}} grid squares, {{count}} room (seed {{seed}}).",
+      "meta": "{{kind}} · {{width}}×{{height}} squares · seed",
+      "metaRooms": "{{kind}} · {{width}}×{{height}} squares · {{rooms}} rooms · seed",
+      "previewing": "Generating a preview…",
+      "noPreview": "No preview yet.",
+      "rerolling": "Rerolling…",
+      "previewFailed": "Couldn't generate a preview.",
+      "attachFailed": "Couldn't attach the map.",
+      "use": "Use this map",
+      "useHint": "Attach the previewed map to this surface",
+      "attaching": "Attaching…",
+      "generating": "Generating…",
+      "regenerate": "Regenerate",
+      "regenerateHint": "Generate a different map (new random seed)",
+      "download": "Download",
+      "downloadHint": "Download the previewed SVG"
+    },
+    "external": {
+      "accepts": "Campfire accepts PNG (best for maps), JPEG, or WebP, up to 32 MB.",
+      "importedMap": "Imported map",
+      "open": "Open generator ↗",
+      "openHint": "Opens {{name}} in a new tab. Campfire can’t generate or fetch the map for you, and this isn’t an official integration — export the image there, then bring the file back here.",
+      "bringBack": "Bring your map back",
+      "reopen": "reopen {{name}} ↗",
+      "step": {
+        "generate": "Generate a map you like on {{name}}.",
+        "exportTip": "Export it as an image (see the tip above).",
+        "export": "Export it as an image (PNG, JPEG, or WebP).",
+        "drop": "Come back here and drop the file below (or click to choose it).",
+        "import": "Preview it, then import — you’ll calibrate the grid after it attaches."
+      },
+      "dropLabel": "Drop your {{name}} export here, or click to choose a file",
+      "drop": "Drop your exported map here, or click to choose a file.",
+      "previewAlt": "Preview of the {{name}} export",
+      "savedNote": "Imported under “{{license}}”. The map is saved DM-only — it won’t appear on the player Handouts card until you reveal it. After it attaches, open Grid & fog to calibrate the grid to the map.",
+      "another": "Choose a different file",
+      "later": "I’ll do this later",
+      "hint": {
+        "watabou-one-page-dungeon": "On Watabou, use the menu (☰) → “Export” and pick PNG. The one-page dungeon exports as a single battle-map-ready image.",
+        "watabou-city-generator": "On Watabou, open the menu (☰) → “Save/Export” and choose PNG. Great for a region or settlement map rather than a tactical grid.",
+        "watabou-village-generator": "On Watabou, open the menu (☰) → “Export” and choose PNG. Best used as a location map.",
+        "donjon-fantasy-maps": "On donjon, generate the map, then use the map’s own “Download”/“Save as image” control to grab a PNG."
+      }
+    },
+    "problem": {
+      "type": "Campfire can't import “{{type}}”. Most generators can export a PNG (best for maps), JPEG, or WebP — re-export in one of those and drop it here.",
+      "tooBig": "That export is {{size}}, over the {{limit}} limit. Export at a smaller resolution, or save as JPEG/WebP instead of PNG to shrink it.",
+      "empty": "That file is empty — the export may not have finished. Re-export and try again.",
+      "tooSmall": "That image is only {{width}}×{{height}}px — too small to read as a map. Export at a higher resolution (at least {{min}}px on the shorter side).",
+      "tooLarge": "That image is {{width}}×{{height}}px — larger than Campfire handles well. Export below {{max}}px on the longer side."
+    },
+    "size": {
+      "b": "{{size}} B",
+      "kb": "{{size}} KB",
+      "mb": "{{size}} MB"
+    },
+    "pixels": "{{width}}×{{height}}px",
+    "source": {
+      "campfire-generator": {
+        "description": "The built-in procedural battle-map generator. Pick a kind (dungeon, cave, wilderness), size, and seed; the map is saved grid-aligned and DM-only, ready to attach to an encounter. Fully offline and reproducible."
+      },
+      "watabou-one-page-dungeon": {
+        "description": "Procedural one-page dungeon generator. Generate a layout, export it as an image, then import it below. Output is free to use (including commercially); the author only asks you not resell the raw exports as-is.",
+        "license": "free for commercial use (attribution appreciated)"
+      },
+      "watabou-city-generator": {
+        "description": "Procedural medieval city/town map generator. Great for world/region and settlement layouts (less so tactical battle maps). Export an image and import it as a location map.",
+        "license": "free for commercial use (attribution appreciated)"
+      },
+      "watabou-village-generator": {
+        "description": "Procedural village generator for small settlements and hamlets. Export an image and import it as a location map.",
+        "license": "free for commercial use (attribution appreciated)"
+      },
+      "donjon-fantasy-maps": {
+        "description": "donjon's suite of dungeon, world, and town generators built on OGL content. Generate a map, export it, and import it. Best for world/region and dungeon layouts.",
+        "license": "OGL (generated content)"
+      },
+      "one-page-dungeon-contest": {
+        "description": "Years of community one-page dungeons — map plus room/encounter notes, deliberately system-neutral — released under CC-BY-SA 3.0. Download an entry image and import it below; Campfire stamps the required CC-BY-SA credit onto the saved map. Quality varies and entries are images/PDFs (not structured data), so import one at a time."
+      }
+    },
+    "goodFor": {
+      "dungeon": "dungeon",
+      "cave": "cave",
+      "wilderness": "wilderness",
+      "battle map": "battle map",
+      "town": "town",
+      "city": "city",
+      "region": "region",
+      "village": "village",
+      "world": "world",
+      "adventure": "adventure"
+    }
+  }
+}
