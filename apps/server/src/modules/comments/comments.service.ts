@@ -78,15 +78,26 @@ const TOMBSTONE_BODY = '[deleted]';
  * makes "quarantine actually withholds the content" enforceable in one place
  * rather than at each of a dozen call sites.
  */
-function toDomain(row: typeof comments.$inferSelect): Comment {
-  const base = toDomainRaw(row);
+function toDomain(row: typeof comments.$inferSelect, accounts: Map<string, string>): Comment {
+  const base = toDomainRaw(row, accounts);
   // Quarantine takes precedence over the tombstone placeholder: if a comment is
   // both removed and under review, "withheld pending moderation review" is the
   // more accurate statement of why nobody can read it.
   return row.quarantinedAt != null ? { ...base, body: QUARANTINE_BODY } : base;
 }
 
-function toDomainRaw(row: typeof comments.$inferSelect): Comment {
+/**
+ * Who edited the comment for its author, as they are called now; `accounts` holds the names by number.
+ * null when the stored text does not tell: an imported row can hold a number of another server, and an
+ * older one can name a program instead of a person.
+ */
+function editorName(row: typeof comments.$inferSelect, accounts: Map<string, string>): string | null {
+  if (!row.editedBy || row.authorImported) return null;
+  if (row.editedBy.startsWith('dev:')) return row.editedBy.slice(4);
+  return /^\d+$/.test(row.editedBy) ? (accounts.get(row.editedBy) ?? 'Deleted user') : null;
+}
+
+function toDomainRaw(row: typeof comments.$inferSelect, accounts: Map<string, string>): Comment {
   const tombstoned = row.deletedAt != null;
   return {
     id: row.id,
@@ -108,6 +119,7 @@ function toDomainRaw(row: typeof comments.$inferSelect): Comment {
     // UI can honestly render "edited by DM Y" without overwriting the author.
     editedAt: row.editedAt,
     editedBy: row.editedBy,
+    editedByName: editorName(row, accounts),
     // Moderation quarantine (issue #601). Surfaced deliberately: a reader who sees
     // a placeholder deserves to know whether the author withdrew the post or a
     // moderator withheld it. It carries no information about WHO reported it or WHY.
@@ -143,6 +155,26 @@ export class CommentsService {
     // lives in common/ where both can reach it.
     private readonly moderation: ModerationService,
   ) {}
+
+  /** The current names of the accounts that edited one of these comments, by their number. */
+  private async editorAccounts(rows: (typeof comments.$inferSelect)[]): Promise<Map<string, string>> {
+    const ids = [...new Set(rows.map((row) => Number(row.editedBy)).filter((id) => Number.isInteger(id) && id > 0))];
+    if (!ids.length) return new Map();
+    const found = await this.db
+      .select({ id: users.id, displayName: users.displayName, username: users.username })
+      .from(users)
+      .where(inArray(users.id, ids));
+    return new Map(found.map((u) => [String(u.id), u.displayName || u.username]));
+  }
+
+  private async present(rows: (typeof comments.$inferSelect)[]): Promise<Comment[]> {
+    const accounts = await this.editorAccounts(rows);
+    return rows.map((row) => toDomain(row, accounts));
+  }
+
+  private async presentOne(row: typeof comments.$inferSelect): Promise<Comment> {
+    return (await this.present([row]))[0];
+  }
 
   /**
    * Boolean form of {@link assertAnchorVisible} used by campaign-wide reads
@@ -186,7 +218,7 @@ export class CommentsService {
       )
       .orderBy(asc(comments.id));
     const visibleAnchor = new Map<string, boolean>();
-    const out: Comment[] = [];
+    const out: (typeof comments.$inferSelect)[] = [];
     for (const row of rows) {
       const entityType = row.entityType as EntityTypeValue;
       const key = `${entityType}:${row.entityId}`;
@@ -195,9 +227,9 @@ export class CommentsService {
         visible = await this.isAnchorVisible(campaignId, entityType, row.entityId, role);
         visibleAnchor.set(key, visible);
       }
-      if (visible) out.push(toDomain(row));
+      if (visible) out.push(row);
     }
-    return out;
+    return this.present(out);
   }
 
   /**
@@ -289,7 +321,7 @@ export class CommentsService {
       .$dynamic();
     query = applyPage(query, page);
     const rows = await query;
-    return rows.map(toDomain);
+    return this.present(rows);
   }
 
   private entityAnchorWhere(
@@ -382,6 +414,7 @@ export class CommentsService {
       if (bucket.length < previewCap) bucket.push(row);
     }
 
+    const accounts = await this.editorAccounts([...rootRows, ...[...previewsByParent.values()].flat()]);
     return rootRows.map((rootRow) => {
       const replyCount = countByParent.get(rootRow.id) ?? 0;
       const previewRows = previewsByParent.get(rootRow.id) ?? [];
@@ -389,8 +422,8 @@ export class CommentsService {
       const previewReplies = replyHasMore ? previewRows.slice(0, previewLimit) : previewRows;
       const lastPreview = previewReplies[previewReplies.length - 1];
       return {
-        root: toDomain(rootRow),
-        replies: previewReplies.map(toDomain),
+        root: toDomain(rootRow, accounts),
+        replies: previewReplies.map((row) => toDomain(row, accounts)),
         replyCount,
         replyHasMore,
         replyNextCursor:
@@ -447,7 +480,7 @@ export class CommentsService {
       hasMore && last ? encodeCommentsCursor({ v: 1, m: 'reply', r: rootId, i: last.id }) : null;
     return {
       rootId,
-      items: pageRows.map(toDomain),
+      items: await this.present(pageRows),
       replyCount,
       hasMore,
       nextCursor,
@@ -497,7 +530,7 @@ export class CommentsService {
   async getOrThrow(id: number, role: Role): Promise<Comment> {
     const row = await this.getRowOrThrow(id, true);
     await this.assertSeen(row, role);
-    return toDomain(row);
+    return this.presentOne(row);
   }
 
   /**
@@ -662,7 +695,7 @@ export class CommentsService {
       campaignId,
     });
     await this.afterCommentCreated(row, user);
-    return toDomain(row);
+    return this.presentOne(row);
   }
 
   /**
@@ -706,7 +739,8 @@ export class CommentsService {
     const patch: Partial<typeof comments.$inferInsert> = { updatedAt: ts, body: input.body };
     if (moderatorEdit) {
       patch.editedAt = ts;
-      patch.editedBy = auditActor(user);
+      // The person, also when a program of theirs did it. The audit log names the token.
+      patch.editedBy = user.id;
     }
 
     // Issue #601: capture the pre-edit abuse-evidence snapshot INSIDE the same
@@ -782,7 +816,7 @@ export class CommentsService {
       campaignId: existing.campaignId,
       detail: moderatorEdit ? 'moderator edit (author preserved, editor recorded)' : '',
     });
-    return toDomain(row);
+    return this.presentOne(row);
   }
 
   /**
@@ -874,7 +908,7 @@ export class CommentsService {
         .all();
       return { comment: rows[0], alreadyDeleted: false };
     });
-    if (result.alreadyDeleted) return toDomain(result.comment);
+    if (result.alreadyDeleted) return this.presentOne(result.comment);
     await this.audit.log({
       actor: auditActor(user),
       actorRole: role,
@@ -890,7 +924,7 @@ export class CommentsService {
     // Return the tombstoned comment (redacted to a [deleted] placeholder by
     // toDomain) so the endpoint is self-describing and matches its OpenAPI shape;
     // clients don't need a follow-up GET to see the deletion took effect.
-    return toDomain(result.comment);
+    return this.presentOne(result.comment);
   }
 
   /**
@@ -941,7 +975,7 @@ export class CommentsService {
       entityId: id,
       campaignId: existing.campaignId,
     });
-    return toDomain(row);
+    return this.presentOne(row);
   }
 
   /**

@@ -90,13 +90,15 @@ test('the discussion: a comment, a reply and the speaking character', async () =
   const comment = (id: number, over: object = {}) => Comment.parse({ id, entityType: 'quest', entityId: 5, parentId: null, body: '1', authorUserId: '1', authorName: '1', ...own, ...over });
   open(<CommentsThread campaignId={1} entityType="quest" entityId={5} />, {
     'GET /campaigns/1/comments': () => ({
-      items: [{ root: comment(1, { inCharacter: true, characterId: 4, characterName: '4', updatedAt: '2026-01-02T00:00:00.000Z', editedBy: '2' }), replies: [comment(2, { parentId: 1 })], replyCount: 3, replyHasMore: true, replyNextCursor: 'x' }],
+      items: [{ root: comment(1, { inCharacter: true, characterId: 4, characterName: '4', updatedAt: '2026-01-02T00:00:00.000Z', editedBy: '2', editedByName: '5' }), replies: [comment(2, { parentId: 1, updatedAt: '2026-01-02T00:00:00.000Z', editedBy: '2' })], replyCount: 3, replyHasMore: true, replyNextCursor: 'x' }],
       totalComments: 4, hasMore: true, nextCursor: 'x',
     }),
     'GET /campaigns/1/characters': () => [Character.parse({ id: 4, name: '4', ownerUserId: '1', ...own })],
   });
   expect(await screen.findByText('عرض ردود أخرى: 2')).toBeTruthy();
-  expect(screen.getByText('عدّله 2')).toBeTruthy();
+  expect(screen.getByText('عدّله 5')).toBeTruthy();
+  // The server does not always know who it was. A number would say nothing.
+  expect(screen.getByText('عدّله سيد لعبة')).toBeTruthy();
   await press('رد');
   await screen.findAllByRole('checkbox', { name: 'بلسان الشخصية' }).then(([box]) => fireEvent.click(box));
   expect(screen.getByLabelText(/^المتحدث/)).toBeTruthy();
