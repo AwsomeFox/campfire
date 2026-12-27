@@ -567,6 +567,29 @@ test.describe('AI table controls', () => {
     expect(mock.posts.map((p) => p.path)).toEqual(['/ai-dm/handback']);
   });
 
+  test('on the fight page the state of the AI is not cut short, and the buttons keep one row', async ({ page }) => {
+    const { campaignId, encounterId } = seed();
+    await mockAiTable(page, campaignId, 'paused');
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await page.goto(`/c/${campaignId}/encounters/${encounterId}`);
+      await openCockpitTab(page, 'driver');
+      const bar = page.getByRole('group', { name: 'Table controls' });
+      const state = bar.getByText('Paused', { exact: true });
+      await expect(state).toBeVisible();
+      expect(await state.evaluate((el) => el.scrollWidth - el.clientWidth), `${width}px`).toBeLessThanOrEqual(0);
+      const seen = await bar.evaluate((el) => {
+        const top = (part: Element) => Math.round(part.getBoundingClientRect().top);
+        return {
+          scene: el.querySelector('.cf-ai-table__scene')!.getBoundingClientRect().width,
+          rows: new Set([...el.querySelectorAll('button')].map(top)).size,
+        };
+      });
+      expect(seen.scene, `${width}px: the scene`).toBeGreaterThan(100);
+      expect(seen.rows, `${width}px: rows of buttons`).toBe(1);
+    }
+  });
+
   test('on the fight page a dialog goes with what it was about, and never comes back unasked', async ({ page }) => {
     test.slow();
     const { campaignId, encounterId } = seed();
