@@ -1,13 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { sheetText } from '../lib/sheetText';
 import { describedByFor, fieldIds, sanitizeFieldPrefix } from '../../src/components/Field';
 import {
   AI_TABLE_FIELD,
   AI_TABLE_PREFIX,
-  CHARACTER_AC_LABEL,
   CHARACTER_EDIT_PREFIX,
   CHARACTER_FIELD,
-  CHARACTER_HP_MAX_HELP,
-  CHARACTER_NAME_LABEL,
   COMMENT_BODY_LABEL,
   COMMENTS_COMPOSE_PREFIX,
   ENCOUNTER_CREATE_PREFIX,
@@ -79,9 +77,9 @@ test.describe('form field vocabulary (issue #886)', () => {
   test('character sheet edit exposes durable names, status help, and HP clamp help', () => {
     expect(CHARACTER_EDIT_PREFIX).toBe('character-edit');
     expect(CHARACTER_FIELD.name).toBe('name');
-    expect(CHARACTER_NAME_LABEL).toBe('Name');
-    expect(CHARACTER_AC_LABEL.toLowerCase()).toMatch(/armor/);
-    expect(CHARACTER_HP_MAX_HELP.toLowerCase()).toMatch(/clamp/);
+    expect(sheetText('characterSheet.fields.name')).toBe('Name');
+    expect(sheetText('characterSheet.fields.ac').toLowerCase()).toMatch(/armor/);
+    expect(sheetText('characterSheet.fields.maxHpHelp').toLowerCase()).toMatch(/clamp/);
   });
 
   test('location DM secret help distinguishes secret-field privacy', () => {

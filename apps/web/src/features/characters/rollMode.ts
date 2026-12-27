@@ -14,6 +14,7 @@
  * notion would simply not render the chooser (the action surface gates on
  * `RollMode.isApplicable`).
  */
+import type { TFunction } from 'i18next';
 import {
   criticalDamageRuleForAdapter,
   hasCriticalHitsForAdapter,
@@ -74,26 +75,17 @@ export interface RollModeOption {
  * could substitute terminology; today every system resolves to the same 5e-style
  * vocabulary because there is no ruleset advantage hook to branch on.
  */
-export function rollModeOptions(): ReadonlyArray<RollModeOption> {
-  return [
-    { mode: 'normal', label: 'Normal', description: 'Normal — roll one d20' },
-    { mode: 'advantage', label: 'Advantage', description: 'Advantage — roll two d20 and keep the higher' },
-    { mode: 'disadvantage', label: 'Disadvantage', description: 'Disadvantage — roll two d20 and keep the lower' },
-  ];
+export function rollModeOptions(t: TFunction): ReadonlyArray<RollModeOption> {
+  return ROLL_MODES.map((mode) => ({
+    mode,
+    label: t(`characterSheet.rollMode.${mode}`),
+    description: t(`characterSheet.rollMode.${mode}Help`),
+  }));
 }
 
 /** A one-line summary of the currently selected mode, shown before submission. */
-export function rollModeSummary(mode: RollMode): string {
-  switch (mode) {
-    case 'advantage':
-      return 'Rolling with advantage';
-    case 'disadvantage':
-      return 'Rolling with disadvantage';
-    case 'crit':
-      return 'Critical hit';
-    default:
-      return 'Normal roll';
-  }
+export function rollModeSummary(t: TFunction, mode: RollMode): string {
+  return t(`characterSheet.rollMode.now.${mode}`);
 }
 
 /**
