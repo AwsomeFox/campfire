@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { Combatant } from '@campfire/schema';
 import type { RecapDraftSource } from '../../src/modules/sessions/sessions.service';
 import {
   applyScribeConsent,
@@ -140,7 +141,8 @@ describe('scribe external-AI consent filtering (#501)', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
     });
 
-    const result = filterSourceForExternalAiConsent(rolls, 'member_consent', new Set(['10']));
+    const names = { withheld: ['Bob'], agreed: ['Alice'], canon: ['Rook', 'Wren'] };
+    const result = filterSourceForExternalAiConsent(rolls, 'member_consent', new Set(['10']), names);
 
     // The roll itself is a mechanical play event and is retained either way…
     expect(result.source.diceRolls?.map((roll) => roll.id)).toEqual([30, 31]);
@@ -155,6 +157,7 @@ describe('scribe external-AI consent filtering (#501)', () => {
     const rolls = source();
     const roll = (id: number, more: object) =>
       ({ id, rollerName: 'Bob', rollerUserId: '11', total: 8, source: 'rolled' as const, createdAt: '2026-01-01T00:00:00.000Z', ...more });
+    const physical = { source: 'manual', rollerName: 'Alice', rollerUserId: '10' };
     rolls.diceRolls = [
       roll(1, { actor: 'Bob', label: 'Bob · Shove (to-hit)' }),
       // Rolled before he changed his name.
@@ -163,12 +166,22 @@ describe('scribe external-AI consent filtering (#501)', () => {
       // His creature has the name of his account.
       roll(4, { actor: 'Bob', label: 'Bob · Stab (to-hit)', combatantId: 8 }),
       roll(5, { actor: 'Alice', label: 'Alice · Shove (to-hit)', rollerName: 'Alice', rollerUserId: '10' }),
-      // Logged by somebody else for him, and for a player who never rolled in the app.
-      roll(6, { actor: 'bob ', label: 'Luck', rollerName: 'Alice', rollerUserId: '10' }),
-      roll(7, { actor: 'Carol', label: 'Luck', rollerName: 'Alice', rollerUserId: '10' }),
+      // Written down by somebody else for him, and for a player who never rolled in the app.
+      roll(6, { ...physical, actor: 'bob ', label: 'Luck' }),
+      roll(7, { ...physical, actor: 'Carol', label: 'Luck' }),
+      // For someone who has another name now or has left, and with more than the name.
+      roll(8, { ...physical, actor: 'Old Carol', label: 'Luck' }),
+      roll(9, { ...physical, actor: 'Carol (Wren)', label: "Carol's death save" }),
+      roll(10, { ...physical, actor: 'wren', label: 'Climb, carol' }),
+      roll(11, { ...physical, actor: 'Alice', label: 'Caroling' }),
+      roll(12, { ...physical, label: 'Carol' }),
+      // A character may have the name of an account, or one that holds it.
+      roll(13, { label: 'Carol the Brave · Stealth' }),
+      roll(14, { label: 'Dex · Stealth' }),
     ];
+    const names = { withheld: ['carol', 'Carol', 'dex'], agreed: ['Alice'], canon: ['Wren', 'Carol the Brave', 'Dex'] };
 
-    const { diceRolls } = filterSourceForExternalAiConsent(rolls, 'member_consent', new Set(['10']), ['carol', 'Carol']).source;
+    const { diceRolls } = filterSourceForExternalAiConsent(rolls, 'member_consent', new Set(['10']), names).source;
 
     expect(diceRolls!.map(({ actor, label, rollerName }) => [actor, label, rollerName])).toEqual([
       [undefined, 'Shove (to-hit)', ''],
@@ -176,8 +189,15 @@ describe('scribe external-AI consent filtering (#501)', () => {
       ['Wren', 'Wren · Stab (to-hit)', ''],
       ['Bob', 'Bob · Stab (to-hit)', ''],
       ['Alice', 'Alice · Shove (to-hit)', 'Alice'],
-      [undefined, 'Luck', 'Alice'],
-      [undefined, 'Luck', 'Alice'],
+      [undefined, 'Luck', ''],
+      [undefined, 'Luck', ''],
+      [undefined, 'Luck', ''],
+      [undefined, 'death save', ''],
+      ['wren', 'Climb', 'Alice'],
+      ['Alice', 'Caroling', 'Alice'],
+      [undefined, undefined, 'Alice'],
+      [undefined, 'Carol the Brave · Stealth', ''],
+      [undefined, 'Dex · Stealth', ''],
     ]);
     expect(JSON.stringify(diceRolls)).not.toContain('combatantId');
   });
@@ -313,6 +333,14 @@ describe('scribe encounter-event boundary (#1520)', () => {
 
     expect(consenting.source.encounters[0]?.events?.[0]?.performedBy?.userId).toBeNull();
     expect(notConsenting.source.encounters[0]?.events?.[0]?.performedBy?.userId).toBeNull();
+  });
+
+  it.each(['external', 'local'] as const)('says to the %s model which creature fought, not which account played it', (egress) => {
+    const fight = source();
+    fight.encounters[0].combatants = [Combatant.parse({ id: 1, encounterId: 20, kind: 'monster', name: 'Wolf', controllerUserId: 770001 })];
+    const { encounters } = applyScribeConsent(fight, 'member_consent', new Set(['10']), egress).source;
+    expect(encounters[0].combatants[0].name).toBe('Wolf');
+    expect(JSON.stringify(encounters)).not.toContain('770001');
   });
 
   it('leaves an event with no performedBy (legacy row) untouched', () => {

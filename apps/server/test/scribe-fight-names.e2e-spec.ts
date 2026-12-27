@@ -7,6 +7,7 @@ import { CampaignsService } from '../src/modules/campaigns/campaigns.service';
 import { CharactersService } from '../src/modules/characters/characters.service';
 import { ActionResolverService } from '../src/modules/encounters/action-resolver.service';
 import { EncountersService } from '../src/modules/encounters/encounters.service';
+import { NpcsService } from '../src/modules/npcs/npcs.service';
 import { ScribeService } from '../src/modules/scribe/scribe.service';
 import { actorIsUser } from '../src/modules/scribe/scribe-consent';
 import { closeTestApp, createTestApp, type TestAppContext } from './test-app';
@@ -36,6 +37,7 @@ describe('a recap does not name the people who ran the fight', () => {
       .get(CharactersService)
       .create(campaignId, { name: 'Rook', status: 'active', hpCurrent: 20, hpMax: 20, resources: { ki: { max: 2, used: 0, name: 'Ki' } } }, dana, 'dm');
 
+    await ctx.app.get(NpcsService).create(campaignId, { name: 'Innkeeper' }, dana, 'dm');
     const fight = await fights.create(campaignId, { name: 'Ambush', hidden: false }, dana, 'dm');
     encounterId = fight.id;
     const rook = fight.combatants[0].id;
@@ -54,6 +56,7 @@ describe('a recap does not name the people who ran the fight', () => {
     await fights.quickRoll(encounterId, { actionName: 'Shove', kind: 'to-hit', expr: '2', mode: 'flat' }, pat, 'player');
     await fights.quickRoll(encounterId, { actionName: 'Kick', kind: 'damage', expr: '1d4', mode: 'flat' }, pat, 'player');
     await fights.logPhysicalRollForCampaign(campaignId, { total: 12, label: 'Luck', actor: PLAYER_NAME }, dana, 'dm');
+    for (const actor of ['Rook', 'Goblin', 'Innkeeper']) await fights.logPhysicalRollForCampaign(campaignId, { total: 9, label: 'Climb', actor }, dana, 'dm');
     await fights.adjustCombatantResource(encounterId, rook, { key: 'ki', delta: 1 }, dana, 'dm');
     const cut = actions.resolve(
       encounterId,
@@ -102,12 +105,12 @@ describe('a recap does not name the people who ran the fight', () => {
     }
     // What was rolled stays.
     expect(source.diceRolls?.some((roll) => roll.label?.endsWith('Shove (to-hit)'))).toBe(true);
+    expect(source.diceRolls?.filter((roll) => roll.label === 'Climb').map((roll) => roll.actor).sort()).toEqual(['Goblin', 'Innkeeper', 'Rook']);
   });
 
   it('nor by an earlier name, when they have changed it since the roll', async () => {
     const db = ctx.app.get<DrizzleDb>(DB);
     db.update(diceRolls).set({ rollerName: 'New Name' }).where(eq(diceRolls.rollerUserId, pat.id)).run();
-    db.delete(diceRolls).where(eq(diceRolls.label, 'Luck')).run();
     const { source } = await ctx.app.get(ScribeService).assembleSourceWithConsent(campaignId, undefined, 'external');
     expect(JSON.stringify(source)).not.toContain(PLAYER_NAME);
     expect(JSON.stringify(source)).not.toContain('New Name');

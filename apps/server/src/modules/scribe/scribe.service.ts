@@ -24,7 +24,10 @@ import {
   aiScribeJobs,
   campaignMembers,
   campaigns,
+  characters,
+  combatants,
   encounters,
+  npcs,
   proposals,
   scheduledSessions,
   sessions,
@@ -64,6 +67,7 @@ import {
   applyScribeConsent,
   withheldConsentDetail,
   type ScribeConsentSummary,
+  type RecapNames,
   type ScribeEgress,
 } from './scribe-consent';
 
@@ -304,8 +308,8 @@ export class ScribeService implements OnApplicationBootstrap {
     return (row?.aiExternalContentPolicy ?? 'member_consent') as AiExternalContentPolicy;
   }
 
-  /** Who agreed to external use, and what those who did not are called. */
-  private async memberConsent(campaignId: number, policy: AiExternalContentPolicy): Promise<{ consenting: Set<string>; withheldNames: string[] }> {
+  /** Who agreed to external use, what those who did not are called, and which names may be told. */
+  private async memberConsent(campaignId: number, policy: AiExternalContentPolicy): Promise<{ consenting: Set<string>; names: RecapNames }> {
     const rows = await this.db
       .select({ userId: campaignMembers.userId, consent: campaignMembers.aiExternalUseConsent, username: users.username, displayName: users.displayName })
       .from(campaignMembers)
@@ -314,7 +318,19 @@ export class ScribeService implements OnApplicationBootstrap {
     const agreed = (row: (typeof rows)[number]) => policy === 'member_consent' && row.consent;
     return {
       consenting: new Set(rows.filter(agreed).map((row) => String(row.userId))),
-      withheldNames: rows.filter((row) => !agreed(row)).flatMap((row) => [row.username, row.displayName]),
+      names: {
+        withheld: rows.filter((row) => !agreed(row)).flatMap((row) => [row.username, row.displayName]),
+        agreed: rows.filter(agreed).flatMap((row) => [row.username, row.displayName]),
+        canon: [
+          ...(await this.db.select({ name: characters.name }).from(characters).where(eq(characters.campaignId, campaignId))),
+          ...(await this.db.select({ name: npcs.name }).from(npcs).where(eq(npcs.campaignId, campaignId))),
+          ...(await this.db
+            .selectDistinct({ name: combatants.name })
+            .from(combatants)
+            .innerJoin(encounters, eq(encounters.id, combatants.encounterId))
+            .where(eq(encounters.campaignId, campaignId))),
+        ].map((row) => row.name),
+      },
     };
   }
 
@@ -344,8 +360,8 @@ export class ScribeService implements OnApplicationBootstrap {
   ): Promise<ScribeAssembly> {
     const policy = await this.aiContentPolicy(campaignId);
     if (egress === 'local') return applyScribeConsent(source, policy, new Set(), egress);
-    const { consenting, withheldNames } = await this.memberConsent(campaignId, policy);
-    return applyScribeConsent(source, policy, consenting, egress, withheldNames);
+    const { consenting, names } = await this.memberConsent(campaignId, policy);
+    return applyScribeConsent(source, policy, consenting, egress, names);
   }
 
   /**

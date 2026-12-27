@@ -55,31 +55,66 @@ function withoutRollIds(
 
 const nameKey = (name: string): string => name.trim().toLowerCase();
 
+/** What the people and creatures of a campaign are called now. */
+export interface RecapNames {
+  /** The members who have not consented to external use. */
+  withheld: readonly string[];
+  /** The members who have. */
+  agreed: readonly string[];
+  /** Characters, NPCs and the creatures in fights. */
+  canon: readonly string[];
+}
+
+const NO_NAMES: RecapNames = { withheld: [], agreed: [], canon: [] };
+
+/** Finds these names as whole words, the longest first, or nothing when there are none. */
+function namePattern(names: Iterable<string>): RegExp | null {
+  const parts = [...names]
+    .filter((name) => name !== '')
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+  return parts.length === 0 ? null : new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${parts.join('|')})(?:['’]s)?(?![\\p{L}\\p{M}\\p{N}])`, 'giu');
+}
+
 /**
  * Dice rolls without the names of the members who have not consented.
  *
  * `rollerName` is not the only place: a quick roll made for no creature is stored with the name of
  * whoever made it as `actor` and in front of `label`, and a physical roll is logged for whom the
  * person says. That name can be an earlier one, because a rename changes `rollerName` alone. So
- * every quick roll for no creature loses its actor, whoever it names. What a creature or character
- * is called is campaign canon and stays, also where a member has the same name.
+ * every quick roll for no creature loses its actor, whoever it names, and a physical roll keeps
+ * one only if somebody who agreed or something in the campaign is called exactly that: a name
+ * nobody has now may be one a member had. It then also loses `rollerName`, or it would read as a
+ * roll of whoever wrote it down. In a label the names known now are cut out. What a creature or
+ * character is called is campaign canon and stays, also where a member has the same name.
  */
 function withoutMemberNames(
   rolls: NonNullable<RecapDraftSource['diceRolls']>,
   consents: (userId: string) => boolean,
-  memberNames: readonly string[],
+  names: RecapNames,
 ): NonNullable<RecapDraftSource['diceRolls']> {
   const rollerNames = rolls.filter((roll) => !consents(roll.rollerUserId ?? '')).map((roll) => roll.rollerName);
-  const withheld = new Set([...memberNames, ...rollerNames].map(nameKey));
+  const withheld = new Set([...names.withheld, ...rollerNames].map(nameKey));
+  const canon = new Set(names.canon.map(nameKey));
+  const known = new Set([...canon, ...names.agreed.map(nameKey)]);
+  // With the names of the campaign, so that "Bob the Brave" stays whole when a member is called Bob.
+  const inLabel = namePattern(new Set([...withheld, ...canon]));
+  const cleanLabel = (label: string | undefined): string | undefined => {
+    const clean = inLabel && label ? label.replace(inLabel, (found, name: string) => (canon.has(nameKey(name)) ? found : '')) : label;
+    return clean === label ? label : clean!.replace(/\s+/g, ' ').replace(/^[\s·:,-]+|[\s·:,-]+$/g, '') || undefined;
+  };
   return rolls.map((roll) => {
     const mayName = consents(roll.rollerUserId ?? '');
     const kept = mayName ? roll : { ...roll, rollerName: '' };
-    if (!roll.actor || roll.combatantId != null) return kept;
+    if (roll.combatantId != null) return kept;
+    if (!roll.actor) return { ...kept, label: cleanLabel(roll.label) };
     const prefix = `${roll.actor} · `;
     const label = roll.label?.startsWith(prefix) ? roll.label.slice(prefix.length) : roll.label;
     const isQuickRoll = label !== roll.label && /\((to-hit|damage)\)$/.test(label ?? '');
-    if (!withheld.has(nameKey(roll.actor)) && (mayName || !isQuickRoll)) return kept;
-    return { ...kept, actor: undefined, label };
+    const isPhysical = roll.source === 'manual';
+    const mayKeepActor = isPhysical ? known.has(nameKey(roll.actor)) : mayName || !isQuickRoll;
+    if (!withheld.has(nameKey(roll.actor)) && mayKeepActor) return { ...kept, label: cleanLabel(roll.label) };
+    return { ...kept, ...(isPhysical ? { rollerName: '' } : {}), actor: undefined, label: cleanLabel(label) };
   });
 }
 
@@ -165,24 +200,31 @@ function withoutUserAttributedActors(
   );
 }
 
-/** Both event-level strips, in one call, so the two egress paths cannot drift apart. */
-function sanitizeEncounterEvents(
+/** Which account plays a creature is no part of the story either: `controllerUserId` goes. */
+function withoutControllers(encounters: RecapDraftSource['encounters']): RecapDraftSource['encounters'] {
+  return encounters.map((encounter) => ({
+    ...encounter,
+    combatants: encounter.combatants.map((combatant) => ({ ...combatant, controllerUserId: null })),
+  }));
+}
+
+/** Every strip on fights, in one call, so the two egress paths cannot drift apart. */
+function sanitizeEncounters(
   encounters: RecapDraftSource['encounters'],
 ): RecapDraftSource['encounters'] {
-  return withoutUserAttributedActors(withoutPerformedByUserId(encounters));
+  return withoutControllers(withoutUserAttributedActors(withoutPerformedByUserId(encounters)));
 }
 
 /**
  * Apply the EXTERNAL-use gate: visibility allow-list, then per-member consent.
  *
  * Only ever call this on material bound for an endpoint that leaves the server.
- * `withheldNames` is what the members who have not consented are called.
  */
 export function filterSourceForExternalAiConsent(
   source: RecapDraftSource,
   policy: AiExternalContentPolicy,
   consentingMemberIds: ReadonlySet<string>,
-  withheldNames: readonly string[] = [],
+  names: RecapNames = NO_NAMES,
 ): { source: RecapDraftSource; consent: ScribeConsentSummary } {
   const includedAuthorUserIds = new Set<string>();
   /**
@@ -233,13 +275,13 @@ export function filterSourceForExternalAiConsent(
   // gated — but the display name of a non-consenting roller IS member-identifying and goes.
   // `buildRecapDraft` then falls back to the in-fiction `actor` (a character name the DM owns
   // as campaign canon) or "Unknown".
-  const diceRolls = source.diceRolls ? withoutRollIds(withoutMemberNames(source.diceRolls, consents, withheldNames)) : source.diceRolls;
+  const diceRolls = source.diceRolls ? withoutRollIds(withoutMemberNames(source.diceRolls, consents, names)) : source.diceRolls;
 
   return {
     source: {
       ...source,
       resolvedInbox,
-      encounters: sanitizeEncounterEvents(source.encounters),
+      encounters: sanitizeEncounters(source.encounters),
       ...(diceRolls ? { diceRolls } : {}),
     },
     consent: {
@@ -285,7 +327,7 @@ export function retainSourceForLocalGeneration(
     source: {
       ...source,
       resolvedInbox,
-      encounters: sanitizeEncounterEvents(source.encounters),
+      encounters: sanitizeEncounters(source.encounters),
       ...(source.diceRolls ? { diceRolls: withoutRollIds(source.diceRolls) } : {}),
     },
     consent: {
@@ -333,9 +375,9 @@ export function applyScribeConsent(
   policy: AiExternalContentPolicy,
   consentingMemberIds: ReadonlySet<string>,
   egress: ScribeEgress,
-  withheldNames: readonly string[] = [],
+  names: RecapNames = NO_NAMES,
 ): { source: RecapDraftSource; consent: ScribeConsentSummary } {
   return egress === 'local'
     ? retainSourceForLocalGeneration(source, policy)
-    : filterSourceForExternalAiConsent(source, policy, consentingMemberIds, withheldNames);
+    : filterSourceForExternalAiConsent(source, policy, consentingMemberIds, names);
 }
