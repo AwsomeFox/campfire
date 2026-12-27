@@ -16,7 +16,7 @@
     "tokenBudget": "Token budget",
     "tokensUsedOf": "{{used}} / {{budget}} tokens",
     "tokensUsedInline_one": "{{formatted}} token",
-    "tokensUsedInline_other": "{{formatted}} tokens",
+    "tokensUsedInline": "{{formatted}} tokens",
     "tokensUnknown": "usage unknown",
     "noBudget": "No budget",
 
@@ -309,7 +309,7 @@
     "grounding": {
       "title": "AI claims to check",
       "titleUnverified_one": "{{count}} unverified AI claim",
-      "titleUnverified_other": "{{count}} unverified AI claims",
+      "titleUnverified": "{{count}} unverified AI claims",
       "hint": "The AI stated something as fact that the server could not trace to a source it actually read this turn. The narration is unchanged \u2014 this is a label, not a deletion.",
       "unverified": "Unverified",
       "corrected": "Corrected",

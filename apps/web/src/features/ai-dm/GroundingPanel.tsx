@@ -100,6 +100,7 @@ export function GroundingPanel({ campaignId, isDm, collapsible = false }: Ground
   const title = unverifiedCount > 0
     ? t('table.grounding.titleUnverified', { count: unverifiedCount })
     : t('table.grounding.title');
+  const sourceName = (type: string) => t(`aiStory.source.${type}`, { defaultValue: type });
   const claimList = (
     <>
       <ul className="flex flex-col gap-2 list-none p-0 m-0">
@@ -146,16 +147,16 @@ export function GroundingPanel({ campaignId, isDm, collapsible = false }: Ground
                       // No id and no link: rendering "npc #0" would be noise, and the whole point
                       // is that this reader may not know WHICH entity backed the claim.
                       <span className="text-secondary">
-                        {cite.type} — {t('table.grounding.dmOnlySource')}
+                        {sourceName(cite.type)} — {t('table.grounding.dmOnlySource')}
                       </span>
                     ) : cite.href && cite.status === 'supported' ? (
                       <Link to={cite.href} className="underline">
-                        {cite.type} #{cite.id}
+                        {sourceName(cite.type)} #{cite.id}
                       </Link>
                     ) : (
                       <span className="text-secondary">
                         {/* The server sends 0 when there is no number to show. */}
-                        {cite.type}{cite.id > 0 && ` #${cite.id}`} —{' '}
+                        {sourceName(cite.type)}{cite.id > 0 && ` #${cite.id}`} —{' '}
                         {t(`table.grounding.reason.${cite.reason}`, { defaultValue: cite.reason })}
                       </span>
                     )}

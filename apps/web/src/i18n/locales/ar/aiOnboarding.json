@@ -1,35 +1,35 @@
 {
   "aiOnboarding": {
     "checklist": {
-      "title": "Set up the AI Dungeon Master",
-      "intro": "These steps take a campaign from no AI to a working AI DM. Each step below reads its real state and links straight to the control that changes it.",
-      "progress": "{{done}} of {{total}} steps done",
-      "allDoneTitle": "The AI DM is ready",
+      "title": "إعداد الذكاء الاصطناعي ليدير اللعبة",
+      "intro": "تنقل هذه الخطوات الحملة من لعب بلا ذكاء اصطناعي إلى ذكاء اصطناعي يعمل. تعرض كل خطوة حالتها الفعلية، وفيها رابط إلى المكان الذي تغيّرها فيه.",
+      "progress": "الخطوات المكتملة: {{done}} من {{total}}",
+      "allDoneTitle": "الذكاء الاصطناعي جاهز",
       "allDoneDriver": "يدير الذكاء الاصطناعي اللعبة بصفته سيد اللعبة: يروي القصة، ويرمي النرد، ويطبّق نقاط الحياة والحالات، ويدير الجلسة ضمن الميزانية التي حددتها. ينضم اللاعبون إلى الجلسة المباشرة من المواجهات.",
       "allDoneCoDm": "يدير سيد اللعبة اللعبة بمساعدة الذكاء الاصطناعي: الذكاء الاصطناعي يقترح فقط، ولا يصبح شيء رسميًا حتى يوافق عليه سيد لعبة بشري.",
-      "loading": "Checking setup…",
-      "unavailable": "Readiness could not be loaded. Try again from campaign settings.",
-      "actorAdmin": "Server admin",
-      "actorDm": "You (the DM)",
-      "actorTable": "Your table",
-      "completedBy": "Done by {{actor}}",
-      "todoBy": "Needs {{actor}}",
-      "costTitle": "Estimated cost before the next run",
-      "fixServerAi": "Open AI console",
-      "fixProvider": "Configure provider",
-      "fixBudget": "Set a budget",
-      "openEncounters": "Open Encounters",
+      "loading": "جارٍ التحقق من الإعداد…",
+      "unavailable": "تعذّر تحميل حالة الإعداد. حاول مرة أخرى من إعدادات الحملة.",
+      "actorAdmin": "مسؤول الخادم",
+      "actorDm": "أنت (سيد اللعبة)",
+      "actorTable": "طاولتك",
+      "completedBy": "أنجزها: {{actor}}",
+      "todoBy": "على: {{actor}}",
+      "costTitle": "التكلفة المقدّرة قبل التشغيل التالي",
+      "fixServerAi": "افتح وحدة تحكم الذكاء الاصطناعي",
+      "fixProvider": "اضبط المزوّد",
+      "fixBudget": "حدد ميزانية",
+      "openEncounters": "افتح المواجهات",
       "checkTitles": {
-        "serverFlag": "Server AI enabled",
-        "serverCap": "Server-wide token cap",
-        "provider": "Provider and credential",
-        "model": "Executable model",
+        "serverFlag": "الذكاء الاصطناعي مفعّل على الخادم",
+        "serverCap": "حد الرموز للخادم كله",
+        "provider": "المزوّد ومفتاحه",
+        "model": "نموذج يمكن تشغيله",
         "mode": "من يدير اللعبة",
-        "budget": "Budget available",
-        "writeMode": "Write mode",
-        "rulesContent": "Rules and table content",
-        "supportConsent": "Participant support consent",
-        "secretPolicy": "Secret and privacy policy",
+        "budget": "ميزانية متاحة",
+        "writeMode": "صلاحية الكتابة",
+        "rulesContent": "القواعد واتفاقات الطاولة",
+        "supportConsent": "موافقة المشاركين على استخدام ملاحظات الدعم",
+        "secretPolicy": "الأسرار والخصوصية",
         "driverTools": "أدوات إدارة اللعبة"
       },
       "fixLabels": {
@@ -39,33 +39,33 @@
         "provider": "اضبط مزوّدًا",
         "model": "اختر نموذجًا آخر",
         "mode": "اختر من يدير اللعبة",
-        "budget": "Set a budget",
-        "writeMode": "Use a direct-write session",
-        "rulesContent": "افتح الجلسة صفر",
+        "budget": "حدد ميزانية",
+        "writeMode": "سجّل الدخول بصلاحية الكتابة",
+        "rulesContent": "افتح الجلسة الصفرية",
         "supportConsent": "افتح ملاحظات الدعم",
-        "secretPolicy": "Review provider privacy",
+        "secretPolicy": "راجع خصوصية المزوّد",
         "driverTools": "اختر مزوّدًا آخر"
       },
       "checkDetails": {
         "serverFlag": {
-          "on": "The server-wide AI switch is on.",
+          "on": "الذكاء الاصطناعي مفعّل للخادم كله.",
           "offAdmin": "الذكاء الاصطناعي متوقف على هذا الخادم. شغّله من وحدة تحكم الذكاء الاصطناعي.",
           "offMember": "الذكاء الاصطناعي متوقف على هذا الخادم. يجب أن يشغّله مسؤول الخادم."
         },
         "serverCap": {
-          "none": "No server-wide AI token cap is set.",
-          "within": "{{total}} / {{cap}} server-wide tokens used.",
-          "reached": "استُهلك حد الذكاء الاصطناعي للخادم كله ({{total}} من {{cap}} رمزًا). يجب أن يرفعه مسؤول الخادم أو يعيد ضبط الاستخدام."
+          "none": "لا يوجد حد للرموز على الخادم كله.",
+          "within": "الرموز المستهلكة على الخادم كله: {{total}} من {{cap}}.",
+          "reached": "استُهلك حد الذكاء الاصطناعي للخادم كله (الرموز: {{total}} من {{cap}}). يجب أن يرفعه مسؤول الخادم أو يعيد ضبط الاستخدام."
         },
         "provider": {
-          "ready": "Using {{providerType}} / {{model}} from {{source}} with {{credentialSource}} credentials.",
+          "ready": "المزوّد ⁨{{providerType}}⁩، والنموذج ⁨{{model}}⁩. مصدر الإعداد: {{source}}. مصدر المفتاح: {{credentialSource}}.",
           "noCredential": "تم اختيار مزوّد ذكاء اصطناعي، لكن لا يوجد له مفتاح صالح للاستخدام.",
           "unconfigured": "لم يُضبط أي مزوّد ذكاء اصطناعي، لذا لا يمكنه الرد.",
           "noServerCredential": "لا يوجد لمزوّد الذكاء الاصطناعي الخاص بالخادم مفتاح صالح للاستخدام."
         },
         "model": {
-          "allowed": "Execution model {{model}} passes the server allowlist.",
-          "selected": "Model {{model}} is selected.",
+          "allowed": "النموذج ⁨{{model}}⁩ مسموح به على الخادم.",
+          "selected": "النموذج المختار: ⁨{{model}}⁩.",
           "choose": "اختر النموذج الذي يستخدمه الذكاء الاصطناعي.",
           "rejected": "{{reason}}"
         },
@@ -76,70 +76,78 @@
           "alone": "يدير الذكاء الاصطناعي اللعبة وحده. يتصرف مباشرة بصفته سيد اللعبة، من دون أن يسألك."
         },
         "budget": {
-          "available": "{{used}} / {{budget}} tokens used; {{remaining}} remain.",
+          "available": "الرموز المستهلكة: {{used}} من {{budget}}. المتبقي: {{remaining}}.",
           "unset": "حدد ميزانية رموز أكبر من صفر. لا يمكن للذكاء الاصطناعي إدارة اللعبة من دونها."
         },
         "writeMode": {
-          "direct": "This session can make direct DM-approved writes when the selected AI mode allows them.",
+          "direct": "يمكن في هذه الجلسة إجراء تغييرات مباشرة يوافق عليها سيد اللعبة، إذا سمح بها وضع الذكاء الاصطناعي المختار.",
           "readOnly": "هذا الرمز للقراءة فقط. سجّل الدخول بصفتك سيد اللعبة كي تدع الذكاء الاصطناعي يدير اللعبة.",
           "proposalOnly": "هذا الرمز لاقتراح التغييرات فقط. سجّل الدخول بصفتك سيد اللعبة كي تدع الذكاء الاصطناعي يدير اللعبة."
         },
         "rulesContent": {
-          "present": "Session-zero safety, house-rule, or tone guidance is available to the AI.",
+          "present": "يعرف الذكاء الاصطناعي ما اتفقتم عليه في الجلسة الصفرية من أمان أو قواعد خاصة أو أسلوب.",
           "missing": "لا يعرف الذكاء الاصطناعي بعد حدود طاولتك أو أدوات الأمان أو قواعدها الخاصة."
         },
         "supportConsent": {
-          "none": "No participant support notes are on file.",
+          "none": "لا توجد ملاحظات دعم محفوظة للمشاركين.",
           "counts": "يمكن للذكاء الاصطناعي استخدام {{consented}} من {{total}} من ملاحظات الدعم؛ ويمكن أن تؤثر {{tableConsented}} منها فيما تقرؤه الطاولة كلها."
         },
         "secretPolicy": {
           "body": "تبقى مفاتيح المزوّد مخفية ولا يمكن قراءتها، ولا يستخدم الذكاء الاصطناعي ملاحظات دعم المشاركين إلا بموافقتهم. والذكاء الاصطناعي الذي يدير اللعبة يقرأ ما يمكن للاعبين رؤيته فقط، إلا إذا لزم سر وافق عليه سيد اللعبة."
         },
         "driverTools": {
-          "ok": "يدعم {{providerType}} الأدوات التي يحتاجها الذكاء الاصطناعي لإدارة اللعبة.",
+          "ok": "يدعم ⁨{{providerType}}⁩ الأدوات التي يحتاجها الذكاء الاصطناعي لإدارة اللعبة.",
           "missing": "لكي يدير الذكاء الاصطناعي اللعبة، يلزم مزوّد يستطيع استخدام الأدوات."
         }
       },
       "steps": {
         "flag": {
-          "title": "Server AI enabled",
-          "onAdmin": "The server-wide AI switch is on. Any campaign can now use an AI DM.",
-          "offAdmin": "The server-wide AI switch is off. Turn it on in the AI console to allow any AI participation.",
-          "askAdmin": "Server-side AI is experimental and off by default. A server admin must enable it before this campaign's AI DM can run.",
-          "copyRequest": "من فضلك فعّل الذكاء الاصطناعي التجريبي (Server admin ← AI console ← Server-wide AI) حتى أتمكن من تشغيل سيد لعبة بالذكاء الاصطناعي في حملتي.",
+          "title": "الذكاء الاصطناعي مفعّل على الخادم",
+          "onAdmin": "الذكاء الاصطناعي مفعّل للخادم كله. يمكن الآن لأي حملة أن تستخدمه.",
+          "offAdmin": "الذكاء الاصطناعي متوقف على الخادم كله. شغّله من وحدة تحكم الذكاء الاصطناعي كي يمكن استخدامه.",
+          "askAdmin": "الذكاء الاصطناعي على الخادم تجريبي، ويكون متوقفًا في البداية. يجب أن يشغّله مسؤول الخادم كي يعمل في هذه الحملة.",
+          "copyRequest": "من فضلك فعّل الذكاء الاصطناعي التجريبي (مسؤول الخادم ← وحدة تحكم الذكاء الاصطناعي ← الذكاء الاصطناعي للخادم كله) حتى أتمكن من تشغيل سيد لعبة بالذكاء الاصطناعي في حملتي.",
           "copy": "نسخ الطلب",
           "copied": "تم النسخ"
         },
         "provider": {
-          "title": "AI provider configured",
-          "done": "A provider and API key are stored for this campaign ({{model}}).",
-          "todo": "Choose a provider (OpenAI, Anthropic, or the mock provider for testing) and store an API key. Test the connection before moving on."
+          "title": "ضبط مزوّد الذكاء الاصطناعي",
+          "done": "المزوّد ومفتاح ⁨API⁩ محفوظان لهذه الحملة (⁨{{model}}⁩).",
+          "todo": "اختر مزوّدًا (⁨OpenAI⁩ أو ⁨Anthropic⁩ أو المزوّد التجريبي) واحفظ مفتاح ⁨API⁩. اختبر الاتصال قبل المتابعة."
         },
         "table": {
-          "title": "Players know where to play",
+          "title": "يعرف اللاعبون أين يلعبون",
           "driver": "يدير الذكاء الاصطناعي اللعبة. يفتح اللاعبون المواجهة الجارية في المواجهات؛ وتوجد دردشة الجلسة المشتركة بجوار المتتبع المباشر.",
           "notYet": "عندما يدير الذكاء الاصطناعي اللعبة، يستخدم اللاعبون المواجهات لدردشة الجلسة المشتركة والمتتبع المباشر."
         }
       },
-      "costTokens": "Plan for up to {{tokens}} tokens (about {{prompt}} prompt + {{completion}} completion).",
-      "costTokensTotal": "Plan for up to {{tokens}} tokens per turn.",
+      "costTokens": "توقّع حتى {{tokens}} من الرموز (الإدخال نحو {{prompt}}، والإخراج نحو {{completion}}).",
+      "costTokensTotal": "توقّع حتى {{tokens}} من الرموز لكل دور.",
       "providerRepair": {
         "changeOwn": "غيّر مزوّد هذه الحملة",
         "askAdmin": "لا يستطيع إصلاح هذا إلا مسؤول الخادم. يمكنك إرسال هذا الطلب:",
-        "request": "من فضلك اضبط مزوّد ذكاء اصطناعي يعمل، مع مفتاحه ونموذجه (Server admin ← AI console)، حتى أتمكن من استخدام الذكاء الاصطناعي في حملتي.",
+        "request": "من فضلك اضبط مزوّد ذكاء اصطناعي يعمل، مع مفتاحه ونموذجه (مسؤول الخادم ← وحدة تحكم الذكاء الاصطناعي)، حتى أتمكن من استخدام الذكاء الاصطناعي في حملتي.",
         "useOwn": "أو استخدم مزوّدًا خاصًا بك لهذه الحملة",
         "askDm": "لا يمكن إلا لسيد لعبة دائم اختيار مزوّد الذكاء الاصطناعي لهذه الحملة أو نموذجه أو مفتاحه. اطلب منه إصلاح هذا.",
         "askDmOwn": "أو اطلب من سيد لعبة دائم اختيار مزوّد لهذه الحملة."
+      },
+      "sources": {
+        "campaign": "الحملة",
+        "server": "الخادم",
+        "environment": "متغيرات بيئة الخادم",
+        "stored": "المفتاح المحفوظ",
+        "not-required": "لا حاجة إلى مفتاح",
+        "none": "لا يوجد"
       }
     },
     "runCost": {
-      "label": "Estimated next AI turn:",
-      "summary": "up to {{tokens}} tokens ({{prompt}} prompt + {{completion}} completion).",
-      "summaryTotal": "up to {{tokens}} tokens.",
-      "usdKnown": "About {{usd}}.",
+      "label": "تقدير الدور التالي للذكاء الاصطناعي:",
+      "summary": "الرموز حتى {{tokens}} (الإدخال {{prompt}}، والإخراج {{completion}}).",
+      "summaryTotal": "الرموز حتى {{tokens}}.",
+      "usdKnown": "نحو ⁨{{usd}}⁩.",
       "notes": {
-        "metered": "Per-turn token estimate from this campaign’s recent metered turns. Metering records a turn’s total only, so the dollar range spans an all-input to an all-output split. Actual usage depends on context, tools, and model pricing.",
-        "noData": "Best-effort per-turn estimate before sending to the provider — this campaign has no metered turns yet. The dollar range spans an all-input to an all-output split. Actual usage depends on context, tools, and model pricing."
+        "metered": "تقدير لكل دور من آخر الأدوار المسجَّلة في هذه الحملة. لا يُسجَّل إلا مجموع رموز كل دور، لذلك يمتد المبلغ من حالة تكون فيها كلها إدخالًا إلى حالة تكون فيها كلها إخراجًا. ويعتمد الاستهلاك الفعلي على السياق والأدوات وسعر النموذج.",
+        "noData": "تقدير تقريبي لكل دور قبل الإرسال إلى المزوّد، فلا توجد أدوار مسجَّلة في هذه الحملة بعد. يمتد المبلغ من حالة تكون فيها الرموز كلها إدخالًا إلى حالة تكون فيها كلها إخراجًا. ويعتمد الاستهلاك الفعلي على السياق والأدوات وسعر النموذج."
       }
     },
     "badge": {
@@ -153,7 +161,7 @@
     },
     "transparency": {
       "title": "ما يراه الذكاء الاصطناعي وما يفعله",
-      "body": "يحصل سيد اللعبة بالذكاء الاصطناعي على ملخص هذه الحملة وميثاق الجلسة صفر، ولا يحصل أبدًا على بيانات حملة أخرى. مع مزوّد خارجي تُرسل هذه البيانات إلى المزوّد، ويذكرها إشعار الخصوصية في إعدادات الذكاء الاصطناعي. عندما يدير سيد اللعبة اللعبة بمساعدة الذكاء الاصطناعي، يكتب الذكاء الاصطناعي اقتراحات فقط، ويجب أن يوافق سيد لعبة بشري على كل واحد منها. وعندما يدير الذكاء الاصطناعي اللعبة، يتصرف بصفته سيد اللعبة: يروي القصة، ويرمي النرد، ويطبّق نقاط الحياة والحالات ضمن الميزانية. ويختار سيد اللعبة هل ينتظر كل تغيير موافقته أم يتصرف الذكاء الاصطناعي وحده. مع الموافقة تصبح تعديلات المرجع الرسمي (شخصيات ومهام وأماكن جديدة) اقتراحات. أما وحده فيجريها الذكاء الاصطناعي بنفسه، ولا يحذف شيئًا، ويبقى ما يخفيه سيد اللعبة عن اللاعبين في انتظار موافقته. يمكن لسيد اللعبة والطاولة إيقاف الذكاء الاصطناعي مؤقتًا أو استعادة الإدارة في أي وقت من المواجهة الجارية."
+      "body": "يحصل سيد اللعبة بالذكاء الاصطناعي على ملخص هذه الحملة وميثاق الجلسة الصفرية، ولا يحصل أبدًا على بيانات حملة أخرى. مع مزوّد خارجي تُرسل هذه البيانات إلى المزوّد، ويذكرها إشعار الخصوصية في إعدادات الذكاء الاصطناعي. عندما يدير سيد اللعبة اللعبة بمساعدة الذكاء الاصطناعي، يكتب الذكاء الاصطناعي مقترحات فقط، ويجب أن يوافق سيد لعبة بشري على كل واحد منها. وعندما يدير الذكاء الاصطناعي اللعبة، يتصرف بصفته سيد اللعبة: يروي القصة، ويرمي النرد، ويطبّق نقاط الحياة والحالات ضمن الميزانية. ويختار سيد اللعبة هل ينتظر كل تغيير موافقته أم يتصرف الذكاء الاصطناعي وحده. مع الموافقة تصبح تعديلات المرجع الرسمي (شخصيات ومهام وأماكن جديدة) مقترحات. أما وحده فيجريها الذكاء الاصطناعي بنفسه، ولا يحذف شيئًا، ويبقى ما يخفيه سيد اللعبة عن اللاعبين في انتظار موافقته. يمكن لسيد اللعبة والطاولة إيقاف الذكاء الاصطناعي مؤقتًا أو استعادة الإدارة في أي وقت من المواجهة الجارية."
     },
     "paths": {
       "title": "اختر مسار الذكاء الاصطناعي المناسب",
@@ -171,22 +179,22 @@
       }
     },
     "gate": {
-      "openFix": "Fix this",
+      "openFix": "أصلح هذا",
       "flagDisabled": {
-        "title": "Server AI is turned off",
-        "body": "AI features are experimental and disabled server-wide. A server admin must enable them before the AI DM can run."
+        "title": "الذكاء الاصطناعي متوقف على الخادم",
+        "body": "ميزات الذكاء الاصطناعي تجريبية ومتوقفة على الخادم كله. يجب أن يشغّلها مسؤول الخادم أولًا."
       },
       "seatDisabled": {
-        "title": "The AI DM isn't switched on",
+        "title": "الذكاء الاصطناعي غير مفعّل في هذه الحملة",
         "body": "لا يشارك الذكاء الاصطناعي في هذه الحملة. اختر في إعدادات الحملة من يدير اللعبة: سيد اللعبة بمساعدة الذكاء الاصطناعي (الذكاء الاصطناعي يقترح فقط، ويوافق سيد لعبة بشري على كل تغيير)، أو الذكاء الاصطناعي (يتصرف بصفته سيد اللعبة)."
       },
       "budgetExhausted": {
-        "title": "Token budget used up",
-        "body": "The AI DM has spent its token budget. Raise the budget (or reset usage) to continue."
+        "title": "نفدت ميزانية الرموز",
+        "body": "استهلك الذكاء الاصطناعي ميزانية رموزه. ارفع الميزانية (أو أعد ضبط الاستخدام) للمتابعة."
       },
       "serverCap": {
-        "title": "Server AI budget reached",
-        "body": "The server-wide AI token cap has been reached. A server admin must raise it in the AI console."
+        "title": "استُهلكت ميزانية الذكاء الاصطناعي للخادم",
+        "body": "بلغ الخادم كله حد رموز الذكاء الاصطناعي. يجب أن يرفعه مسؤول الخادم من وحدة تحكم الذكاء الاصطناعي."
       },
       "needBudget": {
         "title": "يحتاج الذكاء الاصطناعي إلى ميزانية كي يدير اللعبة",
@@ -194,7 +202,7 @@
       },
       "needProvider": {
         "title": "يحتاج الذكاء الاصطناعي إلى مزوّد كي يدير اللعبة",
-        "body": "اضبط مزوّد ذكاء اصطناعي مع مفتاح API، ثم اختر مرة أخرى من يدير اللعبة."
+        "body": "اضبط مزوّد ذكاء اصطناعي مع مفتاح ⁨API⁩، ثم اختر مرة أخرى من يدير اللعبة."
       },
       "needModel": {
         "title": "يحتاج الذكاء الاصطناعي إلى نموذج مسموح به",
@@ -205,12 +213,12 @@
         "body": "لا يستطيع المزوّد المختار استخدام الأدوات، ومن دونها لا يمكن للذكاء الاصطناعي إدارة اللعبة. اختر مزوّدًا آخر."
       },
       "paused": {
-        "title": "The AI DM is paused",
-        "body": "The session is paused. The DM can resume it from the running encounter."
+        "title": "الذكاء الاصطناعي متوقف مؤقتًا",
+        "body": "الجلسة متوقفة مؤقتًا. يمكن لسيد اللعبة استئنافها من المواجهة الجارية."
       },
       "humanControl": {
-        "title": "A human holds the seat",
-        "body": "A human has taken over the DM seat. The AI won't act until control is handed back."
+        "title": "يدير اللعب إنسان",
+        "body": "تولّى إنسان إدارة اللعب. لن يتصرف الذكاء الاصطناعي حتى تُعاد الإدارة إليه."
       }
     },
     "cost": {
@@ -223,9 +231,9 @@
         "providerUnresolved": "مزوّد الذكاء الاصطناعي لهذه الحملة مضبوط لكن تعذّر استخدامه، لذا لا يوجد ما يمكن تسعيره. السبب المعتاد هو مفتاح مخزّن لم يعد بالإمكان فك تشفيره بعد تغيير AI_CONFIG_KEY على الخادم.",
         "generic": "لا يوجد سعر مسجَّل لهذه الإعدادات."
       },
-      "scopePerTurn": "per AI turn, estimated",
+      "scopePerTurn": "لكل دور للذكاء الاصطناعي، تقديرًا",
       "scopeBudget": "لإنفاق هذه الميزانية كلها، تقديرًا",
-      "basis": "استنادًا إلى السعر المسجَّل لـ {{provider}} {{model}}: ${{input}} لكل مليون رمز إدخال، و${{output}} لكل مليون رمز إخراج.",
+      "basis": "استنادًا إلى السعر المسجَّل لدى ⁨{{provider}}⁩ للنموذج ⁨{{model}}⁩: ⁨${{input}}⁩ لكل مليون رمز إدخال، و⁨${{output}}⁩ لكل مليون رمز إخراج.",
       "referenceAsOf": "هذه الأسعار من قائمة Campfire المرجعية بتاريخ {{date}}. تتغيّر الأسعار دون إشعار — تحقّق منها لدى مزوّدك.",
       "scopeCaveat": "لمقعد الذكاء الاصطناعي في هذه الحملة فقط — لا يشمل إنفاق الخادم كله ولا أي حملة أخرى."
     }

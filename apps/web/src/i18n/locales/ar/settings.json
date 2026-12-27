@@ -1,29 +1,29 @@
 {
   "settings": {
-    "title": "Campaign settings",
-    "navigationLabel": "Campaign settings sections",
-    "navigationHeading": "Settings sections",
-    "jumpTo": "Jump to section",
+    "title": "إعدادات الحملة",
+    "navigationLabel": "أقسام إعدادات الحملة",
+    "navigationHeading": "أقسام الإعدادات",
+    "jumpTo": "الانتقال إلى قسم",
     "categories": {
       "campaign": {
-        "label": "Campaign",
-        "description": "Identity and table-wide defaults."
+        "label": "الحملة",
+        "description": "هوية الحملة والإعدادات العامة للطاولة."
       },
       "gameplayRules": {
-        "label": "Gameplay / Rules",
-        "description": "Rules and mechanics used at the table."
+        "label": "اللعب والقواعد",
+        "description": "القواعد والآليات المستخدمة على الطاولة."
       },
       "ai": {
-        "label": "AI",
+        "label": "الذكاء الاصطناعي",
         "description": "من يدير اللعبة، واتصال الذكاء الاصطناعي، وحد الإنفاق."
       },
       "data": {
-        "label": "Data",
-        "description": "Portable exports and reusable campaign copies."
+        "label": "البيانات",
+        "description": "تصدير الحملة ونسخها لاستخدامها من جديد."
       },
       "lifecycle": {
-        "label": "Lifecycle",
-        "description": "Archive, resume, or move this campaign to the Trash."
+        "label": "حالة الحملة",
+        "description": "أرشفة هذه الحملة أو استئنافها أو نقلها إلى المحذوفات."
       }
     },
     "temporaryDm": {
@@ -38,7 +38,7 @@
       "notes": {
         "recapsOn": "روابط الملخصات العامة مسموح بها",
         "recapsOff": "روابط الملخصات العامة متوقفة",
-        "nameHidden": "اسم الحملة مخفي عن مديري الخادم",
+        "nameHidden": "اسم الحملة مخفي عن مسؤولي الخادم",
         "exportRequests": "طلبات تصدير تنتظر ردّك: {{waiting}}",
         "castLinks": "روابط مفتوحة لشاشة مشتركة: {{active}}"
       }
@@ -60,7 +60,7 @@
         },
         "driver": {
           "label": "الذكاء الاصطناعي، وأوافق على كل تغيير",
-          "blurb": "يدير الذكاء الاصطناعي اللعبة بصفته سيد اللعبة: يروي القصة ويؤدي أدوار الشخصيات غير اللاعبة. لا تتغير نقاط الحياة أو الحالات أو الأدوار أو الخريطة أو المواجهات إلا بعد موافقتك، وتنتظر الشخصيات والمهام والأماكن الجديدة بصفتها اقتراحات. وعندها لا يمكن للتطبيقات والبرامج النصية التي تستخدم رمزًا إلا إرسال اقتراحات أيضًا."
+          "blurb": "يدير الذكاء الاصطناعي اللعبة بصفته سيد اللعبة: يروي القصة ويؤدي أدوار الشخصيات غير اللاعبة. لا تتغير نقاط الحياة أو الحالات أو الأدوار أو الخريطة أو المواجهات إلا بعد موافقتك، وتنتظر الشخصيات والمهام والأماكن الجديدة بصفتها مقترحات. وعندها لا يمكن للتطبيقات والبرامج النصية التي تستخدم رمزًا إلا إرسال اقتراحات أيضًا."
         },
         "alone": {
           "label": "الذكاء الاصطناعي وحده",

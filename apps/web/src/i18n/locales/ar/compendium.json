@@ -1,26 +1,26 @@
 {
   "compendium": {
     "title": "الموسوعة",
-    "readerTitle": "Reader",
-    "searchPlaceholder": "Search creatures, spells, items…",
+    "readerTitle": "قراءة المدخل",
+    "searchPlaceholder": "ابحث عن مخلوقات أو تعويذات أو أغراض…",
     "errors": {
-      "search": "تعذّر البحث the compendium.",
-      "loadMore": "تعذّر تحميل more results.",
-      "updateIcon": "تعذّر التحديث the icon.",
-      "loadEntry": "تعذّر تحميل this entry.",
-      "loadCampaign": "تعذّر تحميل this campaign. Check your connection and retry.",
+      "search": "تعذّر البحث في الموسوعة.",
+      "loadMore": "تعذّر تحميل المزيد من النتائج.",
+      "updateIcon": "تعذّر تحديث الأيقونة.",
+      "loadEntry": "تعذّر تحميل هذا المدخل.",
+      "loadCampaign": "تعذّر تحميل هذه الحملة. تحقق من اتصالك وحاول مرة أخرى.",
       "copyToLibrary": "تعذّر نسخ هذا الوحش إلى مكتبتك."
     },
-    "notFound": "Entry not found.",
+    "notFound": "لم يُعثر على المدخل.",
     "a11y": {
-      "searchLabel": "Search compendium",
-      "typeFilterLabel": "Filter by type",
-      "loadMoreLabel": "Load more compendium results"
+      "searchLabel": "البحث في الموسوعة",
+      "typeFilterLabel": "التصفية حسب النوع",
+      "loadMoreLabel": "تحميل المزيد من نتائج الموسوعة"
     },
     "provenance": {
-      "sourceUnavailable": "Source unavailable"
+      "sourceUnavailable": "المصدر غير متاح"
     },
-    "homebrew": "هومبريو",
+    "homebrew": "محتوى منزلي",
     "homebrewAc": {
       "ascending": "في حساب Campfire لهذه اللعبة، تعني فئة الدرع (AC) الأعلى أن إصابة المخلوق أصعب.",
       "descending": "في حساب Campfire لهذه اللعبة، تعني فئة الدرع (AC) الأدنى أن إصابة المخلوق أصعب."

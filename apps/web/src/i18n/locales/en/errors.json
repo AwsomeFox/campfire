@@ -55,6 +55,8 @@
     "role-duplication": "Multiple creatures share the same battlefield role.",
     "REPORT_ALREADY_SETTLED": "This report has already been settled, so your outcome wasn't saved. The list now shows the reports that are still waiting.",
     "AI_DM_ALREADY_ANSWERING": "The AI is already working on this. There is no need to ask again.",
+    "AI_DM_SESSION_ENDED": "This session has been wrapped up. Start a new one (POST /ai-dm/start-session) to keep playing.",
+    "AI_DM_SESSION_WRAPPING_UP": "The AI is wrapping up the session. Wait for the closing summary before sending anything else.",
     "AI_DM_WAITING_FOR_DM": "Waiting for the DM. Try again later.",
     "action-economy": "Action economy looks tight for this party level.",
     "swinginess": "This fight may swing hard — consider tuning.",

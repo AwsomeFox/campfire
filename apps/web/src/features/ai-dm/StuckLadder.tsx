@@ -30,6 +30,7 @@ import { Btn, TextArea, TextInput } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { NoteAction } from './NoteAction';
+import { serverStoryText } from './serverStoryText';
 import { NO_TOOL, type ToolState } from './useAiControls';
 
 /** The levers of the server that stand here. Pausing and asking to take over are in `AiBar`. */
@@ -210,8 +211,7 @@ export function StuckLadder({ section, kept, onDone, campaignId, session, isDm, 
                   <p className="cf-ai-table__carry-on text-xs m-0">{t('ladder.stuckCarryOn')}</p>
                 )}
               </div>
-              {/* Server's player-readable detail — verbatim. */}
-              <p className="text-sm text-[var(--color-neutral-200)] mt-0.5">{session.stuck.detail}</p>
+              <p className="text-sm text-[var(--color-neutral-200)] mt-0.5">{serverStoryText(t, session.stuck.detail)}</p>
               <p className="text-[11px] text-secondary mt-1">
                 {t('ladder.stuckSince', { time: formatTime(session.stuck.since), turn: session.stuck.turn })}
               </p>

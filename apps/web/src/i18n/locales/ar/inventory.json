@@ -6,7 +6,7 @@
     "noLootTitle": "لا توجد غنائم بعد",
     "noLootHintDm": "أضف أول عنصر للمجموعة بزر «+ إضافة عنصر».",
     "noLootHintPlayer": "لم تسجّل المجموعة أي عنصر بعد.",
-    "partyStash": "مخزن الحزب",
+    "partyStash": "مخزن المجموعة",
     "partyTreasury": "خزينة المجموعة",
     "unassigned": "بلا مالك",
     "empty": "لا شيء هنا.",
@@ -31,7 +31,7 @@
     "filterNoResults": "لا توجد عناصر مطابقة لهذه التصفية.",
     "filterOwner": {
       "all": "كل المالكين",
-      "party": "مخزن الحزب",
+      "party": "مخزن المجموعة",
       "characters": "الشخصيات"
     },
     "filterEquipped": {
@@ -82,7 +82,7 @@
     "restore": "استعادة",
     "restoreAria": "استعادة {{name}}",
     "characterSheet": {
-      "partyStashLink": "عرض مخزن الحزب",
+      "partyStashLink": "عرض مخزن المجموعة",
       "emptyHint": "لا تحمل «{{name}}» شيئًا بعد."
     },
     "errors": {
@@ -97,12 +97,12 @@
     "fields": {
       "name": {
         "label": "اسم العنصر",
-        "help": "مطلوب. يظهر في مخزن الحزب وصفحات الشخصيات.",
+        "help": "مطلوب. يظهر في مخزن المجموعة وصفحات الشخصيات.",
         "placeholder": "مشعل، حبل، جرعة شفاء…"
       },
       "owner": {
         "label": "المالك",
-        "help": "مخزن الحزب أو شخصية محددة."
+        "help": "مخزن المجموعة أو شخصية محددة."
       },
       "notes": {
         "label": "ملاحظات",

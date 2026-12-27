@@ -1,8 +1,8 @@
 {
   "apps/web/src/i18n/locales/ar/admin.json": 45,
-  "apps/web/src/i18n/locales/ar/aiOnboarding.json": 67,
+  "apps/web/src/i18n/locales/ar/aiOnboarding.json": 0,
   "apps/web/src/i18n/locales/ar/common.json": 0,
-  "apps/web/src/i18n/locales/ar/compendium.json": 7,
+  "apps/web/src/i18n/locales/ar/compendium.json": 0,
   "apps/web/src/i18n/locales/ar/dice.json": 0,
   "apps/web/src/i18n/locales/ar/encounters.json": 0,
   "apps/web/src/i18n/locales/ar/errors.json": 0,
@@ -10,8 +10,8 @@
   "apps/web/src/i18n/locales/ar/glossary.json": 0,
   "apps/web/src/i18n/locales/ar/home.json": 0,
   "apps/web/src/i18n/locales/ar/inventory.json": 0,
-  "apps/web/src/i18n/locales/ar/ladder.json": 48,
-  "apps/web/src/i18n/locales/ar/library.json": 2,
+  "apps/web/src/i18n/locales/ar/ladder.json": 0,
+  "apps/web/src/i18n/locales/ar/library.json": 0,
   "apps/web/src/i18n/locales/ar/locations.json": 0,
   "apps/web/src/i18n/locales/ar/moderation.json": 40,
   "apps/web/src/i18n/locales/ar/nav.json": 0,
@@ -21,8 +21,8 @@
   "apps/web/src/i18n/locales/ar/quests.json": 0,
   "apps/web/src/i18n/locales/ar/safety.json": 0,
   "apps/web/src/i18n/locales/ar/secrecy.json": 0,
-  "apps/web/src/i18n/locales/ar/sessionZero.json": 28,
-  "apps/web/src/i18n/locales/ar/sessions.json": 29,
-  "apps/web/src/i18n/locales/ar/settings.json": 13,
-  "apps/web/src/i18n/locales/ar/table.json": 112
+  "apps/web/src/i18n/locales/ar/sessionZero.json": 0,
+  "apps/web/src/i18n/locales/ar/sessions.json": 0,
+  "apps/web/src/i18n/locales/ar/settings.json": 0,
+  "apps/web/src/i18n/locales/ar/table.json": 0
 }

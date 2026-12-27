@@ -93,6 +93,8 @@ export function AiNarration({ ai, story, loading, encounterId }: {
             {formatNarrationLogAddition(words(addition), {
               formatOutcome: (outcome) => t(`table.change.${outcome}`),
               formatDropped: () => t('table.unread.dropped'),
+              dm: t('aiStory.dm'),
+              formatPlayedBy: (character, name) => t('aiStory.playedBy', { character, name }),
               formatSystem: ({ id, variant, text, data }) => systemText({ id, kind: 'system', variant, text, data, at: '' }, t),
             })}
           </p>

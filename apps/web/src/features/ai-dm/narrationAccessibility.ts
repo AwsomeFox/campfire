@@ -291,6 +291,9 @@ export type NarrationLogFormatters = {
   formatOutcome?: (outcome: NonNullable<ToolEntry['outcome']>) => string;
   /** The same words as on screen for a message that the AI did not read. */
   formatDropped?: () => string;
+  /** Who tells the story. */
+  dm?: string;
+  formatPlayedBy?: (character: string, name: string) => string;
 };
 
 /** Concise spoken form for a log addition (English fallback unless formatters provided). */
@@ -298,10 +301,11 @@ export function formatNarrationLogAddition(
   addition: NarrationLogAddition,
   formatters?: NarrationLogFormatters,
 ): string {
-  if (addition.kind === 'dm') return `DM: ${addition.text}`;
+  if (addition.kind === 'dm') return `${formatters?.dm ?? 'DM'}: ${addition.text}`;
   if (addition.kind === 'player') {
     const who = addition.characterName
-      ? `${addition.characterName}, played by ${addition.memberName}`
+      ? formatters?.formatPlayedBy?.(addition.characterName, addition.memberName)
+        ?? `${addition.characterName}, played by ${addition.memberName}`
       : addition.memberName;
     const line = `${who}: ${addition.text}`;
     return addition.dropped ? `${line} · ${formatters?.formatDropped?.() ?? 'not read'}` : line;
