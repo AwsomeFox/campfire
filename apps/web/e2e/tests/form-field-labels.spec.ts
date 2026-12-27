@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { sheetText } from '../lib/sheetText';
+import locationsEn from '../../src/i18n/locales/en/locations.json';
 import { fieldIds } from '../../src/components/Field';
 import {
   CHARACTER_EDIT_PREFIX,
@@ -13,7 +14,6 @@ import {
   INVENTORY_NAME_LABEL,
   LOCATION_EDIT_PREFIX,
   LOCATION_FIELD,
-  LOCATION_NAME_LABEL,
   MAP_FILE_LABEL,
   MAP_IMPORT_FIELD,
   MAP_IMPORT_PREFIX,
@@ -148,7 +148,7 @@ test.describe('shared Field labels on authoring surfaces (issue #886)', () => {
     const bodyIds = fieldIds(LOCATION_EDIT_PREFIX, LOCATION_FIELD.body);
     const secretIds = fieldIds(LOCATION_EDIT_PREFIX, LOCATION_FIELD.dmSecret);
 
-    const name = page.getByRole('textbox', { name: new RegExp(`^${LOCATION_NAME_LABEL}`) });
+    const name = page.getByRole('textbox', { name: new RegExp(`^${locationsEn.locations.formName}`) });
     const body = page.getByRole('textbox', { name: /^Description/ });
     const secret = page.getByRole('textbox', { name: /DM secret/ });
 
