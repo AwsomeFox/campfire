@@ -23,6 +23,8 @@ test('typed damage takes the bonus and type written beside it, and letters becom
     [{ damage: '1d6+2', damageBonus: 0, damageType: 'S' }, '1d6+2', 'slashing'],
     [{ damage: '1d8 + 1d6', damageType: 'fire' }, '1d8+1d6', 'fire'],
     [{ damage: '1d8+4 S' }, '1d8+4', 'slashing'],
+    [{ damage: '1d6', damageBonus: 20, damageType: 'slashing damage' }, '1d6+20', 'slashing'],
+    [{ damage: '1d6 slashing', damageType: 'Slashing damage' }, '1d6', 'slashing'],
   ] as const) {
     expect(saved({ name: 'Claw', ...typed })).toEqual({ name: 'Claw', damage: [{ expression, type }] });
   }
@@ -32,6 +34,10 @@ test('typed damage takes the bonus and type written beside it, and letters becom
     { damage: '1d6 fire', damageType: 'cold' },
     { damage: '1d6 slashing + 1d4 fire', damageBonus: 2 },
     { damage: '1d6', damageBonus: 'STR' },
+    // A type a fight cannot hold, and the same field twice.
+    { damage: '1d6+20', damageType: 'bludgeoning/piercing/slashing' },
+    { damage: '1d6', damageType: '', damage_type: 'slashing' },
+    { damage: '1d6', damageBonus: 0, damage_bonus: 2 },
   ]) {
     expect(saved(typed)).toEqual(typed);
   }
