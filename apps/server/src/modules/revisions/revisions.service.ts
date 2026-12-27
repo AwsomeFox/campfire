@@ -930,8 +930,10 @@ export class RevisionsService {
     roleIn: (campaignId: number) => Promise<Role | null>,
   ): Promise<number> {
     const target = this.loadTarget(this.db, entityType, entityId);
-    if (!target) throw new NotFoundException(`${entityType} ${entityId} not found`);
-    const { campaignId } = target;
+    // These two go by the number of their campaign, and are only stored with the first change.
+    const onePerCampaign = entityType === 'timeline_calendar' || entityType === 'session_zero';
+    if (!target && !onePerCampaign) throw new NotFoundException(`${entityType} ${entityId} not found`);
+    const campaignId = target?.campaignId ?? entityId;
     const role = await roleIn(campaignId);
     if (role && role !== 'dm' && !(await this.mayKnowOf(entityType, entityId, campaignId, role))) {
       throw new NotFoundException(`${entityType} ${entityId} not found`);

@@ -73,6 +73,7 @@ test('shows what was said only after a written reason, then settles the report',
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close report' }));
 
   press(screen.getByRole('button', { name: 'Settle report' }));
+  expect(screen.getByRole('dialog').textContent?.match(/\(optional\)/g)).toHaveLength(1);
   post.mockResolvedValueOnce({ ...waiting, status: 'resolved' });
   press(within(screen.getByRole('dialog')).getByRole('button', { name: 'Resolve' }));
   expect(await screen.findByText('No reports are waiting')).toBeTruthy();
@@ -99,6 +100,11 @@ test('says so and shows the current list when another admin has settled the repo
   expect(await screen.findByText(/already been settled/)).toBeTruthy();
   expect(screen.queryByText('The unkind words')).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+});
+
+test('the form says once that the details are optional', () => {
+  render(<ReportDialog campaignId={3} targetType="comment" targetId={11} onClose={() => undefined} />);
+  expect(screen.getByRole('dialog').textContent?.match(/\(optional\)/g)).toHaveLength(1);
 });
 
 test.each([

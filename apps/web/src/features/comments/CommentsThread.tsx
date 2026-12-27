@@ -478,8 +478,11 @@ function CommentCard({
             // Issue #783: when a NON-author edited the comment (editedBy set), say so
             // honestly instead of a bare "edited" — the author of record never wrote
             // the current body. A self-edit has no editedBy, so it stays a plain badge.
+            // Only a DM may edit for others, so that much is known even without a name.
             <span className="text-secondary italic">
-              {comment.editedBy ? t('comments.editedBy', { name: comment.editedBy }) : t('comments.edited')}
+              {comment.editedByName
+                ? t('comments.editedBy', { name: comment.editedByName })
+                : t(comment.editedBy ? 'comments.editedByDm' : 'comments.edited')}
             </span>
           )}
         </div>

@@ -2216,6 +2216,7 @@ h1, h2, h3, h4, h5, h6 {
     flex-direction: column;
   }
   .quest-progress-track {
+    flex: none; /* in this column, the 120px of its width above would be its height */
     width: 100%;
     max-width: none;
   }

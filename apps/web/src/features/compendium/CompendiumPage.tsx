@@ -37,7 +37,7 @@ import {
   parseCompendiumTypeParam,
   type CompendiumUrlType,
 } from './compendiumA11y';
-import { creatureFormFor, importExpectedUpdatedAt, serializeHomebrewEditor, shouldRenderCompendiumResults } from './homebrewEditor';
+import { creatureFormFor, editedHomebrewData, homebrewFormFields, importExpectedUpdatedAt, serializeHomebrewEditor, shouldRenderCompendiumResults } from './homebrewEditor';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 
 type TypeChip = { key: CompendiumUrlType; label: string; count?: number };
@@ -356,9 +356,19 @@ export default function CompendiumPage() {
     focusChip(next);
   }
 
+  /** The raw text and the fields show the same data, so nothing typed in one is lost in the other. */
+  function switchRawMode(raw: boolean) {
+    const edited = editedHomebrewData(draft, structuredData, rawMode, campaign);
+    setAuthorError(edited.ok ? null : edited.error);
+    if (!edited.ok) return;
+    setDraft({ ...draft, dataJson: JSON.stringify(edited.data) });
+    setStructuredData(homebrewFormFields(edited.data, campaign));
+    setRawMode(raw);
+  }
+
   async function saveHomebrew() {
     setAuthorError(null);
-    const serialized = serializeHomebrewEditor(draft, structuredData, rawMode); if (!serialized.ok) { setAuthorError(serialized.error); return; }
+    const serialized = serializeHomebrewEditor(draft, structuredData, rawMode, campaign); if (!serialized.ok) { setAuthorError(serialized.error); return; }
     const payload = serialized.value;
     try {
       const proposed = !isDm;
@@ -419,7 +429,7 @@ export default function CompendiumPage() {
             </div>
             <input className="input" placeholder="Summary" value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} />
             <textarea className="input" placeholder="Markdown details" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
-            <label><input type="checkbox" checked={rawMode} onChange={(e) => setRawMode(e.target.checked)} /> Raw JSON data</label>
+            <label><input type="checkbox" checked={rawMode} onChange={(e) => switchRawMode(e.target.checked)} /> Raw JSON data</label>
             {!rawMode && <div className="flex gap-2 flex-wrap" aria-label="Structured homebrew fields">
               {(draft.type === 'spell' ? [['level', 'Level'], ['school', 'School'], ['castingTime', 'Casting time'], ['range', 'Range'], ['duration', 'Duration']] : draft.type === 'monster' ? [['ac', 'AC'], ['hp', 'HP'], ['cr', creatureForm.ratingLabel], ['abilities', 'Abilities'], ['actions', 'Actions (JSON array)']] : draft.type === 'item' ? [['category', 'Category'], ['rarity', 'Rarity'], ['weight', 'Weight'], ['value', 'Value']] : []).map(([key, label]) => <Fragment key={key}><input className="input" aria-label={label} aria-describedby={key === 'ac' && creatureForm.acHint ? 'homebrew-ac-hint' : undefined} placeholder={label} value={structuredData[key] ?? ''} onChange={(e) => setStructuredData({ ...structuredData, [key]: e.target.value })} />{key === 'ac' && creatureForm.acHint && <p id="homebrew-ac-hint" className="text-muted" style={{ margin: 0, fontSize: 12 }}>{t(creatureForm.acHint)}</p>}</Fragment>)}
             </div>}

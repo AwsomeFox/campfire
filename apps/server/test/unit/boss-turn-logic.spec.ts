@@ -7,7 +7,6 @@ import {
   resetLegendaryUsage,
   resetTurnStateForStart,
   retreatEncounterTurn,
-  shouldEnterLairAfterCombatant,
 } from '../../src/modules/encounters/encounters.logic';
 
 function combatant(id: number, initiative: number | null): Combatant {
@@ -57,9 +56,6 @@ function combatant(id: number, initiative: number | null): Combatant {
 describe('boss turn scheduling (issue #618)', () => {
   it('inserts a lair slot after the last combatant with initiative >= 20', () => {
     const sorted = [combatant(1, 25), combatant(2, 20), combatant(3, 12)];
-    expect(shouldEnterLairAfterCombatant(sorted[1], sorted)).toBe(true);
-    expect(shouldEnterLairAfterCombatant(sorted[0], sorted)).toBe(false);
-
     const advanced = advanceEncounterTurn(sorted, 2, 1, 'combatant', true, null);
     expect(advanced).toMatchObject({
       phase: 'lair',
@@ -119,5 +115,46 @@ describe('boss turn scheduling (issue #618)', () => {
       round: 1,
       roundWrapped: true,
     });
+  });
+
+  // #2544: every way the turn can stand, walked forward and back.
+  it('gives every round exactly one lair action at count 20 and finds the same way back', () => {
+    const rosters = [[25, 20, 12], [18, 10], [25, 20], [15], [22], [30, 20, 20, 19, 1], [20, null], [null, null]];
+    for (const initiatives of rosters) {
+      for (let dead = 0; dead < 2 ** initiatives.length - 1; dead++) {
+        const sorted = initiatives.map((initiative, i) => ({ ...combatant(i + 1, initiative), hpCurrent: dead & (1 << i) ? 0 : 10 }));
+        const alive = sorted.filter((c) => c.hpCurrent > 0);
+        const expected = [
+          ...alive.filter((c) => (c.initiative ?? 0) >= 20).map((c) => c.id),
+          'lair',
+          ...alive.filter((c) => (c.initiative ?? 0) < 20).map((c) => c.id),
+        ];
+        const steps: Array<{ round: number; currentCombatantId: number | null; phase: 'combatant' | 'lair'; lairResumeCombatantId: number | null; lairRound: number | null }> = [
+          { round: 1, ...initialEncounterTurnState(sorted, true) },
+        ];
+        while (steps.length < expected.length * 3) {
+          const at = steps[steps.length - 1];
+          const next = advanceEncounterTurn(sorted, at.currentCombatantId, at.round, at.phase, true, at.lairResumeCombatantId, at.lairRound);
+          expect(next.roundWrapped).toBe(next.round > at.round);
+          steps.push(next);
+        }
+        expect(steps.map((s) => [s.round, s.phase === 'lair' ? 'lair' : s.currentCombatantId])).toEqual(
+          [1, 2, 3].flatMap((round) => expected.map((who) => [round, who])),
+        );
+        for (let i = steps.length - 1; i >= 0; i--) {
+          const at = steps[i];
+          const back = retreatEncounterTurn(sorted, at.currentCombatantId, at.round, at.phase, true, at.lairResumeCombatantId, at.lairRound);
+          const { round, currentCombatantId, phase, lairResumeCombatantId, lairRound } = steps[i - 1] ?? {};
+          expect(back).toEqual(i === 0 ? null : expect.objectContaining({ round, currentCombatantId, phase, lairResumeCombatantId, lairRound }));
+        }
+      }
+    }
+  });
+
+  it('goes on correctly from a lair action that an earlier version counted as the next round', () => {
+    const sorted = [combatant(1, 25), combatant(2, 20)];
+    const resumed = advanceEncounterTurn(sorted, null, 2, 'lair', true, 1, null);
+    expect(resumed).toMatchObject({ round: 2, currentCombatantId: 1, roundWrapped: false, lairRound: 1 });
+    expect(retreatEncounterTurn(sorted, null, 2, 'lair', true, 1, null)).toMatchObject({ round: 1, currentCombatantId: 2 });
   });
 });

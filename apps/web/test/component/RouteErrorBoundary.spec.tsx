@@ -6,6 +6,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import '../../src/i18n';
 import { RouteErrorBoundary } from '../../src/app/RouteErrorBoundary';
 
+// Campfire behind a proxy at /campfire.
+vi.mock('../../src/lib/public-base', () => ({ joinPublicBase: (path: string) => `/campfire${path}` }));
+
 const crash = 'Something went wrong on this screen';
 const mounted = vi.fn();
 
@@ -48,6 +51,11 @@ test('the message goes away on the next page, and comes back when that one crash
   await go('/quests');
   screen.getByText('Quests');
   expect(screen.queryByText(crash)).toBeNull();
+});
+
+test('the way back leads to the first page of Campfire, also when it runs under a subpath', () => {
+  open('/broken');
+  expect(screen.getByRole('link', { name: 'Back to campaigns' }).getAttribute('href')).toBe('/campfire/');
 });
 
 test('a page that works stays as it is when its address changes', async () => {

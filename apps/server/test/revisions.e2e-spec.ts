@@ -77,6 +77,21 @@ describe('revisions + optimistic concurrency (e2e) — #157', () => {
     expect(closed).toMatchObject({ replacedByUserId: 'dev:local-editor', replacedByName: 'Local editor', replacedByImported: false });
   });
 
+  // Both are written with the first save, but their page is there from the start, with its history.
+  it.each(['timeline_calendar', 'session_zero'])('a %s that nobody wrote yet has an empty history, for the DM alone', async (entityType) => {
+    const server = ctx.app.getHttpServer();
+    const fresh = await request(server).post('/api/v1/campaigns').set(dm).send({ name: 'Nothing written' });
+    const path = `/api/v1/revisions/${entityType}/${fresh.body.id}`;
+    const history = await request(server).get(path).set(dm);
+    expect(history.status).toBe(200);
+    expect(history.body).toEqual([]);
+    expect((await request(server).get(path).set(otherPlayer)).status).toBe(403);
+    expect((await request(server).post(`${path}/1/restore`).set(dm)).status).toBe(404);
+    // A campaign that does not exist answers as it does everywhere else.
+    const nowhere = await request(server).get('/api/v1/campaigns/999999/timeline/calendar').set(dm);
+    expect((await request(server).get(`/api/v1/revisions/${entityType}/999999`).set(dm)).status).toBe(nowhere.status);
+  });
+
   describe('sessions (recap)', () => {
     let sessionId: number;
 
