@@ -56,8 +56,17 @@ describe('proposalChanges and proposalOnto', () => {
       update: { skills: { Arcana: 'master', Stealth: 'expert' }, stats: { DEX: 16 } },
       outdated: [],
     });
-    expect(proposalOnto(base, { hpMax: 30 }, { ...now, hpMax: 30 })).toEqual({ update: {}, outdated: [] });
     expect(proposalOnto(base, { hpMax: 30 }, now).outdated).toEqual(['hpCurrent']);
-    expect(proposalOnto(base, { hpMax: 30, hpCurrent: 3 }, now)).toEqual({ update: { hpMax: 30 }, outdated: [] });
+  });
+
+  it('a number that is as suggested already may be another change', () => {
+    expect(proposalOnto(base, { hpMax: 30, stats: { DEX: 16 } }, { ...base, hpMax: 30, stats: { STR: 8, DEX: 16 } }).outdated).toEqual(['hpMax', 'stats: DEX']);
+  });
+
+  it('so may an entry with a value that is gone, but not a word', () => {
+    const { Arcana: _gone, ...skills } = base.skills;
+    const now = { ...base, skills, resistances: ['cold'], actions: base.actions.slice(1) };
+    const sent = { skills: { Stealth: 'trained', Nature: 'expert' }, resistances: ['cold'], actions: [{ name: 'Talon', damage: '1d4' }, ...base.actions.slice(1)] };
+    expect(proposalOnto(base, sent, now)).toEqual({ update: { skills: { ...skills, Nature: 'expert' }, actions: [...now.actions, sent.actions[0]] }, outdated: ['skills: Arcana', 'actions: Claw'] });
   });
 });

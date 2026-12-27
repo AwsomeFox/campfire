@@ -78,26 +78,39 @@ function entryNames(field: string, base: Fields, whole: Fields, filed?: Fields):
   return reordered ? null : [...new Set([...was, ...will, ...entriesOf(field, filed?.[field]).keys()])];
 }
 
-/** `key`: the plain name of the entry. */
-function changesOf(base: Fields, whole: Fields, filed?: Fields): Array<ProposalChange & { key?: string }> {
+/** `key`: the plain name of the entry. `edit`: what was suggested, and what a DM made of it. */
+function changesOf(base: Fields, whole: Fields, edit?: { filed: Fields; sent: Fields }): Array<ProposalChange & { key?: string }> {
   const out: Array<ProposalChange & { key?: string }> = [];
   for (const field of Object.keys(whole)) {
     if (whole[field] === undefined) continue;
-    const names = entryNames(field, base, whole, filed);
+    const names = entryNames(field, base, whole, edit?.filed);
     if (names === null) {
-      const typed = filed !== undefined && !same(whole[field], filed[field]);
+      const typed = edit !== undefined && !same(edit.sent[field], edit.filed[field]);
       if (!(field in base) || typed || !same(base[field], whole[field])) out.push({ field, before: base[field], after: whole[field] });
       continue;
     }
-    const [was, will, sent] = [base, whole, filed ?? {}].map((state) => entriesOf(field, state[field]));
+    const [was, will, filed, sent] = [base, whole, edit?.filed ?? {}, edit?.sent ?? {}].map((state) => entriesOf(field, state[field]));
     for (const key of names) {
       const [before, after] = [was.get(key), will.get(key)];
-      if (same(before, after) && (filed === undefined || same(after, sent.get(key)))) continue;
+      // Taking an entry out of a field that an update only adds to leaves that entry alone.
+      const typed = !same(sent.get(key), filed.get(key)) && (sent.has(key) || !ADDED_TO.includes(field));
+      if (same(before, after) && !typed) continue;
       const shown = (entries?: Named[]) => (entries && entries.length === 1 ? entries[0][1] : entries?.map(([, value]) => value));
-      out.push({ field, entry: (before ?? after ?? sent.get(key))![0][0], key, before: shown(before), after: shown(after) });
+      out.push({ field, entry: (before ?? after ?? filed.get(key))![0][0], key, before: shown(before), after: shown(after) });
     }
   }
   return out;
+}
+
+/**
+ * Somebody did already what is suggested. For words that is all there is to it. But two changes of a number
+ * can both count, such as two hits, and an attack or a skill that is gone can be there under a new name.
+ */
+function mayStillCount({ field, key }: { field: string; key?: string }, was: unknown, will: unknown): boolean {
+  if (key === undefined) return typeof will === 'number';
+  if (['stats', 'resources', 'spellSlots'].includes(field)) return true;
+  const [before, after] = [was, will].map((entries) => (entries ?? []) as Named[]);
+  return after.length < before.length && before.some(([name, value]) => name !== value);
 }
 
 /** What a suggested update `sent` changes in `base`, the state that it was written for. */
@@ -107,7 +120,8 @@ export function proposalChanges(base: Record<string, unknown>, sent: Record<stri
 
 /**
  * The update that makes the changes of `sent` and leaves everything else as it is `now`. `outdated` names
- * what somebody changed since `base`, so that it cannot be made. What is already as suggested does not count.
+ * what somebody changed since `base`, so that it cannot be made. What is already as suggested does not count,
+ * unless it may be another change.
  * `filed`: what was suggested, when a DM edited it into `sent`. What the DM typed counts as a change, also
  * where that is how it was before.
  */
@@ -127,11 +141,11 @@ export function proposalOnto(
     if (field !== 'conditions') return undefined;
     return key === undefined ? state.conditionInstances : entriesOf(field, state.conditionInstances).get(key);
   };
-  for (const change of changesOf(base, whole, filed && wholeValues(base, filed))) {
+  for (const change of changesOf(base, whole, filed && { filed, sent })) {
     const { field, entry, key } = change;
-    const will = at(whole, change);
-    if (same(at(now, change), will)) continue;
-    if (!(field in base) || !same(at(now, change), at(base, change)) || !same(more(now, change), more(base, change))) {
+    const [was, is, will] = [base, now, whole].map((state) => at(state, change));
+    if (same(is, will) && (same(is, was) || !mayStillCount(change, was, will))) continue;
+    if (!(field in base) || !same(is, was) || !same(more(now, change), more(base, change))) {
       outdated.add(entry === undefined ? field : `${field}: ${entry}`);
       continue;
     }

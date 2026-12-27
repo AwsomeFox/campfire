@@ -392,8 +392,9 @@ only DMs see its text and what it does; players see "Waiting for the DM".
   what it wrote afterwards. If you approve other changes of the turn, also the same one put right, the AI
   tells it again. A lookup, a preview or a roll that fails holds nothing back.
 - If the AI files two proposals that change the same thing in different ways, such as the reward of one
-  quest, you can approve only one of them. Reject the other one. The AI then tells the story again from
-  what you approved. Two proposals for different things of the same quest, NPC or place can both be approved.
+  quest, or the same number, such as the hit points of one character, you can approve only one of them.
+  Reject the other one. The AI then tells the story again from what you approved. Two proposals for
+  different things of the same quest, NPC or place can both be approved.
 
 The AI starts no new turn while a change or one of these proposals waits. Nobody can send it a message then, and what a player
 has typed stays in the box. Messages sent while it was still writing are answered afterwards. If you

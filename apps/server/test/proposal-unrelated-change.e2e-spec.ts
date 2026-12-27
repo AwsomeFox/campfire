@@ -228,6 +228,29 @@ describe('a suggestion and what changed since (e2e)', () => {
       expect((await approve(two)).status).toBe(201);
     });
 
+    it('two changes that take the same number to the same value: the second is refused, in a batch or after a save by hand', async () => {
+      const hit = { hpCurrent: 13, xp: 200, spellSlots: { '1': { max: 4, used: 1 } }, resources: { ki: { max: 4, used: 1 } } };
+      const changed = ['xp', 'hpCurrent', 'spellSlots: 1', 'resources: ki'];
+      const ids = [(await suggest('characters', id, hit)).id, (await suggest('characters', id, hit)).id];
+      const { results } = await ok('post', 'proposals/batch/approve', { ids });
+      expect(results).toMatchObject([{ ok: true }, { ok: false, ...REFUSED, changed }]);
+      const now = await sheet();
+      const { id: one } = await suggest('characters', id, { hpCurrent: 6 });
+      await change({ hpCurrent: 6 });
+      expect(answer(await approve(one))).toEqual({ ...REFUSED, changed: ['hpCurrent'] });
+      expect(await sheet()).toMatchObject({ xp: 200, spellSlots: now.spellSlots, resources: now.resources, hpCurrent: 6 });
+    });
+
+    it.each<[string, Json[]]>([
+      ['has another name now', [{ name: 'Sunblade', damage: '1d8' }, SHEET.actions[1]]],
+      ['is gone', [SHEET.actions[1]]],
+    ])('a new name for an attack is refused when that attack %s', async (_what, actions) => {
+      const { id: one } = await suggest('characters', id, { actions: [{ name: 'Longsword +1', damage: '1d8' }, SHEET.actions[1]] });
+      await change({ actions });
+      expect(answer(await approve(one))).toEqual({ ...REFUSED, changed: ['actions: Longsword'] });
+      expect((await sheet()).actions.map(({ name }) => name)).toEqual(actions.map(({ name }) => name));
+    });
+
     it('what the DM types counts, also where it is how it was before', async () => {
       const { id: one } = await suggest('characters', id, { notes: 'Short.', background: 'Sailor' });
       await change({ notes: 'Wide.' });
@@ -235,6 +258,17 @@ describe('a suggestion and what changed since (e2e)', () => {
       // Without it nothing stands in the way.
       expect((await approve(one, { payload: { background: 'Smith' } })).status).toBe(201);
       expect(await sheet()).toMatchObject({ notes: 'Wide.', background: 'Smith' });
+    });
+
+    it('so does an ability or a resource that the DM adds, and one that the DM takes out does not', async () => {
+      const { id: one } = await suggest('characters', id, { stats: { DEX: 16 } });
+      const { id: two } = await suggest('characters', id, { stats: { DEX: 16, STR: 12 } });
+      await change({ stats: { STR: 10 }, resources: { rage: { max: 2, used: 2 } } });
+      const typed = { stats: { DEX: 16, STR: 8 }, resources: { rage: { max: 2, used: 0 } } };
+      expect(answer(await approve(one, { payload: typed }))).toEqual({ ...REFUSED, changed: ['stats: STR', 'resources: rage'] });
+      expect(await sheet()).toMatchObject({ stats: { STR: 10, DEX: 14 } });
+      expect((await approve(two, { payload: { stats: { DEX: 16 } } })).status).toBe(201);
+      expect(await sheet()).toMatchObject({ stats: { STR: 10, DEX: 16 }, resources: { rage: { max: 2, used: 2 } } });
     });
 
     it('a save during the approval is not overwritten, and the suggestion can be approved after it', async () => {
