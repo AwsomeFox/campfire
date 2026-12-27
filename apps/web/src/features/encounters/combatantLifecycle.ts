@@ -101,6 +101,3 @@ export function hasRestoredTrashedEncounter(
 ): boolean {
   return trashedRevision !== undefined && trashedRevision !== encounterRevision;
 }
-
-export const REMOVE_COMBATANT_CONFIRM_BODY =
-  'This removes their HP, conditions, initiative, and turn state. You can undo it immediately to restore the combatant.';

@@ -148,6 +148,8 @@ export const Archmage13aAdapter: Archmage13aRuleSystemAdapter = {
   // to 5e). Sourced from the adapter, not hardcoded, so a 13th-Age campaign rejects a level-11
   // level-up that 5e's hardcoded cap would wrongly allow (issue #535).
   maxLevel: 10,
+  // The party levels up together after a number of full heal-ups; there are no experience points.
+  usesExperiencePoints: false,
   // The catalog names the score this reads (see `initiativeAbility`), so a sheet whose DEX
   // is unset does not get a rollable, fabricated +0 initiative.
   initiativeAbility: 'DEX',

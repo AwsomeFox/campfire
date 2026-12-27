@@ -50,6 +50,11 @@ export interface DriverTurnJournal {
   complete: boolean;
   /** Whether the turn ended normally. Anything else (failure, pause, crash) leaves it false. */
   finished: boolean;
+  /**
+   * The message is the server's own prompt: the AI opened the session, went on, or acted by itself.
+   * Retry repeats it as such, and never as the words of a player.
+   */
+  serverPrompt?: boolean;
   /** Steps taken for this message. A retry never repeats them. */
   steps: DriverTurnStep[];
   /**
@@ -615,7 +620,9 @@ export function parseDriverTurnJournal(
           (s.proposalId !== undefined && s.proposalId === change.proposalId),
       ) ?? change;
     const changes = read(value.changes).map(sameChange);
-    return { id: value.id, complete, finished: value.finished === true, steps, earlier, changes };
+    // Only a clear yes counts: a player's words must never be taken for the server's.
+    const serverPrompt = value.serverPrompt === true;
+    return { id: value.id, complete, finished: value.finished === true, serverPrompt, steps, earlier, changes };
   } catch {
     return unreadable;
   }

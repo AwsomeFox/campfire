@@ -11,7 +11,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { ListDetailLink } from '../../components/ListDetailLink';
 import { useRestoreListOriginScroll } from '../../hooks/useRestoreListOriginScroll';
 import type { Character, CampaignMember, PartyCharacter, RuleSystemAdapter } from '@campfire/schema';
-import { levelForXpForAdapter, ddbImportSupported, ruleSystemAdapter, xpProgressionSupported } from '@campfire/schema';
+import { levelForXpForAdapter, ddbImportSupported, PF1E_ADAPTER_ID, ruleSystemAdapter, xpProgressionSupported } from '@campfire/schema';
 import { api, API, ApiError } from '../../lib/api';
 import { usePollWhileVisible } from '../../lib/usePollWhileVisible';
 import { useCampaignEvents } from '../../lib/useCampaignEvents';
@@ -83,7 +83,8 @@ export default function PartyPage() {
   const suggestedXpAmount = searchParams.get('amount');
   // Keep the URL authoritative so Back/Forward closes and reopens the deep-linked
   // form instead of leaving local state out of sync with browser history.
-  const awarding = canDmWrite && awardXpRequested;
+  const usesXp = adapter.usesExperiencePoints !== false;
+  const awarding = canDmWrite && usesXp && awardXpRequested;
 
   function setAwardingOpen(open: boolean) {
     setSearchParams(
@@ -171,7 +172,7 @@ export default function PartyPage() {
 
   const secondaryActions: PageHeaderSecondaryAction[] =
     canDmWrite && !awarding && party.length > 0
-      ? [{ key: 'award-xp', label: t('characters.party.awardXp'), onClick: () => setAwardingOpen(true) }, { key: 'rest-party', label: t('characters.party.rest'), onClick: () => setResting(true) }]
+      ? [...(usesXp ? [{ key: 'award-xp', label: t('characters.party.awardXp'), onClick: () => setAwardingOpen(true) }] : []), { key: 'rest-party', label: t('characters.party.rest'), onClick: () => setResting(true) }]
       : [];
 
   return (
@@ -408,7 +409,7 @@ function CharacterCard({
               </p>
             </div>
             {xpProgressionSupported(adapter) && xpQualifiedLevel > character.level && (
-              <span className="tag tag-accent shrink-0" style={{ fontSize: 9.5 }} title={t('characters.party.levelUpReady', { xp: formatNumber(character.xp), level: xpQualifiedLevel })}>
+              <span className="tag tag-accent shrink-0" style={{ fontSize: 9.5 }} title={`${t('characters.party.levelUpReady', { xp: formatNumber(character.xp), level: xpQualifiedLevel })}${adapter.id === PF1E_ADAPTER_ID ? `. ${t('characters.xp.mediumTable')}` : ''}`}>
                 {t('characters.party.levelUp')}
               </span>
             )}

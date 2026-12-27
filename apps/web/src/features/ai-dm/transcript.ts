@@ -25,7 +25,7 @@
  * Still a PURE reducer plus small (de)serialization helpers — no React, no network.
  */
 import { ApiError } from '../../lib/api';
-import { AiDmChangeOutcome, type AiDmTranscriptEvent, type CampaignEvent as AiDmStreamEvent } from '@campfire/schema';
+import { AiDmChangeOutcome, AiDmUnread, type AiDmTranscriptEvent, type CampaignEvent as AiDmStreamEvent } from '@campfire/schema';
 import {
   isTranscriptRememberEnabled,
   transcriptCacheKey,
@@ -104,6 +104,8 @@ export interface PlayerEntry {
    * in the same round must still produce two lines.
    */
   clientRef?: string;
+  /** The AI has not read it: it waits for its turn, or was dropped and never gets one. */
+  unread?: AiDmUnread;
   at: string;
 }
 
@@ -233,20 +235,26 @@ export function transcriptEntryId(event: Pick<AiDmTranscriptEvent, 'eventId' | '
 
 /**
  * The `seq` to catch up from after a dropped connection. A decision changes an older line in place
- * (#2309), so this goes back to before the oldest change still shown as waiting.
+ * (#2309), so this goes back to before the oldest change or message still shown as waiting.
  */
 export function catchUpSeq(state: TranscriptState): number {
   return state.entries.reduce(
-    (from, e) => (e.kind === 'tool' && e.outcome === 'waiting' && e.seq ? Math.min(from, e.seq - 1) : from),
+    (from, e) => {
+      const waits = (e.kind === 'tool' && e.outcome === 'waiting') || (e.kind === 'player' && e.unread === 'waiting');
+      return waits && e.seq ? Math.min(from, e.seq - 1) : from;
+    },
     state.lastSeq ?? 0,
   );
 }
 
 /**
  * A page read before a change was decided, or while it was being made, may arrive after its
- * result: a known result stays (#2309).
+ * result: a known result stays (#2309). The same goes for a message that no longer waits.
  */
 function keepDecision(known: TranscriptEntry | undefined, next: TranscriptEntry): TranscriptEntry {
+  if (known?.kind === 'player' && next.kind === 'player') {
+    return next.unread === 'waiting' && known.seq !== undefined && known.unread !== 'waiting' ? known : next;
+  }
   if (known?.kind !== 'tool' || next.kind !== 'tool' || (next.outcome !== 'waiting' && next.outcome !== 'unknown')) return next;
   return known.outcome === 'applied' || known.outcome === 'rejected' || known.outcome === 'failed' ? known : next;
 }
@@ -769,6 +777,7 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
       const localIdx = event.clientRef
         ? entries.findIndex((e) => e.kind === 'player' && e.clientRef === event.clientRef && e.id !== event.eventId)
         : -1;
+      const unread = AiDmUnread.safeParse(event.payload.unread);
       const entry: PlayerEntry = {
         id: event.eventId,
         kind: 'player',
@@ -777,6 +786,7 @@ function applyServerEvent(state: TranscriptState, event: AiDmTranscriptEvent): T
         text: asText(event.payload.text),
         seq: event.seq,
         ...(event.clientRef ? { clientRef: event.clientRef } : {}),
+        ...(unread.success ? { unread: unread.data } : {}),
         at: event.at,
       };
       if (localIdx !== -1) {
@@ -1097,11 +1107,11 @@ export function newClientRef(): string {
 /**
  * Whether a message is in the story although its request failed (#2452). The request stays open until the
  * AI has answered, so while a DM thinks, a proxy or the browser may cut it off. The AI answers all the
- * same. When the server itself refused, the error has a code.
+ * same. When the server itself refused, the error has a code. One that was dropped has not arrived.
  */
 export function messageArrived(state: TranscriptState, clientRef: string, err: unknown): boolean {
   return !(err instanceof ApiError && err.code !== undefined)
-    && state.entries.some((entry) => entry.kind === 'player' && entry.clientRef === clientRef);
+    && state.entries.some((entry) => entry.kind === 'player' && entry.clientRef === clientRef && entry.unread !== 'dropped');
 }
 
 /**
