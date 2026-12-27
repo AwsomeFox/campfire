@@ -782,6 +782,96 @@ test.describe('AI table controls', () => {
   });
 });
 
+for (const role of ['dm', 'player'] as const) {
+  test.describe(`only the height of the window changes, ${role}`, () => {
+    test.use({ storageState: stateFor(role) });
+
+    test('a reader at the end stays there, and one who reads further up keeps the place (#2461)', async ({ page }) => {
+      test.slow();
+      const { campaignId } = seed();
+      // Below 700 px the page closes up. For a moment the story is then taller and the browser moves it
+      // to its new end; its report of that may come only after the page has sized the story again.
+      await page.addInitScript(() => {
+        const passedOn = new WeakSet<Event>();
+        window.addEventListener('scroll', (event) => {
+          const { target } = event;
+          if (passedOn.has(event) || !(target instanceof Element) || !target.matches('.cf-ai-table__log')) return;
+          event.stopImmediatePropagation();
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const late = new Event('scroll');
+            passedOn.add(late);
+            target.dispatchEvent(late);
+          }));
+        }, { capture: true });
+      });
+      await mockAiTable(page, campaignId, 'long');
+      await page.setViewportSize({ width: 1280, height: 780 });
+      await openTable(page, campaignId);
+      const jump = page.getByTestId('transcript-jump-latest');
+      const resize = async (height: number) => {
+        const before = (await story(page).boundingBox())!.height;
+        await page.setViewportSize({ width: 1280, height });
+        await expect.poll(async () => (await story(page).boundingBox())!.height).not.toBe(before);
+        await page.waitForTimeout(150);
+      };
+      const heights = [680, 780, 590, 710, 690, 900, 500, 780];
+      for (const height of [...heights, ...heights]) {
+        await resize(height);
+        expect(await distance(page), `at the end, ${height} px high`).toBeLessThanOrEqual(2);
+        await expect(jump, `at the end, ${height} px high`).toHaveCount(0);
+      }
+      await story(page).evaluate((el) => { el.scrollTop -= 400; });
+      await expect(jump).toBeVisible();
+      /** How far one line stands below the top of the story: the padding differs between windows. */
+      const line = async () =>
+        (await story(page).getByText('Story line 55:').boundingBox())!.y - (await story(page).boundingBox())!.y;
+      const read = await line();
+      for (const height of heights) {
+        await resize(height);
+        expect(Math.abs(await line() - read), `reading back, ${height} px high`).toBeLessThanOrEqual(2);
+        await expect(jump, `reading back, ${height} px high`).toBeVisible();
+      }
+    });
+
+    test('a reader at the start of a short story stays there, also when all of it fits for a moment (#2461)', async ({ page }) => {
+      test.slow();
+      const { campaignId } = seed();
+      let fitted = 0;
+      for (const [from, to] of [
+        [{ width: 1280, height: 780 }, { width: 1280, height: 590 }],
+        [{ width: 375, height: 812 }, { width: 812, height: 375 }],
+      ]) {
+        for (const lines of [5, 6, 7, 8, 9]) {
+          const at = `${lines} lines, ${from.width}x${from.height} to ${to.width}x${to.height}`;
+          await mockAiTable(page, campaignId, 'long', { lines });
+          await page.setViewportSize(from);
+          await page.goto(`/c/${campaignId}/table`);
+          await expect(story(page).getByText(`Story line ${lines}:`)).toBeVisible();
+          await expect.poll(() => distance(page)).toBeLessThanOrEqual(2);
+          const jump = page.getByTestId('transcript-jump-latest');
+          const scrolls = await story(page).evaluate((el) => {
+            window.addEventListener('resize', () => {
+              el.toggleAttribute('data-fitted', el.scrollHeight <= el.clientHeight + 1);
+            }, { once: true });
+            el.scrollTop = 0;
+            return el.scrollHeight > el.clientHeight + 60;
+          });
+          if (scrolls) {
+            await expect(jump, at).toBeVisible();
+            await page.setViewportSize(to);
+            await page.waitForTimeout(300);
+            if (await story(page).getAttribute('data-fitted') !== null) fitted += 1;
+            expect(await story(page).evaluate((el) => el.scrollTop), at).toBeLessThanOrEqual(4);
+            await expect(jump, at).toBeVisible();
+          }
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+        }
+      }
+      expect(fitted, 'stories that fitted for a moment').toBeGreaterThan(0);
+    });
+  });
+}
+
 test('a screen with a fractional scale goes on following after a message is sent', async ({ playwright, baseURL }) => {
   test.slow();
   const { campaignId } = seed();
