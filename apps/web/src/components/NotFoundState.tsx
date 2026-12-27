@@ -9,13 +9,14 @@
  * Reserve this for 404s. Transient/unknown failures (5xx, network) still use the
  * retryable ErrorNote, since those genuinely can recover on retry.
  */
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Card } from './ui';
 import { GameIcon } from './GameIcon';
 
 export function NotFoundState({
   title,
-  hint = 'It may have been deleted, or it never existed.',
+  hint,
   backTo,
   backLabel,
   icon = 'treasure-map',
@@ -26,11 +27,12 @@ export function NotFoundState({
   backLabel: string;
   icon?: string;
 }) {
+  const { t } = useTranslation();
   return (
     <Card className="text-center space-y-2">
       <p className="flex justify-center text-slate-400"><GameIcon slug={icon} size={32} reserveSpace /></p>
       <p className="font-bold text-white">{title}</p>
-      <p className="text-sm text-slate-400">{hint}</p>
+      <p className="text-sm text-slate-400">{hint ?? t('common.maybeDeleted')}</p>
       <Link to={backTo} className="btn btn-primary" style={{ display: 'inline-flex', marginTop: 8 }}>
         {backLabel}
       </Link>

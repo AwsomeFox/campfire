@@ -793,6 +793,13 @@ export const Character = z.object({
   // outside combat.
   conditionInstances: z.lazy(() => z.array(ConditionInstance).max(50).default([])),
   saveProficiencies: z.array(AbilityKey).default([]), // abilities with saving-throw proficiency
+  /**
+   * The rank of a saving throw, by ability, for a system whose saves have more than one (issue #2538).
+   * Only such a system reads it; `saveProficiencies` keeps its meaning everywhere else.
+   */
+  saveRanks: z.record(AbilityKey, SkillRank).default({}).describe(
+    'Pathfinder 2e and Starfinder 2e only: the rank of each saving throw (trained, expert, master or legendary), by ability: CON is Fortitude, DEX is Reflex, WIS is Will. A save that is left out counts as trained. An update replaces the whole record.',
+  ),
   skills: z.record(z.string().max(40), SkillRank).default({}), // skill name -> rank; absent = unproficient
   /**
    * Weapon training, as `weapon or category -> rank` (issue #2144). Absent = untrained.
@@ -4980,11 +4987,14 @@ export interface RuleSystemAdapter {
    * Optional `level` is for systems whose initiative check includes a level/proficiency
    * term (PF2e Perception = WIS mod + proficiency; issue #491). Callers pass the
    * character's level on the character-sheet path; monster/statblock paths omit it.
+   * Optional `skills` are the character's stored skill ranks, for a system that rolls
+   * initiative with one of them (PF2e Perception).
    */
   initiativeModifier(
     abilities: Record<string, unknown> | null | undefined,
     representation?: AbilityRepresentation,
     level?: number,
+    skills?: Record<string, string>,
   ): number;
   /** Optional extra term for systems whose character initiative adds level separately (13th Age). */
   levelInitiativeBonus?(level: number): number;
@@ -5092,9 +5102,17 @@ export interface RuleSystemAdapter {
    * {@link resolveAttack} owns the attack roll. Omit it and the resolver falls back to 0 (see
    * `defaultCheckProficiencyBonus` in action-resolver.ts for why the safe default is 0, not 5e's
    * formula, unlike the attack default). `Dnd5eAdapter` declares it explicitly rather than
-   * relying on that default; `Pf2eAdapter` (inherited by SF2e) declares its own.
+   * relying on that default; `Pf2eAdapter` (inherited by SF2e) declares its own, which also
+   * reads the rank.
    */
-  checkProficiencyBonus?(level: number): number;
+  checkProficiencyBonus?(level: number, rank?: ProficiencyRank): number;
+  /**
+   * OPTIONAL — the saving throws of a system that has its own names and ranks for them. Every
+   * character is at least trained in each. The rank is in `Character.saveRanks`.
+   */
+  readonly saves?: ReadonlyArray<{ readonly name: string; readonly ability: AbilityKey }>;
+  /** OPTIONAL — the skills of a system that uses the full ladder of ranks, with the ability of each. */
+  readonly skills?: ReadonlyArray<{ readonly name: string; readonly ability: AbilityKey }>;
   /**
    * OPTIONAL, OPT-IN — this system's proficiency term for an attack with a weapon the wielder
    * holds at `rank` (issue #2144).
@@ -6100,7 +6118,19 @@ export interface CheckCatalogCharacter {
   readonly level: number;
   readonly stats: Record<string, number>;
   readonly saveProficiencies: readonly string[];
+  readonly saveRanks?: Partial<Record<string, SkillRank>>;
   readonly skills: Record<string, SkillRank>;
+}
+
+/** The rank of a character in the saving throw of an ability, under this system. */
+export function saveRankForAdapter(
+  adapter: Pick<RuleSystemAdapter, 'saves'>,
+  character: { readonly saveProficiencies?: readonly string[] | null; readonly saveRanks?: Partial<Record<string, string>> | null },
+  ability: string,
+): ProficiencyRank {
+  const key = ability.trim().toUpperCase();
+  if (adapter.saves?.some((save) => save.ability === key)) return normalizeProficiencyRank(character.saveRanks?.[key] ?? 'trained');
+  return (character.saveProficiencies ?? []).some((entry) => String(entry).trim().toUpperCase() === key) ? 'trained' : 'untrained';
 }
 
 /**
@@ -6201,113 +6231,85 @@ export function dnd5eCheckCatalog(adapter: Pick<RuleSystemAdapter, 'abilityModif
   return out;
 }
 
+/** The rank stored for a skill, whatever its capitals; undefined when the sheet has none. */
+function storedSkillRank(skills: Record<string, string> | undefined, name: string): string | undefined {
+  if (!skills) return undefined;
+  const key = name in skills ? name : Object.keys(skills).find((stored) => stored.trim().toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : skills[key];
+}
+
+/** Every class starts at least trained in Perception, so a sheet that says nothing counts as trained. */
+function pf2ePerceptionRank(skills: Record<string, string> | undefined): Pf2eProficiencyRank {
+  return normalizeProficiencyRank(storedSkillRank(skills, 'Perception') ?? 'trained');
+}
+
 /**
- * Read a stored skill rank as a PF2e rank.
- *
- * Now a plain fold to the canonical ladder (issue #2144): the two vocabularies were unified,
- * so this no longer CAPS a PF2e sheet at expert. A character marked Master or Legendary in
- * Athletics used to be indistinguishable from an Expert one, because the enum those ranks
- * would have been stored in did not have the rungs.
+ * Skills on the sheet that this system does not have (issue #2538): a Lore of the character's own
+ * ("Warfare Lore"), or a name kept from D&D 5e ("Persuasion"). They keep their rank and stay
+ * rollable until someone removes them. The ability is null when nothing says which one it is.
  */
-function pf2eRankFromSkillRank(rank: SkillRank | undefined): Pf2eProficiencyRank {
-  return normalizeProficiencyRank(rank);
+function pf2eOtherSkills(
+  known: NonNullable<RuleSystemAdapter['skills']>,
+  skills: Record<string, SkillRank> | undefined,
+): Array<{ name: string; ability: AbilityKey | null }> {
+  const has = (list: ReadonlyArray<{ readonly name: string; readonly ability: AbilityKey }>, name: string) =>
+    list.find((skill) => skill.name.toLowerCase() === name.trim().toLowerCase());
+  return Object.entries(skills ?? {})
+    .filter(([name, rank]) => name.trim() !== '' && !has(known, name) && normalizeProficiencyRank(rank) !== 'untrained')
+    .map(([name]) => ({ name, ability: /\blore$/i.test(name.trim()) ? 'INT' : (has(DND5E_SKILLS, name)?.ability ?? null) }));
 }
 
 /**
  * Build a PF2e roll catalog for a character (issue #415). PF2e proficiency ADDS YOUR LEVEL on
- * top of a rank bonus, so the breakdown is "ability + level + rank". The app stores 5e-shaped
- * ranks, so they are mapped to PF2e ranks (trained/expert); untrained adds nothing (no level).
+ * top of a rank bonus, so the breakdown is "ability + level + rank"; untrained adds nothing (no
+ * level). The three saves, the skills and their ranks are the system's own (issue #2538).
  * Degrees of success apply; PF2e has no generic advantage/disadvantage, so roll modes collapse
  * to a single die.
  */
 export function pf2eCheckCatalog(adapter: Pf2eRuleSystemAdapter, character: CheckCatalogCharacter): RollCheckDefinition[] {
   const stats = normalizeStats(character.stats);
   const level = Math.max(0, Math.trunc(character.level));
-  const saveProfs = new Set((character.saveProficiencies ?? []).map((a) => String(a).toUpperCase()));
   const out: RollCheckDefinition[] = [];
 
-  const buildProfBreakdown = (ability: string, abilityMod: number, rank: Pf2eProficiencyRank): { modifier: number; breakdown: RollBreakdownComponent[] } => {
-    const breakdown: RollBreakdownComponent[] = [{ label: ability, value: abilityMod }];
-    let modifier = abilityMod;
+  const add = (
+    check: Pick<RollCheckDefinition, 'id' | 'label' | 'category' | 'ability'>,
+    rank: Pf2eProficiencyRank,
+  ): void => {
+    const breakdown: RollBreakdownComponent[] = [];
+    if (check.ability) breakdown.push({ label: check.ability, value: adapter.abilityModifier(readAbilityScore(stats, check.ability)) });
     if (rank !== 'untrained') {
       breakdown.push({ label: 'level', value: level });
-      const rankBonus = adapter.proficiencyBonus(0, rank); // rank bonus only (level term added separately)
-      breakdown.push({ label: rank, value: rankBonus });
-      modifier += adapter.proficiencyBonus(level, rank);
+      breakdown.push({ label: rank, value: adapter.proficiencyBonus(0, rank) }); // rank bonus only (level term added separately)
     }
-    return { modifier, breakdown };
+    out.push({
+      ...check,
+      proficiency: rank === 'untrained' ? null : rank,
+      favorite: rank !== 'untrained',
+      modifier: breakdown.reduce((sum, part) => sum + part.value, 0),
+      breakdown,
+      die: 20,
+      supportsAdvantage: false,
+      supportsDegrees: true,
+      ...(check.ability ? {} : { incomplete: true }),
+    });
   };
 
-  // Initiative is a Perception check in PF2e (WIS, at least trained for PCs).
-  const wisMod = adapter.abilityModifier(readAbilityScore(stats, 'WIS'));
-  const perc = buildProfBreakdown('WIS', wisMod, 'trained');
-  out.push({
-    id: 'initiative',
-    label: 'Initiative (Perception)',
-    category: 'initiative',
-    ability: 'WIS',
-    proficiency: 'trained',
-    favorite: true,
-    modifier: perc.modifier,
-    breakdown: perc.breakdown,
-    die: 20,
-    supportsAdvantage: false,
-    supportsDegrees: true,
-  });
+  // Initiative is a Perception check in PF2e.
+  add({ id: 'initiative', label: 'Initiative (Perception)', category: 'initiative', ability: 'WIS' }, pf2ePerceptionRank(character.skills));
 
   for (const ability of DND5E_ABILITY_KEYS) {
-    const mod = adapter.abilityModifier(readAbilityScore(stats, ability));
-    out.push({
-      id: `ability:${ability}`,
-      label: `${ability} check`,
-      category: 'ability',
-      ability,
-      proficiency: null,
-      favorite: false,
-      modifier: mod,
-      breakdown: [{ label: ability, value: mod }],
-      die: 20,
-      supportsAdvantage: false,
-      supportsDegrees: true,
-    });
+    add({ id: `ability:${ability}`, label: `${ability} check`, category: 'ability', ability }, 'untrained');
   }
 
-  for (const ability of DND5E_ABILITY_KEYS) {
-    const mod = adapter.abilityModifier(readAbilityScore(stats, ability));
-    const rank: Pf2eProficiencyRank = saveProfs.has(ability) ? 'trained' : 'untrained';
-    const built = buildProfBreakdown(ability, mod, rank);
-    out.push({
-      id: `save:${ability}`,
-      label: `${ability} save`,
-      category: 'save',
-      ability,
-      proficiency: rank === 'untrained' ? null : rank,
-      favorite: rank !== 'untrained',
-      modifier: built.modifier,
-      breakdown: built.breakdown,
-      die: 20,
-      supportsAdvantage: false,
-      supportsDegrees: true,
-    });
+  // The id names the ability, as in every other system, so `save:DEX` is Reflex.
+  for (const { name, ability } of adapter.saves ?? []) {
+    add({ id: `save:${ability}`, label: `${name} save`, category: 'save', ability }, saveRankForAdapter(adapter, character, ability));
   }
 
-  for (const { name, ability } of DND5E_SKILLS) {
-    const mod = adapter.abilityModifier(readAbilityScore(stats, ability));
-    const rank = pf2eRankFromSkillRank(character.skills?.[name]);
-    const built = buildProfBreakdown(ability, mod, rank);
-    out.push({
-      id: `skill:${name}`,
-      label: name,
-      category: 'skill',
-      ability,
-      proficiency: rank === 'untrained' ? null : rank,
-      favorite: rank !== 'untrained',
-      modifier: built.modifier,
-      breakdown: built.breakdown,
-      die: 20,
-      supportsAdvantage: false,
-      supportsDegrees: true,
-    });
+  const known = adapter.skills ?? [];
+  for (const { name, ability } of [...known, ...pf2eOtherSkills(known, character.skills)]) {
+    const rank = name === 'Perception' ? pf2ePerceptionRank(character.skills) : normalizeProficiencyRank(storedSkillRank(character.skills, name));
+    add({ id: `skill:${name}`, label: name, category: 'skill', ability }, rank);
   }
 
   return out;
@@ -7137,6 +7139,45 @@ function pf2eEntryAbilities(d: Record<string, unknown>): { values: unknown; repr
   return { values: d.abilities, representation: scores ? 'score' : 'modifier' };
 }
 
+/** The three saving throws of PF2e and SF2e (Player Core, "Defenses"). */
+export const PF2E_SAVES: NonNullable<RuleSystemAdapter['saves']> = [
+  { name: 'Fortitude', ability: 'CON' },
+  { name: 'Reflex', ability: 'DEX' },
+  { name: 'Will', ability: 'WIS' },
+];
+
+/**
+ * The PF2e skills (Player Core, "Skills"). Perception is not a skill in the book, but it has a rank
+ * and is rolled like one, so the sheet keeps its rank here too.
+ */
+export const PF2E_SKILLS: NonNullable<RuleSystemAdapter['skills']> = [
+  { name: 'Acrobatics', ability: 'DEX' },
+  { name: 'Arcana', ability: 'INT' },
+  { name: 'Athletics', ability: 'STR' },
+  { name: 'Crafting', ability: 'INT' },
+  { name: 'Deception', ability: 'CHA' },
+  { name: 'Diplomacy', ability: 'CHA' },
+  { name: 'Intimidation', ability: 'CHA' },
+  { name: 'Lore', ability: 'INT' },
+  { name: 'Medicine', ability: 'WIS' },
+  { name: 'Nature', ability: 'WIS' },
+  { name: 'Occultism', ability: 'INT' },
+  { name: 'Perception', ability: 'WIS' },
+  { name: 'Performance', ability: 'CHA' },
+  { name: 'Religion', ability: 'WIS' },
+  { name: 'Society', ability: 'INT' },
+  { name: 'Stealth', ability: 'DEX' },
+  { name: 'Survival', ability: 'WIS' },
+  { name: 'Thievery', ability: 'DEX' },
+];
+
+/** SF2e has the PF2e skills and two of its own (Starfinder Player Core, "Skills"). */
+export const SF2E_SKILLS: NonNullable<RuleSystemAdapter['skills']> = [
+  ...PF2E_SKILLS,
+  { name: 'Computers', ability: 'INT' },
+  { name: 'Piloting', ability: 'DEX' },
+];
+
 export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   id: PF2E_ADAPTER_ID,
   label: 'Pathfinder 2e',
@@ -7179,14 +7220,15 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
   // with level baked in; a character sheet that stores a computed Perception number is
   // the same). Otherwise (a character sheet of ability SCORES) Perception is
   // Wisdom-based and at least trained for every PC (Player Core), so the fallback is
-  // `WIS mod + pf2eProficiencyBonus(level, 'trained')` — never the bare 5e-style WIS
-  // mod alone (issue #491). When `representation` is `modifier` (mapped creatures),
-  // WIS is already a modifier and must not be converted again (issue #767); that path
+  // `WIS mod + pf2eProficiencyBonus(level, rank)`, with the sheet's Perception rank or
+  // trained — never the bare 5e-style WIS mod alone (issue #491). When `representation` is
+  // `modifier` (mapped creatures), WIS is already a modifier and must not be converted again (issue #767); that path
   // does not add proficiency (creatures expose Perception instead).
   initiativeModifier(
     abilities: Record<string, unknown> | null | undefined,
     representation: AbilityRepresentation = 'score',
     level?: number,
+    skills?: Record<string, string>,
   ): number {
     if (!abilities) return 0;
     const perception = abilities.perception ?? abilities.Perception;
@@ -7195,13 +7237,13 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
     const wisScore = abilities.WIS ?? abilities.wisdom ?? abilities.wis;
     if (typeof wisScore !== 'number') return 0;
     const wisMod = resolveAbilityModifier(this, wisScore, representation);
-    // Character-sheet fallback only: ability scores + known level → trained Perception.
+    // Character-sheet fallback only: ability scores + known level → the sheet's Perception rank.
     if (
       representation === 'score' &&
       typeof level === 'number' &&
       Number.isFinite(level)
     ) {
-      return wisMod + pf2eProficiencyBonus(Math.max(0, Math.trunc(level)), 'trained');
+      return wisMod + pf2eProficiencyBonus(Math.max(0, Math.trunc(level)), pf2ePerceptionRank(skills));
     }
     return wisMod;
   },
@@ -7248,24 +7290,18 @@ export const Pf2eAdapter: Pf2eRuleSystemAdapter = {
     return typeof hp === 'number' && hp > 0 ? Math.round(hp) : null;
   },
   proficiencyBonus: pf2eProficiencyBonus,
-  // #1599 — the structured resolver's own save/attack proficiency hook. Distinct from
-  // `proficiencyBonus` just above: that one takes an explicit RANK (used by the roll catalog,
-  // which knows which skill/save it is building a check for); this one is the resolver's
-  // one-argument seam (`ResolverAdapter.checkProficiencyBonus`), which only ever knows a
-  // boolean "is this character proficient" — `character.saveProficiencies` records no rank.
-  // TRAINED is the correct floor for "marked proficient" with no finer data, the same degrade
-  // `initiativeModifier` above already makes for Perception: exact for an actual Trained
-  // character, an UNDERSTATEMENT for Expert/Master/Legendary (a real improvement over the
-  // previous blanket 0, not a full fix — see ResolverMathProfile's #1599 conclusion for why
-  // that residual gap keeps this adapter from declaring `resolverMath`).
-  checkProficiencyBonus(level: number): number {
-    return pf2eProficiencyBonus(Math.max(0, Math.trunc(level)), 'trained');
+  // #1599 — the structured resolver's own save/attack proficiency hook. A saving throw passes the
+  // rank from the sheet (issue #2538). The DC of a character's own actions has no rank on the
+  // sheet, so it counts as TRAINED.
+  checkProficiencyBonus(level: number, rank: ProficiencyRank = 'trained'): number {
+    return pf2eProficiencyBonus(level, rank);
   },
-  // #2144 — the weapon-attack counterpart, and unlike `checkProficiencyBonus` directly above it
-  // does NOT have to assume Trained: the rank is recorded per weapon on the sheet, so the exact
-  // one is passed in. This is the whole reason `Character.weaponProficiencies` exists — PF2e's
-  // term spans level+2 to level+8, a spread far too wide to paper over with a floor the way the
-  // save path does.
+  saves: PF2E_SAVES,
+  skills: PF2E_SKILLS,
+  // #2144 — the weapon-attack counterpart. It never has to assume Trained: the rank is recorded
+  // per weapon on the sheet, so the exact one is passed in. This is the whole reason
+  // `Character.weaponProficiencies` exists — PF2e's term spans level+2 to level+8, a spread far
+  // too wide to paper over with a floor.
   weaponProficiencyBonus: pf2eProficiencyBonus,
   // #2144 — PF2e's damage rule is NOT 5e's "the modifier that hit also hits harder". Player
   // Core, "Damage": a melee Strike adds your Strength modifier; a ranged Strike adds nothing
@@ -7318,6 +7354,7 @@ export const Sf2eAdapter: Sf2eRuleSystemAdapter = {
   ...Pf2eAdapter,
   id: SF2E_ADAPTER_ID,
   label: 'Starfinder 2e',
+  skills: SF2E_SKILLS,
 };
 
 // Sibling ruleset adapters (issues #296-300) live in their own files (type-only imports
@@ -9085,8 +9122,9 @@ export type AiDmMode = z.infer<typeof AiDmMode>;
  *   - Driver (`ai-driver.service.ts`) holds the DM seat. The `directActions` list below is
  *     the one rendered into trust copy (login, settings, the transparency note) so the copy
  *     cannot drift from what the seat actually does; it is a description of the server's
- *     DRIVER_LIVE_PLAY_TOOLS allow-list, not a separate grant. Canon edits (new NPCs, quests,
- *     locations) are still forced onto the proposal path in both modes — that is `canonViaProposal`.
+ *     DRIVER_LIVE_PLAY_TOOLS allow-list, not a separate grant. While a DM approves every change,
+ *     canon edits (new NPCs, quests, locations) become proposals — that is `canonViaProposal`. While
+ *     the AI runs the game alone, it makes most of them itself (DRIVER_ALONE_TOOLS on the server).
  *
  * UI copy and the policy-backed content test both read from here so the words a player sees
  * stay anchored to the actual tool permissions.
@@ -9114,7 +9152,7 @@ export const AI_DM_MODE_CAPABILITIES: Readonly<
   },
   driver: {
     // Driver holds the DM seat and resolves live play directly within its budget; canon
-    // edits still become proposals. directActions mirrors DRIVER_LIVE_PLAY_TOOLS.
+    // edits become proposals unless it runs the game alone. directActions mirrors DRIVER_LIVE_PLAY_TOOLS.
     proposes: true,
     directActions: [
       { label: 'narrates the scene', copyKeyword: 'narrat' },

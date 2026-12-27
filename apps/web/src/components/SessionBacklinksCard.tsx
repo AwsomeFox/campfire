@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { SessionBacklink } from '@campfire/schema';
 import { Card } from './ui';
@@ -13,11 +14,12 @@ export function SessionBacklinksCard({
   campaignId: number;
   sessions: SessionBacklink[];
 }) {
+  const { t } = useTranslation();
   if (sessions.length === 0) return null;
 
   return (
     <Card className="space-y-3">
-      <h2 className="font-bold text-white text-sm">Referenced in sessions</h2>
+      <h2 className="font-bold text-white text-sm">{t('common.referencedInSessions')}</h2>
       <div className="grid sm:grid-cols-2 gap-3">
         {sessions.map((session) => (
           <Link
@@ -27,7 +29,7 @@ export function SessionBacklinksCard({
           >
             <p className="flex items-center gap-1.5 text-sm font-bold text-amber-400">
               <GameIcon slug="open-book" size={UI_ICON_SIZE.xs} />
-              {session.title || `Session ${session.number}`}
+              {session.title || t('common.sessionNumber', { number: session.number })}
             </p>
           </Link>
         ))}

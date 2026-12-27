@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { EntityRevision, RevisionEntityType } from '@campfire/schema';
 import { api, API, ApiError } from '../lib/api';
 import { Btn, Card, ErrorNote, Skeleton } from './ui';
@@ -10,23 +12,25 @@ import { formatDateTime } from '../lib/format';
 type Snapshot = Record<string, string | string[]>;
 type DialogStep = 'inspect' | 'confirm';
 
-const FIELD_LABELS: Partial<Record<RevisionEntityType, Record<string, string>>> = {
-  session: { recap: 'Recap' },
-  quest: { body: 'Quest description' },
-  npc: { body: 'NPC description' },
-  location: { body: 'Location description' },
-  faction: { body: 'Faction description' },
-  story_arc: { summary: 'Story arc summary' },
-  story_beat: { body: 'Story beat body' },
-  note: { body: 'Note' },
-  timeline_calendar: { note: 'Calendar note' },
-  scheduled_session: { notes: 'Schedule notes' },
+const FIELD_LABEL_KEYS: Partial<Record<RevisionEntityType, Record<string, string>>> = {
+  session: { recap: 'recap' },
+  quest: { body: 'quest' },
+  npc: { body: 'npc' },
+  location: { body: 'location' },
+  faction: { body: 'faction' },
+  story_arc: { summary: 'arc' },
+  story_beat: { body: 'beat' },
+  note: { body: 'note' },
+  timeline_calendar: { note: 'calendarNote' },
+  timeline_event: { body: 'text' },
+  comment: { body: 'text' },
+  scheduled_session: { notes: 'scheduleNotes' },
   session_zero: {
-    lines: 'Lines',
-    veils: 'Veils',
-    safetyTools: 'Safety tools',
-    houseRules: 'House rules',
-    toneAndExpectations: 'Tone and expectations',
+    lines: 'lines',
+    veils: 'veils',
+    safetyTools: 'safetyTools',
+    houseRules: 'houseRules',
+    toneAndExpectations: 'tone',
   },
 };
 
@@ -34,15 +38,15 @@ const SESSION_ZERO_FIELDS = ['lines', 'veils', 'safetyTools', 'houseRules', 'ton
 
 const MARKDOWN_FIELDS = new Set(['body', 'recap', 'summary', 'description', 'dmSecret']);
 
-function fieldLabel(entityType: RevisionEntityType, field: string): string {
-  const known = FIELD_LABELS[entityType]?.[field];
-  if (known) return known;
+function fieldLabel(t: TFunction, entityType: RevisionEntityType, field: string): string {
+  const known = FIELD_LABEL_KEYS[entityType]?.[field];
+  if (known) return t(`revisions.field.${known}`);
   const words = field
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .split(/[._\s-]+/)
     .filter(Boolean)
     .map((word) => word.toLowerCase());
-  if (words.length === 0) return 'Legacy field';
+  if (words.length === 0) return t('revisions.field.legacy');
   return words.map((word, index) => (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word)).join(' ');
 }
 
@@ -55,29 +59,26 @@ function formatDate(value: string): string {
  * Legacy rows (authorshipKnown=false) must NOT imply the replacer wrote the prose —
  * they are labeled "Replaced by … at …" instead.
  */
-function revisionAttribution(revision: EntityRevision): { primary: string; authorForAria: string } {
+function revisionAttribution(t: TFunction, revision: EntityRevision): { primary: string; authorForAria: string } {
   if (!revision.authorshipKnown) {
-    const replacer = revision.replacedByName.trim() || 'Unknown';
-    const when = revision.replacedAt ? formatDate(revision.replacedAt) : 'unknown time';
+    const name = revision.replacedByName.trim() || t('revisions.unknown');
+    const when = revision.replacedAt ? formatDate(revision.replacedAt) : t('revisions.unknownTime');
     return {
-      primary: `Replaced by ${replacer} at ${when}`,
-      authorForAria: `unknown author (replaced by ${replacer})`,
+      primary: t('revisions.replacedByAt', { name, when }),
+      authorForAria: t('revisions.unknownReplacedBy', { name }),
     };
   }
-  const author = revision.authorName.trim() || 'Unknown author';
-  const source =
+  const name = revision.authorName.trim() || t('revisions.unknownAuthor');
+  const author =
     revision.authorSource === 'ai'
-      ? ' (AI)'
+      ? t('revisions.byAi', { author: name })
       : revision.authorSource === 'tool'
         ? revision.authorSourceDetail
-          ? ` (via ${revision.authorSourceDetail})`
-          : ' (tool)'
-        : '';
-  const timestamp = revision.createdAt ? formatDate(revision.createdAt) : 'Unknown date';
-  return {
-    primary: `${author}${source} · ${timestamp}`,
-    authorForAria: `${author}${source}`,
-  };
+          ? t('revisions.byToolNamed', { author: name, tool: revision.authorSourceDetail })
+          : t('revisions.byTool', { author: name })
+        : name;
+  const timestamp = revision.createdAt ? formatDate(revision.createdAt) : t('revisions.unknownDate');
+  return { primary: t('revisions.byAt', { author, when: timestamp }), authorForAria: author };
 }
 
 function snapshotFields(selected: Snapshot, current: Snapshot): string[] {
@@ -134,8 +135,9 @@ function valuesMatch(entityType: RevisionEntityType, selected: Snapshot, current
 }
 
 function PreviewValue({ field, value, missing }: { field: string; value: string; missing: boolean }) {
-  if (missing) return <p className="text-sm italic text-slate-400">Not recorded in this version.</p>;
-  if (value === '') return <p className="text-sm italic text-slate-400">(empty)</p>;
+  const { t } = useTranslation();
+  if (missing) return <p className="text-sm italic text-slate-400">{t('revisions.notRecordedHere')}</p>;
+  if (value === '') return <p className="text-sm italic text-slate-400">{t('revisions.empty')}</p>;
   if (MARKDOWN_FIELDS.has(field)) return <Markdown className="break-words">{value}</Markdown>;
   return <p className="whitespace-pre-wrap break-words text-sm text-slate-300">{value}</p>;
 }
@@ -161,6 +163,7 @@ function RevisionDialog({
   onRestore: () => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const titleId = useId();
   const descriptionId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -175,11 +178,11 @@ function RevisionDialog({
     () => snapshotFields(revision.snapshot, currentSnapshot),
     [revision.snapshot, currentSnapshot],
   );
-  const attribution = revisionAttribution(revision);
+  const attribution = revisionAttribution(t, revision);
   const restoreField = restorableField(entityType);
   const canRestore = canRestoreRevision(entityType, revision.snapshot);
   const restoredFrom =
-    revision.restoredFromRevisionId != null ? ` Restored from version #${revision.restoredFromRevisionId}.` : '';
+    revision.restoredFromRevisionId != null ? ` ${t('revisions.restoredFrom', { id: revision.restoredFromRevisionId })}` : '';
 
   useEffect(() => {
     if (step === 'confirm') cancelRestoreRef.current?.focus();
@@ -203,14 +206,16 @@ function RevisionDialog({
       >
         <div className="space-y-1">
           <h2 className="dialog-title" id={titleId}>
-            {step === 'confirm' ? 'Restore this version?' : 'Inspect historical version'}
+            {step === 'confirm' ? t('revisions.confirmTitle') : t('revisions.inspectTitle')}
           </h2>
           <p id={descriptionId} className="text-sm text-slate-400">
             {revision.authorshipKnown
-              ? `Version by ${attribution.authorForAria}${revision.createdAt ? `, ${formatDate(revision.createdAt)}` : ''}.${restoredFrom}`
+              ? (revision.createdAt
+                  ? t('revisions.versionByAt', { author: attribution.authorForAria, when: formatDate(revision.createdAt) })
+                  : t('revisions.versionBy', { author: attribution.authorForAria })) + restoredFrom
               : `${attribution.primary}.${restoredFrom}`}
             {revision.authorshipKnown && revision.replacedAt
-              ? ` Replaced by ${revision.replacedByName.trim() || 'Unknown'} at ${formatDate(revision.replacedAt)}.`
+              ? ` ${t('revisions.replacedByAt', { name: revision.replacedByName.trim() || t('revisions.unknown'), when: formatDate(revision.replacedAt) })}.`
               : ''}
           </p>
         </div>
@@ -219,10 +224,10 @@ function RevisionDialog({
           <>
             {fields.length === 0 ? (
               <div className="cf-inset p-4 text-sm text-slate-400">
-                This legacy revision has no readable fields. It can still be retained in history, but there is nothing to preview.
+                {t('revisions.nothingToPreview')}
               </div>
             ) : (
-              <div className="space-y-3" aria-label="Current and selected version comparison">
+              <div className="space-y-3" aria-label={t('revisions.comparison')}>
                 {fields.map((field) => {
                   const selectedMissing = !(field in revision.snapshot);
                   const currentMissing = !(field in currentSnapshot);
@@ -230,9 +235,9 @@ function RevisionDialog({
                   const historicalOnly = !isMultiFieldEntity(entityType) && field !== restoreField;
                   const notRecorded = !historicalOnly && selectedMissing;
                   return (
-                    <section key={field} className="cf-inset overflow-hidden p-3 sm:p-4" aria-label={fieldLabel(entityType, field)}>
+                    <section key={field} className="cf-inset overflow-hidden p-3 sm:p-4" aria-label={fieldLabel(t, entityType, field)}>
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-bold text-slate-200">{fieldLabel(entityType, field)}</p>
+                        <p className="text-sm font-bold text-slate-200">{fieldLabel(t, entityType, field)}</p>
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                             historicalOnly || notRecorded
@@ -242,22 +247,26 @@ function RevisionDialog({
                               : 'border-emerald-400/35 text-emerald-300'
                           }`}
                         >
-                          {historicalOnly ? 'Historical only' : notRecorded ? 'Not recorded' : changed ? 'Changed' : 'Unchanged'}
+                          {historicalOnly
+                            ? t('revisions.state.historical')
+                            : notRecorded
+                              ? t('revisions.state.notRecorded')
+                              : changed ? t('revisions.state.changed') : t('revisions.state.unchanged')}
                         </span>
                       </div>
                       {historicalOnly && (
                         <p className="mb-3 text-xs text-slate-400">
-                          This legacy field is shown for reference and is not changed by restore.
+                          {t('revisions.historicalHelp')}
                         </p>
                       )}
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                         <div className="min-w-0 rounded-md border border-slate-700/70 p-3">
-                          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-300">Current</p>
+                          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-300">{t('revisions.current')}</p>
                           <PreviewValue field={field} value={snapshotValue(currentSnapshot, field)} missing={currentMissing} />
                         </div>
                         <div className="min-w-0 rounded-md border border-[var(--cf-accent)]/35 bg-[var(--cf-accent)]/5 p-3">
                           <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-violet-300">
-                            Selected version
+                            {t('revisions.selected')}
                           </p>
                           <PreviewValue field={field} value={snapshotValue(revision.snapshot, field)} missing={selectedMissing} />
                         </div>
@@ -270,14 +279,14 @@ function RevisionDialog({
             {restoreError && <ErrorNote message={restoreError} />}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Btn ghost ref={closeRef} onClick={onClose} className="w-full sm:w-auto">
-                Close preview
+                {t('revisions.closePreview')}
               </Btn>
               <Btn
                 onClick={() => onStepChange('confirm')}
                 disabled={!canRestore}
                 className="w-full sm:w-auto"
               >
-                Restore this version
+                {t('revisions.restoreThis')}
               </Btn>
             </div>
           </>
@@ -285,10 +294,10 @@ function RevisionDialog({
           <>
             <div className="space-y-3 text-sm text-slate-300">
               <p>
-                You’re restoring this historical version: <strong>{attribution.primary}</strong>.
+                {t('revisions.restoring')} <strong>{attribution.primary}</strong>.
               </p>
               <p className="cf-inset p-3">
-                Restore creates a new revision from the current content before applying this version. Nothing in the history is erased, so this change can be reversed later.
+                {t('revisions.restoreHelp')}
               </p>
               {restoreError && <ErrorNote message={restoreError} />}
             </div>
@@ -300,10 +309,10 @@ function RevisionDialog({
                 disabled={restoring}
                 className="w-full sm:w-auto"
               >
-                Cancel restore
+                {t('revisions.cancelRestore')}
               </Btn>
               <Btn danger onClick={onRestore} busy={restoring} className="w-full sm:w-auto">
-                {restoring ? 'Restoring…' : restoreError ? 'Try restore again' : 'Restore version'}
+                {restoring ? t('revisions.restoringNow') : restoreError ? t('revisions.tryAgain') : t('revisions.restore')}
               </Btn>
             </div>
           </>
@@ -325,7 +334,7 @@ export function RevisionHistoryPanel({
   expectedUpdatedAt,
   reloadNonce,
   onRestored,
-  label = 'Edit history',
+  label: labelProp,
 }: {
   entityType: RevisionEntityType;
   entityId: number;
@@ -343,8 +352,10 @@ export function RevisionHistoryPanel({
   onRestored?: () => void;
   label?: string;
 }) {
+  const { t } = useTranslation();
+  const label = labelProp ?? t('revisions.label');
   const { open, buttonProps, regionProps } = useDisclosure({
-    regionLabel: `${label} versions`,
+    regionLabel: t('revisions.versions', { label }),
   });
   const [revisions, setRevisions] = useState<EntityRevision[]>([]);
   const [loading, setLoading] = useState(false);
@@ -367,7 +378,7 @@ export function RevisionHistoryPanel({
         if (!cancelled) setRevisions(rows);
       })
       .catch(() => {
-        if (!cancelled) setLoadError("Couldn't load revision history. Check your connection and try again.");
+        if (!cancelled) setLoadError(t('revisions.loadFailed'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -375,7 +386,7 @@ export function RevisionHistoryPanel({
     return () => {
       cancelled = true;
     };
-  }, [open, entityType, entityId, reloadNonce, loadAttempt]);
+  }, [open, entityType, entityId, reloadNonce, loadAttempt, t]);
 
   function inspect(revision: EntityRevision) {
     setSelected(revision);
@@ -405,11 +416,11 @@ export function RevisionHistoryPanel({
         ? formatDate(selected.createdAt)
         : selected.replacedAt
           ? formatDate(selected.replacedAt)
-          : 'the selected version';
+          : null;
       setSelected(null);
       setDialogStep('inspect');
       setRestoreError(null);
-      setAnnouncement(`Restored the version from ${restoredLabel}. The previous content remains in revision history.`);
+      setAnnouncement(restoredLabel ? t('revisions.restored', { when: restoredLabel }) : t('revisions.restoredSelected'));
       onRestored?.();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === 'STALE_WRITE') {
@@ -418,11 +429,10 @@ export function RevisionHistoryPanel({
         onRestored?.();
         setDialogStep('inspect');
         setRestoreError(
-          'This was changed by someone else since you loaded it — restoring now would erase their edit. ' +
-            'The latest content was reloaded; review the history and try again if you still want to restore.',
+          t('revisions.stale'),
         );
       } else {
-        setRestoreError("Couldn't restore this version. Your current content was not changed. Try again.");
+        setRestoreError(t('revisions.restoreFailed'));
       }
     } finally {
       setRestoring(false);
@@ -433,10 +443,10 @@ export function RevisionHistoryPanel({
     <Card density="default">
       <button
         type="button"
-        className="flex w-full items-center gap-2 text-left text-xs font-bold uppercase tracking-wide text-secondary"
+        className="flex w-full items-center gap-2 text-start text-xs font-bold uppercase tracking-wide text-secondary"
         {...buttonProps}
       >
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span aria-hidden="true" className="inline-block rtl:-scale-x-100">{open ? '▾' : '▸'}</span>
         <span>{label}</span>
       </button>
 
@@ -449,29 +459,29 @@ export function RevisionHistoryPanel({
           )}
           {loading && revisions.length > 0 && (
             <p role="status" className="text-xs text-slate-400">
-              Refreshing revision history…
+              {t('revisions.refreshing')}
             </p>
           )}
           {loadError && <ErrorNote message={loadError} onRetry={() => setLoadAttempt((attempt) => attempt + 1)} />}
           {loading && revisions.length === 0 ? (
             <div role="status" aria-live="polite" className="space-y-2">
-              <span className="sr-only">Loading revision history…</span>
+              <span className="sr-only">{t('revisions.loading')}</span>
               <Skeleton lines={3} />
             </div>
           ) : loadError && revisions.length === 0 ? null : revisions.length === 0 ? (
-            <p className="text-sm text-secondary">No earlier versions yet — edits are recorded here from now on.</p>
+            <p className="text-sm text-secondary">{t('revisions.none')}</p>
           ) : (
-            <ul className="divide-y divide-slate-800" aria-label={`${label} versions`}>
+            <ul className="divide-y divide-slate-800" aria-label={t('revisions.versions', { label })}>
               {revisions.map((revision) => {
                 const fields = snapshotFields(revision.snapshot, currentSnapshot);
                 const previewField = fields.find((field) => field in revision.snapshot);
                 const prior = previewField ? snapshotValue(revision.snapshot, previewField) : '';
                 const preview = prior.replace(/\s+/g, ' ').trim().slice(0, 120);
-                const attribution = revisionAttribution(revision);
+                const attribution = revisionAttribution(t, revision);
                 const restoreField = restorableField(entityType);
                 const restoreLabel = isMultiFieldEntity(entityType)
-                  ? 'Charter fields'
-                  : fieldLabel(entityType, restoreField);
+                  ? t('revisions.field.charter')
+                  : fieldLabel(t, entityType, restoreField);
                 const restoreFieldRecorded = canRestoreRevision(entityType, revision.snapshot);
                 const unchanged = valuesMatch(entityType, revision.snapshot, currentSnapshot);
                 const timeValue = revision.authorshipKnown ? revision.createdAt : revision.replacedAt ?? undefined;
@@ -485,7 +495,7 @@ export function RevisionHistoryPanel({
                             {timeValue ? (
                               <>
                                 {' · '}
-                                <time dateTime={timeValue}>{formatDate(timeValue)}</time>
+                                <time dateTime={timeValue} dir="auto">{formatDate(timeValue)}</time>
                               </>
                             ) : null}
                           </>
@@ -493,24 +503,24 @@ export function RevisionHistoryPanel({
                           <span>{attribution.primary}</span>
                         )}
                       </p>
-                      <p className="mt-0.5 line-clamp-2 break-words text-[13px] text-slate-400">{preview || '(empty)'}</p>
+                      <p className="mt-0.5 line-clamp-2 break-words text-[13px] text-slate-400">{preview || t('revisions.empty')}</p>
                       <p
                         className={`mt-1 text-[11px] font-semibold ${
                           !restoreFieldRecorded ? 'text-slate-400' : unchanged ? 'text-emerald-300' : 'text-amber-300'
                         }`}
                       >
                         {!restoreFieldRecorded
-                          ? `${restoreLabel} was not recorded in this version`
-                          : `${restoreLabel} ${unchanged ? 'matches' : 'differs from'} current content`}
+                          ? t('revisions.fieldNotRecorded', { field: restoreLabel })
+                          : t(unchanged ? 'revisions.fieldMatches' : 'revisions.fieldDiffers', { field: restoreLabel })}
                       </p>
                     </div>
                     <Btn density="xs"
                       ghost
                       className="w-full shrink-0 text-xs sm:w-auto"
                       onClick={() => inspect(revision)}
-                      aria-label={`Preview version by ${attribution.authorForAria}`}
+                      aria-label={t('revisions.previewBy', { author: attribution.authorForAria })}
                     >
-                      Preview
+                      {t('revisions.preview')}
                     </Btn>
                   </li>
                 );

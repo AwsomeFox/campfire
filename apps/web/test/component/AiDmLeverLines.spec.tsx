@@ -38,6 +38,7 @@ test.each([
   [{ control: 'safety_hold', state: 'paused' }, 'The table was paused.'],
   [{ control: 'safety_hold_released', state: 'paused' }, 'The table is no longer paused.'],
   [{ control: 'vote_expired_on_restart', kind: 'pause' }, 'A table vote ran out while the server was off.'],
+  [{ control: 'waits_for_players', state: 'running' }, 'The AI is waiting for the players. Write to it, and the fight goes on.'],
   [{ control: 'takeover', action: 'requested', memberId: '7' }, 'Runa asked for a human to take the DM seat.'],
   [{ control: 'takeover', action: 'granted', memberId: '7' }, 'A human took over the DM seat.'],
   [{ control: 'takeover', action: 'handback', memberId: '7' }, 'The DM seat went back to the AI.'],

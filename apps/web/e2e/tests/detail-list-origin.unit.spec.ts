@@ -6,6 +6,7 @@ import {
   resolveDetailReturnTarget,
   safeCampaignListReturnPath,
 } from '../../src/lib/detailListOrigin';
+import { enText } from '../lib/enText';
 
 const campaignId = 7;
 
@@ -25,14 +26,14 @@ test.describe('detail list origin (issue #652)', () => {
   });
 
   test('derives explicit destination labels from list paths', () => {
-    expect(labelForListReturnPath('/c/7/quests', campaignId)).toBe('← Back to quests');
-    expect(labelForListReturnPath('/c/7/search?q=foo', campaignId)).toBe('← Back to search');
-    expect(labelForListReturnPath('/c/7', campaignId)).toBe('← Back to dashboard');
+    expect(labelForListReturnPath('/c/7/quests', campaignId, enText)).toBe('← Back to quests');
+    expect(labelForListReturnPath('/c/7/search?q=foo', campaignId, enText)).toBe('← Back to search');
+    expect(labelForListReturnPath('/c/7', campaignId, enText)).toBe('← Back to dashboard');
   });
 
   test('resolves preserved list origin ahead of the default fallback', () => {
     const state = { listOrigin: { path: '/c/7/search?q=DLRNAV', scrollY: 240 } };
-    expect(resolveDetailReturnTarget(state, campaignId, '/c/7/quests', '← Back to quests')).toEqual({
+    expect(resolveDetailReturnTarget(state, campaignId, '/c/7/quests', '← Back to quests', enText)).toEqual({
       to: '/c/7/search?q=DLRNAV',
       label: '← Back to search',
       scrollY: 240,
@@ -40,7 +41,7 @@ test.describe('detail list origin (issue #652)', () => {
   });
 
   test('falls back to the default list when no origin was captured', () => {
-    expect(resolveDetailReturnTarget(null, campaignId, '/c/7/npcs', '← Back to NPCs')).toEqual({
+    expect(resolveDetailReturnTarget(null, campaignId, '/c/7/npcs', '← Back to NPCs', enText)).toEqual({
       to: '/c/7/npcs',
       label: '← Back to NPCs',
     });

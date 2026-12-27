@@ -6,6 +6,7 @@ import {
   buildQuestRevealPreview,
   previewSnippet,
 } from '../../src/components/entityRevealPreview';
+import { enText } from '../lib/enText';
 
 test.describe('entityRevealPreview (issue #710)', () => {
   test('previewSnippet trims long text at a word boundary', () => {
@@ -16,7 +17,7 @@ test.describe('entityRevealPreview (issue #710)', () => {
   });
 
   test('buildQuestRevealPreview includes title, body, reward, objectives, giver, and subquests', () => {
-    const preview = buildQuestRevealPreview({
+    const preview = buildQuestRevealPreview(enText, {
       title: 'Rescue the heir',
       body: 'Find the missing noble in the catacombs.',
       reward: '500 gp',
@@ -37,7 +38,7 @@ test.describe('entityRevealPreview (issue #710)', () => {
   });
 
   test('buildNpcRevealPreview includes linked faction, location, and quests', () => {
-    const preview = buildNpcRevealPreview({
+    const preview = buildNpcRevealPreview(enText, {
       name: 'Mira Vale',
       role: 'Scout',
       body: 'Knows every back alley.',
@@ -51,7 +52,7 @@ test.describe('entityRevealPreview (issue #710)', () => {
   });
 
   test('buildFactionRevealPreview includes members', () => {
-    const preview = buildFactionRevealPreview({
+    const preview = buildFactionRevealPreview(enText, {
       name: 'Iron Compact',
       body: 'A mercenary company.',
       memberNames: ['Rook', 'Sable'],
@@ -60,7 +61,7 @@ test.describe('entityRevealPreview (issue #710)', () => {
   });
 
   test('buildLocationRevealPreview includes NPCs, quests, and child locations', () => {
-    const preview = buildLocationRevealPreview({
+    const preview = buildLocationRevealPreview(enText, {
       name: 'Whisperwood',
       body: 'An ancient forest.',
       hereNpcNames: ['Guide'],

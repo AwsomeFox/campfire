@@ -353,20 +353,9 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
     const grant = await h.sendMessage(campaignId, { input: 'Resolve loot.' });
     expect(grant.status).toBe(201);
     expect(grant.body.toolCalls).toEqual([
-      { name: 'adjust_treasury', isError: false, proposed: false, pendingConfirmation: true },
-      { name: 'add_inventory_item', isError: false, proposed: false, pendingConfirmation: true },
+      { name: 'adjust_treasury', isError: false, proposed: false },
+      { name: 'add_inventory_item', isError: false, proposed: false },
     ]);
-
-    const pending = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
-    expect(pending.status).toBe(200);
-    expect(pending.body).toHaveLength(2);
-    for (const entry of pending.body as Array<{ id: string }>) {
-      const approved = await request(h.server)
-        .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
-        .set(dm)
-        .send({ action: 'approve', confirmationId: entry.id });
-      expect(approved.status).toBe(201);
-    }
 
     const treasury = await request(h.server).get(`/api/v1/campaigns/${campaignId}/treasury`).set(dm);
     expect(treasury.status).toBe(200);
@@ -396,17 +385,8 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
     const update = await h.sendMessage(campaignId, { input: 'Add two more potions.' });
     expect(update.status).toBe(201);
     expect(update.body.toolCalls).toEqual([
-      { name: 'update_inventory_item', isError: false, proposed: false, pendingConfirmation: true },
+      { name: 'update_inventory_item', isError: false, proposed: false },
     ]);
-
-    const pendingUpdate = await request(h.server).get(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmations`).set(dm);
-    expect(pendingUpdate.status).toBe(200);
-    expect(pendingUpdate.body).toHaveLength(1);
-    const approvedUpdate = await request(h.server)
-      .post(`/api/v1/campaigns/${campaignId}/ai-dm/tool-confirmation`)
-      .set(dm)
-      .send({ action: 'approve', confirmationId: pendingUpdate.body[0].id });
-    expect(approvedUpdate.status).toBe(201);
 
     const inventoryAfter = await request(h.server).get(`/api/v1/campaigns/${campaignId}/inventory`).set(dm);
     expect(inventoryAfter.status).toBe(200);
@@ -479,7 +459,7 @@ describe('ai-dm driver runtime — session loop + streamed narration + tool exec
 
   it('#312 driver: a canon write it cannot make directly becomes a PROPOSAL', async () => {
     const campaignId = await h.createCampaign('Driver Proposals');
-    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: false, tokenBudget: 100_000 });
+    await h.configureSeat(campaignId, { mode: 'driver', approveChanges: true, tokenBudget: 100_000 });
 
     // The model tries to create a quest (canon). The runtime forces it onto the proposal path.
     h.script(

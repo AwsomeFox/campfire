@@ -469,9 +469,9 @@ export function ItemRow({
         {committed.notes && <Markdown className="!text-[12px] !text-secondary">{committed.notes}</Markdown>}
         {committed.compendiumState && (
           <div className="mt-1 text-[11px] text-secondary space-y-1" data-testid="compendium-inventory-source">
-            <span className="tag tag-neutral">{committed.compendiumState.replace('_', ' ')}</span>
+            <span className="tag tag-neutral">{t(`inventory.compendium.state.${committed.compendiumState}`)}</span>
             {committed.compendiumSnapshot && <>
-              <span className="ml-1">{committed.compendiumSnapshot.source || committed.compendiumRef?.packSlug}{committed.compendiumSnapshot.license ? ` · ${committed.compendiumSnapshot.license}` : ''}</span>
+              <span className="ms-1">{committed.compendiumSnapshot.source || committed.compendiumRef?.packSlug}{committed.compendiumSnapshot.license ? ` · ${committed.compendiumSnapshot.license}` : ''}</span>
               {/* The item's own stats — price, bulk, damage, AC — read straight off the
                   snapshot. Shown OPEN and formatted: they used to sit collapsed behind
                   "Item data" as a raw JSON string, which is the stat line a player needs
@@ -480,8 +480,8 @@ export function ItemRow({
                 <EntryFacts data={committed.compendiumSnapshot.dataJson} compact label={t('inventory.compendium.statsLabel')} />
               )}
               {committed.compendiumSnapshot.body && <details><summary>{t('inventory.compendium.sourceDetails')}</summary><Markdown className="!text-[12px]">{committed.compendiumSnapshot.body}</Markdown></details>}
-              {committed.ruleEntryId != null && committed.compendiumState !== 'detached' && <a className="ml-1 underline" href={`/c/${committed.campaignId}/compendium/${committed.ruleEntryId}`}>Open in Compendium</a>}
-              {committed.compendiumSnapshot.sourceUrl && <a className="ml-1 underline" href={committed.compendiumSnapshot.sourceUrl} target="_blank" rel="noreferrer">Source ↗</a>}
+              {committed.ruleEntryId != null && committed.compendiumState !== 'detached' && <a className="ms-1 underline" href={`/c/${committed.campaignId}/compendium/${committed.ruleEntryId}`}>{t('inventory.compendium.open')}</a>}
+              {committed.compendiumSnapshot.sourceUrl && <a className="ms-1 underline" href={committed.compendiumSnapshot.sourceUrl} target="_blank" rel="noreferrer">{t('inventory.compendium.source')}</a>}
             </>}
           </div>
         )}
@@ -726,7 +726,7 @@ export function ItemRow({
         )}
       </div>
       {editable && (
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full lg:w-auto lg:ml-auto justify-end cf-print-hide">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full lg:w-auto lg:ms-auto justify-end cf-print-hide">
           <label className="flex items-center gap-1 text-[11px] text-secondary">
             {t('inventory.fields.weight.shortLabel')}
             <TextInput
@@ -790,9 +790,9 @@ export function ItemRow({
             <UIIcon name="close" size="xs" />
           </Btn>
           {committed.compendiumState && committed.compendiumState !== 'detached' && <>
-            {committed.compendiumState === 'linked_updated' && <Btn density="xs" ghost className="!px-2 text-xs" disabled={busy} onClick={() => void compendiumAction('refresh')}>Refresh source</Btn>}
-            <Btn density="xs" ghost className="!px-2 text-xs" disabled={busy} onClick={() => void compendiumAction('overridden')}>Keep local</Btn>
-            <Btn density="xs" ghost className="!px-2 text-xs" disabled={busy} onClick={() => void compendiumAction('detached')}>Detach</Btn>
+            {committed.compendiumState === 'linked_updated' && <Btn density="xs" ghost className="!px-2 text-xs" disabled={busy} onClick={() => void compendiumAction('refresh')}>{t('inventory.compendium.refresh')}</Btn>}
+            <Btn density="xs" ghost className="!px-2 text-xs" disabled={busy} onClick={() => void compendiumAction('overridden')}>{t('inventory.compendium.keepLocal')}</Btn>
+            <Btn density="xs" ghost className="!px-2 text-xs" disabled={busy} onClick={() => void compendiumAction('detached')}>{t('inventory.compendium.detach')}</Btn>
           </>}
         </div>
       )}
@@ -1231,7 +1231,7 @@ export function CompendiumItemPickerModal({
             with, and a floor here is a floor that pushes them off a short viewport. At
             375x420 the fixed 120px floor plus a wrapped footer still overflowed. */}
         <div
-          className={`flex-1 overflow-y-auto space-y-2 pr-1 ${selectedEntry ? 'min-h-0' : 'min-h-[120px]'}`}
+          className={`flex-1 overflow-y-auto space-y-2 pe-1 ${selectedEntry ? 'min-h-0' : 'min-h-[120px]'}`}
           style={{ borderColor: 'var(--color-neutral-800)' }}
         >
           {loading ? (
@@ -1252,7 +1252,7 @@ export function CompendiumItemPickerModal({
                         setSelectedEntry(entry);
                         setDuplicatePrompt(false);
                       }}
-                      className={`w-full text-left p-2 rounded-md transition-colors flex items-center gap-3 ${
+                      className={`w-full text-start p-2 rounded-md transition-colors flex items-center gap-3 ${
                         isSelected
                           ? 'bg-[var(--color-neutral-800)] border border-[var(--color-accent)]'
                           : 'hover:bg-[var(--color-neutral-800)]'

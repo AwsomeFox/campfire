@@ -662,6 +662,22 @@ function migrateCharactersTableForWeaponProficiencies(sqlite: Database.Database)
 }
 
 /**
+ * Migration for DBs created before the rank of a saving throw (issue #2538): `characters.save_ranks`
+ * didn't exist. Same shape as `migrateCharactersTableForWeaponProficiencies` above.
+ */
+function migrateCharactersTableForSaveRanks(sqlite: Database.Database): void {
+  const hasCharactersTable = sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='characters'")
+    .get();
+  if (!hasCharactersTable) return; // fresh DB — BOOTSTRAP_SQL below creates it correctly.
+
+  const columns = sqlite.prepare('PRAGMA table_info(characters)').all() as Array<{ name: string }>;
+  if (columns.some((c) => c.name === 'save_ranks')) return;
+
+  sqlite.exec("ALTER TABLE characters ADD COLUMN save_ranks TEXT NOT NULL DEFAULT '{}'");
+}
+
+/**
  * Migration for DBs created before character-level damage defences (issue #2156):
  * `characters.resistances`/`vulnerabilities`/`immunities` didn't exist. Same shape and same
  * reasoning as `migrateCharactersTableForWeaponProficiencies` immediately above (its own entry
@@ -6004,6 +6020,7 @@ const MIGRATIONS: ReadonlyArray<{ name: string; run: (sqlite: Database.Database)
   { name: '0195_ai_driver_grounding_claims_turn_id_2452', run: migrateAiDriverGroundingClaimsTurnId2452 },
   { name: '0196_proposals_proposed_payload', run: migrateProposalsTableForProposedPayload },
   { name: '0197_quick_roll_names_of_accounts', run: migrateQuickRollNamesOfAccounts },
+  { name: '0198_characters_save_ranks_2538', run: migrateCharactersTableForSaveRanks },
   { name: '0199_encounters_lair_round_2544', run: migrateEncountersTableForLairRound },
 ];
 

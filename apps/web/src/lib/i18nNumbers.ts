@@ -27,6 +27,7 @@
  * display paths can never disagree about which locale the user is in.
  */
 
+import i18n from 'i18next';
 import { activeLocale } from './format';
 
 /**
@@ -240,7 +241,7 @@ export function parseLocalizedNumber(
   locale: string | undefined = activeLocale(),
 ): LocalizedNumberResult {
   const trimmed = raw.trim();
-  if (trimmed === '') return { ok: false, error: 'Enter a number.' };
+  if (trimmed === '') return { ok: false, error: i18n.t('common.number.enter') };
 
   const seps = localeSeparators(locale);
   const grouping = seps?.grouping ?? new Set([ASCII_GROUPING]);
@@ -259,7 +260,7 @@ export function parseLocalizedNumber(
     sign = -1;
     body = body.slice(1);
   }
-  if (body === '') return { ok: false, error: 'Enter a number.' };
+  if (body === '') return { ok: false, error: i18n.t('common.number.enter') };
 
   let intPart = body;
   let fracPart = '';
@@ -270,20 +271,20 @@ export function parseLocalizedNumber(
     // A second decimal separator means the input is malformed (e.g. "1,2,3"
     // after grouping strip, or "1.2.3"). Refuse rather than guess.
     if (fracPart.indexOf(decimal) >= 0) {
-      return { ok: false, error: 'Enter a number.' };
+      return { ok: false, error: i18n.t('common.number.enter') };
     }
   }
 
   // Allow a bare decimal (".5", ",5") and bare integer, but not empty on both
   // sides of the decimal point ("." alone is not a number).
   if (intPart === '' && fracPart === '') {
-    return { ok: false, error: 'Enter a number.' };
+    return { ok: false, error: i18n.t('common.number.enter') };
   }
   if (intPart !== '' && !/^[0-9]+$/.test(intPart)) {
-    return { ok: false, error: 'Enter a number.' };
+    return { ok: false, error: i18n.t('common.number.enter') };
   }
   if (fracPart !== '' && !/^[0-9]+$/.test(fracPart)) {
-    return { ok: false, error: 'Enter a number.' };
+    return { ok: false, error: i18n.t('common.number.enter') };
   }
 
   // Reassemble in canonical ASCII form and parse. parseFloat is safe here
@@ -291,7 +292,7 @@ export function parseLocalizedNumber(
   // + digits); there is no exponent, no hex, no trailing garbage.
   const canonical = (intPart || '0') + (fracPart !== '' ? ASCII_DECIMAL + fracPart : '');
   const value = sign * Number.parseFloat(canonical);
-  if (!Number.isFinite(value)) return { ok: false, error: 'Enter a number.' };
+  if (!Number.isFinite(value)) return { ok: false, error: i18n.t('common.number.enter') };
   return { ok: true, value };
 }
 
@@ -312,14 +313,14 @@ export function parseLocalizedInteger(
   const parsed = parseLocalizedNumber(raw, locale);
   if (!parsed.ok) return parsed;
   if (!Number.isInteger(parsed.value)) {
-    return { ok: false, error: 'Not a whole number.' };
+    return { ok: false, error: i18n.t('common.number.whole') };
   }
   const { min, max } = opts;
   if (min !== undefined && parsed.value < min) {
-    return { ok: false, error: `Must be ${min} or higher.` };
+    return { ok: false, error: i18n.t('common.number.min', { min }) };
   }
   if (max !== undefined && parsed.value > max) {
-    return { ok: false, error: `Must be ${max} or less.` };
+    return { ok: false, error: i18n.t('common.number.max', { max }) };
   }
   return { ok: true, value: parsed.value };
 }

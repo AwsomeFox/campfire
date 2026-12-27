@@ -3257,7 +3257,7 @@ export class EncountersService {
       if (partyRows.length > 0 && adapter) {
         const combatantValues = partyRows.map((character, index) => {
           const stats = normalizeStats(fromJsonText<Record<string, number>>(character.stats, {}));
-          const init = characterInitiativeBreakdown(adapter, stats, character.level);
+          const init = characterInitiativeBreakdown(adapter, stats, character.level, fromJsonText<Record<string, string>>(character.skills, {}));
           // Issue #711: seed the combatant's death/temp-HP slice from the persistent
           // sheet so a stable-but-unconscious PC (carried over from a prior fight via
           // /end reconciliation) re-enters the next encounter still down, not silently
@@ -4580,7 +4580,7 @@ export class EncountersService {
       if (partyRows.length > 0) {
         const partyValues = partyRows.map((character) => {
           const stats = normalizeStats(fromJsonText<Record<string, number>>(character.stats, {}));
-          const init = characterInitiativeBreakdown(adapter, stats, character.level);
+          const init = characterInitiativeBreakdown(adapter, stats, character.level, fromJsonText<Record<string, string>>(character.skills, {}));
           return {
             encounterId: row.id,
             kind: 'character' as const,
@@ -4960,7 +4960,7 @@ export class EncountersService {
       speed = character.speed;
       if (input.initMod === undefined) {
         const stats = normalizeStats(fromJsonText<Record<string, number>>(character.stats, {}));
-        initBreakdown = characterInitiativeBreakdown(adapter, stats, character.level);
+        initBreakdown = characterInitiativeBreakdown(adapter, stats, character.level, fromJsonText<Record<string, string>>(character.skills, {}));
         initMod = initBreakdown.modifier;
       }
     } else if (input.ruleEntryId !== undefined || duplicateRuleEntryId !== undefined) {

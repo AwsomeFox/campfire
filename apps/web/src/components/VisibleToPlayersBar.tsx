@@ -8,6 +8,7 @@
  * `!entity.hidden` guard unmounts the bar before pendingUndo can show.
  */
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Btn } from './ui';
 import { UndoSnackbar } from './UndoSnackbar';
 
@@ -26,6 +27,7 @@ export function VisibleToPlayersBar({
   /** Reveal when currently hidden (issue #1475). */
   onReveal?: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [pendingAction, setPendingAction] = useState<'hide' | 'reveal' | null>(null);
   const [pendingUndo, setPendingUndo] = useState<'hide' | 'reveal' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export function VisibleToPlayersBar({
       await onHide();
       setPendingUndo('hide');
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't hide from players.");
+      setError(err instanceof Error ? err.message : t('secrecy.bar.hideFailed'));
     } finally {
       setPendingAction(null);
     }
@@ -52,7 +54,7 @@ export function VisibleToPlayersBar({
       await onReveal();
       setPendingUndo('reveal');
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't reveal to players.");
+      setError(err instanceof Error ? err.message : t('secrecy.revealFailed'));
     } finally {
       setPendingAction(null);
     }
@@ -61,8 +63,8 @@ export function VisibleToPlayersBar({
   if (pendingUndo === 'hide') {
     return (
       <UndoSnackbar
-        message="Hidden from players."
-        successMessage="Visible to players again."
+        message={t('secrecy.bar.hideDone')}
+        successMessage={t('secrecy.bar.visibleAgain')}
         onUndo={async () => {
           await onUndoHide();
           setPendingUndo(null);
@@ -75,8 +77,8 @@ export function VisibleToPlayersBar({
   if (pendingUndo === 'reveal') {
     return (
       <UndoSnackbar
-        message="Visible to players again."
-        successMessage="Hidden from players."
+        message={t('secrecy.bar.visibleAgain')}
+        successMessage={t('secrecy.bar.hideDone')}
         onUndo={async () => {
           await onHide();
           setPendingUndo(null);
@@ -94,13 +96,13 @@ export function VisibleToPlayersBar({
         data-testid="hidden-from-players-bar"
         className="flex items-center gap-3 flex-wrap rounded border border-[var(--color-warning)]/35 bg-[var(--color-warning)]/10 px-3 py-2 text-sm text-amber-100"
       >
-        <span className="font-semibold">Hidden from players</span>
+        <span className="font-semibold">{t('secrecy.bar.hidden')}</span>
         <span className="text-xs text-amber-200/80 flex-1 min-w-[12rem]">
-          This encounter is hidden; players won't see it. Reveal when you are ready.
+          {t('secrecy.bar.hiddenHelp')}
         </span>
         {error && <span className="text-xs text-rose-300">{error}</span>}
         <Btn density="xs" ghost className="text-xs" disabled={pendingAction !== null} onClick={() => void reveal()}>
-          {pendingAction === 'reveal' ? 'Revealing…' : pendingAction === 'hide' ? 'Hiding…' : 'Reveal now'}
+          {pendingAction === 'reveal' ? t('secrecy.revealPending') : pendingAction === 'hide' ? t('secrecy.bar.hiding') : t('secrecy.bar.reveal')}
         </Btn>
       </div>
     );
@@ -112,13 +114,13 @@ export function VisibleToPlayersBar({
       data-testid="visible-to-players-bar"
       className="flex items-center gap-3 flex-wrap rounded border border-[var(--color-warning)]/35 bg-[var(--color-warning)]/10 px-3 py-2 text-sm text-amber-100"
     >
-      <span className="font-semibold">Visible to players</span>
+      <span className="font-semibold">{t('secrecy.bar.visible')}</span>
       <span className="text-xs text-amber-200/80 flex-1 min-w-[12rem]">
-        They can see this in lists, search, and links. Hide to make it DM-only again.
+        {t('secrecy.bar.visibleHelp')}
       </span>
       {error && <span className="text-xs text-rose-300">{error}</span>}
       <Btn density="xs" ghost className="text-xs" disabled={pendingAction !== null} onClick={() => void hide()}>
-        {pendingAction === 'hide' ? 'Hiding…' : pendingAction === 'reveal' ? 'Revealing…' : 'Hide'}
+        {pendingAction === 'hide' ? t('secrecy.bar.hiding') : pendingAction === 'reveal' ? t('secrecy.revealPending') : t('secrecy.bar.hide')}
       </Btn>
     </div>
   );

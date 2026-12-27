@@ -395,8 +395,9 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
 
   it('knows what its last turn made without approval, and may still make an equal change', async () => {
     const t = await table();
+    const { id: questId } = await ok('post', `${t.at}/quests`, { title: 'Hidden bell', hidden: true });
     await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: false });
-    await t.ai([t.hit(-5), ['create_quest', { campaignId: t.campaignId, title: 'New bell' }]]);
+    await t.ai([t.hit(-5), ['update_quest', { questId, title: 'New bell' }]]);
     expect(await t.hp()).toBe(85);
     const [{ id }] = await ok('get', `${t.at}/proposals`);
     await ok('post', `proposals/${id}/approve`);
@@ -404,7 +405,7 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     script([], OUTAGE);
     expect((await t.tap()).body.stopReason).toBe('provider_error');
     expect(sent()).toMatch(made);
-    expect(sent().match(/create_quest: /g)).toHaveLength(1);
+    expect(sent().match(/update_quest: /g)).toHaveLength(1);
     await restart();
     script([t.hit(-5)], { text: 'The bell rings, and Mira falls again.' });
     await h.lever(t.campaignId, 'nudge', {}, player);
@@ -511,8 +512,9 @@ describe('ai-dm driver — the AI goes on after the answers (#2381)', () => {
     const t = await table();
     const propose = (title: string): Call => ['create_quest', { campaignId: t.campaignId, title }];
     // From before a DM approved every change: nobody waits for its answer.
+    const { id: questId } = await ok('post', `${t.at}/quests`, { title: 'Hidden bell', hidden: true });
     await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: false });
-    await t.ai([propose('Old bell')]);
+    await t.ai([['update_quest', { questId, title: 'Old bell' }]]);
     await ok('post', `${t.at}/ai-dm/collaborative`, { enabled: true });
     await t.ai([propose('New bell'), t.hit(-1)]);
     await t.approveAll();

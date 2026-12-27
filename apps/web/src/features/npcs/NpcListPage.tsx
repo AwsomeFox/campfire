@@ -77,11 +77,11 @@ export default function NpcListPage() {
       setNpcs(npcData);
       setLocations(locationData);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't load NPCs.");
+      setError(err instanceof ApiError ? err.message : t('npcs.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   const locationName = useMemo(() => {
     const byId = new Map(locations.map((l) => [l.id, l.name]));
@@ -110,7 +110,7 @@ export default function NpcListPage() {
       await load();
       navigate(`/c/${id}/npcs/${npc.id}`);
     } catch (err) {
-      setCreateError(err instanceof ApiError ? err.message : "Couldn't create the NPC.");
+      setCreateError(err instanceof ApiError ? err.message : t('npcs.createFailed'));
     } finally {
       setSaving(false);
     }
@@ -119,7 +119,7 @@ export default function NpcListPage() {
   if (!Number.isFinite(id)) {
     return (
       <div className="max-w-7xl cf-page">
-        <ErrorNote message="No campaign selected." />
+        <ErrorNote message={t('common.noCampaign')} />
       </div>
     );
   }
@@ -152,7 +152,7 @@ export default function NpcListPage() {
         primaryAction={
           canDmWrite && !creating ? (
             <Btn ghost type="button" className="cf-page-header__action" onClick={() => setCreating(true)}>
-              + New NPC
+              {t('npcs.new')}
             </Btn>
           ) : undefined
         }
@@ -162,8 +162,8 @@ export default function NpcListPage() {
       {canDmWrite && creating && (
         <div className="cf-inset p-3.5 space-y-2">
           {createError && <ErrorNote message={createError} />}
-          <TextInput aria-label="NPC name" placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} autoFocus />
-          <TextInput aria-label="NPC role" placeholder="Role (e.g. Townmaster)" value={newRole} onChange={(e) => setNewRole(e.target.value)} />
+          <TextInput aria-label={t('npcs.nameLabel')} placeholder={t('npcs.fields.name')} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} autoFocus />
+          <TextInput aria-label={t('npcs.roleLabel')} placeholder={t('npcs.rolePlaceholder')} value={newRole} onChange={(e) => setNewRole(e.target.value)} />
           <AudienceField value={audience} onChange={setAudience} entityLabel="NPC" name="npc-audience" />
           <div className="flex items-center justify-end gap-2">
             <Btn density="xs"
@@ -177,17 +177,17 @@ export default function NpcListPage() {
                 setCreateError(null);
               }}
             >
-              Cancel
+              {t('common.cancel')}
             </Btn>
             <Btn density="xs" className="text-xs" disabled={saving || !newName.trim()} onClick={createNpc}>
-              {saving ? 'Creating…' : 'Create'}
+              {saving ? t('common.creating') : t('common.create')}
             </Btn>
           </div>
         </div>
       )}
 
       {npcs.length === 0 ? (
-        <EmptyState icon="hooded-figure" title="No NPCs yet" hint={isDm ? 'Add the first one above.' : 'The DM has not added any NPCs yet.'} />
+        <EmptyState icon="hooded-figure" title={t('npcs.emptyTitle')} hint={isDm ? t('npcs.emptyHintDm') : t('npcs.emptyHintPlayer')} />
       ) : (
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))' }}>
           {npcs.map((npc) => (
@@ -196,7 +196,7 @@ export default function NpcListPage() {
               to={`/c/${id}/npcs/${npc.id}`}
               className="cf-card-hover"
               title={npc.name}
-              aria-label={`NPC: ${npc.name}`}
+              aria-label={t('npcs.cardLabel', { name: npc.name })}
               nameClassName="font-bold text-slate-200 text-sm truncate cf-name-reveal"
               /* className="font-bold text-slate-200 text-sm truncate cf-name-reveal" */
               subtitle={npc.role}
@@ -205,10 +205,10 @@ export default function NpcListPage() {
               badges={
                 <>
                   <NpcDispositionBadge disposition={npc.disposition} />
-                  {isDm && npc.hidden && <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> Hidden</span></Chip>}
-                  {isDm && npc.dmSecret && <Chip variant="proposal">DM secret</Chip>}
+                  {isDm && npc.hidden && <Chip variant="failed"><span className="inline-flex items-center gap-1"><GameIcon slug="sight-disabled" size={UI_ICON_SIZE.xs} /> {t('common.hidden')}</span></Chip>}
+                  {isDm && npc.dmSecret && <Chip variant="proposal">{t('common.dmSecret')}</Chip>}
                   {locationName(npc.locationId) && (
-                    <span className="text-[11px] text-slate-400 ml-auto">{locationName(npc.locationId)}</span>
+                    <span className="text-[11px] text-slate-400 ms-auto">{locationName(npc.locationId)}</span>
                   )}
                 </>
               }

@@ -1974,8 +1974,9 @@ export function characterInitiativeBreakdown(
   adapter: RuleSystemAdapter,
   stats: Record<string, number>,
   level: number,
+  skills?: Record<string, string>,
 ): CombatantInitiativeBreakdown {
-  const base = adapter.initiativeModifier(stats, 'score', level);
+  const base = adapter.initiativeModifier(stats, 'score', level, skills);
   const terms = isArchmageAdapter(adapter)
     ? [
         { label: 'DEX', value: base },

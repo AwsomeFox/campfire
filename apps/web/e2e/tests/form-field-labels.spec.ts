@@ -1,11 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { sheetText } from '../lib/sheetText';
+import locationsEn from '../../src/i18n/locales/en/locations.json';
 import { fieldIds } from '../../src/components/Field';
 import {
   CHARACTER_EDIT_PREFIX,
   CHARACTER_FIELD,
-  COMMENT_BODY_LABEL,
   ENCOUNTER_CREATE_PREFIX,
   ENCOUNTER_FIELD,
   ENCOUNTER_LOCATION_LABEL,
@@ -14,7 +14,6 @@ import {
   INVENTORY_NAME_LABEL,
   LOCATION_EDIT_PREFIX,
   LOCATION_FIELD,
-  LOCATION_NAME_LABEL,
   MAP_FILE_LABEL,
   MAP_IMPORT_FIELD,
   MAP_IMPORT_PREFIX,
@@ -25,7 +24,8 @@ import {
   SESSION_ZERO_SUPPORT_LABEL,
 } from '../../src/components/formFieldLabels';
 import { ENCOUNTER_NAME_LABEL } from '../../src/features/encounters/postCreateGuidance';
-import { NOTE_BODY_LABEL } from '../../src/components/noteVisibilityA11y';
+import commentsEn from '../../src/i18n/locales/en/comments.json';
+import notesEn from '../../src/i18n/locales/en/notes.json';
 import { seed, stateFor } from './seed';
 
 /**
@@ -148,7 +148,7 @@ test.describe('shared Field labels on authoring surfaces (issue #886)', () => {
     const bodyIds = fieldIds(LOCATION_EDIT_PREFIX, LOCATION_FIELD.body);
     const secretIds = fieldIds(LOCATION_EDIT_PREFIX, LOCATION_FIELD.dmSecret);
 
-    const name = page.getByRole('textbox', { name: new RegExp(`^${LOCATION_NAME_LABEL}`) });
+    const name = page.getByRole('textbox', { name: new RegExp(`^${locationsEn.locations.formName}`) });
     const body = page.getByRole('textbox', { name: /^Description/ });
     const secret = page.getByRole('textbox', { name: /DM secret/ });
 
@@ -206,18 +206,18 @@ test.describe('shared Field labels on authoring surfaces (issue #886)', () => {
     await page.goto(`/c/${campaignId}/locations/${navigation.locationId}`);
 
     const notes = page.getByTestId('notes-compose');
-    const noteBody = notes.getByRole('textbox', { name: NOTE_BODY_LABEL });
+    const noteBody = notes.getByRole('textbox', { name: notesEn.notes.rail.body });
     await expect(noteBody).toBeVisible();
     await expect(noteBody).toHaveAccessibleDescription(/private by default/i);
-    await notes.locator('label').filter({ hasText: NOTE_BODY_LABEL }).click();
+    await notes.locator('label').filter({ hasText: notesEn.notes.rail.body }).click();
     await expect(noteBody).toBeFocused();
 
     await page.goto(`/c/${campaignId}/sessions?session=${navigation.sessionId}`);
     const compose = page.getByTestId('comments-compose').last();
-    const comment = compose.getByRole('textbox', { name: new RegExp(COMMENT_BODY_LABEL) });
+    const comment = compose.getByRole('textbox', { name: new RegExp(commentsEn.comments.comment) });
     await expect(comment).toBeVisible();
     await expect(comment).toHaveAccessibleDescription(/markdown/i);
-    await compose.locator('label').filter({ hasText: COMMENT_BODY_LABEL }).click();
+    await compose.locator('label').filter({ hasText: commentsEn.comments.comment }).click();
     await expect(comment).toBeFocused();
 
     // Map import file purpose/format — open Get a map on an encounter without a map

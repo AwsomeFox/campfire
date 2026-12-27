@@ -319,9 +319,31 @@ describe('creature saving throws (e2e, REST + MCP)', () => {
     };
     const sheet = { stats: { STR: 8, DEX: 18, CON: 14, INT: 10, WIS: 7, CHA: 12 }, saveProficiencies: ['DEX', 'WIS'] };
 
+    // Issue #2538: the rank of the save counts, and it is the same number everywhere.
+    it.each(['pf2e', 'sf2e'])('%s: a save has its rank in a fight, on the list of checks and in the saving throw tool', async (system) => {
+      const at = await hero(system, { ...sheet, saveProficiencies: ['DEX'], saveRanks: { DEX: 'expert', WIS: 'legendary' } });
+      const { combatants } = (await rest('dm', 'get', `/encounters/${at.encounterId}`)) as { combatants: Combatant[] };
+      const characterId = combatants.find((c) => c.id === at.heroId)!.characterId!;
+      const listed = [
+        (await rest('dm', 'get', `/characters/${characterId}/checks`)) as RollCheckDefinition[],
+        (await mcp('dm', 'list_checks', { characterId })) as RollCheckDefinition[],
+      ];
+      // Level 5: DEX +4 expert, CON +2 trained (nothing typed), WIS -2 legendary.
+      for (const [ability, name, bonus, rank] of [['DEX', 'Reflex', 13, 'expert'], ['CON', 'Fortitude', 9, 'trained'], ['WIS', 'Will', 11, 'legendary']] as const) {
+        expect([name, await bonuses(at, at.heroId, name)]).toEqual([name, [bonus, bonus]]);
+        for (const checks of listed) {
+          expect(checks.find((c) => c.id === `save:${ability}`)).toMatchObject({ label: `${name} save`, modifier: bonus, proficiency: rank });
+        }
+        expect(await mcp('dm', 'saving_throw', { characterId, ability, dc: 10 })).toMatchObject({ bonus, rank, proficient: true });
+      }
+      const sheetNow = await mcp('dm', 'upsert_character', { campaignId: (await rest('dm', 'get', `/characters/${characterId}`) as { campaignId: number }).campaignId, characterId, saveRanks: { CON: 'master' } });
+      expect(sheetNow).toMatchObject({ saveRanks: { CON: 'master' }, saveProficiencies: ['DEX'] });
+      expect(await bonuses(at, at.heroId, 'Fortitude')).toEqual([13, 13]);
+    });
+
     // Trained in Pathfinder 2e is level + 2; 5e adds +3 at level 5.
     it.each([
-      ['pf2e', { DEX: 11, CON: 2, WIS: 5 }],
+      ['pf2e', { DEX: 11, CON: 9, WIS: 5 }],
       ['open5e-srd', { DEX: 7, CON: 2, WIS: 1 }],
     ])('%s: Reflex, Fortitude and Will use the ability and its proficiency', async (system, expected) => {
       const at = await hero(system, sheet);
