@@ -65,6 +65,12 @@
     },
     "retrying": "Retrying…",
     "dismiss": "Dismiss",
+    "undoBar": {
+      "undo": "Undo",
+      "restoring": "Restoring…",
+      "failed": "Restore failed. Try again or dismiss.",
+      "restored": "Restored."
+    },
     "loadingPage": "Loading page…",
     "loadingRecap": "Loading recap…",
     "loadingAttendance": "Loading attendance…",

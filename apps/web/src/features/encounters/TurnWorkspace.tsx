@@ -357,6 +357,7 @@ export function TurnWorkspace({
 
       {showSpellbook && hasSpellbookData && (
         <SpellbookPanel
+          key={encounterId}
           combatantName={turn.current.name}
           spells={spellItems}
           spellSlots={spellSlotsMap}
