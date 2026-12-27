@@ -73,10 +73,11 @@ export function campaign(overrides: Record<string, unknown> = {}): Campaign {
  * Signs in one user with a role in campaign 1. The campaign itself comes from the server, so the
  * test needs a `GET /campaigns` route ({@link stubServer}).
  */
-export function AsMember({ role, userId = 1, characterId = null, children }: {
+export function AsMember({ role, userId = 1, characterId = null, staleIdentity = false, children }: {
   role: Role;
   userId?: number;
   characterId?: number | null;
+  staleIdentity?: boolean;
   children: ReactNode;
 }) {
   const auth: AuthState = {
@@ -87,7 +88,7 @@ export function AsMember({ role, userId = 1, characterId = null, children }: {
     }),
     ready: true,
     connectionError: false,
-    staleIdentity: false,
+    staleIdentity,
     lastSyncedAt: null,
     sessionExpired: false,
     isAdmin: false,
