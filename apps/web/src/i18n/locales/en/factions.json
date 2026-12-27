@@ -23,7 +23,7 @@
     "reputationFailed": "Couldn't change reputation.",
     "emblem": "Emblem",
     "emblemFailed": "Couldn't save the emblem.",
-    "conflict": "This faction changed since you opened it — reload the latest before saving so you don't erase the other edit.",
+    "conflict": "This faction changed since you opened it — reload the latest before saving so you don't erase the other edit. Copy your text first: if the text changed too, the new one replaces yours.",
     "reloadFailed": "Couldn't reload the latest faction.",
     "deleteFailed": "Couldn't delete this faction.",
     "noneSelected": "No faction selected.",

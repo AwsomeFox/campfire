@@ -767,6 +767,7 @@ export class RevisionsService {
     ts: string,
     currentUpdatedAt: string,
     proseChanged: boolean,
+    user: RequestUser,
   ): boolean {
     const changesOf = (result: unknown): number =>
       (result as { changes?: number }).changes ?? 0;
@@ -883,16 +884,20 @@ export class RevisionsService {
               .run(),
           ) > 0
         );
-      case 'comment':
+      case 'comment': {
+        // As for an edit: whoever changes the words for the author is named, not the author.
+        const author = db.select({ id: comments.authorUserId }).from(comments).where(eq(comments.id, entityId)).get();
+        const editor = proseChanged && author?.id !== user.id ? { editedAt: ts, editedBy: user.id, editedByImported: false } : {};
         return (
           changesOf(
             db
               .update(comments)
-              .set({ body: prose, updatedAt: ts })
+              .set({ body: prose, updatedAt: ts, ...editor })
               .where(and(eq(comments.id, entityId), eq(comments.updatedAt, currentUpdatedAt)))
               .run(),
           ) > 0
         );
+      }
       case 'story_arc':
         return (
           changesOf(
@@ -1133,7 +1138,7 @@ export class RevisionsService {
       // CAS baseline is the in-tx read (`target.updatedAt`), not the caller's token —
       // assertNotStale already validated opts.expectedUpdatedAt against that baseline.
       const casBaseline = target.updatedAt;
-      if (!this.writeProseCas(tx, entityType, entityId, restoredProse, ts, casBaseline, target.prose !== restoredProse)) {
+      if (!this.writeProseCas(tx, entityType, entityId, restoredProse, ts, casBaseline, target.prose !== restoredProse, user)) {
         // Row moved between the in-tx read and the CAS write (should be rare under
         // better-sqlite3's write lock); surface the same STALE_WRITE shape as PATCH.
         throw new ConflictException({

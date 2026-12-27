@@ -48,7 +48,7 @@ import { RevisionHistoryPanel } from '../../components/RevisionHistoryPanel';
 import { StatusMenuButton } from '../../components/StatusMenuButton';
 import { useAnnounce } from '../../components/Announcer';
 import { entityTargetProps } from '../../lib/entityLinks';
-import { formAfterReload } from '../../lib/formAfterReload';
+import { formAfterReload, versionOfForm } from '../../lib/formAfterReload';
 import {
   QUEST_NEW_FORM_PREFIX,
   questFieldErrorId,
@@ -77,7 +77,8 @@ export default function QuestPage() {
   if (questId === 'new') {
     return <QuestCreatePage campaignId={cid} />;
   }
-  return <QuestDetailPage campaignId={cid} questId={Number(questId)} />;
+  // One quest has one page: an open form must not go along to the next quest.
+  return <QuestDetailPage key={questId} campaignId={cid} questId={Number(questId)} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -104,6 +105,8 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   const [notFound, setNotFound] = useState(false);
 
   const [editingBody, setEditingBody] = useState(false);
+  /** What the open form was filled from. */
+  const [opened, setOpened] = useState<Quest | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [bodyDraft, setBodyDraft] = useState('');
   const [rewardDraft, setRewardDraft] = useState('');
@@ -165,12 +168,6 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     try {
       const q = await api.get<QuestWithObjectives>(`${API}/quests/${questId}`);
       setQuest(q);
-      setTitleDraft(q.title);
-      setBodyDraft(q.body);
-      setRewardDraft(q.reward ?? '');
-      setGiverNpcIdDraft(q.giverNpcId ? String(q.giverNpcId) : '');
-      setParentIdDraft(q.parentId ? String(q.parentId) : '');
-      setDmSecretDraft(q.dmSecret);
 
       const [campaignQuests, npcList] = await Promise.all([
         api.get<Quest[]>(`${API}/campaigns/${campaignId}/quests`),
@@ -207,8 +204,6 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     }
   }, [campaignId, questId, t]);
 
-  useEffect(() => setError(null), [questId]);
-
   useEffect(() => {
     void load();
   }, [load]);
@@ -220,6 +215,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
 
   function startEdit() {
     if (!quest) return;
+    setOpened(quest);
     setTitleDraft(quest.title);
     setBodyDraft(quest.body);
     setRewardDraft(quest.reward ?? '');
@@ -233,7 +229,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   }
 
   async function save() {
-    if (!quest) return;
+    if (!quest || !opened) return;
     if (!titleDraft.trim()) {
       setTitleError(t('quests.titleRequired'));
       document.getElementById(editTitleId)?.focus();
@@ -250,9 +246,9 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
         reward: rewardDraft,
         giverNpcId: giverNpcIdDraft ? Number(giverNpcIdDraft) : null,
         parentId: parentIdDraft ? Number(parentIdDraft) : null,
-        // Echo back the updatedAt we loaded so a concurrent edit 409s (#157/#233) instead
+        // Echo back the version the form was filled from so a concurrent edit 409s (#157/#233) instead
         // of silently overwriting the other author's work.
-        ...(quest.updatedAt ? { expectedUpdatedAt: quest.updatedAt } : {}),
+        expectedUpdatedAt: versionOfForm(opened, quest, formOf),
       });
       setQuest({ ...quest, ...updated });
       if (updated.giverNpcId !== quest.giverNpcId) {
@@ -296,18 +292,28 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
     }
   }
 
+  /** After a restore. A form that is open keeps what was typed, and its save is refused. */
+  async function showRestored() {
+    try {
+      setQuest(await api.get<QuestWithObjectives>(`${API}/quests/${questId}`));
+    } catch {
+      setLoadError(t('quests.loadOneFailed'));
+    }
+  }
+
   async function reloadBody() {
-    if (!quest) return;
+    if (!opened) return;
     setError(null);
     setProposalError(null);
     setLoadError(null);
     setBodyConflict(false);
     try {
       const fresh = await api.get<QuestWithObjectives>(`${API}/quests/${questId}`);
-      const [opened, latest] = [formOf(quest), formOf(fresh)];
+      const [before, latest] = [formOf(opened), formOf(fresh)];
       // Reads the field as it is now: somebody may have typed while the page was loading.
-      const field = (key: keyof typeof latest) => (now: string) => formAfterReload({ ...latest, [key]: now }, opened, latest)[key];
+      const field = (key: keyof typeof latest) => (now: string) => formAfterReload({ ...latest, [key]: now }, before, latest)[key];
       setQuest(fresh);
+      setOpened(fresh);
       setTitleDraft(field('title'));
       setBodyDraft(field('body'));
       setRewardDraft(field('reward'));
@@ -321,6 +327,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   // Non-DM members suggest an edit (issue #240) — routed to the DM's proposal queue.
   function startPropose() {
     if (!quest) return;
+    setOpened(quest);
     setTitleDraft(quest.title);
     setBodyDraft(quest.body);
     setRewardDraft(quest.reward ?? '');
@@ -342,7 +349,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
   }
 
   async function submitBodyProposal() {
-    if (!quest) return;
+    if (!quest || !opened) return;
     if (!titleDraft.trim()) {
       setTitleError(t('quests.titleRequired'));
       document.getElementById(editTitleId)?.focus();
@@ -359,7 +366,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
         giverNpcId: giverNpcIdDraft ? Number(giverNpcIdDraft) : null,
         parentId: parentIdDraft ? Number(parentIdDraft) : null,
         // As in save(): a suggestion from an older page would ask the DM to undo what was saved since.
-        ...(quest.updatedAt ? { expectedUpdatedAt: quest.updatedAt } : {}),
+        expectedUpdatedAt: versionOfForm(opened, quest, formOf),
       });
       setEditingBody(false);
       setProposeMode(false);
@@ -992,7 +999,7 @@ function QuestDetailPage({ campaignId, questId }: { campaignId: number; questId:
               reloadNonce={historyNonce}
               onRestored={() => {
                 setHistoryNonce((n) => n + 1);
-                void reloadBody();
+                void showRestored();
               }}
             />
           )}

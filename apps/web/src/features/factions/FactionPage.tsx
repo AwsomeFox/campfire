@@ -36,6 +36,7 @@ import {
 } from '../../components/LabeledField';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { initials } from '../../lib/avatarText';
+import { formAfterReload, versionOfForm } from '../../lib/formAfterReload';
 import {
   factionStandingLabel,
   factionStandingOptions,
@@ -46,7 +47,24 @@ import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 import { useKeptPageHeight } from '../../hooks/useKeptPageHeight';
 
+const formOf = (faction: Faction) => ({
+  name: faction.name,
+  kind: faction.kind,
+  body: faction.body,
+  goals: faction.goals,
+  dmSecret: faction.dmSecret,
+  hidden: faction.hidden,
+  standing: faction.standing,
+  reputationText: String(faction.reputation),
+});
+
+/** One entry has one page: an open form must not go along to the next entry. */
 export default function FactionPage() {
+  const { factionId } = useParams<{ factionId: string }>();
+  return <FactionDetails key={factionId} />;
+}
+
+function FactionDetails() {
   const { t } = useTranslation();
   const { campaignId, factionId } = useParams<{ campaignId: string; factionId: string }>();
   const cid = Number(campaignId);
@@ -62,7 +80,9 @@ export default function FactionPage() {
   const [notFound, setNotFound] = useState(false);
 
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: '', kind: '', body: '', goals: '', dmSecret: '', hidden: false, standing: 'neutral' as FactionStanding, reputation: 0, reputationText: '0' });
+  /** What the open form was filled from. */
+  const [opened, setOpened] = useState<Faction | null>(null);
+  const [form, setForm] = useState({ name: '', kind: '', body: '', goals: '', dmSecret: '', hidden: false, standing: 'neutral' as FactionStanding, reputationText: '0' });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -101,17 +121,8 @@ export default function FactionPage() {
 
   function startEdit() {
     if (!faction) return;
-    setForm({
-      name: faction.name,
-      kind: faction.kind,
-      body: faction.body,
-      goals: faction.goals,
-      dmSecret: faction.dmSecret,
-      hidden: faction.hidden,
-      standing: faction.standing,
-      reputation: faction.reputation,
-      reputationText: String(faction.reputation),
-    });
+    setOpened(faction);
+    setForm(formOf(faction));
     setSaveError(null);
     setFieldErrors({});
     setConflict(false);
@@ -131,6 +142,14 @@ export default function FactionPage() {
     }
   }
 
+  /** The buttons that hide and show the page. An open form follows them, or its save would undo it. */
+  async function setHidden(hidden: boolean) {
+    const updated = await api.patch<Faction>(`${API}/factions/${id}`, { hidden });
+    setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
+    setOpened((entry) => entry && { ...entry, hidden });
+    setForm((f) => ({ ...f, hidden }));
+  }
+
   async function savePortrait(attachment: Attachment) {
     setActionError(null);
     try {
@@ -144,6 +163,7 @@ export default function FactionPage() {
   }
 
   async function save() {
+    if (!faction || !opened) return;
     if (!form.name.trim()) {
       setFieldErrors({ name: t('common.nameRequired') });
       document.getElementById(labeledFieldIds(FACTION_EDITOR_ID_PREFIX, FACTION_FIELD_NAMES.name).controlId)?.focus();
@@ -169,9 +189,9 @@ export default function FactionPage() {
         hidden: form.hidden,
         standing: form.standing,
         reputation: repParsed.value,
-        // Echo back the updatedAt we loaded so a concurrent edit 409s (#157/#440) instead
+        // Echo back the version the form was filled from so a concurrent edit 409s (#157/#440) instead
         // of silently overwriting the other author's work.
-        ...(faction?.updatedAt ? { expectedUpdatedAt: faction.updatedAt } : {}),
+        expectedUpdatedAt: versionOfForm(opened, faction, formOf),
       });
       setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
       setEditing(false);
@@ -200,18 +220,10 @@ export default function FactionPage() {
     setConflict(false);
     try {
       const fresh = await api.get<FactionWithMembers>(`${API}/factions/${id}`);
+      const [before, latest] = [formOf(opened ?? faction), formOf(fresh)];
       setFaction(fresh);
-      setForm({
-        name: fresh.name,
-        kind: fresh.kind,
-        body: fresh.body,
-        goals: fresh.goals,
-        dmSecret: fresh.dmSecret,
-        hidden: fresh.hidden,
-        standing: fresh.standing,
-        reputation: fresh.reputation,
-        reputationText: String(fresh.reputation),
-      });
+      setOpened(fresh);
+      setForm((f) => formAfterReload(f, before, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('factions.reloadFailed'));
     }
@@ -294,14 +306,8 @@ export default function FactionPage() {
       {canDmWrite && (
         <VisibleToPlayersBar
           visible={!faction.hidden}
-          onHide={async () => {
-            await api.patch(`${API}/factions/${id}`, { hidden: true });
-            setFaction({ ...faction, hidden: true });
-          }}
-          onUndoHide={async () => {
-            await api.patch(`${API}/factions/${id}`, { hidden: false });
-            setFaction({ ...faction, hidden: false });
-          }}
+          onHide={() => setHidden(true)}
+          onUndoHide={() => setHidden(false)}
         />
       )}
 
@@ -352,14 +358,8 @@ export default function FactionPage() {
                   entityName={faction.name}
                   hidden={faction.hidden}
                   preview={revealPreview}
-                  onReveal={async () => {
-                    const updated = await api.patch<Faction>(`${API}/factions/${id}`, { hidden: false });
-                    setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
-                  }}
-                  onUndoReveal={async () => {
-                    const updated = await api.patch<Faction>(`${API}/factions/${id}`, { hidden: true });
-                    setFaction((prev) => (prev ? { ...updated, members: prev.members, referencedInSessions: prev.referencedInSessions } : prev));
-                  }}
+                  onReveal={() => setHidden(false)}
+                  onUndoReveal={() => setHidden(true)}
                 />
                 <Btn density="xs" ghost className="text-xs" onClick={startEdit}>
                   ✎ {t('common.edit')}
@@ -541,11 +541,7 @@ export default function FactionPage() {
               onChange={(e) => {
                 const raw = e.target.value;
                 const parsed = parseLocalizedInteger(raw, undefined, { min: -100, max: 100 });
-                setForm((prev) => ({
-                  ...prev,
-                  reputationText: raw,
-                  reputation: parsed.ok ? parsed.value : prev.reputation,
-                }));
+                setForm((prev) => ({ ...prev, reputationText: raw }));
                 if (!parsed.ok && raw.trim() !== '') {
                   setFieldErrors((prev) => ({ ...prev, reputation: parsed.error }));
                 } else {

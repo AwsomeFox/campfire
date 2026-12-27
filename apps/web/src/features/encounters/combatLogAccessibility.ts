@@ -39,7 +39,8 @@ export function formatCombatLogChainSummary(t: TFunction, chain: CombatLogChain)
   const declare = chain.events.find((e) => e.phase === 'declare') ?? chain.events[0];
   const actor = declare.actor?.trim();
   const actionName = declare.metadata?.actionName?.trim();
-  if (actor && actionName) return t('fight.log.used', { name: actor, action: actionName });
+  // Taking an action back names it too; its own sentence says so.
+  if (actor && actionName && declare.phase !== 'undo') return t('fight.log.used', { name: actor, action: actionName });
   return formatCombatLogEventSummary(t, declare);
 }
 

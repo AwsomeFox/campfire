@@ -42,7 +42,7 @@ import {
 } from '../../components/LabeledField';
 import { entityTargetProps } from '../../lib/entityLinks';
 import { initials } from '../../lib/avatarText';
-import { formAfterReload } from '../../lib/formAfterReload';
+import { formAfterReload, versionOfForm } from '../../lib/formAfterReload';
 import { UI_ICON_SIZE } from '../../lib/uiIcons';
 import { PageHeader } from '../../components/PageHeader';
 import { useKeptPageHeight } from '../../hooks/useKeptPageHeight';
@@ -59,7 +59,13 @@ const formOf = (npc: Npc) => ({
   hidden: npc.hidden,
 });
 
+/** One entry has one page: an open form must not go along to the next entry. */
 export default function NpcPage() {
+  const { npcId } = useParams<{ npcId: string }>();
+  return <NpcDetails key={npcId} />;
+}
+
+function NpcDetails() {
   const { t } = useTranslation();
   const { campaignId, npcId } = useParams<{ campaignId: string; npcId: string }>();
   const cid = Number(campaignId);
@@ -111,6 +117,8 @@ export default function NpcPage() {
   const factions = factionsPanel.data ?? [];
 
   const [editing, setEditing] = useState(false);
+  /** What the open form was filled from. */
+  const [opened, setOpened] = useState<Npc | null>(null);
   // Propose mode (issue #240): a non-DM member editing this NPC submits the change
   // to the DM's proposal queue (PATCH ?proposed=true) instead of writing canon directly.
   const [proposeMode, setProposeMode] = useState(false);
@@ -170,6 +178,7 @@ export default function NpcPage() {
 
   function fillForm() {
     if (!npc) return;
+    setOpened(npc);
     setForm(formOf(npc));
     setSaveError(null);
     setFieldErrors({});
@@ -197,7 +206,19 @@ export default function NpcPage() {
     setProposeMode(false);
   }
 
+  /** The buttons that hide and show the page. An open form follows them, or its save would undo it. */
+  async function setHidden(hidden: boolean) {
+    const updated = await api.patch<Npc>(`${API}/npcs/${id}`, {
+      hidden,
+      ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
+    });
+    setNpc(updated);
+    setOpened((entry) => entry && { ...entry, hidden });
+    setForm((f) => ({ ...f, hidden }));
+  }
+
   async function save() {
+    if (!npc || !opened) return;
     if (!form.name.trim()) {
       setFieldErrors({ name: t('common.nameRequired') });
       document.getElementById(labeledFieldIds(NPC_EDITOR_ID_PREFIX, NPC_FIELD_NAMES.name).controlId)?.focus();
@@ -219,7 +240,7 @@ export default function NpcPage() {
           body: form.body,
           iconSlug: form.iconSlug,
           // As below: a suggestion from an older page would ask the DM to undo what was saved since.
-          ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
+          expectedUpdatedAt: versionOfForm(opened, npc, formOf),
         });
         setEditing(false);
         setProposeMode(false);
@@ -235,9 +256,9 @@ export default function NpcPage() {
           dmSecret: form.dmSecret,
           iconSlug: form.iconSlug,
           hidden: form.hidden,
-          // Echo back the updatedAt we loaded so a concurrent edit 409s (#157/#233) instead
+          // Echo back the version the form was filled from so a concurrent edit 409s (#157/#233) instead
           // of silently overwriting the other author's work.
-          ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
+          expectedUpdatedAt: versionOfForm(opened, npc, formOf),
         });
         setNpc(updated);
         setEditing(false);
@@ -267,9 +288,10 @@ export default function NpcPage() {
     setConflict(false);
     try {
       const fresh = await api.get<Npc>(`${API}/npcs/${id}`);
-      const [opened, latest] = [formOf(npc), formOf(fresh)];
+      const [before, latest] = [formOf(opened ?? npc), formOf(fresh)];
       setNpc(fresh);
-      setForm((f) => formAfterReload(f, opened, latest));
+      setOpened(fresh);
+      setForm((f) => formAfterReload(f, before, latest));
     } catch (err) {
       setSaveError(err instanceof ApiError ? err.message : t('npcs.reloadFailed'));
     }
@@ -377,20 +399,8 @@ export default function NpcPage() {
       {canDmWrite && (
         <div className="cf-print-hide"><VisibleToPlayersBar
           visible={!npc.hidden}
-          onHide={async () => {
-            const updated = await api.patch<Npc>(`${API}/npcs/${id}`, {
-              hidden: true,
-              ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
-            });
-            setNpc(updated);
-          }}
-          onUndoHide={async () => {
-            const updated = await api.patch<Npc>(`${API}/npcs/${id}`, {
-              hidden: false,
-              ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
-            });
-            setNpc(updated);
-          }}
+          onHide={() => setHidden(true)}
+          onUndoHide={() => setHidden(false)}
         /></div>
       )}
 
@@ -454,20 +464,8 @@ export default function NpcPage() {
                     entityName={npc.name}
                     hidden={npc.hidden}
                     preview={revealPreview}
-                    onReveal={async () => {
-                      const updated = await api.patch<Npc>(`${API}/npcs/${id}`, {
-                        hidden: false,
-                        ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
-                      });
-                      setNpc(updated);
-                    }}
-                    onUndoReveal={async () => {
-                      const updated = await api.patch<Npc>(`${API}/npcs/${id}`, {
-                        hidden: true,
-                        ...(npc?.updatedAt ? { expectedUpdatedAt: npc.updatedAt } : {}),
-                      });
-                      setNpc(updated);
-                    }}
+                    onReveal={() => setHidden(false)}
+                    onUndoReveal={() => setHidden(true)}
                   />
                   <Btn density="xs" ghost className="text-xs" onClick={startEdit}>
                     ✎ {t('common.edit')}
